@@ -13275,26 +13275,71 @@ const Machine = struct {
         }
     }
 
-    /// A path, bytes, or a process's byte stream read to its end in scratch.
-    fn archiveSource(self: *Machine, scratch: std.mem.Allocator, operand: Slot) (Error || error{ Failed, WithinExpired, ShutdownPending })!union(enum) { source: archive_list.Source, failure: Slot } {
+    const ArchiveProcessInput = struct {
+        const ReadFailure = Error || error{ Failed, WithinExpired, ShutdownPending };
+
+        reader: std.Io.Reader,
+        buffer: [8192]u8 = undefined,
+        machine: *Machine,
+        cursor: *StreamCursor,
+        chunk: ?Str = null,
+        offset: usize = 0,
+        failure: ?Slot = null,
+        cause: ?ReadFailure = null,
+
+        fn stream(reader: *std.Io.Reader, writer: *std.Io.Writer, limit: std.Io.Limit) std.Io.Reader.StreamError!usize {
+            const self: *ArchiveProcessInput = @fieldParentPtr("reader", reader);
+            if (limit == .nothing) return 0;
+            if (self.chunk == null) {
+                const item = self.machine.nextProcessLine(self.cursor) catch |err| {
+                    self.cause = err;
+                    return error.ReadFailed;
+                };
+                switch (item) {
+                    .none => return error.EndOfStream,
+                    .bytes => |chunk| self.chunk = chunk,
+                    else => {
+                        self.failure = item;
+                        return error.ReadFailed;
+                    },
+                }
+                self.offset = 0;
+            }
+            const chunk = self.chunk.?;
+            const bytes = limit.sliceConst(chunk.bytes[self.offset..]);
+            try writer.writeAll(bytes);
+            self.offset += bytes.len;
+            if (self.offset == chunk.bytes.len) {
+                self.machine.release(.{ .bytes = chunk });
+                self.chunk = null;
+            }
+            return bytes.len;
+        }
+
+        fn takeFailure(input: *ArchiveProcessInput) ReadFailure!?Slot {
+            if (input.cause) |cause| return cause;
+            const failure = input.failure;
+            input.failure = null;
+            return failure;
+        }
+
+        fn deinit(input: *ArchiveProcessInput) void {
+            if (input.chunk) |chunk| input.machine.release(.{ .bytes = chunk });
+            if (input.failure) |failure| input.machine.release(failure);
+            input.* = undefined;
+        }
+    };
+
+    fn archiveSource(self: *Machine, scratch: std.mem.Allocator, operand: Slot, input: *?ArchiveProcessInput) (Error || error{Failed})!archive_list.Source {
         switch (operand) {
-            .path => |path| return .{ .source = .{ .path = try self.hostPath(scratch, path.bytes) } },
-            .bytes => |bytes| return .{ .source = .{ .bytes = bytes.bytes } },
+            .path => |path| return .{ .path = try self.hostPath(scratch, path.bytes) },
+            .bytes => |bytes| return .{ .bytes = bytes.bytes },
             .stream => |cursor| {
                 if (cursor.source != .process_lines) return self.fail(.{ .dynamic_unsupported = .{ .message = "an archive read from a byte stream other than a process's is not supported by zxsh yet", .span = cursor.origin } });
-                var contents: std.ArrayList(u8) = .empty;
-                while (true) {
-                    const item = try self.nextProcessLine(cursor);
-                    switch (item) {
-                        .none => break,
-                        .bytes => |chunk| {
-                            defer self.release(item);
-                            try contents.appendSlice(scratch, chunk.bytes);
-                        },
-                        else => return .{ .failure = item },
-                    }
-                }
-                return .{ .source = .{ .stream = contents.items } };
+                input.* = .{ .reader = undefined, .machine = self, .cursor = cursor };
+                const state = &input.*.?;
+                state.reader = .{ .vtable = &.{ .stream = ArchiveProcessInput.stream }, .buffer = &state.buffer, .seek = 0, .end = 0 };
+                return .{ .stream = &state.reader };
             },
             else => unreachable,
         }
@@ -13303,10 +13348,9 @@ const Machine = struct {
     fn archiveList(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         const view: ir.types.View = .{ .descs = self.p.types };
         const typed = view.desc(result_type).typed_result;
-        const source: archive_list.Source = switch (try self.archiveSource(scratch, args.get(0).?)) {
-            .source => |found| found,
-            .failure => |failure| return failure,
-        };
+        var process_input: ?ArchiveProcessInput = null;
+        defer if (process_input) |*input| input.deinit();
+        const source = try self.archiveSource(scratch, args.get(0).?, &process_input);
         const format: archive_list.Format = @enumFromInt(args.get(1).?.tag.ordinal);
         const codec: archive_list.Compression = if (args.get(2)) |value| @enumFromInt(value.tag.ordinal) else .auto;
         const members: []const []const u8 = if (args.get(3)) |list| members: {
@@ -13319,28 +13363,31 @@ const Machine = struct {
             if (try self.archiveCount(args.get(index), "archive.list", span)) |count| @field(limits, field) = count;
         }
         const entries = try self.heap.create(ArchiveEntries);
-        errdefer self.heap.destroy(entries);
         const record = view.desc(typed.item).stream;
         entries.* = .{ .listing = undefined, .fields = view.desc(record).record, .kind = view.desc(record).record[3].ty, .failure = typed.failure, .format = format };
-        entries.listing.open(self.heap, source, format, codec, members, limits) catch |err| switch (err) {
+        var own_entries = true;
+        defer if (own_entries) {
+            entries.listing.deinit();
+            self.heap.destroy(entries);
+        };
+        entries.listing.open(self.heap, self.host.io, source, format, codec, members, limits) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.Failed => {
-                defer self.heap.destroy(entries);
-                defer entries.listing.deinit();
+                if (process_input) |*input| if (try input.takeFailure()) |failure| return failure;
                 return self.archiveFailure(entries);
             },
         };
-        errdefer entries.listing.deinit();
         if (source == .stream) {
-            defer self.heap.destroy(entries);
-            defer entries.listing.deinit();
             const records = try self.newList(&.{}, 0);
             var own_records = true;
             defer if (own_records) self.release(.{ .list = records });
             while (true) {
                 const meta = entries.listing.next() catch |err| switch (err) {
                     error.OutOfMemory => return error.OutOfMemory,
-                    error.Failed => return self.archiveFailure(entries),
+                    error.Failed => {
+                        if (try process_input.?.takeFailure()) |failure| return failure;
+                        return self.archiveFailure(entries);
+                    },
                 } orelse break;
                 const entry = try self.archiveRecord(entries, meta);
                 errdefer self.release(entry);
@@ -13353,6 +13400,7 @@ const Machine = struct {
         }
         const cursor = try self.heap.create(StreamCursor);
         cursor.* = .{ .refs = 1, .origin = span, .source = .{ .archive = entries } };
+        own_entries = false;
         return self.successValue(.{ .stream = cursor });
     }
 
@@ -13361,11 +13409,10 @@ const Machine = struct {
         const view: ir.types.View = .{ .descs = self.p.types };
         const o: usize = @intFromBool(beneath != null);
         const format: archive_list.Format = @enumFromInt(args.get(o + 2).?.tag.ordinal);
+        var process_input: ?ArchiveProcessInput = null;
+        defer if (process_input) |*input| input.deinit();
         var request: archive_extract.Request = .{
-            .source = switch (try self.archiveSource(scratch, args.get(o).?)) {
-                .source => |found| found,
-                .failure => |failure| return failure,
-            },
+            .source = try self.archiveSource(scratch, args.get(o).?, &process_input),
             .dest = if (beneath == null) try self.hostPath(scratch, args.path(o + 1)) else args.path(o + 1),
             .beneath = if (beneath) |root| root.fd else null,
             .format = format,
@@ -13386,7 +13433,9 @@ const Machine = struct {
         inline for (.{ "total_output", "entry_output", "entries" }, 11..) |field, index| {
             if (try self.archiveCount(args.get(o + index), operation, span)) |count| @field(request.limits, field) = count;
         }
-        const failure = try archive_extract.extract(self.heap, scratch, request) orelse return self.successValue(.unit);
+        const extracted = try archive_extract.extract(self.heap, scratch, self.host.io, request);
+        if (process_input) |*input| if (try input.takeFailure()) |failure| return failure;
+        const failure = extracted orelse return self.successValue(.unit);
         return self.archiveError(.{ .kind = failure.kind, .message = failure.message, .errno = failure.errno, .entry = failure.entry, .offset = failure.offset }, view.desc(result_type).typed_result.failure, format);
     }
 

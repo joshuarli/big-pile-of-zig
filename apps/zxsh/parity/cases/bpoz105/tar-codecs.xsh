@@ -10,7 +10,7 @@ proc show(label: Str, outcome: Result[Unit, ArchiveError]) [io] {
 }
 p"src/dir".mkdir()
 p"src/dir/a.txt".write("payload payload payload\n")
-run sh -c "cd src && COPYFILE_DISABLE=1 tar --format ustar -czf ../pkg.tgz dir && COPYFILE_DISABLE=1 tar --format ustar -cjf ../pkg.tar.bz2 dir && COPYFILE_DISABLE=1 tar --format ustar -cJf ../pkg.tar.xz dir && COPYFILE_DISABLE=1 tar --format ustar -cf ../pkg.tar dir"
+run sh -c "cd src && touch -t 200001010000 dir dir/a.txt && COPYFILE_DISABLE=1 tar --format ustar -cf ../pkg.tar dir && gzip -n -c ../pkg.tar > ../pkg.tgz && COPYFILE_DISABLE=1 tar --format ustar -cjf ../pkg.tar.bz2 dir && COPYFILE_DISABLE=1 tar --format ustar -cJf ../pkg.tar.xz dir"
 show("gzip", archive.extract(p"pkg.tgz", p"gz", .Tar))
 show("bzip2", archive.extract(p"pkg.tar.bz2", p"bz2", .Tar))
 show("xz", archive.extract(p"pkg.tar.xz", p"xz", .Tar))

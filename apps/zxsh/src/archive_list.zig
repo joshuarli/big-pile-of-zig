@@ -32,8 +32,8 @@ pub const Limits = struct {
 pub const Source = union(enum) {
     path: [:0]const u8,
     bytes: []const u8,
-    /// A byte stream's contents, read whole: not seekable.
-    stream: []const u8,
+    /// A borrowed, non-seekable reader.
+    stream: *std.Io.Reader,
 };
 
 /// An ArchiveError. A host failure has an errno and an empty message; the
@@ -89,6 +89,12 @@ pub const Listing = struct {
     long_link: std.ArrayList(u8) = .empty,
     pax: std.ArrayList(u8) = .empty,
     input: Input = .{},
+    decoder: ?archive_codec.StreamDecoder = null,
+    compressed_file: ?*archive_codec.FileInput = null,
+    compressed_bytes: std.Io.Reader = undefined,
+    zip_reader: std.Io.File.Reader = undefined,
+    zip_buffer: [8192]u8 = undefined,
+    zip_diagnostic: archive.Diagnostic = .{},
     remaining: u64 = 0,
     padding: u64 = 0,
     ended: bool = false,
@@ -107,22 +113,18 @@ pub const Listing = struct {
     const CpioCheck = struct { expected: u32, sum: u32 = 0 };
 
     const ZipState = struct {
-        bytes: []u8,
-        owned: bool,
         archive: zip.Archive,
         iterator: zip.Archive.Iterator,
     };
 
     pub fn deinit(self: *Listing) void {
         self.closeZipBody();
-        if (self.input.deferred) |failure| failure.deinit(self.gpa);
+        if (self.decoder) |*decoder| decoder.deinit();
+        if (self.compressed_file) |file| self.gpa.destroy(file);
+        if (self.zip) |*state| state.archive.deinit();
         self.input.close();
         self.input.pending.deinit(self.gpa);
         if (self.input.owned) self.gpa.free(self.input.memory);
-        if (self.zip) |*state| {
-            state.archive.deinit();
-            if (state.owned) self.gpa.free(state.bytes);
-        }
         self.filter_arena.deinit();
         self.text.deinit(self.gpa);
         self.name.deinit(self.gpa);
@@ -133,7 +135,7 @@ pub const Listing = struct {
         self.* = undefined;
     }
 
-    pub fn open(self: *Listing, gpa: std.mem.Allocator, source: Source, format: Format, compression: Compression, members: []const []const u8, limits: Limits) Error!void {
+    pub fn open(self: *Listing, gpa: std.mem.Allocator, io: std.Io, source: Source, format: Format, compression: Compression, members: []const []const u8, limits: Limits) Error!void {
         self.* = .{ .gpa = gpa, .format = format, .limits = limits, .filter_arena = .init(gpa) };
         const filters = try self.filter_arena.allocator().alloc([]const []const u8, members.len);
         for (members, filters) |member, *filter| filter.* = try self.normalize(self.filter_arena.allocator(), member);
@@ -141,7 +143,7 @@ pub const Listing = struct {
         var name: ?[]const u8 = null;
         switch (source) {
             .bytes => |bytes| self.input = .{ .memory = try gpa.dupe(u8, bytes), .owned = true },
-            .stream => |bytes| self.input = .{ .memory = try gpa.dupe(u8, bytes), .owned = true, .seekable = false },
+            .stream => |reader| self.input = .{ .reader = reader, .seekable = false },
             .path => |path| {
                 name = path;
                 const fd = while (true) {
@@ -161,45 +163,50 @@ pub const Listing = struct {
             },
         }
         switch (format) {
-            .zip => return self.openZip(compression),
+            .zip => return self.openZip(io, compression),
             .tar, .cpio => {
                 var sniff: [sniff_len]u8 = undefined;
-                const filled = try self.input.fill(self, &sniff);
-                try self.input.unread(gpa, sniff[0..filled]);
-                if (resolve(compression, sniff[0..filled], name)) |codec| return self.decode(codec);
+                const prefix = if (self.input.reader) |reader| prefix: {
+                    reader.fill(sniff_len) catch |err| switch (err) {
+                        error.EndOfStream => {},
+                        error.ReadFailed => return self.failText(.Io, null, "reading archive input failed", .{}),
+                    };
+                    const buffered = reader.buffered();
+                    break :prefix buffered[0..@min(sniff_len, buffered.len)];
+                } else sniff[0..try self.input.fill(self, &sniff)];
+                if (resolve(compression, prefix, name)) |codec| {
+                    const raw = self.input.reader orelse if (self.input.fd) |fd| raw: {
+                        const file = try gpa.create(archive_codec.FileInput);
+                        self.compressed_file = file;
+                        file.init(fd, prefix, limits.canceled);
+                        break :raw &file.reader;
+                    } else raw: {
+                        self.compressed_bytes = .fixed(self.input.memory);
+                        break :raw &self.compressed_bytes;
+                    };
+                    const format_codec: archive_codec.Compression = switch (codec) {
+                        .gzip => .Gzip,
+                        .xz => .Xz,
+                        .lzma => .Lzma,
+                        .zstd => .Zstd,
+                        .bzip2 => .Bzip2,
+                    };
+                    self.decoder = switch (try archive_codec.StreamDecoder.open(gpa, raw, format_codec)) {
+                        .ok => |decoder| decoder,
+                        .failed => |failure| return self.decodeFailure(failure),
+                    };
+                } else if (self.input.reader == null) try self.input.unread(gpa, prefix);
             },
         }
     }
 
-    /// Decodes the whole compressed input up front. The reader sees the
-    /// bytes decoded before any decoder failure and then that failure, as
-    /// it would reading the decoder as a stream.
-    fn decode(self: *Listing, codec: Codec) Error!void {
-        var raw: std.ArrayList(u8) = .empty;
-        defer raw.deinit(self.gpa);
-
-        var chunk: [65536]u8 = undefined;
-        while (true) {
-            const count = try self.input.read(self, &chunk);
-            if (count == 0) break;
-            try raw.appendSlice(self.gpa, chunk[0..count]);
-        }
-        const compression: archive_codec.Compression = switch (codec) {
-            .gzip => .Gzip,
-            .bzip2 => .Bzip2,
-            .xz => .Xz,
-            .lzma => .Lzma,
-            .zstd => .Zstd,
+    fn decodeFailure(self: *Listing, failure: archive_codec.Failure) Error {
+        defer failure.deinit(self.gpa);
+        if (self.compressed_file) |file| if (file.failure) |cause| {
+            if (file.errno) |code| return self.fail(.{ .kind = .Io, .errno = code });
+            return self.failText(cause.kind, null, "{s}", .{cause.message});
         };
-        const prefix = try archive_codec.decodePrefix(self.gpa, compression, raw.items, self.limits.total_output);
-        self.input.close();
-        self.input.pending.clearRetainingCapacity();
-        self.input.pending_at = 0;
-        if (self.input.owned) self.gpa.free(self.input.memory);
-        self.input.memory = prefix.bytes;
-        self.input.owned = true;
-        self.input.at = 0;
-        self.input.deferred = prefix.failure;
+        return self.failText(failure.kind, null, "{s}", .{failure.message});
     }
 
     /// Reads the body of the entry next returned last; 0 at its end.
@@ -262,47 +269,39 @@ pub const Listing = struct {
         self.zip_body = body;
     }
 
-    fn openZip(self: *Listing, compression: Compression) Error!void {
+    fn openZip(self: *Listing, io: std.Io, compression: Compression) Error!void {
         if (compression != .auto and compression != .plain) return self.failText(.Unsupported, null, "zip compresses its entries itself and cannot sit behind another compression", .{});
         if (!self.input.seekable) return self.failText(.NeedsSeek, null, "zip needs a seekable input; a pipe or byte stream cannot be read as zip", .{});
-        var bytes: []u8 = undefined;
-        var owned = true;
-        if (self.input.fd != null) {
-            var list: std.ArrayList(u8) = .empty;
-            errdefer list.deinit(self.gpa);
-            var chunk: [65536]u8 = undefined;
-            while (true) {
-                const count = try self.input.rawRead(self, &chunk);
-                if (count == 0) break;
-                try list.appendSlice(self.gpa, chunk[0..count]);
-            }
-            bytes = try list.toOwnedSlice(self.gpa);
-        } else {
-            bytes = @constCast(self.input.memory);
-            owned = self.input.owned;
-            self.input.owned = false;
-        }
-        var diagnostic: archive.Diagnostic = .{};
-        const opened = zip.Archive.open(self.gpa, .{ .memory = bytes }, .{
-            .limits = .{ .header = std.math.maxInt(u64), .directory = std.math.maxInt(u64), .entries = std.math.maxInt(u64) },
-            .diagnostic = &diagnostic,
+        if (self.limits.canceled()) return self.failText(.Canceled, null, "operation canceled", .{});
+        const source: zip.Archive.Source = if (self.input.fd) |fd| file: {
+            const file: std.Io.File = .{ .handle = fd, .flags = .{ .nonblocking = false } };
+            self.zip_reader = file.reader(io, &self.zip_buffer);
+            break :file .{ .file = &self.zip_reader };
+        } else .{ .memory = self.input.memory };
+        const opened = zip.Archive.open(self.gpa, source, .{
+            .limits = .{ .header = std.math.maxInt(u64), .directory = self.limits.index_bytes, .entries = self.limits.entries },
+            .diagnostic = &self.zip_diagnostic,
         }) catch |err| {
-            if (owned) self.gpa.free(bytes);
             return switch (err) {
                 error.OutOfMemory => error.OutOfMemory,
+                error.LimitExceeded => if (self.zip_diagnostic.reason == .entries_limit)
+                    self.failText(.Limit, null, "archive has more than {d} entries", .{self.limits.entries})
+                else
+                    self.failText(.Limit, null, "entry metadata exceeds {d} bytes", .{self.limits.index_bytes}),
                 error.Truncated => self.failText(.Corrupt, null, "zip central directory: Unexpected end of file", .{}),
-                else => if (diagnostic.reason == .trailer)
+                else => if (self.zip_diagnostic.reason == .trailer)
                     self.failText(.Corrupt, null, "zip central directory: Missing end of central directory", .{})
                 else
                     self.failText(.Corrupt, null, "zip central directory: Invalid end of central directory", .{}),
             };
         };
-        self.zip = .{ .bytes = bytes, .owned = owned, .archive = opened, .iterator = undefined };
+        self.zip = .{ .archive = opened, .iterator = undefined };
         const state = &self.zip.?;
         state.iterator = state.archive.iterate();
         var it = state.archive.iterate();
         var count: u64 = 0;
         while (it.next()) |record| {
+            if (self.limits.canceled()) return self.failText(.Canceled, null, "operation canceled", .{});
             try self.countEntry();
             const meta = try self.zipMeta(record);
             try self.chargeIndex(96 + meta.name.len + 48);
@@ -486,7 +485,10 @@ pub const Listing = struct {
         const allowance = (self.limits.total_output -| self.output) +| 1;
         const want: usize = @intCast(@min(out.len, allowance));
         if (self.limits.canceled()) return self.failText(.Canceled, null, "operation canceled", .{});
-        const count = try self.input.read(self, out[0..want]);
+        const count = if (self.decoder) |*decoder| switch (try decoder.read(out[0..want], self.limits.canceled)) {
+            .ok => |count| count,
+            .failed => |failure| return self.decodeFailure(failure),
+        } else try self.input.read(self, out[0..want]);
         self.output +|= count;
         self.input.position += count;
         if (self.output > self.limits.total_output) return self.failText(.Limit, null, "decoded output exceeds {d} bytes", .{self.limits.total_output});
@@ -909,6 +911,7 @@ pub const Listing = struct {
 
 const Input = struct {
     fd: ?c_int = null,
+    reader: ?*std.Io.Reader = null,
     memory: []const u8 = &.{},
     owned: bool = false,
     at: usize = 0,
@@ -916,7 +919,6 @@ const Input = struct {
     pending: std.ArrayList(u8) = .empty,
     pending_at: usize = 0,
     position: u64 = 0,
-    deferred: ?archive_codec.Failure = null,
 
     fn close(input: *Input) void {
         if (input.fd) |fd| _ = std.c.close(fd);
@@ -924,8 +926,12 @@ const Input = struct {
     }
 
     fn rawRead(input: *Input, listing: *Listing, out: []u8) Error!usize {
+        if (input.reader) |reader| {
+            return reader.readSliceShort(out) catch return listing.failText(.Io, null, "reading archive input failed", .{});
+        }
         if (input.fd) |fd| {
             while (true) {
+                if (listing.limits.canceled()) return listing.failText(.Canceled, null, "operation canceled", .{});
                 const count = std.c.read(fd, out.ptr, out.len);
                 const code = std.posix.errno(count);
                 if (code == .INTR) continue;
@@ -934,7 +940,6 @@ const Input = struct {
             }
         }
         const count = @min(out.len, input.memory.len - input.at);
-        if (count == 0 and out.len != 0) if (input.deferred) |failure| return listing.failText(failure.kind, null, "{s}", .{failure.message});
         @memcpy(out[0..count], input.memory[input.at..][0..count]);
         input.at += count;
         return count;
@@ -1067,7 +1072,7 @@ fn listAll(source: Source, format: Format, members: []const []const u8, limits: 
     const gpa = std.testing.allocator;
     var listing: Listing = undefined;
     defer listing.deinit();
-    listing.open(gpa, source, format, .auto, members, limits) catch |err| switch (err) {
+    listing.open(gpa, std.testing.io, source, format, .auto, members, limits) catch |err| switch (err) {
         error.Failed => return try keptFailure(&listing, out),
         else => |other| return other,
     };
