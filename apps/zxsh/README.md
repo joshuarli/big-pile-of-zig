@@ -1136,7 +1136,8 @@ and replay SCSI, ATA, and NVMe replies from a JSON Lines storage fixture.
 With a netlink fixture installed, macOS calls still return their platform
 errors. Ordered network replay returns the Linux-only error. The fake
 settings also reach scripts started by `test.run_xsh`, `test.run_script`,
-and `test.expect`.
+and `test.expect`. The `test.unix_fake` settings reach those same scripts
+and can supply simulated terminal attributes.
 
 ## Differences from XSH
 

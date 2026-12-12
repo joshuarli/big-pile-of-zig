@@ -367,6 +367,7 @@ pub const Call = enum(u32) {
     env_path_entries,
     cli_tokens,
     test_linux_fake,
+    test_unix_fake,
     linux_root_device,
     linux_meminfo,
     linux_modules,
@@ -1877,6 +1878,10 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "sha512", .arg = .str, .labeled = true },
     } },
     .test_linux_fake = .{ .owner = .module, .module = "test", .name = "linux_fake", .output = .unit, .effects = &.{}, .params = &.{
+        .{ .name = "ctx", .arg = .test_context },
+        .{ .name = "settings", .arg = .record, .optional = true },
+    } },
+    .test_unix_fake = .{ .owner = .module, .module = "test", .name = "unix_fake", .output = .unit, .effects = &.{}, .params = &.{
         .{ .name = "ctx", .arg = .test_context },
         .{ .name = "settings", .arg = .record, .optional = true },
     } },

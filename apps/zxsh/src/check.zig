@@ -635,7 +635,7 @@ const StoreRequirement = struct {
     destination: Type,
     value: Type,
     span: Span,
-    kind: enum { field, record_copy, nullable_local, nullable_parameter, nullable_branch, unsigned_local },
+    kind: enum { field, record_copy, record_argument, nullable_local, nullable_parameter, nullable_branch, unsigned_local },
     when_present: ?Type = null,
 };
 
@@ -22834,6 +22834,7 @@ const Checker = struct {
         if (site == .parameter and view.desc(self.solver.resolve(want)) == .variable) try self.allowDeclarationValue(arg);
         const expected = if (context or call_result or checked_handle or closed_callable or want == .pure_handle) want else null;
         const actual = if (site == .grouped_block_tail) try self.checkOperandExpected(arg, expected) else try self.checkExprExpected(arg, expected);
+        if (try self.deferRecordArgument(want, actual, arg.span)) return actual;
         if (site == .parameter and self.facts.table.isOpen(want)) {
             const current = self.facts.table.view();
             if (current.isOptional(want)) {
@@ -24616,14 +24617,19 @@ const Checker = struct {
                 try self.rejectSlicePathOperand(.int, call.span);
                 return .poison;
             }
-            if (requirement.selection == .field and requirement.selection.field.access == .read and self.facts.table.view().isRecord(receiver) and
-                self.facts.table.view().field(receiver, requirement.selection.field.name) == null)
-            {
+            if (requirement.selection == .field and requirement.selection.field.access == .read and receiver != .erased_record) record_copy: {
+                const view = self.facts.table.view();
+                const record = view.isRecord(receiver);
+                if (record and view.field(receiver, requirement.selection.field.name) != null) break :record_copy;
                 // A record copy that adds a field is valid; only same-shape
                 // copies are modelled, so the application is refused.
                 for (info.callOperators()) |operator| {
                     if (operator != .store or operator.store.kind != .record_copy or
                         self.solver.resolve(operator.store.destination) != self.solver.resolve(requirement.types.field_type)) continue;
+                    if (!record) {
+                        try self.mismatch(call.span, .erased_record, receiver);
+                        return .poison;
+                    }
                     try self.unsupported(call.span, "an inferred record copy that adds a field");
                     return .poison;
                 }
@@ -25641,6 +25647,31 @@ const Checker = struct {
         return self.facts.funcs[function].signature != .active;
     }
 
+    fn deferRecordArgument(self: *Checker, want: Type, actual: Type, span: Span) error{OutOfMemory}!bool {
+        const function = self.ctx.func orelse return false;
+        const info = &self.facts.funcs[function];
+        if (info.signature != .active or !self.facts.table.isOpen(actual)) return false;
+        const view = self.facts.table.view();
+        const record = if (want == .erased_record)
+            actual
+        else if (view.isList(want) and view.item(want) == .erased_record and view.isList(actual))
+            view.item(actual)
+        else
+            return false;
+        for (info.projection_requirements.items) |requirement| {
+            if (requirement.selection != .field or self.solver.resolve(requirement.types.receiver) != self.solver.resolve(record)) continue;
+            for (info.operator_requirements.items) |operator| {
+                if (operator != .store or operator.store.kind != .record_copy or
+                    self.solver.resolve(operator.store.destination) != self.solver.resolve(requirement.types.field_type)) continue;
+                try info.operator_requirements.append(self.arena, .{ .store = .{
+                    .destination = want, .value = actual, .span = span, .kind = .record_argument,
+                } });
+                return true;
+            }
+        }
+        return false;
+    }
+
     fn recordNullableStore(self: *Checker, store: StoreRequirement) error{OutOfMemory}!bool {
         const function = self.ctx.func orelse return false;
         const info = &self.facts.funcs[function];
@@ -25686,6 +25717,7 @@ const Checker = struct {
         const view = self.facts.table.view();
         if (view.assignable(store.value, store.destination)) return true;
         switch (store.kind) {
+            .record_argument => try self.mismatch(at, store.destination, store.value),
             .unsigned_local => {
                 if (store.value == .int) return true;
                 const message = try self.diags.fmt("callable application requirement failed: operation requires Int, found {s}", .{try self.typeName(store.value)});

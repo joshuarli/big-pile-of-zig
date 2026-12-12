@@ -5030,11 +5030,13 @@ local/bpoz300-linux-namespaces	local:cases/bpoz300/linux-namespaces.xsh	["--jobs
 local/bpoz300-root-write-conditional	local:cases/bpoz300/root-write-conditional.xsh	[]
 local/bpoz300-linux-network	local:cases/bpoz300/linux-network.xsh	["--jobs", "1"]	{}	xsht-test
 local/bpoz300-linux-storage-transport	local:cases/bpoz300/linux-storage-transport.xsh	["--jobs", "1"]	{}	xsht-test
+local/bpoz300-unix-fake-tty	local:cases/bpoz300/unix-fake-tty.xsh	["--jobs", "1"]	{}	xsht-test
 local/bpoz300-linux-device-fake	local:cases/bpoz300/linux-device-fake.xsh	["--jobs", "1"]	{}	xsht-test
 local/bpoz300-linux-storage-candidates	local:cases/bpoz300/linux-storage-candidates.xsh	["--jobs", "1"]	{}	xsht-test
 local/bpoz300-linux-confinement	local:cases/bpoz300/linux-confinement.xsh	["--jobs", "1"]	{}	xsht-test
 local/bpoz300-linux-records	local:cases/bpoz300/linux-records.xsh	[]
 local/bpoz300-root-write-union-refusal	local:cases/bpoz300/root-write-union-refusal.xsh	[]
 local/bpoz300-linux-replay-inputs	local:cases/bpoz300/linux-replay-inputs.xsh	["--jobs", "1"]	{}	xsht-test
+local/bpoz300-unix-fake-inferred-attrs	local:cases/bpoz300/unix-fake-inferred-attrs.xsh	["--jobs", "1"]	{}	xsht-test
 local/bpoz300-linux-network-effects-refusal	local:cases/bpoz300/linux-network-effects-refusal.xsh	[]
 local/bpoz300-linux-ping-nullable-record	local:cases/bpoz300/linux-ping-nullable-record.xsh	[]

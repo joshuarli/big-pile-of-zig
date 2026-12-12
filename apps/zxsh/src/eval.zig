@@ -49,6 +49,7 @@ const test_mock = @import("test_mock.zig");
 const test_linux_fake = @import("test_linux_fake.zig");
 const linux_storage_candidates = @import("linux_storage_candidates.zig");
 const test_linux_storage = @import("test_linux_storage.zig");
+const test_unix_fake = @import("test_unix_fake.zig");
 const compression = @import("compression.zig");
 const host_ssh = @import("host_ssh.zig");
 const ssh_client = @import("ssh_client.zig");
@@ -245,6 +246,7 @@ pub const Host = struct {
     test_failure: ?*std.Io.Writer = null,
     /// The `linux` test fake a native test passed to this nested script.
     linux_fake: ?test_linux_fake.Fake = null,
+    unix_fake: ?test_unix_fake.Fake = null,
 };
 
 pub const preparation_observation_env = "ZXSH_TEST_PREPARATION_OBSERVATION";
@@ -2149,6 +2151,7 @@ const Machine = struct {
     test_mocks: test_mock.Registry(Slot) = .{},
     net_jobs: NetJobs = .{},
     linux_fake: ?test_linux_fake.Fake = null,
+    unix_fake: ?test_unix_fake.Fake = null,
 
     /// Releases every value still held, by any frame or global.
     fn activeEnv(self: *Machine) *const std.process.Environ.Map {
@@ -7879,11 +7882,12 @@ const Machine = struct {
         return null;
     }
 
-    /// `test.linux_fake`: settings in key order, as XSH reads them; a rejected
-    /// one leaves the installed fake unchanged.
-    fn installLinuxFake(self: *Machine, args: HostOperands, span: u32) Error!Slot {
-        const kind = "test-linux-fake";
-        var fake: test_linux_fake.Fake = .{};
+    fn installHostFake(self: *Machine, call: host_api.Call, args: HostOperands, span: u32) Error!Slot {
+        const linux = call == .test_linux_fake;
+        const module = if (linux) "linux" else "unix";
+        const kind = if (linux) "test-linux-fake" else "test-unix-fake";
+        var linux_fake: test_linux_fake.Fake = .{};
+        var unix_fake: test_unix_fake.Fake = .{};
         if (args.get(1)) |settings| {
             const record = settings.record;
             const sorted = try self.heap.alloc(usize, record.names.len);
@@ -7901,30 +7905,37 @@ const Machine = struct {
                     .str => |text| text.bytes,
                     .path => |path| path.bytes,
                     .int => |number| try std.fmt.allocPrint(self.arena, "{d}", .{number}),
-                    else => return self.failureValue(try std.fmt.allocPrint(self.arena, "linux fake setting `{s}` must be Str, Int, or Path, found {s}", .{ key, slotTypeName(value) }), kind, span),
+                    else => return self.failureValue(try std.fmt.allocPrint(self.arena, "{s} fake setting `{s}` must be Str, Int, or Path, found {s}", .{ module, key, slotTypeName(value) }), kind, span),
                 };
-                if (try fake.set(self.arena, key, text)) |message| return self.failureValue(message, kind, span);
+                const rejected = if (linux)
+                    try linux_fake.set(self.arena, key, text)
+                else
+                    try unix_fake.set(self.arena, self.host.io, key, text);
+                if (rejected) |message| return self.failureValue(message, kind, span);
             }
         }
-        self.linux_fake = fake;
+        if (linux) self.linux_fake = linux_fake else self.unix_fake = unix_fake;
         return self.successValue(.unit);
     }
 
     /// Appends one line to the fake's `log` file, creating its parent
     /// directories; a failure stops the script, as in XSH.
     fn linuxFakeLog(self: *Machine, fake: *const test_linux_fake.Fake, op: []const u8, fields: []const test_linux_fake.Field, span: u32) (Error || error{Failed})!void {
-        const path = fake.get("log") orelse return;
+        return self.appendFakeLog(fake.get("log") orelse return, "linux-fake-log", op, fields, span);
+    }
+
+    fn appendFakeLog(self: *Machine, path: []const u8, kind: []const u8, op: []const u8, fields: []const test_linux_fake.Field, span: u32) (Error || error{Failed})!void {
         const line = try test_linux_fake.logLine(self.heap, op, fields);
         defer self.heap.free(line);
         if (std.fs.path.dirname(path)) |parent| {
             const made = try makeDirectory(self.heap, parent, true);
-            if (made != .SUCCESS) return self.linuxFakeLogFailure(made, span);
+            if (made != .SUCCESS) return self.fakeLogFailure(kind, made, span);
         }
         const name = try self.heap.dupeSentinel(u8, path, 0);
         defer self.heap.free(name);
         const fd = switch (hostOpen(name, .{ .ACCMODE = .WRONLY, .CREAT = true, .APPEND = true, .CLOEXEC = true }, 0o666)) {
             .fd => |fd| fd,
-            .errno => |code| return self.linuxFakeLogFailure(code, span),
+            .errno => |code| return self.fakeLogFailure(kind, code, span),
         };
         defer _ = std.c.close(fd);
         var written: usize = 0;
@@ -7932,13 +7943,82 @@ const Machine = struct {
             const count = std.c.write(fd, line[written..].ptr, line.len - written);
             const code = std.posix.errno(count);
             if (code == .INTR) continue;
-            if (code != .SUCCESS) return self.linuxFakeLogFailure(code, span);
+            if (code != .SUCCESS) return self.fakeLogFailure(kind, code, span);
             written += @intCast(count);
         }
     }
 
-    fn linuxFakeLogFailure(self: *Machine, code: std.posix.E, span: u32) (Error || error{Failed}) {
-        return self.fail(.{ .runtime_error = .{ .kind = "linux-fake-log", .message = try osErrorMessage(self.arena, code), .span = span } });
+    fn fakeLogFailure(self: *Machine, kind: []const u8, code: std.posix.E, span: u32) (Error || error{Failed}) {
+        return self.fail(.{ .runtime_error = .{ .kind = kind, .message = try osErrorMessage(self.arena, code), .span = span } });
+    }
+
+    fn appendTestFakeArgs(self: *Machine, argv: *std.ArrayList([]const u8), module: []const u8, keys: []const []const u8, values: []const ?[]const u8) Error!void {
+        try argv.appendSlice(self.heap, &.{ "--fake", module });
+        for (keys, values) |key, setting| {
+            const text = setting orelse continue;
+            const word = try std.fmt.allocPrint(self.arena, "{s}.{s}={s}", .{ module, key, text });
+            try argv.appendSlice(self.heap, &.{ "--fake", word });
+        }
+    }
+
+    fn unixFake(self: *const Machine) ?*const test_unix_fake.Fake {
+        if (self.unix_fake) |*fake| return fake;
+        if (self.host.unix_fake) |*fake| return fake;
+        return null;
+    }
+
+    fn unixFakeCall(self: *Machine, fake: *const test_unix_fake.Fake, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!?Slot {
+        switch (call) {
+            .unix_id => {
+                try self.unixFakeLog(fake, "id", &.{}, span);
+                const view: ir.types.View = .{ .descs = self.p.types };
+                const fields = view.desc(view.desc(result_type).result).record;
+                const group_fields = view.desc(view.desc(fields[3].ty).list).record;
+                const zero: Slot = .{ .int = 0 };
+                const group: Slot = .{ .record = try self.newRecord(group_fields, &.{ zero, staticText("root") }) };
+                defer self.release(group);
+                const groups: Slot = .{ .list = try self.newList(&.{&.{group}}, 0) };
+                defer self.release(groups);
+                const supplementary: Slot = .{ .list = try self.newList(&.{&.{zero}}, 0) };
+                defer self.release(supplementary);
+                return try self.rootObservationRecord(result_type, &.{ zero, zero, zero, groups, supplementary, zero });
+            },
+            .unix_set_hostname => {
+                try self.unixFakeLog(fake, "set_hostname", &.{.{ .name = "hostname", .value = .{ .text = args.get(0).?.str.bytes } }}, span);
+                return try self.successValue(.unit);
+            },
+            .unix_uptime_seconds => {
+                if (fake.replay != null)
+                    return try self.failureValue("this unix entry is not covered by the replay and would reach the host", "unix-fake-replay", span);
+                return null;
+            },
+            .unix_tty => {
+                const tty = fake.get("tty") orelse "/dev/tty";
+                try self.unixFakeLog(fake, "tty", &.{.{ .name = "tty", .value = .{ .text = tty } }}, span);
+                return try self.successValue(try self.ownStr(try self.heap.dupe(u8, tty)));
+            },
+            .unix_tty_attrs, .unix_set_tty_attrs => {
+                const get = call == .unix_tty_attrs;
+                var number: [24]u8 = undefined;
+                const fd = std.fmt.bufPrint(&number, "{d}", .{args.optionalInt(if (get) 0 else 1) orelse 0}) catch unreachable;
+                try self.unixFakeLog(fake, call.signature().name, &.{.{ .name = "fd", .value = .{ .text = fd } }}, span);
+                if (!get) return try self.successValue(.unit);
+                const chars: Slot = .{ .list = try self.newList(&.{}, 0) };
+                defer self.release(chars);
+                const zero: Slot = .{ .int = 0 };
+                const off: Slot = .{ .boolean = false };
+                return try self.rootObservationRecord(result_type, &.{ zero, chars, off, off, zero, zero, zero, zero, zero, zero, .{ .boolean = true } });
+            },
+            else => return null,
+        }
+    }
+
+    fn unixFakeLog(self: *Machine, fake: *const test_unix_fake.Fake, op: []const u8, fields: []const test_linux_fake.Field, span: u32) (Error || error{Failed})!void {
+        if (fake.replay) |replay| {
+            if (try replay.step(self.arena, op, fields)) |message|
+                return self.fail(.{ .runtime_error = .{ .kind = "unix-fake-replay", .message = message, .span = span } });
+        }
+        if (fake.get("log")) |path| try self.appendFakeLog(path, "unix-fake-log", op, fields, span);
     }
 
     /// The answer of a `linux` call the installed fake serves, or null for a
@@ -9352,11 +9432,12 @@ const Machine = struct {
         defer buffer.deinit();
         const scratch = buffer.allocator();
         if (self.linuxFake()) |fake| if (try self.linuxFakeCall(scratch, fake, call, args, result_type, span)) |value| return value;
+        if (self.unixFake()) |fake| if (try self.unixFakeCall(fake, call, args, result_type, span)) |value| return value;
         switch (call) {
             .process_argv_words => return self.argvWords(args.get(0).?.str.bytes, span),
             .test_mock => return self.installMock(args, span),
             .test_calls => return self.recordedCalls(if (args.get(1)) |op| op.str.bytes else "", result_type),
-            .test_linux_fake => return self.installLinuxFake(args, span),
+            .test_linux_fake, .test_unix_fake => return self.installHostFake(call, args, span),
             .archive_compress, .archive_decompress, .archive_decompress_bytes => return self.archiveCodecCall(call, args, result_type, scratch, span),
             .path_with_ext => return self.ownPath(try withExtension(self.heap, args.path(0), args.get(1).?.str.bytes)),
             .path_ext => {
@@ -10291,7 +10372,7 @@ const Machine = struct {
             },
             .unix_exec_env => {
                 const result = try self.execEnv(scratch, args, span);
-                result.result_fail.origin = null;
+                if (result == .result_fail) result.result_fail.origin = null;
                 return result;
             },
             .process_which => {
@@ -10896,12 +10977,28 @@ const Machine = struct {
             _ = std.c.sigaddset(&blocked, @enumFromInt(number));
         };
 
-        const cwd = if (plan[2] == .path) try self.hostPath(scratch, plan[2].path.bytes) else try scratch.dupeSentinel(u8, self.cwd, 0);
         const target = commandWord(plan[0]);
+        const words = plan[1].list.items.items;
+        if (self.unixFake()) |fake| {
+            if (words.len == 0) return self.propagate("argv-empty", "argv must include argv[0], the child program name", span);
+            const command = try lossyUtf8(scratch, target);
+            var display: std.Io.Writer.Allocating = .init(scratch);
+            try display.writer.writeAll(command);
+            for (words[1..]) |word| {
+                try display.writer.writeByte(' ');
+                try display.writer.writeAll(try lossyUtf8(scratch, commandWord(word)));
+            }
+            try self.unixFakeLog(fake, "exec_env", &.{
+                .{ .name = "command", .value = .{ .text = command } },
+                .{ .name = "argv", .value = .{ .text = display.written() } },
+                .{ .name = "argv0", .value = .{ .text = argv0 orelse "" } },
+            }, span);
+            return self.successValue(.unit);
+        }
+        const cwd = if (plan[2] == .path) try self.hostPath(scratch, plan[2].path.bytes) else try scratch.dupeSentinel(u8, self.cwd, 0);
         const resolution = try self.resolveExec(scratch, cwd, target, path);
         const executable = if (resolution == .path) resolution.path else return self.execResolutionFailure(scratch, resolution, target, span);
 
-        const words = plan[1].list.items.items;
         if (words.len == 0) return self.propagate("argv-empty", "argv must include argv[0], the child program name", span);
         const argv = try scratch.allocSentinel(?[*:0]const u8, words.len + 1, null);
         argv[0] = "/bin/sh";
@@ -18696,11 +18793,12 @@ const Machine = struct {
             return self.propagate("test-run-xsh", "failed to write the script", inst.span);
         var argv: std.ArrayList([]const u8) = .empty;
         defer argv.deinit(self.heap);
-        if (self.linuxFake()) |fake| {
-            try argv.appendSlice(self.heap, &.{ self.host.executable, test_linux_fake.run_command, "--fake", "linux" });
-            for (test_linux_fake.keys, fake.values) |key, setting| if (setting) |text| {
-                try argv.appendSlice(self.heap, &.{ "--fake", try std.fmt.allocPrint(self.arena, "linux.{s}={s}", .{ key, text }) });
-            };
+        const linux_fake = self.linuxFake();
+        const unix_fake = self.unixFake();
+        if (linux_fake != null or unix_fake != null) {
+            try argv.appendSlice(self.heap, &.{ self.host.executable, test_linux_fake.run_command });
+            if (linux_fake) |fake| try self.appendTestFakeArgs(&argv, "linux", &test_linux_fake.keys, &fake.values);
+            if (unix_fake) |fake| try self.appendTestFakeArgs(&argv, "unix", &test_unix_fake.keys, &fake.values);
         } else try argv.append(self.heap, host.xsh_bin);
         const script_index = argv.items.len;
         try argv.appendSlice(self.heap, &.{ path, "--" });
