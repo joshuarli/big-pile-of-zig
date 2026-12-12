@@ -5068,3 +5068,4 @@ local/bpoz235/env-failure	local:cases/bpoz235/env-failure.xsh	["tests/env-failur
 local/bpoz235/run-typed	local:cases/bpoz235/run-typed.xsh	[]
 local/bpoz235/run-typed-failure	local:cases/bpoz235/run-typed-failure.xsh	[]
 local/bpoz235/run-nominal	local:cases/bpoz235/run-nominal.xsh	[]
+local/bpoz263/print-test	local:cases/bpoz263/print-test.xsh	[]

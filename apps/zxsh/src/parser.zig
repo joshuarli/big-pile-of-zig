@@ -7025,7 +7025,7 @@ fn isIdentText(word: []const u8) bool {
 
 fn bareWord(word: []const u8) ast.BareWord {
     if (isIdentText(word)) return .ident;
-    if (std.mem.indexOfScalar(u8, word, '.') != null) return .dotted;
+    if (std.mem.indexOfAny(u8, word, ".[") != null) return .dotted;
     if (std.mem.indexOfScalar(u8, word, '-') == null) return .other;
     if (!std.ascii.isAlphabetic(word[0]) and word[0] != '_') return .other;
     for (word) |c| if (!std.ascii.isAlphanumeric(c) and c != '_' and c != '-') return .other;

@@ -10093,7 +10093,10 @@ const Checker = struct {
                             .message = message,
                             .span = word.span,
                             .label = message,
-                            .help = try self.diags.fmt("use `$` shorthand -> ${s}", .{text}),
+                            .help = if (std.mem.indexOfScalar(u8, text, '[') != null)
+                                try self.diags.fmt("use `$` shorthand -> ${{{s}}}", .{text})
+                            else
+                                try self.diags.fmt("use `$` shorthand -> ${s}", .{text}),
                         });
                         continue;
                     },
