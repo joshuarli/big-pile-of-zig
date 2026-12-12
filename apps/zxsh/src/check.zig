@@ -8808,6 +8808,13 @@ const Checker = struct {
                 try self.unsupported(value.span, "this `env` value");
                 return false;
             };
+            if (self.facts.table.desc(ty) == .list) {
+                const item = self.solver.resolve(self.itemOf(ty));
+                if (self.facts.table.desc(item) == .variable) {
+                    try self.unifyTypes(.path, item, value.span);
+                    return true;
+                }
+            }
             const info = &self.facts.funcs[function];
             const guarded = self.isPresencePayload(info, ty) or try self.inferredPresence(value);
             if (guarded) try self.facts.guarded_env_values.put(self.arena, value.id, {});
