@@ -467,6 +467,7 @@ pub const ResultConstructor = struct { side: enum { ok, err }, span: Span };
 pub const ScalarMatchArm = struct {
     constructor: ?ResultConstructor = null,
     pattern: ?*Expr,
+    structural_pattern: ?StructuralPattern = null,
     alternatives: []const *Expr = &.{},
     wildcard: bool = false,
     binding: ?ErrorBinding = null,
@@ -477,6 +478,11 @@ pub const ScalarMatchArm = struct {
     error_literals: []const ErrorFieldLiteral = &.{},
     guard: ?*Expr = null,
     value: *Expr,
+};
+
+pub const StructuralPattern = union(enum) {
+    list: ListPattern,
+    record: struct { span: Span, fields: []const ErrorFieldLiteral },
 };
 
 pub const BindingField = struct {
@@ -634,7 +640,12 @@ pub const ListPattern = struct {
     tail: ?struct { name: Span, pattern: Span },
     span: Span,
 
-    pub const Element = union(enum) { literal: *Expr, binding: Span, discard };
+    pub const Element = union(enum) {
+        literal: *Expr,
+        binding: Span,
+        result: struct { constructor: ResultConstructor, binding: ?Span },
+        discard,
+    };
 };
 
 pub const IfPattern = union(enum) {

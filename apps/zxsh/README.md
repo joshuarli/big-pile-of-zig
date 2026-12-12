@@ -195,7 +195,8 @@ and 8,192 items) and nothing is live at the end.
 - Strings: `"""..."""`, `r"..."` and `r"""..."""`, with block layout.
   `Str.parse_int()` and `Str.parse_uint()` return `Result[Int]` values that
   can be stored, matched, forwarded or propagated. `parse_uint()` accepts
-  unsigned decimal text within the `Int` range. `Str.byte_slice(offset,
+  unsigned decimal text within the `Int` range. A string cast with `as UInt`
+  uses the same parser and produces a `UInt` value. `Str.byte_slice(offset,
   length:)` takes UTF-8 byte offsets and checks both boundaries. Omitting
   `length` takes the remainder of the string.
 - Paths support `p"..."`, interpolated `fp"..."`, `Path(text)`, bytewise equality
@@ -418,9 +419,11 @@ and 8,192 items) and nothing is live at the end.
   parameter produce `Any` and raise `missing-field` for an absent field.
   Use `.require(Schema)` to check an erased record against the fields in a
   concrete schema. A scalar expectation can supply the target for
-  `value.require()?` in a typed binding or value branch. The Result from
-  `.require(Schema)` can be stored, matched or
-  propagated with `?`. Nested records, lists and optional fields are checked.
+  `value.require()?` in a typed binding or value branch. A `Result[T]` binding
+  can supply the schema for `value.require()`. An explicit schema can name a
+  union of scalar types. The Result from `.require(Schema)` can be stored,
+  matched or propagated with `?`. Nested records, lists and optional fields
+  are checked.
   A string key with `in` or `not in` tests whether the record has that field.
   On a checked record, a constant string key for a known field preserves
   its declared type through indexing and `.get(key)`. The method returns
@@ -606,6 +609,14 @@ and 8,192 items) and nothing is live at the end.
   matching arm. Literal patterns can be joined with `|`, including a `_`
   alternative. An integer match used as a value requires a catch-all arm.
   An incomplete statement match can finish without taking an arm.
+  List arms check the length before testing elements or binding captures,
+  including a trailing rest binding. A guard runs with the captures in scope.
+  A list match can cover every length with an unguarded catch-all or with
+  unguarded `[]` and `[head, ..]` arms. List patterns can also bind Result
+  payloads with `Ok(name)` and `Err(name)`. The rest of a `NonEmpty[T]` value
+  has type `List[T]` and can be empty.
+  Record arms and `is` can test literal fields of checked records.
+  A record pattern after `is` cannot bind names.
   A two-arm Result match expression evaluates its subject once and returns
   the value of its selected arm. Both arms can bind or discard the payload.
   A match expression can name a variant, bind its fields and test named
