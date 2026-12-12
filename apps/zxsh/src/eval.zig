@@ -2742,9 +2742,14 @@ const Machine = struct {
 
     fn namedFailureLabel(self: *Machine, value: *const TypedError) Error![]const u8 {
         const identity: ErrorVariantIdentity = .{ .family = value.family, .variant = value.variant };
-        if (self.named_failure_labels.get(identity)) |label| return label;
         const family = self.p.types[@intFromEnum(value.family)].error_family;
         const variant = family.variants[value.variant];
+        for (variant.fields, value.fields) |field, payload| {
+            if (field.ty == .str and std.mem.eql(u8, field.name, "kind")) {
+                return self.arena.dupe(u8, payload.str.bytes);
+            }
+        }
+        if (self.named_failure_labels.get(identity)) |label| return label;
         const label = try std.fmt.allocPrint(self.arena, "{s}.{s}", .{ family.name, variant.name });
         try self.named_failure_labels.put(self.arena, identity, label);
         return label;

@@ -982,6 +982,8 @@ Each item is a `Result[Any, CodecError]`. Invalid JSON lines and CSV or
 TSV rows can be followed by valid items. A malformed YAML document or
 table header ends the stream. `codec.read_all` opens a separate reader
 for each call and includes the input path in codec errors.
+`template.render(source, data)` parses the whole template before
+rendering. Syntax and render errors carry the source line and column.
 The `table.print` stage renders lists of records. It accepts an optional
 `columns` list, leaves missing fields blank, and wraps cells to fit
 the terminal width. It evaluates the source before its options.

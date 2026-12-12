@@ -1004,8 +1004,10 @@ pub const Facts = struct {
     scalar_pattern_variants: std.AutoHashMapUnmanaged(*const ast.Expr, u32) = .empty,
     scalar_dynamic_enums: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, Type) = .empty,
     scalar_type_patterns: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, Type) = .empty,
+    scalar_type_schema_tests: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, Type) = .empty,
     module_keys: std.AutoHashMapUnmanaged(u32, []const []const u8) = .empty,
     constructor_arms: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, ConstructorPayload) = .empty,
+    erased_result_matches: std.AutoHashMapUnmanaged(u32, struct { narrowed: Type, checked: Type }) = .empty,
     scalar_nonerror_facets: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, void) = .empty,
     scalar_error_variants: std.AutoHashMapUnmanaged(*const ast.Expr, u32) = .empty,
     scalar_failure_variants: std.AutoHashMapUnmanaged(*const ast.Expr, struct { family: Type, variant: u32 }) = .empty,
@@ -1510,6 +1512,7 @@ const Checker = struct {
     /// Each module's declared types by name, indexing `type_decls`.
     module_types: []std.StringHashMapUnmanaged(u32) = &.{},
     module_names: []const []const u8 = &.{},
+    template_module: ?u32 = null,
     /// Each module's identity path, which qualifies its type names in
     /// diagnostics as Rust XSH prints them.
     module_paths: []const []const u8 = &.{},
@@ -1628,7 +1631,8 @@ const Checker = struct {
     fn run(self: *Checker, modules: []const Module, order: []const u32) error{OutOfMemory}!void {
         const names = try self.arena.alloc([]const u8, modules.len);
         const paths = try self.arena.alloc([]const u8, modules.len);
-        for (modules, names, paths) |module, *name, *path| {
+        for (modules, names, paths, 0..) |module, *name, *path, index| {
+            if (module.file.embedded_template) self.template_module = @intCast(index);
             name.* = std.fs.path.stem(module.file.absolute);
             path.* = module.file.absolute;
         }
@@ -8859,7 +8863,14 @@ const Checker = struct {
                 subject = self.solver.resolve(subject);
             }
         }
-        const constructed: ?struct { ok: Type, err: Type } = if (hasConstructorArm(match.arms)) switch (self.facts.table.desc(subject)) {
+        const erased_result = subject == .any and hasConstructorArm(match.arms);
+        if (erased_result) {
+            const result_type = try self.facts.table.result(self.arena, .any);
+            try self.facts.erased_result_matches.put(self.arena, expression.id, .{ .narrowed = result_type, .checked = try self.facts.table.result(self.arena, result_type) });
+        }
+        const constructed: ?struct { ok: Type, err: Type } = if (erased_result)
+            .{ .ok = .any, .err = try self.facts.table.errorValue(self.arena) }
+        else if (hasConstructorArm(match.arms)) switch (self.facts.table.desc(subject)) {
             .result => |item| .{ .ok = item, .err = try self.facts.table.errorValue(self.arena) },
             .typed_result => |result| .{ .ok = result.item, .err = result.failure },
             else => {
@@ -8879,14 +8890,20 @@ const Checker = struct {
         @memset(covered, false);
         var joined: ?Type = null;
         for (match.arms) |*arm| {
-            if (constructed != null and (has_else or (ok_covered and err_covered) or (if (arm.constructor) |constructor| (if (constructor.side == .ok) ok_covered else err_covered) else false)))
+            if (constructed != null and (has_else or (!erased_result and ok_covered and err_covered) or (if (arm.constructor) |constructor| (if (constructor.side == .ok) ok_covered else err_covered) else false)))
                 return self.unsupportedTypeExpr(expression, "an unreachable match arm");
             try self.pushScope();
             defer self.popScope();
             if (arm.type_pattern) |pattern| {
                 const ty = try self.resolveType(pattern);
                 if (ty == .poison) return .poison;
-                if (constructed != null or subject != .any or !ty.isScalar()) return self.unsupportedTypeExpr(expression, "this match type pattern");
+                const view = self.facts.table.view();
+                const desc = view.desc(ty);
+                const schema = ty == .erased_record or desc == .list or desc == .map;
+                if (constructed != null or subject != .any or (!ty.isScalar() and ty != .null and !schema) or (schema and heldNominal(view, ty, 0) != null)) {
+                    return self.unsupportedTypeExpr(expression, "this match type pattern");
+                }
+                if (schema) try self.facts.scalar_type_schema_tests.put(self.arena, arm, try self.facts.table.result(self.arena, ty));
                 try self.facts.scalar_type_patterns.put(self.arena, arm, ty);
             }
             if (arm.constructor) |constructor| {
@@ -9064,7 +9081,7 @@ const Checker = struct {
         if (statement) return .unit;
         if (partial) return value_type;
         if (constructed != null) {
-            if (!has_else and !(ok_covered and err_covered)) return self.nonExhaustiveValueMatch(expression, match.subject.span);
+            if (!has_else and (erased_result or !(ok_covered and err_covered))) return self.nonExhaustiveValueMatch(expression, match.subject.span);
             return value_type;
         }
         if (mixed_error_families) return if (has_else) .poison else self.nonExhaustiveValueMatch(expression, match.subject.span);
@@ -17757,6 +17774,14 @@ const Checker = struct {
 
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, result_expected: ?Type) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
+        if (std.mem.eql(u8, module, "template") and std.mem.eql(u8, m.name, "render")) {
+            if (self.template_module) |index| {
+                const target = self.exportedFunc(index, m.name).?;
+                const result = try self.checkCall(e, target, m.args, m.named, null, if (propagated) null else result_expected);
+                self.facts.builtins[e.id] = .module_call;
+                return result;
+            }
+        }
         if (std.mem.eql(u8, module, "fs") and std.mem.eql(u8, m.name, "write")) {
             return self.rejectRemovedFsWrite(e, m.args, m.named, propagated);
         }

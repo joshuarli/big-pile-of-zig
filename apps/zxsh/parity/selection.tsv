@@ -5038,3 +5038,6 @@ local/bpoz298-codec-sequence-limits	local:cases/bpoz298/codec-sequence-limits.xs
 local/bpoz298-codec-sequence-decode	local:cases/bpoz298/codec-sequence-decode.xsh	[]
 local/bpoz298-codec-error-context	local:cases/bpoz298/codec-error-context.xsh	[]
 local/bpoz298-codec-any-conditional	local:cases/bpoz298/codec-any-conditional.xsh	[]
+local/bpoz298-template-render	local:cases/bpoz298/template-render.xsh	[]
+local/bpoz298-template-constructs	local:cases/bpoz298/template-constructs.xsh	[]
+local/bpoz298-json-type-matches	local:cases/bpoz298/json-type-matches.xsh	[]
