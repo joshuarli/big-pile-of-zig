@@ -2600,6 +2600,7 @@ const Lowerer = struct {
             current = child;
         }
         const wanted = self.typeOf(target);
+        var wrote_in_place = false;
         if (op == .set and self.slots.items[value] != wanted and self.facts.table.view().recordUintConvertible(self.slots.items[value], wanted)) {
             const converted = try self.temp(wanted);
             const message = try self.string("assignment violates UInt constraint in Record");
@@ -2616,6 +2617,7 @@ const Lowerer = struct {
                 .set => unreachable,
             };
             const in_place_local = steps.items.len == 0 and ref == .local and operation == .list_concat and self.slots.items[ref.local] == wanted;
+            if (in_place_local) wrote_in_place = true;
             const result = if (in_place_local) ref.local else try self.temp(if (wanted == .uint) .int else wanted);
             try self.emit(.{ .op = operation, .a = result, .b = current, .c = value, .span = if (operation == .list_concat or operation == .concat) ir.none else try self.spanAssignment(statement.span) });
             value = result;
@@ -2628,6 +2630,7 @@ const Lowerer = struct {
         for (steps.items, 0..) |step, step_index| {
             const parent_type = self.slots.items[step.parent];
             const in_place_local = step_index + 1 == steps.items.len and ref == .local and step.parent == ref.local and step.expr.kind == .index;
+            if (in_place_local) wrote_in_place = true;
             const result = if (in_place_local) ref.local else try self.temp(parent_type);
             switch (step.expr.kind) {
                 .field => |field| {
@@ -2638,6 +2641,9 @@ const Lowerer = struct {
                 else => unreachable,
             }
             value = result;
+        }
+        if (wrote_in_place and self.cleanup_depth -| self.slot_depths.items[ref.local] != 0) {
+            try self.emit(.{ .op = .copy, .a = ref.local, .b = ref.local });
         }
         try self.write(ref, value);
     }
