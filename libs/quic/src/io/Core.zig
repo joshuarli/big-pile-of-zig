@@ -1337,13 +1337,19 @@ test "RFC 9002 §6.1.2, a loss timer's STREAM data leaves in the same turn, with
     // Packet 1, a PING, arrives and is acknowledged. Packet 0 is short of the
     // packet threshold, so only the loss timer declares it lost, once the time
     // threshold passes; and then nothing is left in flight to arm a probe.
+    try testing.expectEqual(@as(u64, 0), f.sent[0][2][0].packet_number);
+    const sent_first = f.sent[0][2][0].time_sent;
+    // A scheduler stall between the two sends, as on a loaded host, must not
+    // move the ping's recorded send time off packet 0's.
+    try io.sleep(.fromMilliseconds(80), .awake);
     var ping: [64]u8 = undefined;
-    const length = try f.core.conn.writeFrames(.app, &.{0x01}, &ping, .data(f.core.clock()));
+    const length = try f.core.conn.writeFrames(.app, &.{0x01}, &ping, .data(sent_first + std.time.ns_per_ms));
     // §5.2: the first sample *sets* the estimate, so it cannot be seeded. Give
-    // the ping a 300 ms round trip on the machine's own clock instead. A
-    // loopback round trip is microseconds, which leaves the loss delay at the
-    // 1 ms granularity and lets a slow scheduler declare packet 0 lost at the
-    // ACK, before the timer this test is about can ever be armed.
+    // the ping a 300 ms round trip on the machine's own clock instead. The
+    // loss delay is 9/8 of that round trip, and packet 0 is older than the
+    // ping by the 1 ms recorded above, so packet 0 stays inside the delay at
+    // the ACK however long the host stalls between the sends, and only the
+    // timer this test is about can declare it lost.
     f.core.origin = Io.Timestamp.subDuration(f.core.origin, .fromMilliseconds(300));
     try f.acknowledge(ping[0..length]);
     const due = f.core.recovery.deadline(f.core.conn.recoveryOptions());
