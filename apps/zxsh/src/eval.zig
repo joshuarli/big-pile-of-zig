@@ -16558,8 +16558,16 @@ const Machine = struct {
                     _ = try self.environmentBytes(s[inst.b], &joined, inst.span, .assignment);
                     self.store(&s[inst.a], try self.ownStr(try joined.toOwnedSlice(self.heap)));
                 },
-                .spawn => try self.spawnChild(s, inst),
-                .process_call => try self.processCall(s, inst),
+                .spawn, .process_call => {
+                    if (inst.op == .spawn) try self.spawnChild(s, inst) else try self.processCall(s, inst);
+                    if ((inst.op == .spawn or inst.c == @intFromEnum(ir.ProcessCall.wait)) and s[inst.a] == .result_fail) {
+                        const failure = s[inst.a].result_fail;
+                        const result_type = self.p.slot_types[f.slots.start + inst.a];
+                        const family = self.p.types[@intFromEnum(result_type)].typed_result.failure;
+                        const variant = @import("types.zig").processErrorVariant(failure.kindName());
+                        if (failure.typed == null) failure.typed = try self.messageErrorPayload(family, variant, (try failure.detail.display(self.arena)).bytes);
+                    }
+                },
                 .process_exit_code => {
                     if (s[inst.b] == .result_fail) return self.failedStatusMethod(if (inst.c == 1) "shell_code" else "exit_code", inst.span);
                     if (inst.c == 1) switch (s[inst.b].process_status) {

@@ -12268,7 +12268,7 @@ const Checker = struct {
                     },
                 }
                 if (self.ctx.kind != .pure) try self.requireEffect(.process, e.span, "`spawn` requires the `process` effect");
-                return self.facts.table.result(self.arena, .process_handle);
+                return self.facts.table.typedResult(self.arena, .process_handle, try self.facts.table.processError(self.arena));
             },
             .wait => |target| {
                 var denied = false;
@@ -12290,7 +12290,7 @@ const Checker = struct {
                 if (self.isList(ty)) {
                     try self.mismatch(target.span, .process_handle, self.itemOf(ty));
                     if (denied) return .poison;
-                    return self.facts.table.result(self.arena, try self.facts.table.list(self.arena, .process_status));
+                    return self.facts.table.typedResult(self.arena, try self.facts.table.list(self.arena, .process_status), try self.facts.table.processError(self.arena));
                 }
                 switch (ty) {
                     .process_handle, .poison => {},
@@ -12305,7 +12305,7 @@ const Checker = struct {
                     },
                 }
                 if (denied) return .poison;
-                return self.facts.table.result(self.arena, .process_status);
+                return self.facts.table.typedResult(self.arena, .process_status, try self.facts.table.processError(self.arena));
             },
             .record => |fields| {
                 if (opaqueRecordLiteralMessage(result_expected orelse .poison)) |message| {
@@ -18844,7 +18844,9 @@ const Checker = struct {
                 const untyped_failure = outward_failure and (context == .result or (self.ctx.kind == .proc and self.ctx.ret == .unit));
                 if (untyped_failure) self.facts.outward_error = try self.facts.table.errorValue(self.arena);
                 if (untyped_failure and self.ctx.ret == .unit and result.item != .unit) self.facts.outward_unit_result = try self.facts.table.result(self.arena, .unit);
-                if (self.ctx.inferred_proc and !self.ctx.in_default and result.failure == .str) {
+                if (self.facts.table.view().isProcessResult(ty) and (self.ctx.inferred_proc or self.ctx.in_defer) and !self.ctx.in_default) {
+                    if (self.ctx.inferred_proc and self.ctx.return_reachable and !self.ctx.in_defer) self.ctx.inferred_process_failure = true;
+                } else if (self.ctx.inferred_proc and !self.ctx.in_default and result.failure == .str) {
                     try self.noteInferredFailure(.string, at);
                 } else if (self.ctx.inferred_proc and !self.ctx.in_default and nominal) {
                     try self.noteInferredFailure(.nominal, at);
@@ -21810,7 +21812,7 @@ const Checker = struct {
                 if (!self.ctx.inferred_pure and self.ctx.authored_error == null) {
                     self.ctx.authored_error = .{ .success = success, .payload = payload, .span = e.span };
                 }
-                const ordinary_failure = self.ctx.inferred_failure == .ordinary;
+                const ordinary_failure = self.ctx.inferred_failure == .ordinary or (self.ctx.inferred_process_failure and nominal_failure and !types.isProcessErrorFamily(self.facts.table.desc(payload).error_family));
                 if (!self.ctx.inferred_pure) try self.noteInferredFailure(.ordinary, e.span);
                 if (self.ctx.inferred_pure) {
                     try self.ctx.inferred_pure_error_items.append(self.arena, success);

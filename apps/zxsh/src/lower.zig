@@ -5970,7 +5970,8 @@ const Lowerer = struct {
         const typed = self.facts.table.desc(self.slots.items[value]) == .typed_result;
         const returns = self.facts.table.desc(self.current_return);
         const outward: ?ir.Type = if (returns == .result) self.current_return else if (self.current_return == .unit and item != .unit and self.instance != null and self.facts.funcs[self.instance.?.func].decl.kind == .proc) self.facts.outward_unit_result else null;
-        if (typed and !in_stream and self.recovery == null and outward != null) {
+        const process_to_error = returns == .result and self.facts.table.view().isProcessResult(self.slots.items[value]);
+        if (typed and !process_to_error and !in_stream and self.recovery == null and outward != null) {
             const failure_type = self.facts.table.desc(self.slots.items[value]).typed_result.failure;
             if (failure_type == .str or self.facts.table.desc(failure_type) == .error_family) {
                 const failed = try self.temp(.bool);

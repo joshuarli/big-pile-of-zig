@@ -5055,3 +5055,7 @@ local/bpoz287-result-list-variants	local:cases/bpoz287-result-list-variants.xsh	
 local/bpoz287-fallback-variant	local:cases/bpoz287-fallback-variant.xsh	[]
 local/bpoz287-optional-error	local:cases/bpoz287-optional-error.xsh	[]
 local/bpoz287-uint-branches	local:cases/bpoz287-uint-branches.xsh	[]
+local/bpoz235/spawn-result	local:cases/bpoz235/spawn-result.xsh	[]
+local/bpoz235/wait-list-result	local:cases/bpoz235/wait-list-result.xsh	[]
+local/bpoz235/spawn-type	local:cases/bpoz235/spawn-type.xsh	[]
+local/bpoz235/process-inferred	local:cases/bpoz235/process-inferred.xsh	[]	{}	xsht-check
