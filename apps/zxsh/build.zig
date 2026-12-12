@@ -48,6 +48,7 @@ pub fn build(b: *std.Build) void {
     const tls = b.dependency("tls", args).module("tls");
     const patch = b.dependency("patch", args).module("patch");
     const ini = b.dependency("ini", args).module("ini");
+    const csv = b.dependency("csv", args).module("csv");
     const yaml = b.dependency("yaml", args).module("yaml");
     const toml = b.dependency("toml", args).module("toml");
     const imports: []const std.Build.Module.Import = &.{
@@ -57,6 +58,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "datetime", .module = datetime },
         .{ .name = "digest", .module = digest },
         .{ .name = "ini", .module = ini },
+        .{ .name = "csv", .module = csv },
         .{ .name = "yaml", .module = yaml },
         .{ .name = "toml", .module = toml },
         .{ .name = "json", .module = json },
