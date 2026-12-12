@@ -7694,8 +7694,9 @@ const Checker = struct {
                 const saved_accumulator_operand = self.integer_accumulator_operand;
                 defer self.integer_accumulator_operand = saved_accumulator_operand;
                 if (a.op != .set and target_type == .int) self.integer_accumulator_operand = unparen(a.value).id;
-                var value_ty = if (a.op == .set and a.value.kind == .record and target_type != null and self.facts.table.view().isRecord(target_type.?)) blk: {
-                    const declared = target_type.?;
+                const present = self.facts.table.view().present(binding.ty);
+                var value_ty = if (a.op == .set and a.value.kind == .record and self.facts.table.view().isRecord(present)) blk: {
+                    const declared = present;
                     const resolved = try self.solver.substitute(declared, &.{}, &.{});
                     if (declared != resolved and !self.facts.table.isOpen(resolved)) {
                         // Check fields against their established types, then report any
