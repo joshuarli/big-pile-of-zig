@@ -5035,3 +5035,5 @@ local/bpoz287-return-if-variant-diagnostic	local:cases/bpoz287-return-if-variant
 local/bpoz287-scalar-else-if	local:cases/bpoz287-scalar-else-if.xsh	[]
 local/bpoz235/inferred-proc-fail-branch	local:cases/bpoz235/inferred-proc-fail-branch.xsh	[]
 local/bpoz287-infer-env-path-list	local:cases/bpoz287-infer-env-path-list.xsh	[]
+local/bpoz287-named-method-receiver-parens	local:cases/bpoz287-named-method-receiver-parens.xsh	[]
+local/bpoz287-named-method-redundant-parens	local:cases/bpoz287-named-method-redundant-parens.xsh	[]

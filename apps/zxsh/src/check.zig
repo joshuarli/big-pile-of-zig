@@ -15578,7 +15578,7 @@ const Checker = struct {
         }
         const find = !propagated and std.mem.eql(u8, m.name, "find");
         if (m.named.len != 0) {
-            const receiver_type = try self.checkExpr(m.receiver);
+            const receiver_type = try self.checkExprAt(m.receiver, null, .postfix);
             const receiver = self.facts.table.view().methodReceiver(receiver_type);
             if (try self.unknownListUpdate(e, m.name, receiver)) return .poison;
             if (receiver == .fs_root) return self.checkRootMethod(e, m);
