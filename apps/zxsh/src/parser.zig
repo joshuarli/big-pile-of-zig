@@ -3839,7 +3839,7 @@ const Parser = struct {
             return self.unsupported(.{ .start = start, .end = start + 1 }, "this `$` form");
         }
         if (end < t.len and t[end] == '(') {
-            const call = try self.parseEmbedded(start + 1, self.lex.limit, .prefix);
+            const call = try self.parseEmbedded(start + 1, self.lex.limit, .prefix_before_try);
             pos.* = call.span.end;
             return call;
         }
@@ -3852,8 +3852,8 @@ const Parser = struct {
             if (field.len == 0 or !isIdentText(field)) {
                 return self.unsupported(.{ .start = start, .end = field_end }, "this `$name.` form");
             }
-            if (field_end < t.len and t[field_end] == '(') {
-                const call = try self.parseEmbedded(start + 1, self.lex.limit, .prefix);
+            if (!quoted and field_end < t.len and t[field_end] == '(') {
+                const call = try self.parseEmbedded(start + 1, self.lex.limit, .prefix_before_try);
                 pos.* = call.span.end;
                 return call;
             }
@@ -3868,7 +3868,7 @@ const Parser = struct {
     /// Parses one expression from `start`, stopping at `limit`. With
     /// `.prefix`, the expression is a typed command argument and ends
     /// at the first space outside brackets.
-    fn parseEmbedded(self: *Parser, start: u32, limit: u32, mode: enum { prefix, unary_prefix, full, format }) Error!*ast.Expr {
+    fn parseEmbedded(self: *Parser, start: u32, limit: u32, mode: enum { prefix, prefix_before_try, unary_prefix, full, format }) Error!*ast.Expr {
         const saved_lex = self.lex;
         const saved_tok = self.tok;
         const saved_depth = self.bracket_depth;
@@ -3882,6 +3882,7 @@ const Parser = struct {
         self.advance();
         const e = switch (mode) {
             .prefix => try self.parsePostfix(),
+            .prefix_before_try => try self.parsePostfixOn(try self.parsePrimary(), .before_try),
             .unary_prefix => try self.parseUnary(.all),
             .full, .format => try self.parseExpr(),
         };

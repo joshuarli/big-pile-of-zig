@@ -417,12 +417,12 @@ Next: 310
 - **Fix with:** make-it-fast
 - **Effort:** M
 
-### BPOZ-308 · P3 · zxsh lets a `$name.method()` shorthand in a command word consume a trailing `?`
+### BPOZ-308 · P3 · zxsh refuses `?` after a print or run statement whose last word is a `$name.method()` shorthand
 
 - **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/parser.zig parseDollar
-- **Problem:** Rust XSH at 2c92eebef ends a `$name.method(...)` shorthand before a trailing `?`, so the `?` applies to the enclosing print or run statement. `let p = p"f"` then `print $p.read_text()?` is rejected by Rust with check.display-conversion (value of type `Result[Str, Error]` cannot be displayed by print) and check.try-result; `run echo $p.read_text()?` is rejected with check.argv-conversion; `print $p.read_text()? "x"` is rejected with parse.expected-terminator. zxsh parses the shorthand with parsePostfix, which takes the `?`, and runs all three programs. The same holds for FsRoot.host_path() (`print $root.host_path()?`).
-- **Recommendation:** Parse the shorthand's call without the `?` postfix and let the statement parser see the `?`, then add paired cases for the print, run and trailing-word forms with --diagnostics exact.
+- **Where:** apps/zxsh/src/parser.zig (statement `?` after a command)
+- **Problem:** Rust XSH at 2c92eebef ends a `$name.method(...)` shorthand before a trailing `?`, and the `?` applies to the whole print or run statement. `print $p.read_text()?` is rejected by Rust with check.display-conversion and check.try-result; `run echo $p.read_text()?` with check.argv-conversion; `print $p.read_text()? "x"` with parse.expected-terminator. zxsh now ends the shorthand at the `?` too, but then refuses the statement with zxsh.unsupported (`?` after a command is not supported by zxsh yet), so it no longer runs these programs but does not report Rust's diagnostics.
+- **Recommendation:** Support `?` after a print or run statement and check the statement as Rust does, then add paired cases for the three forms with --diagnostics exact.
 - **Fix with:** reference-parity
 - **Effort:** S
 

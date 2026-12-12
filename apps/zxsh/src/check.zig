@@ -12747,6 +12747,7 @@ const Checker = struct {
                     try self.err("check.field-access", message, e.span, label);
                     return .poison;
                 }
+                if (target == .path) return self.unknownFixedField(e.span, "Path", f.name);
                 const message = "field access requires a record-like value";
                 try self.err("check.field-access", message, e.span, message);
                 return .poison;
