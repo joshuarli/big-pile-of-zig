@@ -5041,4 +5041,5 @@ local/bpoz299-result-record-context	local:cases/bpoz299/result-record-context.xs
 local/bpoz299-applet-passwords	local:cases/bpoz299/applet-passwords.xsh	[]
 local/bpoz299-applet-test-host	local:cases/bpoz299/applet-test-host.xsh	[]
 local/bpoz299-tui-cells	local:cases/bpoz299/tui-cells.xsh	[]
+local/bpoz299-accounts-add	local:cases/bpoz299/accounts-add.xsh	[]
 local/bpoz299-applet-sessions	local:cases/bpoz299/applet-sessions.xsh	[]

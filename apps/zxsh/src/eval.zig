@@ -33,6 +33,7 @@ const archive_extract = @import("archive_extract.zig");
 const host_process = @import("host_process.zig");
 const host_namespace = @import("host_namespace.zig");
 const host_identity = @import("host_identity.zig");
+const host_accounts = @import("host_accounts.zig");
 const host_system = @import("host_system.zig");
 const host_tui = @import("host_tui.zig");
 const host_process_control = @import("host_process_control.zig");
@@ -7817,6 +7818,10 @@ const Machine = struct {
         }
     }
 
+    fn accountPath(self: *Machine, variable: []const u8, canonical: []const u8) []const u8 {
+        return if (@import("zxsh_options").native_tests) self.host.env.get(variable) orelse canonical else canonical;
+    }
+
     fn appletSession(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, span: u32) (Error || error{Failed, WithinExpired})!Slot {
         const su = call == .applet_su_session;
         const sulogin = call == .applet_sulogin_session;
@@ -7910,6 +7915,85 @@ const Machine = struct {
             return self.failureValue("process timed out", "timeout", span);
         }
         return self.successValue(.{ .int = switch (term.?) { .exited => |code| code, .signal, .stopped => 1 } });
+    }
+
+    const AccountText = union(enum) { text: []const u8, failure: Slot };
+
+    fn readAccount(self: *Machine, scratch: std.mem.Allocator, path: []const u8, kind: []const u8, span: u32) Error!AccountText {
+        const text = std.Io.Dir.cwd().readFileAlloc(self.host.io, path, scratch, .unlimited) catch |err| switch (err) {
+            error.FileNotFound => return .{ .text = "" },
+            error.OutOfMemory, error.Canceled => |failure| return failure,
+            else => return .{ .failure = try self.stdinFailureAs(err, kind, span) },
+        };
+        if (!std.unicode.utf8ValidateSlice(text)) return .{ .failure = try self.failureValue("stream did not contain valid UTF-8", kind, span) };
+        return .{ .text = text };
+    }
+
+    fn writeAccount(self: *Machine, path: []const u8, text: []const u8, kind: []const u8, span: u32) Error!?Slot {
+        const dir = std.Io.Dir.cwd();
+        const io = self.host.io;
+        const io_failure: anyerror = write: {
+            const existing: ?std.Io.File.Stat = dir.statFile(io, path, .{}) catch |err| switch (err) {
+                error.FileNotFound => null,
+                else => break :write err,
+            };
+            var atomic = dir.createFileAtomic(io, path, .{ .replace = true }) catch |err| break :write err;
+            defer atomic.deinit(io);
+            if (existing) |stat| atomic.file.setPermissions(io, .fromMode(stat.permissions.toMode() & 0o7777)) catch |err| break :write err;
+            atomic.file.writeStreamingAll(io, text) catch |err| break :write err;
+            atomic.file.sync(io) catch |err| break :write err;
+            atomic.replace(io) catch |err| break :write err;
+            return null;
+        };
+        const failure = try self.pathFailure(kind, io_failure, path, span);
+        return failure;
+    }
+
+    fn addAccount(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const group = call == .group_add;
+        const kind = if (group) "group-add" else "user-add";
+        const name = args.get(0).?.str.bytes;
+        if (!host_accounts.validName(name)) return self.failureValue("invalid name", if (group) "group-name" else "user-name", span);
+
+        const gecos = if (!group) if (args.get(5)) |value| value.str.bytes else "" else "";
+        if (!host_accounts.validField(gecos)) return self.failureValue("invalid account field", kind, span);
+        const home = if (!group) if (args.get(3)) |value| value.path.bytes else try std.fmt.allocPrint(scratch, "/home/{s}", .{name}) else "";
+        const shell = if (!group) if (args.get(4)) |value| value.path.bytes else "/bin/sh" else "";
+        if (!std.unicode.utf8ValidateSlice(home)) return self.failureValue("home is not UTF-8", kind, span);
+        if (!std.unicode.utf8ValidateSlice(shell)) return self.failureValue("shell is not UTF-8", kind, span);
+        if (!host_accounts.validField(home) or !host_accounts.validField(shell)) return self.failureValue("invalid account field", kind, span);
+
+        const path = if (group) self.accountPath("XSH_GROUP_FILE", "/etc/group") else self.accountPath("XSH_PASSWD_FILE", "/etc/passwd");
+        const text = switch (try self.readAccount(scratch, path, kind, span)) {
+            .text => |value| value,
+            .failure => |failure| return failure,
+        };
+        const entries = switch (host_accounts.scan(if (group) .group else .passwd, text, name)) {
+            .entries => |value| value,
+            .invalid => |message| return self.failureValue(message, kind, span),
+        };
+        if (entries.exists) return self.failureValue(if (group) "group already exists" else "user already exists", kind, span);
+        const id = args.optionalInt(1) orelse entries.maximum_id + 1;
+        if (!host_accounts.validId(id)) return self.failureValue("account id is out of range", kind, span);
+        if (group) {
+            const line = try std.fmt.allocPrint(scratch, "{s}:x:{d}:", .{ name, id });
+            if (try self.writeAccount(path, try host_accounts.appendLine(scratch, text, line), kind, span)) |failure| return failure;
+            return self.groupRecord(.{ .found = .{ .name = name, .gid = @intCast(id), .members = &.{} } }, result_type, span);
+        }
+
+        const gid = args.optionalInt(2) orelse id;
+        if (!host_accounts.validId(gid)) return self.failureValue("account id is out of range", kind, span);
+        const shadow_path = self.accountPath("XSH_SHADOW_FILE", "/etc/shadow");
+        const shadow = switch (try self.readAccount(scratch, shadow_path, kind, span)) {
+            .text => |value| value,
+            .failure => |failure| return failure,
+        };
+        const line = try std.fmt.allocPrint(scratch, "{s}:x:{d}:{d}:{s}:{s}:{s}", .{ name, id, gid, gecos, home, shell });
+        const shadow_update = if (shadow.len == 0 or host_accounts.hasShadowEntry(shadow, name)) null else
+            try host_accounts.appendLine(scratch, shadow, try std.fmt.allocPrint(scratch, "{s}:!:0:0:99999:7:::", .{name}));
+        if (try self.writeAccount(path, try host_accounts.appendLine(scratch, text, line), kind, span)) |failure| return failure;
+        if (shadow_update) |update| if (try self.writeAccount(shadow_path, update, kind, span)) |failure| return failure;
+        return self.userRecord(.{ .found = .{ .name = name, .uid = @intCast(id), .gid = @intCast(gid), .home = home, .shell = shell } }, result_type, span);
     }
 
     fn identityCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
@@ -9690,6 +9774,7 @@ const Machine = struct {
                 return .{ .boolean = fd >= 0 and std.c.isatty(fd) == 1 };
             },
             .user_current, .user_lookup, .user_by_uid, .user_groups, .group_current, .group_lookup, .group_by_gid, .unix_id => return self.identityCall(scratch, call, args, result_type, span),
+            .user_add, .group_add => return self.addAccount(scratch, call, args, result_type, span),
             .applet_current_euid => return .{ .int = std.c.geteuid() },
             .applet_test_host => return .{ .boolean = @import("zxsh_options").native_tests },
             .applet_login_session, .applet_su_session, .applet_sulogin_session => return self.appletSession(scratch, call, args, span),
