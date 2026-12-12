@@ -6521,6 +6521,7 @@ const Lowerer = struct {
             .ok
         else
             pattern.pattern;
+        const tag = self.facts.if_enum_variants.get(stmt_node);
         if (kind == .present and subject_type == .null) {
             if (pattern.otherwise) |other| {
                 if (dst) |slot| try self.lowerIfValueArm(slot, .{ .block = other }, tail_ifs) else try self.block(other);
@@ -6535,7 +6536,10 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .is_result_error_variant, .a = condition, .b = value, .c = @intFromEnum(plan.family), .d = plan.variant });
             },
             .ok, .err => try self.emit(.{ .op = .is_result_fail, .a = condition, .b = value }),
-            .present => try self.emit(.{ .op = .is_null, .a = condition, .b = value }),
+            .present => if (tag) |index|
+                try self.emit(.{ .op = .enum_is, .a = condition, .b = value, .c = index })
+            else
+                try self.emit(.{ .op = .is_null, .a = condition, .b = value }),
             .text => if (self.typeOf(pattern.value) == .str) {
                 try self.emit(.{ .op = .const_bool, .a = condition, .b = 1 });
             } else {
@@ -6627,7 +6631,7 @@ const Lowerer = struct {
         if (pattern.otherwise) |other| {
             if (dst) |slot| try self.lowerIfValueArm(slot, .{ .block = other }, tail_ifs) else try self.block(other);
         } else if (tail_ifs) |chain| try self.returnTailIf(chain);
-        const matches_true = kind == .text or kind == .err or kind == .error_variant or kind == .list;
+        const matches_true = tag != null or kind == .text or kind == .err or kind == .error_variant or kind == .list;
         self.body.items[branch].b = if (matches_true) matched else fallback;
         self.body.items[branch].c = if (matches_true) fallback else matched;
         if (skip) |at| self.patchTarget(at, self.here());

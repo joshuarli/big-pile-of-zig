@@ -995,6 +995,7 @@ pub const Facts = struct {
     result_matches: std.AutoHashMapUnmanaged(*const ast.Stmt, ResultMatch) = .empty,
     result_match_value_forms: std.AutoHashMapUnmanaged(*const ast.Stmt, *const ast.Expr) = .empty,
     list_pattern_bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, []const Ref) = .empty,
+    if_enum_variants: std.AutoHashMapUnmanaged(*const ast.Stmt, u32) = .empty,
     if_error_variants: std.AutoHashMapUnmanaged(*const ast.Stmt, struct { family: Type, variant: u32, fields: []const BindingField }) = .empty,
     result_value_matches: std.AutoHashMapUnmanaged(*const ast.Expr, ResultValueMatch) = .empty,
     result_value_bindings: std.AutoHashMapUnmanaged(*const ast.Expr, [2]?u32) = .empty,
@@ -19506,6 +19507,21 @@ const Checker = struct {
                 else => return self.unsupportedTypeExpr(branch.value, "this `if let` subject"),
             },
             .present => |let_span| blk: {
+                if (!branch.continuation) if (branch.name) |name| {
+                    const tag = try self.nullaryEnumVariant(self.module, name, branch.name_span);
+                    if (tag == .found) {
+                        if (self.facts.table.desc(subject) == .variable) {
+                            try self.unifyTypes(subject, tag.found.ty, branch.value.span);
+                            subject = self.solver.resolve(subject);
+                        }
+                        if (subject != tag.found.ty) {
+                            if (!try self.rejectNamedPattern(name, branch.name_span, subject)) try self.unsupported(branch.value.span, "this tag pattern subject");
+                            return .poison;
+                        }
+                        try self.facts.if_enum_variants.put(self.arena, stmt, tag.found.index);
+                        break :blk subject;
+                    }
+                };
                 const view = self.facts.table.view();
                 if (view.isOptional(subject)) break :blk view.present(subject);
                 if (branch.continuation) switch (view.desc(subject)) {
@@ -19534,6 +19550,7 @@ const Checker = struct {
                 else
                     "pattern condition cannot fail; bind the subject with `let` instead";
                 try self.err("check.irrefutable-pattern-condition", message, let_span.join(branch.value.span), message);
+                if (branch.name) |name| _ = try self.rejectNamedPattern(name, branch.name_span, subject);
                 break :blk subject;
             },
             .text => |text| blk: {
@@ -19661,10 +19678,10 @@ const Checker = struct {
                 if (!try self.bindVariantFields(branch.value, descriptor.error_family.variants[index], pattern.fields, &fields)) return .poison;
                 try self.facts.if_error_variants.put(self.arena, stmt, .{ .family = family, .variant = @intCast(index), .fields = try fields.toOwnedSlice(self.arena) });
             }
-            if (branch.name) |name| {
+            if (branch.name) |name| if (!self.facts.if_enum_variants.contains(stmt)) {
                 const ref = try self.declare(name, item, false, branch.name_span);
                 try self.facts.bindings.put(self.arena, stmt, ref);
-            }
+            };
             if (branch.pattern == .text) if (branch.pattern.text.alias) |span| {
                 const name = self.source.slice(span);
                 if (branch.name != null and std.mem.eql(u8, branch.name.?, name)) {
