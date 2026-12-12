@@ -4,7 +4,6 @@
 const std = @import("std");
 const testing = std.testing;
 const Composer = @import("Composer.zig");
-const yaml_schema = @import("schema.zig");
 const Node = Composer.Node;
 
 /// Composes `input`'s first document; the composer stays alive with it.
