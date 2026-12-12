@@ -49,6 +49,7 @@ pub fn build(b: *std.Build) void {
     const patch = b.dependency("patch", args).module("patch");
     const ini = b.dependency("ini", args).module("ini");
     const yaml = b.dependency("yaml", args).module("yaml");
+    const toml = b.dependency("toml", args).module("toml");
     const imports: []const std.Build.Module.Import = &.{
         .{ .name = "compress", .module = compress },
         .{ .name = "archive", .module = archive },
@@ -57,6 +58,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "digest", .module = digest },
         .{ .name = "ini", .module = ini },
         .{ .name = "yaml", .module = yaml },
+        .{ .name = "toml", .module = toml },
         .{ .name = "json", .module = json },
         .{ .name = "net", .module = net },
         .{ .name = "patch", .module = patch },

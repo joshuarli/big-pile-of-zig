@@ -22,6 +22,7 @@
         .ssh = .{ .path = "../../libs/ssh" },
         .stdx = .{ .path = "../../libs/stdx" },
         .text = .{ .path = "../../libs/text" },
+        .toml = .{ .path = "../../libs/toml" },
         .tls = .{ .path = "../../libs/tls" },
         .trust = .{ .path = "../../libs/trust" },
         .walk = .{ .path = "../../libs/walk" },

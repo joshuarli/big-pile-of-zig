@@ -36,6 +36,7 @@ differences live; the tree parser stays spec-compliant.
 - [Reading a document](https://baskingspot.dev/toml/#reading-a-document): `parseFromSlice` returns a `Document`; a broken document is `error.SyntaxError`, and `Diagnostics` says where.
 - [The value tree](https://baskingspot.dev/toml/#the-value-tree): `Value`, `Table`, and `Array`, with tables in document order and all four datetime forms.
 - [Writing a document](https://baskingspot.dev/toml/#writing-a-document): `stringify` emits TOML 1.0.0 that parses back to an equal tree, quoting keys only when the bare form cannot carry them.
+- XSH output: `stringifyXsh` writes a value tree using the pinned XSH serializer's string and float text conventions. It does not apply `checkXshPolicy`.
 - Reading events: `parseToEvents(allocator, source, .{}, &diagnostics)` returns an `EventList` with the same shape as `libs/json`'s reader. `Event` adds a `datetime` arm; tables are `object_begin`/`object_end`. `checkXshPolicy(source, events, &diagnostics)` applies XSH's representation policy and returns `error.UnsupportedValue` for a calendar value or `error.Overflow` for a non-finite float. Duplicate keys, integer overflow and nesting limits are classified in `Diagnostics.kind` as `duplicate_key`, `overflow` and `limit`.
 - [Conformance](https://baskingspot.dev/toml/#conformance): 218 valid and 502 invalid documents from the `toml-test` 1.1.0 list, run by `just test`.
 - [Limits](https://baskingspot.dev/toml/#limits): a writer that drops comments and extra whitespace, and stays inside TOML 1.0.0.

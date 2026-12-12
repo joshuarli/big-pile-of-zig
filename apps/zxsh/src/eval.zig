@@ -43,6 +43,7 @@ const host_mime = @import("host_mime.zig");
 const patch_lib = @import("patch");
 const ini_lib = @import("ini");
 const yaml_lib = @import("yaml").xsh;
+const toml_lib = @import("toml");
 const host_csv = @import("host_csv.zig");
 const digest_lib = @import("digest");
 const host_dns = @import("host_dns.zig");
@@ -3549,6 +3550,175 @@ const Machine = struct {
         return .{ .record = try self.newRecord(view.desc(view.present(result_type)).record, &values) };
     }
 
+    fn tomlCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        switch (call) {
+            .toml_decode => return self.tomlDecode(scratch, args.get(0).?.str.bytes, span),
+            .toml_encode => return self.tomlEncode(scratch, args.get(0).?, span),
+            .toml_declared_keys => return self.tomlKeys(scratch, args.get(0).?.str.bytes, args.get(1), span),
+            .toml_read => {
+                const text = switch (try self.readCodecText(scratch, args.path(0), span)) {
+                    .text => |text| text,
+                    .failed => |failed| return failed,
+                };
+                return self.tomlDecode(scratch, text, span);
+            },
+            .toml_write => {
+                const encoded = try self.tomlEncode(scratch, args.get(1).?, span);
+                if (encoded != .result_ok) return encoded;
+                defer self.release(encoded);
+                if (!args.flag(2, false)) switch (hostStat(-1, try self.hostPath(scratch, args.path(0)), false)) {
+                    .stat => return self.pathFailure("fs-write", error.PathAlreadyExists, args.path(0), span),
+                    .errno => {},
+                };
+                return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, false, span);
+            },
+            else => unreachable,
+        }
+    }
+
+    fn tomlFailure(self: *Machine, diagnostic: *const toml_lib.Diagnostics, span: u32) Error!Slot {
+        const kind: []const u8 = switch (diagnostic.kind) {
+            .syntax => "CodecError.Syntax",
+            .duplicate_key => "CodecError.DuplicateKey",
+            .overflow => "CodecError.Overflow",
+            .limit => "CodecError.Limit",
+            .unsupported_value => "CodecError.UnsupportedValue",
+        };
+        return self.failureValue(diagnostic.message(), kind, span);
+    }
+
+    const TomlDocument = union(enum) { document: toml_lib.Document, failed: Slot };
+
+    fn tomlDocument(self: *Machine, scratch: std.mem.Allocator, text: []const u8, span: u32) Error!TomlDocument {
+        var diagnostic: toml_lib.Diagnostics = .empty;
+        var events = toml_lib.parseToEvents(scratch, text, .{}, &diagnostic) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            return .{ .failed = try self.tomlFailure(&diagnostic, span) };
+        };
+        defer events.deinit();
+        toml_lib.checkXshPolicy(text, events.items.items, &diagnostic) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            return .{ .failed = try self.tomlFailure(&diagnostic, span) };
+        };
+        const document = toml_lib.parseFromSliceLeaky(scratch, text, .{ .diagnostics = &diagnostic }) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            return .{ .failed = try self.tomlFailure(&diagnostic, span) };
+        };
+        return .{ .document = document };
+    }
+
+    fn tomlSlot(self: *Machine, value: toml_lib.Value) Error!Slot {
+        return switch (value) {
+            .string => |v| self.ownStr(try self.heap.dupe(u8, v)),
+            .integer => |v| .{ .int = v },
+            .float => |v| .{ .float = v },
+            .boolean => |v| .{ .boolean = v },
+            .datetime => unreachable,
+            .array => |array| blk: {
+                const list = try self.newList(&.{}, array.items.items.len);
+                errdefer self.release(.{ .list = list });
+                for (array.items.items) |item| list.items.appendAssumeCapacity(try self.tomlSlot(item));
+                break :blk .{ .list = list };
+            },
+            .table => |toml_table| blk: {
+                var entries: std.ArrayList(JsonEntry) = .empty;
+                defer entries.deinit(self.heap);
+                defer for (entries.items) |entry| self.release(entry.value);
+                var it = toml_table.iterator();
+                while (it.next()) |entry| {
+                    const item = try self.tomlSlot(entry.value_ptr.*);
+                    errdefer self.release(item);
+                    try entries.append(self.heap, .{ .name = entry.key_ptr.*, .value = item });
+                }
+                break :blk .{ .record = try self.newJsonRecord(entries.items) };
+            },
+        };
+    }
+
+    fn tomlDecode(self: *Machine, scratch: std.mem.Allocator, text: []const u8, span: u32) Error!Slot {
+        const document = switch (try self.tomlDocument(scratch, text, span)) {
+            .document => |document| document,
+            .failed => |failed| return failed,
+        };
+        return self.successValue(try self.tomlSlot(document.root));
+    }
+
+    fn tomlKeys(self: *Machine, scratch: std.mem.Allocator, text: []const u8, path: ?Slot, span: u32) Error!Slot {
+        const document = switch (try self.tomlDocument(scratch, text, span)) {
+            .document => |document| document,
+            .failed => |failed| return failed,
+        };
+        var toml_table = document.root.table;
+        if (path) |segments| for (segments.list.items.items) |segment| {
+            const name = segment.str.bytes;
+            const child = toml_table.get(name) orelse return self.failureValue(try std.fmt.allocPrint(scratch, "TOML table has no key `{s}`", .{name}), "CodecError.Schema", span);
+            if (child != .table) return self.failureValue(try std.fmt.allocPrint(scratch, "TOML key `{s}` is not a table", .{name}), "CodecError.Schema", span);
+            toml_table = child.table;
+        };
+        const list = try self.newList(&.{}, toml_table.count());
+        errdefer self.release(.{ .list = list });
+        var it = toml_table.iterator();
+        while (it.next()) |entry| list.items.appendAssumeCapacity(try self.ownStr(try self.heap.dupe(u8, entry.key_ptr.*)));
+        return self.successValue(.{ .list = list });
+    }
+
+    fn tomlValue(scratch: std.mem.Allocator, value: Slot, depth: usize, unsupported: *?[]const u8) error{ OutOfMemory, Limit, NonStringKey, UnsupportedSlot, Null }!toml_lib.Value {
+        if (depth > 127) return error.Limit;
+        return switch (value) {
+            .none => error.Null,
+            .boolean => |v| .{ .boolean = v },
+            .int => |v| .{ .integer = v },
+            .float => |v| .{ .float = v },
+            .str => |v| .{ .string = v.bytes },
+            .list => |v| blk: {
+                const array = try scratch.create(toml_lib.Array);
+                array.* = .init(.list);
+                for (v.items.items) |item| try array.append(scratch, try tomlValue(scratch, item, depth + 1, unsupported));
+                if (array.items.items.len != 0) {
+                    var tables = true;
+                    for (array.items.items) |item| if (item != .table) { tables = false; break; };
+                    if (tables) array.kind = .tables;
+                }
+                break :blk .{ .array = array };
+            },
+            .record, .map => blk: {
+                if (value == .map) for (value.map.items.items, 0..) |item, index| {
+                    if (index % 2 == 0 and item != .str) return error.NonStringKey;
+                };
+                var entries: std.ArrayList(JsonEntry) = .empty;
+                var fields = RecordFields.of(value);
+                while (fields.next()) |entry| try entries.append(scratch, .{ .name = entry.name, .value = entry.value });
+                std.mem.sort(JsonEntry, entries.items, {}, JsonEntry.less);
+                const toml_table = try scratch.create(toml_lib.Table);
+                toml_table.* = .empty;
+                for (entries.items) |entry| try toml_table.entries.put(scratch, entry.name, try tomlValue(scratch, entry.value, depth + 1, unsupported));
+                break :blk .{ .table = toml_table };
+            },
+            else => {
+                unsupported.* = slotTypeName(value);
+                return error.UnsupportedSlot;
+            },
+        };
+    }
+
+    fn tomlEncode(self: *Machine, scratch: std.mem.Allocator, value: Slot, span: u32) Error!Slot {
+        var unsupported: ?[]const u8 = null;
+        const input = tomlValue(scratch, value, 0, &unsupported) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Limit => return self.failureValue("codec nesting exceeds 127", "CodecError.Limit", span),
+            error.Null => return self.failureValue("TOML cannot represent Null or Bytes", "CodecError.UnsupportedValue", span),
+            error.NonStringKey => return self.failureValue("JSON objects require Str map keys", "CodecError.UnsupportedValue", span),
+            error.UnsupportedSlot => return self.failureValue(try std.fmt.allocPrint(scratch, "{s} is not representable in toml", .{unsupported.?}), "CodecError.UnsupportedValue", span),
+        };
+        var output: std.Io.Writer.Allocating = .init(scratch);
+        toml_lib.stringifyXsh(input, &output.writer) catch |err| switch (err) {
+            error.WriteFailed => return error.OutOfMemory,
+            error.NotATable => return self.failureValue("TOML documents must be tables", "CodecError.UnsupportedValue", span),
+            error.NestingTooDeep => return self.failureValue("codec nesting exceeds 127", "CodecError.Limit", span),
+        };
+        return self.successValue(try self.ownStr(try self.heap.dupe(u8, output.written())));
+    }
+
     fn yamlCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         switch (call) {
             .yaml_decode => return self.yamlDecode(scratch, args.get(0).?.str.bytes, span),
@@ -3828,7 +3998,7 @@ const Machine = struct {
             .csv => self.tableDecode(scratch, text, .csv, ',', true, span),
             .tsv => self.tableDecode(scratch, text, .tsv, '\t', true, span),
             .yaml => self.yamlDecode(scratch, text, span),
-            .toml => self.codecFormatRefusal(format, span),
+            .toml => self.tomlDecode(scratch, text, span),
         };
     }
 
@@ -3844,7 +4014,7 @@ const Machine = struct {
             .csv => self.tableEncode(scratch, value, .{ .format = .csv, .delimiter = ',' }, span),
             .tsv => self.tableEncode(scratch, value, .{ .format = .tsv, .delimiter = '\t' }, span),
             .yaml => self.yamlEncode(scratch, value, span),
-            .toml => self.codecFormatRefusal(format, span),
+            .toml => self.tomlEncode(scratch, value, span),
         };
     }
 
@@ -9131,6 +9301,7 @@ const Machine = struct {
             .diff_unified => return self.diffUnified(scratch, args, result_type, span),
             .patch_apply => return self.patchApply(scratch, args, result_type, span),
             .mime_lookup_ext, .mime_lookup_path, .mime_parse => return self.mimeCall(call, scratch, args, result_type, span),
+            .toml_declared_keys, .toml_decode, .toml_encode, .toml_read, .toml_write => return self.tomlCall(call, scratch, args, span),
             .yaml_decode, .yaml_encode, .yaml_read, .yaml_write => return self.yamlCall(call, scratch, args, span),
             .ini_decode, .ini_encode, .ini_read, .ini_write => return self.iniCall(call, scratch, args, span),
             .csv_decode, .csv_encode, .csv_read, .csv_write => return self.csvCall(call, scratch, args, span),

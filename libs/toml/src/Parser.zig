@@ -180,7 +180,7 @@ fn resolveHeader(
                         .{ last, last },
                     );
                 }
-                return self.failKind(.duplicate_key, mark, "the table `{s}` is already defined", .{last});
+                return self.failKind(.duplicate_key, mark, "table `{s}` is already defined", .{last});
             },
             .array => |array| {
                 if (!is_array) {
@@ -198,7 +198,7 @@ fn resolveHeader(
                 try array.items.append(self.allocator, .{ .table = element });
                 return element;
             },
-            else => return self.failKind(.duplicate_key, mark, "`{s}` is already defined as a value", .{last}),
+            else => return self.failKind(.duplicate_key, mark, "key `{s}` is already defined", .{last}),
         }
     }
 
@@ -234,7 +234,7 @@ fn descendHeader(self: *Parser, table: *Table, segment: []const u8, mark: Mark) 
                 }
                 return array.items.items[array.items.items.len - 1].table;
             },
-            else => return self.failAt(mark, "`{s}` is a value, not a table", .{segment}),
+            else => return self.failKind(.duplicate_key, mark, "key `{s}` is already defined", .{segment}),
         }
     }
     const child = try self.newTable();
@@ -296,10 +296,11 @@ fn insert(
                     "`{s}` is an array, not a table",
                     .{segment},
                 ),
-                else => return self.failRange(
+                else => return self.failKindRange(
+                    .duplicate_key,
                     mark,
                     key_end,
-                    "`{s}` is a value, not a table",
+                    "key `{s}` is already defined",
                     .{segment},
                 ),
             }
@@ -313,7 +314,7 @@ fn insert(
 
     const last = path[path.len - 1];
     if (target.entries.contains(last)) {
-        return self.failKindRange(.duplicate_key, mark, key_end, "the key `{s}` is already defined", .{last});
+        return self.failKindRange(.duplicate_key, mark, key_end, "key `{s}` is already defined", .{last});
     }
     try target.entries.put(self.allocator, last, value);
 }
