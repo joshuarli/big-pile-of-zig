@@ -6841,6 +6841,7 @@ const Checker = struct {
                     .expression;
                 const view = self.facts.table.view();
                 const contextual = contextual_completion or unit_tail.constructs_result or desc == .typed_result or ret.isScalar() or desc == .@"union" or self.isList(ret) or desc == .map or
+                    (desc == .result and view.isOptional(desc.result)) or
                     (stmt.kind == .@"if" and desc == .enumeration) or
                     (stmt.kind == .@"if" and view.isOptional(ret)) or (stmt.kind == .if_let and view.isRecord(ret));
                 const ty = try self.ifValueExpected(stmt, position, if (contextual) ret else null);
