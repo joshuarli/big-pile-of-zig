@@ -130,9 +130,9 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         try exports.append(arena, try l.callableExport(info.name, @intCast(index), &captures));
     };
     var pure_values = facts.pure_values.valueIterator();
-    while (pure_values.next()) |value| try l.lowerPureEntrypoints(facts.function_instances[value.target], &captures);
+    while (pure_values.next()) |value| try l.lowerCallEntrypoints(facts.function_instances[value.target], &captures);
     var function_handles = facts.function_handles.valueIterator();
-    while (function_handles.next()) |target| try l.lowerPureEntrypoints(facts.function_instances[target.*], &captures);
+    while (function_handles.next()) |target| try l.lowerCallEntrypoints(facts.function_instances[target.*], &captures);
     var worker: usize = 0;
     var frame: usize = 0;
     var handle: usize = 0;
@@ -147,7 +147,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
             l.code.items[owner.code.start + pending.instruction].b = function;
             frame += 1;
         } else if (handle < l.closed_pure_instances.count()) {
-            try l.lowerPureEntrypoints(l.closed_pure_instances.keys()[handle], &captures);
+            try l.lowerCallEntrypoints(l.closed_pure_instances.keys()[handle], &captures);
             handle += 1;
         } else break;
     }
@@ -758,9 +758,9 @@ const Lowerer = struct {
         return index;
     }
 
-    fn lowerPureEntrypoints(self: *Lowerer, index: u32, captures: *std.ArrayList(u32)) Error!void {
+    fn lowerCallEntrypoints(self: *Lowerer, index: u32, captures: *std.ArrayList(u32)) Error!void {
         const function = index + 1;
-        if (self.functions.items[function].pure_entrypoints != null) return;
+        if (self.functions.items[function].call_entrypoints != null) return;
         const instance = &self.facts.instances.items[index];
         const info = self.facts.funcs[instance.func];
         var first_default = info.decl.params.len;
@@ -794,13 +794,13 @@ const Lowerer = struct {
             for (default_return.exits.items) |exit| self.patchTarget(exit, self.here());
             try self.emit(.{ .op = .ret, .a = destination });
             entrypoint.* = @intCast(self.functions.items.len);
-            try self.finish(info.name, .pure, @intCast(arity), irType(instance.ret));
+            try self.finish(info.name, if (info.decl.kind == .proc) .proc else .pure, @intCast(arity), irType(instance.ret));
             self.functions.items[entrypoint.*].captures = .{ .start = @intCast(captures.items.len), .len = @intCast(info.captures.items.len) };
             try captures.appendSlice(self.arena, info.captures.items);
         }
         entrypoints[entrypoints.len - 1] = function;
         const start = try self.list(entrypoints);
-        self.functions.items[function].pure_entrypoints = .{ .start = start + 1, .len = @intCast(entrypoints.len) };
+        self.functions.items[function].call_entrypoints = .{ .start = start + 1, .len = @intCast(entrypoints.len) };
     }
 
     fn lowerFunc(self: *Lowerer, info: check.FuncInfo, instance: *const check.Instance) Error!void {
@@ -4354,7 +4354,7 @@ const Lowerer = struct {
                 const value = try self.expr(x.value);
                 const dst = try self.temp(.bool);
                 if (self.facts.schema_type_tests.get(e.id)) |checked_type| {
-                    const checked = try self.requireSchema(value, checked_type, x.ty.span, e.span);
+                    const checked = try self.requireSchema(value, checked_type, x.ty.span, e.span, true);
                     const failed = try self.temp(.bool);
                     try self.emit(.{ .op = .is_result_fail, .a = failed, .b = checked });
                     try self.emit(.{ .op = .not, .a = dst, .b = failed });
@@ -4959,7 +4959,7 @@ const Lowerer = struct {
                 const existing_slots = self.slots.items.len;
                 const receiver = try self.preserveRead(try self.expr(checked_receiver), existing_slots, !argumentsAssignmentFree(m.args, m.named));
                 if (self.facts.builtins[e.id] == .any_require) {
-                    return self.requireSchema(receiver, self.typeOf(e), e.span, e.span);
+                    return self.requireSchema(receiver, self.typeOf(e), e.span, e.span, true);
                 }
                 const erased_proc = self.facts.builtins[e.id] == .proc_call;
                 if (self.facts.builtins[e.id] == .pure_call or erased_proc) {
@@ -5402,7 +5402,7 @@ const Lowerer = struct {
                 }
                 if (inner.kind == .method and self.facts.builtins[inner.id] == .any_require) {
                     const source = try self.expr(inner.kind.method.receiver);
-                    return self.requireSchema(source, self.typeOf(e), inner.span, propagation_span);
+                    return self.requireSchema(source, self.typeOf(e), inner.span, propagation_span, false);
                 }
                 if (inner.kind == .method and self.facts.builtins[inner.id] == .bytes_utf8) {
                     const source = try self.expr(inner.kind.method.receiver);
@@ -5778,7 +5778,7 @@ const Lowerer = struct {
         }
     }
 
-    fn requireSchema(self: *Lowerer, receiver: u32, ty: ir.Type, method_span: Span, use_span: Span) Error!u32 {
+    fn requireSchema(self: *Lowerer, receiver: u32, ty: ir.Type, method_span: Span, use_span: Span, returns_result: bool) Error!u32 {
         const view = self.facts.table.view();
         const failure = view.desc(self.slots.items[receiver]) == .failure or view.desc(self.slots.items[receiver]) == .error_family;
         const input = switch (self.slots.items[receiver]) {
@@ -5790,7 +5790,7 @@ const Lowerer = struct {
             },
         };
         const dst = try self.temp(ty);
-        try self.emit(.{ .op = .any_require, .a = dst, .b = input, .span = try self.spanPair(method_span, use_span) });
+        try self.emit(.{ .op = .any_require, .a = dst, .b = input, .c = @intFromBool(!returns_result), .span = try self.spanPair(method_span, use_span) });
         return dst;
     }
 

@@ -1425,6 +1425,7 @@ const Frame = struct {
     call_span: u32,
     observes_result: bool = false,
     boxes_unit: bool = false,
+    cache_key: ?[]const u8 = null,
     completes_as_result: bool = false,
     wraps_proc_result: bool = false,
     cleanup_base: usize,
@@ -2083,6 +2084,7 @@ const Machine = struct {
     cwd: []const u8 = ".",
     process_cwd: []const u8 = ".",
     executable_cache: std.StringHashMapUnmanaged([:0]const u8) = .empty,
+    callable_cache: std.StringHashMapUnmanaged(CachedCall) = .empty,
     scope_failure: ?ScopeFailure = null,
     owned_hosts: usize = 0,
     arena: std.mem.Allocator,
@@ -2161,6 +2163,11 @@ const Machine = struct {
         for (self.signal_hooks) |registered| if (registered) |hook| {
             for (hook.captures) |value| self.release(value);
         };
+        var cached = self.callable_cache.valueIterator();
+        while (cached.next()) |entry| {
+            self.release(entry.value);
+            if (entry.owner) |owner| self.release(.{ .module_handle = owner });
+        }
         for (self.globals) |g| self.release(g);
         while (self.live_handles.first) |node| {
             const handle: *ProcessHandle = @alignCast(@fieldParentPtr("node", node));
@@ -9881,6 +9888,7 @@ const Machine = struct {
             .env_list, .env_path, .env_path_entries, .env_path_list => return self.envListingCall(scratch, call, args, result_type, span),
             .cli_tokens => return self.cliTokens(scratch, args, result_type, span),
             .cli_usage => return self.cliUsage(args, span),
+            .utils_cache => unreachable,
             .unix_tty_attrs => return self.ttyAttrs(if (args.get(0)) |value| value.int else 0, result_type, span),
             .compression_transform => return self.compressionTransform(scratch, args, span),
             .compression_gzip_name => return self.compressionGzipName(scratch, args, span),
@@ -12553,6 +12561,10 @@ const Machine = struct {
             self.store(&self.slotsOf(caller)[frame.ret_slot], .none);
             return;
         }
+        if (frame.cache_key) |key| {
+            errdefer self.release(result);
+            try self.saveCachedCall(key, result, null);
+        }
         self.popFrame();
         if (self.frames.items.len != 0 and frame.ret_slot != ir.none) {
             const caller = self.frames.items[self.frames.items.len - 1];
@@ -15019,7 +15031,7 @@ const Machine = struct {
                     const wanted = self.p.slot_types[f.slots.start + inst.a];
                     const view: ir.types.View = .{ .descs = self.p.types };
                     const destination_desc = view.desc(wanted);
-                    const returns_result = destination_desc == .result;
+                    const returns_result = inst.c == 0 and destination_desc == .result;
                     const schema_type = if (returns_result) destination_desc.result else wanted;
                     if (schema_type == .pure_handle and s[inst.b] == .function_ref and s[inst.b].function_ref == 0) {
                         return self.fail(.{ .dynamic_unsupported = .{ .message = "a Pure handle without a concrete signature is not supported by zxsh yet", .span = inst.span } });
@@ -15790,8 +15802,14 @@ const Machine = struct {
                     self.store(&s[inst.a], try self.rootedRead(s[inst.b].fs_root, s[inst.c].path.bytes, max_bytes, result_type, inst.span));
                 },
                 .host_call => {
+                    const call: host_api.Call = @enumFromInt(inst.c);
+                    if (call == .utils_cache) {
+                        try self.checkTestDeadline();
+                        try self.cachedCall(frame.*, inst);
+                        return .next;
+                    }
                     const result_type = self.p.slot_types[f.slots.start + inst.a];
-                    const result = try self.hostCall(@enumFromInt(inst.c), .{ .slots = s, .indexes = self.operands(inst.b) }, result_type, inst.span);
+                    const result = try self.hostCall(call, .{ .slots = s, .indexes = self.operands(inst.b) }, result_type, inst.span);
                     self.store(&s[inst.a], result);
                 },
                 .fs_root_metadata, .fs_root_readlink => {
@@ -17211,11 +17229,169 @@ const Machine = struct {
         }
     }
 
+    fn cacheBytes(writer: *std.Io.Writer, bytes: []const u8) std.Io.Writer.Error!void {
+        try writer.print("{d}:", .{bytes.len});
+        try writer.writeAll(bytes);
+    }
+
+    fn cacheKeyValue(view: ir.types.View, scratch: std.mem.Allocator, writer: *std.Io.Writer, value: Slot) (Error || std.Io.Writer.Error)!?[]const u8 {
+        try writer.writeByte(@intFromEnum(std.meta.activeTag(value)));
+        switch (value) {
+            .none => {},
+            .int => |n| try writer.print("{d}:", .{n}),
+            .float => |n| try writer.print("{x}:", .{@as(u64, @bitCast(n))}),
+            .duration => |n| try writer.print("{d}:", .{n}),
+            .boolean => |enabled| try writer.writeByte(@intFromBool(enabled)),
+            .str, .bytes, .digest, .regex => |text| try cacheBytes(writer, text.bytes),
+            .path => |path| {
+                try writer.print("{d}:", .{path.bytes.len});
+                try cacheBytes(writer, try lossyUtf8(scratch, path.bytes));
+            },
+            .list, .set => |collection| {
+                const items = collection.items.items;
+                try writer.print("{d}:", .{items.len});
+                for (items) |item| if (try cacheKeyValue(view, scratch, writer, item)) |bad| return bad;
+            },
+            .map => |map| {
+                const entries = map.items.items;
+                const sorted = try sortedMapIndices(scratch, entries);
+                try writer.print("{d}:", .{sorted.len});
+                for (sorted) |index| {
+                    if (try cacheKeyValue(view, scratch, writer, entries[2 * index])) |bad| return bad;
+                    if (try cacheKeyValue(view, scratch, writer, entries[2 * index + 1])) |bad| return bad;
+                }
+            },
+            .record => |record| {
+                try writer.print("{d}:", .{record.names.len});
+                for (record.names, record.values) |field, item| {
+                    try cacheBytes(writer, field.name);
+                    if (try cacheKeyValue(view, scratch, writer, item)) |bad| return bad;
+                }
+            },
+            .tag => |tag| {
+                const declaration = view.desc(tag.declaration).enumeration;
+                try cacheBytes(writer, declaration.variants[@intCast(tag.ordinal)]);
+                const items = if (tag.payload) |payload| payload.items.items else &.{};
+                try writer.print("{d}:", .{items.len});
+                for (items) |item| if (try cacheKeyValue(view, scratch, writer, item)) |bad| return bad;
+            },
+            else => return slotTypeName(value),
+        }
+        return null;
+    }
+
+    const CachedCall = struct { value: Slot, owner: ?*ChildModule };
+
+    fn saveCachedCall(self: *Machine, key: []const u8, value: Slot, owner: ?*ChildModule) Error!void {
+        const entry = try self.callable_cache.getOrPut(self.arena, key);
+        if (owner) |child| _ = share(.{ .module_handle = child });
+        if (entry.found_existing) {
+            self.release(entry.value_ptr.value);
+            if (entry.value_ptr.owner) |child| self.release(.{ .module_handle = child });
+        }
+        entry.value_ptr.* = .{ .value = share(value), .owner = owner };
+    }
+
+    fn cachedCall(self: *Machine, caller: Frame, inst: ir.Inst) (Error || error{Failed})!void {
+        const operands_ = self.operands(inst.b);
+        const slots = self.slotsOf(caller);
+        const callback = slots[operands_[0]];
+        const foreign = if (callback == .module_callable) callback.module_callable.child else null;
+        const target = switch (callback) {
+            .function_ref => callback.function_ref,
+            .pure_handle => callback.pure_handle,
+            .proc_handle => callback.proc_handle,
+            .module_callable => |value| value.child.machine.p.exports[value.export_index].function.?,
+            else => 0,
+        };
+        if (target == 0) return self.fail(.{ .runtime_error = .{
+            .kind = "type-error",
+            .message = try std.fmt.allocPrint(self.arena, "utils.cache expected a callable, found {s}", .{slotTypeName(callback)}),
+            .span = inst.span,
+        } });
+        const arguments: []const Slot = if (operands_[1] != ir.none) slots[operands_[1]].list.items.items else &.{};
+        var scratch_arena = std.heap.ArenaAllocator.init(self.heap);
+        defer scratch_arena.deinit();
+        const scratch = scratch_arena.allocator();
+        var key: std.Io.Writer.Allocating = .init(scratch);
+        key.writer.print("{d}:{d}:{d}:", .{ if (foreign) |child| @intFromPtr(child) else 0, target, arguments.len }) catch return error.OutOfMemory;
+        for (arguments) |argument| {
+            const bad = cacheKeyValue(.{ .descs = self.p.types }, scratch, &key.writer, argument) catch return error.OutOfMemory;
+            if (bad) |name| return self.fail(.{ .runtime_error = .{
+                .kind = "cache-key-error",
+                .message = try std.fmt.allocPrint(self.arena, "args contains a {s}, which cannot be used as a cache key", .{name}),
+                .span = inst.span,
+            } });
+        }
+        const owner = if (foreign) |child| child.machine else self;
+        const function = owner.p.functions[target];
+        const exported = if (foreign != null) owner.p.exports[callback.module_callable.export_index] else null;
+        const required: u32 = if (exported) |entry| for (entry.parameter_defaults, 0..) |has_default, index| {
+            if (has_default) break @intCast(index);
+        } else function.params else if (function.call_entrypoints) |entries| function.params - (entries.len - 1) else function.params;
+        if (arguments.len < required or arguments.len > function.params) return self.fail(.{
+            .call_arity = .{ .span = inst.span, .required = required, .fixed = function.params, .rest = false, .found = arguments.len },
+        });
+        for (arguments, owner.p.slot_types[function.slots.start..][0..arguments.len]) |argument, ty| {
+            var path: SchemaPath = .{};
+            if (try owner.checkSchema(argument, ty, &path, 0, null) != null) return self.fail(.{ .call_argument_type = .{
+                .span = inst.span, .found = slotTypeName(argument), .expected = if (foreign == null) ty else null,
+            } });
+        }
+        if (self.callable_cache.get(key.written())) |entry| {
+            self.store(&slots[inst.a], share(entry.value));
+            return;
+        }
+        const owned_key = try self.arena.dupe(u8, key.written());
+        if (exported) |entry| {
+            owner.capture_return = true;
+            defer owner.capture_return = false;
+            const resolved = try self.heap.alloc(Slot, function.params);
+            defer self.heap.free(resolved);
+            for (arguments, resolved[0..arguments.len]) |value, *argument| argument.* = share(value);
+            @memset(resolved[arguments.len..], .none);
+            defer for (resolved) |*value| self.release(value.*);
+            for (resolved[arguments.len..], entry.parameter_thunks[arguments.len..]) |*argument, thunk| {
+                if (thunk == ir.none) return self.fail(.{ .rendered = "err: dynamic module default is unavailable\n" });
+                try owner.newFrame(thunk, ir.none, ir.none);
+                argument.* = try self.runCachedForeign(owner);
+            }
+            try owner.newFrame(target, ir.none, ir.none);
+            owner.frames.items[0].boxes_unit = function.ret == .unit;
+            @memcpy(owner.slotsOf(owner.frames.items[0])[0..resolved.len], resolved);
+            @memset(resolved, .none);
+            const value = try self.runCachedForeign(owner);
+            errdefer self.release(value);
+            try self.saveCachedCall(owned_key, value, foreign);
+            self.store(&slots[inst.a], value);
+            return;
+        }
+        const call_target = if (function.call_entrypoints) |entries| self.p.extra[entries.start + arguments.len - required] else target;
+        try self.checkCallTarget(call_target, inst.span);
+        try self.newFrame(call_target, inst.a, inst.span);
+        const frame = &self.frames.items[self.frames.items.len - 1];
+        frame.boxes_unit = function.ret == .unit;
+        frame.observes_result = true;
+        frame.cache_key = owned_key;
+        const to = self.slotsOf(frame.*);
+        for (arguments, to[0..arguments.len]) |argument, *slot| slot.* = share(argument);
+    }
+
+    fn runCachedForeign(self: *Machine, owner: *Machine) (Error || error{Failed})!Slot {
+        _ = owner.drive() catch |err| switch (err) {
+            error.Failed => return self.fail(.{ .rendered = try self.arena.dupe(u8, try owner.renderFailure()) }),
+            else => |other| return other,
+        };
+        const value = owner.returned orelse return self.fail(.{ .rendered = "err: dynamic module call returned no value\n" });
+        owner.returned = null;
+        return if (value == .str and value.str.obj == null) self.ownStr(try self.heap.dupe(u8, value.str.bytes)) else value;
+    }
+
     fn callPureHandle(self: *Machine, caller: Frame, inst: ir.Inst) (Error || error{Failed})!void {
         const slots = self.operands(inst.b);
         const source = self.slotsOf(caller);
         const function = self.p.functions[source[slots[0]].pure_handle];
-        const targets = function.pure_entrypoints.?;
+        const targets = function.call_entrypoints.?;
         const required = function.params - (targets.len - 1);
         const args = slots[1..];
         if (args.len < required or args.len > function.params) {
@@ -17429,7 +17605,7 @@ const Machine = struct {
         std.debug.assert(path.len <= depth and depth <= @import("types.zig").max_type_depth);
         const view: ir.types.View = .{ .descs = self.p.types };
         if (wanted == .env_path_list) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
-        if (wanted == .pure_handle and value == .function_ref and value.function_ref != 0) if (replacement) |output| {
+        if (wanted == .pure_handle and value == .function_ref and value.function_ref != 0 and self.p.functions[value.function_ref].kind == .pure) if (replacement) |output| {
             output.* = .{ .pure_handle = value.function_ref };
             return null;
         };

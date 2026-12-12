@@ -1054,7 +1054,7 @@ test "Pure handle entry points retain their checked signatures" {
     try expectRejected(arena, mutated.program(), "bad Pure handle");
 
     mutated.code[construct].b = target;
-    const entries = p.functions[target].pure_entrypoints.?;
+    const entries = p.functions[target].call_entrypoints.?;
     mutated.extra[entries.start] = proc_index;
     try expectRejected(arena, mutated.program(), "bad Pure entry signature");
 }

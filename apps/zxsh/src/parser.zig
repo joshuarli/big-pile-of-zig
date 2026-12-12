@@ -5340,7 +5340,7 @@ const Parser = struct {
                                     else => {},
                                 }
                             }
-                            const generic = eqlAny(self.text(first.span), &.{ "Map", "Set", "NonEmpty" }) or (nested_comma and std.mem.eql(u8, self.text(first.span), "List"));
+                            const generic = eqlAny(self.text(first.span), &.{ "Map", "Set", "NonEmpty", "Result" }) or (nested_comma and std.mem.eql(u8, self.text(first.span), "List"));
                             if (generic and !std.mem.eql(u8, self.text(name_span), "require")) return self.unsupported(first.span, "a generic schema argument");
                             if (generic) {
                                 self.advance();

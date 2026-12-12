@@ -5067,7 +5067,7 @@ const Checker = struct {
     fn genericSchema(self: *Checker, args: []const *ast.Expr, present: Type) bool {
         if (args.len != 1 or args[0].kind != .schema_type) return false;
         return switch (self.facts.table.desc(present)) {
-            .map, .set, .nonempty => true,
+            .map, .set, .nonempty, .result, .typed_result => true,
             else => false,
         };
     }
@@ -11599,7 +11599,8 @@ const Checker = struct {
         while (values.next()) |entry| {
             const info = self.facts.funcs[entry.value_ptr.*];
             if (info.decl.cli or info.scheme != null or info.signature == .pending or info.signature == .active) continue;
-            if (!self.pureHandleParametersFit(entry.value_ptr.*) or !self.facts.table.assignable(info.ret, .any)) continue;
+            if (info.decl.kind == .pure and
+                (!self.pureHandleParametersFit(entry.value_ptr.*) or !self.facts.table.assignable(info.ret, .any))) continue;
             try kept.put(self.arena, entry.key_ptr.*, entry.value_ptr.*);
         }
         self.facts.function_handles = kept;
@@ -12544,6 +12545,9 @@ const Checker = struct {
                     }
                     if (self.lookup(f.target.kind.name)) |binding| {
                         if (self.dynamicContractOf(binding)) |contract| {
+                            if (self.declaration_value_sites.contains(e.id)) {
+                                if (try self.dynamicModuleProjection(e, binding, contract, f.name)) |ty| return ty;
+                            }
                             return self.dynamicValueRead(e, binding, contract, f.name, false);
                         }
                     }
@@ -17456,6 +17460,20 @@ const Checker = struct {
                 else => try param.arg.wanted(&self.facts.table, self.arena),
             };
         }
+        if (call == .utils_cache) {
+            const callback: ?*const ast.Expr = if (args.len != 0) args[0] else for (named) |arg| {
+                if (std.mem.eql(u8, arg.name, "fn")) break arg.value;
+            } else null;
+            if (callback) |value| {
+                try self.allowDeclarationValue(value);
+                if (self.callableAliasTarget(value)) |target| {
+                    if (self.facts.funcs[target].decl.kind == .proc) {
+                        try self.facts.function_handles.put(self.arena, unparen(value).id, target);
+                    }
+                }
+            }
+            wanted[0] = .poison;
+        }
         const method = signature.owner.receiver() != null;
         const before = self.diags.items.items.len;
         const mock_result = self.mock_result;
@@ -17774,7 +17792,7 @@ const Checker = struct {
         if (std.mem.eql(u8, module, "hash")) if (host.fileDigest(m.name)) |file_call| return self.checkHashDigest(e, m, file_call);
         if (std.mem.eql(u8, module, "hash") and std.mem.eql(u8, m.name, "verify_file")) return self.checkHashVerify(e, m);
         if (host.find(if (std.mem.eql(u8, module, "Path")) .path_type else .module, module, m.name)) |call| {
-            if (call.signature().output == .any) try self.checkUncheckedJsonOutput(e.span, result_expected, if (propagated) .propagated else .result);
+            if (call.signature().output == .any and call != .utils_cache) try self.checkUncheckedJsonOutput(e.span, result_expected, if (propagated) .propagated else .result);
             return self.checkHostCall(e, call, m.args, m.named);
         }
         if (std.mem.eql(u8, module, "process") and std.mem.eql(u8, m.name, "command_argv")) return self.checkCommandArgv(e, m.args, m.named);
@@ -19099,6 +19117,10 @@ const Checker = struct {
         }
         const ty = try self.methodType(inner, inner.kind.method, true, expected);
         self.facts.types[inner.id] = ty;
+        if (self.facts.builtins[inner.id] == .any_require) {
+            try self.requirePropagation(e.span);
+            return ty;
+        }
         if (ty == .any and self.facts.builtins[inner.id] == .json_get) {
             const label = "unchecked Any used as a propagated value must be validated";
             try self.err("check.dynamic-boundary", label ++ "; validate with `.require(Type)` or use a checked type pattern", e.span, label);
