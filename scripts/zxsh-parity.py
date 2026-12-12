@@ -241,19 +241,26 @@ def remove_tree(path: Path) -> list[str]:
             problems.append(f'cannot remove {path}: {error}')
         return problems
     nofollow = os.chmod in os.supports_follow_symlinks
-    pending = [os.fspath(path)]
-    while pending:
-        directory = pending.pop()
-        try:
-            mode = os.lstat(directory).st_mode
-            if not stat.S_ISDIR(mode):
-                continue
-            if mode & stat.S_IRWXU != stat.S_IRWXU:
-                os.chmod(directory, stat.S_IMODE(mode) | stat.S_IRWXU, follow_symlinks=not nofollow)
-            with os.scandir(directory) as entries:
-                pending.extend(entry.path for entry in entries if entry.is_dir(follow_symlinks=False))
-        except OSError as error:
-            problems.append(f'cannot open {directory} for removal: {error}')
+
+    def allow_access(name: str | Path, mode: int, *, dir_fd: int | None = None) -> None:
+        if mode & stat.S_IRWXU != stat.S_IRWXU:
+            os.chmod(name, stat.S_IMODE(mode) | stat.S_IRWXU, dir_fd=dir_fd, follow_symlinks=not nofollow)
+
+    def walk_error(error: OSError) -> None:
+        problems.append(f'cannot open {error.filename} for removal: {error}')
+
+    try:
+        allow_access(path, info.st_mode)
+        for directory, names, _, descriptor in os.fwalk(path, onerror=walk_error):
+            for name in names:
+                try:
+                    mode = os.stat(name, dir_fd=descriptor, follow_symlinks=False).st_mode
+                    if stat.S_ISDIR(mode):
+                        allow_access(name, mode, dir_fd=descriptor)
+                except OSError as error:
+                    problems.append(f'cannot open {os.path.join(directory, name)} for removal: {error}')
+    except OSError as error:
+        walk_error(error)
     handler = 'onexc' if sys.version_info >= (3, 12) else 'onerror'
     shutil.rmtree(path, **{handler: note})
     return problems
@@ -3020,8 +3027,24 @@ def removal_controls(directory: Path) -> tuple[int, int]:
               and kept.read_text(encoding='utf-8') == 'kept\n')
     linked = 'removed, outside intact' if intact else f'outside touched or tree left: {linked_problems}'
     outside.chmod(0o700)
+    deep_tree = directory / 'deep-tree'
+    deep_tree.mkdir()
+    parent = os.open(deep_tree, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        name = 'long-' + 'x' * 195
+        for _ in range(6):
+            os.mkdir(name, dir_fd=parent)
+            child = os.open(name, os.O_RDONLY | os.O_DIRECTORY, dir_fd=parent)
+            os.close(parent)
+            parent = child
+        os.fchmod(parent, 0)
+    finally:
+        os.close(parent)
+    deep_problems = remove_tree(deep_tree)
+    deep = 'removed' if not deep_problems and not os.path.lexists(deep_tree) else f'left: {deep_problems}'
     table = {'removal-sealed-directory': (sealed, 'removed'),
-             'removal-symlink-not-followed': (linked, 'removed, outside intact')}
+             'removal-symlink-not-followed': (linked, 'removed, outside intact'),
+             'removal-deep-sealed-directory': (deep, 'removed')}
     failures = 0
     for label, (outcome, expected) in table.items():
         ok = outcome == expected
