@@ -12,7 +12,8 @@ The same helpers kept showing up copy-pasted across projects: strict number pars
 - [Probabilistic data structures](#probabilistic-data-structures): `bloom`, `cuckoo`, `count_min`, and `ultraloglog` answer membership, frequency, and distinct-count questions in fixed memory with bounded error.
 - [Ordered maps](#ordered-maps): `btree` keeps the keys sorted for iteration and range scans, with cache-sized nodes and a stripped prefix at every node.
 - [Strict parsing](#strict-parsing): `fmt.atoi` accepts one grammar for machine-written integers and rejects the rest. `fmt.parseBool` accepts Go's boolean spellings.
-- [Configuration files](#configuration-files): `dotenv.parse` reads a `.env` file against one documented grammar, returns borrowed slices, and reports the line that does not fit.
+- [Configuration files](#configuration-files): `dotenv.parse` reads a `.env` file against the strict grammar or the `.ruby` dialect direnv accepts, returns borrowed slices, and reports the line that does not fit. `parseExpanded` adds direnv variable expansion through a caller-supplied lookup.
+- [Shell text](#shell-text): `shell.quote` writes one value as one shell word for POSIX `sh`, bash and zsh, or fish, so an `export` line or a `sh -c` command reads back unchanged. `shell.expand` reads the `$name` references a shell would expand.
 - [JSON with comments](#json-with-comments): `jsonc.parseFromSlice` reads a config file with `//` and `/* */` comments and trailing commas, and keeps every byte offset so `std.json` errors point at the right line and column in the source.
 - [String dispatch](#string-dispatch): `enums.Open` and `enums.Closed` turn a byte-string list into an enum for a `switch`. `stringToEnum` matches an existing enum with fixed-length compares.
 - [Prefix matching](#match-a-prefix): `prefix_map.Map` stores byte prefixes in a compressed radix tree and returns the longest match.
@@ -22,12 +23,14 @@ The same helpers kept showing up copy-pasted across projects: strict number pars
 - [Binary encoding](#binary-encoding): `wire.Writer` writes integers, enums, slices, and varints into caller-owned bytes, with the byte order fixed at comptime and a slot for a length or checksum written later; `wire.Reader` reads them back and can peek without consuming.
 - [Base64](#base64): the RFC 4648 codec at comptime: the four alphabets, exact lengths before the call, and a decode that is the validation. The kernels move a vector per instruction.
 - [Base32](#base32): a Crockford base32 codec for fixed-shape machine tokens. The decode itself is the validation, and every spelling outside the lowercase alphabet fails.
+- [UTF-8](#utf-8): `utf8.validUpTo` finds the first bad byte in one pass, and `utf8.State` carries the state across chunks, so a codepoint split between two reads is checked once.
 - [IP addresses](#ip-addresses): `net.Ip4` and `net.Prefix4`, following Go's `net/netip`: classification, ordering, canonical prefixes, and overlap checks.
 - [UUIDs](#uuids): `Uuid` generates version 4 and version 7 values, formats them, and parses the canonical text form.
-- [Timekeeping](#timekeeping): clock reads with no `Io` value, a per-tick cached clock, wall time for log lines, and a log rate limiter.
+- [Constant-time masks](#constant-time-masks): `ct.eq`, `ct.ne`, `ct.lt`, `ct.isZero`, and `ct.isNonZero` answer a mask instead of a bool, and `ct.select`, `ct.swap`, and `ct.selectBytes` move values without a conditional jump.
+- [Timekeeping](#timekeeping): clock reads with no `Io` value, a per-tick cached clock, wall time for log lines, Go-style duration text, and a log rate limiter.
 - [Timers](#timers): a caller-driven set of deadlines over `Io.Timestamp`, with callbacks, removal by handle, and period re-arm without drift.
-- [Logging transport](#logging-transport): `slot_ring.Mpsc` moves log lines from worker threads to one consumer. Producers never block, and a refused claim drops the new message.
-- [Small modules](#small-modules): a bounded writer, rapidhash, the heap pools, fixed-size byte values, secure random, and buffered stdio.
+- [Logging transport](#logging-transport): `slot_ring.Mpsc` moves log lines from worker threads to one consumer with non-blocking claims, and `log` layers structured JSON and logfmt logging, `Singleton`, and a `std.log` hook over it.
+- [Small modules](#small-modules): single-pass JSON string encoding, a bounded writer, rapidhash and CRC-32C, the heap pools, fixed-size byte values, secure random, and buffered stdio.
 
 This guide explains how to choose modules and combine them. The [API reference](api/) documents every symbol.
 
@@ -38,7 +41,7 @@ This guide explains how to choose modules and combine them. The [API reference](
 Add stdx to your project:
 
 ```sh
-zig fetch --save https://baskingspot.dev/stdx/v0.6.0.tar.gz
+zig fetch --save https://baskingspot.dev/stdx/v0.8.0.tar.gz
 ```
 
 Add the module to your build in `build.zig`:
@@ -101,51 +104,56 @@ The [API reference](api/) has the contract for each symbol. This guide has the r
 
 A module that extends a std namespace takes its name: `mem`, `fmt`, `net`, `posix`, `heap`, `hash`. A concept std lacks gets its own: `bloom`, `once`, `swiss`, `set`. A container family follows `std.array_hash_map`. The module names the concept, and the constructors inside are `Custom`, `Auto`, and `String`.
 
-| Module                                                       | Use it for                                                                                                                                                                        |
-| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`base32`](api/#stdx.base32)                                 | Crockford base32 codec for fixed-shape machine tokens: lowercase-only `encode` and `decode`, where the decode is the validation.                                                  |
-| [`base64`](api/#stdx.base64)                                 | RFC 4648 base64: four alphabets, `encode` and `decode` over caller-owned bytes, and vector kernels on aarch64.                                                                    |
-| [`bit_set`](api/#stdx.bit_set)                               | Fixed-capacity bitsets. `Scratch` resets without clearing the dirty backing words.                                                                                                |
-| [`bloom`](api/#stdx.bloom)                                   | Bloom filters with a fixed capacity.                                                                                                                                              |
-| [`bounded_array_hash_map`](api/#stdx.bounded_array_hash_map) | An insertion-ordered hash map with a fixed capacity and no allocator.                                                                                                             |
-| [`btree`](api/#stdx.btree)                                   | An ordered map that grows: sorted iteration, and lookups by key.                                                                                                                  |
-| [`BoundedWriter`](api/#stdx.BoundedWriter)                   | An `Io.Writer` over an allocated buffer with a hard byte limit. It fails at the limit instead of growing.                                                                         |
-| [`buffer`](api/#stdx.buffer)                                 | Fixed-capacity buffers. `Array` owns its storage. `Slice` and `Queue` borrow it, and `Queue` consumes from the front.                                                             |
-| [`count_min`](api/#stdx.count_min)                           | Fixed-capacity Count-Min Sketches for approximate frequency counts, with conservative updates, merging, and halving.                                                              |
-| [`cuckoo`](api/#stdx.cuckoo)                                 | Fixed-capacity Cuckoo filters: approximate membership with removal and SIMD bucket probes.                                                                                        |
-| [`dotenv`](api/#stdx.dotenv)                                 | A `.env` parser: one grammar, borrowed key and value slices, and the line number when a line does not fit.                                                                        |
-| [`enums`](api/#stdx.enums)                                   | Switch on a byte string: generate an open or closed enum from a list, or look up an existing enum.                                                                                |
-| [`fmt`](api/#stdx.fmt)                                       | Strict parsing for integers and booleans (`atoi`, `parseBool`), and comptime hex decoding.                                                                                        |
-| [`hash`](api/#stdx.hash)                                     | `RapidHash`: rapidhash V3, plus std-style hash-map contexts.                                                                                                                      |
-| [`heap`](api/#stdx.heap)                                     | `SlabAllocator`, `SizeClassPool`, and the single-threaded `Bump` arena.                                                                                                           |
-| [`intern`](api/#stdx.intern)                                 | A string pool with stable `u32` ids. Names are copied into chunks, so an intern allocates only when a chunk fills.                                                                |
-| [`jsonc`](api/#stdx.jsonc)                                   | JSON with `//` and `/* */` comments and trailing commas. The scrub keeps every byte offset for `std.json` diagnostics.                                                            |
-| [`lru`](api/#stdx.lru)                                       | A fixed-capacity LRU cache with no allocator and no eviction callback.                                                                                                            |
-| [`mem`](api/#stdx.mem)                                       | Fixed-size byte values and memory scans.                                                                                                                                          |
-| [`multi_array`](api/#stdx.multi_array)                       | Struct-of-arrays types with the storage inside the value.                                                                                                                         |
-| [`net`](api/#stdx.net)                                       | IPv4 addresses and CIDR prefixes, after Go's `net/netip`: parse, classify, order, step, and test containment. `Ip4Endpoint` holds octets and port; `HostPort` splits config text. |
-| [`once`](api/#stdx.once)                                     | Set-once values and lazy initialization, single-threaded and thread-safe.                                                                                                         |
-| [`pages`](api/#stdx.pages)                                   | Release whole kernel pages back to the OS. API reference only. Linux only.                                                                                                        |
-| [`posix`](api/#stdx.posix)                                   | `getsockname`, `getpeername`, `setsockopt`, and `getsockopt` on raw socket handles. See [Work with a raw socket fd](#work-with-a-raw-socket-fd).                                  |
-| [`prefix_map`](api/#stdx.prefix_map)                         | A compressed radix tree for exact and longest-prefix lookups.                                                                                                                     |
-| [`priority_queue`](api/#stdx.priority_queue)                 | A priority queue with a fixed capacity.                                                                                                                                           |
-| [`random`](api/#stdx.random)                                 | Secure random bytes without an `Io` value.                                                                                                                                        |
-| [`set`](api/#stdx.set)                                       | A bounded set with set algebra.                                                                                                                                                   |
-| [`slot`](api/#stdx.slot)                                     | A fixed-capacity pool over caller-owned entries, with intrusive links and acquisition-order iteration.                                                                            |
-| [`slot_ring`](api/#stdx.slot_ring)                           | A bounded MPSC ring for log lines: producers never block, and one consumer drains. Linux only.                                                                                    |
-| [`sort`](api/#stdx.sort)                                     | A stable integer radix sort, and selection of the k-th element.                                                                                                                   |
-| [`static_map`](api/#stdx.static_map)                         | Lookup tables that the compiler builds from a literal.                                                                                                                            |
-| [`stdio`](api/#stdx.stdio)                                   | Buffered stderr and stdout streams that never return an error.                                                                                                                    |
-| [`swiss`](api/#stdx.swiss)                                   | Resizable Swiss-table hash maps.                                                                                                                                                  |
-| [`time`](api/#stdx.time)                                     | Compact time values, clock reads without an `Io` value, a cached clock, RFC 3339 formatting, and a log rate limiter.                                                              |
-| [`timers`](api/#stdx.timers)                                 | A caller-driven set of timers over `Io.Timestamp`: arm and stop entries by handle, fire callbacks, and repeat on a period.                                                        |
-| [`ultraloglog`](api/#stdx.ultraloglog)                       | UltraLogLog sketches for approximate distinct counts, with Optimal FGRA estimation, lossless merging, and downsizing.                                                             |
-| [`Uuid`](api/#stdx.Uuid)                                     | UUID v4 and v7. Generate, parse, and format.                                                                                                                                      |
-| [`wire`](api/#stdx.wire)                                     | A forward-only writer over caller-owned bytes, with the byte order fixed at comptime. Integers, enums, packed structs, slices, backpatch slots, and LEB128 varints.               |
+| Module                                                       | Use it for                                                                                                                                                                          |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`base32`](api/#stdx.base32)                                 | Crockford base32 codec for fixed-shape machine tokens: lowercase-only `encode` and `decode`, where the decode is the validation.                                                    |
+| [`utf8`](api/#stdx.utf8)                                     | UTF-8 validation that carries its state: the first bad byte in one pass, and a `State` for input read in pieces.                                                                    |
+| [`base64`](api/#stdx.base64)                                 | RFC 4648 base64: four alphabets, `encode` and `decode` over caller-owned bytes, and vector kernels on aarch64.                                                                      |
+| [`bit_set`](api/#stdx.bit_set)                               | Fixed-capacity bitsets. `Scratch` resets without clearing the dirty backing words.                                                                                                  |
+| [`bloom`](api/#stdx.bloom)                                   | Bloom filters with a fixed capacity.                                                                                                                                                |
+| [`bounded_array_hash_map`](api/#stdx.bounded_array_hash_map) | An insertion-ordered hash map with a fixed capacity and no allocator.                                                                                                               |
+| [`btree`](api/#stdx.btree)                                   | An ordered map that grows: sorted iteration, and lookups by key.                                                                                                                    |
+| [`BoundedWriter`](api/#stdx.BoundedWriter)                   | An `Io.Writer` over an allocated buffer with a hard byte limit. It fails at the limit instead of growing.                                                                           |
+| [`buffer`](api/#stdx.buffer)                                 | Fixed-capacity buffers. `Array` owns its storage. `Slice` and `Queue` borrow it, and `Queue` consumes from the front.                                                               |
+| [`count_min`](api/#stdx.count_min)                           | Fixed-capacity Count-Min Sketches for approximate frequency counts, with conservative updates, merging, and halving.                                                                |
+| [`ct`](api/#stdx.ct)                                         | Constant-time masks over integers, arrays, and slices: masked compares, select and swap, a value barrier, and a masked table read.                                                  |
+| [`cuckoo`](api/#stdx.cuckoo)                                 | Fixed-capacity Cuckoo filters: approximate membership with removal and SIMD bucket probes.                                                                                          |
+| [`dotenv`](api/#stdx.dotenv)                                 | A `.env` parser for the strict grammar and the `.ruby` grammar direnv accepts: borrowed slices, expansion as a caller-supplied layer, and the line number when a line does not fit. |
+| [`enums`](api/#stdx.enums)                                   | Switch on a byte string: generate an open or closed enum from a list, or look up an existing enum.                                                                                  |
+| [`fmt`](api/#stdx.fmt)                                       | Strict parsing for integers and booleans (`atoi`, `parseBool`), and comptime hex decoding.                                                                                          |
+| [`hash`](api/#stdx.hash)                                     | `RapidHash`: rapidhash V3, plus std-style hash-map contexts. `crc32c`: CRC-32C, one-shot or continued from a stored digest.                                                         |
+| [`heap`](api/#stdx.heap)                                     | `SlabAllocator`, `SizeClassPool`, and the single-threaded `Bump` arena.                                                                                                             |
+| [`intern`](api/#stdx.intern)                                 | A string pool with stable `u32` ids. Names are copied into chunks, so an intern allocates only when a chunk fills.                                                                  |
+| [`json`](api/#stdx.json)                                     | Single-pass JSON string encoding with 16-byte SIMD ASCII scans, `\uFFFD` replacement for invalid UTF-8, output-byte caps, and a streaming `StringWriter`.                           |
+| [`jsonc`](api/#stdx.jsonc)                                   | JSON with `//` and `/* */` comments and trailing commas. The scrub keeps every byte offset for `std.json` diagnostics.                                                              |
+| [`log`](api/#stdx.log)                                       | Structured JSON and logfmt logging over `slot_ring.Mpsc`: `Logger` value type, `Singleton` with a `std.log` hook, per-tick cached timestamps, and output-capped fields. Linux only. |
+| [`lru`](api/#stdx.lru)                                       | A fixed-capacity LRU cache with no allocator and no eviction callback.                                                                                                              |
+| [`mem`](api/#stdx.mem)                                       | Fixed-size byte values, memory scans, and a word-boundary search that takes the byte class from the caller.                                                                         |
+| [`multi_array`](api/#stdx.multi_array)                       | Struct-of-arrays types with the storage inside the value.                                                                                                                           |
+| [`net`](api/#stdx.net)                                       | IPv4 addresses and CIDR prefixes, after Go's `net/netip`: parse, classify, order, step, and test containment. `Ip4Endpoint` holds octets and port; `HostPort` splits config text.   |
+| [`once`](api/#stdx.once)                                     | Set-once values and lazy initialization, single-threaded and thread-safe.                                                                                                           |
+| [`pages`](api/#stdx.pages)                                   | Release whole kernel pages back to the OS. API reference only. Linux only.                                                                                                          |
+| [`posix`](api/#stdx.posix)                                   | `getsockname`, `getpeername`, `setsockopt`, and `getsockopt` on raw socket handles. See [Work with a raw socket fd](#work-with-a-raw-socket-fd).                                    |
+| [`prefix_map`](api/#stdx.prefix_map)                         | A compressed radix tree for exact and longest-prefix lookups.                                                                                                                       |
+| [`priority_queue`](api/#stdx.priority_queue)                 | A priority queue with a fixed capacity.                                                                                                                                             |
+| [`random`](api/#stdx.random)                                 | Secure random bytes without an `Io` value.                                                                                                                                          |
+| [`set`](api/#stdx.set)                                       | A set with set algebra: bounded, or growing through an allocator.                                                                                                                   |
+| [`shell`](api/#stdx.shell)                                   | Shell text in both directions: `quote` writes one word for POSIX `sh`, bash and zsh, or fish, and `expand` substitutes `$name` and `${name}` through a caller-supplied lookup.      |
+| [`slot`](api/#stdx.slot)                                     | A fixed-capacity pool over caller-owned entries, with intrusive links and acquisition-order iteration.                                                                              |
+| [`slot_ring`](api/#stdx.slot_ring)                           | A bounded MPSC ring for log lines: producers never block, and one consumer drains. Linux only.                                                                                      |
+| [`sort`](api/#stdx.sort)                                     | A stable integer radix sort, and selection of the k-th element.                                                                                                                     |
+| [`static_map`](api/#stdx.static_map)                         | Lookup tables that the compiler builds from a literal.                                                                                                                              |
+| [`stdio`](api/#stdx.stdio)                                   | Buffered stderr and stdout streams that never return an error.                                                                                                                      |
+| [`swiss`](api/#stdx.swiss)                                   | Resizable Swiss-table hash maps.                                                                                                                                                    |
+| [`time`](api/#stdx.time)                                     | Compact time values, clock reads without an `Io` value, a cached clock, RFC 3339 formatting, and a log rate limiter.                                                                |
+| [`timers`](api/#stdx.timers)                                 | A caller-driven set of timers over `Io.Timestamp`: arm and stop entries by handle, fire callbacks, and repeat on a period.                                                          |
+| [`ultraloglog`](api/#stdx.ultraloglog)                       | UltraLogLog sketches for approximate distinct counts, with Optimal FGRA estimation, lossless merging, and downsizing.                                                               |
+| [`Uuid`](api/#stdx.Uuid)                                     | UUID v4 and v7. Generate, parse, and format.                                                                                                                                        |
+| [`wire`](api/#stdx.wire)                                     | A forward-only writer over caller-owned bytes, with the byte order fixed at comptime. Integers, enums, packed structs, slices, backpatch slots, and LEB128 varints.                 |
 
 # Choosing a container
 
-Most stdx containers have a fixed capacity. The capacity is part of the type, the storage is inside the value, and no allocator is involved. One container, `swiss`, grows at runtime and uses an allocator. `slot.Pool` takes its entries as a slice, so its capacity is runtime while its storage stays the caller's.
+Most stdx containers have a fixed capacity. The capacity is part of the type, the storage is inside the value, and no allocator is involved. Two containers grow at runtime and use an allocator: `swiss` and `set.Growing`. `slot.Pool` takes its entries as a slice, so its capacity is runtime while its storage stays the caller's.
 
 Find the need in the table. Then read the section for that type in [Fixed-capacity containers](#fixed-capacity-containers).
 
@@ -159,6 +167,7 @@ Find the need in the table. Then read the section for that type in [Fixed-capaci
 | A map that keeps insertion order                      | `bounded_array_hash_map.Auto` or `.String` | Fixed capacity.                                                                                                    |
 | The N most recent entries, evicting the rest          | `lru.Auto` or `.String`                    | Fixed capacity. A hit moves to the front.                                                                          |
 | A set                                                 | `set.Auto` or `.String`                    | A map with no values, plus set algebra.                                                                            |
+| A set of a size you learn at runtime                  | `set.Growing.Auto` or `.String`            | Uses an allocator. Order is not insertion order.                                                                   |
 | A set of indices in a reused workspace                | `bit_set.Scratch`                          | Reset clears only a validity map.                                                                                  |
 | A constant lookup table                               | `static_map.Auto` or `.String`             | Built at compile time from a literal. Not the same as `std.StaticStringMap`: see below.                            |
 | A cheap "have I seen this" test                       | `bloom.Auto` or `.String`                  | Can report a key that was never added. See [Probabilistic data structures](#probabilistic-data-structures).        |
@@ -176,7 +185,7 @@ Find the need in the table. Then read the section for that type in [Fixed-capaci
 
 ## Pick std or swiss when
 
-- The size depends on input that you do not control. A fixed capacity turns a large input into `error.NoSpaceLeft`.
+- The size depends on input that you do not control. A fixed capacity turns a large input into `error.NoSpaceLeft`. `set.Growing` and `swiss` take the size at runtime instead.
 - The container is large and rarely full. A copy moves the whole capacity, used or not.
 - You need `std.ArrayList` features that the fixed types lack.
 
@@ -190,7 +199,7 @@ Find the need in the table. Then read the section for that type in [Fixed-capaci
 
 A fixed-capacity container never allocates and never grows. `buffer.Array` stores its elements inside the value, so the capacity is a comptime parameter: `buffer.Array(u8, 16)` and `buffer.Array(u8, 32)` are different types. `buffer.Slice` and `buffer.Queue` borrow storage that the caller owns, so a copy of either copies the reference, not the storage.
 
-Two rules hold for every type on this page except `swiss`, which the last section covers:
+Two rules hold for every type on this page except `swiss` and `set.Growing`, which the last section covers:
 
 - No method takes an allocator, and no value needs a `deinit`.
 - Nothing grows. An operation that does not fit returns `error.NoSpaceLeft`, and a cursor operation that oversteps the storage panics.
@@ -203,7 +212,7 @@ Two rules hold for every type on this page except `swiss`, which the last sectio
 {{ load_data(path="examples/containers_buffer_array.zig", format="plain") | trim_end }}
 ```
 
-Each fallible method has an `AssumeCapacity` form. Use it only after the code has checked the size. In Debug and ReleaseSafe builds, a wrong assumption is a safety-checked panic.
+Each fallible method has an `AssumeCapacity` form. Use it only after the code has checked the size. In debug and safe builds, a wrong assumption is a safety-checked panic.
 
 ## Keep it in a struct
 
@@ -265,6 +274,8 @@ When the map is full, `put` fails for a new key. It still updates an existing ke
 {{ load_data(path="examples/containers_set.zig", format="plain") | trim_end }}
 ```
 
+A set whose key count is known only at runtime is `set.Growing`, the same vocabulary and algebra over an allocator. [Grow when you must](#grow-when-you-must) covers it.
+
 ## Reuse a bitset
 
 `bit_set.Scratch(capacity)` is a fixed-capacity set of indices for a workspace that runs many requests. It has no by-value constructor: declare it `undefined` and call `clear` once, because returning or copying the value would copy the whole backing. The same call starts each later generation. A data word is zeroed the first time `set` touches it, so a reset costs the words a request touched, not the whole capacity.
@@ -303,10 +314,16 @@ For string keys, use std unless you want one of those properties from `static_ma
 
 ## Grow when you must
 
-`swiss` is the exception. It is a resizable hash map, so every call that can allocate takes the allocator, and the value does not store it. The map keeps the key slices that you give it, so the keys must outlive the map.
+`swiss` is a resizable hash map. Every call that can allocate takes the allocator, and the value does not store it. The map keeps the key slices that you give it, so the keys must outlive the map.
 
 ```zig
 {{ load_data(path="examples/containers_swiss_map.zig", format="plain") | trim_end }}
+```
+
+`set.Growing` is the bounded set without the capacity, for a key count that is known only at runtime. `add` and `unite` take the allocator, and `deinit` releases the table. The algebra is the same one the bounded form uses, so the two answer alike on the same keys. An empty set holds no storage. The first `add` allocates, and a later add allocates only when the table is full. Iteration order follows the hash, not the insertion order.
+
+```zig
+{{ load_data(path="examples/containers_set_growing.zig", format="plain") | trim_end }}
 ```
 
 # Probabilistic data structures
@@ -412,8 +429,8 @@ The map grows and owns its entries, so a value pointer or an iterator does
 not survive every call: an insertion or removal in the same leaf shifts
 entries, and a split or a merge frees the node. `lockPointers` brackets the
 use of such a pointer. While a borrow is outstanding, every call that could
-move or free an entry fails an assertion in Debug and ReleaseSafe, and does
-nothing in ReleaseFast.
+move or free an entry fails an assertion in debug and safe builds, and does
+nothing in fast mode.
 
 ```zig
 map.lockPointers();
@@ -475,7 +492,7 @@ An empty or malformed string returns `error.InvalidCharacter`. A number too larg
 {{ load_data(path="examples/parsing_leading_zeros.zig", format="plain") | trim_end }}
 ```
 
-`.overflow = .unchecked` skips the overflow check. The caller promises that the value fits. A value that does not fit is a safety-checked panic in Debug and ReleaseSafe, and undefined behavior in ReleaseFast. `fmt.atoiUnchecked` is the shorthand.
+`.overflow = .unchecked` skips the overflow check. The caller promises that the value fits. A value that does not fit is a safety-checked panic in debug and safe builds, and undefined behavior in fast mode. `fmt.atoiUnchecked` is the shorthand.
 
 Three more knobs pick the sign and zero grammar. `.leading_zeros = .reject` refuses a `0` with digits after it. `.plus_sign = .reject` refuses a leading `+`, which only a signed type would otherwise accept. `.negative_zero = .reject` refuses `-0`, and any longer run of zeros behind a minus sign. The defaults allow all three, matching `std.fmt.parseInt`.
 
@@ -489,22 +506,34 @@ Three more knobs pick the sign and zero grammar. `.leading_zeros = .reject` refu
 
 # Configuration files
 
-A `.env` file is text that a deploy step writes and a program reads. The format has no specification, and the loaders disagree about whitespace, comments, and quotes. `dotenv` implements one grammar, written out at the top of the module, so a file either parses or reports the line that does not fit. The parse allocates nothing.
+A `.env` file is text that a deploy step writes and a program reads. The format has no specification, and the loaders disagree about whitespace, comments, and quotes. `dotenv` implements two grammars, written out at the top of the module, so a file either parses or reports the line that does not fit. The parse allocates nothing.
 
 ## Parse a dotenv file
 
-`dotenv.parse` takes the source bytes, an array of entries, a scratch buffer for the escape bytes of double-quoted values, and `ParseOptions`. It returns a `Doc` value. On failure it returns one of `Error`.
+`dotenv.parse` takes the source bytes, an array of entries, a scratch buffer for decoded and multiline values, and `ParseOptions`. It returns a `Doc` value. On failure it returns one of `Error`. The default `dialect` is `.strict`.
 
 Set the `diagnostics` field in `ParseOptions` to a `Diagnostics` value to receive the position of a failure. A successful parse does not touch that value, and a caller that wants no position passes `.{}`.
 
-A key, an unquoted value, and a quoted value without escapes are slices of the source. Only an escaped value is copied, into the scratch buffer. A source of `n` bytes never needs more than `n` bytes of scratch.
+A key, an unquoted value, and a quoted value without escapes are slices of the source. Only a decoded or multiline value is copied, into the scratch buffer. The strict dialect needs at most `source.len` bytes of scratch. The ruby dialect can need twice that, because it joins a multiline value before it decodes it.
 
 The entry array bounds the file. A file with more assignments reports `error.EntriesFull`, and a caller that does not know the count allocates the array from an arena and retries.
 
-Nothing expands a variable. `$VAR` stays four bytes, because the environment belongs to the caller.
+The strict dialect does not expand a variable. `$VAR` stays four bytes, because the environment belongs to the caller.
 
 ```zig
 {{ load_data(path="examples/dotenv_load.zig", format="plain") | trim_end }}
+```
+
+## Read a direnv file
+
+Set `dialect` to `.ruby` to read the grammar direnv accepts. It adds dotted keys, `:` separators, and the rule that `#` ends an unquoted value. A quoted value runs to the last closing quote that leaves a valid trailer, so a quote in a trailing comment belongs to the value.
+
+`parse` keeps `$VAR` as text. `dotenv.expand` is the second layer. It takes the document and a caller-supplied environment lookup, and it writes the expanded values into a second buffer. The scan under it is `shell.expand`: `next` finds one `$VAR`, `${VAR}`, `$$`, or `$-` reference, and `write` substitutes every reference in a string through a lookup. `dotenv` adds the precedence rule on top, so a name already in the entries beats the environment. A strict document returns `error.WrongDialect`, so a strict grammar value cannot be expanded by mistake. An expanded value can be longer than the source, so size that buffer for the values the lookup returns. `parseExpanded` runs both layers in one call.
+
+A single-quoted value stays literal. An empty environment value takes the `:-fallback` when one is present, as direnv does.
+
+```zig
+{{ load_data(path="examples/dotenv_direnv.zig", format="plain") | trim_end }}
 ```
 
 ## Report the bad line
@@ -514,6 +543,60 @@ Nothing expands a variable. `$VAR` stays four bytes, because the environment bel
 ```zig
 {{ load_data(path="examples/dotenv_diagnostic.zig", format="plain") | trim_end }}
 ```
+
+# Shell text
+
+A program that emits shell text writes code from bytes it did not choose. An `export` line for `eval`, a command for `sh -c`, and a hook in an rc file end at the same question: is this one word? `shell.quote` answers it for one value, and `shell.expand` reads the references a shell would expand without executing anything.
+
+## Quote a word
+
+`shell.quote(dialect, w, bytes)` writes `bytes` as one word to an `*Io.Writer`. It allocates nothing, and a short value takes a few writer calls. The output is the bytes the shell reads back as the same word.
+
+`Dialect` picks the spelling:
+
+- `.posix` writes single quotes for `sh`, dash, ash, ksh, bash, and zsh. A byte outside the bare set stays inside the quote, and a single quote is written as `'\''`.
+- `.bash` writes `$'...'` for bash and zsh, byte for byte like direnv. Control bytes, DEL, and bytes above ASCII become `\xNN`, so the output is one line of ASCII.
+- `.fish` writes fish's single-quoted form, byte for byte like direnv. Fish has no `$'...'`, so a control byte, DEL, or a byte above ASCII ends the quote and becomes `\Xnn` between two empty quotes.
+
+The dialects do not differ only in decoration:
+
+- The bare sets differ. `.bash` leaves lowercase letters out, so `/nix/store` takes the wrapper. `.fish` quotes every value.
+- A value with a newline is one line in `.bash` and two or more lines in `.posix`.
+- A control byte in `.posix` is the byte itself. The shell stores it, but a terminal that shows the generated text can act on it.
+
+Pick the dialect by the syntax the shell accepts. A zsh shell accepts `.bash`. A dash shell needs `.posix`.
+
+`shell.word(dialect, bytes)` is the same word for a `{f}` format string, so a line with two values stays one `print`:
+
+```zig
+try w.print("export FOO={f};", .{shell.word(.bash, value)});
+```
+
+```zig
+{{ load_data(path="examples/shell_quote.zig", format="plain") | trim_end }}
+```
+
+A shell word cannot carry a NUL byte. `.bash` and `.fish` have a spelling for it, but the shell drops the byte or truncates the value at it. A caller that quotes a value containing NUL does not get the value back.
+
+## Expand a reference
+
+`shell.expand` is the reference syntax on its own: the scan behind `$name`, `${name}`, `$$`, and `$-`, with no shell and no file format around it. `next` returns one reference, its name and the bytes it spans, and allocates nothing. `write` runs that scan over a string and substitutes each name through a lookup, so the caller decides what a name means. A name the lookup does not know stays as written.
+
+`dotenv.expand` passes its entries and the environment as that lookup, so a name in the file takes precedence over the environment. The malformed forms stay as written: a trailing `${` with no closing brace, `${}`, and a `$` before a byte that cannot start a name.
+
+```zig
+{{ load_data(path="examples/expand_scan.zig", format="plain") | trim_end }}
+```
+
+## Fish stores PATH as a list
+
+Fish holds `PATH` as a list, not a colon-separated string. When the generated code sets `PATH` in fish, each component is one word:
+
+```sh
+set -x -g PATH '/a b' '/c';
+```
+
+The split is the caller's. What to split, and whether a variable is a list at all, is policy about the environment, not about quoting. Split the value on `:` and quote each component with `.fish`. A single quoted colon-separated value sets a one-element list, which is not the same environment.
 
 # JSON with comments
 
@@ -641,7 +724,7 @@ Byte slices and reserved slots are order-agnostic. A protocol with a mixed byte 
 
 ## Handle a full buffer
 
-Every fallible method has two forms. The checked form returns `error.NoSpaceLeft`. The `AssumeCapacity` form asserts the bound: it panics in Debug and ReleaseSafe, and ReleaseFast removes the check. Use the checked form when the size depends on input. Use the unchecked form when a prior check or a fixed maximum proves the fit.
+Every fallible method has two forms. The checked form returns `error.NoSpaceLeft`. The `AssumeCapacity` form asserts the bound: it panics in debug and safe builds, and fast mode removes the check. Use the checked form when the size depends on input. Use the unchecked form when a prior check or a fixed maximum proves the fit.
 
 A field the caller decides against comes back off the output with `undo`. The bytes stay in the backing, so the next write overwrites them.
 
@@ -700,6 +783,36 @@ The wire form is lowercase only. `encode` emits the lowercase Crockford alphabet
 ```zig
 {{ load_data(path="examples/base32_token.zig", format="plain") | trim_end }}
 ```
+
+# UTF-8
+
+`utf8` validates UTF-8 and reports where a sequence fails. The validator is a shift-DFA over one 1 KiB table. It needs no SIMD and no runtime dispatch, so every target gets the same code.
+
+`std.unicode.utf8ValidateSlice` answers one question about a whole buffer, and it answers with a `bool`. This module answers with a position, and it can stop in the middle of a buffer and continue in the next one.
+
+## Validate a buffer
+
+`utf8.validate` returns a `bool`. `utf8.validUpTo` returns the length of the longest valid prefix. A trailing partial codepoint does not count, so the result is the offset of the first byte of the first ill-formed sequence, and a valid buffer returns its own length.
+
+```zig
+{{ load_data(path="examples/utf8_validate.zig", format="plain") | trim_end }}
+```
+
+The benchmark rows in `src/utf8_bench.zig` put `validUpTo` ahead of `std.unicode.utf8ValidateSlice` on both shapes: 1.5 times the rate over ASCII and twice the rate over text with no ASCII in it, on a Neoverse-V3.
+
+## Carry the state across chunks
+
+`utf8.State` holds one byte between calls. `feed` returns the number of bytes it consumed. A result below the length of the chunk means a byte does not extend a well-formed sequence, and the state stays failed. `complete` reports whether everything fed so far ends on a character boundary.
+
+The state survives a chunk that ends inside a codepoint. A message read in pieces is checked as it arrives. No buffer holds the half of a codepoint, and no byte is checked twice.
+
+```zig
+{{ load_data(path="examples/utf8_stream.zig", format="plain") | trim_end }}
+```
+
+## Validate without transcoding
+
+This module validates and nothing else. It does not decode a codepoint, convert an encoding, or write a replacement character. For transcoding between UTF-8, UTF-16, UTF-32, and Latin-1, use `baskingspot/utf`.
 
 # IP addresses
 
@@ -770,7 +883,7 @@ An `Ip4` is four bytes with no padding. It works as a key in the hash containers
 
 ## Carry an address and a port
 
-`net.Ip4Endpoint` is four octets and a port, the same layout as `std.Io.net.Ip4Address`. Use it in per-connection records and in code that owns a raw fd and calls `bind(2)` or `connect(2)` directly: `toSockaddrIn` returns the kernel struct with the port in network order. `parse` takes the address text and the port separately. `HostPort.parse` handles config text that carries both. `toStd` and `fromStd` convert to and from `Ip4Address`.
+`net.Ip4Endpoint` is four octets and a port, the same layout as `std.Io.net.Ip4Address`. Use it in per-connection records and in code that owns a raw fd and calls `bind(2)` or `connect(2)` directly: `toSockaddrIn` returns the kernel struct with the port in network order, and `fromSockaddrIn` converts a filled struct back. `parse` takes the address text and the port separately. `HostPort.parse` handles config text that carries both. `toStd` and `fromStd` convert to and from `Ip4Address`.
 
 ## Parse a host and port
 
@@ -795,6 +908,44 @@ These types are IPv4 only. `Ip4.parse` rejects IPv6 text, and `Prefix4.parse` re
 ```zig
 {{ load_data(path="examples/uuid_roundtrip.zig", format="plain") | trim_end }}
 ```
+
+# Constant-time masks
+
+A comparison on a secret returns a mask, not a `bool`: all ones when the condition holds, zero when it does not. A mask composes with bitwise operators, `select`, and `swap` without a branch. The call to `ct.declassify` is the one place a mask becomes a branch.
+
+## Compare a secret
+
+`ct.eq` and `ct.ne` compare integers, arrays, and slices. `ct.lt` compares integers by value and arrays or slices lexicographically. `ct.isZero` and `ct.isNonZero` test a whole value. The mask has the element type of the operand, so it combines with `&`, `|`, and `~` at no conversion cost.
+
+Two slices compare only when their lengths are equal. Length is public, and a mismatch returns zero for `eq` without reading either buffer.
+
+```zig
+{{ load_data(path="examples/ct_check.zig", format="plain") | trim_end }}
+```
+
+Call `ct.classify` on the received bytes and `ct.declassify` on the result before the first branch. The two functions forward `std.crypto.timing_safe`. Under Valgrind memcheck, a branch on a classified byte fails the run.
+
+## Keep the select bitwise
+
+`ct.select(mask, a, b)` returns `a` when the mask is all ones and `b` when it is zero. `ct.swap(mask, *a, *b)` exchanges two values. `ct.selectBytes(mask, out, a, b)` selects a whole byte slice.
+
+The compiler recognizes a mask built from a comparison and folds the select into one conditional move. A conditional move is constant time, but the recognition depends on the optimizer. Pass the mask through `ct.valueBarrier` when both expressions are in one function:
+
+```zig
+const chosen = ct.select(ct.valueBarrier(mask), a, b);
+```
+
+`ct.valueBarrier` returns its argument through a register, so the optimizer cannot fold the expression that built it across the call. A value wider than a machine word is split into words and stays in registers. On a target without general-purpose registers, SPIR-V returns the value unchanged and wasm spills it to memory.
+
+## Read a small table
+
+`ct.lookup` reads every entry of a table and returns the entry at a secret index. An index outside the table returns zero. The table length is public and the index is not.
+
+The loop touches every cache line in the table. Use it for a table that fits in one or two cache lines, such as an S-box or an alphabet.
+
+## Know the limits
+
+This module does not defend cache timing, speculation, instructions whose latency depends on an operand value, or division and modulo on secrets. `ct.lookup` is only for a table that fits in one or two cache lines. The type system does not stop a branch on a mask. Every `ct.declassify` call is the review point.
 
 # Timekeeping
 
@@ -826,6 +977,18 @@ Use the `from{unit}Comptime` constructors for known values. They return plain va
 ```
 
 Use `.awake` for elapsed time and deadlines. The compact timestamp does not carry a clock identity. Do not mix values from two clocks.
+
+## Parse a duration
+
+`Duration.parse` reads Go's `time.ParseDuration` syntax: a run of `<number><unit>` components, units `ns`, `us`, `µs`, `μs`, `ms`, `s`, `m`, and `h`, and a bare `0` as the only unitless value. A fraction is allowed on any component, so `1.5h30m` and `10.5s4m` parse. This is the text `direnv.toml` and `DIRENV_WARN_TIMEOUT` carry.
+
+```zig
+{{ load_data(path="examples/time_parse.zig", format="plain") | trim_end }}
+```
+
+The error set names the failure: `InvalidSyntax`, `MissingUnit`, `InvalidUnit`, `Negative`, or `Overflow`. A leading `-` is accepted only when the exact value is zero, so `-0` is zero and `-5s` is `error.Negative`. The range is the full `u64`, wider than Go's `int64`; `toStd` widens every parsed value for a std wait.
+
+Fractions truncate to whole nanoseconds with exact decimal arithmetic. Go computes the fraction in `float64`, so the two disagree at the last nanosecond on a long fraction: `0.3333333333333333333h` is `20m` in Go and one nanosecond less here. Use `parseComptime` to parse a literal and report a bad one at compile time.
 
 ## Measure a deadline
 
@@ -956,9 +1119,49 @@ One message costs one CAS on the head, the payload copy into the slot, and one r
 
 Linux only. The `.eventfd` and `.futex` flavors wrap Linux syscalls, and the module is `void` on other targets. `slot_size` is comptime and a cache-line multiple. Changing it instantiates a new ring type.
 
+## Log structured entries
+
+`log` layers structured logging over `slot_ring.Mpsc` with no private buffer or privileged path. Every entry carries a level, an optional comptime scope tag, a message, and a tuple of key-value fields. Producers never block. A full ring refuses the new entry and increments `dropped()`.
+
+Choose the format and the ring wake flavor at compile time in `log.Options`. Format is fixed at compile time. Level changes at runtime through `setLevel`. `.json` writes one JSON object per line with millisecond Unix timestamps. `.logfmt` writes colored lines with microsecond timestamps relative to `init`. `.trace` defaults to `false` so `trace(...)` call sites compile out before field reflection.
+
+Use `log.limit(bytes, max_bytes)` for untrusted or unbounded string fields. JSON escaping expands control bytes and invalid UTF-8 up to six times. `limit` caps the encoded output on a UTF-8 codepoint boundary inside the serializer, so one hostile field cannot overflow the ring slot.
+
+## Share a tick timestamp
+
+By default, a thread reads `.real` on every log call. An event loop that reads `CLOCK_MONOTONIC` once per tick can reuse that sample for every entry in the tick.
+
+Compute one `time.WallFromAwake` offset at process startup before thread creation. At each tick boundary, convert the loop's monotonic sample with `wall.toWall(...)` and pass it to `log.setTimestamp`. The conversion composes with `time.CachedClock(.awake)` and with `baskingspot/uring`, whose `loop.now()` returns `CLOCK_MONOTONIC` nanoseconds (`wall.toWall(.fromNanoseconds(loop.now()))`). Set `Options.timestamp` to a function that returns derived wall time so cold threads and `init`'s logfmt start time stay on the same clock base. Call `log.clearTimestamp` when a thread leaves the loop and returns to the fallback.
+
+```zig
+{{ load_data(path="examples/log_structured.zig", format="plain") | trim_end }}
+```
+
+## Install a global logger and std.log hook
+
+`log.Singleton(options)` puts one `Logger(options)` behind free functions and `stdLogFn`. Zig instantiates one namespace per distinct `options` value, so two imports with identical options share one instance with no type erasure. Install `pub const std_options: std.Options = .{ .logFn = app_log.stdLogFn };` in your root file to route `std.log` through the same ring and sink.
+
+Call `init` before you log or start threads, and call `deinit` only after every producer joins. In debug and safe builds, calls before `init` panic with the method name. In fast builds, the init check compiles out completely. Under `zig build test`, uninitialized producer calls serialize into a stack buffer and discard, so unit tests run field formatters with no memory or descriptor leaks.
+
+```zig
+{{ load_data(path="examples/log_singleton.zig", format="plain") | trim_end }}
+```
+
+Drop to `slot_ring.Mpsc` directly when you need `.drop_oldest`, custom binary payloads, or a format that `log` does not emit.
+
 # Small modules
 
 These modules are small enough that the contract fits in a paragraph. The [module list](#modules) has the one-line summary, and the [API reference](api/) has every symbol.
+
+## Encode JSON strings in one pass
+
+`json.writeString` encodes any byte slice as a quoted JSON string in one pass over an `*Io.Writer`. Plain ASCII spans scan up to 16 bytes at a time via `std.simd.suggestVectorLength(u8)` and copy directly into the writer buffer. Non-ASCII spans validate in bulk through `utf8.validUpTo`, and ill-formed sequences become `\uFFFD` instead of `std.json`'s integer arrays.
+
+Use `json.writeStringLimited` to cap the encoded body at `max_bytes` on a UTF-8 codepoint boundary. Use `json.StringWriter` when a `{f}` format method or streaming caller writes into a JSON string across chunks. Call `finish` to flush buffered bytes and write the closing quote.
+
+```zig
+{{ load_data(path="examples/json_string.zig", format="plain") | trim_end }}
+```
 
 ## Assign ids to strings
 
@@ -994,11 +1197,25 @@ Use it when input that you do not control feeds a fixed-size response, such as a
 {{ load_data(path="examples/hash_keyed_map.zig", format="plain") | trim_end }}
 ```
 
+## Check a block
+
+`hash.crc32c` computes CRC-32C, the Castagnoli checksum. Use it to detect a corrupted copy of a block. It is not a signature, because anyone can compute one.
+
+Castagnoli's polynomial is not the IEEE one behind `std.hash.Crc32`. For `"123456789"` this module returns `0xE306_9283` and `std.hash.Crc32` returns `0xCBF4_3926`. The hardware implements Castagnoli: SSE4.2's `crc32` and ARMv8's `crc32c` fold eight bytes per instruction. iSCSI, ext4, btrfs, and the LevelDB family store this checksum, so a format that interoperates with one of them stores this value.
+
+`hash(bytes)` returns the digest of one buffer. `append(digest, bytes)` continues a digest over another buffer, and `0` starts the chain. A chain of `append` calls equals one `hash` over the concatenation, so a writer that checksums chunk by chunk stores one `u32` between calls. Do not seed `std.hash.crc.@"CRC-32/ISCSI"` with that stored value: its `crc` field is the digest in the SSE4.2 kernel and the raw state in the generic one. A value that one kernel continues, the other does not.
+
+The kernel comes from the build target. x86-64 with SSE4.2 and aarch64 with the ARMv8 CRC extension run the instruction. Every other target gets slice-by-16 tables. There is no run-time dispatch, so name the CPU with `-Dcpu=...`.
+
+```zig
+{{ load_data(path="examples/hash_crc32c.zig", format="plain") | trim_end }}
+```
+
 ## Pool fixed-size records
 
 `heap` has two pools for records that come in known sizes.
 
-`SlabAllocator(.{ .size_classes = ... })` has the allocator shape. `alloc` takes the gpa and a size, rounds the size up to the first class that fits, and returns a pointer. `free` takes the same size back. A size above every class is a normal allocation from the same gpa, and `free` returns it the same way. `deinit` takes the gpa, and in Debug and ReleaseSafe it asserts that every allocation was freed first. `queryCapacity` reports the pooled capacity.
+`SlabAllocator(.{ .size_classes = ... })` has the allocator shape. `alloc` takes the gpa and a size, rounds the size up to the first class that fits, and returns a pointer. `free` takes the same size back. A size above every class is a normal allocation from the same gpa, and `free` returns it the same way. `deinit` takes the gpa, and in debug and safe builds it asserts that every allocation was freed first. `queryCapacity` reports the pooled capacity.
 
 `alloc` panics when the gpa cannot serve it. It has no error return, so a caller that must handle allocation failure uses `SizeClassPool` or a plain allocator.
 
@@ -1048,6 +1265,16 @@ The module also adds vectorized scans. `findScalarLast` walks backwards and `fin
 
 ```zig
 {{ load_data(path="examples/mem_secret.zig", format="plain") | trim_end }}
+```
+
+## Find a name in text
+
+A scan for a name in a script is not a scan for a substring. `source_env` is not a mention of `source`, and `realpath.dirname` is one name rather than two. The bytes that continue a shell name are `[A-Za-z0-9_.]`, which is wider than an alphanumeric run.
+
+`mem.findWord` returns where a whole word starts, or null. `mem.tokenizeWords` walks every word in the buffer. Both take the byte class from the caller, so neither assumes the shell's rule. `shell.isNameByte` is that class for shell names, so the rule is written once.
+
+```zig
+{{ load_data(path="examples/mem_words.zig", format="plain") | trim_end }}
 ```
 
 ## Random bytes

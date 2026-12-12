@@ -469,7 +469,7 @@ pub fn Mpsc(comptime options: Options) type {
                             // consensus argument says it cannot fail,
                             // because the cursor CAS is the only other
                             // writer of this cell and it lost the race.
-                            // Debug-loud; the CAS runs in every mode.
+                            // Loud in debug; the CAS runs in every mode.
                             const free: u64 = @as(u64, lap) << 32;
                             const won = slot.stamp.cmpxchgStrong(stamp, free, .release, .monotonic);
                             assert(won == null);
@@ -539,12 +539,12 @@ pub fn Mpsc(comptime options: Options) type {
             lap: u32,
             /// Set by `commit`: a second commit can rewind the stamp
             /// after the consumer released the slot, wedging the ring
-            /// permanently — the assert makes the misuse loud in Debug.
+            /// permanently — the assert makes the misuse loud in debug.
             spent: bool,
 
             /// A writer over the slot payload. `end` is the length to
             /// commit.
-            pub fn writer(self: Lease) Io.Writer {
+            pub fn writer(self: *const Lease) Io.Writer {
                 return .fixed(&self.slot.payload);
             }
 
@@ -565,7 +565,7 @@ pub fn Mpsc(comptime options: Options) type {
 
             /// The ring position of this lease, for logging and
             /// truncation markers.
-            pub fn index(self: Lease) u64 {
+            pub fn index(self: *const Lease) u64 {
                 return self.pos;
             }
         };
@@ -589,8 +589,8 @@ pub fn Mpsc(comptime options: Options) type {
             /// The stamp still names this read's lap: the single
             /// consumer owns it until this store, so any other value is
             /// a mis-sequenced release (out of order, or a second
-            /// release of an already-released slot) — loud in Debug.
-            pub fn release(self: Read) void {
+            /// release of an already-released slot) — loud in debug.
+            pub fn release(self: *const Read) void {
                 assert(@as(u32, @truncate(self.slot.stamp.load(.monotonic) >> 32)) == self.lap);
                 self.slot.stamp.store(@as(u64, self.lap +% 1) << 32, .release);
             }
@@ -621,8 +621,8 @@ pub fn Mpsc(comptime options: Options) type {
         /// next producer's write.
         ///
         /// A `buf` smaller than the committed length is a caller bug:
-        /// the Debug assert and the ReleaseSafe slice check are loud,
-        /// and ReleaseFast is undefined. Size the buffer to
+        /// the debug assert and the safe-build slice check are loud,
+        /// and fast mode is undefined. Size the buffer to
         /// `payload_size`.
         pub fn read(
             self: if (options.on_full == .drop_oldest) *Self else *const Self,
