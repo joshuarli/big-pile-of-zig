@@ -42,6 +42,7 @@ const host_shlex = @import("host_shlex.zig");
 const host_mime = @import("host_mime.zig");
 const patch_lib = @import("patch");
 const ini_lib = @import("ini");
+const yaml_lib = @import("yaml").xsh;
 const host_csv = @import("host_csv.zig");
 const digest_lib = @import("digest");
 const host_dns = @import("host_dns.zig");
@@ -3548,6 +3549,125 @@ const Machine = struct {
         return .{ .record = try self.newRecord(view.desc(view.present(result_type)).record, &values) };
     }
 
+    fn yamlCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        switch (call) {
+            .yaml_decode => return self.yamlDecode(scratch, args.get(0).?.str.bytes, span),
+            .yaml_encode => return self.yamlEncode(scratch, args.get(0).?, span),
+            .yaml_read => {
+                const text = switch (try self.readCodecText(scratch, args.path(0), span)) {
+                    .text => |text| text,
+                    .failed => |failed| return failed,
+                };
+                return self.yamlDecode(scratch, text, span);
+            },
+            .yaml_write => {
+                const encoded = try self.yamlEncode(scratch, args.get(1).?, span);
+                if (encoded != .result_ok) return encoded;
+                defer self.release(encoded);
+                if (!args.flag(2, false)) switch (hostStat(-1, try self.hostPath(scratch, args.path(0)), false)) {
+                    .stat => return self.pathFailure("fs-write", error.PathAlreadyExists, args.path(0), span),
+                    .errno => {},
+                };
+                return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, false, span);
+            },
+            else => unreachable,
+        }
+    }
+
+    fn yamlDecode(self: *Machine, scratch: std.mem.Allocator, text: []const u8, span: u32) Error!Slot {
+        var diagnostic: yaml_lib.Diagnostics = .{};
+        const value = yaml_lib.decode(scratch, text, .{}, &diagnostic) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            const kind: []const u8 = switch (diagnostic.kind) {
+                .syntax => "CodecError.Syntax",
+                .duplicate_key => "CodecError.DuplicateKey",
+                .unsupported_value => "CodecError.UnsupportedValue",
+                .overflow => "CodecError.Overflow",
+                .limit => "CodecError.Limit",
+                .io => "CodecError.Io",
+            };
+            return self.failureValue(diagnostic.message, kind, span);
+        };
+        return self.successValue(try self.yamlSlot(value));
+    }
+
+    fn yamlSlot(self: *Machine, value: yaml_lib.Value) Error!Slot {
+        return switch (value) {
+            .null => .none,
+            .bool => |v| .{ .boolean = v },
+            .integer => |v| .{ .int = v },
+            .float => |v| .{ .float = v },
+            .string => |v| self.ownStr(try self.heap.dupe(u8, v)),
+            .bytes => |v| .{ .bytes = (try self.ownStr(try self.heap.dupe(u8, v))).str },
+            .sequence => |items| blk: {
+                const list = try self.newList(&.{}, items.len);
+                errdefer self.release(.{ .list = list });
+                for (items) |item| list.items.appendAssumeCapacity(try self.yamlSlot(item));
+                break :blk .{ .list = list };
+            },
+            .mapping => |pairs| blk: {
+                var entries: std.ArrayList(JsonEntry) = .empty;
+                defer entries.deinit(self.heap);
+                defer for (entries.items) |entry| self.release(entry.value);
+                for (pairs) |pair| {
+                    const item = try self.yamlSlot(pair.value);
+                    errdefer self.release(item);
+                    try entries.append(self.heap, .{ .name = pair.key, .value = item });
+                }
+                break :blk .{ .record = try self.newJsonRecord(entries.items) };
+            },
+            .unsupported => unreachable,
+        };
+    }
+
+    fn yamlValue(scratch: std.mem.Allocator, value: Slot, depth: usize, unsupported: *?[]const u8) error{ OutOfMemory, Limit, NonStringKey, UnsupportedSlot }!yaml_lib.Value {
+        if (depth > 128) return error.Limit;
+        return switch (value) {
+            .none => .null,
+            .boolean => |v| .{ .bool = v },
+            .int => |v| .{ .integer = v },
+            .float => |v| .{ .float = v },
+            .str => |v| .{ .string = v.bytes },
+            .bytes => |v| .{ .bytes = v.bytes },
+            .list => |v| blk: {
+                const items = try scratch.alloc(yaml_lib.Value, v.items.items.len);
+                for (v.items.items, items) |item, *out| out.* = try yamlValue(scratch, item, depth + 1, unsupported);
+                break :blk .{ .sequence = items };
+            },
+            .record, .map => blk: {
+                if (value == .map) {
+                    for (value.map.items.items, 0..) |item, index| {
+                        if (index % 2 == 0 and item != .str) return error.NonStringKey;
+                    }
+                }
+                var pairs: std.ArrayList(yaml_lib.Value.Pair) = .empty;
+                var fields = RecordFields.of(value);
+                while (fields.next()) |entry| try pairs.append(scratch, .{ .key = entry.name, .value = try yamlValue(scratch, entry.value, depth + 1, unsupported) });
+                break :blk .{ .mapping = try pairs.toOwnedSlice(scratch) };
+            },
+            else => {
+                unsupported.* = slotTypeName(value);
+                return error.UnsupportedSlot;
+            },
+        };
+    }
+
+    fn yamlEncode(self: *Machine, scratch: std.mem.Allocator, value: Slot, span: u32) Error!Slot {
+        var unsupported: ?[]const u8 = null;
+        const input = yamlValue(scratch, value, 0, &unsupported) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Limit => return self.failureValue("codec nesting exceeds 128", "CodecError.Limit", span),
+            error.NonStringKey => return self.failureValue("JSON objects require Str map keys", "CodecError.UnsupportedValue", span),
+            error.UnsupportedSlot => return self.failureValue(try std.fmt.allocPrint(scratch, "{s} is not representable in yaml", .{unsupported.?}), "CodecError.UnsupportedValue", span),
+        };
+        const text = yaml_lib.encodeAlloc(scratch, input) catch |err| switch (err) {
+            error.OutOfMemory, error.WriteFailed => return error.OutOfMemory,
+            error.Limit => return self.failureValue("codec output exceeds limit", "CodecError.Limit", span),
+            else => return self.failureValue("value is not representable in yaml", "CodecError.UnsupportedValue", span),
+        };
+        return self.successValue(try self.ownStr(try self.heap.dupe(u8, text)));
+    }
+
     fn iniCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         switch (call) {
             .ini_decode => return self.iniDecode(scratch, args.get(0).?.str.bytes, span),
@@ -3707,7 +3827,8 @@ const Machine = struct {
             .ini => self.iniDecode(scratch, text, span),
             .csv => self.tableDecode(scratch, text, .csv, ',', true, span),
             .tsv => self.tableDecode(scratch, text, .tsv, '\t', true, span),
-            .yaml, .toml => self.codecFormatRefusal(format, span),
+            .yaml => self.yamlDecode(scratch, text, span),
+            .toml => self.codecFormatRefusal(format, span),
         };
     }
 
@@ -3722,7 +3843,8 @@ const Machine = struct {
             },
             .csv => self.tableEncode(scratch, value, .{ .format = .csv, .delimiter = ',' }, span),
             .tsv => self.tableEncode(scratch, value, .{ .format = .tsv, .delimiter = '\t' }, span),
-            .yaml, .toml => self.codecFormatRefusal(format, span),
+            .yaml => self.yamlEncode(scratch, value, span),
+            .toml => self.codecFormatRefusal(format, span),
         };
     }
 
@@ -9009,6 +9131,7 @@ const Machine = struct {
             .diff_unified => return self.diffUnified(scratch, args, result_type, span),
             .patch_apply => return self.patchApply(scratch, args, result_type, span),
             .mime_lookup_ext, .mime_lookup_path, .mime_parse => return self.mimeCall(call, scratch, args, result_type, span),
+            .yaml_decode, .yaml_encode, .yaml_read, .yaml_write => return self.yamlCall(call, scratch, args, span),
             .ini_decode, .ini_encode, .ini_read, .ini_write => return self.iniCall(call, scratch, args, span),
             .csv_decode, .csv_encode, .csv_read, .csv_write => return self.csvCall(call, scratch, args, span),
             .codec_decode, .codec_decode_bytes, .codec_encode, .codec_encode_bytes, .codec_encode_all, .codec_encode_all_bytes, .codec_read, .codec_write, .codec_formats => return self.codecCall(call, scratch, args, result_type, span),

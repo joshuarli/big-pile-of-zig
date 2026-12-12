@@ -25,6 +25,7 @@
         .tls = .{ .path = "../../libs/tls" },
         .trust = .{ .path = "../../libs/trust" },
         .walk = .{ .path = "../../libs/walk" },
+        .yaml = .{ .path = "../../libs/yaml" },
         .zio = .{ .path = "../../vendor/zio" },
     },
     .paths = .{ "build.zig", "build.zig.zon", "src", "compat/inventory/api.tsv" },

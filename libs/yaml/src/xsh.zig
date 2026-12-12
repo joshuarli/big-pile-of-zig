@@ -93,7 +93,7 @@ fn checkTag(v: *const Builder, node: *const Node, diag: *const Diagnostic) Error
     const tag = node.tag orelse return;
     if (std.mem.eql(u8, tag, binary_tag)) return;
     if (schema.core(tag) == null) {
-        return fail(v.diag, .unsupported_value, error.UnsupportedValue, "a tag XSH cannot represent", diag.mark);
+        return fail(v.diag, .unsupported_value, error.UnsupportedValue, "custom YAML tags are not representable", diag.mark);
     }
 }
 
@@ -153,7 +153,7 @@ const Builder = struct {
         defer _ = b.path.pop();
         var pairs: std.ArrayList(Value.Pair) = .empty;
         errdefer pairs.deinit(b.allocator);
-        var keys: std.ArrayList([]const u8) = .empty;
+        var keys: std.StringHashMapUnmanaged(void) = .empty;
         defer keys.deinit(b.allocator);
 
         for (n.data.mapping.pairs) |pair| {
@@ -162,7 +162,11 @@ const Builder = struct {
             if (key != .string) {
                 return fail(b.diag, .unsupported_value, error.UnsupportedValue, "a mapping key is not a string", diag.mark);
             }
-            try keys.append(b.allocator, key.string);
+            const entry = try keys.getOrPut(b.allocator, key.string);
+            if (entry.found_existing) {
+                const message = try std.fmt.allocPrint(b.allocator, "duplicate key `{s}`", .{key.string});
+                return fail(b.diag, .duplicate_key, error.DuplicateKey, message, pair.key.start);
+            }
             try pairs.append(b.allocator, .{ .key = key.string, .value = try b.build(pair.value, depth + 1, diag) });
         }
         for (n.data.mapping.pairs) |pair| {
@@ -182,14 +186,12 @@ const Builder = struct {
         return .{ .mapping = try pairs.toOwnedSlice(b.allocator) };
     }
 
-    fn mergeIn(b: *Builder, incoming: []const Value.Pair, pairs: *std.ArrayList(Value.Pair), keys: *std.ArrayList([]const u8), diag: *const Diagnostic) Error!void {
+    fn mergeIn(b: *Builder, incoming: []const Value.Pair, pairs: *std.ArrayList(Value.Pair), keys: *std.StringHashMapUnmanaged(void), diag: *const Diagnostic) Error!void {
         for (incoming) |pair| {
-            for (keys.items) |key| {
-                if (std.mem.eql(u8, key, pair.key)) {
-                    return fail(b.diag, .duplicate_key, error.DuplicateKey, "a merge key conflicts with a mapping key", diag.mark);
-                }
+            const entry = try keys.getOrPut(b.allocator, pair.key);
+            if (entry.found_existing) {
+                return fail(b.diag, .duplicate_key, error.DuplicateKey, "a merge key conflicts with a mapping key", diag.mark);
             }
-            try keys.append(b.allocator, pair.key);
             try pairs.append(b.allocator, pair);
         }
     }
@@ -238,13 +240,13 @@ pub fn decode(allocator: Allocator, text: []const u8, options: Options, diag: *D
 
     var composer: Composer = .init(allocator, utf8, .{
         .schema = .core,
-        .duplicate_keys = .refuse,
+        .duplicate_keys = .keep,
         .max_depth = options.max_depth,
         .max_tag_directives = 64,
     });
     defer composer.deinit();
 
-    const document = composer.next() catch |err| return composerError(diag, err, &composer_diag);
+    const document = composer.next() catch |err| return composerError(diag, err, &composer.diagnostic);
     const doc = document orelse return .null;
     if (doc.version) |version| {
         if (version.major != 1 or version.minor != 2) {
@@ -254,7 +256,7 @@ pub fn decode(allocator: Allocator, text: []const u8, options: Options, diag: *D
     var builder: Builder = .{ .allocator = allocator, .options = options, .diag = diag };
     defer builder.deinit();
     const value = try builder.build(doc.root, 0, &composer_diag);
-    if ((composer.next() catch null) != null) {
+    if ((composer.next() catch |err| return composerError(diag, err, &composer.diagnostic)) != null) {
         return fail(diag, .syntax, error.Syntax, "a value is read from one document", doc.end);
     }
     return value;
@@ -353,30 +355,73 @@ fn lastBreak(bytes: []const u8) usize {
     return 0;
 }
 
+fn hasControl(text: []const u8) bool {
+    for (text) |c| if ((c < 0x20 and c != '\n' and c != '\t') or c == 0x7f) return true;
+    return std.mem.indexOf(u8, text, "\xc2\x85") != null or
+        std.mem.indexOf(u8, text, "\xe2\x80\xa8") != null or
+        std.mem.indexOf(u8, text, "\xe2\x80\xa9") != null;
+}
+
 fn quoteNeeded(text: []const u8) bool {
     if (text.len == 0) return true;
+    if (std.mem.eql(u8, text, "---") or std.mem.eql(u8, text, "...")) return true;
+    if (hasControl(text)) return true;
     if (schema.yaml11Typed(text)) return true;
-    if (std.mem.indexOfAny(u8, text, "\n\r\t\"'#:{}[],&*!|>%@`") != null) return true;
-    if (text[0] == '-' or text[0] == '?' or text[0] == ' ' or text[text.len - 1] == ' ') return true;
+    if (std.mem.indexOfAny(u8, text, "\n\r\t") != null) return true;
+    if (std.mem.indexOfScalar(u8, ",[]{}&*!|>%@`\"'#", text[0]) != null) return true;
+    if (text[0] == ' ' or text[text.len - 1] == ' ') return true;
+    if ((text[0] == '-' or text[0] == '?' or text[0] == ':') and (text.len == 1 or text[1] == ' ')) return true;
+    if (std.mem.indexOf(u8, text, " #") != null) return true;
+    for (text, 0..) |c, i| {
+        if (c == ':' and (i + 1 == text.len or text[i + 1] == ' ')) return true;
+    }
     return false;
 }
 
 fn writeString(w: *std.Io.Writer, text: []const u8) std.Io.Writer.Error!void {
     if (!quoteNeeded(text)) return w.writeAll(text);
-    if (std.mem.indexOfAny(u8, text, "\n\r\t") == null and std.mem.indexOfScalar(u8, text, '\'') == null) {
+    if (!hasControl(text) and std.mem.indexOfAny(u8, text, "\n\r\t") == null) {
         try w.writeByte('\'');
-        try w.writeAll(text);
+        for (text) |c| {
+            try w.writeByte(c);
+            if (c == '\'') try w.writeByte(c);
+        }
         return w.writeByte('\'');
     }
     try w.writeByte('"');
-    for (text) |c| switch (c) {
-        '\n' => try w.writeAll("\\n"),
-        '\r' => try w.writeAll("\\r"),
-        '\t' => try w.writeAll("\\t"),
-        '"' => try w.writeAll("\\\""),
-        '\\' => try w.writeAll("\\\\"),
-        else => try w.writeByte(c),
-    };
+    var i: usize = 0;
+    while (i < text.len) : (i += 1) {
+        const c = text[i];
+        if (c == 0xc2 and i + 1 < text.len and text[i + 1] == 0x85) {
+            try w.writeAll("\\N");
+            i += 1;
+            continue;
+        }
+        if (c == 0xe2 and i + 2 < text.len and text[i + 1] == 0x80 and (text[i + 2] == 0xa8 or text[i + 2] == 0xa9)) {
+            try w.writeAll(if (text[i + 2] == 0xa8) "\\L" else "\\P");
+            i += 2;
+            continue;
+        }
+        switch (c) {
+            0 => try w.writeAll("\\0"),
+            7 => try w.writeAll("\\a"),
+            8 => try w.writeAll("\\b"),
+            11 => try w.writeAll("\\v"),
+            12 => try w.writeAll("\\f"),
+            27 => try w.writeAll("\\e"),
+            '\n' => try w.writeAll("\\n"),
+            '\r' => try w.writeAll("\\r"),
+            '\t' => try w.writeAll("\\t"),
+            '"' => try w.writeAll("\\\""),
+            '\\' => try w.writeAll("\\\\"),
+            else => if (c < 0x20 or c == 0x7f) {
+                const hex = "0123456789abcdef";
+                try w.writeAll("\\x");
+                try w.writeByte(hex[c >> 4]);
+                try w.writeByte(hex[c & 15]);
+            } else try w.writeByte(c),
+        }
+    }
     try w.writeByte('"');
 }
 
@@ -403,7 +448,23 @@ fn writeValue(allocator: Allocator, w: *std.Io.Writer, value: Value, indent: usi
         .null => try w.writeAll("null"),
         .bool => |b| try w.writeAll(if (b) "true" else "false"),
         .integer => |i| try w.print("{d}", .{i}),
-        .float => |f| try w.print("{d}", .{f}),
+        .float => |f| {
+            if (std.math.isNan(f)) return w.writeAll(".nan");
+            if (std.math.isInf(f)) return w.writeAll(if (f > 0) ".inf" else "-.inf");
+            var scientific: [64]u8 = undefined;
+            const sci = std.fmt.bufPrint(&scientific, "{e}", .{f}) catch unreachable;
+            const e = std.mem.indexOfScalar(u8, sci, 'e').?;
+            const exponent = std.fmt.parseInt(i16, sci[e + 1 ..], 10) catch unreachable;
+            if (exponent < -5 or exponent > 15) {
+                const mantissa = sci[0..e];
+                try w.print("{s}{s}e{s}{d}", .{ mantissa, if (std.mem.indexOfScalar(u8, mantissa, '.') == null) ".0" else "", if (exponent >= 0) "+" else "", exponent });
+            } else {
+                var fixed: [64]u8 = undefined;
+                const decimal = std.fmt.bufPrint(&fixed, "{d}", .{f}) catch unreachable;
+                try w.writeAll(decimal);
+                if (std.mem.indexOfScalar(u8, decimal, '.') == null) try w.writeAll(".0");
+            }
+        },
         .bytes => |bytes| {
             try w.writeAll("!!binary ");
             const size = std.base64.standard.Encoder.calcSize(bytes.len);
@@ -411,7 +472,26 @@ fn writeValue(allocator: Allocator, w: *std.Io.Writer, value: Value, indent: usi
             defer allocator.free(buf);
             try w.writeAll(std.base64.standard.Encoder.encode(buf, bytes));
         },
-        .string => |s| try writeString(w, s),
+        .string => |s| {
+            if (std.mem.indexOfScalar(u8, s, '\n') != null and !hasControl(s)) {
+                var end = s.len;
+                while (end > 0 and s[end - 1] == '\n') : (end -= 1) {}
+                const trailing = s.len - end;
+                try w.writeByte('|');
+                if (end != 0 and s[0] == ' ') try w.writeByte('2');
+                try w.writeAll(if (trailing == 0) "-" else if (trailing == 1 and end != 0) "" else "+");
+                if (end != 0) {
+                    var lines = std.mem.splitScalar(u8, s[0..end], '\n');
+                    while (lines.next()) |line| {
+                        try w.writeByte('\n');
+                        if (line.len != 0) try writeIndent(w, @max(indent, 2));
+                        try w.writeAll(line);
+                    }
+                }
+                const extra = if (trailing == 0) 0 else if (end == 0) trailing else trailing - 1;
+                for (0..extra) |_| try w.writeByte('\n');
+            } else try writeString(w, s);
+        },
         .unsupported => return error.UnsupportedValue,
         .sequence => |items| {
             if (items.len == 0) return w.writeAll("[]");
@@ -453,6 +533,7 @@ fn writeValue(allocator: Allocator, w: *std.Io.Writer, value: Value, indent: usi
 /// losing information the interpreter would have preserved.
 pub fn encode(allocator: Allocator, value: Value, writer: *std.Io.Writer) Error!void {
     try writeValue(allocator, writer, value, 0, 0);
+    if (!isCollection(value)) try writer.writeByte('\n');
 }
 
 pub fn encodeAlloc(allocator: Allocator, value: Value) Error![]u8 {
