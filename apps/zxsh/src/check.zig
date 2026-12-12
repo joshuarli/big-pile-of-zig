@@ -14277,6 +14277,14 @@ const Checker = struct {
             if (ty != .poison and ty != .unit) if (target) |want| {
                 if (self.facts.table.view().isOptional(want) and self.facts.table.assignable(ty, want)) ty = want;
             };
+            if (expected == null and saw_spread and entry == .field and value.kind == .record) {
+                if (fields.get(entry.field.name)) |previous| {
+                    if (preservesOptionalFields(self.facts.table.view(), ty, previous.ty)) {
+                        ty = previous.ty;
+                        self.facts.types[value.id] = ty;
+                    }
+                }
+            }
             if (ty == .poison) poisoned = true;
             switch (entry) {
                 .field => |field| {
@@ -27039,6 +27047,19 @@ fn mixedValueIf(stmt: *const ast.Stmt) bool {
         .block => |b| (diverges(branch.then) and endsInValue(b)) or (endsInValue(branch.then) and diverges(b)),
         .@"if" => |nested| (endsInValue(branch.then) or diverges(branch.then)) and (isValueIf(nested) or mixedValueIf(nested) or (endsInValue(branch.then) and alwaysReturns(nested))),
     };
+}
+
+fn preservesOptionalFields(view: types.View, actual: Type, inherited: Type) bool {
+    if (actual == inherited or !view.isRecord(actual) or !view.isRecord(inherited) or view.nominal(inherited) != null) return false;
+    const fields = view.desc(actual).record;
+    const previous = view.desc(inherited).record;
+    if (fields.len != previous.len) return false;
+    for (fields) |field| {
+        const index = view.field(inherited, field.name) orelse return false;
+        const wanted = previous[index].ty;
+        if (field.ty != wanted and !(view.isOptional(wanted) and view.assignable(field.ty, wanted))) return false;
+    }
+    return true;
 }
 
 fn recordBlockMatches(block: *const ast.Block, view: types.View, ty: Type) bool {
