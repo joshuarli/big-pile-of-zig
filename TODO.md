@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 312
+Next: 313
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -388,5 +388,14 @@ Next: 312
 - **Problem:** Rust XSH at 2c92eebef ends a `$name.method(...)` shorthand before a trailing `?`, and the `?` applies to the whole print or run statement. `print $p.read_text()?` is rejected by Rust with check.display-conversion and check.try-result; `run echo $p.read_text()?` with check.argv-conversion; `print $p.read_text()? "x"` with parse.expected-terminator. zxsh now ends the shorthand at the `?` too, but then refuses the statement with zxsh.unsupported (`?` after a command is not supported by zxsh yet), so it no longer runs these programs but does not report Rust's diagnostics.
 - **Recommendation:** Support `?` after a print or run statement and check the statement as Rust does, then add paired cases for the three forms with --diagnostics exact.
 - **Fix with:** reference-parity
+- **Effort:** S
+
+### BPOZ-312 · P3 · A TERM hook racing a running plan can leak the plan's captured output to stdout
+
+- **Area:** zxsh process plans
+- **Where:** apps/zxsh/parity/cases/bpoz192/plan-hook.xsh; shutdown relay from 41e6216b
+- **Problem:** In the 2026-12-12 integration gate on campaign/integrate (2e0ff0b5 plus progress), local/bpoz192-plan-hook differed once: XSH 2c92eebef printed "hook" and "cleanup", and zxsh printed "plan-after-hook" before them. The case runs a child plan whose shell traps TERM, sends TERM to the parent, then waits. The child's trap output, which process.run captures, reached zxsh's stdout. The case passed 16 of 16 repeats on both the merged build and base d260fb91 on a quiet host, so the divergence depends on timing; the gate host was running two light Python jobs.
+- **Recommendation:** Reproduce under load (for example, run the case in a loop beside a CPU-bound job) and find where the shutdown relay lets a captured child's output reach the parent's stdout when the hook runs before or after the child receives TERM. Make the capture boundary hold on every ordering and keep plan-hook as the regression.
+- **Fix with:** root-cause
 - **Effort:** S
 
