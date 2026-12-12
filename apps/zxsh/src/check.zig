@@ -2202,7 +2202,8 @@ const Checker = struct {
                     slot.* = try self.resolveParameterType(annotation, info.decl, param.rest);
                 } else {
                     untyped = true;
-                    slot.* = try self.solver.fresh(param.span);
+                    const variable = try self.solver.fresh(param.span);
+                    slot.* = if (param.rest) try self.facts.table.list(self.arena, variable) else variable;
                 }
             }
             if ((info.decl.kind == .pure and (info.decl.ret == null or untyped)) or
@@ -23651,7 +23652,10 @@ const Checker = struct {
                         rest_start = @min(rest_start, pi);
                         if (args[pi].kind == .spread) {
                             const item = try self.checkCallSpread(args[pi]);
-                            try self.mismatch(args[pi].span, self.itemOf(rest_ty), item);
+                            if (signature[fixed].ty == null and self.facts.table.isOpen(self.itemOf(rest_ty)) and item != .poison and !self.facts.table.isOpen(item)) {
+                                const message = "splice item type does not match rest parameter";
+                                try self.err("check.type-mismatch", message, args[pi].span, message);
+                            } else try self.mismatch(args[pi].span, self.itemOf(rest_ty), item);
                         } else try self.checkArgAs(args[pi], self.itemOf(rest_ty));
                     }
                     pi += 1;

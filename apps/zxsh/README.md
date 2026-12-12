@@ -459,6 +459,8 @@ and 8,192 items) and nothing is live at the end.
   signature and evaluates its receiver before its arguments.
 - Calls: a private pure function with an inferred signature can be called
   before its declaration when its body uses values already in scope.
+  A private pure function or proc can infer the element type of a final
+  `...items` parameter from positional arguments at each call.
   Named arguments, puns and parameter defaults use supported
   expressions for user callables. Supplied arguments evaluate once in source
   order, then omitted defaults evaluate in parameter order. In a call to

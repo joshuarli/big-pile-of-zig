@@ -9577,14 +9577,14 @@ test "a generic callable list cannot escape as a value" {
 }
 
 
-test "an inferred rest parameter is named as unsupported" {
+test "an inferred stream rest parameter is named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure f(...values) { values }\n", .run)) {
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "stream f(...values) -> Int { yield 1 }\n", .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
-            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "an inferred rest parameter") != null);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "this inferred stream parameter") != null);
         },
     }
 }

@@ -2059,7 +2059,8 @@ const Lowerer = struct {
                 break :blk result;
             },
             .rest => |rest| blk: {
-                const rest_slot = try self.temp(irType(rest.ty));
+                const list_type = if (mode == .call) mode.call.callee.params[mode.call.callee.params.len - 1] else rest.ty;
+                const rest_slot = try self.temp(irType(list_type));
                 var has_spread = false;
                 for (positional[rest.start..]) |arg| if (arg.kind == .spread) {
                     has_spread = true;
@@ -2069,7 +2070,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .list_new, .a = rest_slot, .b = try self.list(&.{}) });
                     for (positional[rest.start..], given[rest.start..]) |arg, value| {
                         const piece = if (arg.kind == .spread) value else piece: {
-                            const single = try self.temp(irType(rest.ty));
+                            const single = try self.temp(irType(list_type));
                             try self.emit(.{ .op = .list_new, .a = single, .b = try self.list(&.{value}) });
                             break :piece single;
                         };
