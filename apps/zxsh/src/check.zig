@@ -11121,7 +11121,7 @@ const Checker = struct {
                 .index => |index| blk: {
                     const descriptor = self.facts.table.desc(current);
                     if (descriptor == .map) {
-                        const actual_key = try self.checkExpr(index.index);
+                        const actual_key = try self.pathLiteralAs(index.index, try self.checkExpr(index.index), descriptor.map.key);
                         if (descriptor.map.key == .uint and actual_key == .int) {
                             try self.unsupported(index.index.span, "a UInt map assignment key");
                             return .poison;
@@ -12835,7 +12835,7 @@ const Checker = struct {
                 }
                 const collection = self.facts.table.desc(target);
                 if (collection == .map) {
-                    const key = try self.checkExpr(x.index);
+                    const key = try self.pathLiteralAs(x.index, try self.checkExpr(x.index), collection.map.key);
                     if (!self.mapKeyFits(collection.map.key, key)) try self.mismatch(x.index.span, collection.map.key, key);
                     // The verifier cannot establish a NonEmpty value from a map read.
                     if (self.facts.table.desc(collection.map.value) == .nonempty) return self.unsupportedTypeExpr(e, "indexing a map of NonEmpty values");
@@ -13128,7 +13128,7 @@ const Checker = struct {
             .index => |index| blk: {
                 const collection = view.desc(present);
                 if (collection == .map) {
-                    const key = try self.checkExpr(index.index);
+                    const key = try self.pathLiteralAs(index.index, try self.checkExpr(index.index), collection.map.key);
                     if (!self.mapKeyFits(collection.map.key, key)) try self.mismatch(index.index.span, collection.map.key, key);
                     break :blk collection.map.value;
                 }
@@ -16079,7 +16079,7 @@ const Checker = struct {
         if (self.facts.table.desc(receiver) == .map and std.mem.eql(u8, m.name, "get") and m.args.len == 1 and m.named.len == 0) {
             const map = self.facts.table.desc(receiver).map;
             try self.checkLookupOutput(e.span, map.value, expected, propagated);
-            const key = try self.checkExpr(m.args[0]);
+            const key = try self.pathLiteralAs(m.args[0], try self.checkExpr(m.args[0]), map.key);
             if (self.facts.table.isOpen(key)) {
                 const function = self.ctx.func orelse return self.unsupportedTypeExpr(m.args[0], "an inferred map key");
                 const info = &self.facts.funcs[function];
@@ -20658,7 +20658,7 @@ const Checker = struct {
                 }
                 if (collection == .map) {
                     const key = collection.map.key;
-                    if (key != .uint or lhs != .int) try self.mismatch(lhs_span, key, lhs);
+                    if (key != .uint or lhs != .int) try self.mismatch(lhs_span, key, try self.pathLiteralAs(b.lhs, lhs, key));
                     return .bool;
                 }
                 const message = "membership requires List, Set, Map, Record, Str, Bytes, Path, or env.PATH";
