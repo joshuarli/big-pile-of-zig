@@ -5032,3 +5032,4 @@ local/bpoz287-if-let-null-branches	local:cases/bpoz287-if-let-null-branches.xsh	
 local/bpoz287-if-let-null-record-field	local:cases/bpoz287-if-let-null-record-field.xsh	[]
 local/bpoz287-return-if-variant	local:cases/bpoz287-return-if-variant.xsh	[]
 local/bpoz287-return-if-variant-diagnostic	local:cases/bpoz287-return-if-variant-diagnostic.xsh	[]
+local/bpoz287-scalar-else-if	local:cases/bpoz287-scalar-else-if.xsh	[]
