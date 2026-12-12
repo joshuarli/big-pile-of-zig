@@ -5086,3 +5086,4 @@ local/bpoz287-choice-inferred	local:cases/bpoz287-choice-inferred.xsh	[]
 local/bpoz287-optional-store	local:cases/bpoz287-optional-store.xsh	[]
 local/bpoz287-spread-empty	local:cases/bpoz287-spread-empty.xsh	["tests/bpoz287-spread-empty.xsh"]	{}	xsht-test
 local/bpoz287-null-success	local:cases/bpoz287-null-success.xsh	[]
+local/bpoz287-fail-fallback	local:cases/bpoz287-fail-fallback.xsh	[]

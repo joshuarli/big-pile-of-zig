@@ -166,6 +166,7 @@ const Parser = struct {
     explicit_item: ?[]const u8 = null,
     item_used: ?*bool = null,
     fold_item: bool = false,
+    failure_head: ?u32 = null,
     shorthand_pipeline_depth: ?u32 = null,
 
     fn advance(self: *Parser) void {
@@ -536,6 +537,9 @@ const Parser = struct {
             }
             if (std.mem.eql(u8, word, "fail") and self.operandFollowsOnLine() and start.end < self.source.text.len and (self.source.text[start.end] == ' ' or self.source.text[start.end] == '\t')) {
                 self.advance();
+                const saved_head = self.failure_head;
+                defer self.failure_head = saved_head;
+                self.failure_head = self.tok.span.start;
                 const value = try self.parseExpr();
                 const end = switch (self.tok.tag) {
                     .semicolon, .newline => self.tok.span,
@@ -6333,6 +6337,12 @@ const Parser = struct {
                     const message = "expected field name after `.`";
                     try self.diags.add(.{ .code = "parse.expected-ident", .message = message, .span = second, .label = message });
                     return error.RecoverFromToken;
+                }
+                if (self.failure_head == t.span.start and self.nextIsIdent()) {
+                    self.advance();
+                    const name = self.tok.span;
+                    self.advance();
+                    return self.newExpr(t.span.join(name), .{ .variant = self.text(name) });
                 }
                 if (t.tag == .dot and self.fold_item) return self.fail("check.stream-item", "`fold` and `reduce` blocks take `|acc, item|`; name the item instead of `.`", t.span, "`fold` and `reduce` blocks take `|acc, item|`; name the item instead of `.`");
                 if (t.tag == .dot) if (self.explicit_item) |binding| {
