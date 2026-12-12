@@ -97,6 +97,10 @@ pub const Call = enum(u32) {
     unix_poll_fds,
     unix_signal_setup,
     unix_take_signals,
+    unix_notify_close,
+    unix_spawn_process_group,
+    unix_spawn_process_group_log,
+    unix_spawn_logged_process_group,
     unix_exec_env,
     unix_dup_fd,
     unix_poll_fd,
@@ -550,7 +554,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_pty, unix_window_size, unix_tty_table, any, mime_info, mime_parse, diff_result, patch_result, record, codec_formats };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, unix_pty, unix_window_size, unix_tty_table, any, mime_info, mime_parse, diff_result, patch_result, record, codec_formats };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -972,6 +976,10 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .unix_poll_fds = .{ .owner = .module, .module = "unix", .name = "poll_fds", .output = .poll_entries, .effects = descriptor_io, .params = &.{.{ .name = "entries", .arg = .poll_entries }, .{ .name = "timeout", .arg = .optional_duration, .optional = true }} },
     .unix_signal_setup = .{ .owner = .module, .module = "unix", .name = "signal_setup", .output = .unit, .effects = process, .params = &.{.{ .name = "signals", .arg = .str_list }} },
     .unix_take_signals = .{ .owner = .module, .module = "unix", .name = "take_signals", .output = .str_list, .effects = process, .params = &.{} },
+    .unix_notify_close = .{ .owner = .module, .module = "unix", .name = "notify_close", .output = .unit, .effects = process, .params = &.{.{ .name = "fd", .arg = .int }} },
+    .unix_spawn_process_group = .{ .owner = .module, .module = "unix", .name = "spawn_process_group", .output = .unix_child, .effects = process, .params = &.{.{ .name = "command", .arg = .command }, .{ .name = "notify", .arg = .bool, .optional = true }, .{ .name = "new_session", .arg = .bool, .optional = true }} },
+    .unix_spawn_process_group_log = .{ .owner = .module, .module = "unix", .name = "spawn_process_group_log", .output = .unix_child, .effects = process, .params = &.{.{ .name = "command", .arg = .command }, .{ .name = "log", .arg = .path }, .{ .name = "notify", .arg = .bool, .optional = true }} },
+    .unix_spawn_logged_process_group = .{ .owner = .module, .module = "unix", .name = "spawn_logged_process_group", .output = .unix_logged, .effects = process, .params = &.{.{ .name = "command", .arg = .command }, .{ .name = "logger", .arg = .command }} },
     .unix_exec_env = .{ .owner = .module, .module = "unix", .name = "exec_env", .output = .unit, .effects = process, .params = &.{
         .{ .name = "command", .arg = .command },
         .{ .name = "environment", .arg = .exec_environment },
@@ -1984,6 +1992,26 @@ const unix_utmp_fields = [_]ShapeField{
     .{ .name = "user", .item = .str },
 };
 
+const unix_child_fields = [_]ShapeField{
+    .{ .name = "argv", .item = .str, .wrap = .list },
+    .{ .name = "command", .item = .str },
+    .{ .name = "detach", .item = .bool },
+    .{ .name = "ignore_hup", .item = .bool },
+    .{ .name = "new_session", .item = .bool },
+    .{ .name = "notify_fd", .item = .int },
+    .{ .name = "pid", .item = .int },
+};
+
+const unix_logged_fields = [_]ShapeField{
+    .{ .name = "argv", .item = .str, .wrap = .list },
+    .{ .name = "command", .item = .str },
+    .{ .name = "detach", .item = .bool },
+    .{ .name = "ignore_hup", .item = .bool },
+    .{ .name = "log_pid", .item = .int },
+    .{ .name = "new_session", .item = .bool },
+    .{ .name = "pid", .item = .int },
+};
+
 const poll_fields = [_]ShapeField{
     .{ .name = "events", .item = .str, .wrap = .list },
     .{ .name = "fd", .item = .int },
@@ -2401,6 +2429,8 @@ const patch_result_fields = [_]ShapeField{
 
 /// A standard record named in a type position, such as `NetResponse`.
 pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!?types.Type {
+    if (std.mem.eql(u8, name, "UnixSpawnedChild")) return try shapeType(&unix_child_fields, table, arena);
+    if (std.mem.eql(u8, name, "UnixLoggedProcessGroup")) return try shapeType(&unix_logged_fields, table, arena);
     if (std.mem.eql(u8, name, "UnixPollEntry")) return try shapeType(&poll_fields, table, arena);
     if (std.mem.eql(u8, name, "DiffResult")) {
         const record = try shapeType(&diff_result_fields, table, arena);
@@ -2531,6 +2561,8 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .unix_load_average => shapeType(&unix_load_average_fields, table, arena),
         .unix_utmp_records => table.list(arena, try shapeType(&unix_utmp_fields, table, arena)),
         .poll_entries => table.list(arena, try shapeType(&poll_fields, table, arena)),
+        .unix_child => shapeType(&unix_child_fields, table, arena),
+        .unix_logged => shapeType(&unix_logged_fields, table, arena),
         .unix_pty => shapeType(&unix_pty_fields, table, arena),
         .unix_window_size => shapeType(&unix_window_size_fields, table, arena),
         .unix_tty_table => shapeType(&unix_tty_table_fields, table, arena),
@@ -2632,6 +2664,8 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .unix_load_average => matchesShape(&unix_load_average_fields, view, ty),
         .unix_utmp_records => view.desc(ty) == .list and matchesShape(&unix_utmp_fields, view, view.desc(ty).list),
         .poll_entries => view.desc(ty) == .list and matchesShape(&poll_fields, view, view.desc(ty).list),
+        .unix_child => matchesShape(&unix_child_fields, view, ty),
+        .unix_logged => matchesShape(&unix_logged_fields, view, ty),
         .unix_pty => matchesShape(&unix_pty_fields, view, ty),
         .unix_window_size => matchesShape(&unix_window_size_fields, view, ty),
         .unix_tty_table => matchesShape(&unix_tty_table_fields, view, ty),

@@ -251,7 +251,10 @@ pub const Child = struct {
             _ = c.close(report_ends[0]);
             _ = c.close(report_ends[1]);
         }
-        setCloexec(report_ends[1]);
+        for (report_ends) |fd| {
+            const rc = c.fcntl(fd, c.F.SETFD, @as(c_int, c.FD_CLOEXEC));
+            if (rc < 0) return mapErrno(c.errno(rc));
+        }
 
         var previous_mask: posix.sigset_t = undefined;
         const all_signals = posix.sigfillset();
@@ -290,6 +293,8 @@ pub const Child = struct {
             .previous_mask = previous_mask,
         };
 
+        const status = try gpa.create(Status);
+        errdefer gpa.destroy(status);
         const pid = c.fork();
         if (pid < 0) return mapErrno(c.errno(@as(c_int, -1)));
         if (pid == 0) post_fork.run(&setup);
@@ -305,8 +310,6 @@ pub const Child = struct {
             return spawnFailure(status_record);
         }
 
-        const status = gpa.create(Status) catch return error.OutOfMemory;
-        errdefer gpa.destroy(status);
         status.* = .{
             .io = io,
             .pid = pid,
@@ -325,18 +328,25 @@ pub const Child = struct {
         };
     }
 
-    pub fn deinit(self: *Child, io: Io) void {
+    /// Transfers responsibility for waiting to the caller. No concurrent waiters may remain.
+    pub fn releasePid(self: *Child, io: Io) Pid {
+        const pid = self.status.pid;
         if (self.stdin) |file| file.close(io);
         if (self.stdout) |file| file.close(io);
         if (self.stderr) |file| file.close(io);
+        self.gpa.destroy(self.status);
+        self.* = undefined;
+        return pid;
+    }
+
+    pub fn deinit(self: *Child, io: Io) void {
         _ = self.status.signal(@intFromEnum(posix.SIG.KILL));
         var raw: c_int = 0;
         while (c.waitpid(self.status.pid, &raw, 0) < 0 and c.errno(@as(c_int, -1)) == .INTR) {}
         self.status.mutex.lockUncancelable(io);
         self.status.term = self.status.term orelse .{ .exited = 127 };
         self.status.mutex.unlock(io);
-        self.gpa.destroy(self.status);
-        self.* = undefined;
+        _ = self.releasePid(io);
     }
 
     pub fn closeStdin(self: *Child, io: Io) void {

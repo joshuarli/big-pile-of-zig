@@ -8411,6 +8411,159 @@ const Machine = struct {
         return @intCast(code);
     }
 
+    const UnixPipe = struct {
+        reader: std.posix.fd_t = -1,
+        writer: std.posix.fd_t = -1,
+
+        fn open(pipe: *UnixPipe) std.posix.E {
+            var ends: [2]std.posix.fd_t = undefined;
+            const code = std.c.errno(std.c.pipe(&ends));
+            if (code != .SUCCESS) return code;
+            pipe.* = .{ .reader = ends[0], .writer = ends[1] };
+            for (ends) |fd| {
+                const flags = std.c.errno(std.c.fcntl(fd, std.c.F.SETFD, @as(c_int, std.c.FD_CLOEXEC)));
+                if (flags != .SUCCESS) return flags;
+            }
+            return .SUCCESS;
+        }
+
+        fn closeWriter(pipe: *UnixPipe) void {
+            if (pipe.writer >= 0) _ = std.c.close(pipe.writer);
+            pipe.writer = -1;
+        }
+
+        fn deinit(pipe: *UnixPipe) void {
+            pipe.closeWriter();
+            if (pipe.reader >= 0) _ = std.c.close(pipe.reader);
+        }
+    };
+
+    fn unixOptions(self: *Machine, scratch: std.mem.Allocator, plan: []const Slot, span: u32) (Error || error{Failed})!union(enum) { options: process.SpawnOptions, failure: Slot } {
+        const env = try scratch.create(std.process.Environ.Map);
+        env.* = try self.commandEnvironment(scratch, plan, span);
+        const cwd = if (plan[2] == .path) try self.hostPath(scratch, plan[2].path.bytes) else self.cwd;
+        const target = commandWord(plan[0]);
+        const resolution = try self.resolveExec(scratch, cwd, target, env.get("PATH"));
+        if (resolution != .path) return .{ .failure = try self.execResolutionFailure(scratch, resolution, target, span) };
+        const words = plan[1].list.items.items;
+        const argv = try scratch.alloc([]const u8, words.len);
+        argv[0] = resolution.path;
+        for (words[1..], argv[1..]) |word, *arg| arg.* = commandWord(word);
+        return .{ .options = .{
+            .argv = argv,
+            .cwd = cwd,
+            .environ_map = env,
+            .stdin = .ignore,
+            .stdout = .ignore,
+            .stderr = .ignore,
+            .default_signals = &.{ @intFromEnum(std.posix.SIG.INT), @intFromEnum(std.posix.SIG.TERM), @intFromEnum(std.posix.SIG.USR1), @intFromEnum(std.posix.SIG.USR2) },
+            .ignored_signals = &.{@intFromEnum(std.posix.SIG.HUP)},
+        } };
+    }
+
+    fn notifyWriter(scratch: std.mem.Allocator, options: *process.SpawnOptions, pipe: UnixPipe) Error!void {
+        try @constCast(options.environ_map.?).put("NOTIFY_FD", try std.fmt.allocPrint(scratch, "{d}", .{pipe.writer}));
+        options.inherited_file = .{ .handle = pipe.writer, .flags = .{ .nonblocking = false } };
+    }
+
+    fn childStatusDiscarded() bool {
+        var action: std.posix.Sigaction = undefined;
+        std.posix.sigaction(.CHLD, null, &action);
+        return action.handler.handler == std.posix.SIG.IGN;
+    }
+
+    fn spawnUnixGroup(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
+        const io = self.host.io;
+        const logged = call == .unix_spawn_logged_process_group;
+        const notify = !logged and args.flag(if (call == .unix_spawn_process_group) 1 else 2, false);
+        const session = call == .unix_spawn_process_group and args.flag(2, false);
+        const plan = args.get(0).?.command.items.items;
+        var log_fd: std.posix.fd_t = -1;
+        defer if (log_fd >= 0) {
+            _ = std.c.close(log_fd);
+        };
+        if (call == .unix_spawn_process_group_log) {
+            const path = try self.hostPath(scratch, args.path(1));
+            if (std.fs.path.dirname(path)) |parent| std.Io.Dir.cwd().createDirPath(io, parent) catch |err|
+                return self.propagate("unix-spawn-log", (try fileErrorDetail(self.arena, err)).message, span);
+            log_fd = switch (hostOpen(path, redirectionFlags(true), 0o600)) {
+                .fd => |fd| fd,
+                .errno => |code| return self.propagate("unix-spawn-log", try osErrorMessage(self.arena, code), span),
+            };
+        }
+        if (logged and childStatusDiscarded()) return self.hostFailure("unix-spawn", null, .CHILD, span);
+        var options = switch (try self.unixOptions(scratch, plan, span)) {
+            .failure => |failure| return failure,
+            .options => |options| options,
+        };
+        options.new_session = session;
+        var pipe: UnixPipe = .{};
+        defer pipe.deinit();
+        var logger: ?process.SpawnOptions = null;
+        if (logged) logger = switch (try self.unixOptions(scratch, args.get(1).?.command.items.items, span)) {
+            .failure => |failure| return failure,
+            .options => |value| value,
+        };
+        if (notify or logged) {
+            const code = pipe.open();
+            if (code != .SUCCESS) return self.hostFailure(if (logged) "unix-spawn-log-pipe" else "unix-notify", null, code, span);
+        }
+        if (notify) {
+            try notifyWriter(scratch, &options, pipe);
+            if (prepareSpawnPipe(.{ .handle = pipe.reader, .flags = .{ .nonblocking = false } })) |code| return self.hostFailure("unix-notify", null, code, span);
+        }
+        if (logged or log_fd >= 0) {
+            options.stdout = .{ .file = .{ .handle = if (logged) pipe.writer else log_fd, .flags = .{ .nonblocking = false } } };
+            options.stderr = options.stdout;
+        }
+        const argv = try self.newList(&.{}, options.argv.len);
+        defer self.release(.{ .list = argv });
+        const target = try lossyUtf8(scratch, commandWord(plan[0]));
+        try self.appendString(argv, target);
+        for (options.argv[1..]) |word| try self.appendString(argv, try lossyUtf8(scratch, word));
+        const command = argv.items.items[0];
+        var child = process.Child.spawn(self.heap, io, options) catch |err| return self.unixSpawnFailure(err, "unix-spawn", span);
+        errdefer child.deinit(io);
+        pipe.closeWriter();
+        var log_child: ?process.Child = null;
+        errdefer if (log_child) |*worker| worker.deinit(io);
+        if (logger) |*worker| {
+            worker.process_group = .{ .join = child.status.pid };
+            worker.stdin = .{ .file = .{ .handle = pipe.reader, .flags = .{ .nonblocking = false } } };
+            log_child = process.Child.spawn(self.heap, io, worker.*) catch |err| {
+                const failure = try self.unixSpawnFailure(err, "unix-spawn-logger", span);
+                child.deinit(io);
+                return failure;
+            };
+        }
+        const result = try self.rootObservationRecord(result_type, &.{
+            .{ .list = argv }, command, .{ .boolean = true }, .{ .boolean = true },
+            if (log_child) |worker| .{ .int = worker.status.pid } else .{ .boolean = session },
+            if (logged) .{ .boolean = false } else .{ .int = pipe.reader }, .{ .int = child.status.pid },
+        });
+        if (notify) pipe.reader = -1;
+        if (log_child) |*worker| _ = worker.releasePid(io);
+        _ = child.releasePid(io);
+        return result;
+    }
+
+    fn unixSpawnFailure(self: *Machine, err: process.SpawnError, kind: []const u8, span: u32) Error!Slot {
+        return self.hostFailure(kind, null, switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.FileNotFound, error.BadWorkingDirectory => .NOENT,
+            error.AccessDenied => .ACCES,
+            error.InvalidExe => .NOEXEC,
+            error.ProcessFdQuotaExceeded => .MFILE,
+            error.SystemFdQuotaExceeded => .NFILE,
+            error.NameTooLong => .NAMETOOLONG,
+            error.SymLinkLoop => .LOOP,
+            error.ResourceLimitReached => .AGAIN,
+            error.SystemResources => .NOMEM,
+            error.DetachFailed, error.ControllingTerminalFailed, error.CredentialsFailed => .PERM,
+            error.EmptyArgv, error.Unsupported, error.ContainsNul => .INVAL,
+        }, span);
+    }
+
     const SignalCapture = struct {
         var active = std.atomic.Value(bool).init(false);
         var pending = std.atomic.Value(u64).init(0);
@@ -9719,6 +9872,11 @@ const Machine = struct {
                 self.replacedDescriptor(target);
                 return self.successValue(.unit);
             },
+            .unix_notify_close => {
+                if (args.int(0) >= 0) _ = std.c.close(@truncate(args.int(0)));
+                return self.successValue(.unit);
+            },
+            .unix_spawn_process_group, .unix_spawn_process_group_log, .unix_spawn_logged_process_group => return self.spawnUnixGroup(scratch, call, args, result_type, span),
             .unix_signal_setup => {
                 const capture = try self.arena.create(SignalCapture);
                 if (try self.installCapture(capture, args.get(0).?, span)) |failure| return failure;
