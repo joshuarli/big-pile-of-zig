@@ -2541,7 +2541,7 @@ const Checker = struct {
                 continue;
             }
             if (default.kind == .list or default.kind == .record or default.kind == .map) self.list_expected = field.ty;
-            const actual = try self.checkExpr(default);
+            const actual = try self.pathLiteralAs(default, try self.checkExpr(default), field.ty);
             if (!(field.ty == .uint and actual == .int)) try self.mismatch(default.span, field.ty, actual);
         }
     }
@@ -10361,11 +10361,22 @@ const Checker = struct {
             stored.* = item.value;
             return .{ .value = .{ .optional = .{ .ty = expected, .value = stored } } };
         }
+        if (expected == .path and e.kind == .string and std.mem.indexOfScalar(u8, e.kind.string, 0) == null) return .{ .value = .{ .path = e.kind.string } };
         if (setConstructor(e) != null and self.lookup("set") == null) return self.constSet(e, expected, depth);
         if (self.facts.table.desc(expected) == .map and (e.kind == .map or e.kind == .record or e.kind == .record_spread)) return self.constMap(e, expected, depth);
         if (e.kind == .list and self.isList(expected)) {
             if (e.kind.list.len == 0) return .{ .value = .{ .list = .{ .ty = expected, .values = &.{} } } };
             const item_type = self.itemOf(expected);
+            if (item_type == .path) {
+                const values = try self.arena.alloc(ConstValue, e.kind.list.len);
+                for (e.kind.list, values) |item, *out| {
+                    const value = try self.constExprAs(item, item_type, depth + 1);
+                    if (value == .failed) return value;
+                    if (value.value.typeOf() != item_type) return .{ .failed = .{ .span = item.span, .message = "constant value does not match its expected type", .typecheck_reports = true } };
+                    out.* = value.value;
+                }
+                return .{ .value = .{ .list = .{ .ty = expected, .values = values } } };
+            }
             var mixed = false;
             var first: ?Type = null;
             var mismatched = false;
@@ -11041,7 +11052,8 @@ const Checker = struct {
             return;
         };
         const before = self.diags.items.items.len;
-        const ty = try self.constantValueType(l, declared);
+        const actual = try self.constantValueType(l, declared);
+        const ty = if (declared) |want| try self.pathLiteralAs(l.value, actual, want) else actual;
         if (declared == null and l.value.kind == .record and self.facts.table.exceedsTypeSize(ty)) return self.reportUnpublishableInference(stmt.span);
         if (declared) |want| if (!(self.facts.table.view().present(want) == .uint and ty == .int)) try self.mismatch(l.value.span, want, ty);
         if (self.rejected_constants.contains(index) and self.diags.items.items.len == before) try self.unsupported(l.value.span, "this constant form");

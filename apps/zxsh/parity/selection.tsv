@@ -5048,3 +5048,4 @@ local/bpoz287-condition-tag-unknown	local:cases/bpoz287-condition-tag-unknown.xs
 local/bpoz287-retry-empty	local:cases/bpoz287-retry-empty.xsh	[]
 local/bpoz287-path-map-key	local:cases/bpoz287-path-map-key.xsh	[]
 local/bpoz287-path-fallback	local:cases/bpoz287-path-fallback.xsh	[]
+local/bpoz287-path-constants	local:cases/bpoz287-path-constants.xsh	[]
