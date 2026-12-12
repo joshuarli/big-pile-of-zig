@@ -7,6 +7,10 @@ pub fn build(b: *std.Build) void {
 
     const options = b.addOptions();
     options.addOption([]const u8, "zig_exe", b.graph.zig_exe);
+    // `-Dstrip`: no debug info, as the release workflow ships it. It also makes
+    // the Mach-O build reproducible: the debug map carries each object file's
+    // mtime, and the linker writes it into the binary.
+    const strip = b.option(bool, "strip", "Omit debug info (the release build)");
 
     const exe = b.addExecutable(.{
         .name = "zigdoc",
@@ -14,6 +18,7 @@ pub fn build(b: *std.Build) void {
             .root_source_file = b.path("src/main.zig"),
             .target = target,
             .optimize = optimize,
+            .strip = strip,
         }),
     });
     exe.root_module.addOptions("build_options", options);
@@ -64,6 +69,34 @@ pub fn build(b: *std.Build) void {
 
     const test_step = b.step("test", "Run tests");
     test_step.dependOn(&run_exe_tests.step);
+
+    // End to end: each test builds a throwaway project with a WriteFile root,
+    // an Options root, and a run-step root, then reads it back the way the
+    // command does. The fixture is in src/testdata/e2e/.
+    const collect_test = b.addExecutable(.{
+        .name = "test_collect",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/test_collect.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    const run_collect_test = b.addRunArtifact(collect_test);
+    run_collect_test.setCwd(b.path("."));
+    test_step.dependOn(&run_collect_test.step);
+
+    const cli_test = b.addExecutable(.{
+        .name = "test_cli",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/test_cli.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    const run_cli_test = b.addRunArtifact(cli_test);
+    run_cli_test.setCwd(b.path("."));
+    run_cli_test.addArtifactArg(exe);
+    test_step.dependOn(&run_cli_test.step);
 
     const fmt_step = b.step("fmt", "Check code formatting");
     const fmt_check = b.addFmt(.{

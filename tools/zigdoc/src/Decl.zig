@@ -26,7 +26,7 @@ pub const Index = enum(u32) {
     _,
 
     pub fn get(i: Index) *Decl {
-        const raw = @intFromEnum(i);
+        const raw = @backingInt(i);
         assert(raw < Walk.decls.items.len);
         return &Walk.decls.items[raw];
     }
@@ -125,7 +125,7 @@ pub fn getChild(decl: *const Decl, name: []const u8) ?Decl.Index {
     switch (decl.categorize()) {
         .alias => |aliasee| {
             // Guard against invalid aliases
-            const idx = @intFromEnum(aliasee);
+            const idx = @backingInt(aliasee);
             if (aliasee == .none or idx >= Walk.decls.items.len) return null;
             return aliasee.get().getChild(name);
         },
@@ -136,7 +136,7 @@ pub fn getChild(decl: *const Decl, name: []const u8) ?Decl.Index {
             const result = file.node_decls.get(child_node);
             // Validate the result before returning
             if (result) |r| {
-                const ridx = @intFromEnum(r);
+                const ridx = @backingInt(r);
                 if (r != .none and ridx < Walk.decls.items.len) return r;
             }
             return null;
@@ -148,7 +148,7 @@ pub fn getChild(decl: *const Decl, name: []const u8) ?Decl.Index {
                     candidate.parent.get() == decl and
                     std.mem.eql(u8, candidate.extraInfo().name, name))
                 {
-                    return @enumFromInt(i);
+                    return @fromBackingInt(@intCast(i));
                 }
             }
 
