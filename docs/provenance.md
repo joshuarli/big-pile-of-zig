@@ -17,41 +17,41 @@ Evidence: `.repos-inventory.tsv` (36 repositories), shallow upstream clones with
 
 | Repository | Destination | Commit SHA | `minimum_zig_version` |
 | --- | --- | --- | --- |
-| .github | support/org | 3f65ca476d710f3ceeaf5e4bf46020c94cf85194 | not recorded |
-| aho-corasick | libs/aho-corasick | 55ea8818f9d0e186e35ee08ac7ba1854aca8f6dc | 0.17.0 |
-| bencode | libs/bencode | 77d898c56dda70ec6899e57174a838e686b0b830 | 0.17.0 |
+| .github | support/org | f9c623dcba5f3d209c980697ab307cfe4e59f2d2 | not recorded |
+| aho-corasick | libs/aho-corasick | 6ce6555115db9144eada2997ffec672b3228819a | 0.17.0 |
+| bencode | libs/bencode | 25e2510b8ab00ba63905a3eee6eaee7c2f62ca39 | 0.17.0 |
 | bs | excluded: out of scope | not recorded (no clone) | not recorded |
-| cli | libs/cli | a8075bc26e12a4d60adff9523733fe234751dc8e | 0.17.0 |
-| compress | libs/compress | 3f466adc8e537c90c98d411f8288aa0c423810b4 | 0.17.0 |
+| cli | libs/cli | 4cf7ba9be70cb2c97b7fcea1410a74977dda1126 | 0.17.0 |
+| compress | libs/compress | 9b58e4b3b36128f6151e088f7edcd4073f45df16 | 0.17.0 |
 | docgen | tools/docgen | f899f61d1791e3684a4e24477b24435fae6e24e4 | 0.17.0 |
 | encoding | libs/encoding | 2f5c4231a59eacc53573c45d3eb288ed3fc29163 | 0.16.0 |
-| fastmem | libs/fastmem | 7a722f67bff0af8be0dfc2294da3ab6283adadf8 | 0.17.0 |
-| gh-actions | support/gh-actions | c62465aafc43dc3fdded9cb251680e857a30b51b | not recorded |
-| grpc | libs/grpc | b50431779674b2d1270cb798c50ba12689591e4e | 0.17.1 |
-| homebrew-tap | support/homebrew-tap | 5f8471427abc6603c81bd600be84df51b807fb2e | not recorded |
+| fastmem | libs/fastmem | 98fe5f8ea102f5f055a5c3c6715281f3d6727861 | 0.17.0 |
+| gh-actions | support/gh-actions | 63ffee4b734d76cba360f97ab71f134f680fe99d | not recorded |
+| grpc | libs/grpc | bd2617e407cd2a40a3eac97e8c9f9ba49e722d93 | 0.17.1 |
+| homebrew-tap | support/homebrew-tap | cec3abb17fa7a63f88c0c3ff2ebc9b08eb7c21a2 | not recorded |
 | html | libs/html | 95e5988b069e708c89386c9b9b76649ed09a316e | 0.16.0 |
 | http | libs/http | c2e70319cc6e77f53bfffa438cfef4ba6f3d99bc | 0.17.0 |
-| image | libs/image | e764ff8a71471c0e1ad53aaf2f288bbd030244d1 | 0.16.0 |
-| infra | support/infra | 53f1034d41ee996b61493782bc7cd743af0e4f11 | not recorded |
-| json5 | libs/json5 | afd6c6a791948129052cf111e79e2232b43d9210 | 0.17.0 |
-| metrics | libs/metrics | e60c3359438933dca64578a5e8565601d626232b | 0.17.0 |
+| image | libs/image | 3975cd428ff6e2637d2e2bbea6bdf0ad78f57e25 | 0.16.0 |
+| infra | support/infra | c941269566dc634534fc935a5988e268e0d7f086 | not recorded |
+| json5 | libs/json5 | b358c09f97663a453aaa438a0bf63f9e223e7db6 | 0.17.0 |
+| metrics | libs/metrics | 0d23594fae1f7dff651d75b844814ecf4466ec62 | 0.17.0 |
 | nix | support/nix | db08011a614eed3f04c6f22e613048aed607f792 | not recorded |
-| pg | libs/pg | 6c0aa97e05a39a14e7ad049eb495af4f1137b913 | 0.17.0 |
-| protobuf | libs/protobuf | 4a08bc93c27a3c43bb8bdd617b62e3c0a7afe2f0 | 0.17.0 |
+| pg | libs/pg | 8ed4c286bdc0a08928d0a892137ae00ee7f93330 | 0.17.0 |
+| protobuf | libs/protobuf | 79d23cf7796baddce9f401c4640a99c1c4fe1325 | 0.17.0 |
 | quic | libs/quic | 0aeedbe4691c89df84d0df4f880ff0a5f62de572 | 0.17.0 |
 | site | support/site | c11a00ba59df7398e4ec2f982f5d64e08cfcf39b | not recorded |
-| skills | support/skills | 160d7d26c7ae7b9585e86900c2311d42d9634b18 | not recorded |
-| stdx | libs/stdx | 567cfbe9ad95f5b3f10d4eddd655ef93d5eb3bc3 | 0.17.0 |
-| testingx | libs/testingx | 572fdeeab652857ba0af03ed2f50ce117a0c66d5 | 0.17.0 |
-| text | libs/text | e6ac19bd3a74dc411d2263d794539bc6604bd331 | 0.17.0 |
+| skills | support/skills | a0e88efd263fba3be2d35ed90fdf97b160d78c98 | not recorded |
+| stdx | libs/stdx | 1e0886d26e542bfa6f5ceb0493abe42851b8291c | 0.17.0 |
+| testingx | libs/testingx | 48c39775cf69dbc04ff4bbcfef763fba1f1846a2 | 0.17.0 |
+| text | libs/text | 801d11be070668577aa582ebbcc041114050d2cf | 0.17.0 |
 | tls | libs/tls | 83f5630114cf624f12d26d3877720c7e4e02dda9 | 0.17.0 |
-| toml | libs/toml | 12e5bd2d1aba91818c35ad2b9efd2b9c2c9e1ae3 | 0.17.0 |
-| tracy | libs/tracy | 95d718fbaa8a250e58d7f401ae5da0790470893a | 0.17.0 |
-| uring | libs/uring | 2511ddbeb2ad6d3bc9e51d84310ae09844623a8d | 0.17.0 |
-| utf | libs/utf | 810b70233d9725929dfffd7b49a100384a652994 | 0.16.0 |
-| websocket | libs/websocket | 215f2c670cc17e4485433287b6a550f618f3d365 | 0.17.0 |
-| zig-docker | support/zig-docker | 614b168d0dd4b72dd7cac4500a8ab6dd34128744 | not recorded |
-| zigdoc | tools/zigdoc | 1ed5cbf4b51b605952eea1026086354c49975d6c | 0.16.0 |
+| toml | libs/toml | 133dbbedb5d9016a3359cd52d916947114876a1e | 0.17.0 |
+| tracy | libs/tracy | a53431b5c484ddaab2da8fdd30f52754cfe1cb0d | 0.17.0 |
+| uring | libs/uring | ff3222f4e29b23940f6899bfc1117ba5a2c9bba2 | 0.17.0 |
+| utf | libs/utf | 9650a3c2c8a658df0628a95f1ed76e938ba003f0 | 0.16.0 |
+| websocket | libs/websocket | 8973b87a7a8d7b14459d478a7cadce5369b97a4f | 0.17.0 |
+| zig-docker | support/zig-docker | 4bfc36206e03998360a958121b12411ce4e44850 | not recorded |
+| zigdoc | tools/zigdoc | 115df043f92b7a7263a5de7f1bc29e445298ee9f | 0.16.0 |
 | ziglint | tools/ziglint | 4e6aa5f1a74151a4ecce8098f88bfa6b1cf40988 | 0.16.0 |
 
 ## Licenses
@@ -165,6 +165,43 @@ The 2026-12-02 inventory had 38 repositories. Eight imports were unchanged,
   and review of their public tick fields.
 - Skipped upstream CI, release and deployment changes, branding, and Nix lock
   churn. The checkout continues to use its pinned compiler and local packages.
+
+### December 2026 resync, second pass
+
+The 2026-12-11 inventory had 38 repositories: three unchanged (`docgen`,
+`html`, `encoding`), `crypto` untracked, `bs` excluded, and the rest
+moved. The commit table above now shows the advanced bases. The `resync` record
+in `provenance.json` lists each `from` and `to` pair, the backports, and the
+deferrals.
+
+- Advanced to the upstream head after reviewing the whole range: `aho-corasick`,
+  `bencode`, `cli`, `compress` (raw LZ4 oracle drivers and tests), `fastmem`,
+  `grpc`, `json5`, `metrics` (v0.6.0), `pg`, `protobuf` (v0.3.0), `sigv4`,
+  `stdx` (v0.8.0), `testingx`, `text`, `toml`, `uring`, `websocket`, and
+  `zigdoc` (build configuration reader for 0.17 and its tests). `utf`, `image`,
+  `tracy`, `infra` and `homebrew-tap` moved only in CI and lock files, so their
+  bases advanced with no source change. The Python and shell tooling in
+  `.github`, `gh-actions`, `skills` and `zig-docker` advanced with them.
+- The `metrics` histogram `Bounds` type is now `limits`, as upstream renamed
+  it in v0.6.0. No other module in this checkout used `Bounds`. The `uring`
+  `Tick.entered` and `Tick.waited` fields became methods over `Tick.enter`; no
+  other module reads them. The `uring` tests need Linux io_uring, so on this
+  host they were compiled for `x86_64-linux` but not run.
+- Backported ML-DSA certificate chain verification (`tls` 3874f63, #245) and the
+  `crypto` `mldsa.verify` seam (b718b53) into the in-tree provider in
+  `libs/tls`. The native backend verifies with `std.crypto.sign.mldsa`; OpenSSL,
+  AWS-LC and BoringSSL use the libcrypto raw-key verify. ML-DSA-44, -65 and -87
+  join `signature_algorithms_cert`, so the ClientHello grows by six bytes and the
+  handshake wire goldens were regenerated. The `tls` base stays at 83f5630.
+  `tests/fixtures/openssl_replay.txtar` was not re-recorded, so the bench
+  replay of a captured OpenSSL flight needs a new capture before it runs again.
+- Deferred, with the base kept: `tls` (the rest of the range), `quic` and
+  `http` (both need the tls 0.6 handshake API), `ziglint` (new rules and
+  dependencies), `nix` (an untestable toolchain package set) and `site`
+  (deployment and styling). The `crypto` package stays unadopted until `tls`
+  migrates to it.
+- Skipped upstream flake locks, workflows, deployment configuration and brand
+  assets, and kept `bs` excluded.
 
 ## Campaign donor imports
 

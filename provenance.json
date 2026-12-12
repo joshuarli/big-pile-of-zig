@@ -67,6 +67,209 @@
           "reason": "The provider is incubating. Adopt it with the TLS consumer migration to avoid shipping a second crypto provider."
         }
       ]
+    },
+    {
+      "date": "2026-12-11",
+      "advanced": [
+        {
+          "name": "aho-corasick",
+          "from": "55ea8818f9d0e186e35ee08ac7ba1854aca8f6dc",
+          "to": "6ce6555115db9144eada2997ffec672b3228819a"
+        },
+        {
+          "name": "bencode",
+          "from": "77d898c56dda70ec6899e57174a838e686b0b830",
+          "to": "25e2510b8ab00ba63905a3eee6eaee7c2f62ca39"
+        },
+        {
+          "name": "cli",
+          "from": "a8075bc26e12a4d60adff9523733fe234751dc8e",
+          "to": "4cf7ba9be70cb2c97b7fcea1410a74977dda1126"
+        },
+        {
+          "name": "compress",
+          "from": "3f466adc8e537c90c98d411f8288aa0c423810b4",
+          "to": "9b58e4b3b36128f6151e088f7edcd4073f45df16"
+        },
+        {
+          "name": "fastmem",
+          "from": "7a722f67bff0af8be0dfc2294da3ab6283adadf8",
+          "to": "98fe5f8ea102f5f055a5c3c6715281f3d6727861"
+        },
+        {
+          "name": "grpc",
+          "from": "b50431779674b2d1270cb798c50ba12689591e4e",
+          "to": "bd2617e407cd2a40a3eac97e8c9f9ba49e722d93"
+        },
+        {
+          "name": "json5",
+          "from": "afd6c6a791948129052cf111e79e2232b43d9210",
+          "to": "b358c09f97663a453aaa438a0bf63f9e223e7db6"
+        },
+        {
+          "name": "metrics",
+          "from": "e60c3359438933dca64578a5e8565601d626232b",
+          "to": "0d23594fae1f7dff651d75b844814ecf4466ec62"
+        },
+        {
+          "name": "pg",
+          "from": "6c0aa97e05a39a14e7ad049eb495af4f1137b913",
+          "to": "8ed4c286bdc0a08928d0a892137ae00ee7f93330"
+        },
+        {
+          "name": "protobuf",
+          "from": "4a08bc93c27a3c43bb8bdd617b62e3c0a7afe2f0",
+          "to": "79d23cf7796baddce9f401c4640a99c1c4fe1325"
+        },
+        {
+          "name": "sigv4",
+          "from": "1d462dd46261836aad1c308de01cabbeac7906df",
+          "to": "f49c52b7934de1b7a89f87aa55bbfedc6a50cdcc"
+        },
+        {
+          "name": "stdx",
+          "from": "567cfbe9ad95f5b3f10d4eddd655ef93d5eb3bc3",
+          "to": "1e0886d26e542bfa6f5ceb0493abe42851b8291c"
+        },
+        {
+          "name": "testingx",
+          "from": "572fdeeab652857ba0af03ed2f50ce117a0c66d5",
+          "to": "48c39775cf69dbc04ff4bbcfef763fba1f1846a2"
+        },
+        {
+          "name": "text",
+          "from": "e6ac19bd3a74dc411d2263d794539bc6604bd331",
+          "to": "801d11be070668577aa582ebbcc041114050d2cf"
+        },
+        {
+          "name": "toml",
+          "from": "12e5bd2d1aba91818c35ad2b9efd2b9c2c9e1ae3",
+          "to": "133dbbedb5d9016a3359cd52d916947114876a1e"
+        },
+        {
+          "name": "uring",
+          "from": "2511ddbeb2ad6d3bc9e51d84310ae09844623a8d",
+          "to": "ff3222f4e29b23940f6899bfc1117ba5a2c9bba2"
+        },
+        {
+          "name": "utf",
+          "from": "810b70233d9725929dfffd7b49a100384a652994",
+          "to": "9650a3c2c8a658df0628a95f1ed76e938ba003f0"
+        },
+        {
+          "name": "image",
+          "from": "e764ff8a71471c0e1ad53aaf2f288bbd030244d1",
+          "to": "3975cd428ff6e2637d2e2bbea6bdf0ad78f57e25"
+        },
+        {
+          "name": "tracy",
+          "from": "95d718fbaa8a250e58d7f401ae5da0790470893a",
+          "to": "a53431b5c484ddaab2da8fdd30f52754cfe1cb0d"
+        },
+        {
+          "name": "websocket",
+          "from": "215f2c670cc17e4485433287b6a550f618f3d365",
+          "to": "8973b87a7a8d7b14459d478a7cadce5369b97a4f"
+        },
+        {
+          "name": "zigdoc",
+          "from": "1ed5cbf4b51b605952eea1026086354c49975d6c",
+          "to": "115df043f92b7a7263a5de7f1bc29e445298ee9f"
+        },
+        {
+          "name": ".github",
+          "from": "3f65ca476d710f3ceeaf5e4bf46020c94cf85194",
+          "to": "f9c623dcba5f3d209c980697ab307cfe4e59f2d2"
+        },
+        {
+          "name": "gh-actions",
+          "from": "c62465aafc43dc3fdded9cb251680e857a30b51b",
+          "to": "63ffee4b734d76cba360f97ab71f134f680fe99d"
+        },
+        {
+          "name": "skills",
+          "from": "160d7d26c7ae7b9585e86900c2311d42d9634b18",
+          "to": "a0e88efd263fba3be2d35ed90fdf97b160d78c98"
+        },
+        {
+          "name": "zig-docker",
+          "from": "614b168d0dd4b72dd7cac4500a8ab6dd34128744",
+          "to": "4bfc36206e03998360a958121b12411ce4e44850"
+        },
+        {
+          "name": "infra",
+          "from": "53f1034d41ee996b61493782bc7cd743af0e4f11",
+          "to": "c941269566dc634534fc935a5988e268e0d7f086"
+        },
+        {
+          "name": "homebrew-tap",
+          "from": "5f8471427abc6603c81bd600be84df51b807fb2e",
+          "to": "cec3abb17fa7a63f88c0c3ff2ebc9b08eb7c21a2"
+        }
+      ],
+      "backports": [
+        {
+          "name": "tls",
+          "commits": [
+            "3874f63c79b7c7b3e5565beb71d072cb2d33e974"
+          ],
+          "note": "ML-DSA certificate chain verification (#245), ported onto the in-tree provider; base kept at 83f5630114cf624f12d26d3877720c7e4e02dda9"
+        },
+        {
+          "name": "crypto",
+          "commits": [
+            "b718b5314a9067ef1ba42f64119ad6d77a2cd3ae"
+          ],
+          "note": "mldsa.verify seam, ported as libs/tls/src/crypto/mldsa_parameters.zig and the backend mldsa facade; crypto itself stays untracked"
+        }
+      ],
+      "deferred": [
+        {
+          "name": "tls",
+          "commit_sha": "c26558c28d0c9783430e270e1166f63175190898",
+          "reason": "113 commits after the base extract the crypto provider into baskingspot/crypto and rework the handshake API (HandshakeScratch, Credentials, issue_ticket). The local tree keeps TLS 1.2 and the in-tree provider, so the range cannot be applied whole. Base kept."
+        },
+        {
+          "name": "quic",
+          "commit_sha": "1657d6e1052162cbbec046b562fbab63ea81bd7d",
+          "reason": "Upstream drives the tls 0.6 handshake API (Client.state, selectedSuite, ExtraExtension slots) and adds a stdx dependency. Merged, it fails to compile against libs/tls. Defer with the tls migration. Base kept."
+        },
+        {
+          "name": "http",
+          "commit_sha": "1ad7acbaf9d37f335b72b961b509a314344e2f5e",
+          "reason": "The HTTP/3 client engine, QPACK encoder and session changes need the new quic, and the h2 TLS transports need tls 0.6 (Credentials, HandshakeScratch). Defer with the tls and quic migration. Base kept."
+        },
+        {
+          "name": "ziglint",
+          "commit_sha": "d24901cf438641773e60496ad50210e4fc729252",
+          "reason": "Upstream adds Z037 and Z038, --fix, and cli and testingx dependencies, and conflicts with the local 0.17 port. Adopting it changes ./zig build lint for the whole checkout and needs its own reconciliation. Base kept."
+        },
+        {
+          "name": "nix",
+          "commit_sha": "ae53627e0f7f6656d3dc5fefe742682ad56f75d0",
+          "reason": "Adds the zig-toolchain package set and flake changes that cannot be built or tested in this checkout. Base kept."
+        },
+        {
+          "name": "site",
+          "commit_sha": "429bc8da5bab65024d9085cf4ad55017a1d518fc",
+          "reason": "Router styling, site list and mirror worker changes are deployment and branding content outside the build. Base kept."
+        }
+      ],
+      "deferred_new": [
+        {
+          "name": "crypto",
+          "source_url": "https://github.com/baskingspot/crypto",
+          "commit_sha": "94a41333b13ce78bcc49638842ad987bdacf2ae9",
+          "reason": "Adopting the package means migrating libs/tls to it, which depends on the deferred tls range. Only the mldsa.verify seam was backported into the in-tree provider."
+        }
+      ],
+      "excluded": [
+        {
+          "name": "bs",
+          "reason": "Brand exclusion; no clone."
+        }
+      ],
+      "skipped": "flake.lock, flake.nix, wrangler.jsonc, .envrc, .github workflows and brand static assets in every repository"
     }
   ],
   "method": {
@@ -94,7 +297,7 @@
       "name": "sigv4",
       "status": "imported",
       "source_url": "https://github.com/baskingspot/sigv4",
-      "commit_sha": "1d462dd46261836aad1c308de01cabbeac7906df",
+      "commit_sha": "f49c52b7934de1b7a89f87aa55bbfedc6a50cdcc",
       "destination": "libs/sigv4",
       "license_files": [
         {
@@ -158,7 +361,7 @@
       "name": ".github",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/.github.git",
-      "commit_sha": "3f65ca476d710f3ceeaf5e4bf46020c94cf85194",
+      "commit_sha": "f9c623dcba5f3d209c980697ab307cfe4e59f2d2",
       "destination": "support/org",
       "license_files": [
         {
@@ -212,7 +415,7 @@
       "name": "aho-corasick",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/aho-corasick.git",
-      "commit_sha": "55ea8818f9d0e186e35ee08ac7ba1854aca8f6dc",
+      "commit_sha": "6ce6555115db9144eada2997ffec672b3228819a",
       "destination": "libs/aho-corasick",
       "license_files": [
         {
@@ -273,7 +476,7 @@
       "name": "bencode",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/bencode.git",
-      "commit_sha": "77d898c56dda70ec6899e57174a838e686b0b830",
+      "commit_sha": "25e2510b8ab00ba63905a3eee6eaee7c2f62ca39",
       "destination": "libs/bencode",
       "license_files": [
         {
@@ -362,7 +565,7 @@
       "name": "cli",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/cli.git",
-      "commit_sha": "a8075bc26e12a4d60adff9523733fe234751dc8e",
+      "commit_sha": "4cf7ba9be70cb2c97b7fcea1410a74977dda1126",
       "destination": "libs/cli",
       "license_files": [
         {
@@ -416,7 +619,7 @@
       "name": "compress",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/compress.git",
-      "commit_sha": "3f466adc8e537c90c98d411f8288aa0c423810b4",
+      "commit_sha": "9b58e4b3b36128f6151e088f7edcd4073f45df16",
       "destination": "libs/compress",
       "license_files": [
         {
@@ -604,7 +807,7 @@
       "name": "fastmem",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/fastmem.git",
-      "commit_sha": "7a722f67bff0af8be0dfc2294da3ab6283adadf8",
+      "commit_sha": "98fe5f8ea102f5f055a5c3c6715281f3d6727861",
       "destination": "libs/fastmem",
       "license_files": [
         {
@@ -659,7 +862,7 @@
       "name": "gh-actions",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/gh-actions.git",
-      "commit_sha": "c62465aafc43dc3fdded9cb251680e857a30b51b",
+      "commit_sha": "63ffee4b734d76cba360f97ab71f134f680fe99d",
       "destination": "support/gh-actions",
       "license_files": [
         {
@@ -707,7 +910,7 @@
       "name": "grpc",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/grpc.git",
-      "commit_sha": "b50431779674b2d1270cb798c50ba12689591e4e",
+      "commit_sha": "bd2617e407cd2a40a3eac97e8c9f9ba49e722d93",
       "destination": "libs/grpc",
       "license_files": [
         {
@@ -796,7 +999,7 @@
       "name": "homebrew-tap",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/homebrew-tap.git",
-      "commit_sha": "5f8471427abc6603c81bd600be84df51b807fb2e",
+      "commit_sha": "cec3abb17fa7a63f88c0c3ff2ebc9b08eb7c21a2",
       "destination": "support/homebrew-tap",
       "license_files": [
         {
@@ -978,7 +1181,7 @@
       "name": "image",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/image.git",
-      "commit_sha": "e764ff8a71471c0e1ad53aaf2f288bbd030244d1",
+      "commit_sha": "3975cd428ff6e2637d2e2bbea6bdf0ad78f57e25",
       "destination": "libs/image",
       "license_files": [
         {
@@ -1042,7 +1245,7 @@
       "name": "infra",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/infra.git",
-      "commit_sha": "53f1034d41ee996b61493782bc7cd743af0e4f11",
+      "commit_sha": "c941269566dc634534fc935a5988e268e0d7f086",
       "destination": "support/infra",
       "license_files": [
         {
@@ -1092,7 +1295,7 @@
       "name": "json5",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/json5.git",
-      "commit_sha": "afd6c6a791948129052cf111e79e2232b43d9210",
+      "commit_sha": "b358c09f97663a453aaa438a0bf63f9e223e7db6",
       "destination": "libs/json5",
       "license_files": [
         {
@@ -1154,7 +1357,7 @@
       "name": "metrics",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/metrics.git",
-      "commit_sha": "e60c3359438933dca64578a5e8565601d626232b",
+      "commit_sha": "0d23594fae1f7dff651d75b844814ecf4466ec62",
       "destination": "libs/metrics",
       "license_files": [
         {
@@ -1270,7 +1473,7 @@
       "name": "pg",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/pg.git",
-      "commit_sha": "6c0aa97e05a39a14e7ad049eb495af4f1137b913",
+      "commit_sha": "8ed4c286bdc0a08928d0a892137ae00ee7f93330",
       "destination": "libs/pg",
       "license_files": [
         {
@@ -1331,7 +1534,7 @@
       "name": "protobuf",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/protobuf.git",
-      "commit_sha": "4a08bc93c27a3c43bb8bdd617b62e3c0a7afe2f0",
+      "commit_sha": "79d23cf7796baddce9f401c4640a99c1c4fe1325",
       "destination": "libs/protobuf",
       "license_files": [
         {
@@ -1498,7 +1701,7 @@
       "name": "skills",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/skills.git",
-      "commit_sha": "160d7d26c7ae7b9585e86900c2311d42d9634b18",
+      "commit_sha": "a0e88efd263fba3be2d35ed90fdf97b160d78c98",
       "destination": "support/skills",
       "license_files": [
         {
@@ -1548,7 +1751,7 @@
       "name": "stdx",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/stdx.git",
-      "commit_sha": "567cfbe9ad95f5b3f10d4eddd655ef93d5eb3bc3",
+      "commit_sha": "1e0886d26e542bfa6f5ceb0493abe42851b8291c",
       "destination": "libs/stdx",
       "license_files": [
         {
@@ -1612,7 +1815,7 @@
       "name": "testingx",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/testingx.git",
-      "commit_sha": "572fdeeab652857ba0af03ed2f50ce117a0c66d5",
+      "commit_sha": "48c39775cf69dbc04ff4bbcfef763fba1f1846a2",
       "destination": "libs/testingx",
       "license_files": [
         {
@@ -1662,7 +1865,7 @@
       "name": "text",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/text.git",
-      "commit_sha": "e6ac19bd3a74dc411d2263d794539bc6604bd331",
+      "commit_sha": "801d11be070668577aa582ebbcc041114050d2cf",
       "destination": "libs/text",
       "license_files": [
         {
@@ -1801,7 +2004,7 @@
       "name": "toml",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/toml.git",
-      "commit_sha": "12e5bd2d1aba91818c35ad2b9efd2b9c2c9e1ae3",
+      "commit_sha": "133dbbedb5d9016a3359cd52d916947114876a1e",
       "destination": "libs/toml",
       "license_files": [
         {
@@ -1859,7 +2062,7 @@
       "name": "tracy",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/tracy.git",
-      "commit_sha": "95d718fbaa8a250e58d7f401ae5da0790470893a",
+      "commit_sha": "a53431b5c484ddaab2da8fdd30f52754cfe1cb0d",
       "destination": "libs/tracy",
       "license_files": [
         {
@@ -1921,7 +2124,7 @@
       "name": "uring",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/uring.git",
-      "commit_sha": "2511ddbeb2ad6d3bc9e51d84310ae09844623a8d",
+      "commit_sha": "ff3222f4e29b23940f6899bfc1117ba5a2c9bba2",
       "destination": "libs/uring",
       "license_files": [
         {
@@ -1977,7 +2180,7 @@
       "name": "utf",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/utf.git",
-      "commit_sha": "810b70233d9725929dfffd7b49a100384a652994",
+      "commit_sha": "9650a3c2c8a658df0628a95f1ed76e938ba003f0",
       "destination": "libs/utf",
       "license_files": [
         {
@@ -2049,7 +2252,7 @@
       "name": "websocket",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/websocket.git",
-      "commit_sha": "215f2c670cc17e4485433287b6a550f618f3d365",
+      "commit_sha": "8973b87a7a8d7b14459d478a7cadce5369b97a4f",
       "destination": "libs/websocket",
       "license_files": [
         {
@@ -2109,7 +2312,7 @@
       "name": "zig-docker",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/zig-docker.git",
-      "commit_sha": "614b168d0dd4b72dd7cac4500a8ab6dd34128744",
+      "commit_sha": "4bfc36206e03998360a958121b12411ce4e44850",
       "destination": "support/zig-docker",
       "license_files": [
         {
@@ -2157,7 +2360,7 @@
       "name": "zigdoc",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/zigdoc.git",
-      "commit_sha": "1ed5cbf4b51b605952eea1026086354c49975d6c",
+      "commit_sha": "115df043f92b7a7263a5de7f1bc29e445298ee9f",
       "destination": "tools/zigdoc",
       "license_files": [
         {
