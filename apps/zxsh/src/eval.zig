@@ -8857,6 +8857,7 @@ const Machine = struct {
         const name = args.get(0).?.str.bytes;
         if (name.len == 0 or std.mem.indexOfScalar(u8, name, 0) != null or std.mem.indexOfScalar(u8, name, '=') != null)
             return self.failureValue("environment names cannot be empty or contain NUL or `=`", "env-name", span);
+        if (call == .env_path_list) return self.envTypedRead(.path_list, name, span);
         if (call == .env_path) {
             const value = env.get(name) orelse {
                 const fallback = if (args.get(1)) |given| given.path.bytes else "";
@@ -9682,7 +9683,7 @@ const Machine = struct {
             .dns_lookup, .dns_resolve_host, .dns_reverse, .dns_nameservers => return self.dnsCall(scratch, call, args, result_type, span),
             .ssh_connect, .ssh_connect_all, .ssh_info, .ssh_close, .ssh_certainty, .ssh_exec => return self.sshCall(scratch, call, args, result_type, span),
             .env_bool => return self.envBool(args, span),
-            .env_list, .env_path, .env_path_entries => return self.envListingCall(scratch, call, args, result_type, span),
+            .env_list, .env_path, .env_path_entries, .env_path_list => return self.envListingCall(scratch, call, args, result_type, span),
             .cli_tokens => return self.cliTokens(scratch, args, result_type, span),
             .unix_tty_attrs => return self.ttyAttrs(if (args.get(0)) |value| value.int else 0, result_type, span),
             .compression_transform => return self.compressionTransform(scratch, args, span),

@@ -286,6 +286,7 @@ pub const Call = enum(u32) {
     env_list,
     env_path,
     env_path_entries,
+    env_path_list,
     cli_tokens,
     test_linux_fake,
     linux_root_device,
@@ -1190,6 +1191,7 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .env_list = .{ .owner = .module, .module = "env", .name = "list", .output = .env_list, .effects = &.{.env}, .params = &.{} },
     .env_path = .{ .owner = .module, .module = "env", .name = "path", .output = .path, .effects = &.{.env}, .params = &.{ .{ .name = "name", .arg = .str }, .{ .name = "fallback", .arg = .path, .optional = true } } },
     .env_path_entries = .{ .owner = .module, .module = "env", .name = "path_entries", .output = .env_path_entries, .effects = &.{.env}, .params = &.{.{ .name = "name", .arg = .str }} },
+    .env_path_list = .{ .owner = .module, .module = "env", .name = "path_list", .output = .path_list, .effects = &.{.env}, .params = &.{.{ .name = "name", .arg = .str }} },
     .cli_tokens = .{ .owner = .module, .module = "cli", .name = "tokens", .output = .cli_tokens, .effects = &.{}, .params = &.{ .{ .name = "argv", .arg = .str_list }, .{ .name = "value_flags", .arg = .str_list, .optional = true } } },
     .time_duration_compact = .{ .owner = .module, .module = "time", .name = "duration_compact", .output = .str, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "seconds", .arg = .int }} },
     .fs_children = .{ .owner = .module, .module = "fs", .name = "children", .output = .directory_entries, .effects = fs, .params = &.{
