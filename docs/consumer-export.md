@@ -118,11 +118,11 @@ itself does not preserve its sibling dependency paths.
 `./scripts/gate.sh M0` is the M0 acceptance proof. It reuses `export-check`'s
 snapshot isolation: committed `HEAD` is archived into a temporary workspace
 outside the checkout, the snapshot's `scripts/export.py` runs twice and the two
-exports are compared, and only the exported `http`, `stdx`, `tls` and `zio`
-packages plus a consumer-owned compiler copy enter the consumer workspace.
+exports are compared, and only the exported `crypto`, `http`, `stdx`, `tls`
+and `zio` packages plus a consumer-owned compiler copy enter the consumer workspace.
 
-The consumer under `tests/gates/M0/h2-tls` imports all four packages with the
-native crypto backend. Both the consumer's `tls` dependency and the `http`
+The consumer under `tests/gates/M0/h2-tls` imports `http`, `stdx`, `tls` and
+`zio`. TLS resolves `crypto` from the same workspace. Both the consumer's `tls` dependency and the `http`
 dependency pass `-Dcrypto=native`: that is the campaign's production backend,
 and matching values keep one `tls` package identity, so the gate takes no
 `-Dcrypto` option. It runs a loopback h2-over-TLS server on one zio
@@ -209,8 +209,8 @@ consumer under `tests/gates/M2/unpacker` imports only `archive`, `compress`,
 It prints exactly one success line in each fresh and relocated run.
 `./scripts/gate.sh M3` (or `./zig build gate-m3`) uses the same snapshot,
 export comparison, compiler copy, sandbox, sentinel and cache isolation. Its
-workspace holds only the exported `archive`, `compress`, `digest`, `extract`,
-`fastmem`, `http`, `net`, `rootfs`, `stdx`, `tls`, `trust` and `zio` packages;
+workspace holds only the exported `archive`, `compress`, `crypto`, `digest`,
+`extract`, `fastmem`, `http`, `net`, `rootfs`, `stdx`, `tls`, `trust` and `zio` packages;
 the `compress` donor input is part of the export and no snapshot is copied in.
 `trust`'s exported build script also resolves its own `tls` dependency, so the
 consumer resolves `tls` and `http` with the same options; every package in the

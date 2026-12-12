@@ -215,7 +215,9 @@ deferrals.
   native and libcrypto provider seam. It has no production Zig dependencies.
   The import includes the MIT license and third-party notices for the
   ARM64 implementations and test vectors. This revision supports native
-  ML-KEM-1024 and takes KEM handles by pointer.
+  ML-KEM-1024 and takes KEM handles by pointer. `../../zig build test -Dcrypto=native`
+  from `libs/crypto` passed on macOS arm64 (65 passed, 11 skipped) and in the
+  pinned arm64 Alpine image below (72 passed, 4 skipped).
 - Reviewed all 25 QUIC commits from `0aeedbe` to `1657d6e` and all 41 HTTP
   commits from `c2e7031` to `1ad7aca`. QUIC uses the TLS handshake core
   and adds `stdx` for its connection table. HTTP gains the HTTP/3 client,
@@ -224,7 +226,11 @@ deferrals.
 - Reviewed all 21 Ziglint commits from `4e6aa5f` to `d24901c`. The tool
   uses local `cli`, `stdx` and `testingx` and retains scoped named imports
   from the local build graph. The root lint profile keeps its existing rule
-  list. Z037 and Z038 are available through the CLI.
+  list. Z037 remains opt-in because it flags unused declarations in imported
+  TLS code and tests, including `max_leaf_pub_key` and the differential test
+  backend. Z038 remains opt-in because existing HTTP and TLS constructors
+  use qualified calls such as `Encoder.init(...)`, and the rule requires
+  explicit type annotations with anonymous method calls.
 - Captured fresh TLS 1.3 server flights with OpenSSL 3.5.10. The
   `ClientHandshakeReplay` benchmark completed for AES-128-GCM, AES-256-GCM
   and ChaCha20-Poly1305. The fixture README records the capture command.
@@ -235,6 +241,13 @@ deferrals.
   `io_uring_setup` both with seccomp unconfined and in a privileged rerun.
   Each run exited 1 with 2 passed and 32 failed. Runtime qualification needs
   an arm64 Linux guest that permits ring creation.
+- The ReleaseSafe zxsh build matched all 161 Z4 closing IDs, all 55 live
+  witnesses, and the four exact HTTPS and HTTP/2 selection cases. The base
+  and resync sweeps each covered 1,569 files with zero divergences and six
+  unmeasured files. Earlier
+  witness runs on both the base and the resync intermittently failed in SSH
+  command status and HTTP/2 cancellation. The cancellation fixture showed
+  `/fast` reaching a different connection from `/slow` when the base failed.
 - The pinned Zig compiler, local package paths, and export gates apply to the
   imported packages. Upstream infrastructure, CI, brand assets and site
   generator changes were skipped. `nix`, `site` and `bs` remain excluded.

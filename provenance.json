@@ -325,9 +325,22 @@
       "local": {
         "tls": "Keep the pinned compiler, offline build wiring, native production default, TLS 1.2 client and Rustls interop. Use the provider head's by-pointer KEM API and ML-KEM-1024 support.",
         "http": "Keep the HTTP/1.1 and HTTP/2 pool and the optional HTTP/3 dependency.",
-        "ziglint": "Keep the monorepo scope-aware module resolver and lint profile."
+        "ziglint": "Keep the monorepo scope-aware module resolver and lint profile. Z037 remains opt-in because it flags unused declarations in imported TLS code and tests. Z038 remains opt-in because it requires anonymous method calls in place of existing qualified HTTP and TLS constructor calls."
       },
       "verification": {
+        "native_crypto": {
+          "command": "../../zig build test -Dcrypto=native",
+          "cwd": "libs/crypto",
+          "macos_arm64": { "passed": 65, "skipped": 11, "exit_code": 0 },
+          "linux_arm64_alpine": { "passed": 72, "skipped": 4, "exit_code": 0 }
+        },
+        "zxsh_z4": {
+          "closing_ids_matched": 161,
+          "witness_ids_matched": 55,
+          "selection_cases_matched": 4,
+          "sweep_base_and_resync": { "files": 1569, "divergent": 0, "unmeasured": 6 },
+          "note": "Earlier witness runs reproduced intermittent SSH command status and HTTP/2 cancellation failures on the base as well as the resync."
+        },
         "openssl_replay": {
           "openssl": "3.5.10",
           "fixture": "libs/tls/tests/fixtures/openssl_replay.txtar",
