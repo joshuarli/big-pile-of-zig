@@ -475,6 +475,10 @@ pub const shutdown = struct {
     fn requested() bool {
         return primary.load(.acquire) != 0;
     }
+
+    fn escalated() bool {
+        return escalation.load(.acquire) != 0;
+    }
 };
 
 /// Relays a shutdown signal to a waited child's process group as XSH does:
@@ -10945,7 +10949,9 @@ const Machine = struct {
             else => {
                 const owned_detail = if (connection.diagnostic.code != sqlite.c.OK) try self.sqliteErrorDetail(connection.diagnostic.code) else null;
                 defer if (owned_detail) |message| self.heap.free(message);
-                return self.sqliteCodedFailure(operation, kind, owned_detail orelse @errorName(err), if (connection.diagnostic.code != sqlite.c.OK) connection.diagnostic.code else null);
+                const failure = try self.sqliteCodedFailure(operation, kind, owned_detail orelse @errorName(err), if (connection.diagnostic.code != sqlite.c.OK) connection.diagnostic.code else null);
+                failure.result_fail.plan_shutdown = err == error.Canceled and self.shutdownRequested() and self.pendingHook() == null and self.live_handles.first == null and self.live_process_lines.first == null;
+                return failure;
             },
         };
         return self.sqliteFailure(operation, kind, detail);
@@ -11156,9 +11162,9 @@ const Machine = struct {
             self.store(&slots[inst.a], try self.successValue(.{ .boolean = connection.inTransaction() }));
             return;
         }
-        var watch: sqlite.Watch = .{ .io = self.host.io, .deadline = self.sqliteDeadline() };
-        if (watch.deadline != null) connection.setWatch(&watch);
-        defer if (watch.deadline != null) connection.unwatch();
+        var watch = self.sqliteWatch();
+        connection.setWatch(&watch);
+        defer connection.unwatch();
         const result = switch (inst.op) {
             .sqlite_begin => connection.begin(if (inst.c == ir.none) .deferred else switch (slots[inst.c].tag.ordinal) { 0 => .deferred, 1 => .immediate, 2 => .exclusive, else => unreachable }),
             .sqlite_commit => connection.commit(),
@@ -11184,9 +11190,9 @@ const Machine = struct {
             self.store(&slots[inst.a], try self.sqliteFailure(operation, .sqlite_invalid_argument, "SQL or path contains NUL"));
             return;
         }
-        var watch: sqlite.Watch = .{ .io = self.host.io, .deadline = self.sqliteDeadline() };
-        if (watch.deadline != null) connection.setWatch(&watch);
-        defer if (watch.deadline != null) connection.unwatch();
+        var watch = self.sqliteWatch();
+        connection.setWatch(&watch);
+        defer connection.unwatch();
         var statement = connection.prepare(slots[args[0]].str.bytes) catch |err| {
             self.store(&slots[inst.a], try self.databaseEngineFailure(operation, err, connection));
             return;
@@ -11239,6 +11245,10 @@ const Machine = struct {
         const fields = view.desc(sqlite_adapter.resultItem(view, result_type).?).record;
         const value = try self.sqliteRows(&statement, connection, operation, fields);
         self.store(&slots[inst.a], value);
+    }
+
+    fn sqliteWatch(self: *Machine) sqlite.Watch {
+        return .{ .io = self.host.io, .deadline = self.sqliteDeadline(), .cancel_requested = if (shutdown.requested()) shutdown.escalated else shutdown.requested };
     }
 
     fn sqliteRows(self: *Machine, statement: *sqlite.Statement, connection: *sqlite.Connection, operation: []const u8, fields: []const ir.types.Field) (Error || error{WithinExpired})!Slot {

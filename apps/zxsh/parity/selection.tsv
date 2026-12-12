@@ -5038,3 +5038,4 @@ local/bpoz277/hidden-discovery	local:cases/bpoz277/tests/.work/discovery.xsh	[]	
 local/bpoz277/discover-unignored-hidden	local:cases/bpoz277/tests/.hidden/discovery.xsh	[]	{}	xsht-test
 local/bpoz266/run-stdin-bytes	local:cases/bpoz266/run-stdin-bytes.xsh	[]
 local/bpoz266/stats-return	local:cases/bpoz266/stats-return.xsh	[]
+local/bpoz266/sqlite-interrupt	local:cases/bpoz266/sqlite-interrupt.xsh	[]
