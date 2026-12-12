@@ -77,6 +77,7 @@ pub const max_call_depth = 100_000;
 const max_machine_depth = 32;
 
 extern "c" fn sysconf(c_int) c_long;
+extern "c" fn confstr(c_int, [*]u8, usize) usize;
 extern "c" fn snprintf(?[*]u8, usize, [*:0]const u8, ...) c_int;
 
 fn renderNumber(buffer: ?[*]u8, length: usize, conversion: u8, precision: c_int, value: f64) c_int {
@@ -12490,7 +12491,7 @@ const Machine = struct {
         const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
         var scratch = std.heap.ArenaAllocator.init(self.heap);
         defer scratch.deinit();
-        const parent = if (directory) |within| try self.hostPath(scratch.allocator(), within) else self.host.env.get("TMPDIR") orelse "/tmp";
+        const parent = if (directory) |within| try self.hostPath(scratch.allocator(), within) else self.host.env.get("TMPDIR") orelse try systemTempDir(scratch.allocator());
         const mode: std.posix.mode_t = if (directory == null) 0o777 else 0o700;
         const io = self.host.io;
         for (0..32) |_| {
@@ -12517,6 +12518,18 @@ const Machine = struct {
             return value;
         }
         return self.failureValue("could not reserve a unique temporary directory", "fs-temp-dir", span);
+    }
+
+    /// The temporary directory when TMPDIR is unset, as Rust's
+    /// std::env::temp_dir chooses it: the per-user directory confstr names on
+    /// Apple platforms, and /tmp elsewhere or when confstr has none.
+    fn systemTempDir(allocator: std.mem.Allocator) error{OutOfMemory}![]const u8 {
+        if (comptime !builtin.os.tag.isDarwin()) return "/tmp";
+        const darwin_user_temp_dir: c_int = 65537;
+        var buffer: [1024]u8 = undefined;
+        const needed = confstr(darwin_user_temp_dir, &buffer, buffer.len);
+        if (needed == 0 or needed > buffer.len) return "/tmp";
+        return allocator.dupe(u8, buffer[0 .. needed - 1]);
     }
 
     fn rollbackTemporaryDirectory(self: *Machine, path: []const u8, span: u32) void {
