@@ -304,7 +304,7 @@ miss.
 
 # Limits
 
-- No UTF-8 validation of text payloads. Autobahn's 6.* cases pass because the echo server validates before it echoes, and a library's job here is to move the bytes it was given.
+- No UTF-8 validation of text payloads. `stdx.utf8.State` carries the position across fragments, `messageOpcode` says when a chunk is text, and `complete` answers at the final frame. The echo server validates before it echoes, which is how Autobahn's 6.* cases pass.
 - No HTTP parsing. `UpgradeRequest` holds two fields, and everything else about the request is the server's.
 - No deflate. `permessage-deflate` is negotiation and the RSV1 bit, and the codec is yours.
 - No allocator, no socket, no thread, no timer. State lives in the values you declare.

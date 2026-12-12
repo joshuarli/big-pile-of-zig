@@ -30,7 +30,7 @@ header and the handler 125 bytes for a control payload. Nothing else.
 
 Not implemented:
 
-- UTF-8 validation. A `text` message reaches your handler as the bytes arrived, and Autobahn's 6.* cases pass because the echo server validates before it echoes.
+- UTF-8 validation. A `text` message reaches your handler as the bytes arrived. `stdx.utf8.State` carries the position across fragments: `feed` each chunk, `messageOpcode` says when a chunk is text, and `complete` answers at the final frame. Autobahn's 6.* cases pass because the echo server validates before it echoes.
 - HTTP parsing. `UpgradeRequest` carries `key` and `version` and nothing else; the rest of the request stays with your server.
 - Deflate. `permessage-deflate` is negotiation and the RSV1 bit, and inflating a `.compressed` payload is the caller's library.
 - Subprotocol negotiation. `Sec-WebSocket-Protocol` is yours to read and write.
