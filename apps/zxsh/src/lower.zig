@@ -4197,7 +4197,7 @@ const Lowerer = struct {
                     const guard = try self.beginGuardedSelection(target, self.typeOf(e), x.target.span);
                     if (self.facts.table.desc(self.slots.items[guard.present]) == .map) {
                         const item = self.facts.table.desc(self.slots.items[guard.present]).map.value;
-                        const selected = try self.mapLookup(.map_index, guard.present, x.index, item, try self.span(e.span), false);
+                        const selected = try self.mapLookup(.map_index, guard.present, x.index, item, try self.span(e.span));
                         return self.finishGuardedSelection(guard, selected);
                     }
                     const item = self.facts.table.item(self.slots.items[guard.present]);
@@ -4209,8 +4209,7 @@ const Lowerer = struct {
                 if (self.facts.table.desc(self.slots.items[target]) == .map) {
                     const saved = try self.temp(self.slots.items[target]);
                     try self.copyInto(saved, target);
-                    const inferred = self.facts.table.desc(self.facts.types[x.target.id]) == .variable;
-                    return self.mapLookup(.map_index, saved, x.index, self.typeOf(e), try self.span(e.span), inferred and self.facts.table.desc(self.current_return) == .result);
+                    return self.mapLookup(.map_index, saved, x.index, self.typeOf(e), try self.span(e.span));
                 }
                 if (self.slots.items[target] == .erased_record) {
                     const saved = try self.temp(.erased_record);
@@ -5013,7 +5012,7 @@ const Lowerer = struct {
                     return updated;
                 }
                 if (lookup_builtin == .map_get and self.facts.table.desc(self.slots.items[receiver]) != .list) {
-                    return self.mapLookup(.map_get, receiver, m.args[0], self.typeOf(e), try self.spanPair(e.span, e.span), false);
+                    return self.mapLookup(.map_get, receiver, m.args[0], self.typeOf(e), try self.spanPair(e.span, e.span));
                 }
                 if (lookup_builtin == .list_get or lookup_builtin == .map_get) {
                     const snapshot = try self.temp(self.slots.items[receiver]);
@@ -5377,7 +5376,7 @@ const Lowerer = struct {
                 if (inner.kind == .method and self.facts.builtins[inner.id] == .map_get) {
                     const receiver = try self.expr(inner.kind.method.receiver);
                     const lookup_span = try self.spanPair(inner.span, propagation_span);
-                    const result = try self.mapLookup(.map_get, receiver, inner.kind.method.args[0], self.typeOf(inner), lookup_span, false);
+                    const result = try self.mapLookup(.map_get, receiver, inner.kind.method.args[0], self.typeOf(inner), lookup_span);
                     const item = self.typeOf(e);
                     const boundary: u32 = if (self.recovery != null) 1 else ir.none;
                     if (item == .unit) {
@@ -5875,13 +5874,14 @@ const Lowerer = struct {
         return converted;
     }
 
-    fn mapLookup(self: *Lowerer, op: ir.Op, receiver: u32, key_expr: *const ast.Expr, result_type: ir.Type, failure_spans: u32, propagate_validation: bool) Error!u32 {
+    fn mapLookup(self: *Lowerer, op: ir.Op, receiver: u32, key_expr: *const ast.Expr, result_type: ir.Type, failure_spans: u32) Error!u32 {
         var key = try self.expr(key_expr);
         const map = self.facts.table.desc(self.slots.items[receiver]).map;
         if (map.key == .uint and self.slots.items[key] == .int) {
             const converted = try self.temp(.uint);
-            const validation_span = if (propagate_validation) try self.spanPair(key_expr.span, key_expr.span) else try self.span(key_expr.span);
-            try self.emit(.{ .op = .require_uint_schema, .a = converted, .b = key, .c = @intFromBool(propagate_validation), .span = validation_span });
+            const mode = self.mapValidationMode(0);
+            const validation_span = if (mode != 0) try self.spanPair(key_expr.span, key_expr.span) else try self.span(key_expr.span);
+            try self.emit(.{ .op = .require_uint_schema, .a = converted, .b = key, .c = mode, .span = validation_span });
             key = converted;
         }
         const result = try self.temp(result_type);
@@ -7187,13 +7187,18 @@ const Lowerer = struct {
         return true;
     }
 
+    fn mapValidationMode(self: *Lowerer, fatal: u32) u32 {
+        if (self.recovery != null) return 2;
+        if (self.active_default_return == null and self.facts.table.desc(self.current_return) == .result) return 1;
+        return fatal;
+    }
+
     fn membershipNeedle(self: *Lowerer, needle: u32, container: *const ast.Expr, at: Span) Error!u32 {
         if (self.slots.items[needle] != .int) return needle;
         const desc = self.facts.table.desc(self.typeOf(container));
         if (desc != .map or desc.map.key != .uint) return needle;
         const converted = try self.temp(.uint);
-        const returns_result = self.active_default_return == null and self.facts.table.desc(self.current_return) == .result;
-        const mode: u32 = if (self.recovery != null) 2 else if (returns_result) 1 else 3;
+        const mode = self.mapValidationMode(3);
         const where = if (mode == 3) try self.span(at) else try self.spanPair(at, at);
         try self.emit(.{ .op = .require_uint_schema, .a = converted, .b = needle, .c = mode, .span = where });
         return converted;

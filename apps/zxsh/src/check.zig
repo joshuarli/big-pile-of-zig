@@ -414,6 +414,7 @@ pub const FuncInfo = struct {
     signature: enum { declared, pending, active, inferred } = .declared,
     body_checked: bool = false,
     has_checked_unit_completion: bool = false,
+    validates_uint_key: bool = false,
     ambiguous_lines: ?struct { span: Span, receiver: Type } = null,
     inferred_failure: ?InferredFailure = null,
     inference_root: usize = 0,
@@ -1588,6 +1589,7 @@ const Checker = struct {
     variant_expected: ?Type = null,
     equality_variant: ?struct { id: u32, side: TargetVariant.Side } = null,
     module_statements: []const *const ast.Stmt = &.{},
+    module_uint_keys: std.ArrayList(Span) = .empty,
     statement_index: usize = 0,
     forward_missing: ?*bool = null,
     forward_depth: u32 = 0,
@@ -2164,6 +2166,7 @@ const Checker = struct {
         self.scope_module = index;
         const stmts = module.program.stmts;
         self.module_statements = stmts;
+        self.module_uint_keys.clearRetainingCapacity();
         var origin_checks: OriginChecks = undefined;
         self.origins = null;
         defer self.origins = null;
@@ -6538,8 +6541,9 @@ const Checker = struct {
                 break :direct target.module == null and std.mem.eql(u8, target.name, "Result");
             },
             .pipeline => |pipeline| pipeline.stage == .each or pipeline.stage == .tee,
-            .sort_pipeline, .name, .int, .boolean, .null, .record, .wait => true,
-            .binary => |binary| binary.op.isEquality() or binary.op.isOrdering(),
+            .sort_pipeline, .name, .int, .boolean, .null, .record, .wait, .index => true,
+            .binary => |binary| binary.op.isEquality() or binary.op.isOrdering() or
+                (binary.op == .fallback and binary.lhs.kind == .method and std.mem.eql(u8, binary.lhs.kind.method.name, "get")),
             .scalar_match => |match| for (match.arms) |arm| {
                 if (unparen(arm.value).kind != .boolean) break false;
             } else match.arms.len != 0,
@@ -10359,8 +10363,13 @@ const Checker = struct {
         switch (e.kind) {
             .map => |items| for (items) |item| switch (item) {
                 .pair => |pair| {
-                    const key = try self.constExprAs(pair.key, map.key, depth + 1);
+                    var key = try self.constExprAs(pair.key, map.key, depth + 1);
                     if (key == .failed) return key;
+                    if (map.key == .uint and key.value == .int) {
+                        if (key.value.int < 0) return .{ .failed = .{ .span = pair.key.span, .message = "constant value does not match its expected type" } };
+                        const number = key.value.int;
+                        key.value = .{ .uint = @intCast(number) };
+                    }
                     const value = try self.constExprAs(pair.value, map.value, depth + 1);
                     if (value == .failed) return value;
                     if (key.value.typeOf() != map.key or value.value.typeOf() != map.value) return unsupported_form;
@@ -10569,6 +10578,24 @@ const Checker = struct {
             .boolean => |v| return .{ .value = .{ .boolean = v } },
             .null => return .{ .value = .null },
             .paren => |inner| return self.constExpr(inner, depth + 1),
+            .map => |items| {
+                var entries: std.ArrayList(ConstValue) = .empty;
+                for (items) |item| {
+                    if (item != .pair) return unsupported_form;
+                    const key = try self.constExpr(item.pair.key, depth + 1);
+                    if (key == .failed) return key;
+                    if (!mapKeyType(key.value.typeOf())) return unsupported_form;
+                    if (entries.items.len != 0 and entries.items[0].typeOf() != key.value.typeOf())
+                        return .{ .failed = .{ .span = e.span, .message = "constant Map keys must have one scalar domain" } };
+                    const value = try self.constExpr(item.pair.value, depth + 1);
+                    if (value == .failed) return value;
+                    if (!value.value.typeOf().isScalar() or (entries.items.len != 0 and entries.items[1].typeOf() != value.value.typeOf())) return unsupported_form;
+                    try entries.appendSlice(self.arena, &.{ key.value, value.value });
+                }
+                if (entries.items.len == 0) return unsupported_form;
+                const ty = try self.facts.table.map(self.arena, entries.items[0].typeOf(), entries.items[1].typeOf());
+                return .{ .value = .{ .map = .{ .ty = ty, .entries = try entries.toOwnedSlice(self.arena) } } };
+            },
             .name => |name| {
                 const binding = (if (self.const_default_module) |module| binding: {
                     const bindings = if (module == self.scope_module) self.scopes.items[0].items else self.module_top[module];
@@ -10713,7 +10740,7 @@ const Checker = struct {
             },
             .fstring, .fpath, .if_expr, .if_let_expr, .scope, .result_match, .result_match_values, .scalar_match, .error_context, .block, .value_loop, .collect, .map_collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .within_scope, .@"try", .index, .slice, .spread, .named_spread, .run_capture, .run_stream, .spawn, .wait => return outside,
             .record_spread => |entries| return self.constRecordSpread(entries, depth),
-            .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .variant, .variant_payload, .schema_type => return unsupported_form,
+            .record_update, .is_type, .is_result, .path_conversion, .text_conversion, .variant, .variant_payload, .schema_type => return unsupported_form,
             .call => |call| {
                 if (try self.enumConstructor(call.callee, e.span)) |constructor| {
                     if (call.named.len != 0 or call.args.len != constructor.fields.len) return unsupported_form;
@@ -14152,6 +14179,7 @@ const Checker = struct {
                         invalid_key = true;
                     }
                     if (want) |map| {
+                        if (map.key == .uint and actual_key == .int) try self.noteUintKeyValidation(pair.key.span);
                         if (pair.value.kind == .list or pair.value.kind == .map or pair.value.kind == .record) self.list_expected = map.value;
                     }
                     if (want != null and want.?.value == .uint and unparen(pair.value).kind == .int) {
@@ -16153,7 +16181,12 @@ const Checker = struct {
                 const function = self.ctx.func orelse return self.unsupportedTypeExpr(m.args[0], "an inferred map key");
                 const info = &self.facts.funcs[function];
                 if (info.signature != .active) return self.unsupportedTypeExpr(m.args[0], "an inferred map key");
-                try info.operator_requirements.append(self.arena, .{ .map_key = .{ .map = receiver, .key = key, .span = m.args[0].span } });
+                const source = self.facts.refs[unparen(m.args[0]).id];
+                if (map.key == .uint and source == .local and source.local < info.params.len and self.facts.table.desc(key) == .variable) {
+                    try self.unifyTypes(key, .uint, m.args[0].span);
+                } else try info.operator_requirements.append(self.arena, .{ .map_key = .{ .map = receiver, .key = key, .span = m.args[0].span } });
+            } else if (map.key == .uint and key == .int) {
+                try self.noteUintKeyValidation(m.args[0].span);
             } else if (!self.mapKeyFits(map.key, key)) {
                 try self.mismatch(m.args[0].span, map.key, key);
             }
@@ -24197,6 +24230,14 @@ const Checker = struct {
         const call = self.facts.generic_calls.get(expression.id) orelse return result;
         const projected = try self.applyCallProjections(call, expression.id, result, args, named);
         if (projected == .poison) return projected;
+        if (self.facts.funcs[call.callee].validates_uint_key and self.facts.table.desc(self.solver.resolve(projected)) == .typed_result) {
+            const message = "UInt map key validation error is outside the callable Result contract";
+            const argument_message = "wrapper argument relationship failed: " ++ message;
+            for (self.module_uint_keys.items) |span| try self.err("check.index-type", message, span, message);
+            for (args) |arg| try self.err("check.try-error", argument_message, arg.span, argument_message);
+            for (named) |arg| try self.err("check.try-error", argument_message, arg.value.span, argument_message);
+            return .poison;
+        }
         if (!try self.applyOperatorRequirements(call, expression.id, args, named)) {
             const inferring = if (call.owner) |owner| self.facts.funcs[owner].signature == .active else false;
             if (!inferring) {
@@ -25985,6 +26026,14 @@ const Checker = struct {
             .spread_field => |field| args[field.argument].span,
             .default, .callee_default, .empty_collection, .rest => null,
         };
+    }
+
+    fn noteUintKeyValidation(self: *Checker, span: Span) error{OutOfMemory}!void {
+        if (self.ctx.in_recovery) return;
+        if (self.ctx.func) |function| {
+            const info = &self.facts.funcs[function];
+            if (info.signature == .active and info.decl.kind == .pure) info.validates_uint_key = true;
+        } else try self.module_uint_keys.append(self.arena, span);
     }
 
     fn mapKeyFits(self: *Checker, expected: Type, key: Type) bool {
