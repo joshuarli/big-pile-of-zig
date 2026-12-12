@@ -8409,6 +8409,68 @@ const Machine = struct {
         return @intCast(code);
     }
 
+    fn pollDescriptors(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
+        const poll = @import("sys").unix.poll;
+        const kind = "unix-poll-fds";
+        const records = args.get(0).?.list.items.items;
+        if (records.len > poll.limit) return self.failureValue("at most 64 descriptors may be polled", kind, span);
+        var descriptors: [poll.limit]std.posix.pollfd = undefined;
+        var fifos: [poll.limit]bool = @splat(false);
+        var invalid: [poll.limit]bool = @splat(false);
+        const fds = descriptors[0..records.len];
+        for (records, fds, 0..) |record, *fd, i| {
+            const values = record.record.values;
+            const raw = values[1].int;
+            if (raw < 0 or raw > std.math.maxInt(i32)) return self.failureValue("fd must be between 0 and 2147483647", kind, span);
+            for (fds[0..i]) |previous| if (previous.fd == raw)
+                return self.failureValue(try std.fmt.allocPrint(scratch, "descriptor {d} appears more than once", .{raw}), kind, span);
+            fd.* = .{ .fd = @intCast(raw), .events = 0, .revents = 0 };
+            for (values[0].list.items.items) |event| {
+                const name = event.str.bytes;
+                fd.events |= poll.requestFlag(name) orelse return self.failureValue(try std.fmt.allocPrint(scratch, "unknown requested event {s}; expected readable or writable", .{name}), kind, span);
+            }
+            invalid[i] = std.c.errno(std.c.fcntl(fd.fd, std.c.F.GETFD)) == .BADF;
+            if (builtin.os.tag == .macos) fifos[i] = switch (hostStat(fd.fd, null, false)) {
+                .stat => |stat| stat.mode & std.posix.S.IFMT == std.posix.S.IFIFO,
+                .errno => false,
+            };
+        }
+        const timeout: Slot = args.get(1) orelse .none;
+        const started = std.Io.Clock.Timestamp.now(self.host.io, .awake);
+        const duration: i96 = if (timeout == .duration) @as(i96, timeout.duration) * std.time.ns_per_ms else std.math.maxInt(i96);
+        while (true) {
+            try self.checkInputWait();
+            const elapsed = started.durationTo(.now(self.host.io, .awake)).raw.nanoseconds;
+            const left = @min(10 * std.time.ns_per_ms, @max(0, duration - elapsed));
+            const slice: c_int = @intCast(@divTrunc(left + std.time.ns_per_ms - 1, std.time.ns_per_ms));
+            const code = std.c.errno(std.c.poll(fds.ptr, @intCast(fds.len), slice));
+            if (code == .INTR) continue;
+            if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+            var ready = false;
+            for (fds, 0..) |*fd, i| {
+                if (invalid[i]) fd.revents |= poll.invalid_fd;
+                if (fifos[i] and fd.events & poll.readable == 0 and std.c.errno(std.c.write(fd.fd, "", 0)) == .PIPE) fd.revents |= poll.error_flag;
+                if (fifos[i] and fd.events & poll.readable != 0 and fd.revents == 0) fd.revents = host_process.darwinFifoReadiness(fd.fd);
+                ready = ready or fd.revents != 0;
+            }
+            if (ready or elapsed >= duration) break;
+        }
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(view.desc(result_type).result).list).record;
+        const result = try self.newList(&.{}, fds.len);
+        defer self.release(.{ .list = result });
+        for (fds) |fd| {
+            if (fd.revents == 0) continue;
+            const events = try self.newList(&.{}, 5);
+            defer self.release(.{ .list = events });
+            for ([_]i16{ poll.readable, poll.writable, poll.error_flag, poll.hangup, poll.invalid_fd }) |flag| {
+                if (fd.revents & flag != 0) events.items.appendAssumeCapacity(staticText(poll.eventName(flag).?));
+            }
+            result.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &.{ .{ .list = events }, .{ .int = fd.fd } }) });
+        }
+        return self.successValue(share(.{ .list = result }));
+    }
+
     fn pollDescriptor(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
         const kind = "unix-poll-fd";
         const fd = switch (try self.hostDescriptor(args.int(0), kind, "fd must be non-negative", kind, span)) {
@@ -9585,6 +9647,7 @@ const Machine = struct {
                 self.replacedDescriptor(target);
                 return self.successValue(.unit);
             },
+            .unix_poll_fds => return self.pollDescriptors(scratch, args, result_type, span),
             .unix_poll_fd => return self.pollDescriptor(scratch, args, span),
             .unix_open_pty, .unix_window_size, .unix_set_window_size, .unix_ttyname, .unix_controlling_tty, .unix_foreground_group, .unix_set_foreground_group, .unix_tty_session, .unix_tty_table, .unix_tty_mode, .unix_set_tty_attrs => return self.unixTerminal(scratch, call, args, result_type, span),
             .unix_cpu_features, .unix_fadvise, .unix_load_average, .unix_uptime_seconds, .unix_read_utmp, .unix_set_hostname, .unix_set_uid, .unix_set_gid, .unix_set_groups, .unix_set_resuid, .unix_set_resgid, .unix_set_credentials, .unix_duplicate_fd, .unix_set_fd_flags => return self.unixHostState(scratch, call, args, result_type, span),

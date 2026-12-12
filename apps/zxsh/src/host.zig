@@ -94,6 +94,7 @@ pub const Call = enum(u32) {
     system_uname,
     applet_current_exe,
     unix_exec,
+    unix_poll_fds,
     unix_exec_env,
     unix_dup_fd,
     unix_poll_fd,
@@ -382,6 +383,8 @@ pub const Arg = enum {
     regex,
     str_list,
     command,
+    poll_entries,
+    optional_duration,
     exec_environment,
     optional_str,
     process_word,
@@ -449,7 +452,7 @@ pub const Arg = enum {
             .ssh_session => .ssh_session,
             .any => .any,
             .net_job => .net_job,
-            .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership, .socket_address, .optional_socket_address, .user_record, .group_record, .int_list => null,
+            .poll_entries, .optional_duration, .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership, .socket_address, .optional_socket_address, .user_record, .group_record, .int_list => null,
             .uint => .uint,
             .digest => .digest,
             .json_value => .any,
@@ -460,6 +463,8 @@ pub const Arg = enum {
     /// The type the checker wants for an argument.
     pub fn wanted(arg: Arg, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
         return switch (arg) {
+            .poll_entries => outputType(.poll_entries, table, arena),
+            .optional_duration => table.optional(arena, .duration),
             .optional_int => table.optional(arena, .int),
             .optional_uint => table.optional(arena, .uint),
             .archive_compression => archive_codec.compressionType(table, arena),
@@ -489,6 +494,8 @@ pub const Arg = enum {
             .optional_str => ty == .null or view.present(ty) == .str,
             .optional_path => ty == .null or view.present(ty) == .path,
             .text_or_bytes => ty == .str or ty == .bytes,
+            .poll_entries => desc == .list and matchesShape(&poll_fields, view, desc.list),
+            .optional_duration => ty == .null or view.present(ty) == .duration,
             .optional_int => ty == .null or view.present(ty) == .int,
             .optional_uint => ty == .null or ty == .int or ty == .uint or (view.isOptional(ty) and (view.present(ty) == .uint or view.present(ty) == .int)),
             .uint => ty == .uint or ty == .int,
@@ -541,7 +548,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, unix_pty, unix_window_size, unix_tty_table, any, mime_info, mime_parse, diff_result, patch_result, record, codec_formats };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_pty, unix_window_size, unix_tty_table, any, mime_info, mime_parse, diff_result, patch_result, record, codec_formats };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -960,6 +967,7 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "drop_groups", .arg = .bool, .optional = true },
     } },
     .unix_exec = .{ .owner = .module, .module = "unix", .name = "exec", .output = .unit, .effects = process, .params = &.{.{ .name = "command", .arg = .command }} },
+    .unix_poll_fds = .{ .owner = .module, .module = "unix", .name = "poll_fds", .output = .poll_entries, .effects = descriptor_io, .params = &.{.{ .name = "entries", .arg = .poll_entries }, .{ .name = "timeout", .arg = .optional_duration, .optional = true }} },
     .unix_exec_env = .{ .owner = .module, .module = "unix", .name = "exec_env", .output = .unit, .effects = process, .params = &.{
         .{ .name = "command", .arg = .command },
         .{ .name = "environment", .arg = .exec_environment },
@@ -1972,6 +1980,11 @@ const unix_utmp_fields = [_]ShapeField{
     .{ .name = "user", .item = .str },
 };
 
+const poll_fields = [_]ShapeField{
+    .{ .name = "events", .item = .str, .wrap = .list },
+    .{ .name = "fd", .item = .int },
+};
+
 const unix_pty_fields = [_]ShapeField{
     .{ .name = "master", .item = .int },
     .{ .name = "name", .item = .str },
@@ -2384,6 +2397,7 @@ const patch_result_fields = [_]ShapeField{
 
 /// A standard record named in a type position, such as `NetResponse`.
 pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!?types.Type {
+    if (std.mem.eql(u8, name, "UnixPollEntry")) return try shapeType(&poll_fields, table, arena);
     if (std.mem.eql(u8, name, "DiffResult")) {
         const record = try shapeType(&diff_result_fields, table, arena);
         return record;
@@ -2512,6 +2526,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .linux_module_plan => table.list(arena, try shapeType(&linux_module_plan_fields, table, arena)),
         .unix_load_average => shapeType(&unix_load_average_fields, table, arena),
         .unix_utmp_records => table.list(arena, try shapeType(&unix_utmp_fields, table, arena)),
+        .poll_entries => table.list(arena, try shapeType(&poll_fields, table, arena)),
         .unix_pty => shapeType(&unix_pty_fields, table, arena),
         .unix_window_size => shapeType(&unix_window_size_fields, table, arena),
         .unix_tty_table => shapeType(&unix_tty_table_fields, table, arena),
@@ -2612,6 +2627,7 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .linux_module_plan => view.desc(ty) == .list and matchesShape(&linux_module_plan_fields, view, view.desc(ty).list),
         .unix_load_average => matchesShape(&unix_load_average_fields, view, ty),
         .unix_utmp_records => view.desc(ty) == .list and matchesShape(&unix_utmp_fields, view, view.desc(ty).list),
+        .poll_entries => view.desc(ty) == .list and matchesShape(&poll_fields, view, view.desc(ty).list),
         .unix_pty => matchesShape(&unix_pty_fields, view, ty),
         .unix_window_size => matchesShape(&unix_window_size_fields, view, ty),
         .unix_tty_table => matchesShape(&unix_tty_table_fields, view, ty),

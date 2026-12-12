@@ -26,6 +26,7 @@ pub fn build(b: *std.Build) void {
     const target = cpuFloor(b, b.standardTargetOptions(.{}));
     const optimize = b.standardOptimizeOption(.{});
     const args = .{ .target = target, .optimize = optimize };
+    const sys = b.dependency("sys", args).module("sys");
     const process = b.dependency("process", args).module("process");
     const zio = b.dependency("zio", args).module("zio");
     const sqlite = b.dependency("sqlite", args).module("sqlite");
@@ -62,6 +63,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "stdx", .module = stdx },
         .{ .name = "tls", .module = tls },
         .{ .name = "posix-regex", .module = posix_regex },
+        .{ .name = "sys", .module = sys },
         .{ .name = "process", .module = process },
         .{ .name = "regex", .module = regex },
         .{ .name = "rootfs", .module = rootfs },

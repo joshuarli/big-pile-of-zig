@@ -514,6 +514,7 @@ and 8,192 items) and nothing is live at the end.
   image. The optional `argv0` overrides the first argument and
   `block_signals` sets which signals are blocked in the new image.
   Validation, executable lookup and OS failures return an `Err`.
+- `unix.poll_fds` waits for up to 64 distinct descriptors and returns ready entries in request order. Omitting the timeout waits indefinitely.
 - Descriptor I/O: `unix.dup_fd` flushes buffered standard output or error
   before replacing the target descriptor. `unix.poll_fd` returns readiness,
   hangup, error and invalid-descriptor events and accepts a timeout in

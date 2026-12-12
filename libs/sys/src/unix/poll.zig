@@ -26,6 +26,12 @@ pub const Error = error{
     SystemCallFailed,
 };
 
+pub fn requestFlag(name: []const u8) ?i16 {
+    if (std.mem.eql(u8, name, "readable")) return readable;
+    if (std.mem.eql(u8, name, "writable")) return writable;
+    return null;
+}
+
 pub fn validate(alloc: std.mem.Allocator, requests: []const Request) Error![]Entry {
     if (requests.len > limit) return error.TooManyEntries;
     const entries = alloc.alloc(Entry, requests.len) catch return error.SystemCallFailed;
@@ -37,11 +43,7 @@ pub fn validate(alloc: std.mem.Allocator, requests: []const Request) Error![]Ent
         }
         var flags: i16 = 0;
         for (request.events) |name| {
-            if (std.mem.eql(u8, name, "readable")) {
-                flags |= readable;
-            } else if (std.mem.eql(u8, name, "writable")) {
-                flags |= writable;
-            } else return error.UnknownEvent;
+            flags |= requestFlag(name) orelse return error.UnknownEvent;
         }
         entries[index] = .{ .fd = @intCast(request.fd), .events = flags };
     }
