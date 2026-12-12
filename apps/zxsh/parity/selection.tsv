@@ -5037,3 +5037,4 @@ local/bpoz235/inferred-proc-fail-branch	local:cases/bpoz235/inferred-proc-fail-b
 local/bpoz287-infer-env-path-list	local:cases/bpoz287-infer-env-path-list.xsh	[]
 local/bpoz287-named-method-receiver-parens	local:cases/bpoz287-named-method-receiver-parens.xsh	[]
 local/bpoz287-named-method-redundant-parens	local:cases/bpoz287-named-method-redundant-parens.xsh	[]
+local/bpoz287-return-inferred-optional-fields	local:cases/bpoz287-return-inferred-optional-fields.xsh	[]

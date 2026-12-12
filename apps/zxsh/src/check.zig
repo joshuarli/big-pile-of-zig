@@ -639,7 +639,7 @@ const StoreRequirement = struct {
     when_present: ?Type = null,
 };
 
-const ArgumentSite = enum { expression, parameter, result_constructor, branch_value, grouped_block_tail, inferred_record_store };
+const ArgumentSite = enum { expression, parameter, result_constructor, branch_value, grouped_block_tail, inferred_record_store, returned_record };
 
 const NullGuardTest = struct { subject: *const ast.Expr, present_outcome: bool };
 const ScopedNullGuard = struct { function: u32, condition: u32, source: Type, comparison: NullGuardTest, subject_on_left: bool };
@@ -6766,7 +6766,7 @@ const Checker = struct {
                 if (stmt.kind.expr.kind == .list and self.isList(ret)) self.list_expected = ret;
                 if (stmt.kind.expr.kind == .variant or stmt.kind.expr.kind == .variant_payload) self.variant_expected = if (self.facts.table.desc(ret) == .result) self.facts.table.desc(ret).result else ret;
                 const ty = if (self.returnedRecordContext(stmt.kind.expr, ret)) |context| blk: {
-                    try self.checkArgAs(stmt.kind.expr, context);
+                    _ = try self.checkArgType(stmt.kind.expr, context, if (self.isResultType(ret)) .returned_record else .expression);
                     break :blk self.facts.types[stmt.kind.expr.id];
                 } else blk: {
                     const kind = unparen(stmt.kind.expr).kind;
@@ -8026,7 +8026,7 @@ const Checker = struct {
                     if (v.kind == .recovery and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result)) self.list_expected = self.ctx.ret;
                     if (v.kind == .variant or v.kind == .variant_payload) self.variant_expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
                     const ty = if (self.returnedRecordContext(v, self.ctx.ret)) |context| blk: {
-                        try self.checkArgAs(v, context);
+                        _ = try self.checkArgType(v, context, if (self.isResultType(self.ctx.ret)) .returned_record else .expression);
                         break :blk self.facts.types[v.id];
                     } else blk: {
                         const node = unparen(v);
@@ -22723,6 +22723,7 @@ const Checker = struct {
             if (matching) {
                 var actual_fields: std.ArrayList(types.Field) = .empty;
                 var input_fields: std.ArrayList(types.Field) = .empty;
+                const field_site: ArgumentSite = if (site == .returned_record) .returned_record else .expression;
                 for (fields) |field| {
                     const field_type = for (expected) |item| {
                         if (std.mem.eql(u8, field.name, item.name)) break item.ty;
@@ -22734,13 +22735,15 @@ const Checker = struct {
                         const converted = (present == .uint and found == .int) or (present == .int and found == .uint);
                         if (self.facts.table.isOpen(found)) {
                             if (self.facts.table.view().isOptional(field_type)) {
-                                try self.unsupported(field.value.span, "an open argument to a nullable parameter");
+                                if (site == .returned_record and self.facts.table.view().isOptional(found)) {
+                                    try self.unifyTypes(field_type, found, field.value.span);
+                                } else try self.unsupported(field.value.span, "an open argument to a nullable parameter");
                             } else if (field_type == .uint and try self.recordUnsignedStore(found, field.value.span)) {
                                 break :blk .int;
                             } else try self.unifyTypes(field_type, found, field.value.span);
                         } else if (!converted) try self.mismatch(field.value.span, field_type, found);
                         break :blk found;
-                    } else try self.checkArgType(field.value, field_type, .expression);
+                    } else try self.checkArgType(field.value, field_type, field_site);
                     const actual = try self.solver.substitute(raw_actual, &.{}, &.{});
                     const converted = !self.facts.table.assignable(actual, field_type) and ((present == .uint and actual == .int) or (present == .int and actual == .uint));
                     const record_conversion = self.facts.table.view().recordUintConvertible(actual, field_type);
@@ -22799,6 +22802,10 @@ const Checker = struct {
                 return self.unsupportedTypeExpr(arg, "an inferred method result passed to a generic function");
             }
             if (self.facts.table.view().isOptional(want) and self.facts.table.isOpen(actual)) {
+                if (site == .returned_record and self.facts.table.view().isOptional(actual)) {
+                    try self.unifyTypes(want, actual, arg.span);
+                    return actual;
+                }
                 if (site == .parameter and !self.facts.table.isOpen(want) and self.nullableLocalArgument(actual)) {
                     try self.unifyTypes(self.facts.table.view().present(want), self.facts.table.view().present(actual), arg.span);
                     return actual;
