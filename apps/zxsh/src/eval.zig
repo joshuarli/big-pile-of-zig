@@ -11889,10 +11889,11 @@ const Machine = struct {
         _ = try self.drive();
     }
 
-    fn crossedFailureCall(self: *const Machine) bool {
+    fn crossedFailureCall(self: *const Machine, failure: Failure) bool {
         const view: ir.types.View = .{ .descs = self.p.types };
         for (self.frames.items[@min(1, self.frames.items.len)..]) |frame| {
             const f = self.p.functions[frame.func];
+            if (failure == .command and view.desc(f.ret) == .typed_result) continue;
             if (frame.ret_slot != ir.none and !frame.completes_as_result and !view.observesFailure(f.ret)) return true;
         }
         return false;
@@ -11920,7 +11921,7 @@ const Machine = struct {
             .failure = try WorkerFault.copyFailure(primary, self.arena),
             .item = worker.index,
             .source = self.host.source,
-            .crossed_call = self.crossedFailureCall() or self.activeAction() != null,
+            .crossed_call = self.crossedFailureCall(primary) or self.activeAction() != null,
             .call_span = self.frames.items[self.frames.items.len - 1].call_span,
             .identity = identity,
         };
@@ -19317,7 +19318,7 @@ const Machine = struct {
 
     fn reportFailure(self: *Machine, w: *std.Io.Writer, failure: Failure, worker: ?*const WorkerFault) Error!void {
         const source = if (worker) |fault| fault.source else self.host.source;
-        const crossed = if (worker) |fault| fault.crossed_call else self.crossedFailureCall();
+        const crossed = if (worker) |fault| fault.crossed_call else self.crossedFailureCall(failure);
         var call_path = false;
         var span: u32 = undefined;
         switch (failure) {

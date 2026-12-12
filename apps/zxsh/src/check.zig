@@ -10003,7 +10003,8 @@ const Checker = struct {
 
     fn checkCommand(self: *Checker, span: Span, cmd: ast.Command, propagation: RunPropagation) error{OutOfMemory}!void {
         const returned = self.facts.table.desc(self.ctx.ret);
-        if (cmd.kind == .run and returned == .typed_result and !self.facts.table.view().isProcessResult(self.ctx.ret)) {
+        const plain_statement = propagation == .statement and !self.command_spawned and !self.ctx.in_recovery and self.ctx.retry_attempt == null;
+        if (cmd.kind == .run and !plain_statement and returned == .typed_result and !self.facts.table.view().isProcessResult(self.ctx.ret)) {
             if ((propagation != .capture and propagation != .capture_try) or self.ctx.in_recovery or self.ctx.retry_attempt != null) return self.unsupported(span, "a command in a typed Result callable");
             const label = try self.diags.fmt("cannot propagate ProcessError from function returning {s}", .{try self.typeName(returned.typed_result.failure)});
             return self.err("check.try-error", "incompatible propagated error", span, label);

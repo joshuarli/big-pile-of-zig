@@ -1720,7 +1720,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         },
         .run, .run_capture => {
             if (pure) return "a pure function runs a command";
-            if (s.table().desc(f.ret) == .typed_result and !s.table().isProcessResult(f.ret)) return "a command cannot propagate into a typed return";
+            if (inst.op == .run_capture and s.table().desc(f.ret) == .typed_result and !s.table().isProcessResult(f.ret)) return "a command cannot propagate into a typed return";
             const flags: ir.RunFlags = @bitCast(if (inst.op == .run) inst.b else inst.c);
             if (flags.unused != 0 or flags.redirect_order != 0 or flags.stdin == .bytes or flags.stdout == .bytes or flags.stderr == .bytes) return "bad run flags";
             if (inst.op == .run_capture) {

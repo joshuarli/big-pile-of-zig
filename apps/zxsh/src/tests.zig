@@ -7371,7 +7371,7 @@ test "unsupported match forms remain refusals" {
 test "typed Result callables refuse unrelated failure sources" {
     for ([_][]const u8{
         "error Trouble = Bad(code: Int)\nproc parsed() -> Result[Int] { 1 }\nproc value() [error] -> Result[Int, Trouble] { let v = parsed()?; return v }\n",
-        "error Trouble = Bad(code: Int)\nproc value() [process, error] -> Result[Int, Trouble] { run \"false\"; return 1 }\n",
+        "error Trouble = Bad(code: Int)\nproc value() [process, error] -> Result[Int, Trouble] { let _ = try { run \"false\" }; return 1 }\n",
     }) |source| {
         var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
         defer arena_state.deinit();
