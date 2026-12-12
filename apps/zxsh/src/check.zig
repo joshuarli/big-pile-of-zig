@@ -19925,7 +19925,7 @@ const Checker = struct {
         const declared_payload = view.present(self.ctx.ret);
         const declared_optional_join = view.isOptional(self.ctx.ret) and
             ((then == .null and otherwise == declared_payload) or (then == declared_payload and otherwise == .null));
-        const nullable_branch = stmt.kind == .if_let and !proc_completion and
+        const nullable_branch = !proc_completion and
             ((then == .null and otherwise != .any) or (otherwise == .null and then != .any));
         const inferred_pattern = stmt.kind == .if_let and (self.facts.table.isOpen(then) or self.facts.table.isOpen(otherwise));
         const inferred_branch = if (self.ctx.func) |function|
