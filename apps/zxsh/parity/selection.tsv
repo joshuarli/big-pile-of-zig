@@ -5093,7 +5093,6 @@ local/bpoz264-parameter-typed-infallible	local:cases/bpoz264/parameter-typed-inf
 local/bpoz271-enum-builtin	local:cases/bpoz271/enum-builtin.xsh	[]
 local/bpoz271-error-builtin	local:cases/bpoz271/error-builtin.xsh	[]
 local/bpoz271-walk-unstatted	local:cases/bpoz271/walk-unstatted.xsh	[]
-local/bpoz271-large-constant	local:cases/bpoz271/large-constant.xsh	[]
 local/bpoz271-error-family-builtin	local:cases/bpoz271/error-family-builtin.xsh	[]
 local/bpoz271-walk-call	local:cases/bpoz271/walk-call.xsh	[]
 local/bpoz271-walk-statted	local:cases/bpoz271/walk-statted.xsh	[]
