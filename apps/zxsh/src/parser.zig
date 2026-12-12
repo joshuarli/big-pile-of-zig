@@ -573,7 +573,8 @@ const Parser = struct {
             }
             if (std.mem.eql(u8, word, "tempdir") and self.startsTempdirScope()) return self.parseEnvScope(.tempdir);
             if (std.mem.eql(u8, word, "atomically") and !self.nextIsReplaceWord()) {
-                return self.fail("parse.expected-expression", "expected expression", start, "expected expression");
+                try self.diags.add(.{ .code = "parse.expected-expression", .message = "expected expression", .span = start, .label = "expected expression" });
+                return error.RecoverFromToken;
             }
             if (eqlAny(word, &unsupported_heads) and !eqlAny(word, &.{ "try", "within", "spawn" }) and !(eqlAny(word, &.{ "env", "cli" }) and self.nextIsDot())) {
                 const what = try self.diags.fmt("`{s}`", .{word});
