@@ -9888,8 +9888,8 @@ const Machine = struct {
                 }
                 return self.successValue(.{ .list = entries });
             },
-            .unix_exec_env => {
-                const result = try self.execEnv(scratch, args, span);
+            .unix_exec, .unix_exec_env => {
+                const result = try self.execCommand(scratch, call, args, span);
                 result.result_fail.origin = null;
                 return result;
             },
@@ -10439,8 +10439,20 @@ const Machine = struct {
         return self.successValue(share(list));
     }
 
-    fn execEnv(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{Failed})!Slot {
-        const kind = "unix-exec-env";
+    fn commandEnvironment(self: *Machine, scratch: std.mem.Allocator, plan: []const Slot, span: u32) (Error || error{Failed})!std.process.Environ.Map {
+        var env = try self.activeEnv().clone(scratch);
+        if (plan[3] == .record) for (plan[3].record.names, plan[3].record.values) |field, value| {
+            if (field.name.len == 0 or std.mem.indexOfAny(u8, field.name, "=\x00") != null) return self.propagate("env-name", "environment names cannot be empty or contain NUL or `=`", span);
+            var joined: std.ArrayList(u8) = .empty;
+            defer joined.deinit(self.heap);
+            try env.put(field.name, try self.environmentBytes(value, &joined, span, .overlay));
+        };
+        return env;
+    }
+
+    fn execCommand(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, span: u32) (Error || error{Failed})!Slot {
+        const inherited = call == .unix_exec;
+        const kind: []const u8 = if (inherited) "unix-exec" else "unix-exec-env";
         const plan = args.get(0).?.command.items.items;
         if (plan[3] == .record) for (plan[3].record.names, plan[3].record.values) |field, value| {
             if (field.name.len == 0 or std.mem.indexOfAny(u8, field.name, "=\x00") != null)
@@ -10453,7 +10465,15 @@ const Machine = struct {
             if (contains_nul) return self.propagate("env-value", "environment values cannot contain NUL", span);
         };
 
-        const entries = args.get(1).?.map.items.items;
+        const entries = if (inherited) entries: {
+            const env = try self.commandEnvironment(scratch, plan, span);
+            const pairs = try scratch.alloc(Slot, env.keys().len * 2);
+            for (env.keys(), env.values(), 0..) |key, value, i| {
+                pairs[i * 2] = staticText(key);
+                pairs[i * 2 + 1] = staticText(value);
+            }
+            break :entries pairs;
+        } else args.get(1).?.map.items.items;
         const sorted = try sortedMapIndices(scratch, entries);
         const envp = try scratch.allocSentinel(?[*:0]const u8, sorted.len + 1, null);
         envp[sorted.len] = null;
@@ -10476,12 +10496,12 @@ const Machine = struct {
                 observation_value = value;
             }
         }
-        const argv0 = if (args.get(2)) |value| if (value == .str) value.str.bytes else null else null;
+        const argv0 = if (inherited) commandWord(plan[0]) else if (args.get(2)) |value| if (value == .str) value.str.bytes else null else null;
         if (argv0) |word| if (std.mem.indexOfScalar(u8, word, 0) != null)
             return self.failureValue("argv0 contains NUL", kind, span);
 
         var blocked = std.posix.sigemptyset();
-        if (args.get(3)) |signals| for (signals.list.items.items) |value| {
+        if (if (inherited) null else args.get(3)) |signals| for (signals.list.items.items) |value| {
             const number = execSignalNumber(value.str.bytes) catch |err| {
                 const message = switch (err) {
                     error.Empty => "signal cannot be empty",

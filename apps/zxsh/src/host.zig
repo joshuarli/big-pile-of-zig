@@ -93,6 +93,7 @@ pub const Call = enum(u32) {
     process_which,
     system_uname,
     applet_current_exe,
+    unix_exec,
     unix_exec_env,
     unix_dup_fd,
     unix_poll_fd,
@@ -958,6 +959,7 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "gid", .arg = .optional_int, .optional = true },
         .{ .name = "drop_groups", .arg = .bool, .optional = true },
     } },
+    .unix_exec = .{ .owner = .module, .module = "unix", .name = "exec", .output = .unit, .effects = process, .params = &.{.{ .name = "command", .arg = .command }} },
     .unix_exec_env = .{ .owner = .module, .module = "unix", .name = "exec_env", .output = .unit, .effects = process, .params = &.{
         .{ .name = "command", .arg = .command },
         .{ .name = "environment", .arg = .exec_environment },

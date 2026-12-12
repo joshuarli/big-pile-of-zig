@@ -506,7 +506,8 @@ and 8,192 items) and nothing is live at the end.
   global `var`s, and a loop ends the facts its body could end.
   An immutable Boolean can carry a non-null field proof into a later
   top-level statement.
-- Process replacement: `unix.exec_env(command, environment, argv0:, block_signals:)`
+- Process replacement: `unix.exec(command)` inherits the scoped environment, applies command overrides and uses the target as argv[0].
+  `unix.exec_env(command, environment, argv0:, block_signals:)`
   uses a `Map[Str, Str]` or `Map[Str, Bytes]` to replace the entire environment.
   It resolves bare commands through the replacement `PATH`, applies the
   command's working directory and redirections, and replaces the process
