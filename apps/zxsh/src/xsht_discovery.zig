@@ -1,0 +1,315 @@
+const std = @import("std");
+const ini = @import("ini").xsh;
+const rootfs = @import("rootfs");
+const walk = @import("walk").xsh;
+const zxsh = @import("zxsh.zig");
+
+const config_name = "xsht-config.ini";
+pub const Purpose = enum { scripts, formatting };
+
+pub const Discovery = struct {
+    arena: std.mem.Allocator,
+    io: std.Io,
+    err: *std.Io.Writer,
+    cwd: []const u8,
+    configs: std.StringHashMapUnmanaged(?ini.Document) = .empty,
+
+    pub fn init(arena: std.mem.Allocator, io: std.Io, err: *std.Io.Writer) !Discovery {
+        return .{ .arena = arena, .io = io, .err = err, .cwd = try std.process.currentPathAlloc(io, arena) };
+    }
+
+    fn config(self: *Discovery, directory: []const u8) !?ini.Document {
+        if (self.configs.get(directory)) |cached| return cached;
+        const path = try std.fs.path.join(self.arena, &.{ directory, config_name });
+        const text = std.Io.Dir.cwd().readFileAlloc(self.io, path, self.arena, .limited(1024 * 1024)) catch |failure| switch (failure) {
+            error.FileNotFound => {
+                try self.configs.put(self.arena, directory, null);
+                return null;
+            },
+            error.OutOfMemory => return error.OutOfMemory,
+            else => {
+                try self.err.print("xsht: failed to read xsht-config.ini '{s}': {s}\n", .{ self.display(path), @errorName(failure) });
+                return error.DiscoveryFailed;
+            },
+        };
+        var failure: ini.Failure = .{};
+        const doc = ini.decode(self.arena, text, .{ .failure = &failure }) catch |cause| switch (cause) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Encoding => {
+                try self.err.print("xsht: failed to read xsht-config.ini '{s}': stream did not contain valid UTF-8\n", .{self.display(path)});
+                return error.DiscoveryFailed;
+            },
+            else => {
+                try self.err.print("xsht: invalid xsht-config.ini '{s}': {s}\n", .{ self.display(path), failure.message });
+                return error.DiscoveryFailed;
+            },
+        };
+        try self.configs.put(self.arena, directory, doc);
+        return doc;
+    }
+
+    fn display(self: Discovery, path: []const u8) []const u8 {
+        return relativeTo(self.cwd, path) orelse path;
+    }
+
+    fn excluded(self: *Discovery, root: []const u8, path: []const u8, purpose: Purpose) !bool {
+        var dir = std.fs.path.dirname(path) orelse "/";
+        while (true) {
+            if (try self.config(dir)) |doc| {
+                if (relativeTo(dir, path)) |local| {
+                    if (matchesExcludes(doc.global("exclude"), local)) return true;
+                    if (purpose == .formatting) {
+                        if (doc.section("format")) |format| {
+                            if (matchesExcludes(format.fields.get("exclude"), local)) return true;
+                        }
+                    }
+                }
+                if (relativeTo(root, dir) == null or std.mem.eql(u8, dir, root)) return false;
+            }
+            if (std.mem.eql(u8, dir, "/")) return false;
+            dir = std.fs.path.dirname(dir) orelse "/";
+        }
+    }
+
+    fn collect(self: *Discovery, directory: []const u8, purpose: Purpose, files: *std.ArrayList([]const u8)) !void {
+        const absolute = try std.fs.path.resolve(self.arena, &.{ self.cwd, directory });
+        const root = rootfs.Root.open(absolute) catch |failure| {
+            try self.err.print("xsht: {s}: {s}\n", .{ directory, @errorName(failure) });
+            return error.DiscoveryFailed;
+        };
+        defer root.close();
+        var walker = try walk.Walker.init(self.arena, self.io, root, directory, .{ .emit = .files, .exts = &.{"xsh"} });
+        defer walker.deinit(self.arena, self.io);
+        while (try walker.next(self.arena, self.io)) |entry| {
+            if (entry.kind != .file) continue;
+            const absolute_file = try std.fs.path.join(self.arena, &.{ absolute, entry.path });
+            if (try self.excluded(absolute, absolute_file, purpose)) continue;
+            try files.append(self.arena, try std.fs.path.join(self.arena, &.{ directory, entry.path }));
+        }
+    }
+
+    pub fn scripts(self: *Discovery, paths: []const []const u8, purpose: Purpose) ![]const []const u8 {
+        var files: std.ArrayList([]const u8) = .empty;
+        if (paths.len == 0) {
+            try self.collect(".", purpose, &files);
+            if (try self.config(self.cwd)) |doc| {
+                var includes = std.mem.splitScalar(u8, iniText(doc.global("include")) orelse "", '\n');
+                while (includes.next()) |include| {
+                    if (include.len == 0) continue;
+                    const root = if (std.fs.path.isAbsolutePosix(include)) include else try std.fs.path.join(self.arena, &.{ ".", include });
+                    const stat = std.Io.Dir.cwd().statFile(self.io, root, .{}) catch |failure| switch (failure) {
+                        error.FileNotFound => {
+                            try self.err.print("xsht: configured include '{s}' does not exist\n", .{root});
+                            return error.DiscoveryFailed;
+                        },
+                        else => return failure,
+                    };
+                    if (stat.kind == .directory) {
+                        try self.collect(root, purpose, &files);
+                    } else if (std.mem.eql(u8, std.fs.path.extension(root), ".xsh")) {
+                        try files.append(self.arena, root);
+                    }
+                }
+            }
+            return files.items;
+        }
+        for (paths) |path| {
+            const stat = std.Io.Dir.cwd().statFile(self.io, path, .{}) catch null;
+            if (stat != null and stat.?.kind == .directory) {
+                try self.collect(path, purpose, &files);
+            } else {
+                try files.append(self.arena, path);
+            }
+        }
+        return files.items;
+    }
+
+    pub fn testFiles(self: *Discovery) ![]const []const u8 {
+        const doc = try self.config(self.cwd);
+        const configured = if (doc) |found| iniText(found.global("test_roots")) else null;
+        var roots = std.mem.splitScalar(u8, configured orelse "tests", '\n');
+        var files: std.ArrayList([]const u8) = .empty;
+        while (roots.next()) |root| {
+            if (root.len == 0) continue;
+            const stat = std.Io.Dir.cwd().statFile(self.io, root, .{}) catch |failure| switch (failure) {
+                error.FileNotFound => continue,
+                else => return failure,
+            };
+            if (stat.kind == .directory) try self.collect(root, .scripts, &files);
+        }
+        return files.items;
+    }
+
+    fn nearestConfig(self: *Discovery, path: []const u8) !?ini.Document {
+        const absolute = try std.fs.path.resolve(self.arena, &.{ self.cwd, path });
+        var dir = std.fs.path.dirname(absolute) orelse "/";
+        while (true) {
+            if (try self.config(dir)) |doc| return doc;
+            if (std.mem.eql(u8, dir, "/")) return null;
+            dir = std.fs.path.dirname(dir) orelse "/";
+        }
+    }
+
+    pub fn lineWidth(self: *Discovery, path: []const u8) !usize {
+        const doc = (try self.nearestConfig(path)) orelse return 120;
+        const settings = doc.section("format") orelse return 120;
+        const value = iniText(settings.fields.get("line-width")) orelse return 120;
+        const width = std.fmt.parseInt(usize, value, 10) catch 0;
+        if (width == 0) {
+            try self.err.writeAll("xsht: invalid xsht-config.ini format.line-width: expected a positive integer\n");
+            return error.DiscoveryFailed;
+        }
+        return width;
+    }
+
+    pub fn annotationClasses(self: *Discovery, path: []const u8) !?[]const u8 {
+        const doc = (try self.nearestConfig(path)) orelse return null;
+        const settings = doc.section("check") orelse return null;
+        return iniText(settings.fields.get("annotate"));
+    }
+
+    pub fn lintRoots(self: *Discovery, env: *const std.process.Environ.Map, paths: []const []const u8, candidates: []const []const u8) ![]const []const u8 {
+        if (candidates.len < 2) return candidates;
+        var explicit: std.StringHashMapUnmanaged(void) = .empty;
+        for (paths) |path| {
+            const stat = std.Io.Dir.cwd().statFile(self.io, path, .{}) catch null;
+            if (stat != null and stat.?.kind == .directory) continue;
+            try explicit.put(self.arena, try self.canonical(path), {});
+        }
+        if (explicit.count() == candidates.len) return candidates;
+        var indices: std.StringHashMapUnmanaged(usize) = .empty;
+        const keys = try self.arena.alloc([]const u8, candidates.len);
+        for (candidates, keys, 0..) |path, *key, index| {
+            key.* = try self.canonical(path);
+            try indices.put(self.arena, key.*, index);
+        }
+        const edges = try self.arena.alloc(std.ArrayList(usize), candidates.len);
+        @memset(edges, .empty);
+        const incoming = try self.arena.alloc(bool, candidates.len);
+        @memset(incoming, false);
+        for (candidates, edges) |path, *reached| {
+            var scratch: std.heap.ArenaAllocator = .init(self.arena);
+            defer scratch.deinit();
+            const candidate = std.Io.Dir.cwd().readFileAlloc(self.io, path, scratch.allocator(), .limited(zxsh.max_source_bytes)) catch |failure| switch (failure) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => continue,
+            };
+            const closure = try zxsh.loader.load(scratch.allocator(), self.io, self.cwd, path, candidate, env.get("XSH_MODULE_PATH"));
+            if (closure != .loaded) continue;
+            for (closure.loaded.files[1..]) |imported| {
+                const index = indices.get(imported.absolute) orelse continue;
+                try reached.append(self.arena, index);
+                incoming[index] = true;
+            }
+        }
+        const selected = try self.arena.alloc(bool, candidates.len);
+        const covered = try self.arena.alloc(bool, candidates.len);
+        @memset(covered, false);
+        for (keys, edges, incoming, selected, 0..) |key, imports, inbound, *root, index| {
+            root.* = !inbound or explicit.contains(key);
+            if (!root.*) continue;
+            covered[index] = true;
+            for (imports.items) |imported| covered[imported] = true;
+        }
+        var pending: std.ArrayList(usize) = .empty;
+        for (covered, selected, 0..) |*handled, *root, index| {
+            if (handled.*) continue;
+            root.* = true;
+            handled.* = true;
+            try pending.append(self.arena, index);
+            while (pending.pop()) |member| {
+                for (edges[member].items) |other| {
+                    if (covered[other]) continue;
+                    covered[other] = true;
+                    try pending.append(self.arena, other);
+                }
+                for (edges, covered, 0..) |imports, *already, other| {
+                    if (already.* or std.mem.indexOfScalar(usize, imports.items, member) == null) continue;
+                    already.* = true;
+                    try pending.append(self.arena, other);
+                }
+            }
+        }
+        var roots: std.ArrayList([]const u8) = .empty;
+        for (candidates, selected) |path, root| if (root) try roots.append(self.arena, path);
+        return roots.items;
+    }
+
+    fn canonical(self: Discovery, path: []const u8) ![]const u8 {
+        return std.Io.Dir.cwd().realPathFileAlloc(self.io, path, self.arena) catch |failure| switch (failure) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => std.fs.path.resolve(self.arena, &.{ self.cwd, path }),
+        };
+    }
+};
+
+fn relativeTo(directory: []const u8, path: []const u8) ?[]const u8 {
+    if (std.mem.eql(u8, directory, path)) return ".";
+    if (std.mem.eql(u8, directory, "/")) return if (path[0] == '/') path[1..] else null;
+    if (path.len <= directory.len or path[directory.len] != '/' or !std.mem.startsWith(u8, path, directory)) return null;
+    return path[directory.len + 1 ..];
+}
+
+fn iniText(value: ?ini.Value) ?[]const u8 {
+    return switch (value orelse return null) {
+        .string => |text| text,
+        else => null,
+    };
+}
+
+fn matchesExcludes(value: ?ini.Value, path: []const u8) bool {
+    var matches = std.mem.splitScalar(u8, iniText(value) orelse return false, '\n');
+    while (matches.next()) |pattern| {
+        if (matchPath(pattern, path)) return true;
+    }
+    return false;
+}
+
+fn matchPath(pattern: []const u8, path: []const u8) bool {
+    var pat = std.mem.splitScalar(u8, pattern, '/');
+    var components = std.mem.splitScalar(u8, path, '/');
+    var retry_pattern: ?@TypeOf(pat) = null;
+    var retry_path = components;
+    while (true) {
+        const part = pat.next();
+        if (part != null and std.mem.eql(u8, part.?, "**")) {
+            if (pat.peek() == null) return true;
+            retry_pattern = pat;
+            retry_path = components;
+            continue;
+        }
+        const component = components.next();
+        if (part == null and component == null) return true;
+        if (part != null and component != null and matchSegment(part.?, component.?)) continue;
+        pat = retry_pattern orelse return false;
+        _ = retry_path.next() orelse return false;
+        components = retry_path;
+    }
+}
+
+fn matchSegment(pattern: []const u8, segment: []const u8) bool {
+    var p: usize = 0;
+    var s: usize = 0;
+    var star: ?usize = null;
+    var retry: usize = 0;
+    while (s < segment.len) {
+        if (p < pattern.len) {
+            if (pattern[p] == '*') {
+                p += 1;
+                star = p;
+                retry = s;
+                continue;
+            }
+            if (pattern[p] == segment[s]) {
+                p += 1;
+                s += 1;
+                continue;
+            }
+        }
+        p = star orelse return false;
+        retry += 1;
+        s = retry;
+    }
+    while (p < pattern.len and pattern[p] == '*') : (p += 1) {}
+    return p == pattern.len;
+}

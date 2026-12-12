@@ -167,7 +167,7 @@ WALL_CLOCK_LINE = re.compile(rb'^[A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d\d:\d\d:\
 
 
 # Modes whose cases run the reference's xsht and the candidate's zxsht.
-TOOL_MODES = ('xsht-trace', 'xsht-test', 'xsht-lint', 'xsht-check')
+TOOL_MODES = ('xsht-trace', 'xsht-test', 'xsht-lint', 'xsht-check', 'xsht-cli')
 
 
 @dataclass(frozen=True)
@@ -177,7 +177,7 @@ class Case:
     args: list[str]
     env: dict[str, str] = field(default_factory=dict)
     mode: Literal['script', 'missing-module', 'xsht-trace', 'xsht-test', 'xsht-lint', 'xsht-check',
-                  'xsh-test-helper'] = 'script'
+                  'xsht-cli', 'xsh-test-helper'] = 'script'
 
 
 @dataclass(frozen=True)
@@ -613,6 +613,11 @@ def staging(case: Case, target: str, script: bytes) -> tuple[str, dict[str, Stag
     relative to the repository, with its closure beside it."""
     kind, _, rel = case.source.partition(':')
     tree = TargetTree.at(target) if kind == 'xsh' else local_tree()
+    if case.mode == 'xsht-cli':
+        name = Path(rel).name
+        prefix = posixpath.join(posixpath.dirname(rel), 'fixtures') + '/'
+        fixtures = {path.removeprefix(prefix): tree.staged(path) for path in tree.paths if path.startswith(prefix)}
+        return name, {**fixtures, name: script}
     modules = tree.closure(rel)
     if modules:
         return rel, {**modules, rel: script}
@@ -950,6 +955,7 @@ def observe(binary: Path, case: Case, operand: str, files: dict[str, Staged], wo
     }
     child = subprocess.Popen(
         [str(binary), 'test', *case.args] if case.mode == 'xsht-test'
+        else [str(binary), *(operand if arg == '{file}' else arg for arg in case.args)] if case.mode == 'xsht-cli'
         else [sys.executable, '-I', operand, str(binary), *case.args] if case.mode == 'xsh-test-helper'
         else [str(binary), 'lint', *case.args, operand] if case.mode == 'xsht-lint'
         else [str(binary), 'check', *case.args, operand] if case.mode == 'xsht-check'
@@ -1156,8 +1162,10 @@ def run_case(reference: Path, candidate: Path, case: Case, target: str, base: Pa
             observation.stdout = WALL_CLOCK_LINE.sub(b'<wall clock>', observation.stdout)
     if concurrent_stderr and sorted(ref.stderr) == sorted(cand.stderr):
         cand.stderr = ref.stderr
+    cli_command = case.args[0] if case.mode == 'xsht-cli' and case.args else None
     return judge(ref, cand, allow_unsupported, case.mode == 'missing-module', trace=case.mode == 'xsht-trace',
-                 tests=case.mode == 'xsht-test', lint=case.mode == 'xsht-lint', check=case.mode == 'xsht-check')
+                 tests=case.mode == 'xsht-test', lint=case.mode == 'xsht-lint' or cli_command == 'lint',
+                 check=case.mode == 'xsht-check' or cli_command == 'check')
 
 
 @dataclass(frozen=True)
@@ -1281,7 +1289,7 @@ def run_selection(reference: Path, candidate: Path, cases: list[Case], target: s
     if any(case.mode in TOOL_MODES for case in cases):
         for tool in trace_binaries:
             if not tool.is_file():
-                die(f'xsht-trace, xsht-test, xsht-lint and xsht-check cases need the trace tool at {tool}')
+                die(f'xsht-trace, xsht-test, xsht-lint, xsht-check and xsht-cli cases need the trace tool at {tool}')
         receipt.data['trace_tools'] = {
             label: {'path': str(tool), 'sha256': digest(tool)}
             for label, tool in zip(('reference', 'candidate'), trace_binaries, strict=True)
@@ -3176,7 +3184,7 @@ def main() -> int:
     parser.add_argument('--selection', type=Path, default=SELECTION)
     parser.add_argument('--case', action='append', default=[])
     parser.add_argument('--trace-tool', type=Path, metavar='ZXSHT',
-                        help='candidate for xsht-trace selection cases (default: zxsht beside --candidate)')
+                        help='candidate for xsht selection cases (default: zxsht beside --candidate)')
     parser.add_argument('--self-test', action='store_true')
     parser.add_argument('--sweep', action='store_true')
     parser.add_argument('--native', type=Path, metavar='ZXSHT',

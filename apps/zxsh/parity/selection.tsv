@@ -10,7 +10,11 @@
 # xsht lint ARGS FILE and zxsht lint ARGS FILE and compares the findings
 # without xsht's closing summary line. xsht-check runs xsht check ARGS FILE
 # and zxsht check ARGS FILE and compares stderr with every time in the closing
-# summary line masked.
+# summary line masked. xsht-cli passes ARGS directly, substitutes {file}
+# with the staged source name, and stages the adjacent fixtures/ directory
+# at the working-directory root. Check and lint timings use the same masks
+# as their dedicated modes. xsh-test-helper invokes the authored Python
+# probe with the helper installed beside each interpreter.
 local/bpoz118-record-index	local:cases/bpoz118-record-index.xsh	[]
 xsh/bench/codemode/contexts/checks/candidate/bare-print	xsh:bench/codemode/contexts/checks/candidate/bare-print.xsh	[]
 xsh/bench/codemode/contexts/checks/candidate/implicit-conversion	xsh:bench/codemode/contexts/checks/candidate/implicit-conversion.xsh	[]
@@ -5026,6 +5030,23 @@ local/bpoz307/root-mkdir-modes	local:cases/bpoz307/root-mkdir-modes.xsh	[]
 local/bpoz307/require-rel-path-kind	local:cases/bpoz307/require-rel-path-kind.xsh	[]
 local/bpoz307/quoted-shorthand-call	local:cases/bpoz307/quoted-shorthand-call.xsh	[]
 local/bpoz307/path-unknown-field	local:cases/bpoz307/path-unknown-field.xsh	[]
+local/bpoz291-help	local:cases/bpoz291/tool.xsh	["--help"]	{}	xsht-cli
+local/bpoz291-help-topic	local:cases/bpoz291/tool.xsh	["help","grep"]	{}	xsht-cli
+local/bpoz291-help-unknown	local:cases/bpoz291/tool.xsh	["help","missing"]	{}	xsht-cli
+local/bpoz291-test-help	local:cases/bpoz291/tool.xsh	["test","--help"]	{}	xsht-cli
+local/bpoz291-check-help	local:cases/bpoz291/tool.xsh	["check","--help"]	{}	xsht-cli
+local/bpoz291-fmt-help	local:cases/bpoz291/tool.xsh	["fmt","--help"]	{}	xsht-cli
+local/bpoz291-grammar-ebnf	local:cases/bpoz291/tool.xsh	["grammar"]	{}	xsht-cli
+local/bpoz291-grammar-json	local:cases/bpoz291/tool.xsh	["grammar","--format=json"]	{}	xsht-cli
+local/bpoz291-grammar-invalid	local:cases/bpoz291/tool.xsh	["grammar","--format","yaml"]	{}	xsht-cli
+local/bpoz291-highlight	local:cases/bpoz291/tool.xsh	["highlight","{file}"]	{}	xsht-cli
+local/bpoz291-highlight-missing	local:cases/bpoz291/tool.xsh	["highlight","missing.xsh"]	{}	xsht-cli
+local/bpoz291-grep	local:cases/bpoz291/tool.xsh	["grep","say X","{file}"]	{}	xsht-cli
+local/bpoz291-trace-raw	local:cases/bpoz291/tool.xsh	["trace","--raw","--trace-format","jsonl","{file}"]	{}	xsht-cli
+local/bpoz302-lint-list	local:cases/bpoz291/tool.xsh	["lint","--list"]	{}	xsht-cli
+local/bpoz302-lint-list-jsonl	local:cases/bpoz291/tool.xsh	["lint","--list","--format=jsonl"]	{}	xsht-cli
+local/bpoz302-lint-list-rejects-fix	local:cases/bpoz291/tool.xsh	["lint","--list","--fix"]	{}	xsht-cli
+local/bpoz302-lint-rejects-unknown-rule	local:cases/bpoz291/tool.xsh	["lint","--only","lint.no-such-rule","{file}"]	{}	xsht-cli
 local/bpoz303-completion-output	local:cases/bpoz303/helper.py	["completion-output"]	{}	xsh-test-helper
 local/bpoz303-fifo-write-acked	local:cases/bpoz303/helper.py	["fifo-write-acked"]	{}	xsh-test-helper
 local/bpoz303-bytes-echo	local:cases/bpoz303/helper.py	["bytes-echo"]	{}	xsh-test-helper
@@ -5045,3 +5066,20 @@ local/bpoz303-signal-parent-then-sleep	local:cases/bpoz303/helper.py	["signal-pa
 local/bpoz303-trap-and-wait	local:cases/bpoz303/helper.py	["trap-and-wait"]	{}	xsh-test-helper
 local/bpoz303-unknown	local:cases/bpoz303/helper.py	["unknown"]	{}	xsh-test-helper
 local/bpoz303-fifo-zero-width	local:cases/bpoz303/helper.py	["fifo-write-acked","fifo","input","0","1"]	{}	xsh-test-helper
+local/bpoz291-test-list	local:cases/bpoz291/tool.xsh	["test","--list"]	{}	xsht-cli
+local/bpoz291-test-list-json	local:cases/bpoz291/tool.xsh	["test","--list-json","alpha"]	{}	xsht-cli
+local/bpoz291-test-list-exact	local:cases/bpoz291/tool.xsh	["test","--list","--exact","checks/listing.xsh::zebra"]	{}	xsht-cli
+local/bpoz291-test-list-conflict	local:cases/bpoz291/tool.xsh	["test","--list","--list-json"]	{}	xsht-cli
+local/bpoz302-check-discover	local:cases/bpoz302/entry.xsh	["check","--summary"]	{}	xsht-cli
+local/bpoz302-check-directory	local:cases/bpoz302/entry.xsh	["check","--summary","project"]	{}	xsht-cli
+local/bpoz302-check-directory-excludes	local:cases/bpoz302/entry.xsh	["check","--summary","project/ignored"]	{}	xsht-cli
+local/bpoz291-fmt-check	local:cases/bpoz291-fmt/plain.xsh	["fmt","--check","{file}"]	{}	xsht-cli
+local/bpoz291-fmt-file	local:cases/bpoz291-fmt/plain.xsh	["fmt","{file}"]	{}	xsht-cli
+local/bpoz291-fmt-parse-error	local:cases/bpoz291-fmt/bad.xsh	["fmt","{file}"]	{}	xsht-cli
+local/bpoz291-ast-parse-error	local:cases/bpoz291-fmt/bad.xsh	["ast","{file}"]	{}	xsht-cli
+local/bpoz302-lint-bool-fix	local:cases/bpoz302-fixes/bool.xsh	["lint","--only","check.bool-statement","--fix","{file}"]	{}	xsht-cli
+local/bpoz302-check-annotate-invalid	local:cases/bpoz291-fmt/plain.xsh	["check","--annotate=nonesuch","{file}"]	{}	xsht-cli
+local/bpoz291-grep-method	local:cases/bpoz291-fmt/grep.xsh	["grep","X.len()","{file}"]	{}	xsht-cli
+local/bpoz302-check-annotate-locals	local:cases/bpoz302-fixes/annotate.xsh	["check","--annotate=locals","{file}"]	{}	xsht-cli
+local/bpoz291-fmt-orphan-doc	local:cases/bpoz291-fmt/plain.xsh	["fmt","orphan/main.xsh"]	{}	xsht-cli
+local/bpoz302-lint-cycle-root	local:cases/bpoz302-fixes/bool.xsh	["lint","cycle"]	{}	xsht-cli

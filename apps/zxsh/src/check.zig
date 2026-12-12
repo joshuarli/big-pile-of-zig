@@ -2783,21 +2783,25 @@ const Checker = struct {
     /// each exported declaration a `##` doc comment on the line above it.
     fn checkDocs(self: *Checker, module: Module) error{OutOfMemory}!void {
         const text = self.source.text;
+        const statements = module.program.stmts;
+        for (statements) |stmt| {
+            if (docExport(stmt)) break;
+        } else return;
         var module_doc = false;
-        const first_start = if (module.program.stmts.len != 0) module.program.stmts[0].span.start else @as(u32, @intCast(text.len));
+        const first_start = statements[0].span.start;
         const file = self.source.fileAt(first_start);
         var lines = std.mem.splitScalar(u8, text[file.start..first_start], '\n');
         while (lines.next()) |line| {
             if (std.mem.startsWith(u8, std.mem.trimStart(u8, line, " \t"), "##!")) module_doc = true;
         }
         var reported_module = false;
-        for (module.program.stmts) |stmt| {
-            const exported = switch (stmt.kind) {
-                .func => |f| f.exported,
-                .let => |l| l.exported,
-                .type_decl => |t| t.exported,
-                else => false,
-            };
+        var previous_end = file.start;
+        for (statements) |stmt| {
+            const exported = docExport(stmt);
+            if (previous_end <= stmt.span.start) {
+                try self.checkDocGap(previous_end, stmt.span.start, exported);
+            }
+            previous_end = stmt.span.end;
             if (!exported) continue;
             if (!module_doc and !reported_module) {
                 reported_module = true;
@@ -2809,6 +2813,43 @@ const Checker = struct {
                 try self.diags.add(.{ .phase = phase_docs, .code = "check.missing-public-doc", .message = message, .span = stmt.span, .label = message });
             }
         }
+        try self.checkDocGap(previous_end, file.end, false);
+    }
+
+    fn docExport(stmt: *const ast.Stmt) bool {
+        return switch (stmt.kind) {
+            .func => |f| f.exported,
+            .let => |l| l.exported,
+            .type_decl => |t| t.exported,
+            else => false,
+        };
+    }
+
+    fn checkDocGap(self: *Checker, start: u32, end: u32, attached: bool) error{OutOfMemory}!void {
+        const text = self.source.text;
+        var lines = std.mem.splitScalar(u8, text[start..end], '\n');
+        var doc: ?Span = null;
+        while (lines.next()) |line| {
+            const content = std.mem.trimStart(u8, line, " \t");
+            const offset: u32 = @intCast(@intFromPtr(content.ptr) - @intFromPtr(text.ptr));
+            if (std.mem.startsWith(u8, content, "##") and !std.mem.startsWith(u8, content, "##!")) {
+                const span: Span = .{ .start = offset, .end = offset + @as(u32, @intCast(content.len)) };
+                doc = if (doc) |existing| existing.join(span) else span;
+                continue;
+            }
+            if (doc) |span| {
+                if (!(attached and offset == end and content.len == 0)) {
+                    try self.orphanDoc(span);
+                }
+                doc = null;
+            }
+        }
+        if (doc) |span| try self.orphanDoc(span);
+    }
+
+    fn orphanDoc(self: *Checker, span: Span) error{OutOfMemory}!void {
+        const message = "doc comments must immediately precede an export or appear as the module ##! doc";
+        try self.diags.add(.{ .phase = phase_docs, .code = "check.orphan-doc-comment", .message = message, .span = span, .label = message });
     }
 
     /// Solves every proc's effects over the call graph, then holds each
@@ -7141,22 +7182,36 @@ const Checker = struct {
             else
                 "bind it, return it, or discard it with `let _ = ...`",
             .help = if (discard == .discard_fix) "discard with `let _ =` -> let _ = " else null,
+            .fix_edit = if (discard == .discard_fix)
+                .{ .span = .{ .start = at.start, .end = at.start }, .replacement = "let _ = " }
+            else null,
         });
     }
 
     fn boolStatement(self: *Checker, at: Span, source: union(enum) { expression, grouped_expression: Span, named_callback }) error{OutOfMemory}!void {
         const statement = if (source == .named_callback) at else self.throughLineEnd(at);
         const arm_comma = statement.end > at.end and self.source.text[statement.end - 1] == ',';
+        const replacement = if (arm_comma and std.mem.indexOfScalar(u8, self.source.slice(at), '#') == null)
+            try self.diags.fmt("{{ assert {s} }}", .{self.source.slice(at)})
+        else
+            null;
         try self.diags.add(.{
             .code = "check.bool-statement",
             .message = "Bool expression statement is not an assertion",
             .span = statement,
             .label = "use `assert <expr>` to assert it, or `let _ = <expr>` to discard it",
             .help = if (arm_comma)
-                (if (std.mem.indexOfScalar(u8, self.source.slice(at), '#') == null) try self.diags.fmt("insert `assert` in a braced match arm -> {{ assert {s} }}", .{self.source.slice(at)}) else null)
+                (if (replacement) |text| try self.diags.fmt("insert `assert` in a braced match arm -> {s}", .{text}) else null)
             else switch (source) {
                 .expression => "insert `assert` -> assert ",
                 .grouped_expression => |value| try self.diags.fmt("insert `assert` -> assert {s}", .{self.source.slice(value)}),
+                .named_callback => null,
+            },
+            .fix_edit = if (arm_comma)
+                (if (replacement) |text| .{ .span = at, .replacement = text } else null)
+            else switch (source) {
+                .expression => .{ .span = .{ .start = at.start, .end = at.start }, .replacement = "assert " },
+                .grouped_expression => |value| .{ .span = at, .replacement = try self.diags.fmt("assert {s}", .{self.source.slice(value)}) },
                 .named_callback => null,
             },
         });

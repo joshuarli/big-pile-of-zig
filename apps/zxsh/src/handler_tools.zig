@@ -133,7 +133,7 @@ fn usesDefaultFormat(arena: std.mem.Allocator, io: std.Io, cwd: std.Io.Dir, path
     return true;
 }
 
-fn install(arena: std.mem.Allocator, io: std.Io, cwd: std.Io.Dir, err: *std.Io.Writer, path: []const u8, original: []const u8, rewritten: []const u8) !Result {
+pub fn install(arena: std.mem.Allocator, io: std.Io, cwd: std.Io.Dir, err: *std.Io.Writer, path: []const u8, original: []const u8, rewritten: []const u8) !Result {
     if (std.mem.eql(u8, original, rewritten)) return .{ .status = .ok };
     replaceFile(arena, io, cwd, path, original, rewritten) catch |cause| {
         try err.print("xsht: failed to write '{s}': {s}\n", .{ path, @errorName(cause) });
@@ -152,7 +152,7 @@ fn prepare(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
     };
 }
 
-fn applyEdits(arena: std.mem.Allocator, original: []const u8, edits: []diag.SourceEdit) !?[]const u8 {
+pub fn applyEdits(arena: std.mem.Allocator, original: []const u8, edits: []diag.SourceEdit) !?[]const u8 {
     std.mem.sort(diag.SourceEdit, edits, {}, struct {
         fn lessThan(_: void, a: diag.SourceEdit, b: diag.SourceEdit) bool {
             return a.span.start < b.span.start;

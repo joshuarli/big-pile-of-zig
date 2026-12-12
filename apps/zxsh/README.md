@@ -56,28 +56,43 @@ also observes a launcher that replaces itself with the same zxsh through
 `unix.exec_env`. A program's own exit status 2 and stderr retain their usual
 meaning.
 
-`--keep-temp` preserves each test's temporary root under `TMPDIR`. After each test finishes, zxsh also writes `zxsh-invocations.json` in that root as a zxsh extension for the parity harness. The JSON array has one entry per completed nested invocation: `source` is its script path, `argv` contains the arguments after the script path, `termination` is `exit`, `signal`, or `stopped`, `status` is the exit code or signal number, and `stderr_hex` is the exact stderr bytes in lowercase hexadecimal. `expected_status` and `expected_stderr` record the `test.expect` requirements (null and an empty array for `test.run_script`). The record is written after the test so it cannot affect what the test observes. `zxsht test` without explicit files walks `tests/` when the starting directory has no project config. Configured discovery and ignore rules remain unsupported, and so does `--list`.
+`--keep-temp` preserves each test's temporary root under `TMPDIR`. After each test finishes, zxsh also writes `zxsh-invocations.json` in that root as a zxsh extension for the parity harness. The JSON array has one entry per completed nested invocation: `source` is its script path, `argv` contains the arguments after the script path, `termination` is `exit`, `signal`, or `stopped`, `status` is the exit code or signal number, and `stderr_hex` is the exact stderr bytes in lowercase hexadecimal. `expected_status` and `expected_stderr` record the `test.expect` requirements (null and an empty array for `test.run_script`). The record is written after the test so it cannot affect what the test observes.
+
+`zxsht test --list` prints discovered test IDs in lexical order.
+`--list-json` emits the same IDs as an array. Both read `test_roots` from
+the current directory's `xsht-config.ini` and otherwise walk `tests/`.
 
 `zxsht check [--summary] FILE...` checks files without running them, in path
 order, prints a diagnostic that several files reach through one imported
 module once, and ends with Rust XSH's timing line (`xsht check: N files in
 ...`). `--summary` adds Rust XSH's per-code summary. `--strict` and unknown
-options fail with Rust XSH's messages; `--annotate`, `--compare-with`,
-`--candidate-root` and directory arguments are refused as unsupported.
+options fail with Rust XSH's messages. Directory arguments expand to scripts
+under each directory. Running without paths also reads the current project's
+`include` list. `--annotate` can write inferred types on supported top-level
+bindings in a single script. Signature annotation and comparison reports
+remain unsupported.
 `zxsht lint FILE...` reports source and checker errors and flags legacy
 error-handler headers with `lint.block-header`. The full lint ruleset is
 unsupported.
+`zxsht lint --list` prints the pinned rule catalog in text or JSON Lines.
 `zxsht lint --fix FILE` moves legacy guard error-handler parameters after the
-opening brace and rechecks the rewritten file before replacing it.
-`zxsht fmt FILE` normalizes single-parameter guard error-handler headers in
-simple procedures whose surrounding layout already follows the default
-formatter. It refuses files outside that subset and files governed by a project
-configuration. Directory discovery and edits to imported files remain
-unsupported. `zxsht lint FILE...` and `--only lint.dead-code` end with the same
-timing line as `zxsht check`.
+opening brace and rechecks the rewritten file before replacing it. Scoped
+`--only check.bool-statement,check.ignored-result --fix` applies the selected
+checker edits to the named files. `zxsht lint FILE...` and
+`--only lint.dead-code` end with the same timing line as `zxsht check`.
 `zxsht lint --only lint.dead-code FILE...` also reports unreachable statements:
 one finding for each statement sequence, at its first statement after one that
 cannot complete, including a `match` whose arms all exit. It exits 1 when it reports a warning and 2 when preparation rejects a file.
+`zxsht fmt [--check] [FILE...]` handles simple bindings and assertions, and
+explicit-file formatting also handles canonical guard error-handler layouts.
+`--check` lists files that need formatting. Formatting discovers scripts
+under directories and applies their nearest `[format]` settings.
+
+`zxsht help` and `zxsht grammar` use the command reference and grammar emitted
+by Rust XSH at `2c92eebef`. `zxsht highlight` uses the Zig lexer and emits JSON
+Lines. `zxsht grep` compares supported expression patterns against parsed
+source. `zxsht ast` reports parse errors. The Rust arena dump remains unsupported.
+
 `zxsht trace FILE` reports preparation errors with exit 2. A checker error
 includes the empty trace summary. A script that prepares successfully receives
 `zxsh.unsupported` before execution, including scripts that would fail at runtime.
