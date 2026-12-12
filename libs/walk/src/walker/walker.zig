@@ -4,7 +4,6 @@ const builtin = @import("builtin");
 const mem = std.mem;
 const Allocator = std.mem.Allocator;
 const worker = @import("worker.zig");
-const scan = @import("scan.zig");
 const scan_linux = @import("scan_linux.zig");
 const compiled_pattern = @import("../compiled_pattern.zig");
 const ignore_rules_mod = @import("ignore_rules.zig");

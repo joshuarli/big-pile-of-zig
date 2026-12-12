@@ -13,7 +13,6 @@
 const std = @import("std");
 const mem = std.mem;
 const pattern_context_mod = @import("pattern_context.zig");
-const suffix_match = @import("suffix_match.zig");
 const flags_mod = @import("zlob_flags");
 
 pub const ZlobFlags = flags_mod.ZlobFlags;
