@@ -17,7 +17,7 @@ pub const BenchOptions = struct {
     /// module is created for them, not shared with the rest of the build.
     ///
     /// Zig keeps each imported module's own optimize mode. Pass a module built
-    /// with `.fast` (or `.optimize = null` to inherit), not a `Debug`
+    /// with `.fast` (or `.optimize = null` to inherit), not a `debug`
     /// module shared with unit tests.
     imports: []const std.Build.Module.Import = &.{},
     target: ?std.Build.ResolvedTarget = null,
@@ -222,7 +222,7 @@ pub fn build(b: *std.Build) !void {
     bench_sub_panic_check.expectStdErrMatch("PANIC in benchmark \"Sub/Child\": sub panic");
     bench_sub_panic_check.expectStdErrMatch("tests/bench_panic.zig");
 
-    // Self-host: benchmark the library with itself, ReleaseFast.
+    // Self-host: benchmark the library with itself, fast.
     const run_bench = addBench(b, .{
         .module = mod,
         .root_source_file = b.path("benchmarks/bench.zig"),
