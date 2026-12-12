@@ -851,6 +851,10 @@ positional self-call. Its outer Result preserves an inner typed Result
 passed as a value. An ordinary `fail` in an inferred proc can coexist with
 an inferred success value. A private proc with an inferred return can end in
 a direct proc call and keep the called proc's ordinary or typed `Result`.
+An inferred proc can propagate an assertion failure alongside ordinary
+errors. A fallible Unit method on a locally opened filesystem root can
+also supply the final Result. Recursive calls that supply all positional
+arguments can use a declared return type even when parameters have defaults.
 A private proc can also infer exact `Null` from a literal or an
 unannotated pure call with a literal tail. Records, lists and Results
 retain exact `Null` in their inferred value types.

@@ -6554,6 +6554,19 @@ const Checker = struct {
                 if (method.receiver.kind != .name) break :direct false;
                 const module = method.receiver.kind.name;
                 for (declaration.params) |param| if (std.mem.eql(u8, param.name, module)) break :direct handleMethodReturnsResult(param, method.name);
+                for (stmts[0 .. stmts.len - 1]) |stmt| {
+                    if (stmt.kind != .let) continue;
+                    const binding = stmt.kind.let;
+                    if (binding.mutable or !std.mem.eql(u8, binding.name orelse continue, module)) continue;
+                    const source = unparen(binding.value);
+                    if (source.kind != .@"try") break :direct false;
+                    const opened = unparen(source.kind.@"try");
+                    if (opened.kind != .method or opened.kind.method.receiver.kind != .name or !std.mem.eql(u8, opened.kind.method.receiver.kind.name, "fs")) break :direct false;
+                    const factory = host.find(.module, "fs", opened.kind.method.name);
+                    if (!std.mem.eql(u8, opened.kind.method.name, "open_root") and (factory == null or factory.?.signature().output != .fs_root)) break :direct false;
+                    const call = host.find(.root_method, "FsRoot", method.name) orelse break :direct false;
+                    break :direct call.signature().fallible and call.signature().output == .unit;
+                }
                 const unit_host_call = if (host.find(.module, module, method.name)) |call| call.signature().fallible and call.signature().output == .unit else false;
                 const returns_result = unit_host_call or (std.mem.eql(u8, module, "io") and std.mem.eql(u8, method.name, "write_stderr")) or
                     (std.mem.eql(u8, module, "error") and std.mem.eql(u8, method.name, "fail")) or
@@ -6966,7 +6979,8 @@ const Checker = struct {
         }
         const builtin = self.facts.builtins[value.id];
         if (ty != .poison and (builtin == .test_eq or builtin == .test_ne or builtin == .test_ok or builtin == .test_fail)) {
-            if (!self.ctx.in_recovery and self.ctx.retry_attempt == null and (self.ctx.in_test or self.facts.table.desc(self.ctx.ret) == .result)) {
+            const broad_failure = self.ctx.inferred_proc and self.ctx.inferred_failure == .ordinary;
+            if (!self.ctx.in_recovery and self.ctx.retry_attempt == null and (self.ctx.in_test or broad_failure or self.facts.table.desc(self.ctx.ret) == .result)) {
                 try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
             } else if (!self.ctx.in_recovery) {
                 _ = try self.checkPropagationType(ty, e.span);
@@ -24104,7 +24118,10 @@ const Checker = struct {
         for (self.inference_stack.items[first..]) |member| {
             const decl = self.facts.funcs[member].decl;
             if (decl.kind != kind or decl.cli) return false;
-            for (decl.params) |parameter| if (parameter.rest or parameter.default != null) return false;
+            for (decl.params) |parameter| {
+                if (parameter.rest) return false;
+                if (parameter.default != null and (caller != callee or decl.ret == null)) return false;
+            }
         }
         return true;
     }
@@ -26642,6 +26659,7 @@ fn mapKeyType(t: Type) bool {
 
 fn scalarNamed(t: *const ast.TypeExpr) ?Type {
     if (t.optional or t.args.len != 0) return null;
+    if (t.module == null and std.mem.eql(u8, t.name, "Path")) return .path;
     const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Bytes", .bytes }, .{ "Float", .float } };
     for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
     return null;
