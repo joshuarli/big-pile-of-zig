@@ -3682,6 +3682,10 @@ const Checker = struct {
 
     fn projectionProof(self: *Checker, expr: *const ast.Expr) error{OutOfMemory}!?Narrowing {
         const place = (try self.projection(unparen(expr))) orelse return null;
+        return self.placeProof(place);
+    }
+
+    fn placeProof(self: *Checker, place: Projection) ?Narrowing {
         var i = self.narrowings.items.len;
         while (i > 0) {
             i -= 1;
@@ -7522,7 +7526,8 @@ const Checker = struct {
                 if (l.fields) |fields| {
                     if (self.facts.table.isOpen(ty)) return self.unsupported(l.value.span, "destructuring an inferred type");
                     const binding_type = if (self.diags.items.items.len != diagnostics_start) binding_source_type else ty;
-                    try self.checkBindingFields(fields, binding_type, stmt.span);
+                    const place = if (l.ty == null and self.narrowings.items.len != 0) try self.projection(unparen(l.value)) else null;
+                    try self.checkBindingFieldsAt(fields, binding_type, stmt.span, stmt.span, place);
                     try self.facts.binding_record_types.put(self.arena, stmt, binding_type);
                     try self.declareBindingFields(fields, l.mutable, self.missingCollectionContract(l.value));
                     return;
@@ -9662,10 +9667,10 @@ const Checker = struct {
     }
 
     fn checkBindingFields(self: *Checker, fields: []const ast.BindingField, ty: Type, span: Span) error{OutOfMemory}!void {
-        return self.checkBindingFieldsAt(fields, ty, span, span);
+        return self.checkBindingFieldsAt(fields, ty, span, span, null);
     }
 
-    fn checkBindingFieldsAt(self: *Checker, fields: []const ast.BindingField, ty: Type, span: Span, binding_span: Span) error{OutOfMemory}!void {
+    fn checkBindingFieldsAt(self: *Checker, fields: []const ast.BindingField, ty: Type, span: Span, binding_span: Span, source: ?Projection) error{OutOfMemory}!void {
         if (ty == .poison) return self.poisonBindingFields(fields);
         std.debug.assert(!self.facts.table.isOpen(ty));
         const view = self.facts.table.view();
@@ -9683,9 +9688,14 @@ const Checker = struct {
                 try self.poisonBindingFields(field[0..1]);
                 continue;
             };
-            const field_ty = view.desc(ty).record[index].ty;
+            var field_ty = view.desc(ty).record[index].ty;
+            var child = source;
+            if (child) |*place| {
+                place.path = try std.mem.concat(self.arena, []const u8, &.{ place.path, &.{field.name} });
+                if (self.placeProof(place.*)) |proof| field_ty = proof.readType();
+            }
             try self.facts.binding_fields.put(self.arena, field, .{ .index = index, .ty = field_ty });
-            if (field.target == .record) try self.checkBindingFieldsAt(field.target.record, field_ty, field.span, binding_span);
+            if (field.target == .record) try self.checkBindingFieldsAt(field.target.record, field_ty, field.span, binding_span, child);
         }
     }
 

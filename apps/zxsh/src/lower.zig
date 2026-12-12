@@ -3641,11 +3641,26 @@ const Lowerer = struct {
         }
     }
 
+    fn readRecordField(self: *Lowerer, target: u32, index: u32, wanted: ir.Type, at: Span) Error!u32 {
+        const field_type = self.facts.table.view().desc(self.slots.items[target]).record[index].ty;
+        const dst = try self.temp(field_type);
+        try self.emit(.{ .op = .field_get, .a = dst, .b = target, .c = index, .span = try self.span(at) });
+        if (field_type != wanted) {
+            const narrowed = try self.temp(wanted);
+            if (self.facts.table.view().assignable(field_type, wanted)) {
+                try self.copyInto(narrowed, dst);
+            } else if (field_type == .any) {
+                try self.emit(.{ .op = .any_require, .a = narrowed, .b = dst, .span = try self.spanPair(at, at) });
+            } else try self.emit(.{ .op = .unwrap, .a = narrowed, .b = dst, .span = try self.span(at) });
+            return narrowed;
+        }
+        return dst;
+    }
+
     fn bindingFields(self: *Lowerer, fields: []const ast.BindingField, source: u32, selected: *std.ArrayList(SelectedBinding)) Error!void {
         for (fields) |*field| {
             const fact = self.facts.binding_fields.get(field).?;
-            const value = try self.temp(irType(fact.ty));
-            try self.emit(.{ .op = .field_get, .a = value, .b = source, .c = fact.index, .span = try self.span(field.span) });
+            const value = try self.readRecordField(source, fact.index, irType(fact.ty), field.span);
             switch (field.target) {
                 .name => if (fact.ref) |ref| try selected.append(self.arena, .{ .ref = ref, .slot = value }),
                 .record => |nested| try self.bindingFields(nested, value, selected),
@@ -4512,19 +4527,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .record_read, .a = dst, .b = record, .c = key, .span = try self.span(e.span) });
                     return dst;
                 };
-                const field_type = self.facts.table.view().desc(self.slots.items[target]).record[index].ty;
-                const dst = try self.temp(field_type);
-                try self.emit(.{ .op = .field_get, .a = dst, .b = target, .c = index, .span = try self.span(e.span) });
-                if (field_type != self.typeOf(e)) {
-                    const narrowed = try self.temp(self.typeOf(e));
-                    if (self.facts.table.view().assignable(field_type, self.typeOf(e))) {
-                        try self.copyInto(narrowed, dst);
-                    } else if (field_type == .any) {
-                        try self.emit(.{ .op = .any_require, .a = narrowed, .b = dst, .span = try self.spanPair(e.span, e.span) });
-                    } else try self.emit(.{ .op = .unwrap, .a = narrowed, .b = dst, .span = try self.span(e.span) });
-                    return narrowed;
-                }
-                return dst;
+                return self.readRecordField(target, index, self.typeOf(e), e.span);
             },
             .list => |items| {
                 const source_type = self.facts.uint_list_inputs.get(e.id) orelse self.typeOf(e);
