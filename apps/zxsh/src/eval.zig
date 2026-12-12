@@ -10988,9 +10988,12 @@ const Machine = struct {
         }
         std.posix.sigprocmask(std.posix.SIG.SETMASK, &blocked, null);
         var code = if (observation) |file| attempt: {
-            const fd = std.c.fcntl(file.handle, std.c.F.DUPFD, @as(c_int, 3));
-            if (fd < 0) break :attempt std.c.errno(fd);
-            defer _ = std.c.close(fd);
+            const fd = file.handle;
+            const flags = std.c.fcntl(fd, std.c.F.GETFD);
+            if (flags < 0) break :attempt std.c.errno(flags);
+            const cleared = std.c.errno(std.c.fcntl(fd, std.c.F.SETFD, flags & ~@as(c_int, std.c.FD_CLOEXEC)));
+            if (cleared != .SUCCESS) break :attempt cleared;
+            defer _ = std.c.fcntl(fd, std.c.F.SETFD, flags);
             const original_entry = envp[observation_index];
             defer envp[observation_index] = original_entry;
             const format = preparation_observation_env ++ "=fd:{d}";
