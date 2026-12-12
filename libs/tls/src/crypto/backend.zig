@@ -14,6 +14,7 @@ const c_openssl = if (native_selected) struct {} else @import("c_openssl.zig");
 const CipherSuite = @import("../cipher_suite.zig").CipherSuite;
 const NamedGroup = @import("../kex.zig").NamedGroup;
 const SignatureScheme = @import("../signature_scheme.zig").SignatureScheme;
+const MldsaParameterSet = @import("mldsa_parameters.zig").ParameterSet;
 const backend_native = @import("backend_native.zig");
 // ziglint-ignore: Z028 — native must not import any libcrypto backend.
 const backend_aws_lc = if (native_selected) struct {} else @import("backend_aws_lc.zig");
@@ -120,6 +121,13 @@ const sign_impl = switch (active) {
 };
 
 pub const kem_impl = switch (active) {
+    .native => backend_native,
+    .openssl, .@"openssl-approved" => backend_openssl,
+    .@"aws-lc", .@"aws-lc-approved" => backend_aws_lc,
+    .boringssl => backend_boringssl,
+};
+
+const mldsa_impl = switch (active) {
     .native => backend_native,
     .openssl, .@"openssl-approved" => backend_openssl,
     .@"aws-lc", .@"aws-lc-approved" => backend_aws_lc,
@@ -462,6 +470,41 @@ pub const sign = struct {
         nonce_mode: NonceMode,
     ) SignError![]const u8 {
         return sign_impl.signatureSign(key, scheme, msg, out, nonce_mode);
+    }
+};
+
+/// FIPS 204 ML-DSA verification over raw public-key bytes.
+///
+/// One stateless call: no key handle crosses this seam, and the backend frees
+/// its `EVP_PKEY` and `EVP_MD_CTX` inside the call. Every set is pure ML-DSA
+/// with the empty FIPS 204 context, so there is no context parameter.
+pub const mldsa = struct {
+    pub const ParameterSet = MldsaParameterSet;
+
+    pub const VerifyError = error{
+        InvalidEncoding,
+        SignatureVerificationFailed,
+        LibcryptoFailed,
+    };
+
+    /// Comptime-known. False when the selected headers lack the symbols.
+    pub inline fn supports(parameter_set: MldsaParameterSet) bool {
+        return mldsa_impl.mldsaSupports(parameter_set);
+    }
+
+    /// FIPS 204 ML-DSA.Verify, pure mode, empty context string.
+    /// The two encoded lengths are checked here before any backend call, so a
+    /// backend never sees an input that cannot name a FIPS 204 encoding.
+    pub fn verify(
+        parameter_set: MldsaParameterSet,
+        public_key: []const u8,
+        message: []const u8,
+        signature: []const u8,
+    ) VerifyError!void {
+        if (public_key.len != @as(usize, parameter_set.publicKeyLen()) or
+            signature.len != @as(usize, parameter_set.signatureLen()))
+            return error.InvalidEncoding;
+        return mldsa_impl.mldsaVerify(parameter_set, public_key, message, signature);
     }
 };
 

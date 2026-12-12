@@ -33,6 +33,7 @@ verifies Ed25519 chain signatures, but it does not support Ed25519 CertificateVe
 | TLS 1.3 handshake, client and server | Proven | In-memory handshakes and OpenSSL interop in both directions, in CI |
 | Record layer, framing, alerts, `close_notify` | Proven | RFC 8446 §5 tests, fuzz targets, and tlsfuzzer |
 | Certificate chains, hostname verification, leaf policy | Proven | Chain and policy tests, name-constraint fixtures, and TLS-Anvil |
+| ML-DSA authentication (#245) | Partial | Certificate-chain signatures: ML-DSA-44/65/87 AlgorithmIdentifiers parse, map to `mldsa44/65/87`, and verify through `crypto.mldsa.verify` on native, OpenSSL, AWS-LC, and BoringSSL. `signature_algorithms_cert` advertises the sets the backend can verify. A client completes an in-memory handshake against an OpenSSL-issued ML-DSA-65 root over an ECDSA leaf, and a flipped signature byte returns `CertificateSignatureInvalid`. ML-DSA CertificateVerify, ML-DSA server credentials, and interop against a peer that presents an ML-DSA chain remain unimplemented |
 | AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305 | Proven | Record tests and OpenSSL interop for each |
 | Default `native` crypto backend | Partial | ECDH, ECDSA, ML-KEM-768, RSA PKCS#1 v1.5 and RSA-PSS chain verification, and RSA-PSS CertificateVerify match libcrypto. Native client/server examples exchange application data in memory and over TCP. The in-memory server loads its P-256 key from a PKCS#8 PEM file. Native loads unencrypted P-256/P-384 PKCS#8 and SEC1 keys from PEM and DER, and Ed25519 seeds from PKCS#8. Native/OpenSSL tests cover verified chains, hostname rejection, untrusted anchors, RSA-signed ECDSA chains, RSA-PSS-signed RSA chains, RSA-PSS CertificateVerify with SHA-256/384/512, P-384 ECDH, P-384 CertificateVerify, and `x25519_mlkem768`. Captured Google, Cloudflare, and example.com chains verify through their RSA issuer roots. All 777 RSA PKCS#1 v1.5 and 428 RSA-PSS Wycheproof cases match the expected results. Captured signatures match libcrypto on acceptance and tamper rejection. Both excluded capabilities have wire-level failure controls. Native ECDH and ECDSA reject malformed P-256 and P-384 points. A foreign ServerHello with those points receives an exact `illegal_parameter` alert. ML-KEM-1024, RSA signing, and encrypted PEM remain unsupported. A native TLS-Anvil client run disabled all 65 RFC 8446 cases after feature extraction failed to detect TLS 1.3. No native TLS-Anvil mutation result exists |
 | X25519 and P-256 key exchange | Proven | Handshake tests and OpenSSL interop |
@@ -73,6 +74,9 @@ part of that seam. CertificateVerify and certificate-chain signatures verify
 in-tree:
 ECDSA through `std.crypto`, RSA-PSS and RSA PKCS#1 v1.5 through the module in
 `certificate_parser.zig`, and Ed25519 chain signatures through `std.crypto`.
+ML-DSA chain signatures are the exception (#245): they call `crypto.mldsa.verify`,
+which runs in the linked provider on OpenSSL, AWS-LC, and BoringSSL, and in
+`std.crypto.sign.mldsa` on native.
 ECDSA P-256/P-384 signing uses `crypto/ecdsa.zig` over `std.crypto` curve
 arithmetic, with RFC 6979 nonces on every backend (#82, #183).
 CertificateVerify accepts ECDSA P-256/P-384 and RSA-PSS only. Ed25519 is a

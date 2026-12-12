@@ -1354,3 +1354,76 @@ test "backend error-queue hygiene: cert/key mismatch preservation is lane-depend
         try expectQueueMatchesCallerResidue();
     }
 }
+
+// ---------------------------------------------------------------------------
+// ML-DSA — error-queue hygiene for the libcrypto verify seam
+// ---------------------------------------------------------------------------
+
+const MldsaFixture = struct {
+    public_key: []const u8,
+    signature: []const u8,
+};
+
+fn mldsaFixture(comptime set: backend.mldsa.ParameterSet) MldsaFixture {
+    return switch (set) {
+        .mldsa44 => .{
+            .public_key = &fixtures.mldsa44_public_key,
+            .signature = &fixtures.mldsa44_signature,
+        },
+        .mldsa65 => .{
+            .public_key = &fixtures.mldsa65_public_key,
+            .signature = &fixtures.mldsa65_signature,
+        },
+        .mldsa87 => .{
+            .public_key = &fixtures.mldsa87_public_key,
+            .signature = &fixtures.mldsa87_signature,
+        },
+    };
+}
+
+// #88 finding 2 — a failed ML-DSA verification must leave no queue residue.
+// The signature has the correct length and fails verification inside
+// EVP_DigestVerify, which is the path that pushes on some lanes.
+test "backend error-queue hygiene: failed ML-DSA verify leaves no residue (#88)" {
+    inline for (std.enums.values(backend.mldsa.ParameterSet)) |set| {
+        if (comptime !backend.mldsa.supports(set)) continue;
+        c.ERR_clear_error();
+        const fixture = mldsaFixture(set);
+        var tampered: [backend.mldsa.ParameterSet.max_signature_len]u8 = undefined;
+        @memcpy(tampered[0..fixture.signature.len], fixture.signature);
+        tampered[0] ^= 1;
+        try testing.expectError(
+            error.SignatureVerificationFailed,
+            backend.mldsa.verify(
+                set,
+                fixture.public_key,
+                fixtures.mldsa_message,
+                tampered[0..fixture.signature.len],
+            ),
+        );
+        try testing.expect(c.ERR_get_error() == 0);
+    }
+}
+
+// #88 finding 2 — the exact preservation contract: after a failed ML-DSA
+// verify the queue holds exactly the caller's entries and nothing above them.
+test "backend error-queue hygiene: failed ML-DSA verify preserves caller entries (#88)" {
+    c.ERR_clear_error();
+    pushCallerQueueEntries();
+
+    const fixture = mldsaFixture(.mldsa65);
+    var tampered: [backend.mldsa.ParameterSet.max_signature_len]u8 = undefined;
+    @memcpy(tampered[0..fixture.signature.len], fixture.signature);
+    tampered[0] ^= 1;
+    try testing.expectError(
+        error.SignatureVerificationFailed,
+        backend.mldsa.verify(
+            .mldsa65,
+            fixture.public_key,
+            fixtures.mldsa_message,
+            tampered[0..fixture.signature.len],
+        ),
+    );
+
+    try expectQueueMatchesCallerResidue();
+}

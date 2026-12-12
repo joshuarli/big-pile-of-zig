@@ -5104,7 +5104,7 @@ test "start: uses Config host_name for SNI and policy" {
         .random = .{ .data = @splat(0xaa) },
     });
     defer hs.deinit();
-    var out: [256]u8 = undefined;
+    var out: [512]u8 = undefined;
     const record = try hs.start(&out);
     try testing.expectEqualStrings("example.com", hs.policy.host_name.?);
     try testing.expect(hasServerNameExtension(record));

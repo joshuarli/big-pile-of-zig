@@ -14,6 +14,8 @@ const CipherSuite = @import("../cipher_suite.zig").CipherSuite;
 const Certificate = @import("../certificate_parser.zig");
 const ParameterSet = @import("mlkem_parameters.zig").ParameterSet;
 const SignatureScheme = @import("../signature_scheme.zig").SignatureScheme;
+const MldsaParameterSet = @import("mldsa_parameters.zig").ParameterSet;
+const mldsa_chain_schemes = @import("mldsa_parameters.zig").chainSchemes;
 const aes_gcm = @import("aes_gcm_native.zig");
 const ecdsa = @import("ecdsa.zig");
 const entropy = @import("../entropy.zig");
@@ -53,7 +55,7 @@ pub const capabilities = struct {
         .rsa_pss_rsae_sha512,
     };
 
-    pub const certificate_signature_schemes: []const SignatureScheme = &.{
+    pub const certificate_signature_schemes: []const SignatureScheme = mldsa_chain_schemes(&.{
         .rsa_pkcs1_sha256,
         .rsa_pkcs1_sha384,
         .rsa_pkcs1_sha512,
@@ -63,7 +65,7 @@ pub const capabilities = struct {
         .rsa_pss_rsae_sha384,
         .rsa_pss_rsae_sha512,
         .ed25519,
-    };
+    }, mldsaSupports);
 };
 
 pub const sha2 = crypto.hash.sha2;
@@ -260,6 +262,52 @@ pub const ed25519 = struct {
         sig.verify(msg, pk) catch return error.SignatureVerificationFailed;
     }
 };
+
+pub const MldsaError = error{
+    InvalidEncoding,
+    SignatureVerificationFailed,
+    LibcryptoFailed,
+};
+
+/// FIPS 204 is in Zig 0.17.0's standard library for all three sets, so the
+/// native backend claims no capability gap here.
+pub fn mldsaSupports(parameter_set: MldsaParameterSet) bool {
+    _ = parameter_set;
+    return true;
+}
+
+/// FIPS 204 ML-DSA.Verify, pure mode with the empty context string.
+/// The facade checks both lengths before this call; the checks here keep the
+/// backend safe when called directly from a differential test.
+pub fn mldsaVerify(
+    parameter_set: MldsaParameterSet,
+    public_key: []const u8,
+    message: []const u8,
+    signature: []const u8,
+) MldsaError!void {
+    switch (parameter_set) {
+        inline .mldsa44, .mldsa65, .mldsa87 => |set| {
+            const M = switch (set) {
+                .mldsa44 => crypto.sign.mldsa.MLDSA44,
+                .mldsa65 => crypto.sign.mldsa.MLDSA65,
+                .mldsa87 => crypto.sign.mldsa.MLDSA87,
+            };
+            if (public_key.len != M.PublicKey.encoded_length or
+                signature.len != M.Signature.encoded_length)
+                return error.InvalidEncoding;
+
+            // FIPS 204 §5.5 — a signature whose encoded z or hint is invalid
+            // is a verification failure, not a backend fault.
+            const sig = M.Signature.fromBytes(
+                signature[0..M.Signature.encoded_length].*,
+            ) catch return error.SignatureVerificationFailed;
+            const pk = try M.PublicKey.fromBytes(
+                public_key[0..M.PublicKey.encoded_length].*,
+            );
+            sig.verify(message, pk) catch return error.SignatureVerificationFailed;
+        },
+    }
+}
 
 /// Inline keys keep native construction allocation-free. Libcrypto backends
 /// use a pointer at the same facade boundary.

@@ -40,6 +40,25 @@ pub const server_ecdsa_scalar = decodeSection("server_ecdsa_scalar");
 pub const client_ecdsa_cert_der = decodeSection("client_ecdsa_cert_der");
 pub const client_ecdsa_scalar = decodeSection("client_ecdsa_scalar");
 pub const rsa_pss_cert_der = decodeSection("rsa_pss_cert_der");
+// ML-DSA chain fixtures (#245). The 65 root is self-signed and issues both an
+// ECDSA P-256 leaf and an ML-DSA-65 leaf; the 87 root carries the same subject
+// name so a parameter-set mismatch can be tested. Provenance:
+// tests/fixtures/mldsa/README.md.
+pub const mldsa65_root_der = decodeSection("mldsa65_root_der");
+pub const mldsa65_leaf_ec_der = decodeSection("mldsa65_leaf_ec_der");
+pub const mldsa65_leaf_mldsa_der = decodeSection("mldsa65_leaf_mldsa_der");
+pub const mldsa87_root_der = decodeSection("mldsa87_root_der");
+pub const mldsa65_leaf_ec_scalar = decodeSection("mldsa65_leaf_ec_scalar");
+// FIPS 204 raw public keys and signatures over `mldsa_message`, one pair per
+// parameter set, from OpenSSL 3.6.5 seed-only private keys. Provenance:
+// tests/fixtures/mldsa/README.md.
+pub const mldsa_message = "baskingspot/crypto ML-DSA verify fixture";
+pub const mldsa44_public_key = decodeSection("mldsa44_public_key");
+pub const mldsa44_signature = decodeSection("mldsa44_signature");
+pub const mldsa65_public_key = decodeSection("mldsa65_public_key");
+pub const mldsa65_signature = decodeSection("mldsa65_signature");
+pub const mldsa87_public_key = decodeSection("mldsa87_public_key");
+pub const mldsa87_signature = decodeSection("mldsa87_signature");
 /// RSA-2048 certificate signed with RSASSA-PSS (SHA-256, MGF1-SHA-256, salt 32)
 /// paired with `rsa_pss_key_pem` (#209).
 pub const rsa_pss_signed_cert_der = decodeSection("rsa_pss_signed_cert_der");
