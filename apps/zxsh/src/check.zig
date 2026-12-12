@@ -6517,6 +6517,7 @@ const Checker = struct {
             return value.kind == .wait or (value.kind == .name and self.module_funcs[info.module].contains(value.kind.name));
         }
         if (tail.kind == .@"if") {
+            if (mixedValueIf(tail)) return true;
             const branch = tail.kind.@"if";
             const other = branch.otherwise orelse return false;
             return other == .block and literalBlockTail(branch.then) and literalBlockTail(other.block);
