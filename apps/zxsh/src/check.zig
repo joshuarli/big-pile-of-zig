@@ -22878,6 +22878,10 @@ const Checker = struct {
             } else try self.unifyTypes(want, actual, arg.span);
             return actual;
         }
+        if (site == .branch_value and want == .uint and arg.kind == .int and arg.kind.int >= 0) {
+            self.facts.types[arg.id] = .uint;
+            return .uint;
+        }
         const found = try self.pathLiteralAs(arg, actual, want);
         const current = self.facts.table.view();
         if (site == .parameter and arg.kind == .record and current.isRecord(want) and current.isRecord(found)) {

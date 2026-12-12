@@ -4002,7 +4002,13 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .typed_error_new, .a = dst, .b = fields, .c = self.facts.error_variants[e.id] });
                 return dst;
             },
-            .int => |v| return self.constInt(v),
+            .int => |v| {
+                if (self.typeOf(e) != .uint) return self.constInt(v);
+                const slot = try self.temp(.uint);
+                try self.ints.append(self.arena, v);
+                try self.emit(.{ .op = .const_unsigned, .a = slot, .b = @intCast(self.ints.items.len - 1) });
+                return slot;
+            },
             .float => |v| {
                 const slot = try self.temp(.float);
                 try self.ints.append(self.arena, @bitCast(v));

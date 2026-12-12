@@ -5054,3 +5054,4 @@ local/bpoz287-record-choice-variant	local:cases/bpoz287-record-choice-variant.xs
 local/bpoz287-result-list-variants	local:cases/bpoz287-result-list-variants.xsh	[]
 local/bpoz287-fallback-variant	local:cases/bpoz287-fallback-variant.xsh	[]
 local/bpoz287-optional-error	local:cases/bpoz287-optional-error.xsh	[]
+local/bpoz287-uint-branches	local:cases/bpoz287-uint-branches.xsh	[]
