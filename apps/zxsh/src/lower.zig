@@ -3418,7 +3418,7 @@ const Lowerer = struct {
         switch (cmd.kind) {
             .print => try self.emit(.{ .op = .print, .a = 0, .b = operands, .c = @intFromBool(cmd.flush) }),
             .eprint => try self.emit(.{ .op = .print, .a = 1, .b = operands, .c = @intFromBool(cmd.flush) }),
-            .run => try self.emit(.{ .op = .run, .a = operands, .b = @bitCast(runFlags(cmd)), .span = try self.span(s.span) }),
+            .run => try self.emit(.{ .op = .run, .a = operands, .b = @bitCast(runFlags(cmd)), .span = try self.span(cmd.try_operand orelse s.span) }),
         }
     }
 

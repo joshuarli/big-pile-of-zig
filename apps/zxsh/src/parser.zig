@@ -3287,8 +3287,13 @@ const Parser = struct {
             if (head.end < text_all.len and text_all[head.end] == '.') return self.unsupported(head, "`run` forms");
             if (at < text_all.len and text_all[at] == '(' and !groupedRunStart(text_all, at)) return self.unsupported(head, "`run` blocks");
         }
-        const scanned = try self.scanCommand(kind, head, head.end, .ordinary);
+        const scanned = try self.scanCommand(kind, head, head.end, .statement);
         const command = try self.newStmt(head.join(scanned.end), .{ .command = scanned.command });
+        if (self.tok.tag == .question) {
+            command.kind.command.try_operand = command.span;
+            command.span = command.span.join(self.tok.span);
+            self.advance();
+        }
         if (kind == .print or kind == .eprint) return self.parseStatementModifier(command);
         return command;
     }
@@ -3363,7 +3368,7 @@ const Parser = struct {
     }
 
     const ScannedCommand = struct { command: ast.Command, end: Span };
-    const CommandScan = enum { ordinary, spawn };
+    const CommandScan = enum { ordinary, statement, spawn };
 
     fn scanCommand(self: *Parser, kind: ast.CommandKind, head: Span, start: u32, mode: CommandScan) Error!ScannedCommand {
         const outer_spawn = self.spawn_command;
@@ -3405,6 +3410,7 @@ const Parser = struct {
                 break;
             }
             if (mode == .spawn and (c == '|' or c == '?')) break;
+            if (mode == .statement and !grouped and statementQuestion(text_all, pos)) break;
             if (kind == .run and c == ')' and self.parenthesized_expr_depth > 0) break;
             if (self.run_capture_head != null and !self.run_stream_form and c == '?') break;
             if (c == '#') {
@@ -3738,6 +3744,7 @@ const Parser = struct {
                     return self.parseSplice(pos, mode);
                 },
                 '?' => {
+                    if (mode == .statement and !grouped and pos.* != start and statementQuestion(t, pos.*)) break;
                     if (self.spawn_command) break;
                     if (self.run_capture_head != null and (pos.* + 1 >= t.len or isWordEnd(t[pos.* + 1]) or
                         t[pos.* + 1] == ')' or t[pos.* + 1] == ']')) break;
@@ -7075,6 +7082,10 @@ fn qualifiedVariantFollows(start: lexer.Lexer) bool {
         if (next.tag != .dot or probe.next().tag != .ident) return false;
         segments += 1;
     }
+}
+
+fn statementQuestion(text: []const u8, pos: u32) bool {
+    return text[pos] == '?' and (pos + 1 == text.len or isWordEnd(text[pos + 1]));
 }
 
 fn isWordEnd(c: u8) bool {

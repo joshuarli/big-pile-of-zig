@@ -7825,7 +7825,13 @@ const Checker = struct {
                 try self.capture(binding.ref);
                 try self.facts.bindings.put(self.arena, stmt, binding.ref);
             },
-            .command => |cmd| try self.checkCommand(stmt.span, cmd, .statement),
+            .command => |cmd| {
+                try self.checkCommand(stmt.span, cmd, .statement);
+                if (cmd.try_operand != null and cmd.kind != .run) {
+                    const message = "`?` can be applied only to Result values";
+                    try self.err("check.try-result", message, stmt.span, message);
+                }
+            },
             .deferred => |cleanup| {
                 const block = cleanup.body;
                 if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "defer in a pure function");
@@ -9994,6 +10000,7 @@ const Checker = struct {
         }
         if (cmd.kind == .run and self.ctx.in_defer and !self.command_spawned) return self.unsupported(span, "a command in a defer block");
         if (cmd.kind == .run and !self.command_spawned) {
+            if (cmd.try_operand) |operand| try self.checkRunFailure(operand, "`?` requires the `error` effect", null, false);
             try self.requireEffect(.process, span, "`run` requires the `process` effect");
             switch (propagation) {
                 .statement => try self.checkRunFailure(span, "statement failure propagation requires the `error` effect", null, false),
@@ -10085,6 +10092,8 @@ const Checker = struct {
                     if (cmd.kind == .run or word.parts.len != 1) {
                         if (self.dynamicDisplay(ty, "print")) |use| {
                             try self.dynamicDisplayBoundary(e.span, use);
+                        } else if (cmd.try_operand != null and word.parts.len == 1) {
+                            try self.argvConversion(word.span, ty, "cannot be a command argument");
                         } else if (word.parts.len != 1 or e.kind == .glob_literal) {
                             try self.argvConversion(e.span, ty, if (cmd.kind == .run) "cannot be a command argument" else "cannot convert to one command word");
                         } else try self.unsupported(e.span, "this command argument type");

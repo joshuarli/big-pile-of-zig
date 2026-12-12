@@ -550,6 +550,7 @@ pub const Spawn = union(enum) {
 
 pub const Command = struct {
     kind: CommandKind,
+    try_operand: ?Span = null,
     words: []const Word,
     flush: bool = false,
     /// `run --timeout=EXPR`: evaluated before the words.
