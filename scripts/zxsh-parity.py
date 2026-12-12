@@ -303,8 +303,8 @@ def load_selection(path: Path) -> list[Case]:
             die(f'{path}:{number}: local source must be relative to apps/zxsh/parity: {source_path}')
         if len(fields) == 5:
             mode = fields[4]
-            if kind != 'local' or mode not in ('missing-module', *TOOL_MODES):
-                die(f'{path}:{number}: expected missing-module, xsht-trace, xsht-test, xsht-lint or xsht-check on an authored case')
+            if mode not in ('missing-module', *TOOL_MODES) or (kind == 'xsh' and mode != 'xsht-test'):
+                die(f'{path}:{number}: expected an authored case mode or xsht-test for a pinned test')
         else:
             mode = 'script'
         cases.append(Case(case_id, source, parsed, env, mode))
@@ -346,7 +346,8 @@ USE = re.compile(rb'(?:^[ \t]*|\br"""[ \t]*)(?:export[ \t]+)?use[ \t]+([A-Za-z_]
 # A relative `p"..."` or `fp"..."` literal; only those naming target files are staged.
 PATH_LITERAL = re.compile(rb'(?<![A-Za-z0-9_])f?p"([^"/\n][^"\n]*)"')
 XSH_OPERAND = re.compile(
-    rb'(?<![A-Za-z0-9_./-])"?xsh"?(?:[ \t]+|[ \t]*\r?\n[ \t]+)"?([A-Za-z0-9_][A-Za-z0-9_./-]*\.xsh)"?'
+    rb'(?<![A-Za-z0-9_./-])(?:"?xsh"?|\$\{ctx\.xsh_bin\})(?:[ \t]+|[ \t]*\r?\n[ \t]+)'
+    rb'(?:--[ \t]+)?"?([A-Za-z0-9_][A-Za-z0-9_./-]*\.xsh)"?'
 )
 XSHT_INVOCATION = re.compile(
     rb'(?<![A-Za-z0-9_./-])"?xsht"?[ \t]+(check|lint|fmt|test|trace|ast|highlight|desugar|profile)[ \t]+([^\n;|]*)'
@@ -1137,7 +1138,10 @@ def run_case(reference: Path, candidate: Path, case: Case, target: str, base: Pa
     if script is None:
         return Outcome('invalid', [f'missing: {case.source} does not exist at {target}'])
     operand, files = staging(case, target, script)
-    if case.mode == 'xsht-test':
+    if case.mode == 'xsht-test' and case.source.startswith('xsh:'):
+        operand = case.source.removeprefix('xsh:')
+        files = TargetTree.at(target).native_files(operand)
+    elif case.mode == 'xsht-test':
         parts = Path(case.source.partition(':')[2]).parts
         if 'tests' in parts[:-1]:
             index = parts.index('tests')
@@ -3112,6 +3116,8 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
         'fixture-raw-script-first-import': ('staged' if 'core/lib/sys_source.xsh' in nested_imports else 'missing', 'staged'),
         'fixture-cwd-expression': ('staged' if 'tools/llvm-lines-repeat-offenders.xsh' in tree.native_files('tests/xsh/llvm-lines-repeat-offenders.xsh') else 'missing', 'staged'),
         'fixture-cwd-binding': ('staged' if 'core/tests/data/btop/defaults.json' in tree.native_files('core/tests/test-btop-defaults.xsh') else 'missing', 'staged'),
+        'fixture-context-script': ({'tests/fixtures/runtime/assertion-failure.xsh', 'tests/fixtures/runtime/cli-args.xsh'}
+                                    <= tree.native_files('tests/xsh/xsh-cli.xsh').keys(), True),
         'frontier-holds': (run('one', {first: a, second: a}), 0),
         'frontier-progress-unrecorded': (run('clean-first', {first: a, second: a}), 1),
         'frontier-progress-recorded': (run('clean-first', {first: a, second: a}, update=True), 0),
