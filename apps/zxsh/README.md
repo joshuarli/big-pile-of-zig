@@ -518,6 +518,8 @@ and 8,192 items) and nothing is live at the end.
   hangup, error and invalid-descriptor events and accepts a timeout in
   milliseconds. `io.flush_stderr` makes buffered output visible before the
   next read or wait. `unix.isatty` reports false for invalid descriptors.
+  Descriptor reads, writes and seeks report a bad descriptor for any standard
+  descriptor that was absent at startup and has not been replaced.
 - Terminals: `unix.tty_attrs(fd)` returns the descriptor's termios flag
   words, speeds, control characters and the `echo`, `raw` and `crnl`
   summaries; `unix.tty()` names the terminal on standard input. A

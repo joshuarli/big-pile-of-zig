@@ -588,7 +588,7 @@ const Parser = struct {
                 else => false,
             };
             if (command_word and separated and !isKeyword(word) and !(std.mem.eql(u8, word, "ctx") and self.startsErrorContext())) {
-                const scanned = try self.scanCommand(.print, start, start.end, .ordinary);
+                const scanned = try self.scanCommand(.print, start, start.end, .output);
                 const name = try self.newExpr(start, .{ .name = word });
                 const statement = try self.newStmt(start.join(scanned.end), .{ .expr = name });
                 statement.command_head = start;
@@ -3287,7 +3287,7 @@ const Parser = struct {
             if (head.end < text_all.len and text_all[head.end] == '.') return self.unsupported(head, "`run` forms");
             if (at < text_all.len and text_all[at] == '(' and !groupedRunStart(text_all, at)) return self.unsupported(head, "`run` blocks");
         }
-        const scanned = try self.scanCommand(kind, head, head.end, .ordinary);
+        const scanned = try self.scanCommand(kind, head, head.end, if (kind == .run) .ordinary else .output);
         const command = try self.newStmt(head.join(scanned.end), .{ .command = scanned.command });
         if (kind == .print or kind == .eprint) return self.parseStatementModifier(command);
         return command;
@@ -3363,7 +3363,7 @@ const Parser = struct {
     }
 
     const ScannedCommand = struct { command: ast.Command, end: Span };
-    const CommandScan = enum { ordinary, spawn };
+    const CommandScan = enum { ordinary, output, spawn };
 
     fn scanCommand(self: *Parser, kind: ast.CommandKind, head: Span, start: u32, mode: CommandScan) Error!ScannedCommand {
         const outer_spawn = self.spawn_command;
@@ -3374,6 +3374,7 @@ const Parser = struct {
         var pos = start;
         var end = head;
         var flush = false;
+        var trailing_try = false;
         var timeout: ?*ast.Expr = null;
         var accept: ?*ast.Expr = null;
         var cpumax: ?*ast.Expr = null;
@@ -3402,6 +3403,13 @@ const Parser = struct {
             }
             if (self.run_stream_form and c == '?' and (pos + 1 >= text_all.len or isWordEnd(text_all[pos + 1]))) {
                 pos += 1;
+                break;
+            }
+            if (mode == .output and c == '?') {
+                if (pos + 1 < text_all.len and !isWordEnd(text_all[pos + 1])) return self.unsupported(.{ .start = pos, .end = pos + 1 }, "`?` after a command");
+                end = .{ .start = pos, .end = pos + 1 };
+                pos += 1;
+                trailing_try = true;
                 break;
             }
             if (mode == .spawn and (c == '|' or c == '?')) break;
@@ -3574,6 +3582,7 @@ const Parser = struct {
             .kind = kind,
             .words = try words.toOwnedSlice(self.arena),
             .flush = flush,
+            .trailing_try = trailing_try,
             .timeout = timeout,
             .accept = accept,
             .cpumax = cpumax,
@@ -7085,7 +7094,7 @@ fn isWordEnd(c: u8) bool {
 }
 
 fn commandWordEnd(c: u8, mode: Parser.CommandScan) bool {
-    return isWordEnd(c) or (mode == .spawn and c == '|');
+    return isWordEnd(c) or (mode == .spawn and c == '|') or (mode == .output and c == '?');
 }
 
 fn groupedRunStart(text: []const u8, at: u32) bool {

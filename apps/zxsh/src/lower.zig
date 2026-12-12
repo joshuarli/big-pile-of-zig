@@ -4511,7 +4511,7 @@ const Lowerer = struct {
                 if (target_desc == .failure) {
                     const ty = self.typeOf(e);
                     const dst = try self.temp(ty);
-                    try self.emit(.{ .op = if (ty == .str) .failure_message else .failure_errno, .a = dst, .b = target });
+                    try self.emit(.{ .op = if (std.mem.eql(u8, f.name, "kind")) .failure_kind else if (ty == .str) .failure_message else .failure_errno, .a = dst, .b = target });
                     return dst;
                 }
                 if (self.slots.items[target] == .erased_record) {

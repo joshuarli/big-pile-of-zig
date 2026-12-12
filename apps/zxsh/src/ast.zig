@@ -552,6 +552,7 @@ pub const Command = struct {
     kind: CommandKind,
     words: []const Word,
     flush: bool = false,
+    trailing_try: bool = false,
     /// `run --timeout=EXPR`: evaluated before the words.
     timeout: ?*Expr = null,
     /// `run --accept=EXPR`: the exit codes that complete the run.

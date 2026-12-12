@@ -44,6 +44,8 @@ pub fn runScript(argv_source: std.process.Args, env: *std.process.Environ.Map, g
     if (stdin_closed and std.c.open("/dev/null", .{ .ACCMODE = .RDONLY }) != 0) return error.Unexpected;
     const stdout_absent = try descriptorClosed(1);
     if (stdout_absent and std.c.open("/dev/null", .{ .ACCMODE = .WRONLY }) != 1) return error.Unexpected;
+    const stderr_closed = try descriptorClosed(2);
+    if (stderr_closed and std.c.open("/dev/null", .{ .ACCMODE = .WRONLY }) != 2) return error.Unexpected;
     var runtime = try zio.Runtime.init(gpa, .{});
     defer runtime.deinit();
     const io = runtime.io();
@@ -131,6 +133,7 @@ pub fn runScript(argv_source: std.process.Args, env: *std.process.Environ.Map, g
         .stdout_file = .stdout(),
         .stderr_file = .stderr(),
         .stdin_closed = stdin_closed,
+        .stderr_closed = stderr_closed,
         .checked_stdout = &script_out,
         .preparation_observation = if (observation) |observed| observed.file else null,
         .brief_preparation_refusal = if (observation) |observed| observed.brief else false,

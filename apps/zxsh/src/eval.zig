@@ -231,6 +231,7 @@ pub const Host = struct {
     stdout_file: ?std.Io.File = null,
     stderr_file: ?std.Io.File = null,
     stdin_closed: bool = false,
+    stderr_closed: bool = false,
     checked_stdout: ?*@import("CheckedStdout.zig") = null,
     preparation_observation: ?std.Io.File = null,
     compile_module: ?ModuleCompiler = null,
@@ -7355,6 +7356,7 @@ const Machine = struct {
         if (fd < 0 or fd > std.math.maxInt(c_int)) return .{ .failure = try self.failureValue(range_message, range_kind, span) };
         if (fd == 0 and self.host.stdin_closed) return .{ .failure = try self.hostFailure(startup_kind, null, .BADF, span) };
         if (fd == 1) if (self.host.checked_stdout) |output| if (output.absent) return .{ .failure = try self.hostFailure(startup_kind, null, .BADF, span) };
+        if (fd == 2 and self.host.stderr_closed) return .{ .failure = try self.hostFailure(startup_kind, null, .BADF, span) };
         return .{ .fd = @intCast(fd) };
     }
 
@@ -10843,6 +10845,7 @@ const Machine = struct {
 
     fn replacedDescriptor(self: *Machine, target: std.posix.fd_t) void {
         if (target == 0) self.host.stdin_closed = false;
+        if (target == 2) self.host.stderr_closed = false;
         if (target == 1) {
             if (self.host.checked_stdout) |output| output.absent = false;
         }
@@ -15705,6 +15708,11 @@ const Machine = struct {
                         const errno = source.result_fail.errno;
                         self.store(&s[inst.a], if (errno) |number| .{ .int = number } else .none);
                     }
+                },
+                .failure_kind => {
+                    const source = s[inst.b];
+                    const name = if (source == .result_fail) source.result_fail.kindName() else try self.namedFailureLabel(source.typed_error);
+                    self.store(&s[inst.a], staticText(name));
                 },
                 .failure_message => {
                     const source = s[inst.b];

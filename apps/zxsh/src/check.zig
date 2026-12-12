@@ -1288,6 +1288,7 @@ const Binding = struct {
     ty: Type,
     mutable: bool,
     known_nonerror_scalar: bool = false,
+    process_error: bool = false,
     inferred_nullable_payload: ?Type = null,
     poly: ?PolyBinding = null,
     proofs: []Narrowing = &.{},
@@ -5438,6 +5439,7 @@ const Checker = struct {
         if (std.mem.eql(u8, t.name, "AssertionError") and t.args.len == 0) return self.facts.table.assertionError(self.arena);
         if (std.mem.eql(u8, t.name, "ProcessError") and t.args.len == 0) return self.facts.table.processError(self.arena);
         if (t.args.len == 0) if (try @import("archive_codec.zig").namedType(&self.facts.table, self.arena, t.name)) |named| return named;
+        if (std.mem.eql(u8, t.name, host_net.family_name) and t.args.len == 0) return host_net.family(&self.facts.table, self.arena);
         if (std.mem.eql(u8, t.name, host_ssh.family_name) and t.args.len == 0) return host_ssh.family(&self.facts.table, self.arena);
         if (std.mem.eql(u8, t.name, sqlite_adapter.family_name) and t.args.len == 0) return sqlite_adapter.family(&self.facts.table, self.arena);
         if (std.mem.eql(u8, t.name, "Error") and t.args.len == 0) return self.facts.table.errorValue(self.arena);
@@ -7606,6 +7608,7 @@ const Checker = struct {
                     }
                     const entry_stream = self.ctx.kind == .entry and !l.mutable and self.typeContainsStream(ty, 0);
                     const binding_span = self.terminatedStatementSpan(stmt.span);
+                    const process_error = !l.mutable and self.fromProcessRun(l.value);
                     const ref = if (entry_stream) blk: {
                         try self.checkBindingName(name, binding_span);
                         const local: Ref = .{ .local = try self.newLocal(ty) };
@@ -7616,6 +7619,7 @@ const Checker = struct {
                     const scope = &self.scopes.items[self.scopes.items.len - 1];
                     const binding = &scope.items[scope.items.len - 1];
                     binding.inferred_nullable_payload = inferred_nullable_payload;
+                    binding.process_error = process_error;
                     if (stream_alias) |source| {
                         binding.stream_may_fail = source.stream_may_fail or if (self.ctx.func) |function|
                             source.ref.local < self.facts.funcs[function].params.len
@@ -7883,7 +7887,13 @@ const Checker = struct {
                 try self.capture(binding.ref);
                 try self.facts.bindings.put(self.arena, stmt, binding.ref);
             },
-            .command => |cmd| try self.checkCommand(stmt.span, cmd, .statement),
+            .command => |cmd| {
+                try self.checkCommand(stmt.span, cmd, .statement);
+                if (cmd.trailing_try) {
+                    const message = "`?` can be applied only to Result values";
+                    try self.err("check.try-result", message, stmt.span, message);
+                }
+            },
             .deferred => |cleanup| {
                 const block = cleanup.body;
                 if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "defer in a pure function");
@@ -8312,6 +8322,14 @@ const Checker = struct {
         try self.err("check.loop-control", message, span, message);
     }
 
+    fn fromProcessRun(self: *Checker, expression: *const ast.Expr) bool {
+        const source = unparen(expression);
+        if (self.facts.builtins[source.id] == .process_run) return true;
+        if (source.kind != .name) return false;
+        const binding = self.lookup(source.kind.name) orelse return false;
+        return binding.process_error;
+    }
+
     fn checkResultMatch(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
         const match = stmt.kind.result_match;
         const result_type = try self.checkResultMatchSubject(match.value);
@@ -8362,7 +8380,7 @@ const Checker = struct {
                 };
                 const slot = try self.newLocal(failure_type);
                 const scope = &self.scopes.items[self.scopes.items.len - 1];
-                try scope.append(self.arena, .{ .name = binding.name, .ref = .{ .local = slot }, .ty = failure_type, .mutable = false });
+                try scope.append(self.arena, .{ .name = binding.name, .ref = .{ .local = slot }, .ty = failure_type, .mutable = false, .process_error = self.fromProcessRun(match.value) });
                 failure = slot;
             }
             if (match.error_pattern) |pattern| {
@@ -12107,8 +12125,7 @@ const Checker = struct {
                     self.facts.types[u.operand.id] = .bool;
                 } else if (u.op == .not and (self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result)) {
                     if (control and try self.resultCondition(u.operand, ty)) return want;
-                    try self.unsupported(e.span, "negation of a `Result`");
-                    return .poison;
+                    try self.mismatch(u.operand.span, want, ty);
                 } else try self.mismatch(u.operand.span, want, ty);
                 return want;
             },
@@ -12795,6 +12812,7 @@ const Checker = struct {
                 const view = self.facts.table.view();
                 if (view.desc(target) == .error_family) {
                     const family = view.desc(target).error_family;
+                    if (types.isProcessErrorFamily(family) and std.mem.eql(u8, f.name, "status")) return self.unknownFixedField(e.span, "ProcessError", f.name);
                     if (isAssertionFamily(view, target) and std.mem.eql(u8, f.name, "message")) return .str;
                     if (family.variants.len == 1 and family.variants[0].implicit_message) {
                         if (try self.ordinaryErrorField(f.name)) |field_type| return field_type;
@@ -12822,6 +12840,11 @@ const Checker = struct {
                     return self.unsupportedTypeExpr(e, "this nominal Error field");
                 }
                 if (view.desc(target) == .failure) {
+                    const receiver = unparen(f.target);
+                    if (receiver.kind == .name) if (self.lookup(receiver.kind.name)) |binding| if (binding.process_error) {
+                        if (std.mem.eql(u8, f.name, "kind")) return .str;
+                        if (std.mem.eql(u8, f.name, "status")) return self.unknownFixedField(e.span, "ProcessError", f.name);
+                    };
                     if (try self.ordinaryErrorField(f.name)) |field_type| return field_type;
                     if (std.mem.eql(u8, f.name, "kind")) {
                         const message = "error `.kind` was removed; match exact variants or facets instead";
@@ -19785,7 +19808,9 @@ const Checker = struct {
                 try self.facts.if_error_variants.put(self.arena, stmt, .{ .family = family, .variant = @intCast(index), .fields = try fields.toOwnedSlice(self.arena) });
             }
             if (branch.name) |name| {
+                const process_error = branch.pattern == .err and self.fromProcessRun(branch.value);
                 const ref = try self.declare(name, item, false, branch.name_span);
+                self.mutableBindingInScope(name).?.process_error = process_error;
                 try self.facts.bindings.put(self.arena, stmt, ref);
             }
             if (branch.pattern == .text) if (branch.pattern.text.alias) |span| {
