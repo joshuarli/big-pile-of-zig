@@ -5115,9 +5115,18 @@ const Parser = struct {
                 }
                 if (self.tok.tag == .ident and !self.isIdent("Ok") and !self.isIdent("Err") and blk: {
                     var probe = self.lex;
-                    break :blk probe.next().tag == .lparen;
+                    const next = probe.next();
+                    if (next.tag == .lparen) break :blk true;
+                    if (next.tag != .dot or probe.next().tag != .ident) break :blk false;
+                    const suffix = probe.next();
+                    break :blk suffix.tag == .lparen or suffix.tag == .dot;
                 }) {
-                    const pattern = try self.parsePostfix();
+                    const pattern = pattern: {
+                        const saved = self.field_before_block;
+                        defer self.field_before_block = saved;
+                        self.field_before_block = true;
+                        break :pattern try self.parsePostfix();
+                    };
                     try self.rejectPatternAlternation(pattern_start);
                     const arms = try self.arena.alloc(ast.ScalarMatchArm, 2);
                     arms[0] = .{ .pattern = pattern, .value = try self.newExpr(pattern.span, .{ .boolean = true }) };
@@ -5130,7 +5139,13 @@ const Parser = struct {
                     lhs = test_expr;
                     continue;
                 }
-                if (self.tok.tag != .ident or !std.ascii.isUpper(self.text(self.tok.span)[0])) return self.unsupported(self.tok.span, "this `is` pattern");
+                if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this `is` pattern");
+                if (!std.ascii.isUpper(self.text(self.tok.span)[0])) {
+                    var probe = self.lex;
+                    if (probe.next().tag != .dot) return self.unsupported(self.tok.span, "this `is` pattern");
+                    const member = probe.next();
+                    if (member.tag != .ident or !std.ascii.isUpper(self.text(member.span)[0])) return self.unsupported(self.tok.span, "this `is` pattern");
+                }
                 const ty = try self.parseType();
                 if (self.tok.tag == .lparen or self.tok.tag == .pipe) return self.unsupported(self.tok.span, "this `is` pattern");
                 lhs = try self.newExpr(lhs.span.join(ty.span), .{ .is_type = .{ .value = lhs, .ty = ty } });
@@ -6063,6 +6078,17 @@ const Parser = struct {
             return pattern;
         }
         const after_payload = probe.next();
+        if (ok and after_payload.tag == .dot) {
+            const member = probe.next();
+            if (member.tag != .ident or !std.ascii.isUpper(self.text(member.span)[0]) or probe.next().tag != .rparen) return null;
+            self.advance();
+            self.advance();
+            const literal = try self.parsePostfix();
+            const close = try self.expect(.rparen, "`)`");
+            return self.newExpr(value.span.join(close.span), .{ .is_result = .{
+                .value = value, .payload = .{ .ok = null }, .pattern = start.join(close.span), .literal = literal,
+            } });
+        }
         if (after_payload.tag == .ident and std.mem.eql(u8, self.text(after_payload.span), "is")) {
             self.lex = probe;
             self.advance();

@@ -12495,7 +12495,11 @@ const Checker = struct {
                 const value = if (x.error_variant == null and x.ty.module != null and self.facts.table.desc(checked) == .variable) try self.inferErrorVariantSubject(checked, x.ty.module.?, x.value.span) else checked;
                 const value_desc = self.facts.table.desc(value);
                 if (value_desc == .failure and x.ty.module == null and x.error_variant == null and types.ErrorFacet.fromName(x.ty.name) != null) return .bool;
-                if (value_desc == .enumeration and x.error_variant == null and x.ty.module == null) {
+                const namespace: ?u32 = if (x.ty.module) |alias| blk: {
+                    const binding = self.lookup(alias) orelse break :blk null;
+                    break :blk if (binding.ref == .module) binding.ref.module else null;
+                } else null;
+                if (value_desc == .enumeration and x.error_variant == null and (x.ty.module == null or namespace == value_desc.enumeration.module)) {
                     for (value_desc.enumeration.variants, 0..) |name, index| {
                         if (!std.mem.eql(u8, name, x.ty.name)) continue;
                         if (value_desc.enumeration.payloads) |payloads| if (payloads[index].len != 0) return self.unsupportedTypeExpr(e, "this enum variant pattern");
@@ -12503,7 +12507,7 @@ const Checker = struct {
                         return .bool;
                     }
                 }
-                if (value_desc == .error_family and x.error_variant == null and x.ty.module == null) {
+                if (value_desc == .error_family and x.error_variant == null and (x.ty.module == null or (namespace != null and namespace == value_desc.error_family.module))) {
                     const variants = try self.errorFacetVariants(value_desc.error_family, x.ty.name);
                     if (variants.len != 0) {
                         try self.facts.tested_error_facets.put(self.arena, e.id, variants);
