@@ -127,6 +127,10 @@ pub const Error = protection.Error ||
         /// The bytes name a version this package does not implement, so the
         /// caller's answer is Version Negotiation, not a connection (§6).
         UnsupportedVersion,
+        /// §17.2: the QUIC bit is clear and this endpoint never advertised
+        /// `grease_quic_bit`, so RFC 9287 §3 did not license the peer to clear
+        /// it. The packet is discarded, not closed on.
+        FixedBitZero,
         /// §7.2: the packet that would start a connection is not an Initial.
         NotInitial,
         /// §7.2: a first Initial with no Destination Connection ID names no
@@ -138,7 +142,8 @@ pub const Error = protection.Error ||
         /// peer-visible, not a dropped packet: the connection closes with
         /// STREAM_LIMIT_ERROR.
         StreamLimit,
-        /// §12.4: STREAM frames belong to the application space only.
+        /// §12.4 Table 3: the frame is not permitted in this packet number
+        /// space, which is PROTOCOL_VIOLATION.
         WrongFrameSpace,
         /// §2.1: the stream cannot carry data in this direction, or it is the
         /// other endpoint's to open.
@@ -147,16 +152,18 @@ pub const Error = protection.Error ||
         /// kind. This is the caller's own open being refused, never a peer
         /// violation, so it is not a connection error.
         NoStreamCredit,
-        /// §19.11: a MAX_STREAMS frame that permits a stream id this protocol
-        /// cannot encode, which is FRAME_ENCODING_ERROR for the caller to close
-        /// with.
+        /// §19.11 and §19.14: a MAX_STREAMS or STREAMS_BLOCKED count that
+        /// permits a stream id this protocol cannot encode, which is
+        /// FRAME_ENCODING_ERROR for the caller to close with.
         StreamCountTooLarge,
         /// §7.2: a long header names a different endpoint than the one this
         /// connection sends to. It is not this connection's packet, so the
         /// caller drops it rather than closing anything.
         WrongConnectionId,
-        /// §19.20: the peer sent a frame that only one role may send, which is
-        /// a connection error (PROTOCOL_VIOLATION) and not a caller mistake.
+        /// §13.1, §17.2, §17.3.1, §19.7, §19.16, and §19.20: the peer sent a
+        /// frame, or named a packet or connection ID, that its role or state
+        /// does not permit, or a packet whose reserved bits are set after
+        /// protection is removed. The connection closes with PROTOCOL_VIOLATION.
         ProtocolViolation,
         /// §10.2.1 and §10.2.2: this connection has sent or received a
         /// CONNECTION_CLOSE, so it processes no more packets. Only the close
@@ -165,6 +172,11 @@ pub const Error = protection.Error ||
         /// The call only means something to one end of the connection: a server
         /// has no handshake attempt to remember (§6.2).
         WrongRole,
+        /// RFC 9368 §4: the peer's version_information does not describe the
+        /// connection the two endpoints are on, so the negotiation was not
+        /// genuine. The connection closes with VERSION_NEGOTIATION_ERROR
+        /// (§10.2 of RFC 9368), which is the named 0x11.
+        VersionNegotiation,
         /// §7.3 and §18.2: the peer's transport parameters are missing, will not
         /// decode, or contradict the connection IDs this endpoint saw. The
         /// connection closes with TRANSPORT_PARAMETER_ERROR (0x08).
@@ -348,6 +360,9 @@ pub const PeerParameters = struct {
     disable_active_migration: bool = false,
     /// Only a server sends one (§18.2).
     stateless_reset_token: ?[16]u8 = null,
+    /// RFC 9287 §3.1: the peer will accept a cleared QUIC bit, so this endpoint
+    /// may clear its own once it has this.
+    grease_quic_bit: bool = false,
 
     /// Apply the defaults of §18.2 to what a peer sent.
     ///
@@ -374,12 +389,25 @@ pub const PeerParameters = struct {
             .active_connection_id_limit = decoded.activeConnectionIdLimit(),
             .disable_active_migration = decoded.disable_active_migration,
             .stateless_reset_token = decoded.stateless_reset_token,
+            .grease_quic_bit = decoded.grease_quic_bit,
         };
     }
 };
 
 pub const Config = struct {
     role: Role,
+    /// The version this connection speaks (RFC 9369). It selects the Initial
+    /// salt and the HKDF labels of RFC 9001 §5.1 and §5.2, and the Retry key of
+    /// §5.8, through `version.properties`; version 1 is the default so that a
+    /// caller who never heard of version 2 gets the bytes they always did.
+    /// `Opening.serverConfig` fills it from the client's first Initial.
+    version: packet.Version = .v1,
+    /// RFC 9368 §4: whether this client attempt follows a Version Negotiation
+    /// packet. The fact turns two MAYs into MUSTs — a missing
+    /// version_information and a server's available-versions list are both
+    /// checked only when it is set — and no packet on the wire can tell the
+    /// machine, so the caller states it. A server never sets it.
+    version_negotiated: bool = false,
     /// The client's Destination Connection ID: the Initial keys come from it,
     /// and both endpoints derive the same ones (§5.2 of RFC 9001).
     original_destination_connection_id: []const u8,
@@ -395,10 +423,37 @@ pub const Config = struct {
     /// `PeerParameters.ack_delay_exponent`. The default is the RFC's, and `init`
     /// asserts the bound §18.2 gives it.
     ack_delay_exponent: u8 = 3,
-    /// §6.2.1 of RFC 9002: a client that has not seen its peer validate its
-    /// address keeps its PTO backoff across acknowledgments. The machine cannot
-    /// observe validation, so the caller seeds this and flips the field of the
-    /// same name on `Conn` when it happens.
+    /// RFC 9287 §3: whether this endpoint advertised `grease_quic_bit` in
+    /// `transport_parameters`. Advertising it is the obligation to accept
+    /// packets whose QUIC bit is clear (0x40 of byte 0), so this is the
+    /// predicate `locate` applies and not a separate policy switch. It must
+    /// agree with the encoded `transport_parameters` the caller passed; the
+    /// only legal reason to set it is that they already did.
+    grease_quic_bit: bool = false,
+    /// RFC 9287 §3.1: whether this endpoint is willing to clear the QUIC bit on
+    /// its own packets. The SHOULD is to do it unpredictably, and the machine
+    /// holds no entropy, so the caller draws it — one coin per connection is
+    /// enough, not one per packet.
+    ///
+    /// This is permission, not the decision. The bit is cleared only on packets
+    /// sent after the peer's parameters arrive *and* say it advertised
+    /// `grease_quic_bit`, which is the timing §3.1 requires: a server must not
+    /// clear before processing the client's parameters, and a client may not
+    /// clear its first flight at all without a NEW_TOKEN.
+    ///
+    /// It cannot be combined with a preseeded `peer`: those limits carry no
+    /// provenance, so the machine cannot know the peer advertised toward *this*
+    /// connection. `init` refuses the pair.
+    grease_outbound: bool = false,
+    /// §8.1: whether the peer's address is validated, which is what lifts the
+    /// three-times sending budget. The machine cannot see a token, so a caller
+    /// that validated one seeds this and reports it with
+    /// `Conn.onPeerAddressValidated`. A server starts unvalidated
+    /// (`serverConfig` sets it) and becomes validated when it processes the
+    /// peer's first Handshake packet, which the machine sees for itself.
+    ///
+    /// §6.2.1 of RFC 9002 reads the same flag: a client that has not seen its
+    /// peer validate its address keeps its PTO backoff across acknowledgments.
     peer_address_validated: bool = true,
     /// §17.2.2: the address validation token, empty unless a Retry or a
     /// NEW_TOKEN frame gave one. It goes in every Initial packet this endpoint
@@ -477,6 +532,10 @@ pub const Config = struct {
 /// a Retry has to mint a name before the next packet overwrites the one it
 /// answered.
 pub const Opening = struct {
+    /// The version the client's first Initial carries (RFC 9369). It selects
+    /// the Initial salt and labels, so it is part of the identity `Opening`
+    /// hands on: `serverConfig` puts it on the `Conn`.
+    version: packet.Version,
     /// The client's Destination Connection ID: this endpoint as the client
     /// names it, the seed of both directions' Initial keys, and the value the
     /// original_destination_connection_id transport parameter must echo (§7.3).
@@ -496,16 +555,33 @@ pub const Opening = struct {
     ///
     /// `error.NoSpace` means `storage` cannot hold the two connection IDs, and
     /// it is refused before anything is written.
-    pub fn fromDatagram(bytes: []const u8, storage: []u8) Error!Opening {
+    ///
+    /// `grease_quic_bit` is whether this endpoint advertised RFC 9287 §3's
+    /// parameter, and it is the whole of the fixed-bit policy: a peer may clear
+    /// the QUIC bit only toward an endpoint that did, so this is the one place
+    /// the judgment can be made for a packet that has no `Conn` yet. Passing it
+    /// here rather than checking later is what keeps a phantom connection from
+    /// being committed to a datagram §17.2 says to discard.
+    pub fn fromDatagram(bytes: []const u8, storage: []u8, grease_quic_bit: bool) Error!Opening {
         const invariant = try packet.parseInvariant(bytes);
 
         // §17.2.1: a Version Negotiation packet carries neither a version nor a
         // packet type, so the version is read before the type bits mean
-        // anything.
+        // anything. Its Unused field, including 0x40, is arbitrary.
         if (invariant.version == .negotiation) return error.NotInitial;
-        if (invariant.version != .v1) return error.UnsupportedVersion;
 
-        const kind: packet.Kind = @fromBackingInt(@intCast((invariant.first >> 4) & 0x03));
+        // §17.2: a packet with the QUIC bit clear is invalid in version 1, and
+        // RFC 9287 §3 licenses it only toward an endpoint that advertised
+        // `grease_quic_bit`. The bit sits above header protection (RFC 9001
+        // §5.4.1 masks 0x0f or 0x1f of byte 0), so it reads here as it will
+        // after unprotection.
+        if (!grease_quic_bit and invariant.first & 0x40 == 0) return error.FixedBitZero;
+
+        // A version this build does not speak is the caller's cue to answer
+        // with version negotiation (`connection_setup`).
+        if (!packet.supportedVersion(invariant.version)) return error.UnsupportedVersion;
+
+        const kind = packet.kindFromWire(invariant.version, @intCast((invariant.first >> 4) & 0x03));
         if (kind != .initial) return error.NotInitial;
 
         // §7.2: a client MUST name at least eight bytes in its first Initial.
@@ -524,7 +600,11 @@ pub const Opening = struct {
         const source = storage[destination_length..][0..source_length];
         @memcpy(source, invariant.source_connection_id);
 
-        return .{ .destination_connection_id = destination, .source_connection_id = source };
+        return .{
+            .version = invariant.version,
+            .destination_connection_id = destination,
+            .source_connection_id = source,
+        };
     }
 
     /// Prove that `datagram`'s first packet opens under the Initial keys this
@@ -545,7 +625,7 @@ pub const Opening = struct {
         const long = try packet.parseLong(datagram);
         // Pairing the keys with another datagram is a packet that never opens.
         assert(long.kind == .initial);
-        assert(long.version == .v1);
+        assert(long.version == self.version);
         assert(mem.eql(u8, long.destination_connection_id, self.destination_connection_id));
 
         const length = @as(usize, long.body_offset) + long.length;
@@ -554,8 +634,8 @@ pub const Opening = struct {
         @memcpy(first, datagram[0..length]);
 
         // The same keys `init` gives a server to receive with.
-        const secrets = protection.initialSecrets(self.destination_connection_id);
-        const keys = protection.deriveKeys(&secrets.client, .aes_128_gcm) catch unreachable;
+        const secrets = protection.initialSecrets(self.version, self.destination_connection_id);
+        const keys = protection.deriveKeys(&secrets.client, .aes_128_gcm, self.version) catch unreachable;
         _ = try protection.openPacket(&keys, first, long.body_offset, null, plaintext);
     }
 
@@ -571,10 +651,14 @@ pub const Opening = struct {
     pub fn serverConfig(self: Opening, connection_id: []const u8, loss: Loss) Config {
         return .{
             .role = .server,
+            .version = self.version,
             .loss = loss,
             .original_destination_connection_id = self.destination_connection_id,
             .destination_connection_id = self.source_connection_id,
             .source_connection_id = connection_id,
+            // §8.1: a server that has heard from a client once has validated
+            // nothing about where those bytes came from.
+            .peer_address_validated = false,
         };
     }
 };
@@ -664,12 +748,18 @@ pub const CryptoStorage = struct {
 ///
 /// §13.3 of RFC 9000: "data is sent again in CRYPTO frames with the same
 /// offsets" when it is lost, so what a replay needs is the bytes and the offset
-/// they start at. Since the machine writes them in order from zero, `len` is
-/// both the count and the offset of the next byte.
+/// they start at. Since the machine writes them in order from zero, `sent` is
+/// both the count and the offset of the next byte to send.
 pub const SentCrypto = struct {
     bytes: []u8 = "",
-    /// Wire offset of the next byte to send, and the number of bytes kept.
+    /// The bytes kept from the driver's messages, and the offset of the next
+    /// byte to take from it. They are copied in whole before any of them is
+    /// sent, so a message larger than one packet goes out over several.
     len: u32 = 0,
+    /// Wire offset of the next byte to send. At most `len`, and behind it
+    /// while a message is only partly sent; only bytes at or below it were on
+    /// the wire, which is what a replay may re-send.
+    sent: u32 = 0,
 };
 
 pub const Opened = struct {
@@ -677,6 +767,11 @@ pub const Opened = struct {
     packet_number: u64,
     header_len: u32,
     packet_len: u32,
+    /// §13.2.1: a packet is ack-eliciting unless every frame in it is ACK,
+    /// PADDING, or CONNECTION_CLOSE. An ACK-only packet is never acknowledged,
+    /// and two endpoints that acknowledge each other's acknowledgments keep
+    /// each other's idle timers alive forever.
+    ack_eliciting: bool,
     /// The frames the machine did not act on, in wire order, borrowed from
     /// `payload`. CRYPTO frames went to the driver, STREAM, RESET_STREAM, and
     /// STOP_SENDING frames to their stream, MAX_DATA, MAX_STREAM_DATA, and
@@ -804,6 +899,15 @@ pub const Space = struct {
 };
 
 role: Role,
+/// The version this connection speaks: the one its long headers carry and the
+/// one that selects the Initial salt, the HKDF labels, and the Retry key
+/// (`version.properties`). One per connection. RFC 9368's compatible
+/// negotiation, which changes versions inside one connection (§2.3), is not
+/// implemented; the Version Negotiation packet path is §2.1's incompatible
+/// negotiation, and §2.4 makes that a second connection.
+version: packet.Version = .v1,
+/// RFC 9368 §4: this attempt exists because of a Version Negotiation packet.
+version_negotiated: bool = false,
 /// §10.2: where this connection is in its life. A packet that arrives after the
 /// close is `error.Closed`, processed no further.
 state: State = .open,
@@ -871,9 +975,15 @@ send_streams: PeerStreamLimits = .{},
 /// The peer's `max_ack_delay`, which bounds a reported delay once the handshake
 /// is confirmed (§5.3 of RFC 9002).
 max_ack_delay: Duration = 0,
+/// §8.1: the bytes every datagram this endpoint has received added up to, and
+/// the bytes it has sent. The pair is what the three-times budget is measured
+/// from, so each is counted where the bytes cross the boundary: once per
+/// datagram by `onDatagramReceived`, and per packet by `sealFrames`.
+bytes_received: u64 = 0,
+bytes_sent: u64 = 0,
 /// §6.2.1 of RFC 9002: a client that has not seen its peer validate its address
-/// keeps its PTO backoff across acknowledgments. The caller flips this when the
-/// peer's address is validated, because only the caller sees the handshake.
+/// keeps its PTO backoff across acknowledgments. The machine flips this when it
+/// processes a Handshake packet (§8.1); the caller flips it for a token.
 peer_address_validated: bool,
 /// Initial keys are derivable from the connection ID alone, so this space
 /// exists from `init`, and goes when §17.2.2.1 says it is no longer needed.
@@ -886,7 +996,17 @@ app: ?Space = null,
 /// implements TLS.
 tls: ?seam.Driver,
 /// Encoded transport parameters for the driver, set before its first message.
+/// They are also the record of what this endpoint advertised, which the
+/// RFC 9221 DATAGRAM rule reads back out of them.
 transport_parameters: []const u8,
+/// RFC 9287 §3: this endpoint advertised `grease_quic_bit`, so the peer may
+/// clear the QUIC bit and `locate` must accept it. Mirrors one field of the
+/// parameters in `transport_parameters`, which are encoded bytes and cannot be
+/// read here.
+grease_quic_bit: bool = false,
+/// RFC 9287 §3.1: this endpoint is willing to clear its own QUIC bit. Whether it
+/// does is `clearsQuicBit`, because the peer has to have offered it first.
+grease_outbound: bool = false,
 /// Whether the driver has them. Two states, and the transition happens once:
 /// they are handed over before the driver may produce a message (§8.2).
 parameters: Parameters = .pending,
@@ -940,6 +1060,8 @@ pub fn init(config: Config) Conn {
     // §7.4: with a driver the peer's parameters come from the handshake, and a
     // second source for the same limits is the bug this refuses.
     assert(config.tls == null or config.peer == null);
+    // RFC 9287 §3.1: greasing needs parameters the peer sent on this connection.
+    assert(greaseConfigValid(config.peer, config.grease_outbound));
 
     assert(streamsValid(config.stream_slots, config.streams));
     assert(lossTablesValid(config.loss));
@@ -953,13 +1075,15 @@ pub fn init(config: Config) Conn {
     assert(config.crypto_sent.handshake.len <= math.maxInt(u32));
     assert(config.crypto_sent.app.len <= math.maxInt(u32));
 
-    const secrets = protection.initialSecrets(config.original_destination_connection_id);
+    const secrets = protection.initialSecrets(config.version, config.original_destination_connection_id);
     const suite = protection.Suite.aes_128_gcm;
-    const client = protection.deriveKeys(&secrets.client, suite) catch unreachable;
-    const server = protection.deriveKeys(&secrets.server, suite) catch unreachable;
+    const client = protection.deriveKeys(&secrets.client, suite, config.version) catch unreachable;
+    const server = protection.deriveKeys(&secrets.server, suite, config.version) catch unreachable;
 
     var conn: Conn = .{
         .role = config.role,
+        .version = config.version,
+        .version_negotiated = config.version_negotiated,
         // §6.2: the attempt is built around the Destination Connection ID the
         // first Initial carried, because that is what a Retry's tag covers
         // (§5.8 of RFC 9001). A server never needs it.
@@ -968,6 +1092,8 @@ pub fn init(config: Config) Conn {
         else
             null,
         .packet_number_len = config.packet_number_len,
+        .grease_quic_bit = config.grease_quic_bit,
+        .grease_outbound = config.grease_outbound,
         .destination_connection_id = config.destination_connection_id,
         .source_connection_id = config.source_connection_id,
         .loss = config.loss,
@@ -1072,7 +1198,9 @@ fn clear(self: *Conn, id: SpaceId) void {
             self.forgetSent();
         },
     }
-    self.crypto_sent[@backingInt(id)].len = 0;
+    // The storage is the caller's; what goes is both cursors, so a level that
+    // comes back — a rebuilt Initial after a Retry — starts at offset zero.
+    self.crypto_sent[@backingInt(id)] = .{ .bytes = self.crypto_sent[@backingInt(id)].bytes };
 }
 
 /// Drop every 1-RTT sent record: the STREAM ranges and the newest-copy stamps.
@@ -1117,10 +1245,11 @@ pub fn feed(
     // §10.2.1 and §10.2.2: a connection that has closed, either way, processes
     // no more frames. The caller decides whether to answer with its close again.
     if (self.state != .open) return error.Closed;
+    self.onDatagramReceived(datagram.len);
 
     const raw = try self.open(try self.locate(datagram), plaintext);
     const opened = try self.finish(raw, frames, stream_events, events, now);
-    try self.commitPacket(raw.id, raw.packet_number);
+    try self.commitPacket(raw.id, raw.packet_number, opened.ack_eliciting);
     return opened;
 }
 
@@ -1137,8 +1266,16 @@ pub fn feed(
 /// handshake on the client's Finished, and §4.9.2 discards the Handshake space
 /// there, so the space the walk was recording into has to be finished with
 /// first.
-fn commitPacket(self: *Conn, id: SpaceId, number: u64) Error!void {
-    self.commit(id, number);
+fn commitPacket(self: *Conn, id: SpaceId, number: u64, ack_eliciting: bool) Error!void {
+    // §8.1: "Once an endpoint has successfully processed a Handshake packet from
+    // the peer, it can consider the peer address to have been validated." A
+    // Handshake packet only opens if the peer received this endpoint's flight,
+    // so the proof is in the space rather than in anything the caller can see.
+    if (id == .handshake) self.peer_address_validated = true;
+    // §13.2.1: an acknowledgment is never owed for a packet that carried only
+    // ACK, PADDING, or CONNECTION_CLOSE. Recording it would owe one anyway,
+    // and two endpoints acknowledging each other's acknowledgments never stop.
+    if (ack_eliciting) self.commit(id, number);
     // The packet may have closed the connection, which is the one case where
     // there is nothing left to install and no error to report: the caller gets
     // the Opened it asked for.
@@ -1165,6 +1302,13 @@ const Located = struct {
 fn locate(self: *const Conn, bytes: []u8) Error!Located {
     if (bytes.len == 0) return error.Truncated;
 
+    // RFC 9287 §3: a peer may clear the QUIC bit (0x40) only if this endpoint
+    // advertised `grease_quic_bit`, so the obligation lives on what we sent and
+    // the codec cannot know it. The bit sits above both header protection masks
+    // (0x0f for long headers, 0x1f for short), so it reads the same before and
+    // after unprotection.
+    if (!self.grease_quic_bit and bytes[0] & 0x40 == 0) return error.FixedBitZero;
+
     if (bytes[0] & 0x80 == 0) {
         // §17.3.1: a short header omits the destination connection ID length,
         // so reading one needs the connection and not only its bytes.
@@ -1178,7 +1322,9 @@ fn locate(self: *const Conn, bytes: []u8) Error!Located {
     }
 
     const long = try packet.parseLong(bytes);
-    if (long.version != .v1) return error.UnsupportedVersion;
+    // A packet of another version is not this connection's, and answering it
+    // is version negotiation's job, not the machine's (§6.3).
+    if (long.version != self.version) return error.UnsupportedVersion;
     const id: SpaceId = switch (long.kind) {
         .initial => .initial,
         .handshake => .handshake,
@@ -1220,6 +1366,15 @@ fn open(self: *Conn, at: Located, plaintext: []u8) Error!Raw {
         space.largest_received,
         plaintext,
     );
+
+    // §17.2 and §17.3.1: the reserved bits are zero before protection, and an
+    // endpoint that finds them set after removing both header and packet
+    // protection closes the connection with PROTOCOL_VIOLATION. The AEAD covers
+    // this byte, so only a peer holding the keys reaches the check, and a
+    // masked byte an attacker can flip never becomes a close (§9.5 of
+    // RFC 9001). It is a connection error and not a dropped packet: `Datagram`
+    // returns this one rather than skipping the bytes.
+    if (packet.reservedBitsSet(at.bytes[0])) return error.ProtocolViolation;
 
     // §7.2: the long header's Source Connection ID is the name the peer uses,
     // and it is only trusted once the packet it arrived in decrypts.
@@ -1305,11 +1460,43 @@ fn finish(
     // previous call's records behind for the caller to read twice.
     events.clear();
 
+    // §12.4: "An endpoint MUST treat receipt of a packet containing no frames
+    // as a connection error of type PROTOCOL_VIOLATION." A payload of PADDING
+    // is a frame and stays legal, so this tests the empty payload itself and
+    // not whether anything ack-eliciting was found.
+    if (raw.payload.len == 0) return error.ProtocolViolation;
+
     var cursor: Cursor = .init(raw.payload);
     var count: usize = 0;
     var stream_count: usize = 0;
+    var ack_eliciting = false;
     while (!cursor.atEnd()) {
-        switch (try frame.read(&cursor)) {
+        const start = cursor.pos;
+        const parsed_frame = try frame.read(&cursor);
+        // §3 of RFC 9221 measures a DATAGRAM frame by its whole encoding, so
+        // the wire size comes from the walk that just read it.
+        const frame_size = cursor.pos - start;
+        switch (parsed_frame) {
+            .padding, .ack, .connection_close => {},
+            else => ack_eliciting = true,
+        }
+        switch (parsed_frame) {
+            // §12.4 Table 3: these frames are application-space only. The
+            // machine has no other use for them, so the space check is all it
+            // owes before handing them to the caller.
+            .data_blocked,
+            .stream_data_blocked,
+            .new_connection_id,
+            .path_challenge,
+            .path_response,
+            => if (raw.id != .app) return error.WrongFrameSpace,
+            .streams_blocked => |blocked| try self.onStreamsBlocked(raw.id, blocked),
+            .retire_connection_id => |sequence| try self.onRetireConnectionId(raw.id, sequence),
+            .new_token => try self.onNewToken(raw.id),
+            .datagram => try self.onDatagram(raw.id, frame_size),
+            else => {},
+        }
+        switch (parsed_frame) {
             .crypto => |crypto| try self.feedCrypto(raw.id, crypto.offset, crypto.data),
             .stream => |frame_stream| try self.onStreamFrame(
                 raw.id,
@@ -1365,6 +1552,7 @@ fn finish(
         .frames = frames[0..count],
         .streams = stream_events[0..stream_count],
         .payload = raw.payload,
+        .ack_eliciting = ack_eliciting,
     };
 }
 
@@ -1382,12 +1570,11 @@ fn onAck(
 ) Error!void {
     const space = try self.spaceFor(id);
 
-    // §19.3.1: an acknowledgment of a packet number this endpoint never used is
-    // not reordering, it is a peer that is broken or lying, and the caller's
-    // answer is to close the connection. `next_packet_number` is the first
-    // number not yet sent, so everything below it exists.
-    if (space.next_packet_number == 0) return error.InvalidAckRange;
-    if (ack.largest >= space.next_packet_number) return error.InvalidAckRange;
+    // §13.1: an acknowledgment of a packet this endpoint never sent is a
+    // PROTOCOL_VIOLATION, not malformed wire. `next_packet_number` is the
+    // first number not yet sent, so everything below it exists; zero means
+    // nothing has been sent in this space at all.
+    if (ack.largest >= space.next_packet_number) return error.ProtocolViolation;
 
     var scaled = ack;
     scaled.delay = self.ackDelay(ack.delay);
@@ -1605,6 +1792,10 @@ pub const Datagram = struct {
         // The same rule as `feed`: a closed connection walks nothing.
         if (conn.state != .open) return error.Closed;
 
+        // §8.1: the first packet of a walk is the first packet of a datagram, so
+        // this is where the whole thing is counted, opening or not.
+        if (self.cursor.pos == 0) conn.onDatagramReceived(self.bytes.len);
+
         while (self.cursor.remaining() > 0) {
             const rest = self.bytes[self.cursor.pos..];
             const at = conn.locate(rest) catch {
@@ -1622,6 +1813,11 @@ pub const Datagram = struct {
                 // The plaintext buffer is the caller's to size, and running out
                 // of it is not the peer's doing: report it, do not drop it.
                 error.NoSpace => return err,
+                // §17.2 and §17.3.1: a reserved bit in an authenticated header
+                // is the peer's own bytes saying something invalid. Dropping it
+                // would hide a protocol violation, so the walk stops as it does
+                // for a frame that will not parse.
+                error.ProtocolViolation => return err,
                 else => {
                     assert(self.dropped < math.maxInt(u16));
                     self.dropped += 1;
@@ -1632,7 +1828,7 @@ pub const Datagram = struct {
             // packet to skip: the peer's own bytes arrived intact and say
             // something invalid (§12.4).
             const opened = try conn.finish(raw, frames, stream_events, events, now);
-            try conn.commitPacket(raw.id, raw.packet_number);
+            try conn.commitPacket(raw.id, raw.packet_number, opened.ack_eliciting);
             return opened;
         }
         return null;
@@ -1703,6 +1899,7 @@ fn adoptPeer(self: *Conn, tls: seam.Driver) Error!void {
     var decoded: TransportParameters = .{};
     TransportParameters.decode(bytes, reader, &decoded) catch return error.TransportParameter;
     try self.checkIdentity(&decoded);
+    try self.checkVersionInformation(&decoded);
 
     // §7.4: the limits are read at the first stream and the first byte, so
     // nothing may have used the old zeros.
@@ -1749,6 +1946,47 @@ fn checkIdentity(self: *const Conn, decoded: *const TransportParameters) Error!v
     }
 }
 
+/// RFC 9368 §4: the peer's version_information has to describe the connection
+/// the two endpoints are on, or the negotiation was not genuine and the
+/// connection closes with VERSION_NEGOTIATION_ERROR (§10.2).
+///
+/// A server checks the client's Chosen Version against the version it parsed the
+/// first flight as. A client checks the server's answer against the version in
+/// the long header, the list it sent, and — when this attempt followed a Version
+/// Negotiation packet — the selection it would have made knowing the server's
+/// list. `connection_setup` owns the rules; this is where the machine applies
+/// them, because only the machine knows the version in use.
+fn checkVersionInformation(self: *const Conn, decoded: *const TransportParameters) Error!void {
+    switch (self.role) {
+        .server => if (decoded.version_information) |info| {
+            // §4: a server MAY complete the handshake without the parameter,
+            // because a version 1 client that predates this document cannot
+            // send one.
+            try setup.VersionNegotiation.serverAccepts(info, self.version);
+        },
+        .client => try setup.VersionNegotiation.clientAccepts(
+            decoded.version_information,
+            self.version,
+            self.ownVersionInformation(),
+            self.version_negotiated,
+        ),
+    }
+}
+
+/// RFC 9368 §3: the version_information this endpoint put in its own transport
+/// parameters, read back out of the bytes it sent. Null when it sent none, and
+/// null for bytes that do not decode: a peer would have refused those as
+/// TRANSPORT_PARAMETER_ERROR, so there is no negotiation to police.
+fn ownVersionInformation(self: *const Conn) ?TransportParameters.VersionInformation {
+    const reader: TransportParameters.Role = switch (self.role) {
+        .client => .server,
+        .server => .client,
+    };
+    var decoded: TransportParameters = .{};
+    TransportParameters.decode(self.transport_parameters, reader, &decoded) catch return null;
+    return decoded.version_information;
+}
+
 /// Make the peer's parameters the limits this connection works under (§4.1,
 /// §4.6, §5.3 of RFC 9002). Called once, before any stream or data.
 fn adopt(self: *Conn, peer: PeerParameters) void {
@@ -1777,27 +2015,42 @@ fn ownParametersAgree(self: *const Conn) bool {
     var decoded: TransportParameters = .{};
     TransportParameters.decode(self.transport_parameters, reader, &decoded) catch return false;
 
+    // RFC 9287 §3: advertising `grease_quic_bit` and accepting a clear QUIC bit
+    // are one obligation, and a machine that does one without the other closes
+    // a peer that did nothing wrong.
+    if (decoded.grease_quic_bit != self.grease_quic_bit) return false;
     if ((decoded.initial_max_data orelse 0) != self.receive_window.window) return false;
     if ((decoded.initial_max_streams_bidi orelse 0) != self.streams_advertised.bidi) return false;
     if ((decoded.initial_max_streams_uni orelse 0) != self.streams_advertised.uni) return false;
+    // RFC 9368 §4: the Chosen Version we advertise is the version we parse the
+    // connection as. A mismatch here would close every peer with a wrong answer
+    // about a version this endpoint never used.
+    if (decoded.version_information) |info| {
+        if (info.chosen != self.version) return false;
+    }
     const source = decoded.initial_source_connection_id orelse return false;
     return mem.eql(u8, source, self.source_connection_id);
 }
 
-/// Drain one handshake message into a packet.
+/// §3 of RFC 9221: the `max_datagram_frame_size` this endpoint sent, read back
+/// out of the parameter bytes it handed the driver.
 ///
-/// The machine's half of the TLS seam's sending side: it installs the spaces
-/// the driver has reported secrets for (`installSpaces`), then writes the next
-/// message as a CRYPTO frame at the level the driver chose. The caller drains
-/// until this returns null, one packet per call.
-///
-/// `frames` is the caller's scratch for the CRYPTO frame and `out` the
-/// datagram, because the machine owns no buffer of its own. Null means the
-/// driver has nothing to send, which is also how a caller learns the handshake
-/// has no more bytes after the spaces were installed.
-///
-/// `now` dates the packet: handshake bytes are ack-eliciting and in flight like
-/// any other (§6.1 of RFC 9002).
+/// The bytes are the record of what went on the wire, so they are what the
+/// receive rule is checked against, and they are decoded the way the peer reads
+/// them. Re-reading them per arriving DATAGRAM keeps one copy of what was
+/// advertised; the walk is bounded and allocates nothing. Bytes that do not
+/// decode advertise nothing: a peer would have refused them as
+/// TRANSPORT_PARAMETER_ERROR, so there is no connection to police.
+fn maxDatagramFrameSize(self: *const Conn) u64 {
+    const reader: TransportParameters.Role = switch (self.role) {
+        .client => .server,
+        .server => .client,
+    };
+    var decoded: TransportParameters = .{};
+    TransportParameters.decode(self.transport_parameters, reader, &decoded) catch return 0;
+    return decoded.maxDatagramFrameSize();
+}
+
 /// §14.1 of RFC 9000: the smallest datagram size a server accepts. A datagram
 /// that carries an Initial is expanded to this many bytes, because a server
 /// that receives a smaller one drops it without a word.
@@ -1839,41 +2092,124 @@ fn paddedInitialPayload(self: *Conn, written: u32) Error!u32 {
     return payload;
 }
 
-pub fn writeHandshake(self: *Conn, frames: []u8, out: []u8, now: Duration) Error!?u32 {
+/// Write one packet's worth of the handshake bytes this endpoint owes, or null
+/// when there are none it may send.
+///
+/// The machine's half of the TLS seam's sending side: it installs the spaces
+/// the driver has reported secrets for (`installSpaces`), takes the next
+/// message the driver has, and writes a CRYPTO chunk of it at the level the
+/// driver chose. The caller drains until this returns null, one packet per
+/// call.
+///
+/// `frames` is the caller's scratch for the CRYPTO frame and `out` the
+/// datagram, because the machine owns no buffer of its own. `max_payload` is
+/// the most payload bytes the packet may carry, which is the caller's to
+/// decide: its congestion window, its MTU, or §8.1's anti-amplification budget.
+/// A chunk the cap cannot hold is not sent, and null is that answer: the bytes
+/// stay due and nothing is consumed. Null also means the driver has nothing to
+/// send, which is how a caller learns the handshake has no more bytes after the
+/// spaces were installed.
+///
+/// A message is copied into `Config.crypto_sent` whole, when it is taken, and
+/// each packet carries the next chunk of it. The cursor advances only after a
+/// packet is sealed, so a refusal anywhere leaves the same chunk due, and a
+/// message larger than a packet goes out over several without the driver being
+/// asked twice (§19.6's offsets are the endpoint's to assign).
+///
+/// `now` dates the packet: handshake bytes are ack-eliciting and in flight like
+/// any other (§6.1 of RFC 9002).
+pub fn writeHandshake(
+    self: *Conn,
+    frames: []u8,
+    out: []u8,
+    max_payload: u32,
+    now: Duration,
+) Error!?u32 {
     // Before the driver is asked: a message taken from it cannot be given back.
     try self.installSpaces();
     const tls = self.tls orelse return null;
 
-    const message = (try tls.next()) orelse return null;
-    const id: SpaceId = switch (message.level) {
-        .initial => .initial,
-        .handshake => .handshake,
-        .app => .app,
+    // §13.3: a message that was taken and not entirely sent is the next chunk's
+    // source. Asking the driver again would interleave two messages' bytes.
+    const id = self.pendingCrypto() orelse blk: {
+        const message = (try tls.next()) orelse return null;
+        const level: SpaceId = switch (message.level) {
+            .initial => .initial,
+            .handshake => .handshake,
+            .app => .app,
+        };
+        _ = try self.spaceFor(level);
+
+        // The capacity is the caller's, and a message that does not fit is
+        // refused by name here, before any of it goes on the wire: the buffer is
+        // what a replay and a Retry re-send, so a message kept only in part is a
+        // flight nothing could finish. The driver's message is consumed by the
+        // `next` above, so this is the caller's CRYPTO_BUFFER_EXCEEDED
+        // (§20.1), not a call to retry.
+        const sent = &self.crypto_sent[@backingInt(level)];
+        if (message.bytes.len > sent.bytes.len - @as(usize, sent.len)) return error.NoSpace;
+        assert(message.bytes.len <= math.maxInt(u32));
+        @memcpy(sent.bytes[sent.len..][0..message.bytes.len], message.bytes);
+        sent.len += @intCast(message.bytes.len);
+        break :blk level;
     };
 
-    _ = try self.spaceFor(id);
+    return self.writeCryptoChunk(id, frames, out, max_payload, now);
+}
 
-    // §13.3: the bytes are kept so a lost packet's CRYPTO data can be sent again
-    // at the same offset, and so a rebuilt space can replay them. The capacity is
-    // the caller's, and a message that does not fit is refused by name here,
-    // before any of it goes on the wire: half a ClientHello fails at the far end
-    // and says nothing useful there. The driver's message is consumed by the
-    // `next` above, so this is the caller's CRYPTO_BUFFER_EXCEEDED (§20.1), not
-    // a call to retry.
+/// §13.3: the level whose CRYPTO bytes are kept but not all sent. The machine
+/// takes one driver message at a time, so at most one level is pending.
+fn pendingCrypto(self: *const Conn) ?SpaceId {
+    for (std.enums.values(SpaceId)) |id| {
+        const sent = self.crypto_sent[@backingInt(id)];
+        if (sent.sent < sent.len) return id;
+    }
+    return null;
+}
+
+/// Send one packet's worth of `id`'s pending CRYPTO bytes, from the cursor,
+/// and advance it only once the packet is sealed.
+fn writeCryptoChunk(
+    self: *Conn,
+    id: SpaceId,
+    frames: []u8,
+    out: []u8,
+    max_payload: u32,
+    now: Duration,
+) Error!?u32 {
     const sent = &self.crypto_sent[@backingInt(id)];
-    if (message.bytes.len > sent.bytes.len - @as(usize, sent.len)) return error.NoSpace;
-    const offset: u64 = sent.len;
+    const bytes = sent.bytes[sent.sent..sent.len];
+    assert(bytes.len > 0);
+
+    // The frame's own fields count against the cap — its type byte, its offset,
+    // and a length varint at its widest, so the length need not be known first.
+    // The cap is one of three bounds: the frame is built in frames and sealed
+    // into out, which are different buffers, and a caller that passes no cap is
+    // bounded by those alone. Taking the narrowest is what keeps a message
+    // larger than one datagram chunked instead of refused.
+    const overhead: usize = 1 + varint.size(sent.sent) + max_varint_len;
+    const packet_room: usize = payloadRoom(self, id, out);
+    const room: usize = @min(@as(usize, max_payload), @min(frames.len, packet_room));
+    if (overhead >= room) return null;
+    const take: usize = @min(bytes.len, room - overhead);
 
     var writer: Writer = .init(frames);
-    try frame.write(&writer, .{ .crypto = .{ .offset = offset, .data = message.bytes } });
+    try frame.write(&writer, .{ .crypto = .{ .offset = sent.sent, .data = bytes[0..take] } });
 
     // §14.1: a datagram carrying an Initial reaches 1200 bytes, and a server
     // drops one that does not. PADDING frames are single zero bytes (§19.1), so
     // the expansion is the tail of the caller's scratch buffer, and a scratch
-    // too small for it is `error.NoSpace` like any other short buffer.
+    // too small for it is `error.NoSpace` like any other short buffer. A cap
+    // that cannot pay for the floor sends nothing rather than a packet the peer
+    // throws away.
     var payload = writer.written();
     if (id == .initial) {
         const padded = try self.paddedInitialPayload(@intCast(payload.len));
+        if (padded > max_payload) return null;
+        // The floor is a packet, not a payload: a buffer that cannot hold the
+        // padded packet after its framing sends nothing, because a short Initial
+        // is one the peer drops (§14.1).
+        if (padded > packet_room) return null;
         if (padded > payload.len) {
             if (padded > frames.len) return error.NoSpace;
             @memset(frames[payload.len..padded], 0);
@@ -1883,12 +2219,10 @@ pub fn writeHandshake(self: *Conn, frames: []u8, out: []u8, now: Duration) Error
 
     const total = try self.writeFrames(id, payload, out, .data(now));
 
-    // After the seal: a frame that never left must not be replayed as though it
-    // had, or the peer would see the same offset twice with different data the
-    // next time the machine composed it.
-    assert(message.bytes.len <= math.maxInt(u32));
-    @memcpy(sent.bytes[sent.len..][0..message.bytes.len], message.bytes);
-    sent.len += @intCast(message.bytes.len);
+    // After the seal: a chunk that never left must not be replayed as though it
+    // had, or the peer would see the same offset twice with the bytes after it
+    // missing the first time.
+    sent.sent += @intCast(take);
 
     // §17.2.2.1: the client's Initial keys go when its first Handshake packet
     // is sent. The packet is sealed; nothing needs them again.
@@ -1910,9 +2244,13 @@ pub fn writeHandshake(self: *Conn, frames: []u8, out: []u8, now: Duration) Error
 /// caller that calls twice gets the same bytes and does not have to remember
 /// whether it already replayed. Empty for a space with no keys, so a discarded
 /// space never hands back stale handshake bytes.
+///
+/// A message that is only partly sent is not a replay's business: the cursor is
+/// the boundary, so the bytes past it are not returned here and go out through
+/// `writeHandshake` instead.
 pub fn replayCrypto(self: *const Conn, id: SpaceId) []const u8 {
     const sent = self.crypto_sent[@backingInt(id)];
-    return sent.bytes[0..sent.len];
+    return sent.bytes[0..sent.sent];
 }
 
 /// Install every space the driver can give secrets for, once each. A driver may
@@ -1952,8 +2290,8 @@ fn installSpace(
     suite: protection.Suite,
 ) Error!void {
     assert(id != .initial);
-    const client = try protection.deriveKeys(secrets.client, suite);
-    const server = try protection.deriveKeys(secrets.server, suite);
+    const client = try protection.deriveKeys(secrets.client, suite, self.version);
+    const server = try protection.deriveKeys(secrets.server, suite, self.version);
     const space: Space = .{
         .send_keys = if (self.role == .client) client else server,
         .receive_keys = if (self.role == .client) server else client,
@@ -1966,6 +2304,19 @@ fn installSpace(
         .handshake => self.handshake = space,
         .app => self.app = space,
     }
+}
+
+/// RFC 9287 §3.1: whether this configuration can grease at all.
+///
+/// A preseeded `Config.peer` is a set of limits a caller handed over before the
+/// handshake — the driverless machine's way of describing a peer. It carries no
+/// provenance, so it cannot say that the peer advertised `grease_quic_bit` on
+/// *this* connection, and clearing the QUIC bit toward it would be a client
+/// greasing its first flight without the NEW_TOKEN §3.1 requires. Greasing is
+/// therefore refused outright for that configuration rather than made to guess;
+/// an embedder that wants it runs a driver and lets the handshake answer.
+fn greaseConfigValid(peer: ?PeerParameters, grease_outbound: bool) bool {
+    return peer == null or !grease_outbound;
 }
 
 /// Whether the stream configuration can honour the limits it advertises.
@@ -2478,8 +2829,63 @@ fn onMaxStreams(self: *Conn, space: SpaceId, value: frame.MaxStreams) Error!void
     }
 }
 
-/// §19.11: the largest MAX_STREAMS count that can describe a stream id.
-const max_streams: u64 = 1 << 60;
+/// §19.14: a STREAMS_BLOCKED frame that names a stream this endpoint may
+/// open. The frame is a signal to the application, not a request the machine
+/// answers, so an in-range value goes to the caller and an out-of-range one
+/// closes the connection (§19.11 and §19.14 share the 2^60 bound).
+fn onStreamsBlocked(_: *Conn, space: SpaceId, value: frame.MaxStreams) Error!void {
+    // §12.4: STREAMS_BLOCKED belongs to the application space.
+    if (space != .app) return error.WrongFrameSpace;
+    if (value.maximum > max_streams) return error.StreamCountTooLarge;
+}
+
+/// §19.16: a RETIRE_CONNECTION_ID must name a sequence number this endpoint
+/// sent the peer. This build never sends NEW_CONNECTION_ID, so it has issued
+/// exactly one: sequence 0, the connection ID the handshake named. Retiring
+/// sequence 0 is valid and goes to the caller; anything above it was never
+/// issued and is PROTOCOL_VIOLATION.
+///
+/// An endpoint that provided a zero-length connection ID to its peer cannot
+/// have that ID retired at all, which the same section makes a connection
+/// error.
+fn onRetireConnectionId(self: *Conn, space: SpaceId, sequence: u64) Error!void {
+    // §12.4: RETIRE_CONNECTION_ID belongs to the application space.
+    if (space != .app) return error.WrongFrameSpace;
+    if (self.source_connection_id.len == 0) return error.ProtocolViolation;
+    if (sequence != 0) return error.ProtocolViolation;
+}
+
+/// §19.7: a client receives NEW_TOKEN to use on a later connection, so it is
+/// a caller frame. A client MUST NOT send one, and a server that receives one
+/// closes with PROTOCOL_VIOLATION. That is the rule the client role exercises:
+/// the server is the one that may put this frame on the wire.
+fn onNewToken(self: *Conn, space: SpaceId) Error!void {
+    if (self.role == .server) return error.ProtocolViolation;
+    // §12.4: NEW_TOKEN is a 1-RTT frame, so a client receiving one anywhere
+    // else has the wrong space rather than an expected frame.
+    if (space != .app) return error.WrongFrameSpace;
+}
+
+/// §3 of RFC 9221: a DATAGRAM frame is welcome only when this endpoint said it
+/// would receive one, and only up to the size it named.
+///
+/// The parameter's default is zero, so "never sent it" and "sent a zero" are
+/// one rule: every DATAGRAM frame is at least its type byte, so a limit of zero
+/// refuses all of them. The limit counts the whole frame — type byte, Length
+/// field, and payload — which is why `size` is the bytes the walk consumed and
+/// not `data.len`.
+fn onDatagram(self: *const Conn, space: SpaceId, size: u32) Error!void {
+    // §5: DATAGRAM frames carry application data and MUST be protected with
+    // 0-RTT or 1-RTT keys. This build has no 0-RTT space, so 1-RTT is the only
+    // space they belong to.
+    if (space != .app) return error.WrongFrameSpace;
+    if (size > self.maxDatagramFrameSize()) return error.ProtocolViolation;
+}
+
+/// §19.11: the largest MAX_STREAMS count that can describe a stream id. The
+/// same bound applies to initial_max_streams_bidi and initial_max_streams_uni,
+/// which is why `TransportParameters` holds it.
+const max_streams: u64 = TransportParameters.max_stream_count;
 
 /// §19.5: the peer will not read this stream any more.
 ///
@@ -2627,10 +3033,10 @@ pub const Packing = struct {
     /// never more than `stream_frames_per_packet`; an offer with lost runs
     /// waiting takes one frame per run.
     written: []Written,
-    /// The payload bytes the caller will allow here: its congestion window and
-    /// its MTU decision, neither of which the machine owns. The packet is also
-    /// bounded by what `out` can carry and by the peer's connection-wide
-    /// allowance (§4.1).
+    /// The payload bytes the caller will allow here: its congestion window, its
+    /// MTU decision, or §8.1's anti-amplification budget, none of which the
+    /// machine owns. The packet is also bounded by what `out` can carry and by
+    /// the peer's connection-wide allowance (§4.1).
     max_payload: u32,
     /// When the packet leaves.
     now: Duration,
@@ -2680,7 +3086,7 @@ pub fn writeStreams(self: *Conn, packing: Packing) Error!?Packet {
     // `Packer.bound`, because a retransmission spent its credit the first time.
     const room: u32 = @intCast(@min(
         @as(u64, packing.max_payload),
-        @min(@as(u64, packing.frames.len), appPayloadRoom(self, packing.out)),
+        @min(@as(u64, packing.frames.len), payloadRoom(self, .app, packing.out)),
     ));
     if (room == 0) return null;
     // Both tables before any cursor moves (RFC 9002 A.5 records every packet
@@ -2809,11 +3215,33 @@ fn streamFrameOverhead(stream_id_value: u64, offset: u64) u32 {
     return @intCast(size);
 }
 
-/// How many payload bytes a 1-RTT packet in `out` can carry: the buffer, less
-/// the short header (§17.3.1), the packet number, and the tag.
-fn appPayloadRoom(self: *const Conn, out: []u8) u32 {
-    const overhead = 1 + self.destination_connection_id.len +
-        @as(usize, self.packet_number_len) + protection.tag_length;
+/// The largest body a four-byte Length field can count (§16): the widest such
+/// field a packet whose payload fits a buffer can need, so `payloadRoom` never
+/// undercuts the packet `sealFrames` builds.
+const max_four_byte_body: u32 = (1 << 30) - 1;
+
+/// How many payload bytes a packet in `id`'s space can carry in `out`: the buffer,
+/// less the header, the packet number, and the tag.
+///
+/// A caller with no §8.1 budget is bounded by this and nothing else, so this is
+/// also what makes a message larger than one datagram go out in chunks rather
+/// than into a buffer it cannot fit.
+fn payloadRoom(self: *const Conn, id: SpaceId, out: []u8) u32 {
+    const overhead: usize = switch (id) {
+        .initial, .handshake => @as(usize, packet.longHeaderLen(.{
+            .kind = if (id == .initial) .initial else .handshake,
+            .destination_connection_id = self.destination_connection_id,
+            .source_connection_id = self.source_connection_id,
+            // §17.2.2: only an Initial carries one.
+            .token = if (id == .initial) self.token else "",
+            .packet_number_len = self.packet_number_len,
+            .body_len = max_four_byte_body,
+        })) + @as(usize, self.packet_number_len) + protection.tag_length,
+        // §17.3.1: the first byte, the destination connection ID, the number,
+        // and the tag.
+        .app => 1 + self.destination_connection_id.len +
+            @as(usize, self.packet_number_len) + protection.tag_length,
+    };
     if (out.len <= overhead) return 0;
     return @intCast(@min(out.len - overhead, math.maxInt(u32)));
 }
@@ -2907,11 +3335,16 @@ fn maxStreamsOwed(self: *const Conn, direction: frame.Direction) ?u64 {
 /// scratch for their encoding, and `out` the datagram. Only once the packet is
 /// sealed do the limits rise (§4.2), and the packet number is kept against each
 /// frame, so a loss of this packet makes them owed again (§13.3).
+///
+/// `max_payload` is the most payload bytes the packet may carry, and the frames
+/// go together: a cap that cannot hold them all sends none, and every one stays
+/// owed, because raising half of a window is a limit the peer cannot use.
 pub fn writeFlowControl(
     self: *Conn,
     control: []frame.Frame,
     frames: []u8,
     out: []u8,
+    max_payload: u32,
     now: Duration,
 ) Error!?u32 {
     if (self.state != .open) return error.Closed;
@@ -2921,6 +3354,10 @@ pub fn writeFlowControl(
 
     var writer: Writer = .init(frames);
     for (owed) |value| try frame.write(&writer, value);
+    // A cap that cannot hold every owed frame sends none of them: the limits
+    // rise only after the seal, so the whole set stays owed and the next call
+    // offers it again.
+    if (writer.written().len > max_payload) return null;
     const number = space.next_packet_number;
     const length = try self.writeFrames(.app, writer.written(), out, .data(now));
     self.onFlowControlSent(number, owed);
@@ -2959,26 +3396,46 @@ fn onFlowControlSent(self: *Conn, number: u64, frames: []const frame.Frame) void
     }
 }
 
-/// §6.2: what a client does with a Version Negotiation packet.
+/// RFC 9368 §2.1: what a client does with a Version Negotiation packet.
 ///
-/// The packet is not part of a connection — a server sends it before it has one,
-/// and this package speaks one version — so it never reaches `feed`. The caller
-/// parses it and asks; the machine remembers whether the server has said
-/// anything else first, which is the rule that makes the answer `.ignore`.
+/// The packet is not part of a connection — a server sends it before it has one
+/// — so it never reaches `feed`. The caller parses it and asks; the machine
+/// remembers whether the server has said anything else first, which is the rule
+/// that makes the answer `.ignore`.
 ///
-/// The return type of `setup.VersionNegotiation.Action` has no "different
-/// version" in it: a client that supports only the version it tried abandons the
-/// attempt (§6.2), so a caller cannot negotiate into a version this package
-/// cannot speak.
+/// `.negotiate` names the version of a new attempt, not a switch inside this
+/// one: this is §2.1's incompatible negotiation, which §2.4 treats as two
+/// connections, and `Conn` speaks one version. A compatible switch (§2.3) is
+/// not implemented. A caller that takes it builds a fresh `Conn` with that
+/// `Config.version` and `Config.version_negotiated` set, which is what makes its
+/// own `version_information` part of the new attempt (§4).
 pub fn onVersionNegotiation(
     self: *Conn,
     response: *const packet.VersionNegotiation,
 ) Error!setup.VersionNegotiation.Action {
     self.pin();
     const attempt = if (self.attempt) |*attempt| attempt else return error.WrongRole;
-    // The version this machine speaks, which is the only one it is built for.
-    return attempt.onVersionNegotiation(response, .v1);
+
+    // RFC 9368 §2.1: the versions searched are the ones this client told the
+    // server its first flight is compatible with, in the order it gave them.
+    // A client that advertised nothing can only answer for the version it
+    // speaks, which is RFC 9000 §6.2's behaviour unchanged.
+    if (self.ownVersionInformation()) |offered| {
+        var supported: [max_offered_versions]packet.Version = undefined;
+        const count = @min(offered.count(), @as(u32, supported.len));
+        var index: u32 = 0;
+        while (index < count) : (index += 1) {
+            supported[index] = offered.at(index);
+        }
+        return attempt.onVersionNegotiation(response, self.version, supported[0..count]);
+    }
+    const only = [_]packet.Version{self.version};
+    return attempt.onVersionNegotiation(response, self.version, &only);
 }
+
+/// The most versions one connection's version_information can list before the
+/// search above stops reading: 32 four-byte entries.
+pub const max_offered_versions = 32;
 
 /// §17.2.5.2: what a client does with a Retry packet.
 ///
@@ -2995,10 +3452,31 @@ pub fn onRetry(self: *Conn, retry: *const packet.Retry, raw: []const u8) Error!s
     self.pin();
     const attempt = if (self.attempt) |*attempt| attempt else return error.WrongRole;
 
+    // RFC 9369 §4.1: "The client ignores Retry packets using other versions."
+    // The tag is computed under the Retry's version, so a Retry of another
+    // version is one this connection cannot even authenticate.
+    if (retry.version != self.version) return .ignored;
+
     // §17.2.5.2: a Retry that does not name this endpoint's own connection ID is
     // discarded. Checked before the integrity tag, like the state checks in
     // `Client.onRetry`, because it costs nothing and settles the question.
     if (!mem.eql(u8, retry.destination_connection_id, self.source_connection_id)) return .ignored;
+
+    // §17.2.5.1: "A client MUST discard a Retry packet that contains a Source
+    // Connection ID field that is identical to the Destination Connection ID
+    // field of its Initial packet." That is the one value a server is forbidden
+    // to choose, so a Retry carrying it did not come from the server this
+    // endpoint is talking to.
+    if (mem.eql(u8, retry.source_connection_id, attempt.original_destination_connection_id)) {
+        return .ignored;
+    }
+
+    // §17.2.5: a Retry header's fixed bit is set. RFC 9287 §3.1 lets a server
+    // clear it only toward a client that advertised `grease_quic_bit`, and this
+    // path never reaches `locate`, so the judgment is here. `.ignored` rather
+    // than an error: a packet this endpoint must discard is not a connection
+    // error, and that is this function's vocabulary for one.
+    if (!self.grease_quic_bit and raw.len > 0 and raw[0] & 0x40 == 0) return .ignored;
 
     // The connection ID and token point into the datagram, which the caller will
     // reuse. Refused before anything is adopted, so a configuration too small for
@@ -3028,10 +3506,10 @@ pub fn onRetry(self: *Conn, retry: *const packet.Retry, raw: []const u8) Error!s
 /// Connection ID, so a Retry means new keys, and the packet number does not
 /// restart.
 fn rekeyInitial(self: *Conn, destination_connection_id: []const u8) void {
-    const secrets = protection.initialSecrets(destination_connection_id);
+    const secrets = protection.initialSecrets(self.version, destination_connection_id);
     const suite = protection.Suite.aes_128_gcm;
-    const client = protection.deriveKeys(&secrets.client, suite) catch unreachable;
-    const server = protection.deriveKeys(&secrets.server, suite) catch unreachable;
+    const client = protection.deriveKeys(&secrets.client, suite, self.version) catch unreachable;
+    const server = protection.deriveKeys(&secrets.server, suite, self.version) catch unreachable;
 
     // §17.2.5.2 lets a client accept a Retry only before anything arrived from
     // the server, and its Initial keys only go once it has sent a Handshake
@@ -3067,6 +3545,38 @@ fn rekeyInitial(self: *Conn, destination_connection_id: []const u8) void {
 pub fn onPeerAddressValidated(self: *Conn) void {
     self.pin();
     self.peer_address_validated = true;
+}
+
+/// §8.1: how many more bytes this endpoint may send before the peer's address is
+/// validated, or null when the limit does not apply.
+///
+/// It does not apply to a client: §21.1.1.1 exempts a client establishing a
+/// connection, and a client's first Initial is what starts the exchange. It
+/// stops applying to a server once the peer has proved it can receive.
+///
+/// The machine reports this rather than refusing a packet, because a refusal
+/// would land after the caller had already taken a driver message or advanced a
+/// stream cursor, and neither can be given back. Enforcing "when may I send" is
+/// the caller's job here for the same reason congestion control is: the caller
+/// owns the socket and the clock.
+pub fn amplificationBudget(self: *const Conn) ?u64 {
+    if (self.role == .client) return null;
+    if (self.peer_address_validated) return null;
+    const allowed = self.bytes_received *| 3;
+    return allowed -| self.bytes_sent;
+}
+
+/// §8.1: one datagram arrived, so the budget grows by its whole length.
+///
+/// "Servers MUST count all of the payload bytes received in datagrams that are
+/// uniquely attributed to a single connection. This includes datagrams that
+/// contain packets that are successfully processed and datagrams that contain
+/// packets that are all discarded." So this is per datagram and not per packet,
+/// and a datagram that opens nothing still counts. Called once for each, by
+/// `feed` and by the first `Datagram.next` of a walk.
+pub fn onDatagramReceived(self: *Conn, bytes: u64) void {
+    self.pin();
+    self.bytes_received +|= bytes;
 }
 
 /// The bytes the application has taken out of every receive ring. §4.2 ties the
@@ -3129,12 +3639,39 @@ pub const Write = struct {
 /// caller's to send again if the packet is lost. What the machine writes itself
 /// — `writeStreams`, `writeConfirmation`, `writeFlowControl`, `writeHandshake` —
 /// it resends itself.
+///
+/// A DATAGRAM frame (§4 of RFC 9221) is the exception to that first sentence,
+/// and the caller owes three rules the machine cannot check without parsing
+/// every outgoing frame. It goes in the application space only (§5 assigns it
+/// 0-RTT or 1-RTT keys). It is sent only after the peer's
+/// `max_datagram_frame_size` arrived non-zero, and the frame — type byte,
+/// Length field, and payload — is no larger than that value (§3). And it is
+/// never sent again after loss (§5.2): a datagram is unreliable by definition,
+/// which is the whole reason to use one over a stream.
 pub fn writeFrames(self: *Conn, id: SpaceId, frames: []const u8, out: []u8, write: Write) Error!u32 {
     self.pin();
     // §10.2.1: a closing endpoint sends nothing but CONNECTION_CLOSE, and this
     // is where every other frame this machine writes goes out.
     if (self.state != .open) return error.Closed;
     return self.sealFrames(id, frames, out, write);
+}
+
+/// RFC 9287 §3.1: whether the next packet this endpoint writes clears the QUIC
+/// bit. Both halves are required: this endpoint has to be willing, and the peer
+/// has to have said it accepts one. Before the peer's parameters are adopted the
+/// second is false, which is what keeps a first flight's bit set.
+fn clearsQuicBit(self: *const Conn) bool {
+    if (!self.grease_outbound) return false;
+    // A driver is what makes the peer's parameters inbound. `init` refuses a
+    // driver together with a preseeded `peer`, so with a driver every peer limit
+    // here came off this connection's handshake. Without one they are the
+    // caller's numbers, which cannot say what the peer advertised, and §3.1
+    // makes that the difference between a licensed clear and an illegal one.
+    // Checked here as well as in `init` because `grease_outbound` is a public
+    // field a caller can still set after construction.
+    if (self.tls == null) return false;
+    const peer = self.peer orelse return false;
+    return peer.grease_quic_bit;
 }
 
 /// The body of `writeFrames`, without the closing check: the close itself has to
@@ -3152,6 +3689,7 @@ fn sealFrames(self: *Conn, id: SpaceId, frames: []const u8, out: []u8, write: Wr
     const pn_offset = switch (id) {
         .initial, .handshake => (try packet.writeLong(&writer, .{
             .kind = if (id == .initial) .initial else .handshake,
+            .version = self.version,
             .destination_connection_id = self.destination_connection_id,
             .source_connection_id = self.source_connection_id,
             .packet_number_len = pn_len,
@@ -3159,10 +3697,12 @@ fn sealFrames(self: *Conn, id: SpaceId, frames: []const u8, out: []u8, write: Wr
             // §17.2.2: only an Initial carries one, which `writeLong` enforces
             // too.
             .token = if (id == .initial) self.token else "",
+            .clear_quic_bit = self.clearsQuicBit(),
         })).packet_number,
         .app => (try packet.writeShort(&writer, .{
             .destination_connection_id = self.destination_connection_id,
             .packet_number_len = pn_len,
+            .clear_quic_bit = self.clearsQuicBit(),
         })).packet_number,
     };
     try packet_number.write(&writer, pn, pn_len);
@@ -3178,6 +3718,7 @@ fn sealFrames(self: *Conn, id: SpaceId, frames: []const u8, out: []u8, write: Wr
 
     const sealed = try protection.sealPacket(&space.send_keys, pn, pn_offset, pn_len, frames, out);
     assert(sealed == total);
+    self.bytes_sent += total;
 
     if (tracked) try space.recovery.onPacketSent(
         pn,
@@ -3231,14 +3772,22 @@ pub fn acksOwed(self: *Conn, out: []SpaceId) []const SpaceId {
 /// Seal a packet carrying one ACK frame for everything received in `id`'s
 /// space. An ACK is sent in the space it acknowledges (§13.2.1).
 ///
+/// `max_payload` is the most payload bytes the packet may carry, which is the
+/// caller's to decide (a congestion window, an MTU, §8.1's budget); an ACK the
+/// cap cannot hold is not sent and stays owed, because nothing retransmits one.
 /// `now` goes with it because every packet is sent at a time, even one no loss
 /// detector will ever ask about.
-pub fn writeAck(self: *Conn, id: SpaceId, out: []u8, now: Duration) Error!u32 {
+pub fn writeAck(self: *Conn, id: SpaceId, out: []u8, max_payload: u32, now: Duration) Error!?u32 {
     if (self.state != .open) return error.Closed;
     const space = try self.spaceFor(id);
 
     var payload: [ack_payload_len]u8 = undefined;
     const bytes = try ackPayload(space, &payload);
+
+    // An ACK is never retransmitted, so a cap that cannot hold it sends
+    // nothing: the ranges are recomputed by the next call, and `acked_through`
+    // moves only after a packet is sealed.
+    if (bytes.len > max_payload) return null;
 
     // §13.2.1 and §7.1 of RFC 9002: an acknowledgment on its own is neither
     // ack-eliciting nor in flight, so nothing will ever report it lost.
@@ -3263,13 +3812,18 @@ pub fn writeAck(self: *Conn, id: SpaceId, out: []u8, now: Duration) Error!u32 {
 ///
 /// The packet is ack-eliciting and in flight, so loss recovery times it and
 /// the peer acknowledges it. The frame stops being owed only after the seal
-/// succeeds, so a full sent table or a short buffer leaves it owed.
-pub fn writeConfirmation(self: *Conn, out: []u8, now: Duration) Error!?u32 {
+/// succeeds, so a full sent table, a short buffer, or a `max_payload` that cannot
+/// hold its one byte leaves it owed.
+pub fn writeConfirmation(self: *Conn, out: []u8, max_payload: u32, now: Duration) Error!?u32 {
     if (self.state != .open) return null;
     if (self.role != .server) return null;
     if (self.confirmation_sent and self.confirmation != .lost) return null;
     const space = self.spaceMaybe(.app) orelse return null;
     if (!self.handshakeConfirmed()) return null;
+
+    // HANDSHAKE_DONE is one byte (§19.20), and a cap that cannot hold it means
+    // the caller may not spend a packet now: the frame stays owed.
+    if (max_payload == 0) return null;
 
     var payload: [1]u8 = undefined;
     var writer: Writer = .init(&payload);
@@ -3341,11 +3895,23 @@ pub const Close = struct {
 /// already have discarded the lower ones (§4.9.2 of RFC 9001). `frames` is the
 /// caller's scratch for the encoded frame, as in `writeStream`.
 ///
+/// `max_payload` is the most payload bytes the packet may carry. A cap that
+/// cannot hold the frame sends nothing and leaves the connection open, which is
+/// what §8.1 asks of an unvalidated server: no packet may exceed the budget, not
+/// even this one.
+///
 /// A call while already closing is not an error: §10.2.1 lets a closing endpoint
 /// answer a packet that arrives too late, and this is the answer. It is not
 /// required; a caller that would rather resend the packet it already has is
 /// allowed to as well (§12.3 carves that out explicitly).
-pub fn close(self: *Conn, args: Close, frames: []u8, out: []u8, now: Duration) Error!u32 {
+pub fn close(
+    self: *Conn,
+    args: Close,
+    frames: []u8,
+    out: []u8,
+    max_payload: u32,
+    now: Duration,
+) Error!?u32 {
     self.pin();
     const id: SpaceId = if (self.app != null)
         .app
@@ -3369,6 +3935,13 @@ pub fn close(self: *Conn, args: Close, frames: []u8, out: []u8, now: Duration) E
     // §13.2.1 and §7.1 of RFC 9002: acknowledgments, PADDING, and
     // CONNECTION_CLOSE alone are neither ack-eliciting nor in flight, so the
     // packet is not recorded and nothing will ever call it lost.
+    // §8.1 has no exception for CONNECTION_CLOSE: a cap that cannot hold the
+    // frame means the packet is not sent at all, and the connection stays open
+    // for the caller to end either way. A peer that cannot be reached is not
+    // made reachable by one more packet, and its idle timeout is what ends the
+    // connection.
+    if (writer.written().len > max_payload) return null;
+
     const total = try self.sealFrames(id, writer.written(), out, .{
         .now = now,
         .ack_eliciting = false,
@@ -3520,7 +4093,12 @@ test "RFC 9000 §13.3, sent CRYPTO bytes are kept and the replay is idempotent" 
 
     var frames: [1400]u8 = undefined;
     var datagram: [1400]u8 = undefined;
-    _ = (try client.writeHandshake(&frames, &datagram, 0)) orelse return error.TestUnexpectedResult;
+    _ = (try client.writeHandshake(
+        &frames,
+        &datagram,
+        @intCast(datagram.len),
+        0,
+    )) orelse return error.TestUnexpectedResult;
 
     // §13.3: the bytes are kept where they went out, from offset zero, because
     // the driver will not offer them a second time.
@@ -3534,10 +4112,397 @@ test "RFC 9000 §13.3, sent CRYPTO bytes are kept and the replay is idempotent" 
     // The second message is Handshake-level, and sending it takes the client's
     // Initial keys (§17.2.2.1). The Initial bytes go with them: a discarded
     // space hands back nothing rather than a flight nobody can read.
-    _ = (try client.writeHandshake(&frames, &datagram, 0)) orelse return error.TestUnexpectedResult;
+    _ = (try client.writeHandshake(
+        &frames,
+        &datagram,
+        @intCast(datagram.len),
+        0,
+    )) orelse return error.TestUnexpectedResult;
     try testing.expectEqualStrings(finished, client.replayCrypto(.handshake));
     try testing.expect(client.initial == null);
     try testing.expectEqual(@as(usize, 0), client.replayCrypto(.initial).len);
+}
+
+test "RFC 9000 §8.1, the sending budget is a server's until the peer proves it can receive" {
+    const dcid = [_]u8{ 0xe1, 0xe2 };
+    const peer_cid = [_]u8{0xe3};
+    const secret: [protection.secret_length]u8 = @splat(0x29);
+    const keys = protection.deriveKeys(&secret, .aes_128_gcm, .v1) catch unreachable;
+
+    var server_loss: LossTables = .{};
+    var server: Conn = .init(.{
+        .role = .server,
+        .loss = server_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &peer_cid,
+        .source_connection_id = &dcid,
+        // What `serverConfig` gives a server: §8.1 has validated nothing yet.
+        .peer_address_validated = false,
+    });
+    plantSpace(&server, .handshake, keys, keys);
+
+    // Nothing received, nothing may be sent. This is the reflection case the
+    // budget exists to close.
+    try testing.expectEqual(@as(?u64, 0), server.amplificationBudget());
+
+    // A 1200-byte client Initial buys 3600 bytes, and what leaves is charged.
+    server.bytes_received = 1200;
+    try testing.expectEqual(@as(?u64, 3600), server.amplificationBudget());
+
+    var datagram: [1400]u8 = undefined;
+    var payload: [16]u8 = undefined;
+    var writer: Writer = .init(&payload);
+    try frame.write(&writer, .{ .ping = {} });
+    const untracked: Write = .{ .now = 0, .ack_eliciting = false, .in_flight = false };
+    const sent = try server.writeFrames(.handshake, writer.written(), &datagram, untracked);
+    try testing.expectEqual(@as(u64, sent), server.bytes_sent);
+    try testing.expectEqual(@as(?u64, 3600 - sent), server.amplificationBudget());
+
+    // §8.1: "Once an endpoint has successfully processed a Handshake packet from
+    // the peer, it can consider the peer address to have been validated." The
+    // machine sees that for itself, so a budget ends and does not have to be
+    // lifted by the caller.
+    try server.commitPacket(.handshake, 1, false);
+    try testing.expect(server.amplificationBudget() == null);
+
+    // §21.1.1.1: a client establishing a connection is never limited this way,
+    // which matters because its first Initial is what starts the exchange and a
+    // caller may have set the flag for the RFC 9002 PTO rule.
+    var client_loss: LossTables = .{};
+    const client: Conn = .init(.{
+        .role = .client,
+        .loss = client_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &dcid,
+        .source_connection_id = &peer_cid,
+        .peer_address_validated = false,
+    });
+    try testing.expect(client.amplificationBudget() == null);
+}
+
+test "RFC 9000 §8.1, a datagram that opens nothing still buys budget" {
+    const dcid = [_]u8{ 0xe4, 0xe5 };
+    var loss: LossTables = .{};
+    var server: Conn = .init(.{
+        .role = .server,
+        .loss = loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &.{0xe6},
+        .source_connection_id = &dcid,
+        .peer_address_validated = false,
+    });
+
+    var acked: [8]Recovery.SentPacket = undefined;
+    var lost: [8]Recovery.SentPacket = undefined;
+    var report: Recovery.Events = .init(&acked, &lost);
+    var stream_events: [8]StreamEvent = undefined;
+    var plaintext: [1400]u8 = undefined;
+    var frames: [8]frame.Frame = undefined;
+
+    // "This includes ... datagrams that contain packets that are all
+    // discarded." This one has a short header and no keys behind it, so it opens
+    // nothing at all — and the client still paid for every byte of it.
+    var junk: [64]u8 = @splat(0xaa);
+    junk[0] = 0x40;
+    try testing.expectError(error.NoKeys, server.feed(
+        &junk,
+        &plaintext,
+        &frames,
+        &stream_events,
+        &report,
+        0,
+    ));
+    try testing.expectEqual(@as(u64, junk.len), server.bytes_received);
+    try testing.expectEqual(@as(?u64, junk.len * 3), server.amplificationBudget());
+
+    // A datagram the locator refuses outright counts too, because it arrived.
+    var short: [8]u8 = @splat(0);
+    try testing.expectError(error.FixedBitZero, server.feed(
+        &short,
+        &plaintext,
+        &frames,
+        &stream_events,
+        &report,
+        0,
+    ));
+    try testing.expectEqual(@as(u64, junk.len + short.len), server.bytes_received);
+}
+
+test "RFC 9000 §13.3, a handshake message is sent in chunks the cap allows" {
+    const dcid = [_]u8{ 0xa5, 0xa6 };
+    var message: [2500]u8 = undefined;
+    for (&message, 0..) |*byte, index| byte.* = @intCast(index % 251);
+    const client_secret: [protection.secret_length]u8 = @splat(0x73);
+    const server_secret: [protection.secret_length]u8 = @splat(0x74);
+    var stub: seam.Stub = .{
+        .outbox = &.{
+            .{ .level = .handshake, .bytes = &message },
+            .{ .level = .handshake, .bytes = "after" },
+        },
+        .handshake_secrets = .{ .client = &client_secret, .server = &server_secret },
+    };
+    var sent: [4096]u8 = undefined;
+    var loss: LossTables = .{};
+    var client: Conn = .init(.{
+        .role = .client,
+        .loss = loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &dcid,
+        .source_connection_id = &.{0xa7},
+        .tls = stub.driver(),
+        .transport_parameters = identityParameters(.client, &dcid, &.{0xa7}),
+        .crypto_sent = .{ .handshake = &sent },
+    });
+
+    var frames: [1400]u8 = undefined;
+    var datagram: [1400]u8 = undefined;
+    var plain: [1400]u8 = undefined;
+    const keys = protection.deriveKeys(&client_secret, .aes_128_gcm, .v1) catch unreachable;
+    const cap: u32 = 300;
+
+    // One message at a time: the driver is not asked again while any of the
+    // one before it is unsent.
+    var offset: usize = 0;
+    var packets: usize = 0;
+    while (offset < message.len) {
+        const length = (try client.writeHandshake(&frames, &datagram, cap, 0)) orelse
+            return error.TestUnexpectedResult;
+        packets += 1;
+        try testing.expectEqual(@as(usize, 1), stub.outbox_at);
+
+        // What went on the wire: a CRYPTO frame whose offset is where the last
+        // packet stopped, and whose bytes are the next ones of the message.
+        const long = try packet.parseLong(datagram[0..length]);
+        const opened = try protection.openPacket(&keys, datagram[0..length], long.body_offset, null, &plain);
+        try testing.expect(opened.payload.len <= cap);
+        try testing.expectEqual(@as(u8, 0x06), opened.payload[0]);
+        var cursor: Cursor = .init(opened.payload[1..]);
+        const at = try varint.decode(&cursor);
+        const count = try varint.decode(&cursor);
+        try testing.expectEqual(@as(u64, offset), at);
+        try testing.expectEqualSlices(
+            u8,
+            message[offset..][0..@intCast(count)],
+            opened.payload[1 + cursor.pos ..][0..@intCast(count)],
+        );
+
+        offset += @intCast(count);
+        // The cursor follows the seal and nothing else.
+        try testing.expectEqual(@as(u32, @intCast(offset)), client.crypto_sent[@backingInt(SpaceId.handshake)].sent);
+    }
+
+    // §13.3: the buffer holds the whole message, the replay covers exactly what
+    // was sent, and the packet count is more than one.
+    try testing.expect(packets > 1);
+    const kept = client.crypto_sent[@backingInt(SpaceId.handshake)];
+    try testing.expectEqual(@as(u32, message.len), kept.len);
+    try testing.expectEqual(@as(u32, message.len), kept.sent);
+    try testing.expectEqualSlices(u8, &message, client.replayCrypto(.handshake));
+
+    // The message after it waits its turn: only now is the driver asked again.
+    _ = (try client.writeHandshake(&frames, &datagram, cap, 0)) orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(@as(usize, 2), stub.outbox_at);
+}
+
+test "RFC 9000 §13.3, an uncapped message larger than a datagram goes out in packets that fit" {
+    // "No cap from me" is math.maxInt, which every client passes: §8.1 does not
+    // limit one. A 2 KiB handshake message still has to fit the datagram it is
+    // sealed into, and the frame is built in a buffer that is not the one the
+    // packet goes into. When the cap was the only bound, the whole message was
+    // framed at once, the seal refused it, and the flush turned that into a dead
+    // connection.
+    const dcid = [_]u8{ 0xba, 0xbb };
+    var message: [2048]u8 = undefined;
+    for (&message, 0..) |*byte, index| byte.* = @intCast(index % 251);
+    const client_secret: [protection.secret_length]u8 = @splat(0x77);
+    const server_secret: [protection.secret_length]u8 = @splat(0x78);
+    var stub: seam.Stub = .{
+        .outbox = &.{.{ .level = .handshake, .bytes = &message }},
+        .handshake_secrets = .{ .client = &client_secret, .server = &server_secret },
+    };
+    var sent: [4096]u8 = undefined;
+    var loss: LossTables = .{};
+    var client: Conn = .init(.{
+        .role = .client,
+        .loss = loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &dcid,
+        .source_connection_id = &.{ 0xbc, 0xbd },
+        .tls = stub.driver(),
+        .transport_parameters = identityParameters(.client, &dcid, &.{ 0xbc, 0xbd }),
+        .crypto_sent = .{ .handshake = &sent },
+    });
+
+    var frames: [1500]u8 = undefined;
+    var datagram: [1500]u8 = undefined;
+    var plain: [1500]u8 = undefined;
+    const keys = protection.deriveKeys(&client_secret, .aes_128_gcm, .v1) catch unreachable;
+
+    var offset: usize = 0;
+    var packets: usize = 0;
+    while (offset < message.len) {
+        const length = (try client.writeHandshake(&frames, &datagram, math.maxInt(u32), 0)) orelse
+            return error.TestUnexpectedResult;
+        packets += 1;
+
+        // Every packet fits the buffer it was sealed into, and carries the next
+        // bytes of the message at their own offset.
+        try testing.expect(length <= datagram.len);
+        const long = try packet.parseLong(datagram[0..length]);
+        const opened = try protection.openPacket(&keys, datagram[0..length], long.body_offset, null, &plain);
+        try testing.expectEqual(@as(u8, 0x06), opened.payload[0]);
+        var cursor: Cursor = .init(opened.payload[1..]);
+        const at = try varint.decode(&cursor);
+        const count = try varint.decode(&cursor);
+        try testing.expectEqual(@as(u64, offset), at);
+        try testing.expect(count > 0);
+        try testing.expectEqualSlices(
+            u8,
+            message[offset..][0..@intCast(count)],
+            opened.payload[1 + cursor.pos ..][0..@intCast(count)],
+        );
+        offset += @intCast(count);
+    }
+
+    // The whole message went out, over more than one packet.
+    try testing.expect(packets > 1);
+    try testing.expectEqual(@as(u32, message.len), client.crypto_sent[@backingInt(SpaceId.handshake)].sent);
+}
+
+test "RFC 9000 §13.3, a chunk that cannot be built leaves the cursor where it was" {
+    const dcid = [_]u8{ 0xb5, 0xb6 };
+    var message: [600]u8 = @splat(0x5a);
+    const client_secret: [protection.secret_length]u8 = @splat(0x75);
+    const server_secret: [protection.secret_length]u8 = @splat(0x76);
+    var stub: seam.Stub = .{
+        .outbox = &.{.{ .level = .handshake, .bytes = &message }},
+        .handshake_secrets = .{ .client = &client_secret, .server = &server_secret },
+    };
+    var sent: [1024]u8 = undefined;
+    var loss: LossTables = .{};
+    var client: Conn = .init(.{
+        .role = .client,
+        .loss = loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &dcid,
+        .source_connection_id = &.{0xb7},
+        .tls = stub.driver(),
+        .transport_parameters = identityParameters(.client, &dcid, &.{0xb7}),
+        .crypto_sent = .{ .handshake = &sent },
+    });
+
+    var frames: [1400]u8 = undefined;
+    var datagram: [1400]u8 = undefined;
+    var tiny: [40]u8 = undefined;
+
+    // The cap is generous and the datagram is not: the packet's own framing
+    // leaves no room for a CRYPTO frame, so nothing is built and nothing is
+    // owed. Null rather than NoSpace: a buffer this small is a caller that
+    // needs a larger one, not a packet that failed to seal.
+    try testing.expectEqual(@as(?u32, null), try client.writeHandshake(&frames, &tiny, 1000, 0));
+    try testing.expectEqual(@as(u32, 0), client.crypto_sent[@backingInt(SpaceId.handshake)].sent);
+    try testing.expectEqual(@as(usize, 0), client.replayCrypto(.handshake).len);
+
+    // Nothing was lost: the same message goes from offset zero.
+    const first = (try client.writeHandshake(&frames, &datagram, 1000, 0)) orelse
+        return error.TestUnexpectedResult;
+    try testing.expect(first > 0);
+    try testing.expectEqual(@as(u32, message.len), client.crypto_sent[@backingInt(SpaceId.handshake)].sent);
+}
+
+test "RFC 9000 §14.1, a cap that cannot pay for an Initial sends nothing" {
+    const dcid = [_]u8{ 0xc5, 0xc6 };
+    var stub: seam.Stub = .{
+        .outbox = &.{.{ .level = .initial, .bytes = "ClientHello" }},
+    };
+    var sent: [64]u8 = undefined;
+    var loss: LossTables = .{};
+    var client: Conn = .init(.{
+        .role = .client,
+        .loss = loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &dcid,
+        .source_connection_id = &.{0xc7},
+        .tls = stub.driver(),
+        .transport_parameters = identityParameters(.client, &dcid, &.{0xc7}),
+        .crypto_sent = .{ .initial = &sent },
+    });
+
+    var frames: [1400]u8 = undefined;
+    var datagram: [1400]u8 = undefined;
+
+    // A datagram under 1200 bytes is one a server drops (§14.1), so a cap that
+    // cannot pay for the floor sends nothing at all rather than a packet nobody
+    // reads.
+    try testing.expectEqual(
+        @as(?u32, null),
+        try client.writeHandshake(&frames, &datagram, Conn.min_initial_datagram - 100, 0),
+    );
+    try testing.expectEqual(@as(u32, 0), client.crypto_sent[@backingInt(SpaceId.initial)].sent);
+
+    // The bytes are still due, and go the moment the cap can afford them.
+    const length = (try client.writeHandshake(&frames, &datagram, @intCast(datagram.len), 0)) orelse
+        return error.TestUnexpectedResult;
+    try testing.expectEqual(Conn.min_initial_datagram, length);
+}
+
+test "RFC 9000 §8.1, a cap that cannot hold a packet's frames leaves them owed" {
+    const dcid = [_]u8{ 0xd5, 0xd6 };
+    var client_loss: LossTables = .{};
+    var client: Conn = .init(.{
+        .role = .client,
+        .loss = client_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &dcid,
+        .source_connection_id = &.{0xd7},
+    });
+    var server_loss: LossTables = .{};
+    var server: Conn = .init(.{
+        .role = .server,
+        .loss = server_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &.{0xd7},
+        .source_connection_id = &dcid,
+    });
+    installApp(&client, &server, @splat(0x7d), @splat(0x7e));
+
+    var datagram: [512]u8 = undefined;
+    var plaintext: [512]u8 = undefined;
+    var frames: [8]frame.Frame = undefined;
+    var stream_events: [4]StreamEvent = undefined;
+    var acked: [8]Recovery.SentPacket = undefined;
+    var lost: [8]Recovery.SentPacket = undefined;
+    var report: Recovery.Events = .init(&acked, &lost);
+    var close_frames: [64]u8 = undefined;
+
+    // A PING leaves the server owing an acknowledgment.
+    const ping = try client.writeFrames(.app, &pings(1), &datagram, .data(0));
+    _ = try server.feed(datagram[0..ping], &plaintext, &frames, &stream_events, &report, 0);
+    try testing.expect(server.ackOwed(.app));
+
+    // A cap of one byte cannot hold an ACK, and an ACK is never retransmitted:
+    // not sending it has to leave it owed, not drop it.
+    try testing.expectEqual(@as(?u32, null), try server.writeAck(.app, &datagram, 1, 0));
+    try testing.expect(server.ackOwed(.app));
+    try testing.expect((try server.writeAck(.app, &datagram, @intCast(datagram.len), 0)) != null);
+    try testing.expect(!server.ackOwed(.app));
+
+    // §8.1 has no exception for CONNECTION_CLOSE: a cap that cannot hold it
+    // sends nothing and leaves the connection open, which is the caller's to
+    // end either way.
+    try testing.expectEqual(
+        @as(?u32, null),
+        try client.close(.{ .error_code = 0 }, &close_frames, &datagram, 1, 0),
+    );
+    try testing.expectEqual(State.open, client.state);
+    try testing.expect((try client.close(
+        .{ .error_code = 0 },
+        &close_frames,
+        &datagram,
+        @intCast(datagram.len),
+        0,
+    )) != null);
+    try testing.expectEqual(State.closing, client.state);
 }
 
 test "RFC 9000 §14.1, an Initial datagram is expanded to 1200 bytes" {
@@ -3568,14 +4533,14 @@ test "RFC 9000 §14.1, an Initial datagram is expanded to 1200 bytes" {
 
     var frames: [1400]u8 = undefined;
     var datagram: [1400]u8 = undefined;
-    const initial = (try client.writeHandshake(&frames, &datagram, 0)) orelse
+    const initial = (try client.writeHandshake(&frames, &datagram, @intCast(datagram.len), 0)) orelse
         return error.TestUnexpectedResult;
     // A server drops an Initial datagram smaller than this without answering,
     // so the size is the packet's, not the message's.
     try testing.expectEqual(min_initial_datagram, initial);
 
     // A Handshake packet is not padded: §14.1 names the Initial alone.
-    const handshake = (try client.writeHandshake(&frames, &datagram, 0)) orelse
+    const handshake = (try client.writeHandshake(&frames, &datagram, @intCast(datagram.len), 0)) orelse
         return error.TestUnexpectedResult;
     try testing.expect(handshake < min_initial_datagram);
 }
@@ -3606,7 +4571,7 @@ test "RFC 9000 §14.1, a scratch buffer too small for the padding is NoSpace" {
     // frames alone is short by the whole expansion.
     var frames: [64]u8 = undefined;
     var datagram: [1400]u8 = undefined;
-    try testing.expectError(error.NoSpace, client.writeHandshake(&frames, &datagram, 0));
+    try testing.expectError(error.NoSpace, client.writeHandshake(&frames, &datagram, @intCast(datagram.len), 0));
 }
 
 test "RFC 9000 §20.1, a CRYPTO send buffer too small refuses the message" {
@@ -3639,7 +4604,7 @@ test "RFC 9000 §20.1, a CRYPTO send buffer too small refuses the message" {
     // does not fit is refused before any of it is framed, because half a
     // ClientHello fails at the far end and says nothing useful there. §20.1 gives
     // the caller CRYPTO_BUFFER_EXCEEDED to close with.
-    try testing.expectError(error.NoSpace, client.writeHandshake(&frames, &datagram, 0));
+    try testing.expectError(error.NoSpace, client.writeHandshake(&frames, &datagram, @intCast(datagram.len), 0));
     // Nothing left: the packet number did not move and there is nothing to
     // replay. A truncated frame here would look like a sent flight.
     try testing.expectEqual(before, client.initial.?.next_packet_number);
@@ -3667,7 +4632,7 @@ test "RFC 9000 §8.1.2, every Initial a client sends carries the token" {
     // §17.2.2: no other packet type has a token field, and `writeLong` refuses
     // one, so a machine that ever set this for another space would fail loudly.
     const secret: [protection.secret_length]u8 = @splat(0x55);
-    const keys = protection.deriveKeys(&secret, .aes_128_gcm) catch unreachable;
+    const keys = protection.deriveKeys(&secret, .aes_128_gcm, .v1) catch unreachable;
     plantSpace(&client, .handshake, keys, keys);
     var other: [256]u8 = undefined;
     const handshake = try client.writeFrames(.handshake, &pings(1), &other, .data(0));
@@ -3702,7 +4667,12 @@ test "RFC 9000 §17.2.5.3, a Retry rekeys the Initial space and keeps its packet
 
     var frames: [1400]u8 = undefined;
     var datagram: [1400]u8 = undefined;
-    _ = (try client.writeHandshake(&frames, &datagram, 0)) orelse return error.TestUnexpectedResult;
+    _ = (try client.writeHandshake(
+        &frames,
+        &datagram,
+        @intCast(datagram.len),
+        0,
+    )) orelse return error.TestUnexpectedResult;
     try testing.expectEqual(@as(u64, 1), client.initial.?.next_packet_number);
 
     // The server challenges (§17.2.5), naming its own connection ID and a token.
@@ -3766,6 +4736,70 @@ test "RFC 9000 §17.2.5.3, a Retry rekeys the Initial space and keeps its packet
     const opened = try server.feed(datagram[0..resent], &plaintext, &frames_in, &stream_events, &report, 0);
     try testing.expectEqual(.initial, opened.space);
     try testing.expectEqual(@as(u64, 1), opened.packet_number);
+}
+
+test "RFC 9287 §3, a clear QUIC bit on a Retry is ignored unless we advertised" {
+    const dcid = [_]u8{ 0xc1, 0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7, 0xc8 };
+    const client_scid = [_]u8{ 0xa1, 0xa2 };
+    const retry_scid = [_]u8{ 0xb1, 0xb2, 0xb3, 0xb4 };
+
+    var retry_bytes: [256]u8 = undefined;
+    const retry_length = try setup.Retry.write(&retry_bytes, &dcid, .{
+        .destination_connection_id = &client_scid,
+        .source_connection_id = &retry_scid,
+        .token = "retry-token",
+    });
+
+    // §17.2.5 draws a Retry header with the fixed bit set, and RFC 9287 §3.1
+    // lets a server clear it only toward a client that advertised. Clearing the
+    // bit after the tag was computed would fail authentication rather than test
+    // the policy, so the tag is recomputed over the modified header: this is a
+    // well-formed, correctly tagged Retry whose only fault is the QUIC bit.
+    retry_bytes[0] &= ~@as(u8, 0x40);
+    const tag = setup.Retry.integrityTag(.v1, &dcid, retry_bytes[0 .. retry_length - protection.tag_length]);
+    @memcpy(retry_bytes[retry_length - protection.tag_length ..][0..protection.tag_length], &tag);
+    const retry = try packet.parseRetry(try packet.parseInvariant(retry_bytes[0..retry_length]));
+
+    var initial_storage: [128]u8 = undefined;
+    var quiet_storage: [64]u8 = undefined;
+    var quiet_loss: LossTables = .{};
+    var quiet: Conn = .init(.{
+        .role = .client,
+        .loss = quiet_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &dcid,
+        .source_connection_id = &client_scid,
+        .crypto_sent = .{ .initial = &initial_storage },
+        .retry_storage = &quiet_storage,
+    });
+    try testing.expectEqual(
+        setup.Client.Outcome.ignored,
+        try quiet.onRetry(&retry, retry_bytes[0..retry_length]),
+    );
+    // Nothing was adopted, so the client still answers to the name it chose.
+    try testing.expectEqualSlices(u8, &dcid, quiet.destination_connection_id);
+    try testing.expectEqualStrings("", quiet.token);
+
+    // The same Retry, from a client that did advertise the parameter: accepted,
+    // and the new name and token are adopted (§17.2.5.3).
+    var greasing_storage: [64]u8 = undefined;
+    var greasing_loss: LossTables = .{};
+    var greasing: Conn = .init(.{
+        .role = .client,
+        .loss = greasing_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &dcid,
+        .source_connection_id = &client_scid,
+        .crypto_sent = .{ .initial = &initial_storage },
+        .retry_storage = &greasing_storage,
+        .grease_quic_bit = true,
+    });
+    try testing.expectEqual(
+        setup.Client.Outcome.accepted,
+        try greasing.onRetry(&retry, retry_bytes[0..retry_length]),
+    );
+    try testing.expectEqualSlices(u8, &retry_scid, greasing.destination_connection_id);
+    try testing.expectEqualStrings("retry-token", greasing.token);
 }
 
 test "RFC 9000 §17.2.5.2, a Retry that is not ours, or is late, is ignored" {
@@ -3915,7 +4949,7 @@ test "RFC 9000 §4.6, a finished stream returns its credit as MAX_STREAMS" {
     try testing.expectEqual(@as(u64, 1), server.streams_advertised.bidi);
 
     var control_bytes: [64]u8 = undefined;
-    _ = (try server.writeFlowControl(&owed, &control_bytes, &datagram, 0)) orelse
+    _ = (try server.writeFlowControl(&owed, &control_bytes, &datagram, @intCast(datagram.len), 0)) orelse
         return error.TestUnexpectedResult;
     try testing.expectEqual(@as(u64, 2), server.streams_advertised.bidi);
     try testing.expectEqual(@as(usize, 0), server.flowControlOwed(&owed).len);
@@ -4120,6 +5154,69 @@ test "fuzz the datagram walk" {
     }.run, .{});
 }
 
+test "RFC 9287 §3, a clear QUIC bit is refused unless we advertised the parameter" {
+    // §17.2 says a packet with the QUIC bit clear is invalid in version 1, and
+    // §3 of RFC 9287 makes the exception exact: a peer may clear it only toward
+    // an endpoint that sent `grease_quic_bit`. The codec reports the bit, so the
+    // refusal is the machine's and follows what this endpoint advertised.
+    //
+    // `Datagram.next` swallows a `locate` failure into `dropped`, which is the
+    // right answer on the wire and no answer in a test, so this asks `locate`.
+    const dcid = [_]u8{ 0x4f, 0x50 };
+    var bytes: [64]u8 = @splat(0xaa);
+    bytes[0] = 0x00;
+
+    var quiet_loss: LossTables = .{};
+    const quiet: Conn = .init(.{
+        .role = .server,
+        .loss = quiet_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &dcid,
+        .source_connection_id = &dcid,
+    });
+    try testing.expectError(error.FixedBitZero, quiet.locate(&bytes));
+
+    // The same bytes, from an endpoint that did advertise: the first byte is no
+    // longer the reason to refuse, and the packet is located in the 1-RTT space.
+    var greasing_loss: LossTables = .{};
+    const greasing: Conn = .init(.{
+        .role = .server,
+        .loss = greasing_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &dcid,
+        .source_connection_id = &dcid,
+        .grease_quic_bit = true,
+    });
+    const located = try greasing.locate(&bytes);
+    try testing.expectEqual(SpaceId.app, located.id);
+
+    // A long header is the same question on the other path, and the bit is above
+    // the header protection mask there too. 0x83 is a version 1 Initial with the
+    // QUIC bit clear: form 0x80, type 0b00, four-byte packet number.
+    var initial: [17]u8 = .{
+        0x83,
+        0x00,
+        0x00,
+        0x00,
+        0x01,
+        0x02,
+        0x4f,
+        0x50,
+        0x02,
+        0x4f,
+        0x50,
+        0x00,
+        0x04,
+        0xaa,
+        0xaa,
+        0xaa,
+        0xaa,
+    };
+    try testing.expectError(error.FixedBitZero, quiet.locate(&initial));
+    const long_located = try greasing.locate(&initial);
+    try testing.expectEqual(SpaceId.initial, long_located.id);
+}
+
 test "RFC 9000 §19.8, a packed packet reports its number and the frames it carried" {
     const dcid = [_]u8{ 0xd1, 0xd2 };
     var client_send_a: [64]u8 = undefined;
@@ -4218,10 +5315,88 @@ test "RFC 9000 §19.8, a packed packet reports its number and the frames it carr
     // And the number the machine reported is the number the acknowledgment
     // names, which is the whole point: the caller's record of packet 0 can now
     // be dropped, or that record can be resent if packet 0 is declared lost.
-    const ack = try server.writeAck(.app, &datagram, 0);
+    const ack = (try server.writeAck(.app, &datagram, @intCast(datagram.len), 0)).?;
     _ = try client.feed(datagram[0..ack], &plaintext, &parsed, &stream_events, &report, 0);
     try testing.expectEqual(@as(usize, 1), report.ackedPackets().len);
     try testing.expectEqual(flight.number, report.ackedPackets()[0].packet_number);
+}
+
+test "RFC 9000 §13.2.1, an ACK-only packet owes no acknowledgment" {
+    const dcid = [_]u8{0xd6};
+    var client_send: [64]u8 = undefined;
+    var client_ring: [64]u8 = undefined;
+    var client_slots: [1]StreamTable.Slot = undefined;
+    var client_streams: [1]Conn.Stream = .{
+        .{ .send_buffer = &client_send, .recv_buffer = &client_ring, .recv_limit_bytes = 64 },
+    };
+    var client_loss: LossTables = .{};
+    var client: Conn = .init(.{
+        .role = .client,
+        .loss = client_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &.{0xd6},
+        .source_connection_id = &dcid,
+        .stream_slots = &client_slots,
+        .streams = &client_streams,
+        .receive_limit = 1024,
+        .peer = .{
+            .max_data = 64,
+            .stream_data = .{ .bidi_remote = 64, .bidi_local = 64 },
+            .max_streams = .{ .bidi = 8, .uni = 8 },
+        },
+    });
+    var server_ring: [64]u8 = undefined;
+    var server_slots: [1]StreamTable.Slot = undefined;
+    var server_streams: [1]Conn.Stream = .{
+        .{ .recv_buffer = &server_ring, .recv_limit_bytes = 64 },
+    };
+    var server_loss: LossTables = .{};
+    var server: Conn = .init(.{
+        .role = .server,
+        .loss = server_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &.{0xd6},
+        .source_connection_id = &dcid,
+        .stream_slots = &server_slots,
+        .streams = &server_streams,
+        .receive_limit = 1024,
+    });
+    const client_secret: [protection.secret_length]u8 = @splat(0x61);
+    const server_secret: [protection.secret_length]u8 = @splat(0x62);
+    installApp(&client, &server, client_secret, server_secret);
+
+    // One ack-eliciting packet from the client: the server owes an ACK for it.
+    const first = try client.openStream(0);
+    try first.send.write("x");
+    var offers = [_]Offer{.{ .stream_id = 0, .length = 64 }};
+    var written: [1]Written = undefined;
+    var frame_bytes: [256]u8 = undefined;
+    var datagram: [512]u8 = undefined;
+    var plaintext: [1400]u8 = undefined;
+    var parsed: [8]frame.Frame = undefined;
+    var acked: [8]Recovery.SentPacket = undefined;
+    var lost: [8]Recovery.SentPacket = undefined;
+    var report: Recovery.Events = .init(&acked, &lost);
+    var stream_events: [16]StreamEvent = undefined;
+
+    const flight = (try client.writeStreams(.{
+        .offers = &offers,
+        .frames = &frame_bytes,
+        .out = &datagram,
+        .written = &written,
+        .max_payload = 512,
+        .now = 0,
+    })) orelse return error.TestUnexpectedResult;
+    _ = try server.feed(datagram[0..flight.length], &plaintext, &parsed, &stream_events, &report, 0);
+    try testing.expect(server.ackOwed(.app));
+
+    // The server's acknowledgment is ACK-only, so the client owes nothing back.
+    // Without that rule the two acknowledge each other forever and no idle
+    // timer ever expires.
+    const ack = (try server.writeAck(.app, &datagram, @intCast(datagram.len), 0)).?;
+    const opened = try client.feed(datagram[0..ack], &plaintext, &parsed, &stream_events, &report, 0);
+    try testing.expect(!opened.ack_eliciting);
+    try testing.expect(!client.ackOwed(.app));
 }
 
 test "RFC 9000 §4.1, a packet that fits part of an offer says where to resume" {
@@ -4411,7 +5586,10 @@ test "RFC 9001 §5.2, two machines exchange an Initial and one acknowledges" {
     var plaintext: [1400]u8 = undefined;
 
     // Nothing has arrived yet, so there is nothing to acknowledge.
-    try testing.expectError(error.NothingToAcknowledge, server.writeAck(.initial, &datagram, 0));
+    try testing.expectError(
+        error.NothingToAcknowledge,
+        server.writeAck(.initial, &datagram, @intCast(datagram.len), 0),
+    );
 
     const payload = pings(4);
     var frames: [8]frame.Frame = undefined;
@@ -4433,7 +5611,7 @@ test "RFC 9001 §5.2, two machines exchange an Initial and one acknowledges" {
     try testing.expectEqualSlices(SpaceId, &.{.initial}, server.acksOwed(&due));
 
     // The server answers with an ACK for packet 0.
-    const ack_len = try server.writeAck(.initial, &datagram, 0);
+    const ack_len = (try server.writeAck(.initial, &datagram, @intCast(datagram.len), 0)).?;
     try testing.expect(!server.ackOwed(.initial));
     try testing.expectEqual(@as(usize, 0), server.acksOwed(&due).len);
 
@@ -4455,7 +5633,7 @@ test "RFC 9000 §8.1, an opening is proven by opening its packet, and the datagr
     const sent = try client.writeFrames(.initial, &payload, &datagram, .data(0));
 
     var id_storage: [40]u8 = undefined;
-    const opening = try Opening.fromDatagram(datagram[0..sent], &id_storage);
+    const opening = try Opening.fromDatagram(datagram[0..sent], &id_storage, false);
     var copy: [512]u8 = undefined;
     var plaintext: [512]u8 = undefined;
     const before = datagram;
@@ -4499,7 +5677,7 @@ test "RFC 9000 §7.2, a server is built from the datagram that called it" {
     // The server reads the identity out of those bytes, and calls itself
     // something the client has never seen.
     var id_storage: [40]u8 = undefined;
-    const opening = try Opening.fromDatagram(datagram[0..sent], &id_storage);
+    const opening = try Opening.fromDatagram(datagram[0..sent], &id_storage, false);
     try testing.expectEqualSlices(u8, &named_server, opening.destination_connection_id);
     try testing.expectEqualSlices(u8, &.{ 0xc1, 0xc2 }, opening.source_connection_id);
 
@@ -4525,38 +5703,300 @@ test "RFC 9000 §7.2, a server is built from the datagram that called it" {
     try testing.expectEqual(.initial, at_server.space);
     try testing.expectEqual(@as(u64, 0), at_server.packet_number);
 
+    // RFC 9287 §3: a peer may clear the QUIC bit only toward an endpoint that
+    // advertised `grease_quic_bit`. Hand-clearing the bit on a sealed datagram
+    // keeps this test on `fromDatagram` alone: the tag cannot verify afterwards,
+    // and the judgment is on the header, before any AEAD. A machine configured
+    // to grease would produce the same bytes through `writeFrames`, but the
+    // subject here is the reader.
+    var cleared: [512]u8 = undefined;
+    @memcpy(cleared[0..sent], datagram[0..sent]);
+    cleared[0] &= ~@as(u8, 0x40);
+    try testing.expectError(
+        error.FixedBitZero,
+        Opening.fromDatagram(cleared[0..sent], &id_storage, false),
+    );
+    // The same bytes from an endpoint that did advertise are read, not refused:
+    // the policy is the advertisement, not the bit.
+    _ = try Opening.fromDatagram(cleared[0..sent], &id_storage, true);
+
     // A short header names a connection that is already open, so there is no
     // identity to read out of it.
     var short: [24]u8 = @splat(0);
     short[0] = 0x40;
-    try testing.expectError(error.NotLongHeader, Opening.fromDatagram(&short, &id_storage));
+    try testing.expectError(error.NotLongHeader, Opening.fromDatagram(&short, &id_storage, false));
 
     // A Handshake arrives after this endpoint has answered, and a Retry is this
     // endpoint's own packet.
     const handshake = [_]u8{ 0xe0, 0, 0, 0, 1, 8, 1, 2, 3, 4, 5, 6, 7, 8, 0 };
-    try testing.expectError(error.NotInitial, Opening.fromDatagram(&handshake, &id_storage));
+    try testing.expectError(error.NotInitial, Opening.fromDatagram(&handshake, &id_storage, false));
     const retry = [_]u8{ 0xf0, 0, 0, 0, 1, 8, 1, 2, 3, 4, 5, 6, 7, 8, 0 };
-    try testing.expectError(error.NotInitial, Opening.fromDatagram(&retry, &id_storage));
+    try testing.expectError(error.NotInitial, Opening.fromDatagram(&retry, &id_storage, false));
 
     // §17.2.1: a Version Negotiation packet has no version and no type, and a
     // version this package does not implement is the caller's cue to answer with
     // Version Negotiation (§6).
     const negotiation = [_]u8{ 0xc0, 0, 0, 0, 0, 8, 1, 2, 3, 4, 5, 6, 7, 8, 0 };
-    try testing.expectError(error.NotInitial, Opening.fromDatagram(&negotiation, &id_storage));
+    try testing.expectError(error.NotInitial, Opening.fromDatagram(&negotiation, &id_storage, false));
     const unknown = [_]u8{ 0xc0, 0x0a, 0x0a, 0x0a, 0x0a, 8, 1, 2, 3, 4, 5, 6, 7, 8, 0 };
-    try testing.expectError(error.UnsupportedVersion, Opening.fromDatagram(&unknown, &id_storage));
+    try testing.expectError(error.UnsupportedVersion, Opening.fromDatagram(&unknown, &id_storage, false));
 
     // §7.2: with no Destination Connection ID the first Initial names nobody
     // and seeds nothing.
     const unnamed = [_]u8{ 0xc0, 0, 0, 0, 1, 0, 0 };
-    try testing.expectError(error.InvalidConnectionId, Opening.fromDatagram(&unnamed, &id_storage));
+    try testing.expectError(error.InvalidConnectionId, Opening.fromDatagram(&unnamed, &id_storage, false));
 
     // The two names have to fit the caller's storage together, and a refusal
     // writes nothing.
     var tight: [9]u8 = @splat(0xff);
-    try testing.expectError(error.NoSpace, Opening.fromDatagram(datagram[0..sent], &tight));
+    try testing.expectError(error.NoSpace, Opening.fromDatagram(datagram[0..sent], &tight, false));
     const untouched: [9]u8 = @splat(0xff);
     try testing.expectEqualSlices(u8, &untouched, &tight);
+}
+
+test "RFC 9369 §3, a version 2 connection writes and opens version 2 Initials" {
+    // The same first flight as the test above, under the other version: the
+    // header carries 0x6b3343cf, the type bits are version 2's, and the keys
+    // come from the version 2 salt and labels.
+    const named_server = [_]u8{ 0x83, 0x94, 0xc8, 0xf0, 0x3e, 0x51, 0x57, 0x08 };
+    var client_loss: LossTables = .{};
+    var client: Conn = .init(.{
+        .role = .client,
+        .version = .v2,
+        .loss = client_loss.value(),
+        .original_destination_connection_id = &named_server,
+        .destination_connection_id = &named_server,
+        .source_connection_id = &.{ 0x41, 0x42 },
+    });
+
+    const payload = pings(4);
+    var datagram: [512]u8 = undefined;
+    const sent = try client.writeFrames(.initial, &payload, &datagram, .data(0));
+
+    // The version is in the bytes, and the type bits are 0b01 rather than
+    // version 1's 0b00.
+    try testing.expectEqualSlices(u8, &.{ 0x6b, 0x33, 0x43, 0xcf }, datagram[1..5]);
+    try testing.expectEqual(@as(u8, 0x01), (datagram[0] >> 4) & 0x03);
+
+    var id_storage: [40]u8 = undefined;
+    const opening = try Opening.fromDatagram(datagram[0..sent], &id_storage, false);
+    try testing.expectEqual(packet.Version.v2, opening.version);
+
+    const own_name = [_]u8{ 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08 };
+    var server_loss: LossTables = .{};
+    var server: Conn = .init(opening.serverConfig(&own_name, server_loss.value()));
+    try testing.expectEqual(packet.Version.v2, server.version);
+
+    var plaintext: [1400]u8 = undefined;
+    var frames: [8]frame.Frame = undefined;
+    var stream_events: [4]StreamEvent = undefined;
+    var acked: [4]Recovery.SentPacket = undefined;
+    var lost: [4]Recovery.SentPacket = undefined;
+    var report: Recovery.Events = .init(&acked, &lost);
+    const at_server = try server.feed(
+        datagram[0..sent],
+        &plaintext,
+        &frames,
+        &stream_events,
+        &report,
+        0,
+    );
+    try testing.expectEqual(.initial, at_server.space);
+
+    // A version 2 machine refuses a version 1 packet, because answering it is
+    // version negotiation's job and not a second set of Initial keys.
+    var version_1: Conn = .init(opening.serverConfig(&own_name, server_loss.value()));
+    version_1.version = .v1;
+    try testing.expectError(
+        error.UnsupportedVersion,
+        version_1.feed(datagram[0..sent], &plaintext, &frames, &stream_events, &report, 0),
+    );
+}
+
+test "RFC 9368 §2.1, a Conn names the version a Version Negotiation packet offers" {
+    const dcid = [_]u8{ 0x71, 0x72, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78 };
+    // This client's first flight is version 1, and its parameters say version 2
+    // is a version that flight is compatible with.
+    const available = [_]u8{
+        0x6b, 0x33, 0x43, 0xcf,
+        0x00, 0x00, 0x00, 0x01,
+    };
+    const parameters: TransportParameters = .{
+        .version_information = .{ .chosen = .v1, .available = &available },
+    };
+    var parameter_bytes: [64]u8 = undefined;
+    var parameter_writer: Writer = .init(&parameter_bytes);
+    try TransportParameters.encode(&parameter_writer, parameters, .client);
+
+    var loss: LossTables = .{};
+    var client: Conn = .init(.{
+        .role = .client,
+        .loss = loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &dcid,
+        .source_connection_id = &.{0xc1},
+        .transport_parameters = parameter_writer.written(),
+    });
+
+    // A Version Negotiation packet listing version 2, and nothing else.
+    var bytes: [16]u8 = undefined;
+    bytes[0] = 0xc0;
+    bytes[1..5].* = .{ 0, 0, 0, 0 };
+    bytes[5] = 1;
+    bytes[6] = 0xaa;
+    bytes[7] = 0;
+    bytes[8..12].* = .{ 0x6b, 0x33, 0x43, 0xcf };
+    const response = (try packet.parse(bytes[0..12], 0)).version_negotiation;
+
+    // The answer is the version of a new attempt, not a switch in this one.
+    const action = try client.onVersionNegotiation(&response);
+    try testing.expectEqual(packet.Version.v2, action.negotiate);
+}
+
+test "RFC 9368 §4, a peer's version_information has to describe this connection" {
+    const dcid = [_]u8{ 0x71, 0x72, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78 };
+    const available = [_]u8{
+        0x6b, 0x33, 0x43, 0xcf,
+        0x00, 0x00, 0x00, 0x01,
+    };
+    const own: TransportParameters = .{
+        .version_information = .{ .chosen = .v1, .available = &available },
+    };
+    var own_bytes: [64]u8 = undefined;
+    var own_writer: Writer = .init(&own_bytes);
+    try TransportParameters.encode(&own_writer, own, .client);
+
+    var loss: LossTables = .{};
+    var client: Conn = .init(.{
+        .role = .client,
+        .loss = loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &dcid,
+        .source_connection_id = &.{0xc1},
+        .transport_parameters = own_writer.written(),
+    });
+
+    // The server's answer names the version in the long header, which this
+    // client offered.
+    var answer: TransportParameters = .{
+        .version_information = .{ .chosen = .v1, .available = &available },
+    };
+    try client.checkVersionInformation(&answer);
+
+    // A server that names another version than the long header carried is
+    // rewriting the negotiation, and §4 closes the connection.
+    var wrong: TransportParameters = .{
+        .version_information = .{ .chosen = .v2, .available = &available },
+    };
+    try testing.expectError(
+        error.VersionNegotiation,
+        client.checkVersionInformation(&wrong),
+    );
+
+    // Missing is a MAY for a client that did not react to a Version
+    // Negotiation packet.
+    var missing: TransportParameters = .{};
+    try client.checkVersionInformation(&missing);
+
+    // A server checks the client's Chosen Version against the version it parsed
+    // the first flight as, whichever role is doing the asking.
+    var server: Conn = .init(.{
+        .role = .server,
+        .loss = loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &.{0xc2},
+        .source_connection_id = &.{0xc3},
+    });
+    try server.checkVersionInformation(&answer);
+    try testing.expectError(
+        error.VersionNegotiation,
+        server.checkVersionInformation(&wrong),
+    );
+}
+
+test "RFC 9368 §4, Config.version_negotiated turns the two MAYs into MUSTs" {
+    const dcid = [_]u8{ 0x71, 0x72, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78 };
+    // The client's own list, in its preference order: version 2 first while
+    // version 1 is the one on the wire (§2.5).
+    const available = [_]u8{
+        0x6b, 0x33, 0x43, 0xcf,
+        0x00, 0x00, 0x00, 0x01,
+    };
+    const own: TransportParameters = .{
+        .version_information = .{ .chosen = .v1, .available = &available },
+    };
+    var own_bytes: [64]u8 = undefined;
+    var own_writer: Writer = .init(&own_bytes);
+    try TransportParameters.encode(&own_writer, own, .client);
+
+    var loss: LossTables = .{};
+    const base: Config = .{
+        .role = .client,
+        .loss = loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &dcid,
+        .source_connection_id = &.{0xc1},
+        .transport_parameters = own_writer.written(),
+    };
+    var missing: TransportParameters = .{};
+
+    // §4: a server MAY finish a handshake with no version_information at all,
+    // and a client that did not react to a Version Negotiation packet takes
+    // that MAY.
+    var quiet: Conn = .init(base);
+    try quiet.checkVersionInformation(&missing);
+
+    // The same client, marked as an attempt that followed a Version
+    // Negotiation packet. §8's exception still covers a version 1 client,
+    // because such a server predates RFC 9368 and cannot send the parameter.
+    var reacted: Conn = .init(.{
+        .role = base.role,
+        .version_negotiated = true,
+        .loss = loss.value(),
+        .original_destination_connection_id = base.original_destination_connection_id,
+        .destination_connection_id = base.destination_connection_id,
+        .source_connection_id = base.source_connection_id,
+        .transport_parameters = base.transport_parameters,
+    });
+    try reacted.checkVersionInformation(&missing);
+
+    // A version 2 attempt has no exception: the MUST is the error.
+    var reacted_v2: Conn = .init(.{
+        .role = base.role,
+        .version = .v2,
+        .version_negotiated = true,
+        .loss = loss.value(),
+        .original_destination_connection_id = base.original_destination_connection_id,
+        .destination_connection_id = base.destination_connection_id,
+        .source_connection_id = base.source_connection_id,
+        .transport_parameters = base.transport_parameters,
+    });
+    try testing.expectError(
+        error.VersionNegotiation,
+        reacted_v2.checkVersionInformation(&missing),
+    );
+
+    // §4's other MUST for a client that reacted: the server's Available
+    // Versions are replayed through the client's own choice. This client
+    // prefers version 2, so a server that lists version 2 as deployed while
+    // answering at version 1 is not the server it would have chosen.
+    const deployed = [_]u8{
+        0x00, 0x00, 0x00, 0x01,
+        0x6b, 0x33, 0x43, 0xcf,
+    };
+    var rewritten: TransportParameters = .{
+        .version_information = .{ .chosen = .v1, .available = &deployed },
+    };
+    try testing.expectError(
+        error.VersionNegotiation,
+        reacted.checkVersionInformation(&rewritten),
+    );
+
+    // A list that stops at version 1 is the one it would have chosen from.
+    var honest: TransportParameters = .{
+        .version_information = .{ .chosen = .v1, .available = deployed[0..4] },
+    };
+    try reacted.checkVersionInformation(&honest);
 }
 
 test "RFC 9000 §13.2.1, the acknowledgment summary lists the spaces in order" {
@@ -4586,6 +6026,7 @@ test "RFC 9000 §13.2.1, the acknowledgment summary lists the spaces in order" {
     installApp(&client, &server, client_secret, server_secret);
 
     var datagram: [512]u8 = undefined;
+    var close_frames: [64]u8 = undefined;
     var plaintext: [1400]u8 = undefined;
     var frames: [8]frame.Frame = undefined;
 
@@ -4607,12 +6048,11 @@ test "RFC 9000 §13.2.1, the acknowledgment summary lists the spaces in order" {
     try testing.expectEqualSlices(SpaceId, &.{.initial}, server.acksOwed(&one));
 
     // Answering the first space leaves only the second.
-    _ = try server.writeAck(.initial, &datagram, 0);
+    _ = try server.writeAck(.initial, &datagram, @intCast(datagram.len), 0);
     try testing.expectEqualSlices(SpaceId, &.{.app}, server.acksOwed(&due));
 
     // §10.2.2: a connection that has closed owes nothing at all.
-    var close_frames: [64]u8 = undefined;
-    _ = try server.close(.{ .error_code = 0, .reason = "done" }, &close_frames, &datagram, 0);
+    _ = try server.close(.{ .error_code = 0, .reason = "done" }, &close_frames, &datagram, @intCast(datagram.len), 0);
     try testing.expectEqual(@as(usize, 0), server.acksOwed(&due).len);
     try testing.expect(!server.ackOwed(.app));
 }
@@ -4763,12 +6203,124 @@ test "RFC 9000 §12.3, a Handshake packet opens in the handshake space" {
     // client can read it in (§13.2.1). It clears the client's own Handshake
     // record and leaves the Initial space alone, which is what makes the
     // acknowledgment land in the right space's loss state.
-    const ack_len = try server.writeAck(.handshake, &datagram, 0);
+    const ack_len = (try server.writeAck(.handshake, &datagram, @intCast(datagram.len), 0)).?;
     const at_client = try client.feed(datagram[0..ack_len], &plaintext, &frames, &stream_events, &report, 0);
     try testing.expectEqual(@as(usize, 0), at_client.frames.len);
     try testing.expectEqual(@as(usize, 1), report.ackedPackets().len);
     try testing.expectEqual(@as(usize, 0), client.handshake.?.recovery.inFlight().len);
     try testing.expectEqual(@as(?u64, null), client.initial.?.largest_received);
+}
+
+test "RFC 9000 §17.2, a long header with a reserved bit set is PROTOCOL_VIOLATION" {
+    var acked: [16]Recovery.SentPacket = undefined;
+    var lost: [16]Recovery.SentPacket = undefined;
+    var report: Recovery.Events = .init(&acked, &lost);
+    var stream_events: [16]StreamEvent = undefined;
+    const dcid = [_]u8{ 0x31, 0x31, 0x30, 0x30 };
+    var client_loss: LossTables = .{};
+    var client: Conn = .init(.{
+        .role = .client,
+        .loss = client_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &dcid,
+        .source_connection_id = &.{ 0xb1, 0xb2 },
+    });
+    var server_loss: LossTables = .{};
+    var server: Conn = .init(.{
+        .role = .server,
+        .loss = server_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &.{ 0xb1, 0xb2 },
+        .source_connection_id = &dcid,
+    });
+    const client_secret: [protection.secret_length]u8 = @splat(0xc1);
+    const server_secret: [protection.secret_length]u8 = @splat(0xc2);
+    installHandshake(&client, &server, client_secret, server_secret);
+
+    var datagram: [512]u8 = undefined;
+    var plaintext: [1400]u8 = undefined;
+    var frames: [8]frame.Frame = undefined;
+
+    // §17.2.2 and §17.2.4 name the same two bits, so one of each covers every
+    // long header that carries a packet number. Initial comes first: a Handshake
+    // packet makes a server discard its Initial keys (§17.2.2.1).
+    for ([_]SpaceId{ .initial, .handshake }) |id| {
+        const payload = pings(4);
+        const sent = try sealWithReservedBit(&client, id, &payload, &datagram);
+        // Unprotection is an XOR over the caller's bytes, so the second reader
+        // of this packet gets a copy of the bytes as they came off the wire.
+        var again: [512]u8 = undefined;
+        @memcpy(again[0..sent], datagram[0..sent]);
+
+        // Through the walk a server on a socket uses: the error is the
+        // connection's, so the packet is not counted as dropped.
+        var walk: Conn.Datagram = .init(datagram[0..sent]);
+        try testing.expectError(
+            error.ProtocolViolation,
+            walk.next(&server, &plaintext, &frames, &stream_events, &report, 0),
+        );
+        try testing.expectEqual(@as(u16, 0), walk.dropped);
+
+        // And through `feed`, the one-packet entry point.
+        try testing.expectError(
+            error.ProtocolViolation,
+            server.feed(again[0..sent], &plaintext, &frames, &stream_events, &report, 0),
+        );
+    }
+
+    // A refused packet was never received: nothing is owed an acknowledgment,
+    // no packet number was consumed, and nothing was handed to a stream.
+    try testing.expect(!server.ackOwed(.initial));
+    try testing.expect(!server.ackOwed(.handshake));
+    try testing.expectEqual(@as(?u64, null), server.initial.?.largest_received);
+    try testing.expectEqual(@as(?u64, null), server.handshake.?.largest_received);
+    try testing.expectEqual(@as(u64, 0), server.initial.?.next_packet_number);
+    try testing.expectEqual(@as(u64, 0), server.handshake.?.next_packet_number);
+}
+
+test "RFC 9000 §17.3.1, a 1-RTT packet with a reserved bit set is PROTOCOL_VIOLATION" {
+    var acked: [16]Recovery.SentPacket = undefined;
+    var lost: [16]Recovery.SentPacket = undefined;
+    var report: Recovery.Events = .init(&acked, &lost);
+    var stream_events: [16]StreamEvent = undefined;
+    const dcid = [_]u8{ 0x32, 0x32, 0x30, 0x30 };
+    var client_loss: LossTables = .{};
+    var client: Conn = .init(.{
+        .role = .client,
+        .loss = client_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &dcid,
+        .source_connection_id = &.{ 0xb3, 0xb4 },
+    });
+    var server_loss: LossTables = .{};
+    var server: Conn = .init(.{
+        .role = .server,
+        .loss = server_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &.{ 0xb3, 0xb4 },
+        .source_connection_id = &dcid,
+    });
+    const client_secret: [protection.secret_length]u8 = @splat(0xc3);
+    const server_secret: [protection.secret_length]u8 = @splat(0xc4);
+    installApp(&client, &server, client_secret, server_secret);
+
+    var datagram: [512]u8 = undefined;
+    var plaintext: [1400]u8 = undefined;
+    var frames: [8]frame.Frame = undefined;
+    const payload = pings(4);
+    const sent = try sealWithReservedBit(&client, .app, &payload, &datagram);
+
+    // §17.3.1's reserved mask is 0x18, which is beside the spin bit and the key
+    // phase rather than above them, so a check that used the long-header mask
+    // would read a packet with these bits set as valid.
+    var walk: Conn.Datagram = .init(datagram[0..sent]);
+    try testing.expectError(
+        error.ProtocolViolation,
+        walk.next(&server, &plaintext, &frames, &stream_events, &report, 0),
+    );
+    try testing.expectEqual(@as(u16, 0), walk.dropped);
+    try testing.expectEqual(@as(?u64, null), server.app.?.largest_received);
+    try testing.expect(!server.ackOwed(.app));
 }
 
 test "RFC 9000 §12.3, a space with no keys is an error and not a second kind of empty" {
@@ -4815,7 +6367,7 @@ test "RFC 9000 §12.3, a space with no keys is an error and not a second kind of
         0,
     ));
     try testing.expectError(error.NoKeys, server.writeFrames(.handshake, "\x01", &datagram, .data(0)));
-    try testing.expectError(error.NoKeys, server.writeAck(.app, &datagram, 0));
+    try testing.expectError(error.NoKeys, server.writeAck(.app, &datagram, @intCast(datagram.len), 0));
     // Nothing was recorded, so nothing is owed.
     try testing.expect(!server.ackOwed(.handshake));
     try testing.expect(!server.ackOwed(.app));
@@ -4911,7 +6463,7 @@ test "RFC 9000 §17.2.2.1, a packet for a discarded space is dropped and the con
 
     // And the server can still write: discarding a space does not take the
     // connection's identity or its packet number width with it.
-    const ack = try server.writeAck(.handshake, &datagram, 0);
+    const ack = (try server.writeAck(.handshake, &datagram, @intCast(datagram.len), 0)).?;
     const at_client = try client.feed(datagram[0..ack], &plaintext, &frames, &stream_events, &report, 0);
     try testing.expectEqual(@as(usize, 0), at_client.frames.len);
     try testing.expectEqual(@as(usize, 1), report.ackedPackets().len);
@@ -5044,7 +6596,7 @@ test "RFC 9000 §19.3, eight received ranges do not overflow the ACK path" {
 
     // And the same ACK still seals into a packet.
     var out: [512]u8 = undefined;
-    try testing.expect(try server.writeAck(.initial, &out, 0) > 0);
+    try testing.expect((try server.writeAck(.initial, &out, @intCast(out.len), 0)).? > 0);
 }
 
 test "RFC 9001 §4.9.2, a stub driver takes a client from Initial to 1-RTT" {
@@ -5119,7 +6671,7 @@ test "RFC 9001 §4.9.2, a stub driver takes a client from Initial to 1-RTT" {
 
     // The ClientHello leaves in an Initial packet, and the driver had this
     // endpoint's transport parameters before it produced that message (§8.2).
-    const first = (try client.writeHandshake(&payload, &datagram, 0)) orelse
+    const first = (try client.writeHandshake(&payload, &datagram, @intCast(datagram.len), 0)) orelse
         return error.TestUnexpectedResult;
     try testing.expect(client_stub.parameters_set);
     try testing.expectEqualSlices(
@@ -5149,7 +6701,7 @@ test "RFC 9001 §4.9.2, a stub driver takes a client from Initial to 1-RTT" {
     // The Finished bytes go out in a Handshake packet, in a space the machine
     // built from the driver's secrets. §17.2.2.1 then takes the client's
     // Initial keys, because its first Handshake packet has been sent.
-    const second = (try client.writeHandshake(&payload, &datagram, 0)) orelse
+    const second = (try client.writeHandshake(&payload, &datagram, @intCast(datagram.len), 0)) orelse
         return error.TestUnexpectedResult;
     try testing.expect(client.handshake != null);
     try testing.expectEqual(@as(?Space, null), client.initial);
@@ -5163,7 +6715,7 @@ test "RFC 9001 §4.9.2, a stub driver takes a client from Initial to 1-RTT" {
     try testing.expectEqual(@as(?Space, null), server.initial);
 
     // The driver has nothing left to send, and 1-RTT traffic flows both ways.
-    try testing.expect((try client.writeHandshake(&payload, &datagram, 0)) == null);
+    try testing.expect((try client.writeHandshake(&payload, &datagram, @intCast(datagram.len), 0)) == null);
     try testing.expectEqualStrings("h3", client.tls.?.alpn().?);
 
     const app_payload = pings(2);
@@ -5445,6 +6997,70 @@ test "RFC 9000 §18.2, a malformed parameter set is TRANSPORT_PARAMETER_ERROR" {
     try testing.expect(client.peer == null);
 }
 
+test "RFC 9000 §18.2, a maximum initial_max_data is a limit and not an error" {
+    // §18.2 puts no ceiling on initial_max_data or the three
+    // initial_max_stream_data_* values beyond §16's rule that a parameter is a
+    // variable-length integer, and the largest one is legal. It is adopted as a
+    // limit: nothing adds it to another number that could overflow, so a bound
+    // here would refuse a peer the RFC allows. initial_max_streams_* is the
+    // different case, because a count above 2^60 names a stream id that has no
+    // encoding.
+    var buffer: [256]u8 = undefined;
+    var fixture: AdoptionFixture = .init(AdoptionFixture.serverParameters(&buffer, .{
+        .initial_max_data = varint.max,
+        .initial_max_stream_data_bidi_remote = varint.max,
+        .initial_max_stream_data_uni = varint.max,
+        .initial_max_streams_bidi = 1,
+    }));
+    var client = fixture.client();
+    try client.installSpaces();
+    try testing.expectEqual(varint.max, client.peer.?.max_data);
+    try testing.expectEqual(varint.max, client.peer.?.stream_data.bidi_remote);
+
+    // The stream's own limit is the same number, taken whole.
+    const opened = try client.openStream(0);
+    try testing.expectEqual(varint.max, opened.send.limit);
+
+    // The whole window is available, and spending it lands exactly on the limit
+    // rather than wrapping past it.
+    try testing.expectEqual(varint.max, client.send_window.available());
+    try client.send_window.onSent(varint.max);
+    try testing.expectEqual(@as(u64, 0), client.send_window.available());
+    try testing.expectError(error.FlowControl, client.send_window.onSent(1));
+}
+
+test "RFC 9000 §4.6, initial_max_streams above 2^60 is TRANSPORT_PARAMETER_ERROR" {
+    // Everything a client must accept from a server, plus one count: §4.6
+    // makes the offending parameter the connection error, not some later
+    // frame. The count is appended by hand because the encoder refuses to
+    // write one this large.
+    var buffer: [128]u8 = undefined;
+    const identity = AdoptionFixture.serverParameters(&buffer, .{});
+    var writer: Writer = .init(buffer[identity.len..]);
+    try varint.write(&writer, 0x09); // initial_max_streams_uni
+    try varint.write(&writer, 8); // a value this large takes the 8-byte form
+    try varint.write(&writer, max_streams + 1);
+
+    var fixture: AdoptionFixture = .init(buffer[0 .. identity.len + writer.pos]);
+    var client = fixture.client();
+    try testing.expectError(error.TransportParameter, client.installSpaces());
+    // TRANSPORT_PARAMETER_ERROR is the close code the io layer gives that
+    // error, and nothing was adopted from the parameters that carried it.
+    try testing.expect(client.peer == null);
+
+    // The same bytes with the boundary count are adopted, so the refusal was
+    // the count and not the shape it arrived in. 2^60 streams of one kind end
+    // at id 2^62 - 1, which is the largest stream id there is.
+    var at_boundary: Writer = .init(buffer[identity.len..]);
+    try varint.write(&at_boundary, 0x09);
+    try varint.write(&at_boundary, 8);
+    try varint.write(&at_boundary, max_streams);
+    var accepted: AdoptionFixture = .init(buffer[0 .. identity.len + at_boundary.pos]);
+    var second = accepted.client();
+    try second.installSpaces();
+    try testing.expectEqual(max_streams, second.peer.?.max_streams.uni);
+}
+
 test "RFC 9000 §18.2, the peer's parameters carry their defaults and units" {
     const decoded: TransportParameters = .{
         .max_idle_timeout = 30_000,
@@ -5515,6 +7131,23 @@ test "RFC 9000 §18.2, the parameters this endpoint sends must agree with its co
         .initial_max_data = 4096,
     });
     try testing.expect(ownParametersAgree(&conn));
+
+    // RFC 9287 §3: advertising `grease_quic_bit` and accepting a clear QUIC bit
+    // are one obligation, so either half on its own is a configuration that
+    // closes a peer that did nothing wrong.
+    conn.transport_parameters = encodeParameters(&buffer, .server, .{
+        .initial_source_connection_id = &dcid,
+        .initial_max_data = 4096,
+        .grease_quic_bit = true,
+    });
+    try testing.expect(!ownParametersAgree(&conn));
+    conn.grease_quic_bit = true;
+    try testing.expect(ownParametersAgree(&conn));
+    conn.transport_parameters = encodeParameters(&buffer, .server, .{
+        .initial_source_connection_id = &dcid,
+        .initial_max_data = 4096,
+    });
+    try testing.expect(!ownParametersAgree(&conn));
 }
 
 test "RFC 9000 §13.3, a server sends HANDSHAKE_DONE once its handshake is confirmed" {
@@ -5552,7 +7185,8 @@ test "RFC 9000 §13.3, a server sends HANDSHAKE_DONE once its handshake is confi
     // client the frame that says so.
     stub.confirmed = true;
     try testing.expect(server.handshakeConfirmed());
-    const sent = (try server.writeConfirmation(&datagram, 0)) orelse return error.TestUnexpectedResult;
+    const sent = (try server.writeConfirmation(&datagram, @intCast(datagram.len), 0)) orelse
+        return error.TestUnexpectedResult;
 
     // The client reads it as HANDSHAKE_DONE, which is what confirms its side.
     try testing.expect(!client.handshakeConfirmed());
@@ -5567,7 +7201,7 @@ test "RFC 9000 §13.3, a server sends HANDSHAKE_DONE once its handshake is confi
     try testing.expect(in_flight[0].ack_eliciting and in_flight[0].in_flight);
 
     // It goes out once.
-    try testing.expectEqual(@as(?u32, null), try server.writeConfirmation(&datagram, 0));
+    try testing.expectEqual(@as(?u32, null), try server.writeConfirmation(&datagram, @intCast(datagram.len), 0));
     try testing.expectEqual(@as(u64, 1), server.app.?.next_packet_number);
 }
 
@@ -5599,7 +7233,7 @@ test "RFC 9000 §13.3, a client never sends HANDSHAKE_DONE" {
     client.handshake_done = true;
     try testing.expect(client.handshakeConfirmed());
     var datagram: [512]u8 = undefined;
-    try testing.expectEqual(@as(?u32, null), try client.writeConfirmation(&datagram, 0));
+    try testing.expectEqual(@as(?u32, null), try client.writeConfirmation(&datagram, @intCast(datagram.len), 0));
     try testing.expectEqual(@as(u64, 0), client.app.?.next_packet_number);
 }
 
@@ -5628,17 +7262,17 @@ test "RFC 9000 §13.3, HANDSHAKE_DONE is not sent before confirmation" {
     // No 1-RTT keys yet, confirmed or not: nothing to seal it in.
     var datagram: [512]u8 = undefined;
     stub.confirmed = true;
-    try testing.expectEqual(@as(?u32, null), try server.writeConfirmation(&datagram, 0));
+    try testing.expectEqual(@as(?u32, null), try server.writeConfirmation(&datagram, @intCast(datagram.len), 0));
 
     // Keys, but the handshake is not complete: still nothing owed.
     installApp(&client, &server, @splat(0xae), @splat(0xaf));
     stub.confirmed = false;
-    try testing.expectEqual(@as(?u32, null), try server.writeConfirmation(&datagram, 0));
+    try testing.expectEqual(@as(?u32, null), try server.writeConfirmation(&datagram, @intCast(datagram.len), 0));
     try testing.expectEqual(@as(u64, 0), server.app.?.next_packet_number);
 
     // Confirmation after the first call is not lost to it having been asked.
     stub.confirmed = true;
-    try testing.expect((try server.writeConfirmation(&datagram, 0)) != null);
+    try testing.expect((try server.writeConfirmation(&datagram, @intCast(datagram.len), 0)) != null);
 }
 
 test "RFC 9000 §19.20, only a server sends HANDSHAKE_DONE" {
@@ -5699,6 +7333,385 @@ test "RFC 9000 §19.20, only a server sends HANDSHAKE_DONE" {
     ));
 }
 
+test "RFC 9287 §3.1, the QUIC bit is cleared only after the peer offers it" {
+    const dcid = [_]u8{ 0xc7, 0xc8 };
+    const client_cid = [_]u8{0xc9};
+    var stub: seam.Stub = .{};
+
+    // No driver: the only peer limits that can exist are preseeded ones, and
+    // §3.1 makes those worthless as a license. This is also what a caller gets
+    // if it flips `grease_outbound` after construction, which is why the check
+    // is not only the assertion in `init`.
+    var driverless_loss: LossTables = .{};
+    var driverless: Conn = .init(.{
+        .role = .client,
+        .loss = driverless_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &dcid,
+        .source_connection_id = &client_cid,
+    });
+    driverless.grease_outbound = true;
+    driverless.adopt(.{ .grease_quic_bit = true });
+    try testing.expect(!driverless.clearsQuicBit());
+
+    // A client may not clear its first flight without a NEW_TOKEN, so the window
+    // before the peer's parameters is closed on purpose.
+    var willing_loss: LossTables = .{};
+    var willing: Conn = .init(.{
+        .role = .client,
+        .loss = willing_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &dcid,
+        .source_connection_id = &client_cid,
+        .tls = stub.driver(),
+        .grease_outbound = true,
+    });
+    try testing.expect(!willing.clearsQuicBit());
+    willing.adopt(.{ .grease_quic_bit = true });
+    try testing.expect(willing.clearsQuicBit());
+
+    // The peer not offering it is the answer the extension exists to respect.
+    var quiet_loss: LossTables = .{};
+    var quiet: Conn = .init(.{
+        .role = .client,
+        .loss = quiet_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &dcid,
+        .source_connection_id = &client_cid,
+        .tls = stub.driver(),
+        .grease_outbound = true,
+    });
+    quiet.adopt(.{});
+    try testing.expect(!quiet.clearsQuicBit());
+
+    // And an endpoint that drew the other coin never clears, offer or not.
+    var plain_loss: LossTables = .{};
+    var plain: Conn = .init(.{
+        .role = .client,
+        .loss = plain_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &dcid,
+        .source_connection_id = &client_cid,
+        .tls = stub.driver(),
+    });
+    plain.adopt(.{ .grease_quic_bit = true });
+    try testing.expect(!plain.clearsQuicBit());
+}
+
+test "RFC 9287 §3.1, the gate holds on the wire in both spaces and both roles" {
+    const dcid = [_]u8{ 0xd1, 0xd2 };
+    const peer_cid = [_]u8{0xd3};
+    const secret: [protection.secret_length]u8 = @splat(0x17);
+    const keys = protection.deriveKeys(&secret, .aes_128_gcm, .v1) catch unreachable;
+    var stub: seam.Stub = .{};
+
+    var payload: [16]u8 = undefined;
+    var writer: Writer = .init(&payload);
+    try frame.write(&writer, .{ .ping = {} });
+
+    // Sends one Handshake packet and reports whether its QUIC bit is set. The
+    // Handshake space is the one a greasing endpoint can move first: it opens
+    // long headers, and a client's Initial is the flight §3.1 protects.
+    const BitProbe = struct {
+        fn send(conn: *Conn) !bool {
+            var datagram: [1400]u8 = undefined;
+            var payload_local: [16]u8 = undefined;
+            var w: Writer = .init(&payload_local);
+            try frame.write(&w, .{ .ping = {} });
+            const sent = try conn.writeFrames(.handshake, w.written(), &datagram, .data(0));
+            try testing.expect(sent > 0);
+            return datagram[0] & 0x40 != 0;
+        }
+    };
+
+    // Before any peer parameters: set, for both roles.
+    var client_loss: LossTables = .{};
+    var client: Conn = .init(.{
+        .role = .client,
+        .loss = client_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &dcid,
+        .source_connection_id = &peer_cid,
+        .tls = stub.driver(),
+        .grease_outbound = true,
+    });
+    plantSpace(&client, .handshake, keys, keys);
+    try testing.expect(try BitProbe.send(&client));
+
+    // The peer did not advertise it, so it is still set.
+    client.adopt(.{});
+    try testing.expect(try BitProbe.send(&client));
+
+    // The peer did advertise it: cleared.
+    var greasing_loss: LossTables = .{};
+    var greasing: Conn = .init(.{
+        .role = .client,
+        .loss = greasing_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &dcid,
+        .source_connection_id = &peer_cid,
+        .tls = stub.driver(),
+        .grease_outbound = true,
+    });
+    plantSpace(&greasing, .handshake, keys, keys);
+    greasing.adopt(.{ .grease_quic_bit = true });
+    try testing.expect(!try BitProbe.send(&greasing));
+
+    // A server is the timing rule that matters most: "A server MUST set the QUIC
+    // Bit to 0 only after processing transport parameters from a client."
+    var server_loss: LossTables = .{};
+    var server: Conn = .init(.{
+        .role = .server,
+        .loss = server_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &peer_cid,
+        .source_connection_id = &dcid,
+        .tls = stub.driver(),
+        .grease_outbound = true,
+    });
+    plantSpace(&server, .handshake, keys, keys);
+    try testing.expect(try BitProbe.send(&server));
+    server.adopt(.{ .grease_quic_bit = true });
+    try testing.expect(!try BitProbe.send(&server));
+}
+
+test "RFC 9287 §3.1, a greased packet is accepted by an endpoint that advertised the parameter" {
+    const dcid = [_]u8{ 0xca, 0xcb };
+    const client_cid = [_]u8{0xcc};
+    var stub: seam.Stub = .{};
+    var client_loss: LossTables = .{};
+    var client: Conn = .init(.{
+        .role = .client,
+        .loss = client_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &dcid,
+        .source_connection_id = &client_cid,
+        // A driver is what makes the peer's parameters inbound; without one this
+        // endpoint could not grease at all (§3.1's provenance rule).
+        .tls = stub.driver(),
+        .grease_outbound = true,
+    });
+    var server_loss: LossTables = .{};
+    var server: Conn = .init(.{
+        .role = .server,
+        .loss = server_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &client_cid,
+        .source_connection_id = &dcid,
+        // The server advertised, so it owes the peer this tolerance.
+        .grease_quic_bit = true,
+        .transport_parameters = identityParameters(.server, &dcid, &dcid),
+    });
+    installApp(&client, &server, @splat(0xcd), @splat(0xce));
+    // The handshake is what delivers the peer's parameters, and §3.1 makes them
+    // the license to grease. A preseeded `Config.peer` cannot stand in for this:
+    // it says nothing about what the peer advertised on this connection.
+    client.adopt(.{ .grease_quic_bit = true });
+    try testing.expect(client.clearsQuicBit());
+
+    var acked: [16]Recovery.SentPacket = undefined;
+    var lost: [16]Recovery.SentPacket = undefined;
+    var report: Recovery.Events = .init(&acked, &lost);
+    var stream_events: [16]StreamEvent = undefined;
+    var datagram: [512]u8 = undefined;
+    var plaintext: [1400]u8 = undefined;
+    var frames: [8]frame.Frame = undefined;
+    var payload: [16]u8 = undefined;
+    var writer: Writer = .init(&payload);
+    try frame.write(&writer, .{ .ping = {} });
+
+    const sent = try client.writeFrames(.app, writer.written(), &datagram, .data(0));
+    // The bit is clear in the wire bytes, and the receiver's parser would have
+    // refused it if the advertisement were not there.
+    try testing.expectEqual(@as(u8, 0), datagram[0] & 0x40);
+    const opened = try server.feed(datagram[0..sent], &plaintext, &frames, &stream_events, &report, 0);
+    try testing.expectEqual(@as(usize, 1), opened.frames.len);
+}
+
+test "RFC 9221 §3, a DATAGRAM the parameter never allowed is PROTOCOL_VIOLATION" {
+    const dcid = [_]u8{ 0xb2, 0xb3 };
+    const client_cid = [_]u8{0xb4};
+    var client_loss: LossTables = .{};
+    var client: Conn = .init(.{
+        .role = .client,
+        .loss = client_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &dcid,
+        .source_connection_id = &client_cid,
+    });
+    // The receiver advertises only its identity, so it never sent 0x20.
+    var server_loss: LossTables = .{};
+    var server: Conn = .init(.{
+        .role = .server,
+        .loss = server_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &client_cid,
+        .source_connection_id = &dcid,
+        .transport_parameters = identityParameters(.server, &dcid, &dcid),
+    });
+    installApp(&client, &server, @splat(0xb5), @splat(0xb6));
+
+    var acked: [16]Recovery.SentPacket = undefined;
+    var lost: [16]Recovery.SentPacket = undefined;
+    var report: Recovery.Events = .init(&acked, &lost);
+    var stream_events: [16]StreamEvent = undefined;
+    var datagram: [512]u8 = undefined;
+    var plaintext: [1400]u8 = undefined;
+    var frames: [8]frame.Frame = undefined;
+    var payload: [16]u8 = undefined;
+    var writer: Writer = .init(&payload);
+    try frame.write(&writer, .{ .datagram = .{ .data = "hi", .length_present = false } });
+
+    // §3: "An endpoint that receives a DATAGRAM frame when it has not
+    // indicated support via the transport parameter MUST terminate the
+    // connection with an error of type PROTOCOL_VIOLATION."
+    const sent = try client.writeFrames(.app, writer.written(), &datagram, .data(0));
+    try testing.expectError(error.ProtocolViolation, server.feed(
+        datagram[0..sent],
+        &plaintext,
+        &frames,
+        &stream_events,
+        &report,
+        0,
+    ));
+}
+
+test "RFC 9221 §3, a DATAGRAM larger than the value sent is PROTOCOL_VIOLATION" {
+    const dcid = [_]u8{ 0xb7, 0xb8 };
+    const client_cid = [_]u8{0xb9};
+    var client_loss: LossTables = .{};
+    var client: Conn = .init(.{
+        .role = .client,
+        .loss = client_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &dcid,
+        .source_connection_id = &client_cid,
+    });
+    // The server will accept a ten-byte DATAGRAM frame, counted whole.
+    var params_buffer: [64]u8 = undefined;
+    var server_loss: LossTables = .{};
+    var server: Conn = .init(.{
+        .role = .server,
+        .loss = server_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &client_cid,
+        .source_connection_id = &dcid,
+        .transport_parameters = encodeParameters(&params_buffer, .server, .{
+            .initial_source_connection_id = &dcid,
+            .max_datagram_frame_size = 10,
+        }),
+    });
+    installApp(&client, &server, @splat(0xba), @splat(0xbb));
+
+    var acked: [16]Recovery.SentPacket = undefined;
+    var lost: [16]Recovery.SentPacket = undefined;
+    var report: Recovery.Events = .init(&acked, &lost);
+    var stream_events: [16]StreamEvent = undefined;
+    var datagram: [512]u8 = undefined;
+    var plaintext: [1400]u8 = undefined;
+    var frames: [8]frame.Frame = undefined;
+    var payload: [32]u8 = undefined;
+
+    // §3: the limit includes the frame type and the Length field, so type 0x31
+    // plus a one-byte Length plus eight bytes of data is exactly ten and is
+    // delivered to the caller like any other frame with no home in the machine.
+    var writer: Writer = .init(&payload);
+    try frame.write(&writer, .{ .datagram = .{ .data = "12345678", .length_present = true } });
+    try testing.expectEqual(@as(usize, 10), writer.written().len);
+    var sent = try client.writeFrames(.app, writer.written(), &datagram, .data(0));
+    const opened = try server.feed(
+        datagram[0..sent],
+        &plaintext,
+        &frames,
+        &stream_events,
+        &report,
+        0,
+    );
+    try testing.expectEqual(@as(usize, 1), opened.frames.len);
+    try testing.expect(std.meta.activeTag(opened.frames[0]) == .datagram);
+    try testing.expectEqualStrings("12345678", opened.frames[0].datagram.data);
+    // §5.2: a DATAGRAM is ack-eliciting even though it is never retransmitted.
+    try testing.expect(opened.ack_eliciting);
+    // §5.3: it contributes nothing to flow control. A change that routed the
+    // datagram through the data-limit accounting would move this number.
+    try testing.expectEqual(@as(u64, 0), server.receive_window.used);
+
+    // One more byte of data is eleven bytes of frame, and the same size rule
+    // refuses it: this endpoint said ten.
+    var over: Writer = .init(&payload);
+    try frame.write(&over, .{ .datagram = .{ .data = "123456789", .length_present = true } });
+    sent = try client.writeFrames(.app, over.written(), &datagram, .data(0));
+    try testing.expectError(error.ProtocolViolation, server.feed(
+        datagram[0..sent],
+        &plaintext,
+        &frames,
+        &stream_events,
+        &report,
+        0,
+    ));
+
+    // The 0x30 form counts its type byte too: ten bytes of data are eleven
+    // bytes of frame, so the advertised ten refuses it as well.
+    var no_length: Writer = .init(&payload);
+    try frame.write(&no_length, .{ .datagram = .{ .data = "0123456789", .length_present = false } });
+    try testing.expectEqual(@as(usize, 11), no_length.written().len);
+    sent = try client.writeFrames(.app, no_length.written(), &datagram, .data(0));
+    try testing.expectError(error.ProtocolViolation, server.feed(
+        datagram[0..sent],
+        &plaintext,
+        &frames,
+        &stream_events,
+        &report,
+        0,
+    ));
+}
+
+test "RFC 9221 §5, a DATAGRAM belongs to the application space" {
+    const dcid = [_]u8{ 0xbc, 0xbd };
+    const client_cid = [_]u8{0xbe};
+    var client_loss: LossTables = .{};
+    var client: Conn = .init(.{
+        .role = .client,
+        .loss = client_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &dcid,
+        .source_connection_id = &client_cid,
+    });
+    var server_loss: LossTables = .{};
+    var server: Conn = .init(.{
+        .role = .server,
+        .loss = server_loss.value(),
+        .original_destination_connection_id = &dcid,
+        .destination_connection_id = &client_cid,
+        .source_connection_id = &dcid,
+    });
+
+    var acked: [16]Recovery.SentPacket = undefined;
+    var lost: [16]Recovery.SentPacket = undefined;
+    var report: Recovery.Events = .init(&acked, &lost);
+    var stream_events: [16]StreamEvent = undefined;
+    var datagram: [512]u8 = undefined;
+    var plaintext: [1400]u8 = undefined;
+    var frames: [8]frame.Frame = undefined;
+    var payload: [16]u8 = undefined;
+    var writer: Writer = .init(&payload);
+    try frame.write(&writer, .{ .datagram = .{ .data = "hi", .length_present = true } });
+
+    // §5: DATAGRAM frames "MUST be protected with either 0-RTT or 1-RTT keys",
+    // and the space check comes before the parameter check: this server never
+    // advertised one, yet an Initial-space frame is the wrong space, not a
+    // size violation.
+    const sent = try client.writeFrames(.initial, writer.written(), &datagram, .data(0));
+    try testing.expectError(error.WrongFrameSpace, server.feed(
+        datagram[0..sent],
+        &plaintext,
+        &frames,
+        &stream_events,
+        &report,
+        0,
+    ));
+}
+
 test "RFC 9000 §20.1, a driver failure carries the CRYPTO_ERROR to close with" {
     const dcid = [_]u8{0x81};
     var stub: seam.Stub = .{ .fail_next = true, .failure = 0x100 + 80 };
@@ -5717,7 +7730,10 @@ test "RFC 9000 §20.1, a driver failure carries the CRYPTO_ERROR to close with" 
     var frames: [1400]u8 = undefined;
     // The alert is one error, and the code the caller closes with is the
     // CRYPTO_ERROR value the driver named, not a table of alerts here.
-    try testing.expectError(error.HandshakeFailed, client.writeHandshake(&frames, &datagram, 0));
+    try testing.expectError(
+        error.HandshakeFailed,
+        client.writeHandshake(&frames, &datagram, @intCast(datagram.len), 0),
+    );
     try testing.expectEqual(@as(u64, 0x150), client.tls.?.errorCode());
 }
 
@@ -5815,7 +7831,7 @@ test "an endpoint with no driver has no handshake to write" {
     var datagram: [1400]u8 = undefined;
     var frames: [1400]u8 = undefined;
     try conn.installSpaces();
-    try testing.expect((try conn.writeHandshake(&frames, &datagram, 0)) == null);
+    try testing.expect((try conn.writeHandshake(&frames, &datagram, @intCast(datagram.len), 0)) == null);
 }
 
 test "RFC 9000 §19.6, CRYPTO frames that arrive out of order reach the driver in order" {
@@ -7037,7 +9053,7 @@ test "RFC 9000 §4.2, reading a ring is what makes a window raise due" {
     try testing.expectEqual(@as(u64, 64), server.receive_window.limit);
     try testing.expectEqual(@as(u64, 64), entry.recv.limit);
 
-    _ = (try server.writeFlowControl(&owed, &payload, &datagram, 0)) orelse
+    _ = (try server.writeFlowControl(&owed, &payload, &datagram, @intCast(datagram.len), 0)) orelse
         return error.TestUnexpectedResult;
     try testing.expectEqual(@as(u64, 124), server.receive_window.limit);
     try testing.expectEqual(@as(u64, 124), entry.recv.limit);
@@ -7920,7 +9936,7 @@ test "RFC 9002 §6.1.1, an acknowledgment is what declares the gap lost" {
 
     const fourth = try client.writeFrames(.initial, &pings(1), &datagram, .data(ms(10)));
     _ = try server.feed(datagram[0..fourth], &plaintext, &frames, &stream_events, &report, ms(20));
-    const ack_len = try server.writeAck(.initial, &datagram, ms(20));
+    const ack_len = (try server.writeAck(.initial, &datagram, @intCast(datagram.len), ms(20))).?;
 
     // §6.1.1: three packets newer than 0 are not needed; one acknowledgment of
     // packet 3 with nothing else in flight puts packet 0 outside the threshold.
@@ -8037,7 +10053,7 @@ test "a loss configuration with an empty table is refused" {
     try testing.expect(!lossTablesValid(no_records));
 }
 
-test "RFC 9000 §19.3.1, an acknowledgment of a packet never sent is a connection error" {
+test "RFC 9000 §13.1, an acknowledgment of a packet never sent is PROTOCOL_VIOLATION" {
     const dcid = [_]u8{ 0x81, 0x82 };
     var client_loss: LossTables = .{};
     var adopted_cid: [20]u8 = undefined;
@@ -8071,10 +10087,10 @@ test "RFC 9000 §19.3.1, an acknowledgment of a packet never sent is a connectio
     _ = try client.writeFrames(.initial, &pings(1), &datagram, .data(0));
     server.initial.?.largest_received = 6;
     server.initial.?.record(6);
-    const ack_len = try server.writeAck(.initial, &datagram, 0);
+    const ack_len = (try server.writeAck(.initial, &datagram, @intCast(datagram.len), 0)).?;
 
     try testing.expectError(
-        error.InvalidAckRange,
+        error.ProtocolViolation,
         client.feed(datagram[0..ack_len], &plaintext, &frames, &stream_events, &report, 0),
     );
     // The acknowledgement was refused before the estimator moved.
@@ -8230,11 +10246,11 @@ test "RFC 9000 §10.2.1, a close is written once and nothing is processed after 
 
     // Only the Initial space has keys, so that is where the close goes: §10.2.1
     // asks for the highest-numbered space this endpoint can protect a packet in.
-    const length = try client.close(.{
+    const length = (try client.close(.{
         .error_code = error_code.Transport.protocol_violation.toInt(),
         .frame_type = 0x08,
         .reason = "bad frames",
-    }, &scratch, &datagram, 0);
+    }, &scratch, &datagram, @intCast(datagram.len), 0)).?;
     try testing.expectEqual(State.closing, client.state);
     // §13.2.1 and §7.1 of RFC 9002: a CONNECTION_CLOSE alone is neither
     // ack-eliciting nor in flight, so nothing in the sent table will ever be
@@ -8270,16 +10286,16 @@ test "RFC 9000 §10.2.1, a close is written once and nothing is processed after 
         error.Closed,
         server.writeFrames(.initial, &pings(1), &datagram, .data(0)),
     );
-    try testing.expectError(error.Closed, server.writeAck(.initial, &datagram, 0));
+    try testing.expectError(error.Closed, server.writeAck(.initial, &datagram, @intCast(datagram.len), 0));
     try testing.expect(!server.ackOwed(.initial));
 
     // §10.2.1: a closing endpoint answers a packet that arrives too late. The
     // answer is another CONNECTION_CLOSE, and it is the one write a closed
     // connection still makes. §10.2.2: a draining one sends nothing at all.
-    try testing.expect(try client.close(.{ .error_code = 0 }, &scratch, &datagram, 0) > 0);
+    try testing.expect((try client.close(.{ .error_code = 0 }, &scratch, &datagram, @intCast(datagram.len), 0)).? > 0);
     try testing.expectError(
         error.Closed,
-        server.close(.{ .error_code = 0 }, &scratch, &datagram, 0),
+        server.close(.{ .error_code = 0 }, &scratch, &datagram, @intCast(datagram.len), 0),
     );
     // A stream segment is not consumed by a connection that cannot send it.
     var described: [1]Written = undefined;
@@ -8294,7 +10310,7 @@ test "RFC 9000 §10.2.1, a close is written once and nothing is processed after 
             .now = 0,
         }),
     );
-    try testing.expectError(error.Closed, client.writeHandshake(&scratch, &datagram, 0));
+    try testing.expectError(error.Closed, client.writeHandshake(&scratch, &datagram, @intCast(datagram.len), 0));
 }
 
 test "RFC 9000 §19.19, an application close carries the application's code" {
@@ -8330,7 +10346,13 @@ test "RFC 9000 §19.19, an application close carries the application's code" {
 
     // 1-RTT keys exist, so the close goes there and the peer reads it in the
     // application space (§10.2.1).
-    const length = try client.close(.{ .application = true, .error_code = 0x42 }, &scratch, &datagram, 0);
+    const length = (try client.close(
+        .{ .application = true, .error_code = 0x42 },
+        &scratch,
+        &datagram,
+        @intCast(datagram.len),
+        0,
+    )).?;
     const opened = try server.feed(datagram[0..length], &plaintext, &frames, &stream_events, &report, 0);
     try testing.expectEqual(.app, opened.space);
     const received = opened.frames[0].connection_close;
@@ -8405,6 +10427,40 @@ fn installHandshake(
     installPaired(client, server, .handshake, client_secret, server_secret);
 }
 
+/// One packet `sender` seals with a reserved bit of byte 0 set: the header a
+/// peer that got §17.2 or §17.3.1 wrong puts on the wire.
+///
+/// The reserved bits are inside the AEAD's header, so they are set before
+/// protection and sealed over, not flipped afterwards: a header protection mask
+/// is an XOR, and setting them on the unprotected byte is what survives it. The
+/// low bit of each mask (0x04 for a long header, 0x08 for a short one) is used,
+/// because one bit set is enough to make the header invalid.
+fn sealWithReservedBit(sender: *Conn, id: SpaceId, payload: []const u8, out: []u8) Error!u32 {
+    const pn: u64 = 0;
+    const pn_len: u3 = 2;
+    var writer: Writer = .init(out);
+    const pn_offset = switch (id) {
+        .initial, .handshake => (try packet.writeLong(&writer, .{
+            .kind = if (id == .initial) .initial else .handshake,
+            .version = sender.version,
+            .destination_connection_id = sender.destination_connection_id,
+            .source_connection_id = sender.source_connection_id,
+            .packet_number_len = pn_len,
+            .body_len = @as(u32, pn_len) + @as(u32, @intCast(payload.len)) + protection.tag_length,
+        })).packet_number,
+        .app => (try packet.writeShort(&writer, .{
+            .destination_connection_id = sender.destination_connection_id,
+            .packet_number_len = pn_len,
+        })).packet_number,
+    };
+    try packet_number.write(&writer, pn, pn_len);
+
+    out[0] |= if (out[0] & 0x80 != 0) 0x04 else 0x08;
+
+    const space = try sender.spaceFor(id);
+    return protection.sealPacket(&space.send_keys, pn, pn_offset, pn_len, payload, out);
+}
+
 fn installApp(
     client: *Conn,
     server: *Conn,
@@ -8421,8 +10477,8 @@ fn installPaired(
     client_secret: [protection.secret_length]u8,
     server_secret: [protection.secret_length]u8,
 ) void {
-    const client_keys = protection.deriveKeys(&client_secret, .aes_128_gcm) catch unreachable;
-    const server_keys = protection.deriveKeys(&server_secret, .aes_128_gcm) catch unreachable;
+    const client_keys = protection.deriveKeys(&client_secret, .aes_128_gcm, .v1) catch unreachable;
+    const server_keys = protection.deriveKeys(&server_secret, .aes_128_gcm, .v1) catch unreachable;
     plantSpace(client, id, client_keys, server_keys);
     plantSpace(server, id, server_keys, client_keys);
 }
@@ -8439,7 +10495,7 @@ fn loseOldest(sender: *Conn, receiver: *Conn, report: *Recovery.Events) !void {
     _ = try sender.writeFrames(.app, &pings(1), &datagram, .data(0));
     const last = try sender.writeFrames(.app, &pings(1), &datagram, .data(0));
     _ = try receiver.feed(datagram[0..last], &plaintext, &frames, &stream_events, report, 0);
-    const ack = try receiver.writeAck(.app, &datagram, 0);
+    const ack = (try receiver.writeAck(.app, &datagram, @intCast(datagram.len), 0)).?;
     _ = try sender.feed(datagram[0..ack], &plaintext, &frames, &stream_events, report, 0);
 }
 
@@ -8550,7 +10606,7 @@ test "RFC 9000 §13.3, lost STREAM data is sent again at the same offset" {
 
     // The retransmission's acknowledgment is what ends the stream (§3.1): the
     // machine hands the recorded range back to the stream it came from.
-    const ack = try f.server.writeAck(.app, &f.datagram, 0);
+    const ack = (try f.server.writeAck(.app, &f.datagram, @intCast(f.datagram.len), 0)).?;
     _ = try f.client.feed(f.datagram[0..ack], &plaintext, &frames, &stream_events, &f.report, 0);
     try testing.expectEqual(SendStream.State.data_recvd, entry.send.state);
 }
@@ -8573,7 +10629,7 @@ test "RFC 9000 §3.1, a lone FIN lost after its bytes were acknowledged goes aga
     try testing.expectEqual(Written{ .stream_id = 0, .offset = 4, .length = 0, .fin = true }, fin.frames[0]);
 
     // Every byte is acknowledged and the FIN is not: the stream is not over.
-    const ack = try f.server.writeAck(.app, &f.datagram, 0);
+    const ack = (try f.server.writeAck(.app, &f.datagram, @intCast(f.datagram.len), 0)).?;
     _ = try f.client.feed(f.datagram[0..ack], &plaintext, &frames, &stream_events, &f.report, 0);
     try testing.expectEqual(SendStream.State.data_sent, entry.send.state);
 
@@ -8586,7 +10642,7 @@ test "RFC 9000 §3.1, a lone FIN lost after its bytes were acknowledged goes aga
     // The peer learns the stream ended, and its acknowledgment ends it here.
     _ = try f.server.feed(f.datagram[0..again.length], &plaintext, &frames, &stream_events, &f.report, 0);
     try testing.expectEqual(ReceiveStream.State.data_recvd, f.server.stream(0).?.recv.state);
-    const last = try f.server.writeAck(.app, &f.datagram, 0);
+    const last = (try f.server.writeAck(.app, &f.datagram, @intCast(f.datagram.len), 0)).?;
     _ = try f.client.feed(f.datagram[0..last], &plaintext, &frames, &stream_events, &f.report, 0);
     try testing.expectEqual(SendStream.State.data_recvd, entry.send.state);
 }
@@ -8624,7 +10680,7 @@ test "RFC 9000 §13.3, a loss the caller's timer declares is handed over once" {
     const ms = Recovery.ms;
     const later = try f.client.writeFrames(.app, &pings(1), &f.datagram, .data(0));
     _ = try f.server.feed(f.datagram[0..later], &plaintext, &frames, &stream_events, &f.report, 0);
-    const ack = try f.server.writeAck(.app, &f.datagram, 0);
+    const ack = (try f.server.writeAck(.app, &f.datagram, @intCast(f.datagram.len), 0)).?;
     _ = try f.client.feed(f.datagram[0..ack], &plaintext, &frames, &stream_events, &f.report, ms(100));
     try testing.expectEqual(@as(usize, 0), f.report.lostPackets().len);
 
@@ -8674,7 +10730,7 @@ test "RFC 9002 A.5, the STREAM record table is NoSpace before anything is sealed
     _ = try f.server.feed(f.datagram[0..ping], &plaintext, &frames, &stream_events, &f.report, 0);
     f.server.app.?.record(0);
     f.server.app.?.record(1);
-    const ack = try f.server.writeAck(.app, &f.datagram, 0);
+    const ack = (try f.server.writeAck(.app, &f.datagram, @intCast(f.datagram.len), 0)).?;
     _ = try f.client.feed(f.datagram[0..ack], &plaintext, &frames, &stream_events, &f.report, 0);
     const next = (try f.client.writeStreams(f.packing(512))) orelse return error.TestUnexpectedResult;
     try testing.expectEqual(@as(u64, 6), next.frames[0].offset);
@@ -8717,7 +10773,7 @@ test "RFC 9000 §13.3, an ACK is never retransmitted" {
     // §13.2.1 and RFC 9002 §7.1: a packet carrying only an ACK is not
     // ack-eliciting and not in flight, so it is never recorded.
     const number = f.server.app.?.next_packet_number;
-    _ = try f.server.writeAck(.app, &f.datagram, 0);
+    _ = try f.server.writeAck(.app, &f.datagram, @intCast(f.datagram.len), 0);
     try testing.expectEqual(@as(usize, 0), f.server.app.?.recovery.inFlight().len);
     try testing.expect(!f.server.ackOwed(.app));
 
@@ -8733,7 +10789,7 @@ test "RFC 9000 §13.3, an ACK is never retransmitted" {
     try testing.expect(!f.server.ackOwed(.app));
     var owed: [4]frame.Frame = undefined;
     try testing.expectEqual(@as(usize, 0), f.server.flowControlOwed(&owed).len);
-    try testing.expectEqual(@as(?u32, null), try f.server.writeConfirmation(&f.datagram, 0));
+    try testing.expectEqual(@as(?u32, null), try f.server.writeConfirmation(&f.datagram, @intCast(f.datagram.len), 0));
 }
 
 test "RFC 9000 §13.3, a lost MAX_DATA and MAX_STREAM_DATA go again with the current limits" {
@@ -8755,7 +10811,7 @@ test "RFC 9000 §13.3, a lost MAX_DATA and MAX_STREAM_DATA go again with the cur
     _ = try f.server.stream(0).?.recv.readInto(&read);
 
     const first = f.server.app.?.next_packet_number;
-    _ = (try f.server.writeFlowControl(&owed, &control_bytes, &f.datagram, 0)) orelse
+    _ = (try f.server.writeFlowControl(&owed, &control_bytes, &f.datagram, @intCast(f.datagram.len), 0)) orelse
         return error.TestUnexpectedResult;
     try testing.expectEqual(@as(u64, 104), f.server.receive_window.limit);
     try testing.expectEqual(@as(usize, 0), f.server.flowControlOwed(&owed).len);
@@ -8771,7 +10827,13 @@ test "RFC 9000 §13.3, a lost MAX_DATA and MAX_STREAM_DATA go again with the cur
     try testing.expectEqual(@as(u64, 0), due[1].max_stream_data.stream_id);
     try testing.expectEqual(@as(u64, 104), due[1].max_stream_data.maximum);
 
-    const second = (try f.server.writeFlowControl(&owed, &control_bytes, &f.datagram, 0)) orelse
+    const second = (try f.server.writeFlowControl(
+        &owed,
+        &control_bytes,
+        &f.datagram,
+        @intCast(f.datagram.len),
+        0,
+    )) orelse
         return error.TestUnexpectedResult;
     try testing.expectEqual(@as(usize, 0), f.server.flowControlOwed(&owed).len);
     _ = try f.client.feed(f.datagram[0..second], &plaintext, &frames, &stream_events, &f.report, 0);
@@ -8809,7 +10871,7 @@ test "RFC 9000 §13.3, a lost MAX_STREAMS goes again with the count advertised" 
     _ = try f.server.stream(0).?.recv.readInto(&read);
     try f.server.closeStream(0);
 
-    _ = (try f.server.writeFlowControl(&owed, &control_bytes, &f.datagram, 0)) orelse
+    _ = (try f.server.writeFlowControl(&owed, &control_bytes, &f.datagram, @intCast(f.datagram.len), 0)) orelse
         return error.TestUnexpectedResult;
     try testing.expectEqual(@as(u64, 2), f.server.streams_advertised.bidi);
 
@@ -8832,7 +10894,7 @@ test "RFC 9000 §4.6 and §13.3, credit the caller grants is owed as MAX_STREAMS
     try testing.expectEqual(@as(usize, 1), due.len);
     try testing.expectEqual(frame.MaxStreams{ .direction = .uni, .maximum = 2 }, due[0].max_streams);
 
-    _ = (try f.server.writeFlowControl(&owed, &control_bytes, &f.datagram, 0)) orelse
+    _ = (try f.server.writeFlowControl(&owed, &control_bytes, &f.datagram, @intCast(f.datagram.len), 0)) orelse
         return error.TestUnexpectedResult;
     try testing.expectEqual(@as(u64, 2), f.server.streams_advertised.uni);
     try testing.expectEqual(@as(usize, 0), f.server.flowControlOwed(&owed).len);
@@ -8887,19 +10949,276 @@ test "RFC 9000 §13.3, a lost HANDSHAKE_DONE is sent once more, not twice" {
     installApp(&client, &server, @splat(0xe7), @splat(0xe8));
 
     var datagram: [512]u8 = undefined;
-    _ = (try server.writeConfirmation(&datagram, 0)) orelse return error.TestUnexpectedResult;
+    _ = (try server.writeConfirmation(&datagram, @intCast(datagram.len), 0)) orelse return error.TestUnexpectedResult;
     try loseOldest(&server, &client, &report);
     try testing.expectEqual(@as(u64, 0), report.lostPackets()[0].packet_number);
     try testing.expect(!client.handshakeConfirmed());
 
     // §13.3: "The HANDSHAKE_DONE frame MUST be retransmitted until it is
     // acknowledged." Once for the one loss, and then it is in flight again.
-    const again = (try server.writeConfirmation(&datagram, 0)) orelse return error.TestUnexpectedResult;
-    try testing.expectEqual(@as(?u32, null), try server.writeConfirmation(&datagram, 0));
+    const again = (try server.writeConfirmation(&datagram, @intCast(datagram.len), 0)) orelse
+        return error.TestUnexpectedResult;
+    try testing.expectEqual(@as(?u32, null), try server.writeConfirmation(&datagram, @intCast(datagram.len), 0));
 
     var plaintext: [1400]u8 = undefined;
     var frames: [8]frame.Frame = undefined;
     var stream_events: [4]StreamEvent = undefined;
     _ = try client.feed(datagram[0..again], &plaintext, &frames, &stream_events, &report, 0);
     try testing.expect(client.handshakeConfirmed());
+}
+
+/// A client and a server with both Handshake and application keys, for the
+/// §12.4 and §19 frame rules that need no stream. One helper builds the pair;
+/// `feedFrame` seals a frame the sender would never really send, which is the
+/// point of a conformance case.
+const FrameFixture = struct {
+    client_loss: LossTables = .{},
+    server_loss: LossTables = .{},
+    client: Conn = undefined,
+    server: Conn = undefined,
+    acked: [8]Recovery.SentPacket = undefined,
+    lost: [8]Recovery.SentPacket = undefined,
+    report: Recovery.Events = undefined,
+    stream_events: [8]StreamEvent = undefined,
+    datagram: [1024]u8 = undefined,
+    plaintext: [1400]u8 = undefined,
+    frames: [8]frame.Frame = undefined,
+    payload: [64]u8 = undefined,
+
+    fn init(self: *FrameFixture) void {
+        const dcid = [_]u8{ 0xf1, 0xf2 };
+        self.report = .init(&self.acked, &self.lost);
+        self.client = .init(.{
+            .role = .client,
+            .loss = self.client_loss.value(),
+            .original_destination_connection_id = &dcid,
+            .destination_connection_id = &dcid,
+            .source_connection_id = &.{0xf3},
+        });
+        self.server = .init(.{
+            .role = .server,
+            .loss = self.server_loss.value(),
+            .original_destination_connection_id = &dcid,
+            .destination_connection_id = &.{0xf3},
+            .source_connection_id = &dcid,
+        });
+        installHandshake(&self.client, &self.server, @splat(0xf4), @splat(0xf5));
+        installApp(&self.client, &self.server, @splat(0xf6), @splat(0xf7));
+    }
+
+    fn feedFrame(
+        self: *FrameFixture,
+        sender: *Conn,
+        receiver: *Conn,
+        space: SpaceId,
+        value: frame.Frame,
+    ) !Opened {
+        var writer: Writer = .init(&self.payload);
+        try frame.write(&writer, value);
+        return self.feedBytes(sender, receiver, space, writer.written());
+    }
+
+    fn feedBytes(
+        self: *FrameFixture,
+        sender: *Conn,
+        receiver: *Conn,
+        space: SpaceId,
+        bytes: []const u8,
+    ) !Opened {
+        const sent = try sender.writeFrames(space, bytes, &self.datagram, .data(0));
+        return receiver.feed(
+            self.datagram[0..sent],
+            &self.plaintext,
+            &self.frames,
+            &self.stream_events,
+            &self.report,
+            0,
+        );
+    }
+};
+
+test "RFC 9000 §12.4, PATH_CHALLENGE and PATH_RESPONSE in Handshake are PROTOCOL_VIOLATION" {
+    var f: FrameFixture = .{};
+    f.init();
+
+    inline for (.{
+        frame.Frame{ .path_challenge = @splat(0x11) },
+        frame.Frame{ .path_response = @splat(0x22) },
+    }) |value| {
+        try testing.expectError(
+            error.WrongFrameSpace,
+            f.feedFrame(&f.server, &f.client, .handshake, value),
+        );
+        // The same frames are the application space's to hand up.
+        const opened = try f.feedFrame(&f.server, &f.client, .app, value);
+        try testing.expectEqual(@as(usize, 1), opened.frames.len);
+    }
+}
+
+test "RFC 9000 §12.4, NEW_CONNECTION_ID in Handshake is PROTOCOL_VIOLATION" {
+    var f: FrameFixture = .{};
+    f.init();
+
+    const value: frame.Frame = .{ .new_connection_id = .{
+        .sequence = 1,
+        .retire_prior_to = 0,
+        .connection_id = "x",
+        .reset_token = @splat(0x33),
+    } };
+    try testing.expectError(
+        error.WrongFrameSpace,
+        f.feedFrame(&f.server, &f.client, .handshake, value),
+    );
+    const opened = try f.feedFrame(&f.server, &f.client, .app, value);
+    try testing.expectEqual(@as(usize, 1), opened.frames.len);
+}
+
+test "RFC 9000 §12.4, DATA_BLOCKED and STREAM_DATA_BLOCKED in Handshake are PROTOCOL_VIOLATION" {
+    var f: FrameFixture = .{};
+    f.init();
+
+    inline for (.{
+        frame.Frame{ .data_blocked = 64 },
+        frame.Frame{ .stream_data_blocked = .{ .stream_id = 0, .maximum = 64 } },
+    }) |value| {
+        try testing.expectError(
+            error.WrongFrameSpace,
+            f.feedFrame(&f.server, &f.client, .handshake, value),
+        );
+        const opened = try f.feedFrame(&f.server, &f.client, .app, value);
+        try testing.expectEqual(@as(usize, 1), opened.frames.len);
+    }
+}
+
+test "RFC 9000 §19.7, a server refuses NEW_TOKEN from a client, and a client accepts one" {
+    var f: FrameFixture = .{};
+    f.init();
+
+    // §19.7: clients MUST NOT send NEW_TOKEN, so the server closes.
+    try testing.expectError(
+        error.ProtocolViolation,
+        f.feedFrame(&f.client, &f.server, .app, .{ .new_token = "token" }),
+    );
+
+    // A server may send one, and the client hands it to the caller for a
+    // later connection.
+    const opened = try f.feedFrame(&f.server, &f.client, .app, .{ .new_token = "token" });
+    try testing.expectEqual(@as(usize, 1), opened.frames.len);
+    switch (opened.frames[0]) {
+        .new_token => |token| try testing.expectEqualSlices(u8, "token", token),
+        else => return error.TestUnexpectedResult,
+    }
+}
+
+test "RFC 9000 §19.16, RETIRE_CONNECTION_ID for a sequence never issued is PROTOCOL_VIOLATION" {
+    var f: FrameFixture = .{};
+    f.init();
+
+    // This build never sends NEW_CONNECTION_ID, so sequence 0 is the only one
+    // it has issued. Sequence 1 was never sent to the peer.
+    try testing.expectError(
+        error.ProtocolViolation,
+        f.feedFrame(&f.client, &f.server, .app, .{ .retire_connection_id = 1 }),
+    );
+    // Retiring the connection ID the handshake named is valid.
+    const opened = try f.feedFrame(&f.client, &f.server, .app, .{ .retire_connection_id = 0 });
+    try testing.expectEqual(@as(usize, 1), opened.frames.len);
+    switch (opened.frames[0]) {
+        .retire_connection_id => |sequence| try testing.expectEqual(@as(u64, 0), sequence),
+        else => return error.TestUnexpectedResult,
+    }
+    // §12.4: and it belongs to the application space either way.
+    try testing.expectError(
+        error.WrongFrameSpace,
+        f.feedFrame(&f.client, &f.server, .handshake, .{ .retire_connection_id = 0 }),
+    );
+}
+
+test "RFC 9000 §19.14, STREAMS_BLOCKED above 2^60 is STREAM_LIMIT_ERROR or FRAME_ENCODING_ERROR" {
+    var f: FrameFixture = .{};
+    f.init();
+
+    try testing.expectError(
+        error.StreamCountTooLarge,
+        f.feedFrame(&f.client, &f.server, .app, .{ .streams_blocked = .{
+            .direction = .bidi,
+            .maximum = (1 << 60) + 1,
+        } }),
+    );
+    // 2^60 itself still names the last encodable stream ID.
+    const opened = try f.feedFrame(&f.client, &f.server, .app, .{ .streams_blocked = .{
+        .direction = .uni,
+        .maximum = 1 << 60,
+    } });
+    try testing.expectEqual(@as(usize, 1), opened.frames.len);
+    // §12.4: and the frame is application-space only.
+    try testing.expectError(
+        error.WrongFrameSpace,
+        f.feedFrame(&f.client, &f.server, .handshake, .{ .streams_blocked = .{
+            .direction = .bidi,
+            .maximum = 1,
+        } }),
+    );
+}
+
+test "RFC 9000 §12.4, a packet with no frames is PROTOCOL_VIOLATION and PADDING is still legal" {
+    var f: FrameFixture = .{};
+    f.init();
+
+    const empty = try f.client.writeFrames(.app, &[_]u8{}, &f.datagram, .data(0));
+    try testing.expectError(error.ProtocolViolation, f.server.feed(
+        f.datagram[0..empty],
+        &f.plaintext,
+        &f.frames,
+        &f.stream_events,
+        &f.report,
+        0,
+    ));
+
+    // A packet containing one PADDING frame contains a frame, so it is valid
+    // even though it is not ack-eliciting.
+    const padding = try f.client.writeFrames(.app, &[_]u8{0x00}, &f.datagram, .data(0));
+    const opened = try f.server.feed(
+        f.datagram[0..padding],
+        &f.plaintext,
+        &f.frames,
+        &f.stream_events,
+        &f.report,
+        0,
+    );
+    // PADDING has no meaning to hand anyone, so the packet opens with no
+    // caller frames and is simply not ack-eliciting.
+    try testing.expectEqual(@as(usize, 0), opened.frames.len);
+    try testing.expect(!opened.ack_eliciting);
+}
+
+test "RFC 9000 §12.4, a frame cut short is FRAME_ENCODING_ERROR, not INTERNAL_ERROR" {
+    var f: FrameFixture = .{};
+    f.init();
+
+    // STREAM type 0x0a (LEN present), stream 0, a length of 5, and one byte.
+    const truncated = [_]u8{ 0x0a, 0x00, 0x05, 'x' };
+    try testing.expectError(
+        error.Truncated,
+        f.feedBytes(&f.client, &f.server, .app, &truncated),
+    );
+}
+
+test "RFC 9000 §13.1, an ACK for a packet never sent is PROTOCOL_VIOLATION" {
+    var f: FrameFixture = .{};
+    f.init();
+
+    var writer: Writer = .init(&f.payload);
+    try frame.write(&writer, .{ .ack = .{
+        .largest = 5,
+        .delay = 0,
+        .first_range = 0,
+        .range_count = 0,
+        .bytes = "",
+        .ecn = null,
+    } });
+    try testing.expectError(
+        error.ProtocolViolation,
+        f.feedBytes(&f.client, &f.server, .app, writer.written()),
+    );
 }

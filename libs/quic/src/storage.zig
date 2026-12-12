@@ -9,10 +9,10 @@
 //! holds no `Conn`. `config` hands back a `Conn.Config` that points into it, so
 //! from that call on it must not move, like the `Conn` built from it.
 //!
-//! Measured (Zig 0.17.1, aarch64): `Storage(.{})` is 78,776 bytes. The
+//! Measured (Zig 0.17.1, aarch64): `Storage(.{})` is 78,912 bytes. The
 //! smallest limits the tests run a stub handshake, one stream each way, and a
 //! resend under, `.{ .streams = 1, .stream_ring = 64, .sent_packets = 4,
-//! .crypto = 64, .datagram = 1232 }`, make 12,392, of which 5,632 is the 64
+//! .crypto = 64, .datagram = 1232 }`, make 12,520, of which 5,632 is the 64
 //! frames `feed` may hand back and 3,696 the three datagram buffers.
 
 const std = @import("std");
@@ -20,6 +20,7 @@ const assert = std.debug.assert;
 const testing = std.testing;
 
 const Conn = @import("Conn.zig");
+const packet = @import("packet.zig");
 const Recovery = @import("Recovery.zig");
 const RecoveryDriver = @import("RecoveryDriver.zig");
 const StreamTable = @import("StreamTable.zig");
@@ -34,9 +35,9 @@ pub const Limits = struct {
     /// Streams live at once, both directions and both initiators: the stream
     /// table's length, and so the most the advertised stream counts may sum to.
     streams: u16 = 4,
-    /// Each stream's receive ring and send buffer, and so the per-stream window
-    /// advertised (§4.1). The send buffer does not wrap: a stream carries at
-    /// most this many bytes out over its life.
+    /// Each stream's receive ring and send ring, and so the per-stream window
+    /// advertised (§4.1). Acknowledged send bytes free their ring storage, so a
+    /// stream can carry more than this over its life.
     stream_ring: u32 = 4096,
     /// Sent packets tracked per packet number space for loss recovery.
     sent_packets: u16 = 32,
@@ -50,6 +51,15 @@ pub const Limits = struct {
 /// Who the endpoint is and what it decides; `Storage.config` derives the rest.
 pub const Setup = struct {
     role: Role,
+    /// The version this endpoint speaks (RFC 9369), for a client; several
+    /// other fields follow from it. A server takes the version from the
+    /// client's first Initial (`Role.server` is its `Opening`), and this is
+    /// ignored for it.
+    ///
+    /// It is here because `Conn.Config.version` is public: without it the only
+    /// way to make a version 2 client was to change the field after `config`,
+    /// and then the encoded `version_information` still said version 1.
+    version: packet.Version = .v1,
     /// This endpoint's own connection ID, copied in. The machine holds no
     /// entropy, and §5.1 wants it unpredictable, so the caller picks it.
     connection_id: []const u8,
@@ -130,6 +140,10 @@ pub fn Storage(comptime limits_given: Limits) type {
         /// Where a client copies the name the server gives itself (§7.2).
         adopted_id: [max_connection_id]u8,
         parameter_bytes: [parameter_capacity]u8,
+        /// RFC 9368 §3's version_information value: the Chosen Version, or the
+        /// caller's list when it supplied one. Four bytes are the default.
+        version_bytes: [4 + 4 * Conn.max_offered_versions]u8,
+
         /// `feed`'s: the datagram opened, its frames, and the streams it moved.
         plaintext: [datagram_len]u8,
         frames: [frames_per_packet]frame.Frame,
@@ -140,10 +154,25 @@ pub fn Storage(comptime limits_given: Limits) type {
         datagram: [datagram_len]u8,
         written: [Conn.stream_frames_per_packet]Conn.Written,
 
+        /// RFC 9368 §3: the version_information this endpoint advertises before
+        /// the caller's parameters are encoded. The Chosen Version is the one
+        /// the connection speaks; the Available Versions list it alone, which
+        /// §2.3 calls disabling compatible negotiation. That is the honest
+        /// default: a `Conn` parses one version, so advertising a second would
+        /// promise a switch it cannot make. A caller that supplies its own
+        /// `version_information` keeps it.
+        fn defaultVersionInformation(self: *Self, wire: packet.Version) TransportParameters.VersionInformation {
+            std.mem.writeInt(u32, self.version_bytes[0..4], @backingInt(wire), .big);
+            return .{ .chosen = wire, .available = self.version_bytes[0..4] };
+        }
         /// Read a client's first Initial into a server's identity, with both
         /// connection IDs copied here (`Conn.Opening.fromDatagram`).
-        pub fn opening(self: *Self, first: []const u8) Conn.Error!Conn.Opening {
-            return Conn.Opening.fromDatagram(first, &self.connection_ids);
+        ///
+        /// `grease_quic_bit` is whether this endpoint advertised RFC 9287 §3's
+        /// parameter, which is the only thing that decides whether a clear QUIC
+        /// bit is allowed.
+        pub fn opening(self: *Self, first: []const u8, grease_quic_bit: bool) Conn.Error!Conn.Opening {
+            return Conn.Opening.fromDatagram(first, &self.connection_ids, grease_quic_bit);
         }
 
         /// The configuration for `Conn.init`, over this storage, with every
@@ -156,9 +185,19 @@ pub fn Storage(comptime limits_given: Limits) type {
             var parameters = advertised(setup.parameters);
             parameters.initial_source_connection_id = own;
             var base = switch (setup.role) {
-                .client => |name| Conn.clientConfig(copyId(&self.original_id, name), own, self.loss()),
+                .client => |name| client: {
+                    var client_config = Conn.clientConfig(copyId(&self.original_id, name), own, self.loss());
+                    client_config.version = setup.version;
+                    break :client client_config;
+                },
                 .server => |first| first.serverConfig(own, self.loss()),
             };
+            // RFC 9368 §4: an endpoint that supports version 2 must send the
+            // parameter. The default names the version this connection speaks
+            // and nothing else; see `defaultVersionInformation`.
+            if (parameters.version_information == null) {
+                parameters.version_information = self.defaultVersionInformation(base.version);
+            }
             if (setup.role == .server) {
                 parameters.original_destination_connection_id = base.original_destination_connection_id;
             }
@@ -167,6 +206,10 @@ pub fn Storage(comptime limits_given: Limits) type {
             base.peer = setup.peer;
             base.transport_parameters = try self.encode(parameters, setup.role);
             base.ack_delay_exponent = @intCast(parameters.ackDelayExponent());
+            // RFC 9287 §3: advertising the parameter is the obligation to accept
+            // a clear QUIC bit, so the machine's flag comes from the same value
+            // the bytes were encoded from. `ownParametersAgree` asserts it.
+            base.grease_quic_bit = parameters.grease_quic_bit;
             base.crypto = levels(&self.crypto_in);
             base.crypto_sent = levels(&self.crypto_sent);
             base.stream_slots = &self.slots;
@@ -257,7 +300,7 @@ fn testFeed(conn: *Conn, storage: *Small, datagram: []u8) Conn.Error!Conn.Opened
 }
 
 fn testSend(conn: *Conn, storage: *Small) Conn.Error!Conn.Packet {
-    const packet = try conn.writeStreams(.{
+    const sent = try conn.writeStreams(.{
         .offers = &.{.{ .stream_id = 0, .length = Small.limits.stream_ring }},
         .frames = &storage.scratch,
         .out = &storage.datagram,
@@ -265,7 +308,7 @@ fn testSend(conn: *Conn, storage: *Small) Conn.Error!Conn.Packet {
         .max_payload = 1200,
         .now = 0,
     });
-    return packet orelse error.NoSpace;
+    return sent orelse error.NoSpace;
 }
 
 // The exchange `examples/machine.zig` walks through, each end's buffers all a
@@ -287,7 +330,12 @@ test "RFC 9000 §13.3, a Conn over Storage handshakes, resends a lost packet, an
         .connection_id = &.{ 0xc1, 0xc2 },
         .tls = client_stub.driver(),
     }));
-    const flight = (try client.writeHandshake(&test_client.scratch, &test_client.datagram, 0)).?;
+    const flight = (try client.writeHandshake(
+        &test_client.scratch,
+        &test_client.datagram,
+        @intCast(test_client.datagram.len),
+        0,
+    )).?;
     const first = test_client.datagram[0..flight];
 
     var server_stub: handshake.Stub = .{
@@ -297,7 +345,7 @@ test "RFC 9000 §13.3, a Conn over Storage handshakes, resends a lost packet, an
         .peer_parameters = client.transport_parameters,
     };
     var server: Conn = .init(try test_server.config(.{
-        .role = .{ .server = try test_server.opening(first) },
+        .role = .{ .server = try test_server.opening(first, false) },
         .connection_id = &server_id,
         .tls = server_stub.driver(),
         .parameters = .{ .initial_max_streams_bidi = 1 },
@@ -305,7 +353,12 @@ test "RFC 9000 §13.3, a Conn over Storage handshakes, resends a lost packet, an
     _ = try testFeed(&server, &test_server, first);
     server_stub.confirmed = true;
     try server.installSpaces();
-    const hello = (try server.writeHandshake(&test_server.scratch, &test_server.datagram, 0)).?;
+    const hello = (try server.writeHandshake(
+        &test_server.scratch,
+        &test_server.datagram,
+        @intCast(test_server.datagram.len),
+        0,
+    )).?;
     _ = try testFeed(&client, &test_client, test_server.datagram[0..hello]);
     try testing.expectEqualSlices(u8, &server_id, client.destination_connection_id);
 
@@ -313,7 +366,7 @@ test "RFC 9000 §13.3, a Conn over Storage handshakes, resends a lost packet, an
     client_stub.app_secrets = secrets;
     try client.installSpaces();
     try testing.expectEqual(Small.receive_limit, client.peer.?.max_data);
-    const done = (try server.writeConfirmation(&test_server.datagram, 0)).?;
+    const done = (try server.writeConfirmation(&test_server.datagram, @intCast(test_server.datagram.len), 0)).?;
     _ = try testFeed(&client, &test_client, test_server.datagram[0..done]);
     try testing.expect(client.handshakeConfirmed());
 
@@ -324,7 +377,7 @@ test "RFC 9000 §13.3, a Conn over Storage handshakes, resends a lost packet, an
     // Never delivered. A PING that is, and its ACK, arm the loss timer.
     const later = try client.writeFrames(.app, &.{0x01}, &test_client.datagram, .data(0));
     _ = try testFeed(&server, &test_server, test_client.datagram[0..later]);
-    const ack = try server.writeAck(.app, &test_server.datagram, 0);
+    const ack = (try server.writeAck(.app, &test_server.datagram, @intCast(test_server.datagram.len), 0)).?;
     _ = try testFeed(&client, &test_client, test_server.datagram[0..ack]);
     var timers = test_client.recoveryDriver();
     const options = client.recoveryOptions();
@@ -349,6 +402,55 @@ test "RFC 9000 §13.3, a Conn over Storage handshakes, resends a lost packet, an
     _ = try testFeed(&client, &test_client, test_server.datagram[0..reply.length]);
     const echoed = try client.stream(0).?.recv.readInto(&read);
     try testing.expectEqualStrings("ping", read[0..echoed]);
+}
+
+test "RFC 9368 §4, Storage.config encodes the version it is told to speak" {
+    // A version 2 client. The version is the caller's, and the bytes it hands
+    // the peer have to name the same one: `Conn.installSpaces` asserts that
+    // they agree, so a mismatch is a Debug panic and a ReleaseFast close.
+    const name = [_]u8{ 0x51, 0x52, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58 };
+    var storage: Small = undefined;
+    var stub: handshake.Stub = .{};
+    const config = try storage.config(.{
+        .role = .{ .client = &name },
+        .version = .v2,
+        .connection_id = &.{ 0xc1, 0xc2 },
+        .tls = stub.driver(),
+    });
+    try testing.expectEqual(packet.Version.v2, config.version);
+
+    // The encoded parameter names it, and lists only it: §2.3 says a list of
+    // one version is how a client that cannot switch disables compatible
+    // negotiation.
+    var decoded: TransportParameters = .{};
+    try TransportParameters.decode(config.transport_parameters, .server, &decoded);
+    const info = decoded.version_information.?;
+    try testing.expectEqual(packet.Version.v2, info.chosen);
+    try testing.expectEqual(@as(u32, 1), info.count());
+    try testing.expectEqual(packet.Version.v2, info.at(0));
+
+    // The machine accepts its own bytes, which is the assertion that fired
+    // when the two were set from different places.
+    var conn: Conn = .init(config);
+    try conn.installSpaces();
+
+    // A server's version is the one the client's first Initial named, not
+    // whatever the caller left in this field.
+    const dcid = [_]u8{ 1, 2, 3, 4, 5, 6, 7, 8 };
+    const scid = [_]u8{0x91};
+    var server_storage: Small = undefined;
+    const server_config = try server_storage.config(.{
+        .role = .{ .server = .{
+            .version = .v2,
+            .destination_connection_id = &dcid,
+            .source_connection_id = &scid,
+        } },
+        .connection_id = &.{0x5e},
+    });
+    try testing.expectEqual(packet.Version.v2, server_config.version);
+    var server_decoded: TransportParameters = .{};
+    try TransportParameters.decode(server_config.transport_parameters, .client, &server_decoded);
+    try testing.expectEqual(packet.Version.v2, server_decoded.version_information.?.chosen);
 }
 
 test "Storage, every dependent length follows from its numbers" {

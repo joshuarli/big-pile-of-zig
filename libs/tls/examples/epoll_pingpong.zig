@@ -458,6 +458,7 @@ fn serverRun(
     var hs: tls.ServerHandshake = .init(
         .{
             .alpn_protocols = &.{alpn},
+            .credentials = .{ .single = try .init(.init(certs), private_key.signer()) },
         },
         .{
             .keypairs = try .init(.generate()),
@@ -466,7 +467,6 @@ fn serverRun(
         },
     );
     defer hs.deinit();
-    try hs.setCredentials(certs, private_key.signer());
 
     var storage: tls.RecordBuffer.Storage = .empty;
     var rb: tls.RecordBuffer = .init(&storage.buffer);
@@ -529,6 +529,9 @@ fn serverRun(
                 .key_update => |ku| {
                     if (ku.response) |w| try conn.send(&hs, w);
                 },
+                // A ticket is server-issued (RFC 8446 §4.6.1); this is the
+                // server loop.
+                .new_session_ticket => return error.UnexpectedServerEvent,
                 .none => {},
             }
         }
@@ -608,7 +611,7 @@ fn clientRun(io: Io, arena: Allocator, args: *const Args, port: u16) !void {
                 connected = true;
                 stdout.print("[client] connected to {s}:{d}\n", .{ host, port });
                 try conn.send(&hs, try hs.start(&out.buffer));
-                stdout.print("[client] ClientHello sent → state={s}\n", .{@tagName(hs.state)});
+                stdout.print("[client] ClientHello sent → state={s}\n", .{@tagName(hs.state())});
                 continue;
             }
             if (event.events & linux.EPOLL.IN != 0) {

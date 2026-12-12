@@ -6,8 +6,7 @@
 //! RFC 7905.
 const std = @import("std");
 const testing = std.testing;
-const backend = @import("../crypto/backend.zig");
-const CipherSuite13 = @import("../cipher_suite.zig").CipherSuite;
+const backend = @import("crypto");
 
 pub const Hash = enum { sha256, sha384 };
 
@@ -65,20 +64,17 @@ pub const Suite = enum(u16) {
         };
     }
 
-    /// The TLS 1.3 suite with the same AEAD and hash, used to key the shared
-    /// AEAD backend. The backend primitive does not distinguish the two
-    /// protocol versions; nonce and additional data are supplied per record.
-    pub fn aeadSuite(self: Suite) CipherSuite13 {
+    pub fn aeadAlgorithm(self: Suite) backend.AeadAlgorithm {
         return switch (self) {
             .ecdhe_ecdsa_with_aes_128_gcm_sha256,
             .ecdhe_rsa_with_aes_128_gcm_sha256,
-            => .aes_128_gcm_sha256,
+            => .aes_128_gcm,
             .ecdhe_ecdsa_with_aes_256_gcm_sha384,
             .ecdhe_rsa_with_aes_256_gcm_sha384,
-            => .aes_256_gcm_sha384,
+            => .aes_256_gcm,
             .ecdhe_rsa_with_chacha20_poly1305_sha256,
             .ecdhe_ecdsa_with_chacha20_poly1305_sha256,
-            => .chacha20_poly1305_sha256,
+            => .chacha20_poly1305,
         };
     }
 
@@ -87,16 +83,16 @@ pub const Suite = enum(u16) {
     /// ChaCha20-Poly1305 uses a twelve-byte fixed IV, no explicit nonce, and
     /// XORs the padded sequence number into the IV.
     pub fn fixedIvLen(self: Suite) usize {
-        return switch (self.aeadSuite()) {
-            .aes_128_gcm_sha256, .aes_256_gcm_sha384 => 4,
-            .chacha20_poly1305_sha256 => 12,
+        return switch (self.aeadAlgorithm()) {
+            .aes_128_gcm, .aes_256_gcm => 4,
+            .chacha20_poly1305 => 12,
         };
     }
 
     pub fn explicitNonceLen(self: Suite) usize {
-        return switch (self.aeadSuite()) {
-            .aes_128_gcm_sha256, .aes_256_gcm_sha384 => 8,
-            .chacha20_poly1305_sha256 => 0,
+        return switch (self.aeadAlgorithm()) {
+            .aes_128_gcm, .aes_256_gcm => 8,
+            .chacha20_poly1305 => 0,
         };
     }
 
@@ -107,9 +103,9 @@ pub const Suite = enum(u16) {
     }
 
     pub fn keyLen(self: Suite) usize {
-        return switch (self.aeadSuite()) {
-            .aes_128_gcm_sha256 => 16,
-            .aes_256_gcm_sha384, .chacha20_poly1305_sha256 => 32,
+        return switch (self.aeadAlgorithm()) {
+            .aes_128_gcm => 16,
+            .aes_256_gcm, .chacha20_poly1305 => 32,
         };
     }
 };

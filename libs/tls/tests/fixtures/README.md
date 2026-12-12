@@ -109,6 +109,25 @@ Extract `p384.pem` and `ed25519.pem` from their existing raw txtar sections
 first. Add each output to `fixtures.txtar` and add its extractor to
 `fixtures.zig`. Do not add the loose DER files to Git.
 
+## OpenSSL replay capture
+
+From the repository root, put OpenSSL 3.5.10 on `PATH` and set
+`PKG_CONFIG_PATH` to its pkg-config directory. The generator and replay share
+the same fixed classical ClientHello inputs in `src/bench/replay_inputs.zig`.
+
+```sh
+mkdir -p .work/tmp
+export TMPDIR="$PWD/.work/tmp"
+(cd libs/tls && ../../zig build generate-replay-fixtures -Dcrypto=openssl) \
+  > "$TMPDIR/openssl_replay.txtar"
+tail -n +2 "$TMPDIR/openssl_replay.txtar" > libs/tls/tests/fixtures/openssl_replay.txtar
+(cd libs/tls && ../../zig build bench -Dcrypto=openssl -- \
+  --filter=ClientHandshakeReplay --benchtime=1x)
+```
+
+The OpenSSL test suite also checks that all three captured flights finish
+against the current ClientHello.
+
 ## Guardrails
 
 - `just lint-fixtures` rejects tracked `.der`, `.bin`, and `.sig` files under

@@ -25,7 +25,28 @@ else
     output=$(mktemp -d "$PWD/zig-out/memory.XXXXXX")
 fi
 printf 'Memory evidence: %s\n' "$output"
-trap 'printf "Memory evidence retained: %s\n" "$output"' EXIT
+on_exit() {
+    local status=$?
+    if [[ $status -ne 0 ]]; then
+        # A redirected build or a silent guard can fail without a message;
+        # show the tail that explains it before the run directory is kept.
+        printf 'check-memory failed; build.log tail:\n' >&2
+        tail -n 40 "$output/build.log" >&2 || true
+        for log in provider-binding test-valgrind test; do
+            if [[ -f $output/$log.log ]]; then
+                printf '%s.log tail:\n' "$log" >&2
+                tail -n 30 "$output/$log.log" >&2 || true
+            fi
+        done
+        if [[ -f $output/benchmark-valgrind.log ]]; then
+            printf 'benchmark-valgrind.log tail:\n' >&2
+            tail -n 30 "$output/benchmark-valgrind.log" >&2 || true
+        fi
+    fi
+    printf 'Memory evidence retained: %s\n' "$output"
+    exit "$status"
+}
+trap on_exit EXIT
 
 git rev-parse HEAD > "$output/revision.txt"
 git status --porcelain=v1 > "$output/worktree.txt"
@@ -41,10 +62,17 @@ sha256sum "$provider/lib/libcrypto.so.3" > "$output/provider.sha256"
 
 # Compile against the production headers. Only diagnostic runs select the
 # equivalent provider with compiler vectorization disabled (#121).
+: "${TLS_DYNAMIC_LINKER:?Run inside the tls Nix development shell.}"
+: "${TLS_GLIBC_LIB_DIR:?Run inside the tls Nix development shell.}"
 PKG_CONFIG_PATH="$TLS_OPENSSL_PKG_CONFIG_PATH" zig build "${build_steps[@]}" \
-    -Dcrypto=openssl -Doptimize=ReleaseFast -Dcpu=baseline \
+    -Dcrypto=openssl -Doptimize=fast -Dcpu=baseline \
     --prefix "$output/bin" > "$output/build.log" 2>&1
-LD_LIBRARY_PATH="$provider/lib" LD_DEBUG=libs ZTEST_FILTER=test_0 \
+# Point the diagnostic binaries at the Nix loader so valgrind instruments a
+# closure-local ld.so; the runner's stripped system loader cannot be
+# redirected on x86_64.
+patchelf --set-interpreter "$TLS_DYNAMIC_LINKER" \
+    "$output/bin/bin/test" "$output/bin/bin/benchmark" >> "$output/build.log" 2>&1
+LD_LIBRARY_PATH="$provider/lib:$TLS_GLIBC_LIB_DIR" LD_DEBUG=libs ZTEST_FILTER=test_0 \
     "$output/bin/bin/test" > "$output/provider-binding.log" 2>&1
 grep -F "calling init: $provider/lib/libcrypto.so.3" "$output/provider-binding.log" >/dev/null
 
@@ -54,7 +82,7 @@ for target in "${targets[@]}"; do
     if [[ $target == benchmark ]]; then
         args=(--filter=BenchmarkClientHandshakeReplay --benchtime=1x --count=1)
     fi
-    LD_LIBRARY_PATH="$provider/lib" timeout 300 valgrind \
+    LD_LIBRARY_PATH="$provider/lib:$TLS_GLIBC_LIB_DIR" timeout 300 valgrind \
         --leak-check=full --show-leak-kinds=all --errors-for-leak-kinds=all \
         --track-origins=yes --error-exitcode=99 \
         --log-file="$output/$target-valgrind.log" \

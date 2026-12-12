@@ -2,6 +2,12 @@
 const build_options = @import("build_options");
 
 const std = @import("std");
+const Io = std.Io;
+const testing = std.testing;
+const assert = std.debug.assert;
+const Allocator = std.mem.Allocator;
+const print = std.debug.print;
+const stdx = @import("stdx");
 const Ast = std.zig.Ast;
 const rules = @import("rules.zig");
 const TypeResolver = @import("TypeResolver.zig");
@@ -23,45 +29,115 @@ pub const DeprecationKey = struct {
 
 const Linter = @This();
 
-allocator: std.mem.Allocator,
+allocator: Allocator,
 source: [:0]const u8,
 path: []const u8,
 tree: Ast,
 diagnostics: std.ArrayList(Diagnostic),
 seen_imports: std.StringHashMapUnmanaged(Ast.TokenIndex),
-type_resolver: ?*TypeResolver = null,
-module_path: ?[]const u8 = null,
-config: *const Config = &default_config,
-allocated_contexts: std.ArrayList([]const u8) = .empty,
-public_types: std.StringHashMapUnmanaged(void) = .empty,
-imported_types: std.StringHashMapUnmanaged(void) = .empty,
-import_bindings: std.StringHashMapUnmanaged(ImportInfo) = .empty,
-used_identifiers: std.StringHashMapUnmanaged(void) = .empty,
-current_fn_return_type: Ast.Node.OptionalIndex = .none,
-parent_map: []Ast.Node.OptionalIndex = &.{},
+type_resolver: ?*TypeResolver,
+module_path: ?[]const u8,
+config: *const Config,
+allocated_contexts: std.ArrayList([]const u8),
+/// Backing storage for `Diagnostic.fixes` slices, freed at deinit.
+allocated_fixes: std.ArrayList([]Fix),
+/// `ziglint-ignore-start` / `ziglint-ignore-end` regions, built once per lint.
+ignore_ranges: std.ArrayList(IgnoreRange),
+/// Single-line `ziglint-ignore:` directives, built once per lint.
+line_ignores: std.ArrayList(LineIgnore),
+public_types: std.StringHashMapUnmanaged(void),
+imported_types: std.StringHashMapUnmanaged(void),
+import_bindings: std.StringHashMapUnmanaged(ImportInfo),
+container_decls: std.ArrayList(ContainerDecl),
+used_identifiers: std.StringHashMapUnmanaged(void),
+current_fn_return_type: Ast.Node.OptionalIndex,
+parent_map: []Ast.Node.OptionalIndex,
 /// Cache of (module_path, node) -> is_deprecated to avoid re-parsing doc comments
-deprecation_cache: std.AutoHashMapUnmanaged(DeprecationKey, bool) = .empty,
-verbose: bool = false,
-use_color: bool = false,
-io: ?std.Io = null,
+deprecation_cache: std.AutoHashMapUnmanaged(DeprecationKey, bool),
+verbose: bool,
+use_color: bool,
+io: ?Io,
 /// Track time spent checking each rule type (nanoseconds)
-rule_timings: std.AutoHashMapUnmanaged(rules.Rule, u64) = .empty,
-rule_timer: ?std.Io.Clock.Timestamp = null,
+rule_timings: std.AutoHashMapUnmanaged(rules.Rule, u64),
+rule_timer: ?Io.Clock.Timestamp,
 
 const default_config: Config = .{};
 
 const ImportInfo = struct {
     name_token: Ast.TokenIndex,
+    /// Declaration node, so Z013 can delete the whole binding.
+    node: Ast.Node.Index,
     is_pub: bool,
     is_discard: bool,
 };
 
+const ContainerDecl = struct {
+    node: Ast.Node.Index,
+    name_token: Ast.TokenIndex,
+    is_import: bool,
+};
+
+/// Rule codes are used as bit positions in ignore masks.
+const max_rule_mask_bits = 64;
+
+/// Every rule's bit, for `ziglint-ignore: all`.
+const all_rules_mask: u64 = blk: {
+    var mask: u64 = 0;
+    const info = @typeInfo(rules.Rule).@"enum";
+    for (info.field_values) |value| {
+        if (value >= max_rule_mask_bits) {
+            @compileError("rule code does not fit in an ignore mask");
+        }
+        mask |= @as(u64, 1) << @intCast(value);
+    }
+    break :blk mask;
+};
+
+fn ruleMask(rule: rules.Rule) u64 {
+    return @as(u64, 1) << @intCast(@backingInt(rule));
+}
+
+/// One `ziglint-ignore-start` ... `ziglint-ignore-end` region. `end` is
+/// exclusive; a block with no end marker runs to the end of the file.
+const IgnoreRange = struct {
+    start: u32,
+    end: u32,
+    mask: u64,
+};
+
+/// A single-line `ziglint-ignore:` directive and the rules it names.
+const LineIgnore = struct {
+    line: u32,
+    mask: u64,
+};
+
+const IgnoreKind = enum { line, start, end };
+
+const IgnoreDirective = struct {
+    kind: IgnoreKind,
+    mask: u64,
+};
+
+/// A source edit that resolves a diagnostic. `start` and `end` are byte
+/// offsets into the linter's source, and `start == end` is a pure insertion.
+/// Replacement text is a static literal or owned by the linter, so it stays
+/// valid until `deinit`.
+pub const Fix = struct {
+    start: u32,
+    end: u32,
+    replacement: []const u8,
+};
+
+// ast-grep-ignore: public-struct-field-default -- the reporter's record; omitted parts are empty
 pub const Diagnostic = struct {
     path: []const u8,
     line: u32,
     column: u32,
     rule: rules.Rule,
     context: []const u8 = "",
+    /// Edits that resolve this diagnostic, applied as a group. Empty when the
+    /// rule has no mechanical fix. Ignored by the reporter; only `--fix` uses it.
+    fixes: []const Fix = &.{},
 
     // ANSI escape codes
     const dim = "\x1b[2m";
@@ -69,7 +145,7 @@ pub const Diagnostic = struct {
     const yellow = "\x1b[33m";
     const reset = "\x1b[0m";
 
-    pub fn write(self: Diagnostic, writer: *std.Io.Writer, use_color: bool, display_path: []const u8) !void {
+    pub fn write(self: Diagnostic, writer: *Io.Writer, use_color: bool, display_path: []const u8) !void {
         if (use_color) {
             try writer.print("{s}{s}{s}{s}:{s} {s}{s}{s}:{s}{s}{}{s}{s}:{s} ", .{
                 yellow,
@@ -99,24 +175,30 @@ pub const Diagnostic = struct {
     }
 };
 
-pub fn init(allocator: std.mem.Allocator, source: [:0]const u8, path: []const u8, config: ?*const Config) Linter {
-    return .{
-        .allocator = allocator,
-        .source = source,
-        .path = path,
-        .tree = Ast.parse(allocator, source, .{}) catch unreachable,
-        .diagnostics = .empty,
-        .seen_imports = .empty,
-        .config = config orelse &default_config,
-    };
+pub fn init(allocator: Allocator, source: [:0]const u8, path: []const u8, config: ?*const Config) Linter {
+    return initLinter(allocator, source, path, null, null, config);
 }
 
 pub fn initWithSemantics(
-    allocator: std.mem.Allocator,
+    allocator: Allocator,
     source: [:0]const u8,
     path: []const u8,
     type_resolver: *TypeResolver,
     module_path: []const u8,
+    config: ?*const Config,
+) Linter {
+    return initLinter(allocator, source, path, type_resolver, module_path, config);
+}
+
+/// Every field is written here and none carry a default, so a new field is a
+/// decision at the constructor instead of a value that appears from nowhere
+/// (house rule: a public struct names its constructor and requires its fields).
+fn initLinter(
+    allocator: Allocator,
+    source: [:0]const u8,
+    path: []const u8,
+    type_resolver: ?*TypeResolver,
+    module_path: ?[]const u8,
     config: ?*const Config,
 ) Linter {
     return .{
@@ -129,6 +211,23 @@ pub fn initWithSemantics(
         .type_resolver = type_resolver,
         .module_path = module_path,
         .config = config orelse &default_config,
+        .allocated_contexts = .empty,
+        .allocated_fixes = .empty,
+        .ignore_ranges = .empty,
+        .line_ignores = .empty,
+        .public_types = .empty,
+        .imported_types = .empty,
+        .import_bindings = .empty,
+        .container_decls = .empty,
+        .used_identifiers = .empty,
+        .current_fn_return_type = .none,
+        .parent_map = &.{},
+        .deprecation_cache = .empty,
+        .verbose = false,
+        .use_color = false,
+        .io = null,
+        .rule_timings = .empty,
+        .rule_timer = null,
     };
 }
 
@@ -137,12 +236,17 @@ pub fn deinit(self: *Linter) void {
         self.allocator.free(ctx);
     }
     self.allocated_contexts.deinit(self.allocator);
+    for (self.allocated_fixes.items) |fixes| self.allocator.free(fixes);
+    self.allocated_fixes.deinit(self.allocator);
+    self.ignore_ranges.deinit(self.allocator);
+    self.line_ignores.deinit(self.allocator);
     self.tree.deinit(self.allocator);
     self.diagnostics.deinit(self.allocator);
     self.seen_imports.deinit(self.allocator);
     self.public_types.deinit(self.allocator);
     self.imported_types.deinit(self.allocator);
     self.import_bindings.deinit(self.allocator);
+    self.container_decls.deinit(self.allocator);
     self.used_identifiers.deinit(self.allocator);
     self.deprecation_cache.deinit(self.allocator);
     self.rule_timings.deinit(self.allocator);
@@ -153,10 +257,10 @@ pub fn deinit(self: *Linter) void {
 }
 
 pub fn lint(self: *Linter) void {
-    var timer: ?std.Io.Clock.Timestamp = null;
+    var timer: ?Io.Clock.Timestamp = null;
     if (self.verbose and self.io != null) {
-        timer = std.Io.Clock.Timestamp.now(self.io.?, .awake);
-        self.rule_timer = std.Io.Clock.Timestamp.now(self.io.?, .awake);
+        timer = Io.Clock.Timestamp.now(self.io.?, .awake);
+        self.rule_timer = Io.Clock.Timestamp.now(self.io.?, .awake);
     } else {
         self.rule_timer = null;
     }
@@ -165,6 +269,8 @@ pub fn lint(self: *Linter) void {
     const cyan = if (self.use_color) "\x1b[36m" else "";
     const yellow = if (self.use_color) "\x1b[33m" else "";
     const reset = if (self.use_color) "\x1b[0m" else "";
+
+    self.buildIgnores();
 
     self.checkParseErrors();
     if (self.tree.errors.len > 0) return;
@@ -179,7 +285,7 @@ pub fn lint(self: *Linter) void {
 
     if (self.verbose and timer != null) {
         const elapsed = timerRead(self.io.?, timer.?) - setup_start;
-        std.debug.print("{s}│   setup:       {s}{d:>7.2}ms{s}\n", .{ dim, cyan, @as(f64, @floatFromInt(elapsed)) / 1_000_000.0, reset });
+        print("{s}│   setup:       {s}{d:>7.2}ms{s}\n", .{ dim, cyan, @as(f64, @floatFromInt(elapsed)) / 1_000_000.0, reset });
     }
 
     const visit_start = if (timer) |t| timerRead(self.io.?, t) else 0;
@@ -189,12 +295,13 @@ pub fn lint(self: *Linter) void {
 
     if (self.verbose and timer != null) {
         const elapsed = timerRead(self.io.?, timer.?) - visit_start;
-        std.debug.print("{s}│   visit:       {s}{d:>7.2}ms{s} ({d} nodes)\n", .{ dim, cyan, @as(f64, @floatFromInt(elapsed)) / 1_000_000.0, reset, self.tree.nodes.len });
+        print("{s}│   visit:       {s}{d:>7.2}ms{s} ({d} nodes)\n", .{ dim, cyan, @as(f64, @floatFromInt(elapsed)) / 1_000_000.0, reset, self.tree.nodes.len });
     }
 
     const checks_start = if (timer) |t| timerRead(self.io.?, t) else 0;
     self.checkDeprecatedCalls();
     self.checkUnusedImports();
+    self.checkUnusedDecls();
     self.checkAliasUsage();
     self.checkThisBuiltin();
     self.checkInlineImports();
@@ -206,12 +313,12 @@ pub fn lint(self: *Linter) void {
 
     if (self.verbose and timer != null) {
         const elapsed = timerRead(self.io.?, timer.?) - checks_start;
-        std.debug.print("{s}│   checks:      {s}{d:>7.2}ms{s}\n", .{ dim, cyan, @as(f64, @floatFromInt(elapsed)) / 1_000_000.0, reset });
+        print("{s}│   checks:      {s}{d:>7.2}ms{s}\n", .{ dim, cyan, @as(f64, @floatFromInt(elapsed)) / 1_000_000.0, reset });
     }
 
     // Print per-rule timing breakdown if verbose
     if (self.verbose and self.rule_timings.count() > 0) {
-        std.debug.print("{s}│   rules:{s}\n", .{ dim, reset });
+        print("{s}│   rules:{s}\n", .{ dim, reset });
 
         // Sort rules by time spent (descending)
         const Entry = struct { rule: rules.Rule, time_ns: u64 };
@@ -236,12 +343,12 @@ pub fn lint(self: *Linter) void {
 
         for (entries.items) |entry| {
             const time_ms = @as(f64, @floatFromInt(entry.time_ns)) / 1_000_000.0;
-            std.debug.print("{s}│     {s}{s}{s}: {s}{d:>7.2}ms{s}\n", .{ dim, yellow, entry.rule.code(), reset, cyan, time_ms, reset });
+            print("{s}│     {s}{s}{s}: {s}{d:>7.2}ms{s}\n", .{ dim, yellow, entry.rule.code(), reset, cyan, time_ms, reset });
         }
     }
 }
 
-fn timerRead(io: std.Io, timer: std.Io.Clock.Timestamp) u64 {
+fn timerRead(io: Io, timer: Io.Clock.Timestamp) u64 {
     const elapsed_ns = timer.untilNow(io).raw.toNanoseconds();
     return @intCast(@max(elapsed_ns, 0));
 }
@@ -261,7 +368,9 @@ fn collectAllIdentifiers(self: *Linter) void {
         const node: Ast.Node.Index = @fromBackingInt(@intCast(i));
         const tag = self.tree.nodeTag(node);
         switch (tag) {
-            .identifier => {
+            .identifier, .enum_literal => {
+                // `.init()` can reference a container declaration when the
+                // result type is known, so its name counts just like `Type.init`.
                 const name = self.tree.tokenSlice(self.tree.nodeMainToken(node));
                 self.track(&self.used_identifiers, name);
             },
@@ -286,7 +395,7 @@ fn collectAllIdentifiers(self: *Linter) void {
 
 fn checkParseErrors(self: *Linter) void {
     for (self.tree.errors) |err| {
-        var message: std.Io.Writer.Allocating = .init(self.allocator);
+        var message: Io.Writer.Allocating = .init(self.allocator);
         defer message.deinit();
         self.tree.renderError(err, &message.writer) catch continue;
 
@@ -314,15 +423,30 @@ fn checkUnusedImports(self: *Linter) void {
         // Discarded imports `_ = @import(...)` are always unused
         if (info.is_discard) {
             const loc = self.tree.tokenLocation(0, info.name_token);
-            self.report(loc, .Z013, name);
+            self.reportWithFixes(loc, .Z013, name, self.declarationDeletionFixes(info.node));
             continue;
         }
 
         // Check if the bound name is used elsewhere
         if (!self.used_identifiers.contains(name)) {
             const loc = self.tree.tokenLocation(0, info.name_token);
-            self.report(loc, .Z013, name);
+            self.reportWithFixes(loc, .Z013, name, self.declarationDeletionFixes(info.node));
         }
+    }
+}
+
+fn checkUnusedDecls(self: *Linter) void {
+    if (!self.config.isRuleEnabled(.Z037)) return;
+
+    for (self.container_decls.items) |decl| {
+        if (decl.is_import) continue;
+        if (self.isPublicDecl(decl.node) or self.isExportedDecl(decl.node)) continue;
+        const name = self.tree.tokenSlice(decl.name_token);
+        if (std.mem.eql(u8, name, "_")) continue;
+        if (self.used_identifiers.contains(name)) continue;
+
+        const loc = self.tree.tokenLocation(0, decl.name_token);
+        self.report(loc, .Z037, name);
     }
 }
 
@@ -331,7 +455,7 @@ const Alias = struct {
     rhs_node: Ast.Node.Index,
 };
 
-/// Reports qualified paths that have a top-level alias, such as
+/// Reports qualified paths that have an alias in scope, such as
 /// `std.testing.expect(...)` when `const testing = std.testing;` exists.
 /// The alias declaration itself is never reported; the qualified use is.
 fn checkAliasUsage(self: *Linter) void {
@@ -347,7 +471,7 @@ fn checkAliasUsage(self: *Linter) void {
         if (self.tree.nodeTag(node) != .field_access) continue;
         if (!isIdentifierPath(&self.tree, node)) continue;
 
-        const alias = findMatchingAlias(&self.tree, aliases.items, node) orelse continue;
+        const alias = self.findMatchingAlias(aliases.items, node) orelse continue;
         if (node == alias.rhs_node) continue;
 
         // Tests often compare an alias to its source, e.g.
@@ -359,7 +483,7 @@ fn checkAliasUsage(self: *Linter) void {
         // match so one expression does not produce two diagnostics.
         if (self.parent_map[@backingInt(node)].unwrap()) |parent| {
             if (self.tree.nodeTag(parent) == .field_access and
-                findMatchingAlias(&self.tree, aliases.items, parent) != null)
+                self.findMatchingAlias(aliases.items, parent) != null)
             {
                 continue;
             }
@@ -445,7 +569,8 @@ fn rangeMentionsAlias(self: *Linter, first: Ast.TokenIndex, last: Ast.TokenIndex
 }
 
 fn collectAliases(self: *Linter, aliases: *std.ArrayList(Alias)) void {
-    for (self.tree.rootDecls()) |node| {
+    for (0..self.tree.nodes.len) |i| {
+        const node: Ast.Node.Index = @fromBackingInt(@intCast(i));
         const var_decl = self.tree.fullVarDecl(node) orelse continue;
         if (!std.mem.eql(u8, self.tree.tokenSlice(var_decl.ast.mut_token), "const")) continue;
 
@@ -460,9 +585,20 @@ fn collectAliases(self: *Linter, aliases: *std.ArrayList(Alias)) void {
     }
 }
 
-fn findMatchingAlias(tree: *const Ast, aliases: []const Alias, node: Ast.Node.Index) ?Alias {
+fn findMatchingAlias(self: *Linter, aliases: []const Alias, node: Ast.Node.Index) ?Alias {
     for (aliases) |alias| {
-        if (pathsEqual(tree, node, alias.rhs_node)) return alias;
+        if (!pathsEqual(&self.tree, node, alias.rhs_node)) continue;
+
+        // The alias and its path root must both resolve to the declarations
+        // that were in scope where the alias was declared.
+        const alias_init = self.findTypeAliasInit(alias.name, node, self.findEnclosingContainer(node)) orelse continue;
+        if (alias_init != alias.rhs_node) continue;
+        const root = identifierPathRoot(&self.tree, node);
+        const root_name = self.tree.tokenSlice(self.tree.nodeMainToken(root));
+        const use_root = self.findTypeAliasInit(root_name, node, self.findEnclosingContainer(node)) orelse continue;
+        const alias_root = self.findTypeAliasInit(root_name, alias.rhs_node, self.findEnclosingContainer(alias.rhs_node)) orelse continue;
+        if (use_root != alias_root) continue;
+        return alias;
     }
     return null;
 }
@@ -547,6 +683,26 @@ fn buildParentMap(self: *Linter) void {
                 }
                 continue;
             },
+            .@"return" => {
+                // Traversal does not descend into return expressions, but the
+                // expression still belongs to the return. Rules ask for this
+                // parent to tell a returned value from a bound one.
+                if (self.tree.nodeData(node).opt_node.unwrap()) |expr| {
+                    self.parent_map[@backingInt(expr)] = node.toOptional();
+                }
+                continue;
+            },
+            // A call carries one child per argument, and the count is the
+            // source's, not ours. It is handled here so nothing truncates.
+            .call, .call_comma => {
+                var buf: [1]Ast.Node.Index = undefined;
+                const call = self.tree.fullCall(&buf, node) orelse continue;
+                self.parent_map[@backingInt(call.ast.fn_expr)] = node.toOptional();
+                for (call.ast.params) |param| {
+                    self.parent_map[@backingInt(param)] = node.toOptional();
+                }
+                continue;
+            },
             else => {},
         }
 
@@ -558,15 +714,19 @@ fn buildParentMap(self: *Linter) void {
     }
 }
 
+/// Children of one node, for the tags whose count comes from the grammar and
+/// not from the source. Every tag left in `getNodeChildren` has eight or fewer,
+/// so the overflow is an assertion: a tag with an unbounded count handled here
+/// would drop children without saying so, and the parent map and the walk would
+/// both lose them.
 const ChildList = struct {
     items: [8]Ast.Node.Index = undefined,
     len: usize = 0,
 
     fn append(self: *ChildList, item: Ast.Node.Index) void {
-        if (self.len < 8) {
-            self.items[self.len] = item;
-            self.len += 1;
-        }
+        assert(self.len < self.items.len);
+        self.items[self.len] = item;
+        self.len += 1;
     }
 
     fn slice(self: *const ChildList) []const Ast.Node.Index {
@@ -606,33 +766,9 @@ fn getNodeChildren(self: *Linter, node: Ast.Node.Index) ChildList {
             if (data[1].unwrap()) |n| children.append(n);
         },
 
-        // Container declarations (structs, enums, unions) - use fullContainerDecl for safe access
-        .container_decl,
-        .container_decl_trailing,
-        .container_decl_two,
-        .container_decl_two_trailing,
-        .container_decl_arg,
-        .container_decl_arg_trailing,
-        .tagged_union,
-        .tagged_union_trailing,
-        .tagged_union_two,
-        .tagged_union_two_trailing,
-        .tagged_union_enum_tag,
-        .tagged_union_enum_tag_trailing,
-        => {
-            var buf: [2]Ast.Node.Index = undefined;
-            const container = self.tree.fullContainerDecl(&buf, node) orelse return children;
-            for (container.ast.members) |member| {
-                children.append(member);
-            }
-        },
-
-        // Block - use blockStatements for safe access
-        .block, .block_semicolon => {
-            var buf: [2]Ast.Node.Index = undefined;
-            const stmts = self.tree.blockStatements(&buf, node) orelse return children;
-            for (stmts) |stmt| children.append(stmt);
-        },
+        // Blocks, containers, and calls have one child per statement, member,
+        // or argument, and that count is the source's. The callers below reach
+        // their children directly instead of through this eight-slot list.
 
         .block_two, .block_two_semicolon => {
             const data = self.tree.nodeData(node).opt_node_and_opt_node;
@@ -667,6 +803,8 @@ fn getNodeChildren(self: *Linter, node: Ast.Node.Index) ChildList {
             children.append(self.tree.nodeData(node).node);
         },
 
+        // errdefer: node = [expr]. Zig 0.17 dropped the `|err|` capture, so
+        // the payload is the expression alone.
         .@"errdefer" => {
             children.append(self.tree.nodeData(node).node);
         },
@@ -689,14 +827,6 @@ fn getNodeChildren(self: *Linter, node: Ast.Node.Index) ChildList {
             const data = self.tree.nodeData(node).node_and_opt_node;
             children.append(data[0]);
             if (data[1].unwrap()) |arg| children.append(arg);
-        },
-
-        // call: sub_range = [callee, args...]
-        .call, .call_comma => {
-            var buf: [1]Ast.Node.Index = undefined;
-            const full_call = self.tree.fullCall(&buf, node) orelse return children;
-            children.append(full_call.ast.fn_expr);
-            for (full_call.ast.params) |param| children.append(param);
         },
 
         // try: node = [inner_expr]
@@ -810,7 +940,7 @@ fn checkThisBuiltin(self: *Linter) void {
 
         // Check 3: If at file level, alias should match filename or be Self
         if (self.isAtFileLevel(node)) {
-            const basename = std.Io.Dir.path.basename(self.path);
+            const basename = Io.Dir.path.basename(self.path);
             const expected = if (std.mem.endsWith(u8, basename, ".zig"))
                 basename[0 .. basename.len - 4]
             else
@@ -1125,7 +1255,7 @@ fn checkFileAsStruct(self: *Linter) void {
     if (!has_top_level_fields) return;
 
     // File has top-level fields, check if filename is PascalCase
-    const basename = std.Io.Dir.path.basename(self.path);
+    const basename = Io.Dir.path.basename(self.path);
     const name = if (std.mem.endsWith(u8, basename, ".zig"))
         basename[0 .. basename.len - 4]
     else
@@ -1212,6 +1342,32 @@ fn isPublicDecl(self: *Linter, node: Ast.Node.Index) bool {
     return std.mem.eql(u8, prev_slice, "pub");
 }
 
+fn isExportedDecl(self: *Linter, node: Ast.Node.Index) bool {
+    const main_token = self.tree.nodeMainToken(node);
+    if (main_token == 0) return false;
+    return std.mem.eql(u8, self.tree.tokenSlice(main_token - 1), "export");
+}
+
+fn isContainerScopedDecl(self: *Linter, node: Ast.Node.Index) bool {
+    const parent = self.parent_map[@backingInt(node)].unwrap() orelse return true;
+    return switch (self.tree.nodeTag(parent)) {
+        .container_decl,
+        .container_decl_trailing,
+        .container_decl_two,
+        .container_decl_two_trailing,
+        .container_decl_arg,
+        .container_decl_arg_trailing,
+        .tagged_union,
+        .tagged_union_trailing,
+        .tagged_union_two,
+        .tagged_union_two_trailing,
+        .tagged_union_enum_tag,
+        .tagged_union_enum_tag_trailing,
+        => true,
+        else => false,
+    };
+}
+
 fn isTypeDecl(self: *Linter, var_decl: Ast.full.VarDecl) bool {
     const init_node = var_decl.ast.init_node.unwrap() orelse return false;
     return self.isTypeExpression(init_node);
@@ -1292,12 +1448,17 @@ fn isTypeExpression(self: *Linter, node: Ast.Node.Index) bool {
     };
 }
 
-fn isPrivateTypeRef(self: *Linter, name: []const u8, enclosing_container: Ast.Node.OptionalIndex) bool {
+fn isPrivateTypeRef(
+    self: *Linter,
+    name: []const u8,
+    use_site: Ast.Node.Index,
+    enclosing_container: Ast.Node.OptionalIndex,
+) bool {
     if (self.isCallerNameableType(name, enclosing_container)) return false;
     // Zig aliases are transparent, so an alias that reduces to something the
     // caller can spell without the alias exposes no private type, whatever
     // its `pub` status: `const Code = u40` gives them nothing `u40` does not.
-    return !self.aliasesCallerSpellable(name, enclosing_container, 0);
+    return !self.aliasesCallerSpellable(name, use_site, enclosing_container, 0);
 }
 
 /// True when an outside caller can name this type without the alias in the
@@ -1331,6 +1492,7 @@ fn isCallerNameableType(self: *Linter, name: []const u8, enclosing_container: As
 fn aliasesCallerSpellable(
     self: *Linter,
     name: []const u8,
+    use_site: Ast.Node.Index,
     enclosing_container: Ast.Node.OptionalIndex,
     depth: usize,
 ) bool {
@@ -1338,7 +1500,7 @@ fn aliasesCallerSpellable(
     // Alias chains are shallow; the cap stops a self-referential file from
     // spinning the linter on a cycle that the compiler would reject anyway.
     if (depth > 8) return false;
-    const init_node = self.findTypeAliasInit(name, enclosing_container) orelse return false;
+    const init_node = self.findTypeAliasInit(name, use_site, enclosing_container) orelse return false;
     return self.typeExprIsCallerSpellable(init_node, enclosing_container, depth + 1);
 }
 
@@ -1352,7 +1514,7 @@ fn typeExprIsCallerSpellable(
     switch (self.tree.nodeTag(node)) {
         .identifier => {
             const name = self.tree.tokenSlice(self.tree.nodeMainToken(node));
-            return self.aliasesCallerSpellable(name, enclosing_container, depth + 1);
+            return self.aliasesCallerSpellable(name, node, enclosing_container, depth + 1);
         },
         .optional_type => {
             const child = self.tree.nodeData(node).node;
@@ -1389,7 +1551,7 @@ fn fieldAccessIsCallerSpellable(
     const data = self.tree.nodeData(node).node_and_token;
     const base_name = self.tree.tokenSlice(self.tree.nodeMainToken(data[0]));
     const field_name = self.tree.tokenSlice(data[1]);
-    if (!self.aliasesCallerSpellable(base_name, enclosing_container, depth + 1)) return false;
+    if (!self.aliasesCallerSpellable(base_name, node, enclosing_container, depth + 1)) return false;
     return self.isPublicInContainer(field_name, container.toOptional());
 }
 
@@ -1404,7 +1566,7 @@ fn fieldAccessContainer(
     const base = self.tree.nodeData(node).node_and_token[0];
     if (self.tree.nodeTag(base) != .identifier) return null;
     const base_name = self.tree.tokenSlice(self.tree.nodeMainToken(base));
-    const init_node = self.findTypeAliasInit(base_name, enclosing_container) orelse return null;
+    const init_node = self.findTypeAliasInit(base_name, node, enclosing_container) orelse return null;
     var members_buf: [2]Ast.Node.Index = undefined;
     if (self.getContainerMembers(init_node, &members_buf) == null) return null;
     return init_node;
@@ -1417,19 +1579,50 @@ fn fieldAccessRootsAtLocalContainer(self: *Linter, init_node: Ast.Node.Index) bo
     const base = self.tree.nodeData(init_node).node_and_token[0];
     if (self.tree.nodeTag(base) != .identifier) return false;
     const base_name = self.tree.tokenSlice(self.tree.nodeMainToken(base));
-    const var_decl = self.findTopLevelVarDecl(base_name) orelse return false;
-    const root_init = var_decl.ast.init_node.unwrap() orelse return false;
+    const root_init = self.findTypeAliasInit(base_name, init_node, .none) orelse return false;
     var members_buf: [2]Ast.Node.Index = undefined;
     return self.getContainerMembers(root_init, &members_buf) != null;
 }
 
-/// Initializer of the declaration named `name`, searching enclosing containers
-/// from the innermost outward, then the file root.
+/// Initializer of the declaration named `name`, searching blocks and
+/// containers from the use site outward, then the file root. A nested function
+/// cannot capture outer locals, but it can still use its container's declarations.
 fn findTypeAliasInit(
     self: *Linter,
     name: []const u8,
+    use_site: Ast.Node.Index,
     enclosing_container: Ast.Node.OptionalIndex,
 ) ?Ast.Node.Index {
+    // Import classification runs before the parent map exists.
+    if (self.parent_map.len > 0) {
+        var current = use_site;
+        while (self.parent_map[@backingInt(current)].unwrap()) |parent| {
+            switch (self.tree.nodeTag(parent)) {
+                // Read the block's statements directly: a block has one child
+                // per statement, so a fixed-size child list would stop finding
+                // an alias past the eighth one.
+                .block, .block_semicolon => {
+                    var block_buf: [2]Ast.Node.Index = undefined;
+                    const stmts = self.tree.blockStatements(&block_buf, parent) orelse continue;
+                    if (self.findAliasIn(name, use_site, stmts)) |decl| return decl;
+                },
+                .block_two, .block_two_semicolon => {
+                    const data = self.tree.nodeData(parent).opt_node_and_opt_node;
+                    for ([_]?Ast.Node.Index{ data[0].unwrap(), data[1].unwrap() }) |maybe_stmt| {
+                        const stmt = maybe_stmt orelse continue;
+                        if (self.findAliasIn(name, use_site, &.{stmt})) |decl| return decl;
+                    }
+                },
+                .fn_decl => {
+                    if (self.findParamTypeNode(parent, name) != null) return null;
+                    break;
+                },
+                else => {},
+            }
+            current = parent;
+        }
+    }
+
     var container_opt = enclosing_container;
     while (container_opt.unwrap()) |container| {
         var members_buf: [2]Ast.Node.Index = undefined;
@@ -1444,6 +1637,23 @@ fn findTypeAliasInit(
     }
     const var_decl = self.findTopLevelVarDecl(name) orelse return null;
     return var_decl.ast.init_node.unwrap();
+}
+
+/// The alias `name` in `statements` whose declaration precedes `use_site`.
+/// Hoisting does not apply: a local alias is visible only after its line.
+fn findAliasIn(
+    self: *Linter,
+    name: []const u8,
+    use_site: Ast.Node.Index,
+    statements: []const Ast.Node.Index,
+) ?Ast.Node.Index {
+    for (statements) |stmt| {
+        const var_decl = self.tree.fullVarDecl(stmt) orelse continue;
+        if (!std.mem.eql(u8, self.tree.tokenSlice(var_decl.ast.mut_token + 1), name)) continue;
+        if (self.tree.nodeMainToken(stmt) > self.tree.nodeMainToken(use_site)) continue;
+        return var_decl.ast.init_node.unwrap();
+    }
+    return null;
 }
 
 /// True when `name` is declared in `container` as `const name = @This()` —
@@ -1523,7 +1733,7 @@ fn getContainerMembers(
 }
 
 fn isSelfType(self: *Linter, name: []const u8) bool {
-    const basename = std.Io.Dir.path.basename(self.path);
+    const basename = Io.Dir.path.basename(self.path);
     const stem = if (std.mem.endsWith(u8, basename, ".zig"))
         basename[0 .. basename.len - 4]
     else
@@ -1608,11 +1818,15 @@ fn checkArgumentOrder(self: *Linter, node: Ast.Node.Index) void {
             if (self.isReceiverParam(param)) continue;
         }
 
-        const kind = self.classifyParam(param);
+        var peek = it;
+        const kind: ParamKind = if (self.isFormatPair(param, peek.next()))
+            .other
+        else
+            self.classifyParam(param);
 
         // Runtime value params take any position: std's own corpus
-        // interleaves them freely (std.fmt.format(writer, comptime fmt,
-        // args), gpa.print(comptime fmt, args)). The rule
+        // interleaves them freely (Writer.print(w, comptime fmt, args),
+        // ArrayList.print(self, gpa, comptime fmt, args)). The rule
         // orders the structural kinds among themselves — a total order
         // including "other" flagged every writer-first and
         // ctx-then-callback API.
@@ -1640,6 +1854,17 @@ fn checkArgumentOrder(self: *Linter, node: Ast.Node.Index) void {
             max_token = param.name_token orelse max_token;
         }
     }
+}
+
+/// `comptime fmt: []const u8, args: anytype` follows ArrayList.print, which
+/// puts the format string after the allocator.
+fn isFormatPair(self: *Linter, param: Ast.full.FnProto.Param, next: ?Ast.full.FnProto.Param) bool {
+    if (!self.isComptimeParam(param)) return false;
+    const type_node = param.type_expr orelse return false;
+    if (!std.mem.eql(u8, self.tree.getNodeSource(type_node), "[]const u8")) return false;
+    const args = next orelse return false;
+    const token = args.anytype_ellipsis3 orelse return false;
+    return self.tree.tokenTag(token) == .keyword_anytype;
 }
 
 fn isComptimeParam(self: *Linter, param: Ast.full.FnProto.Param) bool {
@@ -1727,7 +1952,7 @@ fn classifyTypeNode(self: *Linter, type_node: Ast.Node.Index) ParamKind {
         }
     }
 
-    // Fallback: check for field access chains like std.mem.Allocator or std.Io
+    // Fallback: check for field access chains like std.mem.Allocator or Io
     const path = self.getFieldAccessPath(type_node) orelse return .other;
     return self.classifyPath(path);
 }
@@ -1871,7 +2096,7 @@ fn checkTypeNodeForPrivateImpl(
             for (generic_params) |gp| {
                 if (std.mem.eql(u8, type_name, gp)) return;
             }
-            if (self.isPrivateTypeRef(type_name, enclosing_container)) {
+            if (self.isPrivateTypeRef(type_name, type_node, enclosing_container)) {
                 self.reportPrivateType(fn_proto, type_name, is_error_position);
             }
         },
@@ -2003,6 +2228,13 @@ fn visitChildren(self: *Linter, node: Ast.Node.Index) void {
             if (var_decl.ast.type_node.unwrap()) |type_node| self.visitNode(type_node);
             if (var_decl.ast.init_node.unwrap()) |init_node| self.visitNode(init_node);
         },
+        // Calls carry one child per argument, so the walk visits them here.
+        .call, .call_comma => {
+            var buf: [1]Ast.Node.Index = undefined;
+            const call = self.tree.fullCall(&buf, node) orelse return;
+            self.visitNode(call.ast.fn_expr);
+            for (call.ast.params) |param| self.visitNode(param);
+        },
         // Container declarations (structs, enums, unions) - visit members
         .container_decl,
         .container_decl_trailing,
@@ -2039,6 +2271,7 @@ fn checkFnDecl(self: *Linter, node: Ast.Node.Index) void {
 
     const name_token = fn_proto.name_token orelse return;
     const name = self.tree.tokenSlice(name_token);
+    self.trackContainerDecl(node, name_token, false);
 
     const returns_type = if (fn_proto.ast.return_type.unwrap()) |ret| blk: {
         break :blk self.tree.nodeTag(ret) == .identifier and
@@ -2336,6 +2569,9 @@ fn checkVarDecl(self: *Linter, node: Ast.Node.Index) void {
 
     const name_token = var_decl.ast.mut_token + 1;
     const name = self.tree.tokenSlice(name_token);
+    self.trackImportBinding(node, var_decl, name_token);
+    const is_import = if (self.import_bindings.get(name)) |info| info.name_token == name_token else false;
+    self.trackContainerDecl(node, name_token, is_import);
 
     if (name.len > 0 and name[0] == '_' and name.len > 1 and name[1] != '_') {
         if (var_decl.ast.init_node != .none) {
@@ -2378,6 +2614,7 @@ fn checkVarDecl(self: *Linter, node: Ast.Node.Index) void {
                 const loc = self.tree.tokenLocation(0, var_decl.ast.mut_token);
                 self.report(loc, .Z004, context);
             }
+            self.checkAnonymousMethodCall(name, var_decl, init_node);
         }
     }
 
@@ -2411,9 +2648,39 @@ fn checkVarDecl(self: *Linter, node: Ast.Node.Index) void {
         }
     }
 
-    self.checkDupeImport(var_decl, name_token);
-    self.trackImportBinding(node, var_decl, name_token);
+    self.checkDupeImport(var_decl, name_token, node);
     self.checkRedundantAsInVarDecl(var_decl);
+}
+
+/// Z038: `const x = Foo.init(...)` when `Foo.init` returns `Foo`. The
+/// annotation moves the type to the declaration and the call becomes
+/// `.init(...)`. Both halves are proven by the resolver: a value receiver
+/// (`x.init()`) and a method that returns another type are not reported.
+fn checkAnonymousMethodCall(self: *Linter, name: []const u8, var_decl: Ast.full.VarDecl, init_node: Ast.Node.Index) void {
+    if (!self.config.isRuleEnabled(.Z038)) return;
+    if (std.mem.eql(u8, name, "_")) return;
+    const resolver = self.type_resolver orelse return;
+    const mod_path = self.module_path orelse return;
+
+    var buf: [1]Ast.Node.Index = undefined;
+    const call = self.tree.fullCall(&buf, init_node) orelse return;
+    const fn_expr = call.ast.fn_expr;
+    if (self.tree.nodeTag(fn_expr) != .field_access) return;
+
+    const receiver_node = self.tree.nodeData(fn_expr).node_and_token[0];
+    if (!resolver.isTypeRef(mod_path, receiver_node)) return;
+
+    const receiver_type = resolver.typeOf(mod_path, receiver_node);
+    if (receiver_type == .unknown) return;
+    const return_type = resolver.typeOf(mod_path, init_node);
+    if (return_type == .unknown) return;
+    if (!receiver_type.eql(return_type)) return;
+
+    const type_source = self.getNodeSource(receiver_node);
+    const context = self.allocator.print("{s}\x00{s}", .{ name, type_source }) catch return;
+    self.trackContext(context);
+    const loc = self.tree.tokenLocation(0, var_decl.ast.mut_token);
+    self.report(loc, .Z038, context);
 }
 
 fn checkRedundantAsInVarDecl(self: *Linter, var_decl: Ast.full.VarDecl) void {
@@ -2430,7 +2697,7 @@ fn checkRedundantAsInVarDecl(self: *Linter, var_decl: Ast.full.VarDecl) void {
     // Compare types
     if (std.mem.eql(u8, decl_type_name, as_type_name)) {
         const loc = self.tree.tokenLocation(0, self.tree.nodeMainToken(init_node));
-        self.report(loc, .Z018, as_type_name);
+        self.reportWithFixes(loc, .Z018, as_type_name, self.redundantAsFixes(init_node));
     }
 }
 
@@ -2448,13 +2715,33 @@ fn trackImportBinding(self: *Linter, node: Ast.Node.Index, var_decl: Ast.full.Va
 
     self.import_bindings.put(self.allocator, name, .{
         .name_token = name_token,
+        .node = node,
         .is_pub = is_pub,
         .is_discard = is_discard,
         // ziglint-ignore: Z026 -- import tracking must survive OOM mid-lint
     }) catch {};
 }
 
-fn checkDupeImport(self: *Linter, var_decl: Ast.full.VarDecl, name_token: Ast.TokenIndex) void {
+fn trackContainerDecl(self: *Linter, node: Ast.Node.Index, name_token: Ast.TokenIndex, is_import: bool) void {
+    if (!self.config.isRuleEnabled(.Z037)) return;
+    if (!self.isContainerScopedDecl(node)) return;
+
+    var current = node;
+    while (self.parent_map[@backingInt(current)].unwrap()) |parent| {
+        if (self.tree.nodeTag(parent) == .test_decl) return;
+        current = parent;
+    }
+
+    const decl: ContainerDecl = .{
+        .node = node,
+        .name_token = name_token,
+        .is_import = is_import,
+    };
+    // ziglint-ignore: Z026 -- declaration tracking must survive OOM mid-lint
+    self.container_decls.append(self.allocator, decl) catch {};
+}
+
+fn checkDupeImport(self: *Linter, var_decl: Ast.full.VarDecl, name_token: Ast.TokenIndex, node: Ast.Node.Index) void {
     const init_node = var_decl.ast.init_node.unwrap() orelse return;
 
     // Check if this is a @import call
@@ -2473,7 +2760,14 @@ fn checkDupeImport(self: *Linter, var_decl: Ast.full.VarDecl, name_token: Ast.To
     // Check for duplicate
     if (self.seen_imports.get(import_path)) |_| {
         const loc = self.tree.tokenLocation(0, name_token);
-        self.report(loc, .Z007, import_path);
+        // Deleting the duplicate is only safe when nothing refers to its name;
+        // a used second binding would leave dangling references.
+        const name = self.tree.tokenSlice(name_token);
+        const fixes: []const Fix = if (self.used_identifiers.contains(name))
+            &.{}
+        else
+            self.declarationDeletionFixes(node);
+        self.reportWithFixes(loc, .Z007, import_path, fixes);
     } else {
         // ziglint-ignore: Z026 -- import tracking must survive OOM mid-lint
         self.seen_imports.put(self.allocator, import_path, name_token) catch {};
@@ -2534,8 +2828,61 @@ fn checkCatchReturnAll(self: *Linter) void {
         if (!std.mem.eql(u8, payload_name, return_name)) continue;
 
         const loc = self.tree.tokenLocation(0, catch_token);
-        self.report(loc, .Z025, payload_name);
+        self.reportWithFixes(loc, .Z025, payload_name, self.catchReturnFixes(node, data[0]));
     }
+}
+
+/// Z025's fix replaces the whole `catch |e| return e` tail with `try` in front
+/// of the operand. Only operands that bind tighter than `try` qualify; moving
+/// `try` inside a binary expression would change meaning.
+fn catchReturnFixes(self: *Linter, node: Ast.Node.Index, operand: Ast.Node.Index) []const Fix {
+    if (!bindsTighterThanTry(self.tree.nodeTag(operand))) return &.{};
+
+    // `return foo() catch |e| return e` already reads as intent, and `return
+    // try foo()` is exactly what Z017 asks to hoist. Leave the interaction to
+    // the user instead of trading one diagnostic for another.
+    if (self.parent_map.len > 0) {
+        if (self.parent_map[@backingInt(node)].unwrap()) |parent| {
+            if (self.tree.nodeTag(parent) == .@"return") return &.{};
+        }
+    }
+
+    const insert_at = self.tree.tokenStart(self.tree.firstToken(operand));
+    const delete_from = self.nodeEndToken(operand);
+    const delete_to = self.nodeEndToken(node);
+    if (delete_to <= delete_from) return &.{};
+
+    const edits = [2]Fix{
+        .{ .start = @intCast(insert_at), .end = @intCast(insert_at), .replacement = "try " },
+        .{ .start = @intCast(delete_from), .end = @intCast(delete_to), .replacement = "" },
+    };
+    return self.ownFixes(&edits);
+}
+
+/// Whether `try <expr>` parses as applying to the whole expression. Binary
+/// operators, `orelse`, blocks and control flow all bind looser than `try`.
+fn bindsTighterThanTry(tag: Ast.Node.Tag) bool {
+    return switch (tag) {
+        .identifier,
+        .number_literal,
+        .string_literal,
+        .char_literal,
+        .call,
+        .call_comma,
+        .call_one,
+        .call_one_comma,
+        .field_access,
+        .array_access,
+        .deref,
+        .unwrap_optional,
+        .grouped_expression,
+        .builtin_call_two,
+        .builtin_call_two_comma,
+        .builtin_call,
+        .builtin_call_comma,
+        => true,
+        else => false,
+    };
 }
 
 fn checkEmptyCatchAll(self: *Linter) void {
@@ -2618,8 +2965,44 @@ fn checkPrintLiteralArgs(self: *Linter) void {
         if (!self.isIoWriterExpr(node, callee_data[0])) continue;
 
         const loc = self.tree.tokenLocation(0, method_token);
-        self.report(loc, .Z034, "");
+        self.reportWithFixes(loc, .Z034, "", self.printLiteralFixes(method_token, call.ast.params));
     }
+}
+
+/// Z034's fix renames the method and drops the args tuple in one edit set.
+/// Doing only one of the two would leave a call that parses but is wrong, so
+/// both edits ride on the same diagnostic.
+fn printLiteralFixes(self: *Linter, method_token: Ast.TokenIndex, params: []const Ast.Node.Index) []const Fix {
+    // `print` collapses escaped braces: `print("{{}}", .{})` writes `{}`, while
+    // `writeAll("{{}}")` writes `{{}}`. Only a literal with no braces at all is
+    // interchangeable.
+    const literal = self.getNodeSource(params[0]);
+    if (std.mem.findAny(u8, literal, "{}") != null) return &.{};
+
+    const method_start = self.tree.tokenStart(method_token);
+    const method_end = method_start + self.tree.tokenSlice(method_token).len;
+
+    const args_start = self.nodeEndToken(params[0]);
+    var args_end = self.nodeEndToken(params[1]);
+    if (args_end <= args_start) return &.{};
+
+    // Swallow a trailing comma after the args tuple, so a call written across
+    // several lines collapses instead of keeping a dangling separator.
+    var probe = args_end;
+    while (probe < self.source.len and (self.source[probe] == ' ' or self.source[probe] == '\t')) probe += 1;
+    if (probe < self.source.len and self.source[probe] == ',') args_end = probe + 1;
+
+    const edits = [2]Fix{
+        .{ .start = @intCast(method_start), .end = @intCast(method_end), .replacement = "writeAll" },
+        .{ .start = @intCast(args_start), .end = @intCast(args_end), .replacement = "" },
+    };
+    return self.ownFixes(&edits);
+}
+
+/// Byte offset just past the last token of `node`.
+fn nodeEndToken(self: *Linter, node: Ast.Node.Index) usize {
+    const last = self.tree.lastToken(node);
+    return self.tree.tokenStart(last) + self.tree.tokenSlice(last).len;
 }
 
 /// Returns true when the argument is a string literal with no format
@@ -2679,7 +3062,7 @@ fn isIoWriterExpr(self: *Linter, use_site: Ast.Node.Index, expr: Ast.Node.Index)
         .identifier => {
             const name = self.tree.tokenSlice(self.tree.nodeMainToken(expr));
             const type_node = self.lookupScopedTypeNode(use_site, name) orelse return false;
-            return self.isIoWriterType(type_node);
+            return self.isIoWriterType(type_node, use_site);
         },
         .address_of => {
             const inner = self.tree.nodeData(expr).node;
@@ -2689,7 +3072,7 @@ fn isIoWriterExpr(self: *Linter, use_site: Ast.Node.Index, expr: Ast.Node.Index)
             const data = self.tree.nodeData(expr).node_and_token;
             const field_name = self.tree.tokenSlice(data[1]);
             const field_type = self.lookupReceiverFieldType(use_site, data[0], field_name) orelse return false;
-            return self.isIoWriterType(field_type);
+            return self.isIoWriterType(field_type, use_site);
         },
         else => return false,
     }
@@ -2875,14 +3258,14 @@ fn stripTypeWrappers(self: *Linter, type_node: Ast.Node.Index) Ast.Node.Index {
     }
 }
 
-fn isIoWriterType(self: *Linter, type_node: Ast.Node.Index) bool {
+fn isIoWriterType(self: *Linter, type_node: Ast.Node.Index, use_site: Ast.Node.Index) bool {
     const unwrapped = self.stripTypeWrappers(type_node);
 
     if (self.type_resolver) |resolver| {
         if (self.module_path) |mod_path| {
             const info = resolver.typeOf(mod_path, unwrapped);
             // Only a confirmed match short-circuits. Alias chains such as
-            // `const Io = std.Io;` resolve to an incomplete path in the
+            // `const Io = Io;` resolve to an incomplete path in the
             // resolver, so fall through to the syntactic alias walk.
             if (info == .std_type and std.mem.eql(u8, info.std_type.path, "Io.Writer")) {
                 return true;
@@ -2891,35 +3274,37 @@ fn isIoWriterType(self: *Linter, type_node: Ast.Node.Index) bool {
     }
 
     // Unit tests and files without semantic analysis use the syntactic path.
-    return self.isIoWriterTypePath(unwrapped, 0);
+    return self.isIoWriterTypePath(unwrapped, use_site, 0);
 }
 
 /// Syntactic fallback for `std.Io.Writer`, including local aliases such as
-/// `const Writer = std.Io.Writer;` and `const Io = std.Io;`.
-fn isIoWriterTypePath(self: *Linter, node: Ast.Node.Index, depth: u8) bool {
+/// `const Writer = std.Io.Writer;` and `const Io = Io;`.
+fn isIoWriterTypePath(self: *Linter, node: Ast.Node.Index, use_site: Ast.Node.Index, depth: u8) bool {
     if (depth > 8) return false;
     switch (self.tree.nodeTag(node)) {
         .identifier => {
             const name = self.tree.tokenSlice(self.tree.nodeMainToken(node));
-            const alias_init = self.findTopLevelAliasInit(name) orelse return false;
-            return self.isIoWriterTypePath(self.stripTypeWrappers(alias_init), depth + 1);
+            const container = self.findEnclosingContainer(use_site);
+            const alias_init = self.findTypeAliasInit(name, use_site, container) orelse return false;
+            return self.isIoWriterTypePath(self.stripTypeWrappers(alias_init), alias_init, depth + 1);
         },
         .field_access => {
             const data = self.tree.nodeData(node).node_and_token;
             if (!std.mem.eql(u8, self.tree.tokenSlice(data[1]), "Writer")) return false;
-            return self.isStdIoRef(data[0], depth + 1);
+            return self.isStdIoRef(data[0], use_site, depth + 1);
         },
         else => return false,
     }
 }
 
-fn isStdIoRef(self: *Linter, node: Ast.Node.Index, depth: u8) bool {
+fn isStdIoRef(self: *Linter, node: Ast.Node.Index, use_site: Ast.Node.Index, depth: u8) bool {
     if (depth > 8) return false;
     switch (self.tree.nodeTag(node)) {
         .identifier => {
             const name = self.tree.tokenSlice(self.tree.nodeMainToken(node));
-            if (self.findTopLevelAliasInit(name)) |alias_init| {
-                return self.isStdIoRef(self.stripTypeWrappers(alias_init), depth + 1);
+            const container = self.findEnclosingContainer(use_site);
+            if (self.findTypeAliasInit(name, use_site, container)) |alias_init| {
+                return self.isStdIoRef(self.stripTypeWrappers(alias_init), alias_init, depth + 1);
             }
             // `Io.Writer` is the conventional alias for `std.Io.Writer`.
             return std.mem.eql(u8, name, "Io");
@@ -2927,19 +3312,21 @@ fn isStdIoRef(self: *Linter, node: Ast.Node.Index, depth: u8) bool {
         .field_access => {
             const data = self.tree.nodeData(node).node_and_token;
             if (!std.mem.eql(u8, self.tree.tokenSlice(data[1]), "Io")) return false;
-            return self.isStdImportRef(data[0], depth + 1);
+            return self.isStdImportRef(data[0], use_site, depth + 1);
         },
         else => return false,
     }
 }
 
-fn isStdImportRef(self: *Linter, node: Ast.Node.Index, depth: u8) bool {
+fn isStdImportRef(self: *Linter, node: Ast.Node.Index, use_site: Ast.Node.Index, depth: u8) bool {
     if (depth > 8) return false;
     if (self.tree.nodeTag(node) != .identifier) return false;
     const name = self.tree.tokenSlice(self.tree.nodeMainToken(node));
-    if (std.mem.eql(u8, name, "std")) return true;
-    const alias_init = self.findTopLevelAliasInit(name) orelse return false;
-    return self.isStdImportCall(alias_init);
+    const container = self.findEnclosingContainer(use_site);
+    if (self.findTypeAliasInit(name, use_site, container)) |alias_init| {
+        return self.isStdImportCall(alias_init);
+    }
+    return std.mem.eql(u8, name, "std");
 }
 
 fn isStdImportCall(self: *Linter, node: Ast.Node.Index) bool {
@@ -2953,11 +3340,6 @@ fn isStdImportCall(self: *Linter, node: Ast.Node.Index) bool {
     if (params.len != 1) return false;
     if (self.tree.nodeTag(params[0]) != .string_literal) return false;
     return std.mem.eql(u8, self.tree.tokenSlice(self.tree.nodeMainToken(params[0])), "\"std\"");
-}
-
-fn findTopLevelAliasInit(self: *Linter, name: []const u8) ?Ast.Node.Index {
-    const var_decl = self.findTopLevelVarDecl(name) orelse return null;
-    return var_decl.ast.init_node.unwrap();
 }
 
 /// Z036: flag `std.testing.expect(...)` wrapping stdlib comparisons that have
@@ -3037,7 +3419,7 @@ fn resolvesToStdPath(self: *Linter, node: Ast.Node.Index, segments: []const []co
     return switch (self.tree.nodeTag(node)) {
         .identifier => {
             const name = self.tree.tokenSlice(self.tree.nodeMainToken(node));
-            const alias_init = self.findTopLevelAliasInit(name) orelse return false;
+            const alias_init = self.findTypeAliasInit(name, node, self.findEnclosingContainer(node)) orelse return false;
             return self.resolvesToStdPath(alias_init, segments, depth + 1);
         },
         .field_access => {
@@ -3089,8 +3471,40 @@ fn checkRedundantAsInReturn(self: *Linter, return_node: Ast.Node.Index, return_e
     // Compare types
     if (std.mem.eql(u8, as_type_name, fn_return_name)) {
         const loc = self.tree.tokenLocation(0, self.tree.nodeMainToken(return_node));
-        self.report(loc, .Z018, as_type_name);
+        self.reportWithFixes(loc, .Z018, as_type_name, self.redundantAsFixes(return_expr));
     }
+}
+
+/// Removes the `@as(T, ...)` wrapper, keeping the value expression. Every site
+/// that reports Z018 or Z029 hands this a node whose value stands alone (an
+/// initializer, a return value, a call argument, an element, a field value), so
+/// dropping the wrapper cannot change how the value binds.
+///
+/// A multi-line `@as` gets no fix: deleting its brackets leaves the value on a
+/// line of its own, which is not the shape anyone writes.
+fn redundantAsFixes(self: *Linter, node: Ast.Node.Index) []const Fix {
+    var buf: [2]Ast.Node.Index = undefined;
+    const params = self.tree.builtinCallParams(&buf, node) orelse return &.{};
+    if (params.len != 2) return &.{};
+
+    const as_token = self.tree.nodeMainToken(node);
+    const close = self.tree.lastToken(node);
+    if (!std.mem.eql(u8, self.tree.tokenSlice(close), ")")) return &.{};
+
+    const as_loc = self.tree.tokenLocation(0, as_token);
+    const close_loc = self.tree.tokenLocation(0, close);
+    if (as_loc.line != close_loc.line) return &.{};
+
+    const prefix_start = self.tree.tokenStart(as_token);
+    const value_start = self.tree.tokenStart(self.tree.firstToken(params[1]));
+    const close_start = self.tree.tokenStart(close);
+    if (value_start <= prefix_start or close_start < value_start) return &.{};
+
+    const edits = [2]Fix{
+        .{ .start = @intCast(prefix_start), .end = @intCast(value_start), .replacement = "" },
+        .{ .start = @intCast(close_start), .end = @intCast(close_start + 1), .replacement = "" },
+    };
+    return self.ownFixes(&edits);
 }
 
 fn getAsTypeName(self: *Linter, node: Ast.Node.Index) ?[]const u8 {
@@ -3149,7 +3563,7 @@ fn checkRedundantAsInCallArgs(self: *Linter, node: Ast.Node.Index) void {
 
         if (std.mem.eql(u8, as_type_name, param_type_name)) {
             const loc = self.tree.tokenLocation(0, self.tree.nodeMainToken(arg));
-            self.report(loc, .Z029, as_type_name);
+            self.reportWithFixes(loc, .Z029, as_type_name, self.redundantAsFixes(arg));
         }
     }
 }
@@ -3202,7 +3616,7 @@ fn checkRedundantAsInArrayInit(self: *Linter, node: Ast.Node.Index) void {
         const as_type_name = self.getAsTypeName(elem) orelse continue;
         if (std.mem.eql(u8, as_type_name, elem_type_name)) {
             const loc = self.tree.tokenLocation(0, self.tree.nodeMainToken(elem));
-            self.report(loc, .Z029, as_type_name);
+            self.reportWithFixes(loc, .Z029, as_type_name, self.redundantAsFixes(elem));
         }
     }
 }
@@ -3247,7 +3661,7 @@ fn checkRedundantAsInStructInit(self: *Linter, node: Ast.Node.Index) void {
         const field_type_name = self.findContainerFieldType(struct_type_name, field_name) orelse continue;
         if (std.mem.eql(u8, as_type_name, field_type_name)) {
             const loc = self.tree.tokenLocation(0, self.tree.nodeMainToken(field_value));
-            self.report(loc, .Z029, as_type_name);
+            self.reportWithFixes(loc, .Z029, as_type_name, self.redundantAsFixes(field_value));
         }
     }
 }
@@ -3500,7 +3914,7 @@ fn checkDefDeprecation(self: *Linter, def: TypeResolver.MethodDef, name_token: A
     const mod = resolver.graph.getModule(def.module_path) orelse return false;
 
     // Check cache first
-    const cache_key = DeprecationKey.init(def.module_path, def.node);
+    const cache_key: DeprecationKey = .init(def.module_path, def.node);
     if (self.deprecation_cache.get(cache_key)) |is_deprecated| {
         if (!is_deprecated) return false;
 
@@ -3783,7 +4197,7 @@ fn hasUnderscorePrefix(name: []const u8) bool {
 
 /// Checks if a name has incorrect acronym casing (e.g., XMLParser instead of XmlParser).
 /// Returns the suggested fix if there's an issue, null otherwise.
-fn checkAcronymCasing(allocator: std.mem.Allocator, name: []const u8) ?[]const u8 {
+fn checkAcronymCasing(allocator: Allocator, name: []const u8) ?[]const u8 {
     if (name.len < 2) return null;
 
     // Find sequences of 2+ uppercase letters that should be title-cased
@@ -4078,8 +4492,14 @@ fn isCamelCase(name: []const u8) bool {
 }
 
 fn isIgnored(self: *Linter, line: usize, rule: rules.Rule) bool {
-    // Check inline comment on current line
-    if (self.lineHasIgnore(self.getLineText(line), rule)) return true;
+    const bit = ruleMask(rule);
+
+    for (self.ignore_ranges.items) |range| {
+        if (line >= range.start and line < range.end and (range.mask & bit) != 0) return true;
+    }
+
+    // Check inline directive on this line
+    if (self.lineHasIgnore(line, bit)) return true;
 
     // Check preceding comment-only lines (walk back through consecutive comments)
     var check_line = line;
@@ -4088,18 +4508,176 @@ fn isIgnored(self: *Linter, line: usize, rule: rules.Rule) bool {
         const prev_line = self.getLineText(check_line);
         const trimmed = std.mem.trimStart(u8, prev_line, " \t");
         if (!std.mem.startsWith(u8, trimmed, "//")) break;
-        if (self.lineHasIgnore(prev_line, rule)) return true;
+        if (self.lineHasIgnore(check_line, bit)) return true;
     }
 
     return false;
 }
 
-fn lineHasIgnore(_: *Linter, line_text: []const u8, rule: rules.Rule) bool {
-    if (std.mem.find(u8, line_text, "// ziglint-ignore:")) |idx| {
-        const ignore_part = line_text[idx + 18 ..];
-        if (std.mem.find(u8, ignore_part, rule.code()) != null) return true;
+fn lineHasIgnore(self: *Linter, line: usize, bit: u64) bool {
+    for (self.line_ignores.items) |entry| {
+        if (entry.line == line and (entry.mask & bit) != 0) return true;
     }
     return false;
+}
+
+/// Collects ignore directives once per lint. This walks comment text itself
+/// rather than raw lines, so a `ziglint-ignore` inside a string literal is not
+/// mistaken for a directive.
+fn buildIgnores(self: *Linter) void {
+    var line: u32 = 0;
+
+    // Depth per rule so nested blocks behave, and the start line of the
+    // outermost block for each rule.
+    var depth: [max_rule_mask_bits]u32 = @splat(0);
+    var start: [max_rule_mask_bits]?u32 = @splat(null);
+
+    var i: usize = 0;
+    while (i < self.source.len) {
+        switch (self.source[i]) {
+            '"' => i = skipQuoted(self.source, i, '"'),
+            '\'' => i = skipQuoted(self.source, i, '\''),
+            '\\' => {
+                // A multiline string line is string content to the end of the
+                // line, including any `//` in it.
+                if (i + 1 < self.source.len and self.source[i + 1] == '\\') {
+                    while (i < self.source.len and self.source[i] != '\n') i += 1;
+                } else i += 1;
+            },
+            '/' => {
+                if (i + 1 >= self.source.len or self.source[i + 1] != '/') {
+                    i += 1;
+                    continue;
+                }
+                const comment_start = i;
+                while (i < self.source.len and self.source[i] != '\n') i += 1;
+                const directive = parseIgnoreDirective(self.source[comment_start..i]) orelse continue;
+                switch (directive.kind) {
+                    // ziglint-ignore: Z026 -- a dropped directive reports more, never less
+                    .line => self.line_ignores.append(self.allocator, .{ .line = line, .mask = directive.mask }) catch {},
+                    .start => openIgnoreBlock(&depth, &start, directive.mask, line),
+                    .end => closeIgnoreBlock(self, &depth, &start, directive.mask, line),
+                }
+            },
+            '\n' => {
+                line += 1;
+                i += 1;
+            },
+            else => i += 1,
+        }
+    }
+
+    // A block that is never closed runs to the end of the file.
+    closeIgnoreBlock(self, &depth, &start, all_rules_mask, line + 1);
+}
+
+/// Advances past a quoted literal. An unterminated literal stops at the newline
+/// so the caller's line count stays honest.
+fn skipQuoted(source: []const u8, start: usize, quote: u8) usize {
+    var i = start + 1;
+    while (i < source.len) {
+        switch (source[i]) {
+            '\\' => i += 2,
+            '\n' => return i,
+            else => {
+                if (source[i] == quote) return i + 1;
+                i += 1;
+            },
+        }
+    }
+    return source.len;
+}
+
+fn openIgnoreBlock(depth: *[max_rule_mask_bits]u32, start: *[max_rule_mask_bits]?u32, mask: u64, line: u32) void {
+    var bits = mask;
+    while (bits != 0) {
+        const i = @ctz(bits);
+        bits &= bits - 1;
+        if (depth[i] == 0) start[i] = line;
+        depth[i] += 1;
+    }
+}
+
+/// Closes the listed rules and records a range for each that reaches depth 0,
+/// so a nested block only ends when its outermost start is matched.
+fn closeIgnoreBlock(
+    self: *Linter,
+    depth: *[max_rule_mask_bits]u32,
+    start: *[max_rule_mask_bits]?u32,
+    mask: u64,
+    line: u32,
+) void {
+    var bits = mask;
+    while (bits != 0) {
+        const i = @ctz(bits);
+        bits &= bits - 1;
+        if (depth[i] == 0) continue;
+        depth[i] -= 1;
+        if (depth[i] != 0) continue;
+        const begin = start[i] orelse continue;
+        start[i] = null;
+        if (line <= begin) continue;
+        self.ignore_ranges.append(self.allocator, .{
+            .start = begin,
+            .end = line,
+            .mask = @as(u64, 1) << @intCast(i),
+            // ziglint-ignore: Z026 -- a dropped directive reports more, never less
+        }) catch {};
+    }
+}
+
+/// Parses a comment token such as `// ziglint-ignore: Z024`.
+/// Returns null for any comment that is not a directive.
+fn parseIgnoreDirective(comment: []const u8) ?IgnoreDirective {
+    var text = std.mem.trimStart(u8, comment, "/");
+    text = std.mem.trimStart(u8, text, "!");
+    text = std.mem.trimStart(u8, text, " \t");
+
+    // A bare start or end marker, like `zig fmt: off`, covers every rule. A
+    // list that names no known rule silences nothing, so a typo cannot turn
+    // into a blanket ignore.
+    if (directiveList(text, "ziglint-ignore-start")) |list| {
+        const mask = parseRuleMask(list, all_rules_mask);
+        if (mask == 0) return null;
+        return .{ .kind = .start, .mask = mask };
+    }
+    if (directiveList(text, "ziglint-ignore-end")) |list| {
+        const mask = parseRuleMask(list, all_rules_mask);
+        if (mask == 0) return null;
+        return .{ .kind = .end, .mask = mask };
+    }
+    if (directiveList(text, "ziglint-ignore")) |list| {
+        const mask = parseRuleMask(list, 0);
+        if (mask == 0) return null;
+        return .{ .kind = .line, .mask = mask };
+    }
+    return null;
+}
+
+/// Returns the text after `name`, with the optional `:` removed. Null when the
+/// comment does not start with that directive name.
+fn directiveList(text: []const u8, name: []const u8) ?[]const u8 {
+    if (!std.mem.startsWith(u8, text, name)) return null;
+    var rest = text[name.len..];
+    rest = std.mem.trimStart(u8, rest, " \t");
+    if (rest.len > 0 and rest[0] == ':') rest = rest[1..];
+    return rest;
+}
+
+/// Reads a rule list separated by commas or whitespace. `all` means every rule,
+/// and unknown names are ignored so a typo silences nothing. An empty list
+/// yields `empty_mask`.
+fn parseRuleMask(text: []const u8, empty_mask: u64) u64 {
+    const trimmed = std.mem.trim(u8, text, " \t\r");
+    if (trimmed.len == 0) return empty_mask;
+
+    var mask: u64 = 0;
+    var words = std.mem.tokenizeAny(u8, text, ", \t\r");
+    while (words.next()) |word| {
+        if (std.ascii.eqlIgnoreCase(word, "all")) return all_rules_mask;
+        if (stdx.enums.stringToEnum(rules.Rule, word)) |rule| mask |= ruleMask(rule);
+    }
+    return mask;
 }
 
 fn getLineText(self: *Linter, line: usize) []const u8 {
@@ -4128,16 +4706,7 @@ fn checkLineLength(self: *Linter) void {
 
     for (self.source, 0..) |c, i| {
         if (c == '\n') {
-            const line_len = sourceLineByteLength(self.source, line_start, i);
-            if (line_len > max_len) {
-                // Format: "actual_len\x00max_len" for the error message
-                const context = self.allocator.print("{}\x00{}", .{ line_len, max_len }) catch continue;
-                self.allocated_contexts.append(self.allocator, context) catch {
-                    self.allocator.free(context);
-                    continue;
-                };
-                self.reportLineLength(line_num, context, max_len);
-            }
+            self.checkOneLine(line_num, line_start, i, max_len);
             line_num += 1;
             line_start = i + 1;
         }
@@ -4145,24 +4714,27 @@ fn checkLineLength(self: *Linter) void {
 
     // Check last line if not terminated with newline
     if (line_start < self.source.len) {
-        const line_len = sourceLineByteLength(self.source, line_start, self.source.len);
-        if (line_len > max_len) {
-            const context = self.allocator.print("{}\x00{}", .{ line_len, max_len }) catch return;
-            self.allocated_contexts.append(self.allocator, context) catch {
-                self.allocator.free(context);
-                return;
-            };
-            self.reportLineLength(line_num, context, max_len);
-        }
+        self.checkOneLine(line_num, line_start, self.source.len, max_len);
     }
 }
 
-fn sourceLineByteLength(source: []const u8, start: usize, end: usize) usize {
-    const content_end = if (end > start and source[end - 1] == '\r') end - 1 else end;
-    return content_end - start;
+/// `line_end` is exclusive and may include a trailing `\r`; CRLF terminators
+/// are not counted against the limit.
+fn checkOneLine(self: *Linter, line_num: usize, line_start: usize, line_end: usize, max_len: u32) void {
+    const content_end = if (line_end > line_start and self.source[line_end - 1] == '\r') line_end - 1 else line_end;
+    const line_len = content_end - line_start;
+    if (line_len <= max_len) return;
+
+    // Format: "actual_len\x00max_len" for the error message
+    const context = self.allocator.print("{}\x00{}", .{ line_len, max_len }) catch return;
+    self.allocated_contexts.append(self.allocator, context) catch {
+        self.allocator.free(context);
+        return;
+    };
+    self.reportLineLength(line_num, context, max_len, line_start, content_end);
 }
 
-fn reportLineLength(self: *Linter, line: usize, context: []const u8, max_len: u32) void {
+fn reportLineLength(self: *Linter, line: usize, context: []const u8, max_len: u32, line_start: usize, line_end: usize) void {
     if (self.isIgnored(line, .Z024)) return;
 
     self.diagnostics.append(self.allocator, .{
@@ -4171,8 +4743,274 @@ fn reportLineLength(self: *Linter, line: usize, context: []const u8, max_len: u3
         .column = @intCast(max_len + 1),
         .rule = .Z024,
         .context = context,
+        .fixes = self.lineWrapFixes(line_start, line_end, max_len),
         // ziglint-ignore: Z026 -- on OOM the diagnostic is dropped, not the pass
     }) catch {};
+}
+
+/// Nesting limits for `lineWrapFixes`. Real lines nest far below these; a line
+/// that exceeds them is left alone rather than risking a bogus edit.
+const max_wrap_groups = 64;
+const max_wrap_depth = 32;
+const max_wrap_commas = 64;
+
+const LineGroup = struct {
+    open: usize,
+    close: ?usize = null,
+};
+
+const LineComma = struct {
+    /// Bracket depth the comma sits at.
+    depth: usize,
+    /// Record index of the innermost enclosing group; null at depth 0.
+    group: ?usize,
+    offset: usize,
+};
+
+const LineScan = struct {
+    /// Every group opened on the line, in order. Records are never reused, so
+    /// a comma's `group` keeps pointing at its own opener even after the group
+    /// closes and a sibling opens at the same depth.
+    groups: [max_wrap_groups]LineGroup,
+    /// Indices into `groups` for the currently open groups.
+    stack: [max_wrap_depth]usize,
+    commas: [max_wrap_commas]LineComma,
+    group_count: usize = 0,
+    depth: usize = 0,
+    comma_count: usize = 0,
+    /// Byte offset of a `//` comment, when the line ends in one.
+    comment_start: ?usize = null,
+    /// A `=>` at depth 0 means a switch prong. Breaking the case list at a
+    /// top-level comma turns `3, 4 =>` into two prongs and stops parsing.
+    has_prong_arrow: bool = false,
+};
+
+/// Splits one line at its brackets and commas. Returns null when the line
+/// cannot be scanned safely: an unterminated string or char literal, or a
+/// `\\` multiline-string token, whose value a wrap would change.
+fn scanLineForBreaks(source: []const u8, start: usize, end: usize) ?LineScan {
+    var result: LineScan = .{ .groups = undefined, .stack = undefined, .commas = undefined };
+    var i = start;
+    while (i < end) {
+        switch (source[i]) {
+            '"' => {
+                i += 1;
+                while (i < end) {
+                    if (source[i] == '\\') {
+                        i += 2;
+                        continue;
+                    }
+                    if (source[i] == '"') break;
+                    i += 1;
+                }
+                if (i >= end) return null;
+                i += 1;
+            },
+            '\'' => {
+                i += 1;
+                while (i < end) {
+                    if (source[i] == '\\') {
+                        i += 2;
+                        continue;
+                    }
+                    if (source[i] == '\'') break;
+                    i += 1;
+                }
+                if (i >= end) return null;
+                i += 1;
+            },
+            '/' => {
+                if (i + 1 < end and source[i + 1] == '/') {
+                    result.comment_start = i;
+                    break;
+                }
+                i += 1;
+            },
+            '\\' => {
+                if (i + 1 < end and source[i + 1] == '\\') return null;
+                i += 1;
+            },
+            '(', '[', '{' => {
+                if (result.group_count == max_wrap_groups) return null;
+                if (result.depth == max_wrap_depth) return null;
+                result.groups[result.group_count] = .{ .open = i };
+                result.stack[result.depth] = result.group_count;
+                result.group_count += 1;
+                result.depth += 1;
+                i += 1;
+            },
+            ')', ']', '}' => {
+                if (result.depth > 0) {
+                    result.depth -= 1;
+                    result.groups[result.stack[result.depth]].close = i;
+                }
+                i += 1;
+            },
+            ',' => {
+                if (result.comma_count == max_wrap_commas) return null;
+                result.commas[result.comma_count] = .{
+                    .depth = result.depth,
+                    .group = if (result.depth > 0) result.stack[result.depth - 1] else null,
+                    .offset = i,
+                };
+                result.comma_count += 1;
+                i += 1;
+            },
+            '=' => {
+                if (result.depth == 0 and i + 1 < end and source[i + 1] == '>') {
+                    result.has_prong_arrow = true;
+                }
+                i += 1;
+            },
+            else => i += 1,
+        }
+    }
+    return result;
+}
+
+/// Builds the edits that wrap one over-long line: break after the shallowest
+/// enclosing opener, after each comma at that depth, and before the matching
+/// closer. Deeper commas are handled by the next `--fix` pass.
+///
+/// A trailing comma is what makes `Ast.render` keep the construct multi-line;
+/// without one it joins the arguments back onto a single line and the fix
+/// undoes itself. So the closer edit usually inserts `,\n`, not just `\n`.
+///
+/// Edits insert bare newlines and indentation comes from re-rendering the
+/// file, so no column arithmetic happens here.
+fn lineWrapFixes(self: *Linter, line_start: usize, line_end: usize, max_len: u32) []const Fix {
+    const scan = scanLineForBreaks(self.source, line_start, line_end) orelse return &.{};
+
+    // A trailing comment can be the only thing over the limit. Wrapping the
+    // code then churns it without making the line fit.
+    const code_end = scan.comment_start orelse line_end;
+    if (code_end - line_start <= max_len) return &.{};
+    if (scan.comma_count == 0) return &.{};
+
+    // Only commas that can grow a line break matter. A separator that ends the
+    // line (`f(a, b),` inside a tuple) would break nothing, and counting it
+    // would hide the real list one level down. A switch prong's case list is
+    // never a candidate: see `has_prong_arrow`.
+    var min_depth: usize = std.math.maxInt(usize);
+    for (scan.commas[0..scan.comma_count]) |comma| {
+        if (comma.offset + 1 >= code_end) continue;
+        if (scan.has_prong_arrow and comma.depth == 0) continue;
+        min_depth = @min(min_depth, comma.depth);
+    }
+    if (min_depth == std.math.maxInt(usize)) return &.{};
+
+    var edits: [max_wrap_commas + 3]Fix = undefined;
+    var edit_count: usize = 0;
+
+    // The list to explode is the one holding the first breakable comma at the
+    // shallowest depth. Any other list on the line is left to a later pass.
+    var group: ?LineGroup = null;
+    for (scan.commas[0..scan.comma_count]) |comma| {
+        if (comma.depth != min_depth or comma.offset + 1 >= code_end) continue;
+        if (scan.has_prong_arrow and comma.depth == 0) continue;
+        if (comma.group) |record| group = scan.groups[record];
+        break;
+    }
+
+    // Close the exploded group on its own line. When the text before the
+    // closer is `,` followed by spaces, the edit swallows the spaces; otherwise
+    // a stray blank line would survive re-rendering.
+    var close_fix: ?Fix = null;
+    if (group) |g| {
+        if (g.close) |close| {
+            if (close < code_end) {
+                var last = close;
+                while (last > line_start and (self.source[last - 1] == ' ' or self.source[last - 1] == '\t')) last -= 1;
+                if (last > line_start and self.source[last - 1] == ',') {
+                    close_fix = .{ .start = @intCast(last), .end = @intCast(close), .replacement = "\n" };
+                } else {
+                    close_fix = .{ .start = @intCast(close), .end = @intCast(close), .replacement = ",\n" };
+                }
+            }
+        }
+    }
+
+    if (group) |g| {
+        const after_open = g.open + 1;
+        if (after_open < code_end and (close_fix == null or after_open < close_fix.?.start)) {
+            edits[edit_count] = .{ .start = @intCast(after_open), .end = @intCast(after_open), .replacement = "\n" };
+            edit_count += 1;
+        }
+    }
+
+    for (scan.commas[0..scan.comma_count]) |comma| {
+        if (comma.depth != min_depth) continue;
+        if (scan.has_prong_arrow and comma.depth == 0) continue;
+        const after = comma.offset + 1;
+        if (after >= code_end) continue;
+        if (close_fix) |fix| {
+            if (after >= fix.start) continue;
+        }
+        edits[edit_count] = .{ .start = @intCast(after), .end = @intCast(after), .replacement = "\n" };
+        edit_count += 1;
+    }
+
+    if (close_fix) |fix| {
+        edits[edit_count] = fix;
+        edit_count += 1;
+    }
+
+    if (edit_count == 0) return &.{};
+
+    std.mem.sort(Fix, edits[0..edit_count], {}, fixStartsBefore);
+
+    return self.ownFixes(edits[0..edit_count]);
+}
+
+/// Copies a fix list into memory the linter frees at deinit.
+fn ownFixes(self: *Linter, fixes: []const Fix) []const Fix {
+    const owned = self.allocator.dupe(Fix, fixes) catch return &.{};
+    self.allocated_fixes.append(self.allocator, owned) catch {
+        self.allocator.free(owned);
+        return &.{};
+    };
+    return owned;
+}
+
+/// Deletes a declaration that sits on its own lines, including the trailing
+/// newline. A declaration that shares a line with other code gets no fix:
+/// deleting part of a line is not a mechanical edit.
+fn declarationDeletionFixes(self: *Linter, node: Ast.Node.Index) []const Fix {
+    const first = self.tree.firstToken(node);
+    const last = self.tree.lastToken(node);
+    if (first > last) return &.{};
+
+    const start = self.tree.tokenStart(first);
+    var end = self.tree.tokenStart(last) + self.tree.tokenSlice(last).len;
+    if (start >= end or end > self.source.len) return &.{};
+
+    // For a variable declaration the last token is the initializer, so the
+    // statement terminator sits just past it.
+    var probe = end;
+    while (probe < self.source.len and (self.source[probe] == ' ' or self.source[probe] == '\t')) probe += 1;
+    if (probe < self.source.len and self.source[probe] == ';') end = probe + 1;
+
+    var line_start = start;
+    while (line_start > 0 and self.source[line_start - 1] != '\n') line_start -= 1;
+
+    var line_end = end;
+    while (line_end < self.source.len and self.source[line_end] != '\n') line_end += 1;
+
+    for (self.source[line_start..start]) |c| {
+        if (c != ' ' and c != '\t') return &.{};
+    }
+    for (self.source[end..line_end]) |c| {
+        if (c != ' ' and c != '\t' and c != '\r') return &.{};
+    }
+    if (line_end < self.source.len) line_end += 1;
+
+    const edits = [1]Fix{.{ .start = @intCast(line_start), .end = @intCast(line_end), .replacement = "" }};
+    return self.ownFixes(&edits);
+}
+
+fn fixStartsBefore(_: void, lhs: Fix, rhs: Fix) bool {
+    if (lhs.start != rhs.start) return lhs.start < rhs.start;
+    return lhs.end < rhs.end;
 }
 
 pub fn diagnosticCount(self: *const Linter, rule: rules.Rule) usize {
@@ -4198,7 +5036,11 @@ fn trackContext(self: *Linter, context: []const u8) void {
 }
 
 fn report(self: *Linter, loc: Ast.Location, rule: rules.Rule, context: []const u8) void {
-    if (rule != .Z003 and self.isIgnored(loc.line, rule)) return;
+    self.reportWithFixes(loc, rule, context, &.{});
+}
+
+fn reportWithFixes(self: *Linter, loc: Ast.Location, rule: rules.Rule, context: []const u8, fixes: []const Fix) void {
+    if (self.isIgnored(loc.line, rule)) return;
 
     const line: u32 = @intCast(loc.line + 1);
     const column: u32 = @intCast(loc.column + 1);
@@ -4219,175 +5061,176 @@ fn report(self: *Linter, loc: Ast.Location, rule: rules.Rule, context: []const u
         .column = column,
         .rule = rule,
         .context = context,
+        .fixes = fixes,
         // ziglint-ignore: Z026 -- on OOM the diagnostic is dropped, not the pass
     }) catch {};
 }
 
 test "Z001: detect PascalCase function" {
-    var linter: Linter = .init(std.testing.allocator, "fn MyFunc() void {}", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn MyFunc() void {}", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z001));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z001));
 }
 
 test "Z001: allow camelCase function" {
-    var linter: Linter = .init(std.testing.allocator, "fn myFunc() void {}", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn myFunc() void {}", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z001));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z001));
 }
 
 test "Z001: detect snake_case function" {
-    var linter: Linter = .init(std.testing.allocator, "fn my_func() void {}", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn my_func() void {}", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z001));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z001));
 }
 
 test "Z001: allow underscore prefix (private)" {
-    var linter: Linter = .init(std.testing.allocator, "fn _privateFunc() void {}", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn _privateFunc() void {}", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z001));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z001));
 }
 
 test "Z001: allow single lowercase letter" {
-    var linter: Linter = .init(std.testing.allocator, "fn f() void {}", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn f() void {}", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z001));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z001));
 }
 
 test "Z002: detect initialized named discard" {
-    var linter: Linter = .init(std.testing.allocator, "fn foo() void { const _x = 1; }", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn foo() void { const _x = 1; }", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z002));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z002));
 }
 
 test "Z002: allow plain discard _" {
-    var linter: Linter = .init(std.testing.allocator, "fn foo() void { _ = bar(); }", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn foo() void { _ = bar(); }", "test.zig", null);
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z002);
+        try testing.expect(d.rule != rules.Rule.Z002);
     }
 }
 
 test "Z002: detect used initialized variable with underscore prefix" {
-    var linter: Linter = .init(std.testing.allocator, "fn foo() u32 { const _x = 1; return _x; }", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn foo() u32 { const _x = 1; return _x; }", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z002));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z002));
 }
 
 test "Z002: allow double underscore __" {
-    var linter: Linter = .init(std.testing.allocator, "fn foo() void { const __x = 1; }", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn foo() void { const __x = 1; }", "test.zig", null);
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z002);
+        try testing.expect(d.rule != rules.Rule.Z002);
     }
 }
 
 test "Z003: detect parse error" {
-    var linter: Linter = .init(std.testing.allocator, "const x = ", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const x = ", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expect(linter.diagnostics.items.len > 0);
-    try std.testing.expectEqual(rules.Rule.Z003, linter.diagnostics.items[0].rule);
-    try std.testing.expect(linter.diagnostics.items[0].context.len > 0);
+    try testing.expect(linter.diagnostics.items.len > 0);
+    try testing.expectEqual(rules.Rule.Z003, linter.diagnostics.items[0].rule);
+    try testing.expect(linter.diagnostics.items[0].context.len > 0);
 }
 
 test "Z003: valid code no parse error" {
-    var linter: Linter = .init(std.testing.allocator, "const x: u32 = 42;", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const x: u32 = 42;", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z003));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z003));
 }
 
 test "Z004: detect explicit struct init" {
-    var linter: Linter = .init(std.testing.allocator, "const Foo = struct {}; fn bar() void { const x = Foo{}; _ = x; }", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const Foo = struct {}; fn bar() void { const x = Foo{}; _ = x; }", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z004));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z004));
 }
 
 test "Z004: detect explicit struct init with fields" {
-    var linter: Linter = .init(std.testing.allocator, "const Foo = struct { x: u32 }; fn bar() void { const f = Foo{ .x = 1 }; _ = f; }", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const Foo = struct { x: u32 }; fn bar() void { const f = Foo{ .x = 1 }; _ = f; }", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z004));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z004));
 }
 
 test "Z004: diagnostic includes declaration name and actual type" {
-    var linter: Linter = .init(std.testing.allocator, "const Foo = struct {}; fn bar() void { var item = Foo{}; _ = &item; }", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const Foo = struct {}; fn bar() void { var item = Foo{}; _ = &item; }", "test.zig", null);
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |diagnostic| {
         if (diagnostic.rule == .Z004) {
-            try std.testing.expectEqualStrings("item\x00Foo", diagnostic.context);
+            try testing.expectEqualStrings("item\x00Foo", diagnostic.context);
         }
     }
 }
 
 test "Z004: allow anonymous struct init with type annotation" {
-    var linter: Linter = .init(std.testing.allocator, "const Foo = struct {}; fn bar() void { const x: Foo = .{}; _ = x; }", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const Foo = struct {}; fn bar() void { const x: Foo = .{}; _ = x; }", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z004));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z004));
 }
 
 test "Z004: allow anonymous struct init with fields" {
-    var linter: Linter = .init(std.testing.allocator, "const Foo = struct { x: u32 }; fn bar() void { const f: Foo = .{ .x = 1 }; _ = f; }", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const Foo = struct { x: u32 }; fn bar() void { const f: Foo = .{ .x = 1 }; _ = f; }", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z004));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z004));
 }
 
 test "Z005: detect lowercase type function" {
-    var linter: Linter = .init(std.testing.allocator, "fn myType() type { return struct {}; }", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn myType() type { return struct {}; }", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z005));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z005));
 }
 
 test "Z005: detect snake_case type function" {
-    var linter: Linter = .init(std.testing.allocator, "fn my_type() type { return struct {}; }", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn my_type() type { return struct {}; }", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z005));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z005));
 }
 
 test "Z005: allow PascalCase type function" {
-    var linter: Linter = .init(std.testing.allocator, "fn MyType() type { return struct {}; }", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn MyType() type { return struct {}; }", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z005));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z005));
 }
 
 test "Z005: allow PascalCase generic type function" {
-    var linter: Linter = .init(std.testing.allocator, "fn ArrayList(comptime T: type) type { return struct {}; }", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn ArrayList(comptime T: type) type { return struct {}; }", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z005));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z005));
 }
 
 test "Z006: detect camelCase variable" {
-    var linter: Linter = .init(std.testing.allocator, "fn foo() void { const myVar = 1; _ = myVar; }", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn foo() void { const myVar = 1; _ = myVar; }", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow @Vector type alias" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const chunk_bytes = 32;
         \\const Chunk = @Vector(chunk_bytes, u8);
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z012: member-of-module type alias is imported, not private" {
@@ -4396,15 +5239,15 @@ test "Z012: member-of-module type alias is imported, not private" {
     // access to unknown and treated that as an authoritative "not
     // imported", flagging every pub fn using the alias (115 hits across
     // one migration alone).
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
-    try tmp_dir.dir.writeFile(std.testing.io, .{
+    try tmp_dir.dir.writeFile(testing.io, .{
         .sub_path = "actions.zig",
         .data =
         \\pub const Action = struct { kind: u32 };
         ,
     });
-    try tmp_dir.dir.writeFile(std.testing.io, .{
+    try tmp_dir.dir.writeFile(testing.io, .{
         .sub_path = "reducers.zig",
         .data =
         \\const Action = @import("actions.zig").Action;
@@ -4413,19 +5256,19 @@ test "Z012: member-of-module type alias is imported, not private" {
         \\}
         ,
     });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "reducers.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "reducers.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    const source = try std.testing.allocator.dupeSentinel(u8, graph.getModule(path).?.source, 0);
-    defer std.testing.allocator.free(source);
+    const source = try testing.allocator.dupeSentinel(u8, graph.getModule(path).?.source, 0);
+    defer testing.allocator.free(source);
 
     var linter: Linter = .initWithSemantics(
-        std.testing.allocator,
+        testing.allocator,
         source,
         path,
         &resolver,
@@ -4434,16 +5277,16 @@ test "Z012: member-of-module type alias is imported, not private" {
     );
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z012));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z012));
 }
 
 test "Z012: bare module-name import falls back to syntax" {
     // `@import("runtime")` — a build-declared module name. The module
     // graph resolves only std, builtin, and relative .zig imports, so the
     // resolver answers unknown; the syntactic import check must still run.
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
-    try tmp_dir.dir.writeFile(std.testing.io, .{
+    try tmp_dir.dir.writeFile(testing.io, .{
         .sub_path = "runtime.zig",
         .data =
         \\pub const address = struct {
@@ -4451,7 +5294,7 @@ test "Z012: bare module-name import falls back to syntax" {
         \\};
         ,
     });
-    try tmp_dir.dir.writeFile(std.testing.io, .{
+    try tmp_dir.dir.writeFile(testing.io, .{
         .sub_path = "listen_port.zig",
         .data =
         \\const Address = @import("runtime").address.Address;
@@ -4460,19 +5303,19 @@ test "Z012: bare module-name import falls back to syntax" {
         \\}
         ,
     });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "listen_port.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "listen_port.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    const source = try std.testing.allocator.dupeSentinel(u8, graph.getModule(path).?.source, 0);
-    defer std.testing.allocator.free(source);
+    const source = try testing.allocator.dupeSentinel(u8, graph.getModule(path).?.source, 0);
+    defer testing.allocator.free(source);
 
     var linter: Linter = .initWithSemantics(
-        std.testing.allocator,
+        testing.allocator,
         source,
         path,
         &resolver,
@@ -4481,16 +5324,16 @@ test "Z012: bare module-name import falls back to syntax" {
     );
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z012));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z012));
 }
 
 test "Z006: resolver sees camelCase type-fn call as type alias" {
     // `withContext` returns `type` but keeps a std.log-style camelCase name,
     // so the syntactic PascalCase-callee check cannot recognize the alias.
     // With a module graph the resolver must answer "is this a type?".
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
-    try tmp_dir.dir.writeFile(std.testing.io, .{
+    try tmp_dir.dir.writeFile(testing.io, .{
         .sub_path = "log.zig",
         .data =
         \\pub const Logger = struct { pub fn info() void {} };
@@ -4501,7 +5344,7 @@ test "Z006: resolver sees camelCase type-fn call as type alias" {
         \\}
         ,
     });
-    try tmp_dir.dir.writeFile(std.testing.io, .{
+    try tmp_dir.dir.writeFile(testing.io, .{
         .sub_path = "main.zig",
         .data =
         \\const logging = @import("log.zig");
@@ -4509,19 +5352,19 @@ test "Z006: resolver sees camelCase type-fn call as type alias" {
         \\const ConnLog = logging.withContext(Ctx, .conn);
         ,
     });
-    const main_path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "main.zig", std.testing.allocator);
-    defer std.testing.allocator.free(main_path);
+    const main_path = try tmp_dir.dir.realPathFileAlloc(testing.io, "main.zig", testing.allocator);
+    defer testing.allocator.free(main_path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, main_path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, main_path, null);
     defer graph.deinit();
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    const source = try std.testing.allocator.dupeSentinel(u8, graph.getModule(main_path).?.source, 0);
-    defer std.testing.allocator.free(source);
+    const source = try testing.allocator.dupeSentinel(u8, graph.getModule(main_path).?.source, 0);
+    defer testing.allocator.free(source);
 
     var linter: Linter = .initWithSemantics(
-        std.testing.allocator,
+        testing.allocator,
         source,
         main_path,
         &resolver,
@@ -4530,155 +5373,155 @@ test "Z006: resolver sees camelCase type-fn call as type alias" {
     );
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow @Frame type alias" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn runner() void {}
         \\const Runner = @Frame(runner);
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow @Struct type alias" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Fields = @Struct(.auto, null, &.{}, &.{}, &.{});
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow @Fn type alias" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn cb(x: u32) void { _ = x; }
         \\const Callback = @Fn(.auto, .{}, cb, .{});
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z012: pub fn returning @Struct alias is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub const Fields = @Struct(.auto, null, &.{}, &.{}, &.{});
         \\pub fn get() Fields {}
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z012));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z012));
 }
 
 test "Z012: pub fn returning @Vector alias is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub const Chunk = @Vector(4, u8);
         \\pub fn get() Chunk {}
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z012));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z012));
 }
 
 test "Z012: pub fn returning Self = @This() is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub const Self = @This();
         \\pub fn get() Self {}
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z012));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z012));
 }
 
 test "Z012: pub fn returning @TypeOf alias is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn probe() u32 { return 1; }
         \\pub const Ret = @TypeOf(probe());
         \\pub fn get() Ret {}
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z012));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z012));
 }
 
 test "Z006: detect PascalCase variable (not type)" {
-    var linter: Linter = .init(std.testing.allocator, "fn foo() void { const MyVar = 1; _ = MyVar; }", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn foo() void { const MyVar = 1; _ = MyVar; }", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow snake_case variable" {
-    var linter: Linter = .init(std.testing.allocator, "fn foo() void { const my_var = 1; _ = my_var; }", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn foo() void { const my_var = 1; _ = my_var; }", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow single lowercase letter" {
-    var linter: Linter = .init(std.testing.allocator, "fn foo() void { const x = 1; _ = x; }", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn foo() void { const x = 1; _ = x; }", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow underscore prefix" {
-    var linter: Linter = .init(std.testing.allocator, "fn foo() void { const _unused: u32 = undefined; _ = _unused; }", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn foo() void { const _unused: u32 = undefined; _ = _unused; }", "test.zig", null);
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z006);
+        try testing.expect(d.rule != rules.Rule.Z006);
     }
 }
 
 test "Z006: allow type alias with @This()" {
-    var linter: Linter = .init(std.testing.allocator, "const MyType = @This();", "MyType.zig", null);
+    var linter: Linter = .init(testing.allocator, "const MyType = @This();", "MyType.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow type alias with @import()" {
-    var linter: Linter = .init(std.testing.allocator, "const Foo = @import(\"foo.zig\");", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const Foo = @import(\"foo.zig\");", "test.zig", null);
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z006);
+        try testing.expect(d.rule != rules.Rule.Z006);
     }
 }
 
 test "Z006: allow type alias with @Type()" {
-    var linter: Linter = .init(std.testing.allocator, "const MyType = @Type(.{ .int = .{ .signedness = .unsigned, .bits = 8 } });", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const MyType = @Type(.{ .int = .{ .signedness = .unsigned, .bits = 8 } });", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow type alias with @TypeOf()" {
-    var linter: Linter = .init(std.testing.allocator, "fn foo(value: anytype) void { const T = @TypeOf(value); _ = T; }", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn foo(value: anytype) void { const T = @TypeOf(value); _ = T; }", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow type alias with @Int" {
     // 0.16 replaced @Type with fine-grained constructors; @Int is the one
     // real code hits most (e.g. a vector mask sized by a comptime constant).
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const vector_chunk_len = 32;
         \\const VectorMask = @Int(.unsigned, vector_chunk_len);
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow type alias with @Pointer, @Enum, @Union, @Fn" {
     // These take 3+ args, so they exercise the .builtin_call path, not just
     // .builtin_call_two.
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const attrs = .{};
         \\const SliceT = @Pointer(.slice, attrs, u8, null);
         \\const LevelT = @Enum(u8, .exhaustive, &.{ "info" }, &.{ 0 });
@@ -4688,12 +5531,12 @@ test "Z006: allow type alias with @Pointer, @Enum, @Union, @Fn" {
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z006);
+        try testing.expect(d.rule != rules.Rule.Z006);
     }
 }
 
 test "Z006: allow type alias with @Struct, @Tuple, @FieldType, @EnumLiteral" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const RecT = @Struct(.auto, null, &.{ "a" }, &.{ u8 }, &@splat(.{}));
         \\const PairT = @Tuple(&.{ u8, u16 });
         \\const base = struct { x: u32 };
@@ -4703,86 +5546,86 @@ test "Z006: allow type alias with @Struct, @Tuple, @FieldType, @EnumLiteral" {
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z006);
+        try testing.expect(d.rule != rules.Rule.Z006);
     }
 }
 
 test "Z006: flag PascalCase @typeInfo result" {
     // @typeInfo returns a std.builtin.Type value, not a type: a PascalCase
     // binding here is a misnamed variable, not a type alias.
-    var linter: Linter = .init(std.testing.allocator, "const Info = @typeInfo(u8);", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const Info = @typeInfo(u8);", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow type alias with struct" {
-    var linter: Linter = .init(std.testing.allocator, "const MyStruct = struct { x: u32 };", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const MyStruct = struct { x: u32 };", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow type alias with enum" {
-    var linter: Linter = .init(std.testing.allocator, "const MyEnum = enum { a, b, c };", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const MyEnum = enum { a, b, c };", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow type alias with union" {
-    var linter: Linter = .init(std.testing.allocator, "const MyUnion = union { x: u32, y: f32 };", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const MyUnion = union { x: u32, y: f32 };", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow error set type" {
-    var linter: Linter = .init(std.testing.allocator, "const Oom = error{OutOfMemory};", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const Oom = error{OutOfMemory};", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow type function call" {
-    var linter: Linter = .init(std.testing.allocator, "fn GenericType(comptime T: type) type { return struct {}; } const MyType = GenericType(u32);", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn GenericType(comptime T: type) type { return struct {}; } const MyType = GenericType(u32);", "test.zig", null);
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z006);
+        try testing.expect(d.rule != rules.Rule.Z006);
     }
 }
 
 test "Z006: allow type alias with field access ending in PascalCase" {
-    var linter: Linter = .init(std.testing.allocator, "const std = @import(\"std\"); const Ast = std.zig.Ast;", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const std = @import(\"std\"); const Ast = std.zig.Ast;", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: detect field access ending in snake_case" {
-    var linter: Linter = .init(std.testing.allocator, "const std = @import(\"std\"); const Thing = std.some_value;", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const std = @import(\"std\"); const Thing = std.some_value;", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow PascalCase identifier assignment" {
-    var linter: Linter = .init(std.testing.allocator, "const MyType = SomeType;", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const MyType = SomeType;", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow type alias with primitive type" {
-    var linter: Linter = .init(std.testing.allocator, "const Days = i32; const Nanoseconds = i128; const Float = f64;", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const Days = i32; const Nanoseconds = i128; const Float = f64;", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow PascalCase labeled block type alias" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Config = blk: {
         \\    break :blk @Type(.{ .@"struct" = .{
         \\        .layout = .auto,
@@ -4794,186 +5637,186 @@ test "Z006: allow PascalCase labeled block type alias" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: detect camelCase labeled block (not type)" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const myValue = blk: {
         \\    break :blk 42;
         \\};
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: detect snake_case identifier assignment" {
-    var linter: Linter = .init(std.testing.allocator, "const MyThing = some_value;", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const MyThing = some_value;", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow type alias with array type" {
-    var linter: Linter = .init(std.testing.allocator, "const Buffer = [8192]u8;", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const Buffer = [8192]u8;", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow type alias with sentinel array type" {
-    var linter: Linter = .init(std.testing.allocator, "const CString = [*:0]const u8;", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const CString = [*:0]const u8;", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow type alias with pointer type" {
-    var linter: Linter = .init(std.testing.allocator, "const BytePtr = *const u8;", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const BytePtr = *const u8;", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow type alias with optional type" {
-    var linter: Linter = .init(std.testing.allocator, "const MaybeInt = ?i32;", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const MaybeInt = ?i32;", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow type alias with error union type" {
-    var linter: Linter = .init(std.testing.allocator, "const Result = anyerror!i32;", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const Result = anyerror!i32;", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow type alias with function pointer type" {
-    var linter: Linter = .init(std.testing.allocator, "const Handler = *const fn (*u8) anyerror!void;", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const Handler = *const fn (*u8) anyerror!void;", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow type alias with bare function type" {
-    var linter: Linter = .init(std.testing.allocator, "const Callback = fn (i32) void;", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const Callback = fn (i32) void;", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow PascalCase comptime if type alias" {
-    var linter: Linter = .init(std.testing.allocator, "const ThreadPool = if (true) u32 else void;", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const ThreadPool = if (true) u32 else void;", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: detect camelCase comptime if (not type)" {
-    var linter: Linter = .init(std.testing.allocator, "const threadPool = if (true) u32 else void;", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const threadPool = if (true) u32 else void;", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow PascalCase switch type alias" {
-    var linter: Linter = .init(std.testing.allocator, "const MyType = switch (x) { .a => u32, .b => i32 };", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const MyType = switch (x) { .a => u32, .b => i32 };", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: detect camelCase switch (not type)" {
-    var linter: Linter = .init(std.testing.allocator, "const myValue = switch (x) { .a => 1, .b => 2 };", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const myValue = switch (x) { .a => 1, .b => 2 };", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow camelCase function alias" {
-    var linter: Linter = .init(std.testing.allocator, "fn fooBar() void {} const myAlias = fooBar;", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn fooBar() void {} const myAlias = fooBar;", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "Z006: allow camelCase function alias with field access" {
-    var linter: Linter = .init(std.testing.allocator, "const std = @import(\"std\"); const myAlias = std.someFunc;", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const std = @import(\"std\"); const myAlias = std.someFunc;", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "inline ignore: single rule" {
-    var linter: Linter = .init(std.testing.allocator, "fn foo() void { const myVar = 1; _ = myVar; } // ziglint-ignore: Z006", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn foo() void { const myVar = 1; _ = myVar; } // ziglint-ignore: Z006", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "inline ignore: multiple rules" {
-    var linter: Linter = .init(std.testing.allocator, "fn MyFunc() void { const myVar = 1; _ = myVar; } // ziglint-ignore: Z001 Z006", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn MyFunc() void { const myVar = 1; _ = myVar; } // ziglint-ignore: Z001 Z006", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z001));
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z001));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "inline ignore: only ignores specified rule" {
-    var linter: Linter = .init(std.testing.allocator, "fn MyFunc() void {} // ziglint-ignore: Z006", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn MyFunc() void {} // ziglint-ignore: Z006", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z001));
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z001));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "inline ignore: multiline - only affects that line" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn MyFunc() void {} // ziglint-ignore: Z001
         \\fn AnotherBad() void {}
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z001));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z001));
 }
 
 test "inline ignore: preceding line comment" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\// ziglint-ignore: Z001
         \\fn MyFunc() void {}
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z001));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z001));
 }
 
 test "inline ignore: preceding line only affects next line" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\// ziglint-ignore: Z001
         \\fn MyFunc() void {}
         \\fn AnotherBad() void {}
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z001));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z001));
 }
 
 test "inline ignore: multiple preceding comment lines" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\// ziglint-ignore: Z001
         \\// ziglint-ignore: Z006
         \\fn MyFunc() void { const myVar = 1; _ = myVar; }
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z001));
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z001));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
 }
 
 test "inline ignore: multiple preceding with other comments" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\// ziglint-ignore: Z001
         \\// This function does something important
         \\// ziglint-ignore: Z006
@@ -4981,12 +5824,152 @@ test "inline ignore: multiple preceding with other comments" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z001));
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z006));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z001));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
+}
+
+test "inline ignore: block suppresses everything inside" {
+    var linter: Linter = .init(testing.allocator,
+        \\// ziglint-ignore-start: Z001
+        \\fn BadOne() void {}
+        \\fn BadTwo() void {}
+        \\// ziglint-ignore-end: Z001
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(0, linter.diagnosticCount(.Z001));
+}
+
+test "inline ignore: block does not extend past the end marker" {
+    var linter: Linter = .init(testing.allocator,
+        \\// ziglint-ignore-start: Z001
+        \\fn BadOne() void {}
+        \\// ziglint-ignore-end: Z001
+        \\fn BadTwo() void {}
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(1, linter.diagnosticCount(.Z001));
+}
+
+test "inline ignore: unterminated block runs to the end of the file" {
+    var linter: Linter = .init(testing.allocator,
+        \\fn fine() void {}
+        \\// ziglint-ignore-start: Z001
+        \\fn BadOne() void {}
+        \\fn BadTwo() void {}
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(0, linter.diagnosticCount(.Z001));
+}
+
+test "inline ignore: nested block closes only at the outer end" {
+    var linter: Linter = .init(testing.allocator,
+        \\// ziglint-ignore-start: Z001
+        \\fn BadOne() void {}
+        \\// ziglint-ignore-start: Z001
+        \\fn BadTwo() void {}
+        \\// ziglint-ignore-end: Z001
+        \\fn BadThree() void {}
+        \\// ziglint-ignore-end: Z001
+        \\fn BadFour() void {}
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(1, linter.diagnosticCount(.Z001));
+}
+
+test "inline ignore: block accepts a rule list and all" {
+    var linter: Linter = .init(testing.allocator,
+        \\// ziglint-ignore-start: Z001, Z006
+        \\fn BadOne() void {}
+        \\fn bad_two() void { const myVar = 1; _ = myVar; }
+        \\// ziglint-ignore-end: Z001, Z006
+        \\// ziglint-ignore-start: all
+        \\fn BadThree() void {}
+        \\// ziglint-ignore-end: all
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(0, linter.diagnosticCount(.Z001));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
+}
+
+test "inline ignore: block ignores Z024" {
+    const long_line = "const x = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\";";
+    const source = try testing.allocator.printSentinel("// ziglint-ignore-start: Z024\n{s}\n// ziglint-ignore-end: Z024\n", .{long_line}, 0);
+    defer testing.allocator.free(source);
+
+    var linter: Linter = .init(testing.allocator, source, "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(0, linter.diagnosticCount(.Z024));
+}
+
+test "inline ignore: a directive inside a string is not a directive" {
+    var linter: Linter = .init(testing.allocator,
+        \\fn f() void {
+        \\    const s = "// ziglint-ignore: Z001";
+        \\    _ = s;
+        \\}
+        \\fn BadName() void {}
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(1, linter.diagnosticCount(.Z001));
+}
+
+test "inline ignore: a directive inside a multiline string is not a directive" {
+    var linter: Linter = .init(testing.allocator,
+        \\fn f() void {
+        \\    const s =
+        \\        \\// ziglint-ignore: Z001
+        \\    ;
+        \\    _ = s;
+        \\}
+        \\fn BadName() void {}
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(1, linter.diagnosticCount(.Z001));
+}
+
+test "inline ignore: bare markers ignore every rule" {
+    var linter: Linter = .init(testing.allocator,
+        \\// ziglint-ignore-start
+        \\fn BadOne() void { const myVar = 1; _ = myVar; }
+        \\// ziglint-ignore-end
+        \\fn BadTwo() void {}
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(1, linter.diagnosticCount(.Z001));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z006));
+}
+
+test "inline ignore: an unknown rule silences nothing" {
+    var linter: Linter = .init(testing.allocator,
+        \\// ziglint-ignore-start: Z999
+        \\fn BadOne() void {}
+        \\// ziglint-ignore-end: Z999
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(1, linter.diagnosticCount(.Z001));
+}
+
+test "inline ignore: a bare single-line marker silences nothing" {
+    var linter: Linter = .init(testing.allocator,
+        \\fn BadOne() void {} // ziglint-ignore:
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(1, linter.diagnosticCount(.Z001));
 }
 
 test "Z007: duplicate import" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\const std2 = @import("std");
         \\const x = std;
@@ -4998,11 +5981,11 @@ test "Z007: duplicate import" {
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z007) z007_count += 1;
     }
-    try std.testing.expectEqual(1, z007_count);
+    try testing.expectEqual(1, z007_count);
 }
 
 test "Z007: different imports allowed" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\const foo = @import("foo.zig");
         \\const x = std;
@@ -5011,12 +5994,12 @@ test "Z007: different imports allowed" {
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z007);
+        try testing.expect(d.rule != rules.Rule.Z007);
     }
 }
 
 test "Z007: multiple duplicates" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\const std2 = @import("std");
         \\const std3 = @import("std");
@@ -5030,86 +6013,86 @@ test "Z007: multiple duplicates" {
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z007) z007_count += 1;
     }
-    try std.testing.expectEqual(2, z007_count);
+    try testing.expectEqual(2, z007_count);
 }
 
 test "Z009: file with top-level fields needs PascalCase name" {
-    var linter: Linter = .init(std.testing.allocator, "foo: u32 = 0,", "my_module.zig", null);
+    var linter: Linter = .init(testing.allocator, "foo: u32 = 0,", "my_module.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnostics.items.len);
-    try std.testing.expectEqual(rules.Rule.Z009, linter.diagnostics.items[0].rule);
+    try testing.expectEqual(1, linter.diagnostics.items.len);
+    try testing.expectEqual(rules.Rule.Z009, linter.diagnostics.items[0].rule);
 }
 
 test "Z009: file with top-level fields and PascalCase name is ok" {
-    var linter: Linter = .init(std.testing.allocator, "foo: u32 = 0,", "MyModule.zig", null);
+    var linter: Linter = .init(testing.allocator, "foo: u32 = 0,", "MyModule.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnostics.items.len);
+    try testing.expectEqual(0, linter.diagnostics.items.len);
 }
 
 test "Z009: file without top-level fields can be lowercase" {
-    var linter: Linter = .init(std.testing.allocator, "const x: u32 = 0;", "main.zig", null);
+    var linter: Linter = .init(testing.allocator, "const x: u32 = 0;", "main.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z009));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z009));
 }
 
 test "Z010: detect explicit struct in return" {
-    var linter: Linter = .init(std.testing.allocator, "fn foo() Foo { return Foo{}; }", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn foo() Foo { return Foo{}; }", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z010));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z010));
 }
 
 test "Z010: allow anonymous struct in return" {
-    var linter: Linter = .init(std.testing.allocator, "fn foo() Foo { return .{}; }", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn foo() Foo { return .{}; }", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z010));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z010));
 }
 
 test "Z010: detect explicit struct in function arg" {
-    var linter: Linter = .init(std.testing.allocator, "fn bar(x: Foo) void {} fn foo() void { bar(Foo{}); }", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn bar(x: Foo) void {} fn foo() void { bar(Foo{}); }", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z010));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z010));
 }
 
 test "Z010: allow anonymous struct in function arg" {
-    var linter: Linter = .init(std.testing.allocator, "fn bar(x: Foo) void {} fn foo() void { bar(.{}); }", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn bar(x: Foo) void {} fn foo() void { bar(.{}); }", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z010));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z010));
 }
 
 test "Z010: allow explicit struct in anytype function arg" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {};
         \\fn consume(value: anytype) void { _ = value; }
         \\fn useFoo() void { consume(Foo{}); }
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z010));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z010));
 }
 
 test "Z010: allow explicit struct in generic function arg" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {};
         \\fn consume(comptime T: type, value: T) void { _ = value; }
         \\fn useFoo() void { consume(Foo, Foo{}); }
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z010));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z010));
 }
 
 test "Z010: detect explicit enum in return" {
-    var linter: Linter = .init(std.testing.allocator, "fn foo() Mode { return Mode.fast; }", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn foo() Mode { return Mode.fast; }", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z010));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z010));
 }
 
 test "Z010: allow merged error set members in return" {
@@ -5119,36 +6102,36 @@ test "Z010: allow merged error set members in return" {
         \\    return E.Oops;
         \\}
     ;
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    var linter: Linter = .initWithSemantics(std.testing.allocator, source, path, &resolver, path, null);
+    var linter: Linter = .initWithSemantics(testing.allocator, source, path, &resolver, path, null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z010));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z010));
 }
 
 test "Z010: allow anonymous enum in return" {
-    var linter: Linter = .init(std.testing.allocator, "fn foo() Mode { return .fast; }", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn foo() Mode { return .fast; }", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z010));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z010));
 }
 
 test "Z010: allow field access on non-type (self.field)" {
-    var linter: Linter = .init(std.testing.allocator, "fn foo(self: *Self) u32 { return self.value; }", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn foo(self: *Self) u32 { return self.value; }", "test.zig", null);
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z010);
+        try testing.expect(d.rule != rules.Rule.Z010);
     }
 }
 
@@ -5167,20 +6150,20 @@ test "Z011: detect deprecated method call" {
         \\}
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    var linter: Linter = .initWithSemantics(std.testing.allocator, source, path, &resolver, path, null);
+    var linter: Linter = .initWithSemantics(testing.allocator, source, path, &resolver, path, null);
     defer linter.deinit();
 
     linter.lint();
@@ -5192,7 +6175,7 @@ test "Z011: detect deprecated method call" {
             break;
         }
     }
-    try std.testing.expect(found_z011);
+    try testing.expect(found_z011);
 }
 
 test "Z011: no warning for non-deprecated method" {
@@ -5210,26 +6193,26 @@ test "Z011: no warning for non-deprecated method" {
         \\}
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    var linter: Linter = .initWithSemantics(std.testing.allocator, source, path, &resolver, path, null);
+    var linter: Linter = .initWithSemantics(testing.allocator, source, path, &resolver, path, null);
     defer linter.deinit();
 
     linter.lint();
 
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z011);
+        try testing.expect(d.rule != rules.Rule.Z011);
     }
 }
 
@@ -5245,12 +6228,12 @@ test "Z011: without semantic context, no Z011 warnings" {
         \\}
     ;
 
-    var linter: Linter = .init(std.testing.allocator, source, "test.zig", null);
+    var linter: Linter = .init(testing.allocator, source, "test.zig", null);
     defer linter.deinit();
     linter.lint();
 
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z011);
+        try testing.expect(d.rule != rules.Rule.Z011);
     }
 }
 
@@ -5263,20 +6246,20 @@ test "Z011: detect deprecated direct function call" {
         \\}
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    var linter: Linter = .initWithSemantics(std.testing.allocator, source, path, &resolver, path, null);
+    var linter: Linter = .initWithSemantics(testing.allocator, source, path, &resolver, path, null);
     defer linter.deinit();
 
     linter.lint();
@@ -5288,7 +6271,7 @@ test "Z011: detect deprecated direct function call" {
             break;
         }
     }
-    try std.testing.expect(found_z011);
+    try testing.expect(found_z011);
 }
 
 test "Z011: detect deprecated function alias" {
@@ -5301,20 +6284,20 @@ test "Z011: detect deprecated function alias" {
         \\}
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    var linter: Linter = .initWithSemantics(std.testing.allocator, source, path, &resolver, path, null);
+    var linter: Linter = .initWithSemantics(testing.allocator, source, path, &resolver, path, null);
     defer linter.deinit();
 
     linter.lint();
@@ -5326,7 +6309,7 @@ test "Z011: detect deprecated function alias" {
             break;
         }
     }
-    try std.testing.expect(found_z011);
+    try testing.expect(found_z011);
 }
 
 test "Z011: detect deprecated type function" {
@@ -5340,20 +6323,20 @@ test "Z011: detect deprecated type function" {
         \\}
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    var linter: Linter = .initWithSemantics(std.testing.allocator, source, path, &resolver, path, null);
+    var linter: Linter = .initWithSemantics(testing.allocator, source, path, &resolver, path, null);
     defer linter.deinit();
 
     linter.lint();
@@ -5365,7 +6348,7 @@ test "Z011: detect deprecated type function" {
             break;
         }
     }
-    try std.testing.expect(found_z011);
+    try testing.expect(found_z011);
 }
 
 test "Z011: detect deprecated type function alias" {
@@ -5380,20 +6363,20 @@ test "Z011: detect deprecated type function alias" {
         \\}
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    var linter: Linter = .initWithSemantics(std.testing.allocator, source, path, &resolver, path, null);
+    var linter: Linter = .initWithSemantics(testing.allocator, source, path, &resolver, path, null);
     defer linter.deinit();
 
     linter.lint();
@@ -5405,20 +6388,20 @@ test "Z011: detect deprecated type function alias" {
             break;
         }
     }
-    try std.testing.expect(found_z011);
+    try testing.expect(found_z011);
 }
 
 test "Z011: detect deprecated stdlib function (ArrayListUnmanaged)" {
 
     // Detect zig lib path by running zig env
     const zig_lib_path = blk: {
-        const result = std.process.run(std.testing.allocator, std.testing.io, .{
-            .argv = &.{ build_options.zig_exe, "env" },
+        const result = std.process.run(testing.allocator, testing.io, .{
+            .argv = &.{ "zig", "env" },
             .stdout_limit = .limited(64 * 1024),
             .stderr_limit = .limited(4 * 1024),
         }) catch break :blk null;
-        defer std.testing.allocator.free(result.stdout);
-        defer std.testing.allocator.free(result.stderr);
+        defer testing.allocator.free(result.stdout);
+        defer testing.allocator.free(result.stderr);
 
         switch (result.term) {
             .exited => |code| if (code != 0) break :blk null,
@@ -5429,12 +6412,12 @@ test "Z011: detect deprecated stdlib function (ArrayListUnmanaged)" {
         const start_idx = std.mem.find(u8, result.stdout, needle) orelse break :blk null;
         const value_start = start_idx + needle.len;
         const end_idx = std.mem.findPos(u8, result.stdout, value_start, "\"") orelse break :blk null;
-        break :blk std.testing.allocator.dupe(u8, result.stdout[value_start..end_idx]) catch null;
+        break :blk testing.allocator.dupe(u8, result.stdout[value_start..end_idx]) catch null;
     };
 
     // Skip test if zig isn't available
     if (zig_lib_path == null) return;
-    defer std.testing.allocator.free(zig_lib_path.?);
+    defer testing.allocator.free(zig_lib_path.?);
 
     const source =
         \\const std = @import("std");
@@ -5443,20 +6426,20 @@ test "Z011: detect deprecated stdlib function (ArrayListUnmanaged)" {
         \\}
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, zig_lib_path);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, zig_lib_path);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    var linter: Linter = .initWithSemantics(std.testing.allocator, source, path, &resolver, path, null);
+    var linter: Linter = .initWithSemantics(testing.allocator, source, path, &resolver, path, null);
     defer linter.deinit();
 
     linter.lint();
@@ -5468,30 +6451,30 @@ test "Z011: detect deprecated stdlib function (ArrayListUnmanaged)" {
             break;
         }
     }
-    try std.testing.expect(found_z011);
+    try testing.expect(found_z011);
 }
 
 test "Z011: detect deprecated stdlib namespace" {
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
     // Fake stdlib: the deprecation is on the `path` module declaration, not
     // on the function inside it.
-    try tmp_dir.dir.createDirPath(std.testing.io, "lib/std/fs");
-    try tmp_dir.dir.writeFile(std.testing.io, .{
+    try tmp_dir.dir.createDirPath(testing.io, "lib/std/fs");
+    try tmp_dir.dir.writeFile(testing.io, .{
         .sub_path = "lib/std/std.zig",
         .data =
         \\pub const fs = @import("fs.zig");
         ,
     });
-    try tmp_dir.dir.writeFile(std.testing.io, .{
+    try tmp_dir.dir.writeFile(testing.io, .{
         .sub_path = "lib/std/fs.zig",
         .data =
         \\/// Deprecated, use `std.Io.Dir.path`.
         \\pub const path = @import("fs/path.zig");
         ,
     });
-    try tmp_dir.dir.writeFile(std.testing.io, .{
+    try tmp_dir.dir.writeFile(testing.io, .{
         .sub_path = "lib/std/fs/path.zig",
         .data =
         \\pub fn basename(path: []const u8) []const u8 {
@@ -5506,41 +6489,41 @@ test "Z011: detect deprecated stdlib namespace" {
         \\    _ = std.fs.path.basename("a/b");
         \\}
     ;
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
 
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
-    const zig_lib_path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "lib", std.testing.allocator);
-    defer std.testing.allocator.free(zig_lib_path);
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
+    const zig_lib_path = try tmp_dir.dir.realPathFileAlloc(testing.io, "lib", testing.allocator);
+    defer testing.allocator.free(zig_lib_path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, zig_lib_path);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, zig_lib_path);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    var linter: Linter = .initWithSemantics(std.testing.allocator, source, path, &resolver, path, null);
+    var linter: Linter = .initWithSemantics(testing.allocator, source, path, &resolver, path, null);
     defer linter.deinit();
     linter.lint();
 
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z011));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z011));
 }
 
 test "Z011: detect deprecated method on a parameter receiver" {
     // `b.lazyDependency(...)` in a build.zig: the receiver is a parameter
     // (`b: *std.Build`), which the resolver does not answer from the module
     // scope. The linter maps it through the enclosing function.
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.createDirPath(std.testing.io, "lib/std");
-    try tmp_dir.dir.writeFile(std.testing.io, .{
+    try tmp_dir.dir.createDirPath(testing.io, "lib/std");
+    try tmp_dir.dir.writeFile(testing.io, .{
         .sub_path = "lib/std/std.zig",
         .data =
         \\pub const Build = @import("Build.zig");
         ,
     });
-    try tmp_dir.dir.writeFile(std.testing.io, .{
+    try tmp_dir.dir.writeFile(testing.io, .{
         .sub_path = "lib/std/Build.zig",
         .data =
         \\pub const Build = @This();
@@ -5559,30 +6542,30 @@ test "Z011: detect deprecated method on a parameter receiver" {
         \\    b.lazyDependency("tls", .{});
         \\}
     ;
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
 
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
-    const zig_lib_path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "lib", std.testing.allocator);
-    defer std.testing.allocator.free(zig_lib_path);
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
+    const zig_lib_path = try tmp_dir.dir.realPathFileAlloc(testing.io, "lib", testing.allocator);
+    defer testing.allocator.free(zig_lib_path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, zig_lib_path);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, zig_lib_path);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    var linter: Linter = .initWithSemantics(std.testing.allocator, source, path, &resolver, path, null);
+    var linter: Linter = .initWithSemantics(testing.allocator, source, path, &resolver, path, null);
     defer linter.deinit();
     linter.lint();
 
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z011));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z011));
 }
 
 test "Z011: detect deprecated method through a pointer receiver" {
     // `self: *Foo` is the usual receiver shape; the pointee has to be
     // resolved or method lookup sees a pointer with nothing inside.
-    try std.testing.expectEqual(1, try lintWithSemantics(.Z011,
+    try testing.expectEqual(1, try lintWithSemantics(.Z011,
         \\const Foo = struct {
         \\    /// Deprecated: use newMethod instead
         \\    pub fn oldMethod(self: *Foo) void { _ = self; }
@@ -5592,7 +6575,7 @@ test "Z011: detect deprecated method through a pointer receiver" {
 }
 
 test "Z011: detect deprecated method on pointer-typed const" {
-    try std.testing.expectEqual(1, try lintWithSemantics(.Z011,
+    try testing.expectEqual(1, try lintWithSemantics(.Z011,
         \\const Foo = struct {
         \\    /// Deprecated: use newMethod instead
         \\    pub fn oldMethod(self: *Foo) void { _ = self; }
@@ -5606,7 +6589,7 @@ test "Z011: detect deprecated method behind orelse" {
     // The parent map had no edge for `orelse`, so the receiver could not walk
     // to its enclosing function and `const x = f.old() orelse return;` went
     // unreported. build.zig's `b.lazyDependency(...) orelse return` is this.
-    try std.testing.expectEqual(1, try lintWithSemantics(.Z011,
+    try testing.expectEqual(1, try lintWithSemantics(.Z011,
         \\const Foo = struct {
         \\    /// Deprecated: use newMethod instead
         \\    pub fn oldMethod(self: *Foo) ?*Foo {
@@ -5622,7 +6605,7 @@ test "Z011: detect deprecated method behind orelse" {
 }
 
 test "Z011: detect deprecated method behind a binary operator" {
-    try std.testing.expectEqual(1, try lintWithSemantics(.Z011,
+    try testing.expectEqual(1, try lintWithSemantics(.Z011,
         \\const Foo = struct {
         \\    /// Deprecated: use newMethod instead
         \\    pub fn check(self: *Foo) bool {
@@ -5637,17 +6620,17 @@ test "Z011: detect deprecated method behind a binary operator" {
 }
 
 test "Z011: detect deprecated stdlib function alias" {
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.createDirPath(std.testing.io, "lib/std");
-    try tmp_dir.dir.writeFile(std.testing.io, .{
+    try tmp_dir.dir.createDirPath(testing.io, "lib/std");
+    try tmp_dir.dir.writeFile(testing.io, .{
         .sub_path = "lib/std/std.zig",
         .data =
         \\pub const mem = @import("mem.zig");
         ,
     });
-    try tmp_dir.dir.writeFile(std.testing.io, .{
+    try tmp_dir.dir.writeFile(testing.io, .{
         .sub_path = "lib/std/mem.zig",
         .data =
         \\/// Deprecated: use overwrite instead
@@ -5666,24 +6649,24 @@ test "Z011: detect deprecated stdlib function alias" {
         \\    copy(&dest, &.{ 1, 2 });
         \\}
     ;
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
 
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
-    const zig_lib_path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "lib", std.testing.allocator);
-    defer std.testing.allocator.free(zig_lib_path);
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
+    const zig_lib_path = try tmp_dir.dir.realPathFileAlloc(testing.io, "lib", testing.allocator);
+    defer testing.allocator.free(zig_lib_path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, zig_lib_path);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, zig_lib_path);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    var linter: Linter = .initWithSemantics(std.testing.allocator, source, path, &resolver, path, null);
+    var linter: Linter = .initWithSemantics(testing.allocator, source, path, &resolver, path, null);
     defer linter.deinit();
     linter.lint();
 
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z011));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z011));
 }
 
 test "Z011: detect deprecated method on a stdlib type declared in an imported module" {
@@ -5693,17 +6676,17 @@ test "Z011: detect deprecated method on a stdlib type declared in an imported mo
     // copy of that path when the lookup returns, and the arena reuses those
     // bytes, so the release binary looked the definition up in the wrong
     // module and read past its node array.
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.createDirPath(std.testing.io, "lib/std");
-    try tmp_dir.dir.writeFile(std.testing.io, .{
+    try tmp_dir.dir.createDirPath(testing.io, "lib/std");
+    try tmp_dir.dir.writeFile(testing.io, .{
         .sub_path = "lib/std/std.zig",
         .data =
         \\pub const zig = @import("zig.zig");
         ,
     });
-    try tmp_dir.dir.writeFile(std.testing.io, .{
+    try tmp_dir.dir.writeFile(testing.io, .{
         .sub_path = "lib/std/zig.zig",
         .data =
         \\pub const Color = enum {
@@ -5723,41 +6706,41 @@ test "Z011: detect deprecated method on a stdlib type declared in an imported mo
         \\    _ = std.zig.Color.get();
         \\}
     ;
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
 
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
-    const zig_lib_path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "lib", std.testing.allocator);
-    defer std.testing.allocator.free(zig_lib_path);
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
+    const zig_lib_path = try tmp_dir.dir.realPathFileAlloc(testing.io, "lib", testing.allocator);
+    defer testing.allocator.free(zig_lib_path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, zig_lib_path);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, zig_lib_path);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    var linter: Linter = .initWithSemantics(std.testing.allocator, source, path, &resolver, path, null);
+    var linter: Linter = .initWithSemantics(testing.allocator, source, path, &resolver, path, null);
     defer linter.deinit();
     linter.lint();
 
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z011));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z011));
 }
 
 test "Z011: detect deprecated type function in type positions" {
     // The recursive visitor stops at function signatures, container fields,
     // and type wrappers. The rule must still report calls in those positions,
     // including calls on stdlib declarations like `std.meta.Int`.
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.createDirPath(std.testing.io, "lib/std");
-    try tmp_dir.dir.writeFile(std.testing.io, .{
+    try tmp_dir.dir.createDirPath(testing.io, "lib/std");
+    try tmp_dir.dir.writeFile(testing.io, .{
         .sub_path = "lib/std/std.zig",
         .data =
         \\pub const meta = @import("meta.zig");
         ,
     });
-    try tmp_dir.dir.writeFile(std.testing.io, .{
+    try tmp_dir.dir.writeFile(testing.io, .{
         .sub_path = "lib/std/meta.zig",
         .data =
         \\/// Deprecated: use @Int instead
@@ -5792,25 +6775,25 @@ test "Z011: detect deprecated type function in type positions" {
         \\}
     ;
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
-    const zig_lib_path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "lib", std.testing.allocator);
-    defer std.testing.allocator.free(zig_lib_path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
+    const zig_lib_path = try tmp_dir.dir.realPathFileAlloc(testing.io, "lib", testing.allocator);
+    defer testing.allocator.free(zig_lib_path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, zig_lib_path);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, zig_lib_path);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    var linter: Linter = .initWithSemantics(std.testing.allocator, source, path, &resolver, path, null);
+    var linter: Linter = .initWithSemantics(testing.allocator, source, path, &resolver, path, null);
     defer linter.deinit();
     linter.lint();
 
     // struct field, stdlib struct field, param type, stdlib return type,
     // optional return type, array element
-    try std.testing.expectEqual(6, linter.diagnosticCount(.Z011));
+    try testing.expectEqual(6, linter.diagnosticCount(.Z011));
 }
 
 test "Z011: deprecated stdlib corpus - real Zig 0.15.2 deprecations" {
@@ -5819,13 +6802,13 @@ test "Z011: deprecated stdlib corpus - real Zig 0.15.2 deprecations" {
 
     // Detect zig lib path by running zig env
     const zig_lib_path = blk: {
-        const result = std.process.run(std.testing.allocator, std.testing.io, .{
+        const result = std.process.run(testing.allocator, testing.io, .{
             .argv = &.{ "zig", "env" },
             .stdout_limit = .limited(64 * 1024),
             .stderr_limit = .limited(4 * 1024),
         }) catch break :blk null;
-        defer std.testing.allocator.free(result.stdout);
-        defer std.testing.allocator.free(result.stderr);
+        defer testing.allocator.free(result.stdout);
+        defer testing.allocator.free(result.stderr);
 
         switch (result.term) {
             .exited => |code| if (code != 0) break :blk null,
@@ -5836,12 +6819,12 @@ test "Z011: deprecated stdlib corpus - real Zig 0.15.2 deprecations" {
         const start_idx = std.mem.find(u8, result.stdout, needle) orelse break :blk null;
         const value_start = start_idx + needle.len;
         const end_idx = std.mem.findPos(u8, result.stdout, value_start, "\"") orelse break :blk null;
-        break :blk std.testing.allocator.dupe(u8, result.stdout[value_start..end_idx]) catch null;
+        break :blk testing.allocator.dupe(u8, result.stdout[value_start..end_idx]) catch null;
     };
 
     // Skip test if zig isn't available
     if (zig_lib_path == null) return;
-    defer std.testing.allocator.free(zig_lib_path.?);
+    defer testing.allocator.free(zig_lib_path.?);
 
     // Test cases: each uses a real deprecated function from Zig 0.15.2 stdlib
     const test_cases = [_]struct {
@@ -5975,26 +6958,26 @@ test "Z011: deprecated stdlib corpus - real Zig 0.15.2 deprecations" {
         },
     };
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
     for (test_cases) |tc| {
         if (tc.skip) {
-            std.debug.print("Test case '{s}': SKIP ({s})\n", .{ tc.name, tc.skip_reason });
+            print("Test case '{s}': SKIP ({s})\n", .{ tc.name, tc.skip_reason });
             continue;
         }
 
-        try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = tc.source });
-        const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-        defer std.testing.allocator.free(path);
+        try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = tc.source });
+        const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+        defer testing.allocator.free(path);
 
-        var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, zig_lib_path);
+        var graph = try ModuleGraph.init(testing.allocator, testing.io, path, zig_lib_path);
         defer graph.deinit();
 
-        var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+        var resolver: TypeResolver = .init(testing.allocator, &graph);
         defer resolver.deinit();
 
-        var linter: Linter = .initWithSemantics(std.testing.allocator, tc.source, path, &resolver, path, null);
+        var linter: Linter = .initWithSemantics(testing.allocator, tc.source, path, &resolver, path, null);
         defer linter.deinit();
 
         linter.lint();
@@ -6006,17 +6989,17 @@ test "Z011: deprecated stdlib corpus - real Zig 0.15.2 deprecations" {
             }
         }
 
-        std.debug.print("Test case '{s}': expected >={d}, got {d} ", .{ tc.name, tc.expected_count, z011_count });
+        print("Test case '{s}': expected >={d}, got {d} ", .{ tc.name, tc.expected_count, z011_count });
         if (z011_count < tc.expected_count) {
-            std.debug.print("FAIL\n", .{});
-            std.debug.print("  All diagnostics:\n", .{});
+            print("FAIL\n", .{});
+            print("  All diagnostics:\n", .{});
             for (linter.diagnostics.items) |d| {
-                std.debug.print("    {s}: line {d}\n", .{ d.rule.code(), d.line });
+                print("    {s}: line {d}\n", .{ d.rule.code(), d.line });
             }
         } else {
-            std.debug.print("PASS\n", .{});
+            print("PASS\n", .{});
         }
-        try std.testing.expect(z011_count >= tc.expected_count);
+        try testing.expect(z011_count >= tc.expected_count);
     }
 }
 
@@ -6024,59 +7007,59 @@ test "deprecationSummary keeps a diagnostic to one line" {
     // `std.mem.Allocator.dupeZ` carries a second line of description; the
     // message must not spill onto the next output line.
     const doc = "Deprecated in favor of `dupeSentinel`\nCopies `m` to newly allocated memory.";
-    try std.testing.expectEqualStrings("Deprecated in favor of `dupeSentinel`", deprecationSummary(doc));
+    try testing.expectEqualStrings("Deprecated in favor of `dupeSentinel`", deprecationSummary(doc));
     // The announcement is not always the first line.
-    try std.testing.expectEqualStrings("Deprecated in favor of X", deprecationSummary("Summary\nDeprecated in favor of X\nMore."));
-    try std.testing.expectEqualStrings("Plain summary", deprecationSummary("Plain summary"));
+    try testing.expectEqualStrings("Deprecated in favor of X", deprecationSummary("Summary\nDeprecated in favor of X\nMore."));
+    try testing.expectEqualStrings("Plain summary", deprecationSummary("Plain summary"));
 }
 
 test "containsDeprecated" {
-    try std.testing.expect(containsDeprecated("Deprecated: use X instead"));
-    try std.testing.expect(containsDeprecated("deprecated; use X instead"));
-    try std.testing.expect(containsDeprecated("Deprecated, use X instead"));
-    try std.testing.expect(containsDeprecated("Summary\nDeprecated in favor of X"));
-    try std.testing.expect(containsDeprecated("This function is deprecated; use X"));
-    try std.testing.expect(!containsDeprecated("This function is useful"));
-    try std.testing.expect(!containsDeprecated("This function is not deprecated"));
-    try std.testing.expect(!containsDeprecated("Handles deprecated data formats"));
-    try std.testing.expect(!containsDeprecated("deprecation details"));
+    try testing.expect(containsDeprecated("Deprecated: use X instead"));
+    try testing.expect(containsDeprecated("deprecated; use X instead"));
+    try testing.expect(containsDeprecated("Deprecated, use X instead"));
+    try testing.expect(containsDeprecated("Summary\nDeprecated in favor of X"));
+    try testing.expect(containsDeprecated("This function is deprecated; use X"));
+    try testing.expect(!containsDeprecated("This function is useful"));
+    try testing.expect(!containsDeprecated("This function is not deprecated"));
+    try testing.expect(!containsDeprecated("Handles deprecated data formats"));
+    try testing.expect(!containsDeprecated("deprecation details"));
 }
 
 test "Z012: pub fn returning private type" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Private = struct {};
         \\pub fn getPrivate() Private { return .{}; }
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnostics.items.len);
-    try std.testing.expectEqual(rules.Rule.Z012, linter.diagnostics.items[0].rule);
+    try testing.expectEqual(1, linter.diagnostics.items.len);
+    try testing.expectEqual(rules.Rule.Z012, linter.diagnostics.items[0].rule);
 }
 
 test "Z012: pub fn accepting private type parameter" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Private = struct {};
         \\pub fn usePrivate(p: Private) void { _ = p; }
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnostics.items.len);
-    try std.testing.expectEqual(rules.Rule.Z012, linter.diagnostics.items[0].rule);
+    try testing.expectEqual(1, linter.diagnostics.items.len);
+    try testing.expectEqual(rules.Rule.Z012, linter.diagnostics.items[0].rule);
 }
 
 test "Z012: pub fn returning optional private type" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Private = struct {};
         \\pub fn maybePrivate() ?Private { return null; }
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnostics.items.len);
-    try std.testing.expectEqual(rules.Rule.Z012, linter.diagnostics.items[0].rule);
+    try testing.expectEqual(1, linter.diagnostics.items.len);
+    try testing.expectEqual(rules.Rule.Z012, linter.diagnostics.items[0].rule);
 }
 
 test "Z012: pub fn returning error union with private type" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Private = struct {};
         \\pub fn getPrivateOrError() !Private {
         \\    if (false) return error.Fail;
@@ -6085,12 +7068,12 @@ test "Z012: pub fn returning error union with private type" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnostics.items.len);
-    try std.testing.expectEqual(rules.Rule.Z012, linter.diagnostics.items[0].rule);
+    try testing.expectEqual(1, linter.diagnostics.items.len);
+    try testing.expectEqual(rules.Rule.Z012, linter.diagnostics.items[0].rule);
 }
 
 test "Z015: pub fn returning private error set" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Oom = error{OutOfMemory};
         \\pub fn doThing() Oom!void {
         \\    return error.OutOfMemory;
@@ -6098,25 +7081,25 @@ test "Z015: pub fn returning private error set" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnostics.items.len);
-    try std.testing.expectEqual(rules.Rule.Z015, linter.diagnostics.items[0].rule);
+    try testing.expectEqual(1, linter.diagnostics.items.len);
+    try testing.expectEqual(rules.Rule.Z015, linter.diagnostics.items[0].rule);
 }
 
 test "Z015: pub error set merged with || is public" {
     // Composed error sets (`A || B || error{...}`) are pub const type decls;
     // they were never added to public_types, so every use read as private.
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const frame = @import("frame.zig");
         \\pub const ParseError = frame.EncodeError || error{ Unexpected };
         \\pub fn parse() ParseError!void {}
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z015));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z015));
 }
 
 test "Z015: pub error set merged from named aliases is public" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub const AcceptError = error{ Bad };
         \\pub const FlightError = error{ Worse };
         \\pub const HandleError = AcceptError || FlightError;
@@ -6124,13 +7107,13 @@ test "Z015: pub error set merged from named aliases is public" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z015));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z015));
 }
 
 test "Z015: runtime boolean || is not a type decl" {
     // A non-pub `||` expression of runtime values must not sneak into
     // public_types; the exposed set below is still private.
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const ready = true;
         \\const done = ready || false;
         \\const Set = error{Bad};
@@ -6138,23 +7121,23 @@ test "Z015: runtime boolean || is not a type decl" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z015));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z015));
 }
 
 test "Z012: pub fn returning public type is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub const Public = struct {};
         \\pub fn getPublic() Public { return .{}; }
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z012);
+        try testing.expect(d.rule != rules.Rule.Z012);
     }
 }
 
 test "Z012: pub fn using pub type from enclosing struct is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    pub const Inner = struct {};
         \\    pub fn a(i: Inner) void { _ = i; }
@@ -6164,27 +7147,27 @@ test "Z012: pub fn using pub type from enclosing struct is ok" {
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z012);
+        try testing.expect(d.rule != rules.Rule.Z012);
     }
 }
 
 test "Z012: pub fn using non-pub type from enclosing struct is error" {
-    var linter: Linter = .init(std.testing.allocator,
-        \\const Foo = struct {
+    var linter: Linter = .init(testing.allocator,
+        \\pub const Foo = struct {
         \\    const Inner = struct {};
         \\    pub fn a(i: Inner) void { _ = i; }
         \\};
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnostics.items.len);
-    try std.testing.expectEqual(rules.Rule.Z012, linter.diagnostics.items[0].rule);
+    try testing.expectEqual(1, linter.diagnostics.items.len);
+    try testing.expectEqual(rules.Rule.Z012, linter.diagnostics.items[0].rule);
 }
 
 test "Z012: pub fn in nested container using outer pub types is ok" {
     // Methods of Connection.Io reference types pub in the *outer* container
     // (Connection, and Io itself); only the immediate container was searched.
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub const Connection = struct {
         \\    pub const Config = struct { retries: u32 };
         \\    pub const Io = struct {
@@ -6197,11 +7180,11 @@ test "Z012: pub fn in nested container using outer pub types is ok" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z012));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z012));
 }
 
 test "Z012: pub fn in nested container using outer non-pub type is error" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub const Connection = struct {
         \\    const Hidden = struct {};
         \\    pub const Io = struct {
@@ -6215,56 +7198,56 @@ test "Z012: pub fn in nested container using outer non-pub type is error" {
     linter.lint();
     // One diagnostic: the return and the parameter name the same type at the
     // same site, and reporting both reads as two separate findings.
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z012));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z012));
 }
 
 test "Z012: pub fn exposing private type through pointer is error" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Hidden = struct {};
         \\pub fn take(h: *Hidden) void { _ = h; }
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z012));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z012));
 }
 
 test "Z012: pub fn exposing private type through slice and array is error" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Hidden = struct {};
         \\pub fn take(h: []Hidden) void { _ = h; }
         \\pub fn takeArr(h: [4]Hidden) void { _ = h; }
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(2, linter.diagnosticCount(.Z012));
+    try testing.expectEqual(2, linter.diagnosticCount(.Z012));
 }
 
 test "Z012: self receiver pointer in non-pub container is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    pub fn bar(self: *Foo) void { _ = self; }
         \\};
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z012));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z012));
 }
 
 test "Z012: non-pub container self reference by value is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    pub fn bar(s: Foo) Foo { return s; }
         \\};
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z012));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z012));
 }
 
 test "Z012: pub fn in tagged union using sibling pub type is ok" {
     // getContainerMembers only handled struct-shaped containers, so types
     // pub inside a union(enum) were invisible to the ancestor search.
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub const State = union(enum) {
         \\    idle,
         \\    pub const Close = struct { backend: bool = false };
@@ -6276,11 +7259,11 @@ test "Z012: pub fn in tagged union using sibling pub type is ok" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z012));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z012));
 }
 
 test "Z012: Self alias of @This() in enclosing container is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Addr = struct {
         \\    const Self = @This();
         \\    port: u16,
@@ -6289,7 +7272,7 @@ test "Z012: Self alias of @This() in enclosing container is ok" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z012));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z012));
 }
 
 test "getContainerMembers: members outlive the call" {
@@ -6300,7 +7283,7 @@ test "getContainerMembers: members outlive the call" {
     // the region was reused (CI crashed in nodeTag). Callers now own the
     // buffer; this test clobbers the callee's dead region and then reads
     // the members.
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    const Inner = struct {};
         \\    pub fn a(i: Inner) void { _ = i; }
@@ -6319,7 +7302,7 @@ test "getContainerMembers: members outlive the call" {
     var buf: [2]Ast.Node.Index = undefined;
     const members = linter.getContainerMembers(container, &buf) orelse
         return error.TestUnexpectedResult;
-    try std.testing.expectEqual(@as(usize, 2), members.len);
+    try testing.expectEqual(@as(usize, 2), members.len);
 
     // Reuse the stack the callee's dead frame occupied.
     const junk: [4096]u8 = @splat(0xAA);
@@ -6331,27 +7314,27 @@ test "getContainerMembers: members outlive the call" {
     }
     const first = linter.tree.fullVarDecl(members[0]) orelse
         return error.TestUnexpectedResult;
-    try std.testing.expectEqualStrings(
+    try testing.expectEqualStrings(
         "Inner",
         linter.tree.tokenSlice(first.ast.mut_token + 1),
     );
 }
 
 test "Z012: pub fn returning builtin type is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub fn getValue() u32 { return 42; }
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z012);
+        try testing.expect(d.rule != rules.Rule.Z012);
     }
 }
 
 test "Z012: pub fn returning pub alias of arbitrary-width int is ok" {
     // Zig integers take any width; `u40` is a primitive, so `Code` is a type
     // decl, not a private type the caller cannot name.
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub const Code = u40;
         \\pub const Wire = [5]u8;
         \\pub fn pack(code: *const Wire) Code {
@@ -6362,13 +7345,13 @@ test "Z012: pub fn returning pub alias of arbitrary-width int is ok" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z012));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z012));
 }
 
 test "Z012: private alias of primitive is ok" {
     // Aliases are transparent: callers write `u7` and `f64` directly, so a
     // non-pub alias exposes nothing private.
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Code = u40;
         \\const Wid = u7;
         \\const Real = f64;
@@ -6378,11 +7361,11 @@ test "Z012: private alias of primitive is ok" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z012));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z012));
 }
 
 test "Z012: private alias wrapping a primitive is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Bytes = []const u8;
         \\const MaybeCode = ?u40;
         \\const Wire = *const [5]u8;
@@ -6391,22 +7374,22 @@ test "Z012: private alias wrapping a primitive is ok" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z012));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z012));
 }
 
 test "Z012: private alias of alias of primitive is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Code = u40;
         \\const Short = Code;
         \\pub fn code() Short { return 0; }
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z012));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z012));
 }
 
 test "Z012: alias inside struct to primitive is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub const Proto = struct {
         \\    const Wire = [5]u8;
         \\    const Code = u40;
@@ -6418,49 +7401,49 @@ test "Z012: alias inside struct to primitive is ok" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z012));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z012));
 }
 
 test "Z012: private alias wrapping a private type is error" {
     // The wrapper is builtin-shaped, but the element type is not nameable by
     // callers, so the exposure is still real.
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Hidden = struct {};
         \\const Wrapped = [2]Hidden;
         \\pub fn getWrapped() Wrapped { return undefined; }
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z012));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z012));
 }
 
 test "isArbitraryWidthInt recognises Zig integer spellings" {
-    try std.testing.expect(isArbitraryWidthInt("u1"));
-    try std.testing.expect(isArbitraryWidthInt("u40"));
-    try std.testing.expect(isArbitraryWidthInt("i127"));
-    try std.testing.expect(!isArbitraryWidthInt("u"));
-    try std.testing.expect(!isArbitraryWidthInt("usize"));
-    try std.testing.expect(!isArbitraryWidthInt("u8x"));
-    try std.testing.expect(!isArbitraryWidthInt("f64"));
+    try testing.expect(isArbitraryWidthInt("u1"));
+    try testing.expect(isArbitraryWidthInt("u40"));
+    try testing.expect(isArbitraryWidthInt("i127"));
+    try testing.expect(!isArbitraryWidthInt("u"));
+    try testing.expect(!isArbitraryWidthInt("usize"));
+    try testing.expect(!isArbitraryWidthInt("u8x"));
+    try testing.expect(!isArbitraryWidthInt("f64"));
 }
 
 /// Lint `source` as `test.zig` with a module graph behind it, matching what
 /// the CLI does. The semantic path answers differently from the syntactic
 /// fallback for local aliases, so Z012 needs coverage on both.
 fn lintWithSemantics(rule: rules.Rule, source: [:0]const u8) !usize {
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    var linter: Linter = .initWithSemantics(std.testing.allocator, source, path, &resolver, path, null);
+    var linter: Linter = .initWithSemantics(testing.allocator, source, path, &resolver, path, null);
     defer linter.deinit();
     linter.lint();
     return linter.diagnosticCount(rule);
@@ -6469,7 +7452,7 @@ fn lintWithSemantics(rule: rules.Rule, source: [:0]const u8) !usize {
 test "Z012: local alias of private type is flagged with semantics" {
     // The resolver answers `user_type` with this module's own path for a local
     // container decl. Reading that as an import excused every such alias.
-    try std.testing.expectEqual(1, try lintWithSemantics(.Z012,
+    try testing.expectEqual(1, try lintWithSemantics(.Z012,
         \\const Hidden = struct {};
         \\const Alias = Hidden;
         \\pub fn getAlias() Alias { return .{}; }
@@ -6477,7 +7460,7 @@ test "Z012: local alias of private type is flagged with semantics" {
 }
 
 test "Z012: local alias of pub type is ok with semantics" {
-    try std.testing.expectEqual(0, try lintWithSemantics(.Z012,
+    try testing.expectEqual(0, try lintWithSemantics(.Z012,
         \\pub const Bar = struct { v: u8 };
         \\const Foo = Bar;
         \\pub fn getFoo() Foo { return .{ .v = 0 }; }
@@ -6485,7 +7468,7 @@ test "Z012: local alias of pub type is ok with semantics" {
 }
 
 test "Z012: local alias of primitive is ok with semantics" {
-    try std.testing.expectEqual(0, try lintWithSemantics(.Z012,
+    try testing.expectEqual(0, try lintWithSemantics(.Z012,
         \\const Code = u40;
         \\pub fn pack() Code { return 0; }
     ));
@@ -6494,7 +7477,7 @@ test "Z012: local alias of primitive is ok with semantics" {
 test "Z012: alias of nested private type is flagged with semantics" {
     // The resolver answers a field access on a user type as a std_type path,
     // which read as an import and excused the alias.
-    try std.testing.expectEqual(1, try lintWithSemantics(.Z012,
+    try testing.expectEqual(1, try lintWithSemantics(.Z012,
         \\pub const Outer = struct {
         \\    const Inner = struct { v: u8 };
         \\};
@@ -6504,7 +7487,7 @@ test "Z012: alias of nested private type is flagged with semantics" {
 }
 
 test "Z012: alias of nested pub type is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub const Outer = struct {
         \\    pub const Pub = struct { v: u8 };
         \\};
@@ -6513,11 +7496,11 @@ test "Z012: alias of nested pub type is ok" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z012));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z012));
 }
 
 test "Z012: alias of nested private type is flagged" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub const Outer = struct {
         \\    const Inner = struct { v: u8 };
         \\};
@@ -6526,11 +7509,11 @@ test "Z012: alias of nested private type is flagged" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z012));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z012));
 }
 
 test "Z012: nested private type in signature is flagged" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub const Outer = struct {
         \\    const Inner = struct { v: u8 };
         \\};
@@ -6538,11 +7521,11 @@ test "Z012: nested private type in signature is flagged" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z012));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z012));
 }
 
 test "Z012: nested pub type in signature is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub const Outer = struct {
         \\    pub const Pub = struct { v: u8 };
         \\};
@@ -6550,11 +7533,11 @@ test "Z012: nested pub type in signature is ok" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z012));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z012));
 }
 
 test "Z012: nested pub type under a private root is flagged" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Priv = struct {
         \\    pub const Pub = struct { v: u8 };
         \\};
@@ -6562,101 +7545,101 @@ test "Z012: nested pub type under a private root is flagged" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z012));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z012));
 }
 
 test "Z012: qualified std path in signature stays clean" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\pub fn dump(writer: std.fs.File.Writer) void { _ = writer; }
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z012));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z012));
 }
 
 test "Z012: alias of C ABI primitive is ok" {
     // `c_uint` is a primitive, so `UINT` names nothing private.
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub const UINT = c_uint;
         \\pub fn setCp(cp: UINT) void { _ = cp; }
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z012));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z012));
 }
 
 test "Z012: one diagnostic per function, not per mention" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Hidden = struct {};
         \\pub fn f(a: Hidden, b: Hidden) void { _ = a; _ = b; }
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z012));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z012));
 }
 
 test "Z012: non-pub fn returning private type is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Private = struct {};
         \\fn getPrivate() Private { return .{}; }
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z012);
+        try testing.expect(d.rule != rules.Rule.Z012);
     }
 }
 
 test "Z012: generic parameter with comptime T: type is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub fn genericFn(comptime T: type) T { return undefined; }
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z012);
+        try testing.expect(d.rule != rules.Rule.Z012);
     }
 }
 
 test "Z012: pub fn returning public pointer type alias is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub const Queue = *anyopaque;
         \\pub fn getMain() Queue { return undefined; }
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z012);
+        try testing.expect(d.rule != rules.Rule.Z012);
     }
 }
 
 test "Z012: pub fn returning public comptime block type is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub const Key = key: { break :key u32; };
         \\pub fn getKey() Key { return 0; }
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z012);
+        try testing.expect(d.rule != rules.Rule.Z012);
     }
 }
 
 test "Z012: pub fn returning public switch type alias is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub const MyType = switch (true) { true => u32, false => i32 };
         \\pub fn getValue() MyType { return 0; }
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z012);
+        try testing.expect(d.rule != rules.Rule.Z012);
     }
 }
 
 test "Z012: pub fn returning public generic type instantiation is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\pub const MyList = std.ArrayList(u32);
         \\pub fn getList() MyList { return undefined; }
@@ -6664,12 +7647,12 @@ test "Z012: pub fn returning public generic type instantiation is ok" {
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z012);
+        try testing.expect(d.rule != rules.Rule.Z012);
     }
 }
 
 test "Z012: pub fn returning public field access type alias is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\pub const Allocator = std.mem.Allocator;
         \\pub fn getAllocator() Allocator { return undefined; }
@@ -6677,68 +7660,68 @@ test "Z012: pub fn returning public field access type alias is ok" {
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z012);
+        try testing.expect(d.rule != rules.Rule.Z012);
     }
 }
 
 test "Z012: pub fn returning public error set is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub const MyError = error{ OutOfMemory, InvalidInput };
         \\pub fn toInt(err: MyError) u32 { _ = err; return 0; }
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z012);
+        try testing.expect(d.rule != rules.Rule.Z012);
     }
 }
 
 test "Z012: pub fn returning public if expression type is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub const MyType = if (true) u32 else i32;
         \\pub fn getValue() MyType { return 0; }
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z012);
+        try testing.expect(d.rule != rules.Rule.Z012);
     }
 }
 
 test "Z013: detect unused import" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const foo = @import("foo.zig");
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnostics.items.len);
-    try std.testing.expectEqual(rules.Rule.Z013, linter.diagnostics.items[0].rule);
+    try testing.expectEqual(1, linter.diagnostics.items.len);
+    try testing.expectEqual(rules.Rule.Z013, linter.diagnostics.items[0].rule);
 }
 
 test "Z013: import used via field access is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\const mem = std.mem;
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z013);
+        try testing.expect(d.rule != rules.Rule.Z013);
     }
 }
 
 test "Z013: discarded import at root should warn" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const _ = @import("foo.zig");
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnostics.items.len);
-    try std.testing.expectEqual(rules.Rule.Z013, linter.diagnostics.items[0].rule);
+    try testing.expectEqual(1, linter.diagnostics.items.len);
+    try testing.expectEqual(rules.Rule.Z013, linter.diagnostics.items[0].rule);
 }
 
 test "Z013: discarded import in test block is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\test {
         \\    _ = @import("foo.zig");
         \\}
@@ -6746,35 +7729,35 @@ test "Z013: discarded import in test block is ok" {
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z013);
+        try testing.expect(d.rule != rules.Rule.Z013);
     }
 }
 
 test "Z013: pub re-export is not unused" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub const foo = @import("foo.zig");
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z013);
+        try testing.expect(d.rule != rules.Rule.Z013);
     }
 }
 
 test "Z013: import used as identifier is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const foo = @import("foo.zig");
         \\const bar = foo;
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z013);
+        try testing.expect(d.rule != rules.Rule.Z013);
     }
 }
 
 test "Z035: flag qualified use when alias is used elsewhere" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\const testing = std.testing;
         \\
@@ -6789,29 +7772,29 @@ test "Z035: flag qualified use when alias is used elsewhere" {
     defer linter.deinit();
     linter.lint();
 
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z035));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z035));
     var found = false;
     for (linter.diagnostics.items) |diag| {
         if (diag.rule != .Z035) continue;
         found = true;
-        try std.testing.expectEqual(9, diag.line);
-        try std.testing.expectEqualStrings("testing\x00std.testing", diag.context);
+        try testing.expectEqual(9, diag.line);
+        try testing.expectEqualStrings("testing\x00std.testing", diag.context);
     }
-    try std.testing.expect(found);
+    try testing.expect(found);
 }
 
 test "Z035: alias declaration is not reported" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\const testing = std.testing;
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z035));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z035));
 }
 
 test "Z035: alias used by name is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\const testing = std.testing;
         \\
@@ -6821,11 +7804,11 @@ test "Z035: alias used by name is ok" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z035));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z035));
 }
 
 test "Z035: no alias means no diagnostic" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\
         \\test "example" {
@@ -6834,11 +7817,11 @@ test "Z035: no alias means no diagnostic" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z035));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z035));
 }
 
 test "Z035: alias of a function is matched at full path" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\const expect = std.testing.expect;
         \\
@@ -6849,12 +7832,12 @@ test "Z035: alias of a function is matched at full path" {
     defer linter.deinit();
     linter.lint();
 
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z035));
-    try std.testing.expectEqualStrings("expect\x00std.testing.expect", linter.diagnostics.items[0].context);
+    try testing.expectEqual(1, linter.diagnosticCount(.Z035));
+    try testing.expectEqualStrings("expect\x00std.testing.expect", linter.diagnostics.items[0].context);
 }
 
 test "Z035: nested aliases produce one diagnostic" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\const testing = std.testing;
         \\const expect = std.testing.expect;
@@ -6866,12 +7849,12 @@ test "Z035: nested aliases produce one diagnostic" {
     defer linter.deinit();
     linter.lint();
 
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z035));
-    try std.testing.expectEqualStrings("expect\x00std.testing.expect", linter.diagnostics.items[0].context);
+    try testing.expectEqual(1, linter.diagnosticCount(.Z035));
+    try testing.expectEqualStrings("expect\x00std.testing.expect", linter.diagnostics.items[0].context);
 }
 
 test "Z035: skip alias-vs-source comparisons in a call" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\const Allocator = std.mem.Allocator;
         \\
@@ -6881,22 +7864,22 @@ test "Z035: skip alias-vs-source comparisons in a call" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z035));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z035));
 }
 
 test "Z035: skip alias-vs-source equality outside a call" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\const Allocator = std.mem.Allocator;
         \\const same = Allocator == std.mem.Allocator;
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z035));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z035));
 }
 
 test "Z035: skip comparisons nested inside an assertion call" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\const testing = std.testing;
         \\
@@ -6906,11 +7889,11 @@ test "Z035: skip comparisons nested inside an assertion call" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z035));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z035));
 }
 
 test "Z035: mixed use in a call is still reported" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\const testing = std.testing;
         \\
@@ -6920,11 +7903,11 @@ test "Z035: mixed use in a call is still reported" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z035));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z035));
 }
 
 test "Z035: mixed use in a declaration is still reported" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\const testing = std.testing;
         \\
@@ -6935,27 +7918,27 @@ test "Z035: mixed use in a declaration is still reported" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z035));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z035));
 }
 
 test "Z035: namespace alias in a type position" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\const mem = std.mem;
         \\
-        \\fn clone(allocator: std.mem.Allocator) void {
+        \\pub fn clone(allocator: std.mem.Allocator) void {
         \\    _ = allocator;
         \\}
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
 
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z035));
-    try std.testing.expectEqualStrings("mem\x00std.mem", linter.diagnostics.items[0].context);
+    try testing.expectEqual(1, linter.diagnosticCount(.Z035));
+    try testing.expectEqualStrings("mem\x00std.mem", linter.diagnostics.items[0].context);
 }
 
 test "Z035: pub alias is still usable" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\pub const testing = std.testing;
         \\
@@ -6965,11 +7948,11 @@ test "Z035: pub alias is still usable" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z035));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z035));
 }
 
-test "Z035: local aliases are not tracked" {
-    var linter: Linter = .init(std.testing.allocator,
+test "Z035: local aliases are tracked" {
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\
         \\test "example" {
@@ -6980,27 +7963,58 @@ test "Z035: local aliases are not tracked" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z035));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z035));
+    try testing.expectEqualStrings("testing\x00std.testing", linter.diagnostics.items[0].context);
+}
+
+test "Z035: shadowed alias is not used" {
+    var linter: Linter = .init(testing.allocator,
+        \\const std = @import("std");
+        \\const testing = std.testing;
+        \\
+        \\test "example" {
+        \\    const testing = struct {};
+        \\    try std.testing.expect(true);
+        \\}
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(0, linter.diagnosticCount(.Z035));
+}
+
+test "Z035: shadowed path root does not match alias" {
+    var linter: Linter = .init(testing.allocator,
+        \\const std = @import("std");
+        \\const testing = std.testing;
+        \\
+        \\test "example" {
+        \\    const std = struct {};
+        \\    try std.testing.expect(true);
+        \\}
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(0, linter.diagnosticCount(.Z035));
 }
 
 test "Z014: detect snake_case error set" {
-    var linter: Linter = .init(std.testing.allocator, "const my_error = error{OutOfMemory};", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const my_error = error{OutOfMemory};", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z014));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z014));
 }
 
 test "Z014: allow PascalCase error set" {
-    var linter: Linter = .init(std.testing.allocator, "const Oom = error{OutOfMemory};", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const Oom = error{OutOfMemory};", "test.zig", null);
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z014);
+        try testing.expect(d.rule != rules.Rule.Z014);
     }
 }
 
 test "Z016: detect compound assert with and" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\fn foo() void {
         \\    std.debug.assert(a and b);
@@ -7012,14 +8026,14 @@ test "Z016: detect compound assert with and" {
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z016) {
             found = true;
-            try std.testing.expectEqualStrings("and", d.context);
+            try testing.expectEqualStrings("and", d.context);
         }
     }
-    try std.testing.expect(found);
+    try testing.expect(found);
 }
 
 test "Z016: assert with or is ok (different semantics)" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const assert = @import("std").debug.assert;
         \\fn foo() void {
         \\    assert(x or y);
@@ -7028,12 +8042,12 @@ test "Z016: assert with or is ok (different semantics)" {
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z016);
+        try testing.expect(d.rule != rules.Rule.Z016);
     }
 }
 
 test "Z016: simple assert is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\fn foo() void {
         \\    std.debug.assert(a);
@@ -7042,42 +8056,42 @@ test "Z016: simple assert is ok" {
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z016);
+        try testing.expect(d.rule != rules.Rule.Z016);
     }
 }
 
 test "Z016: user-defined assert is not rewritten" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn assert(value: bool) void { _ = value; }
         \\fn check(a: bool, b: bool) void { assert(a and b); }
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z016));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z016));
 }
 
 test "Z016: user-defined assert method is not rewritten" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Recorder = struct { fn assert(value: bool) void { _ = value; } };
         \\fn check(a: bool, b: bool) void { Recorder.assert(a and b); }
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z016));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z016));
 }
 
 test "Z016: detect std debug assert alias" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const assert = @import("std").debug.assert;
         \\fn check(a: bool, b: bool) void { assert(a and b); }
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z016));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z016));
 }
 
 test "Z017: detect try in return" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn bar() !u32 {
         \\    return 1;
         \\}
@@ -7087,11 +8101,11 @@ test "Z017: detect try in return" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z017));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z017));
 }
 
 test "Z017: advise hoisting try when optional return payload may need coercion" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Thing = struct {};
         \\fn allocThing() !Thing {
         \\    return .{};
@@ -7102,16 +8116,16 @@ test "Z017: advise hoisting try when optional return payload may need coercion" 
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z017));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z017));
     for (linter.diagnostics.items) |diagnostic| {
         if (diagnostic.rule == .Z017) {
-            try std.testing.expectEqualStrings("allocThing()", diagnostic.context);
+            try testing.expectEqualStrings("allocThing()", diagnostic.context);
         }
     }
 }
 
 test "Z019: @This() in named struct should warn" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    const Self = @This();
         \\};
@@ -7122,14 +8136,14 @@ test "Z019: @This() in named struct should warn" {
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z019) {
             found = true;
-            try std.testing.expectEqualStrings("Foo", d.context);
+            try testing.expectEqualStrings("Foo", d.context);
         }
     }
-    try std.testing.expect(found);
+    try testing.expect(found);
 }
 
 test "Z019: @This() in anonymous struct is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn Generic(comptime T: type) type {
         \\    _ = T;
         \\    return struct {
@@ -7140,12 +8154,12 @@ test "Z019: @This() in anonymous struct is ok" {
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z019);
+        try testing.expect(d.rule != rules.Rule.Z019);
     }
 }
 
 test "Z019: nested named struct should warn" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Outer = struct {
         \\    const Inner = struct {
         \\        const Self = @This();
@@ -7158,14 +8172,14 @@ test "Z019: nested named struct should warn" {
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z019) {
             found = true;
-            try std.testing.expectEqualStrings("Inner", d.context);
+            try testing.expectEqualStrings("Inner", d.context);
         }
     }
-    try std.testing.expect(found);
+    try testing.expect(found);
 }
 
 test "Z019: @This() in local struct (inside fn) is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn foo() void {
         \\    const Local = struct {
         \\        const Self = @This();
@@ -7176,12 +8190,12 @@ test "Z019: @This() in local struct (inside fn) is ok" {
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z019);
+        try testing.expect(d.rule != rules.Rule.Z019);
     }
 }
 
 test "Z019: @This() in local struct (inside test) is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\test {
         \\    const Local = struct {
         \\        const Self = @This();
@@ -7192,12 +8206,12 @@ test "Z019: @This() in local struct (inside test) is ok" {
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z019);
+        try testing.expect(d.rule != rules.Rule.Z019);
     }
 }
 
 test "Z019: @This() in local struct inside nested if blocks is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn foo() void {
         \\    if (true) {
         \\        if (true) {
@@ -7214,12 +8228,12 @@ test "Z019: @This() in local struct inside nested if blocks is ok" {
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z019);
+        try testing.expect(d.rule != rules.Rule.Z019);
     }
 }
 
 test "Z020: inline @This() should warn" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    fn method() @This() { return undefined; }
         \\};
@@ -7230,30 +8244,30 @@ test "Z020: inline @This() should warn" {
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z020) {
             found = true;
-            try std.testing.expectEqualStrings("Foo", d.context);
+            try testing.expectEqualStrings("Foo", d.context);
         }
     }
-    try std.testing.expect(found);
+    try testing.expect(found);
 }
 
 test "Z020: inline @This() in anonymous struct recommends Self" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn Wrapper() type {
         \\    return struct { fn method() @This() { return undefined; } };
         \\}
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z020));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z020));
     for (linter.diagnostics.items) |diagnostic| {
         if (diagnostic.rule == .Z020) {
-            try std.testing.expectEqualStrings("", diagnostic.context);
+            try testing.expectEqualStrings("", diagnostic.context);
         }
     }
 }
 
 test "Z020: @This() as function argument is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\test {
         \\    std.testing.refAllDecls(@This());
@@ -7262,12 +8276,12 @@ test "Z020: @This() as function argument is ok" {
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z020);
+        try testing.expect(d.rule != rules.Rule.Z020);
     }
 }
 
 test "Z021: file-struct @This() alias should match filename or Self" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const SelfType = @This();
         \\value: u32,
     , "Writer.zig", null);
@@ -7277,35 +8291,35 @@ test "Z021: file-struct @This() alias should match filename or Self" {
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z021) found = true;
     }
-    try std.testing.expect(found);
+    try testing.expect(found);
 }
 
 test "Z021: file-struct @This() alias matching filename is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Writer = @This();
         \\value: u32,
     , "Writer.zig", null);
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z021);
+        try testing.expect(d.rule != rules.Rule.Z021);
     }
 }
 
 test "Z021: file-struct @This() alias Self is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Self = @This();
         \\value: u32,
     , "Writer.zig", null);
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z021);
+        try testing.expect(d.rule != rules.Rule.Z021);
     }
 }
 
 test "Z022: anonymous struct @This() alias should be Self" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn Generic(comptime T: type) type {
         \\    _ = T;
         \\    return struct {
@@ -7319,14 +8333,14 @@ test "Z022: anonymous struct @This() alias should be Self" {
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z022) {
             found = true;
-            try std.testing.expectEqualStrings("This", d.context);
+            try testing.expectEqualStrings("This", d.context);
         }
     }
-    try std.testing.expect(found);
+    try testing.expect(found);
 }
 
 test "Z022: anonymous struct @This() alias Self is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn Generic(comptime T: type) type {
         \\    _ = T;
         \\    return struct {
@@ -7337,12 +8351,12 @@ test "Z022: anonymous struct @This() alias Self is ok" {
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z022);
+        try testing.expect(d.rule != rules.Rule.Z022);
     }
 }
 
 test "Z022: local struct @This() alias should be Self" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn foo() void {
         \\    const Local = struct {
         \\        const This = @This();
@@ -7356,11 +8370,11 @@ test "Z022: local struct @This() alias should be Self" {
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z022) found = true;
     }
-    try std.testing.expect(found);
+    try testing.expect(found);
 }
 
 test "Z023: argument order - allocator before type param" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\fn bad(allocator: std.mem.Allocator, comptime T: type) void {
         \\    _ = .{ allocator, T };
@@ -7372,11 +8386,11 @@ test "Z023: argument order - allocator before type param" {
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z023) found = true;
     }
-    try std.testing.expect(found);
+    try testing.expect(found);
 }
 
 test "Z023: argument order - io before allocator" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\fn bad(io: std.Io, allocator: std.mem.Allocator) void {
         \\    _ = .{ io, allocator };
@@ -7388,11 +8402,11 @@ test "Z023: argument order - io before allocator" {
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z023) found = true;
     }
-    try std.testing.expect(found);
+    try testing.expect(found);
 }
 
 test "Z023: argument order - correct order is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\fn good(comptime T: type, comptime size: usize, allocator: std.mem.Allocator, io: std.Io, value: u32) void {
         \\    _ = .{ T, size, allocator, io, value };
@@ -7401,7 +8415,7 @@ test "Z023: argument order - correct order is ok" {
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z023);
+        try testing.expect(d.rule != rules.Rule.Z023);
     }
 }
 
@@ -7414,20 +8428,20 @@ test "Z023: argument order - aliased Allocator" {
         \\}
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    var linter: Linter = .initWithSemantics(std.testing.allocator, source, path, &resolver, path, null);
+    var linter: Linter = .initWithSemantics(testing.allocator, source, path, &resolver, path, null);
     defer linter.deinit();
     linter.lint();
 
@@ -7435,7 +8449,7 @@ test "Z023: argument order - aliased Allocator" {
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z023) found = true;
     }
-    try std.testing.expect(found);
+    try testing.expect(found);
 }
 
 test "Z023: argument order - aliased Io" {
@@ -7447,20 +8461,20 @@ test "Z023: argument order - aliased Io" {
         \\}
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    var linter: Linter = .initWithSemantics(std.testing.allocator, source, path, &resolver, path, null);
+    var linter: Linter = .initWithSemantics(testing.allocator, source, path, &resolver, path, null);
     defer linter.deinit();
     linter.lint();
 
@@ -7468,11 +8482,11 @@ test "Z023: argument order - aliased Io" {
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z023) found = true;
     }
-    try std.testing.expect(found);
+    try testing.expect(found);
 }
 
 test "Z023: receiver param with @This() is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\const Foo = struct {
         \\    pub fn bar(self: *@This(), alloc: std.mem.Allocator) void {
@@ -7483,12 +8497,12 @@ test "Z023: receiver param with @This() is ok" {
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z023);
+        try testing.expect(d.rule != rules.Rule.Z023);
     }
 }
 
 test "Z023: receiver param with Self is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\const Foo = struct {
         \\    const Self = @This();
@@ -7500,7 +8514,7 @@ test "Z023: receiver param with Self is ok" {
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z023);
+        try testing.expect(d.rule != rules.Rule.Z023);
     }
 }
 
@@ -7514,25 +8528,25 @@ test "Z023: receiver param with struct name is ok (semantic)" {
         \\};
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    var linter: Linter = .initWithSemantics(std.testing.allocator, source, path, &resolver, path, null);
+    var linter: Linter = .initWithSemantics(testing.allocator, source, path, &resolver, path, null);
     defer linter.deinit();
     linter.lint();
 
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z023);
+        try testing.expect(d.rule != rules.Rule.Z023);
     }
 }
 
@@ -7545,32 +8559,32 @@ test "Z023: file-as-struct receiver is ok (semantic)" {
         \\}
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "Terminal.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "Terminal.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "Terminal.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "Terminal.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    var linter: Linter = .initWithSemantics(std.testing.allocator, source, path, &resolver, path, null);
+    var linter: Linter = .initWithSemantics(testing.allocator, source, path, &resolver, path, null);
     defer linter.deinit();
     linter.lint();
 
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z023);
+        try testing.expect(d.rule != rules.Rule.Z023);
     }
 }
 
 test "Z023: non-receiver first param still checked" {
     // A non-receiver first param does not disable checking of the rest;
     // the runtime value is position-free, the structural inversion is not.
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\fn bad(value: u32, io: std.Io, gpa: std.mem.Allocator) void {
         \\    _ = .{ value, io, gpa };
@@ -7582,11 +8596,11 @@ test "Z023: non-receiver first param still checked" {
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z023) found = true;
     }
-    try std.testing.expect(found);
+    try testing.expect(found);
 }
 
 test "Z023: multiple violations reported" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\fn bad(io: std.Io, comptime T: type, alloc: std.mem.Allocator) void {
         \\    _ = .{ io, T, alloc };
@@ -7598,11 +8612,11 @@ test "Z023: multiple violations reported" {
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z023) count += 1;
     }
-    try std.testing.expect(count >= 2);
+    try testing.expect(count >= 2);
 }
 
 test "Z023: comptime value after allocator is bad" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\fn bad(alloc: std.mem.Allocator, comptime size: usize) void {
         \\    _ = .{ alloc, size };
@@ -7610,11 +8624,47 @@ test "Z023: comptime value after allocator is bad" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z023));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z023));
+}
+
+test "Z023: format string after allocator is ok" {
+    var linter: Linter = .init(testing.allocator,
+        \\const std = @import("std");
+        \\fn print(gpa: std.mem.Allocator, comptime fmt: []const u8, args: anytype) void {
+        \\    _ = .{ gpa, fmt, args };
+        \\}
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(0, linter.diagnosticCount(.Z023));
+}
+
+test "Z023: comptime string after allocator without args is bad" {
+    var linter: Linter = .init(testing.allocator,
+        \\const std = @import("std");
+        \\fn bad(gpa: std.mem.Allocator, comptime name: []const u8) void {
+        \\    _ = .{ gpa, name };
+        \\}
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(1, linter.diagnosticCount(.Z023));
+}
+
+test "Z023: type param after allocator before format string is bad" {
+    var linter: Linter = .init(testing.allocator,
+        \\const std = @import("std");
+        \\fn bad(gpa: std.mem.Allocator, comptime T: type, comptime fmt: []const u8, args: anytype) T {
+        \\    _ = .{ gpa, fmt, args };
+        \\}
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(1, linter.diagnosticCount(.Z023));
 }
 
 test "Z023: comptime value before allocator is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\fn good(comptime size: usize, alloc: std.mem.Allocator) void {
         \\    _ = .{ size, alloc };
@@ -7623,38 +8673,38 @@ test "Z023: comptime value before allocator is ok" {
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
-        try std.testing.expect(d.rule != rules.Rule.Z023);
+        try testing.expect(d.rule != rules.Rule.Z023);
     }
 }
 
 test "Z023: runtime value before comptime param is ok" {
-    // std.fmt.format(writer, comptime fmt, args): runtime value params take
+    // Writer.print(w, comptime fmt, args): runtime value params take
     // any position; the rule orders structural params, not prose.
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn writeMetric(writer: u32, comptime name: []const u8) void {
         \\    _ = .{ writer, name };
         \\}
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z023));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z023));
 }
 
 test "Z023: ctx before comptime callback is ok" {
     // Registration APIs read best as (ctx, comptime cb); the rule must not
     // force the callback before the context it closes over.
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn watch(ctx: anytype, comptime cb: fn (@TypeOf(ctx)) void) void {
         \\    _ = .{ ctx, cb };
         \\}
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z023));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z023));
 }
 
 test "Z023: io param after runtime value is ok" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\fn good(path: []const u8, io: std.Io) void {
         \\    _ = .{ path, io };
@@ -7662,54 +8712,54 @@ test "Z023: io param after runtime value is ok" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z023));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z023));
 }
 
 test "Z024: detect line exceeding 120 bytes" {
     // Line with 121 bytes (11 + 108 + 2)
-    var linter: Linter = .init(std.testing.allocator, "const x = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\";\n", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const x = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\";\n", "test.zig", null);
     defer linter.deinit();
     linter.lint();
     var found = false;
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z024) found = true;
     }
-    try std.testing.expect(found);
+    try testing.expect(found);
 }
 
 test "Z024: allow line with exactly 120 bytes" {
     // Line with exactly 120 bytes (11 + 107 + 2)
-    var linter: Linter = .init(std.testing.allocator, "const x = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\";\n", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const x = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\";\n", "test.zig", null);
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z024) {
             // Should not find Z024 for exactly 120 bytes
-            try std.testing.expect(false);
+            try testing.expect(false);
         }
     }
 }
 
 test "Z024: do not count CRLF terminator" {
-    var linter: Linter = .init(std.testing.allocator, "const x = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\";\r\n", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const x = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\";\r\n", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z024));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z024));
 }
 
 test "Z024: allow short line" {
-    var linter: Linter = .init(std.testing.allocator, "const x = 1;\n", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const x = 1;\n", "test.zig", null);
     defer linter.deinit();
     linter.lint();
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z024) {
-            try std.testing.expect(false);
+            try testing.expect(false);
         }
     }
 }
 
 test "Z025: detect catch return" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn foo() !u32 {
         \\    return bar() catch |err| return err;
         \\}
@@ -7720,11 +8770,11 @@ test "Z025: detect catch return" {
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z025) found = true;
     }
-    try std.testing.expect(found);
+    try testing.expect(found);
 }
 
 test "Z025: allow catch with different body" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn foo() !u32 {
         \\    return bar() catch |err| {
         \\        log.err("{}", .{err});
@@ -7736,13 +8786,13 @@ test "Z025: allow catch with different body" {
     linter.lint();
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z025) {
-            try std.testing.expect(false);
+            try testing.expect(false);
         }
     }
 }
 
 test "Z025: allow catch without payload" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn foo() !u32 {
         \\    return bar() catch return;
         \\}
@@ -7751,13 +8801,13 @@ test "Z025: allow catch without payload" {
     linter.lint();
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z025) {
-            try std.testing.expect(false);
+            try testing.expect(false);
         }
     }
 }
 
 test "Z025: allow catch returning different value" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn foo() !u32 {
         \\    return bar() catch |err| return error.Other;
         \\}
@@ -7766,13 +8816,13 @@ test "Z025: allow catch returning different value" {
     linter.lint();
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z025) {
-            try std.testing.expect(false);
+            try testing.expect(false);
         }
     }
 }
 
 test "Z025: detect catch return in assignment context" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn foo() !u32 {
         \\    const x = bar() catch |err| return err;
         \\    return x;
@@ -7780,33 +8830,33 @@ test "Z025: detect catch return in assignment context" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z025));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z025));
 }
 
 test "Z025: allow catch with discard payload" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn foo() !u32 {
         \\    return bar() catch |_| return error.Other;
         \\}
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z025));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z025));
 }
 
 test "Z025: no false positive on clean code" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn foo() !u32 {
         \\    return try bar();
         \\}
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z025));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z025));
 }
 
 test "Z026: detect empty catch block" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn foo() void {
         \\    bar() catch {};
         \\}
@@ -7817,11 +8867,11 @@ test "Z026: detect empty catch block" {
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z026) found = true;
     }
-    try std.testing.expect(found);
+    try testing.expect(found);
 }
 
 test "Z026: detect empty catch with payload" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn foo() void {
         \\    bar() catch |_| {};
         \\}
@@ -7832,11 +8882,11 @@ test "Z026: detect empty catch with payload" {
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z026) found = true;
     }
-    try std.testing.expect(found);
+    try testing.expect(found);
 }
 
 test "Z026: allow catch in defer" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn foo() void {
         \\    defer writer.flush() catch {};
         \\}
@@ -7845,13 +8895,43 @@ test "Z026: allow catch in defer" {
     linter.lint();
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z026) {
-            try std.testing.expect(false);
+            try testing.expect(false);
         }
     }
 }
 
+test "parent map: every argument of a wide call has the call as its parent" {
+    var linter: Linter = .init(testing.allocator,
+        \\fn f() void {
+        \\    g(1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
+        \\}
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+
+    var call: ?Ast.Node.Index = null;
+    for (0..linter.tree.nodes.len) |i| {
+        const candidate: Ast.Node.Index = @fromBackingInt(@intCast(i));
+        switch (linter.tree.nodeTag(candidate)) {
+            .call, .call_comma => call = candidate,
+            else => {},
+        }
+    }
+    const call_node = call orelse return error.NoCallInSource;
+
+    var buf: [1]Ast.Node.Index = undefined;
+    const full = linter.tree.fullCall(&buf, call_node).?;
+    try testing.expectEqual(@as(usize, 10), full.ast.params.len);
+
+    // The ninth and tenth arguments used to be dropped: ChildList held eight
+    // and refused the rest without saying so.
+    for (full.ast.params) |param| {
+        try testing.expectEqual(call_node, linter.parent_map[@backingInt(param)].unwrap().?);
+    }
+}
+
 test "Z026: allow catch in errdefer" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn foo() void {
         \\    errdefer writer.flush() catch {};
         \\}
@@ -7860,13 +8940,13 @@ test "Z026: allow catch in errdefer" {
     linter.lint();
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z026) {
-            try std.testing.expect(false);
+            try testing.expect(false);
         }
     }
 }
 
 test "Z026: allow non-empty catch" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn foo() void {
         \\    bar() catch |err| {
         \\        log.err("{}", .{err});
@@ -7877,13 +8957,13 @@ test "Z026: allow non-empty catch" {
     linter.lint();
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z026) {
-            try std.testing.expect(false);
+            try testing.expect(false);
         }
     }
 }
 
 test "Z026: allow catch with @panic" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn foo() void {
         \\    bar() catch |err| {
         \\        @panic("unexpected");
@@ -7892,11 +8972,11 @@ test "Z026: allow catch with @panic" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z026));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z026));
 }
 
 test "Z026: allow catch with unreachable" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn foo() void {
         \\    bar() catch |err| {
         \\        unreachable;
@@ -7905,22 +8985,22 @@ test "Z026: allow catch with unreachable" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z026));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z026));
 }
 
 test "Z026: no false positive on clean code" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn foo() void {
         \\    try bar();
         \\}
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z026));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z026));
 }
 
 test "Z026: detect multiple empty catches" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn foo() void {
         \\    bar() catch {};
         \\    baz() catch {};
@@ -7928,7 +9008,7 @@ test "Z026: detect multiple empty catches" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(2, linter.diagnosticCount(.Z026));
+    try testing.expectEqual(2, linter.diagnosticCount(.Z026));
 }
 
 test "Z027: flag instance accessing const" {
@@ -7943,20 +9023,20 @@ test "Z027: flag instance accessing const" {
         \\}
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    var linter: Linter = .initWithSemantics(std.testing.allocator, source, path, &resolver, path, null);
+    var linter: Linter = .initWithSemantics(testing.allocator, source, path, &resolver, path, null);
     defer linter.deinit();
 
     linter.lint();
@@ -7968,7 +9048,7 @@ test "Z027: flag instance accessing const" {
             break;
         }
     }
-    try std.testing.expect(found);
+    try testing.expect(found);
 }
 
 test "Z027: flag instance accessing static fn" {
@@ -7983,20 +9063,20 @@ test "Z027: flag instance accessing static fn" {
         \\}
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    var linter: Linter = .initWithSemantics(std.testing.allocator, source, path, &resolver, path, null);
+    var linter: Linter = .initWithSemantics(testing.allocator, source, path, &resolver, path, null);
     defer linter.deinit();
 
     linter.lint();
@@ -8008,7 +9088,7 @@ test "Z027: flag instance accessing static fn" {
             break;
         }
     }
-    try std.testing.expect(found);
+    try testing.expect(found);
 }
 
 test "Z027: allow instance method call" {
@@ -8025,27 +9105,27 @@ test "Z027: allow instance method call" {
         \\}
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    var linter: Linter = .initWithSemantics(std.testing.allocator, source, path, &resolver, path, null);
+    var linter: Linter = .initWithSemantics(testing.allocator, source, path, &resolver, path, null);
     defer linter.deinit();
 
     linter.lint();
 
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z027) {
-            try std.testing.expect(false);
+            try testing.expect(false);
         }
     }
 }
@@ -8061,27 +9141,27 @@ test "Z027: allow field access" {
         \\}
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    var linter: Linter = .initWithSemantics(std.testing.allocator, source, path, &resolver, path, null);
+    var linter: Linter = .initWithSemantics(testing.allocator, source, path, &resolver, path, null);
     defer linter.deinit();
 
     linter.lint();
 
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z027) {
-            try std.testing.expect(false);
+            try testing.expect(false);
         }
     }
 }
@@ -8097,33 +9177,33 @@ test "Z027: allow type-level access" {
         \\}
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    var linter: Linter = .initWithSemantics(std.testing.allocator, source, path, &resolver, path, null);
+    var linter: Linter = .initWithSemantics(testing.allocator, source, path, &resolver, path, null);
     defer linter.deinit();
 
     linter.lint();
 
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z027) {
-            try std.testing.expect(false);
+            try testing.expect(false);
         }
     }
 }
 
 test "Z027: no warning without semantic context" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    const bar = 42;
         \\};
@@ -8136,7 +9216,7 @@ test "Z027: no warning without semantic context" {
     linter.lint();
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z027) {
-            try std.testing.expect(false);
+            try testing.expect(false);
         }
     }
 }
@@ -8156,27 +9236,27 @@ test "Z027: allow method with Self receiver" {
         \\}
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    var linter: Linter = .initWithSemantics(std.testing.allocator, source, path, &resolver, path, null);
+    var linter: Linter = .initWithSemantics(testing.allocator, source, path, &resolver, path, null);
     defer linter.deinit();
 
     linter.lint();
 
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z027) {
-            try std.testing.expect(false);
+            try testing.expect(false);
         }
     }
 }
@@ -8195,33 +9275,33 @@ test "Z027: allow method with named type receiver" {
         \\}
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    var linter: Linter = .initWithSemantics(std.testing.allocator, source, path, &resolver, path, null);
+    var linter: Linter = .initWithSemantics(testing.allocator, source, path, &resolver, path, null);
     defer linter.deinit();
 
     linter.lint();
 
     for (linter.diagnostics.items) |d| {
         if (d.rule == rules.Rule.Z027) {
-            try std.testing.expect(false);
+            try testing.expect(false);
         }
     }
 }
 
 test "Z029: detect redundant @as in call arg" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn foo(x: u32) void {
         \\    _ = x;
         \\}
@@ -8231,11 +9311,11 @@ test "Z029: detect redundant @as in call arg" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z029));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z029));
 }
 
 test "Z029: allow @as with different type in call arg" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn foo(x: u32) void {
         \\    _ = x;
         \\}
@@ -8245,11 +9325,11 @@ test "Z029: allow @as with different type in call arg" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z029));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z029));
 }
 
 test "Z029: detect redundant @as in array init" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub fn main() void {
         \\    const xs = [_]u32{@as(u32, 1)};
         \\    _ = xs;
@@ -8257,11 +9337,11 @@ test "Z029: detect redundant @as in array init" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z029));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z029));
 }
 
 test "Z029: allow @as with different type in array init" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub fn main() void {
         \\    const xs = [_]u32{@as(u16, 1)};
         \\    _ = xs;
@@ -8269,7 +9349,7 @@ test "Z029: allow @as with different type in array init" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z029));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z029));
 }
 
 test "Z029: detect redundant @as in method call arg" {
@@ -8286,29 +9366,29 @@ test "Z029: detect redundant @as in method call arg" {
         \\}
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
-    var linter: Linter = .initWithSemantics(std.testing.allocator, source, path, &resolver, path, null);
+    var linter: Linter = .initWithSemantics(testing.allocator, source, path, &resolver, path, null);
     defer linter.deinit();
 
     linter.lint();
 
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z029));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z029));
 }
 
 test "Z029: multiple args with redundant @as" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn bar(a: u32, b: u32) void {
         \\    _ = a;
         \\    _ = b;
@@ -8319,11 +9399,11 @@ test "Z029: multiple args with redundant @as" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(2, linter.diagnosticCount(.Z029));
+    try testing.expectEqual(2, linter.diagnosticCount(.Z029));
 }
 
 test "Z029: detect redundant @as in struct field init" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    x: u32,
         \\    y: u32,
@@ -8335,11 +9415,11 @@ test "Z029: detect redundant @as in struct field init" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z029));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z029));
 }
 
 test "Z029: allow @as with different type in struct field init" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    x: u32,
         \\};
@@ -8350,11 +9430,11 @@ test "Z029: allow @as with different type in struct field init" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z029));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z029));
 }
 
 test "Z029: detect redundant @as in explicit struct init" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    x: u32,
         \\};
@@ -8365,11 +9445,11 @@ test "Z029: detect redundant @as in explicit struct init" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z029));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z029));
 }
 
 test "Z029: no false positive on clean call args" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn foo(x: u32) void {
         \\    _ = x;
         \\}
@@ -8379,22 +9459,22 @@ test "Z029: no false positive on clean call args" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z029));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z029));
 }
 
 test "Z029: skip unresolvable function call" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub fn main() void {
         \\    unknown_fn(@as(u32, 1));
         \\}
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z029));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z029));
 }
 
 test "Z029: skip call with anytype param" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn foo(x: anytype) void {
         \\    _ = x;
         \\}
@@ -8404,11 +9484,11 @@ test "Z029: skip call with anytype param" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z029));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z029));
 }
 
 test "Z029: detect multiple redundant @as in array init" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub fn main() void {
         \\    const xs = [_]u32{ @as(u32, 1), @as(u32, 2), 3 };
         \\    _ = xs;
@@ -8416,11 +9496,11 @@ test "Z029: detect multiple redundant @as in array init" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(2, linter.diagnosticCount(.Z029));
+    try testing.expectEqual(2, linter.diagnosticCount(.Z029));
 }
 
 test "Z029: skip array init without type annotation" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub fn main() void {
         \\    const xs = .{ @as(u32, 1), @as(u32, 2) };
         \\    _ = xs;
@@ -8428,11 +9508,11 @@ test "Z029: skip array init without type annotation" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z029));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z029));
 }
 
 test "Z029: detect in sized array init" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub fn main() void {
         \\    const xs = [2]u32{ @as(u32, 1), @as(u32, 2) };
         \\    _ = xs;
@@ -8440,11 +9520,11 @@ test "Z029: detect in sized array init" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(2, linter.diagnosticCount(.Z029));
+    try testing.expectEqual(2, linter.diagnosticCount(.Z029));
 }
 
 test "Z029: skip struct init without known type" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub fn main() void {
         \\    const f = .{ .x = @as(u32, 1) };
         \\    _ = f;
@@ -8452,11 +9532,11 @@ test "Z029: skip struct init without known type" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z029));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z029));
 }
 
 test "Z029: detect multiple redundant @as in struct fields" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    x: u32,
         \\    y: u32,
@@ -8468,11 +9548,11 @@ test "Z029: detect multiple redundant @as in struct fields" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(2, linter.diagnosticCount(.Z029));
+    try testing.expectEqual(2, linter.diagnosticCount(.Z029));
 }
 
 test "Z029: skip struct field with unknown type in container" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub fn main() void {
         \\    const f: UnknownType = .{ .x = @as(u32, 1) };
         \\    _ = f;
@@ -8480,11 +9560,11 @@ test "Z029: skip struct field with unknown type in container" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z029));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z029));
 }
 
 test "Z029: mixed match and mismatch in call args" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn foo(a: u32, b: u16) void {
         \\    _ = a;
         \\    _ = b;
@@ -8495,11 +9575,11 @@ test "Z029: mixed match and mismatch in call args" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z029));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z029));
 }
 
 test "Z028: inline import in switch" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const builtin = @import("builtin");
         \\const Backend = switch (builtin.os.tag) {
         \\    .linux => @import("linux.zig"),
@@ -8509,11 +9589,11 @@ test "Z028: inline import in switch" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(2, linter.diagnosticCount(.Z028));
+    try testing.expectEqual(2, linter.diagnosticCount(.Z028));
 }
 
 test "Z028: inline import in function call" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn foo(x: anytype) void {
         \\    _ = x;
         \\}
@@ -8523,21 +9603,21 @@ test "Z028: inline import in function call" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z028));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z028));
 }
 
 test "Z028: allow top-level const import" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\const other = @import("other.zig");
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z028));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z028));
 }
 
 test "Z028: disallow import inside function" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub fn main() void {
         \\    const std = @import("std");
         \\    _ = std;
@@ -8545,33 +9625,33 @@ test "Z028: disallow import inside function" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z028));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z028));
 }
 
 test "Z028: allow discard import for pulling in tests" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\test {
         \\    _ = @import("other.zig");
         \\}
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z028));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z028));
 }
 
 test "Z028: disallow discard import in function" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn load() void {
         \\    _ = @import("other.zig");
         \\}
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z028));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z028));
 }
 
 test "Z028: allow const import in test block" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\test "example" {
         \\    const testing = @import("testing.zig");
         \\    testing.check();
@@ -8579,43 +9659,43 @@ test "Z028: allow const import in test block" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z028));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z028));
 }
 
 test "Z028: allow field access on import" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Rule = @import("rules.zig").Rule;
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z028));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z028));
 }
 
 test "Z028: allow chained call on import" {
     // `@import("log.zig").scoped(.mod)` — the std.log-style scoped logger
     // idiom with a project-local module. The import still lands in a
     // top-level const, so it is not inline.
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const log = @import("log.zig").scoped(.my_module);
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z028));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z028));
 }
 
 test "Z028: import as call argument is still inline" {
     // The import chain is an *argument* of foo, not the callee —
     // it must stay flagged even though a call sits in the parent chain.
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const z = foo(@import("bar.zig").baz);
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z028));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z028));
 }
 
 test "Z028: chained call on import inside function is still inline" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\pub fn main() void {
         \\    const log = @import("log.zig").scoped(.my_module);
         \\    _ = log;
@@ -8623,11 +9703,11 @@ test "Z028: chained call on import inside function is still inline" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z028));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z028));
 }
 
 test "Z030: detect missing self.* = undefined in deinit" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    a: u32,
         \\    fn deinit(self: *Foo) void {
@@ -8637,11 +9717,11 @@ test "Z030: detect missing self.* = undefined in deinit" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z030));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z030));
 }
 
 test "Z030: allow deinit with self.* = undefined at end" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    a: u32,
         \\    fn deinit(self: *Foo) void {
@@ -8652,11 +9732,11 @@ test "Z030: allow deinit with self.* = undefined at end" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z030));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z030));
 }
 
 test "Z030: allow deinit that destroys self" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    fn deinit(self: *Foo, allocator: Allocator) void {
         \\        allocator.destroy(self);
@@ -8665,11 +9745,11 @@ test "Z030: allow deinit that destroys self" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z030));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z030));
 }
 
 test "Z030: allow invalidation before destroying self" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    fn deinit(self: *Foo, allocator: Allocator) void {
         \\        self.* = undefined;
@@ -8679,11 +9759,11 @@ test "Z030: allow invalidation before destroying self" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z030));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z030));
 }
 
 test "Z030: reject invalidation after destroying self" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    fn deinit(self: *Foo, allocator: Allocator) void {
         \\        allocator.destroy(self);
@@ -8693,11 +9773,11 @@ test "Z030: reject invalidation after destroying self" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z030));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z030));
 }
 
 test "Z030: reject deferred invalidation when destroying self" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    fn deinit(self: *Foo, allocator: Allocator) void {
         \\        defer self.* = undefined;
@@ -8707,11 +9787,11 @@ test "Z030: reject deferred invalidation when destroying self" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z030));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z030));
 }
 
 test "Z030: reject deferred invalidation when statements follow self destruction" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    fn deinit(self: *Foo, allocator: Allocator) void {
         \\        defer self.* = undefined;
@@ -8722,11 +9802,11 @@ test "Z030: reject deferred invalidation when statements follow self destruction
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z030));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z030));
 }
 
 test "Z030: reject deferred invalidation with self destruction in nested branch" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    fn deinit(self: *Foo, allocator: Allocator, condition: bool) void {
         \\        if (condition) {
@@ -8740,11 +9820,11 @@ test "Z030: reject deferred invalidation with self destruction in nested branch"
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z030));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z030));
 }
 
 test "Z030: reject invalidation after conditional self destruction" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    fn deinit(self: *Foo, allocator: Allocator, condition: bool) void {
         \\        if (condition) allocator.destroy(self);
@@ -8754,11 +9834,11 @@ test "Z030: reject invalidation after conditional self destruction" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z030));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z030));
 }
 
 test "Z030: allow return after branch destroys self" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    fn deinit(self: *Foo, allocator: Allocator, condition: bool) void {
         \\        if (condition) {
@@ -8771,11 +9851,11 @@ test "Z030: allow return after branch destroys self" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z030));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z030));
 }
 
 test "Z030: allow deinit with defer self.* = undefined" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    a: u32,
         \\    fn deinit(self: *Foo) void {
@@ -8786,11 +9866,11 @@ test "Z030: allow deinit with defer self.* = undefined" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z030));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z030));
 }
 
 test "Z030: detect early return without defer" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    a: u32,
         \\    fn deinit(self: *Foo) void {
@@ -8801,11 +9881,11 @@ test "Z030: detect early return without defer" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z030));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z030));
 }
 
 test "Z030: allow early return with defer" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    a: u32,
         \\    fn deinit(self: *Foo) void {
@@ -8817,11 +9897,11 @@ test "Z030: allow early return with defer" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z030));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z030));
 }
 
 test "Z030: allow early return after branch invalidation" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    a: u32,
         \\    fn deinit(self: *Foo) void {
@@ -8835,11 +9915,11 @@ test "Z030: allow early return after branch invalidation" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z030));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z030));
 }
 
 test "Z030: skip non-pointer receiver deinit" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    a: u32,
         \\    fn deinit(self: Foo) void {
@@ -8849,11 +9929,11 @@ test "Z030: skip non-pointer receiver deinit" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z030));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z030));
 }
 
 test "Z030: skip non-deinit functions" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    a: u32,
         \\    fn close(self: *Foo) void {
@@ -8863,11 +9943,11 @@ test "Z030: skip non-deinit functions" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z030));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z030));
 }
 
 test "Z030: handle different self parameter names" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    a: u32,
         \\    fn deinit(s: *Foo) void {
@@ -8877,154 +9957,154 @@ test "Z030: handle different self parameter names" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z030));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z030));
 }
 
 test "Z030: diagnostic uses receiver parameter name" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const Foo = struct {
         \\    fn deinit(value: *Foo) void { _ = value; }
         \\};
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z030));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z030));
     for (linter.diagnostics.items) |diagnostic| {
         if (diagnostic.rule == .Z030) {
-            try std.testing.expectEqualStrings("value\x00", diagnostic.context);
+            try testing.expectEqualStrings("value\x00", diagnostic.context);
         }
     }
 }
 
 test "Z031: detect underscore prefix in function" {
-    var linter: Linter = .init(std.testing.allocator, "fn _privateFunc() void {}", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn _privateFunc() void {}", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z031));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z031));
 }
 
 test "Z031: detect underscore prefix in variable" {
-    var linter: Linter = .init(std.testing.allocator, "const _privateVar: u32 = undefined;", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const _privateVar: u32 = undefined;", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z031));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z031));
 }
 
 test "Z031: allow single underscore discard" {
-    var linter: Linter = .init(std.testing.allocator, "const _ = 42;", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const _ = 42;", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z031));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z031));
 }
 
 test "Z031: allow double underscore prefix" {
-    var linter: Linter = .init(std.testing.allocator, "const __builtin = 42;", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const __builtin = 42;", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z031));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z031));
 }
 
 test "Z031: allow normal names" {
-    var linter: Linter = .init(std.testing.allocator, "fn myFunc() void {}", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn myFunc() void {}", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z031));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z031));
 }
 
 test "Z032: detect XMLParser" {
-    var linter: Linter = .init(std.testing.allocator, "const XMLParser = struct {};", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const XMLParser = struct {};", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z032));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z032));
 }
 
 test "Z032: detect HTTPSConnection" {
-    var linter: Linter = .init(std.testing.allocator, "const HTTPSConnection = struct {};", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const HTTPSConnection = struct {};", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z032));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z032));
 }
 
 test "Z032: detect function with acronym" {
-    var linter: Linter = .init(std.testing.allocator, "fn parseXML() void {}", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "fn parseXML() void {}", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z032));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z032));
 }
 
 test "Z032: allow XmlParser" {
-    var linter: Linter = .init(std.testing.allocator, "const XmlParser = struct {};", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const XmlParser = struct {};", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z032));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z032));
 }
 
 test "Z032: allow two-letter at start" {
-    var linter: Linter = .init(std.testing.allocator, "const IoError = struct {};", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const IoError = struct {};", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z032));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z032));
 }
 
 test "Z032: detect IOError" {
-    var linter: Linter = .init(std.testing.allocator, "const IOError = struct {};", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const IOError = struct {};", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z032));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z032));
 }
 
 test "Z033: disabled by default" {
-    var linter: Linter = .init(std.testing.allocator, "const DataManager = struct {};", "test.zig", null);
+    var linter: Linter = .init(testing.allocator, "const DataManager = struct {};", "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z033));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z033));
 }
 
 test "Z033: detect Data when enabled" {
     const config: Config = .{ .rules = .{ .Z033 = .{ .enabled = true } } };
-    var linter: Linter = .init(std.testing.allocator, "const UserData = struct {};", "test.zig", &config);
+    var linter: Linter = .init(testing.allocator, "const UserData = struct {};", "test.zig", &config);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z033));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z033));
 }
 
 test "Z033: detect Manager when enabled" {
     const config: Config = .{ .rules = .{ .Z033 = .{ .enabled = true } } };
-    var linter: Linter = .init(std.testing.allocator, "const StateManager = struct {};", "test.zig", &config);
+    var linter: Linter = .init(testing.allocator, "const StateManager = struct {};", "test.zig", &config);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z033));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z033));
 }
 
 test "Z033: detect Context when enabled" {
     const config: Config = .{ .rules = .{ .Z033 = .{ .enabled = true } } };
-    var linter: Linter = .init(std.testing.allocator, "const AppContext = struct {};", "test.zig", &config);
+    var linter: Linter = .init(testing.allocator, "const AppContext = struct {};", "test.zig", &config);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z033));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z033));
 }
 
 test "Z033: allow vague words in function names" {
     const config: Config = .{ .rules = .{ .Z033 = .{ .enabled = true } } };
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn processData() void {}
         \\fn updateState() void {}
     , "test.zig", &config);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z033));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z033));
 }
 
 test "Z033: allow normal names when enabled" {
     const config: Config = .{ .rules = .{ .Z033 = .{ .enabled = true } } };
-    var linter: Linter = .init(std.testing.allocator, "const Parser = struct {};", "test.zig", &config);
+    var linter: Linter = .init(testing.allocator, "const Parser = struct {};", "test.zig", &config);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z033));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z033));
 }
 
 test "Z034: detect print with literal and empty args" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\fn render(writer: *std.Io.Writer) std.Io.Writer.Error!void {
         \\    try writer.print("hello\n", .{});
@@ -9032,11 +10112,11 @@ test "Z034: detect print with literal and empty args" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z034));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z034));
 }
 
 test "Z034: detect multiline literal" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\fn render(writer: *std.Io.Writer) std.Io.Writer.Error!void {
         \\    try writer.print(
@@ -9047,11 +10127,11 @@ test "Z034: detect multiline literal" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z034));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z034));
 }
 
 test "Z034: detect escaped braces" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\fn render(writer: *std.Io.Writer) std.Io.Writer.Error!void {
         \\    try writer.print("{{}}", .{});
@@ -9059,11 +10139,11 @@ test "Z034: detect escaped braces" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z034));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z034));
 }
 
 test "Z034: detect Io alias" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\const Io = std.Io;
         \\fn render(writer: *Io.Writer) !void {
@@ -9072,11 +10152,11 @@ test "Z034: detect Io alias" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z034));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z034));
 }
 
 test "Z034: detect top-level typed writer" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\var out: *std.Io.Writer = undefined;
         \\fn render() !void {
@@ -9085,11 +10165,11 @@ test "Z034: detect top-level typed writer" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z034));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z034));
 }
 
 test "Z034: detect self.writer field" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\const Renderer = struct {
         \\    writer: *std.Io.Writer,
@@ -9100,11 +10180,11 @@ test "Z034: detect self.writer field" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z034));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z034));
 }
 
 test "Z034: allow format placeholders" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\fn render(writer: *std.Io.Writer) !void {
         \\    try writer.print("{s}", .{"x"});
@@ -9112,11 +10192,11 @@ test "Z034: allow format placeholders" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z034));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z034));
 }
 
 test "Z034: allow non-empty args" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\fn render(writer: *std.Io.Writer) !void {
         \\    try writer.print("hello", .{1});
@@ -9124,11 +10204,11 @@ test "Z034: allow non-empty args" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z034));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z034));
 }
 
 test "Z034: allow writeAll" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\fn render(writer: *std.Io.Writer) !void {
         \\    try writer.writeAll("hello");
@@ -9136,11 +10216,11 @@ test "Z034: allow writeAll" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z034));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z034));
 }
 
 test "Z034: allow std.debug.print" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\fn render() void {
         \\    std.debug.print("hello", .{});
@@ -9148,11 +10228,11 @@ test "Z034: allow std.debug.print" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z034));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z034));
 }
 
 test "Z034: allow non-writer print method" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\fn render(stringify: *std.json.Stringify) !void {
         \\    try stringify.print("hello", .{});
@@ -9160,22 +10240,22 @@ test "Z034: allow non-writer print method" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z034));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z034));
 }
 
 test "Z034: allow anytype receiver" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\fn render(writer: anytype) !void {
         \\    try writer.print("hello", .{});
         \\}
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z034));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z034));
 }
 
 test "Z034: detect call in switch prong" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\fn render(writer: *std.Io.Writer, value: u32) !void {
         \\    switch (value) {
@@ -9186,11 +10266,11 @@ test "Z034: detect call in switch prong" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(2, linter.diagnosticCount(.Z034));
+    try testing.expectEqual(2, linter.diagnosticCount(.Z034));
 }
 
 test "Z034: detect annotated local writer" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\fn render() !void {
         \\    var writer: *std.Io.Writer = undefined;
@@ -9199,11 +10279,65 @@ test "Z034: detect annotated local writer" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z034));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z034));
+}
+
+test "Z034: detect local writer alias" {
+    var linter: Linter = .init(testing.allocator,
+        \\const std = @import("std");
+        \\fn render() !void {
+        \\    const Writer = std.Io.Writer;
+        \\    var writer: *Writer = undefined;
+        \\    try writer.print("hello", .{});
+        \\}
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(1, linter.diagnosticCount(.Z034));
+}
+
+test "Z034: alias declared past the eighth statement still resolves" {
+    // The block walk used to read its statements through an eight-slot child
+    // list, so the alias below was invisible and the rule went quiet.
+    var linter: Linter = .init(testing.allocator,
+        \\const std = @import("std");
+        \\fn render() !void {
+        \\    const a0 = 0;
+        \\    const a1 = 1;
+        \\    const a2 = 2;
+        \\    const a3 = 3;
+        \\    const a4 = 4;
+        \\    const a5 = 5;
+        \\    const a6 = 6;
+        \\    const a7 = 7;
+        \\    const a8 = 8;
+        \\    const Writer = std.Io.Writer;
+        \\    var writer: *Writer = undefined;
+        \\    try writer.print("hello", .{});
+        \\}
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(1, linter.diagnosticCount(.Z034));
+}
+
+test "Z034: local binding shadows writer alias" {
+    var linter: Linter = .init(testing.allocator,
+        \\const std = @import("std");
+        \\const Writer = std.Io.Writer;
+        \\fn render() !void {
+        \\    const Writer = struct {};
+        \\    var writer: *Writer = undefined;
+        \\    try writer.print("hello", .{});
+        \\}
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(0, linter.diagnosticCount(.Z034));
 }
 
 test "Z036: detect expect(std.mem.startsWith(u8, ...))" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\test "startsWith" {
         \\    const actual: []const u8 = "hello";
@@ -9212,12 +10346,12 @@ test "Z036: detect expect(std.mem.startsWith(u8, ...))" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z036));
-    try std.testing.expectEqualStrings("startsWith", linter.diagnostics.items[0].context);
+    try testing.expectEqual(1, linter.diagnosticCount(.Z036));
+    try testing.expectEqualStrings("startsWith", linter.diagnostics.items[0].context);
 }
 
 test "Z036: detect expect(std.mem.endsWith(u8, ...))" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\test "endsWith" {
         \\    const actual: []const u8 = "hello";
@@ -9226,12 +10360,12 @@ test "Z036: detect expect(std.mem.endsWith(u8, ...))" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z036));
-    try std.testing.expectEqualStrings("endsWith", linter.diagnostics.items[0].context);
+    try testing.expectEqual(1, linter.diagnosticCount(.Z036));
+    try testing.expectEqualStrings("endsWith", linter.diagnostics.items[0].context);
 }
 
 test "Z036: detect expect(std.mem.eql(u8, ...))" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\test "eql u8" {
         \\    const actual: []const u8 = "hello";
@@ -9240,12 +10374,12 @@ test "Z036: detect expect(std.mem.eql(u8, ...))" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z036));
-    try std.testing.expectEqualStrings("eql_u8", linter.diagnostics.items[0].context);
+    try testing.expectEqual(1, linter.diagnosticCount(.Z036));
+    try testing.expectEqualStrings("eql_u8", linter.diagnostics.items[0].context);
 }
 
 test "Z036: detect expect(std.mem.eql(T, ...)) for non-u8 slices" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\test "eql slice" {
         \\    const a = [_]u32{ 1, 2 };
@@ -9254,12 +10388,12 @@ test "Z036: detect expect(std.mem.eql(T, ...)) for non-u8 slices" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z036));
-    try std.testing.expectEqualStrings("eql_slice", linter.diagnostics.items[0].context);
+    try testing.expectEqual(1, linter.diagnosticCount(.Z036));
+    try testing.expectEqualStrings("eql_slice", linter.diagnostics.items[0].context);
 }
 
 test "Z036: detect expect(std.meta.eql(...))" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\test "meta eql" {
         \\    try std.testing.expect(std.meta.eql(1, 1));
@@ -9267,12 +10401,12 @@ test "Z036: detect expect(std.meta.eql(...))" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z036));
-    try std.testing.expectEqualStrings("meta_eql", linter.diagnostics.items[0].context);
+    try testing.expectEqual(1, linter.diagnosticCount(.Z036));
+    try testing.expectEqualStrings("meta_eql", linter.diagnostics.items[0].context);
 }
 
 test "Z036: detect expect(std.math.approxEqAbs/Rel(...))" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\test "approx" {
         \\    const x: f64 = 1.0;
@@ -9282,13 +10416,13 @@ test "Z036: detect expect(std.math.approxEqAbs/Rel(...))" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(2, linter.diagnosticCount(.Z036));
-    try std.testing.expectEqualStrings("approxEqAbs", linter.diagnostics.items[0].context);
-    try std.testing.expectEqualStrings("approxEqRel", linter.diagnostics.items[1].context);
+    try testing.expectEqual(2, linter.diagnosticCount(.Z036));
+    try testing.expectEqualStrings("approxEqAbs", linter.diagnostics.items[0].context);
+    try testing.expectEqualStrings("approxEqRel", linter.diagnostics.items[1].context);
 }
 
 test "Z036: detect through top-level aliases" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\const testing = std.testing;
         \\const expect = testing.expect;
@@ -9303,11 +10437,44 @@ test "Z036: detect through top-level aliases" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(2, linter.diagnosticCount(.Z036));
+    try testing.expectEqual(2, linter.diagnosticCount(.Z036));
+}
+
+test "Z036: detect through local alias" {
+    var linter: Linter = .init(testing.allocator,
+        \\const std = @import("std");
+        \\test "local alias" {
+        \\    const mem = std.mem;
+        \\    try std.testing.expect(mem.eql(u8, "a", "a"));
+        \\}
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(1, linter.diagnosticCount(.Z036));
+    try testing.expectEqualStrings("eql_u8", linter.diagnostics.items[0].context);
+}
+
+test "Z036: local binding shadows top-level alias" {
+    var linter: Linter = .init(testing.allocator,
+        \\const std = @import("std");
+        \\const mem = std.mem;
+        \\
+        \\test "local mem shadows the alias" {
+        \\    const mem = struct {
+        \\        fn eql(a: u8, b: u8, c: u8) bool {
+        \\            return a == b and b == c;
+        \\        }
+        \\    };
+        \\    try std.testing.expect(mem.eql(1, 1, 1));
+        \\}
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(0, linter.diagnosticCount(.Z036));
 }
 
 test "Z036: detect parenthesized argument" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\test "grouped" {
         \\    const actual: []const u8 = "hello";
@@ -9316,11 +10483,11 @@ test "Z036: detect parenthesized argument" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(1, linter.diagnosticCount(.Z036));
+    try testing.expectEqual(1, linter.diagnosticCount(.Z036));
 }
 
 test "Z036: allow negated comparisons and compound expressions" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\test "allowed" {
         \\    const actual: []const u8 = "hello";
@@ -9333,11 +10500,11 @@ test "Z036: allow negated comparisons and compound expressions" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z036));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z036));
 }
 
 test "Z036: allow non-u8 startsWith and endsWith" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\test "non-u8" {
         \\    const nums = [_]u32{ 1, 2, 3 };
@@ -9347,11 +10514,11 @@ test "Z036: allow non-u8 startsWith and endsWith" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z036));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z036));
 }
 
 test "Z036: allow comptime-only slice and float types" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\test "comptime-only" {
         \\    comptime {
@@ -9363,11 +10530,11 @@ test "Z036: allow comptime-only slice and float types" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z036));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z036));
 }
 
 test "Z036: ignore custom expect and mem" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\const custom = @import("custom.zig");
         \\
@@ -9383,11 +10550,11 @@ test "Z036: ignore custom expect and mem" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z036));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z036));
 }
 
 test "Z036: allow specific std.testing assertions" {
-    var linter: Linter = .init(std.testing.allocator,
+    var linter: Linter = .init(testing.allocator,
         \\const std = @import("std");
         \\test "good" {
         \\    const actual: []const u8 = "hello";
@@ -9398,5 +10565,221 @@ test "Z036: allow specific std.testing assertions" {
     , "test.zig", null);
     defer linter.deinit();
     linter.lint();
-    try std.testing.expectEqual(0, linter.diagnosticCount(.Z036));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z036));
+}
+
+test "Z037: detect unused top-level declarations" {
+    var linter: Linter = .init(testing.allocator,
+        \\const unused = 42;
+        \\var counter: u32 = 0;
+        \\fn helper() void {}
+        \\pub fn main() void {}
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(3, linter.diagnosticCount(.Z037));
+}
+
+test "Z037: detect unused container members" {
+    var linter: Linter = .init(testing.allocator,
+        \\const Foo = struct {
+        \\    const unused = 1;
+        \\    var state: u32 = 0;
+        \\    fn helper() void {}
+        \\    const used = 2;
+        \\    fn called() void {}
+        \\};
+        \\pub fn main() void {
+        \\    _ = Foo.used;
+        \\    Foo.called();
+        \\}
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(3, linter.diagnosticCount(.Z037));
+}
+
+test "Z037: allow used declarations" {
+    var linter: Linter = .init(testing.allocator,
+        \\const answer = 42;
+        \\var calls: u32 = 0;
+        \\fn helper() void { calls += 1; }
+        \\pub fn main() void {
+        \\    _ = answer;
+        \\    helper();
+        \\}
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(0, linter.diagnosticCount(.Z037));
+}
+
+test "Z037: allow public and exported declarations" {
+    var linter: Linter = .init(testing.allocator,
+        \\pub const visible = 42;
+        \\pub var state: u32 = 0;
+        \\pub fn main() void {}
+        \\export fn entry() void {}
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(0, linter.diagnosticCount(.Z037));
+}
+
+test "Z037: direct export argument counts as a use" {
+    var linter: Linter = .init(testing.allocator,
+        \\fn entry() void {}
+        \\comptime {
+        \\    @export(entry, .{ .name = "entry" });
+        \\}
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(0, linter.diagnosticCount(.Z037));
+}
+
+test "Z037: declarations in test blocks are excluded" {
+    var linter: Linter = .init(testing.allocator,
+        \\test "example" {
+        \\    const Foo = struct {
+        \\        const unused = 1;
+        \\        fn helper() void {}
+        \\    };
+        \\    _ = Foo;
+        \\}
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(0, linter.diagnosticCount(.Z037));
+}
+
+test "Z037: unused imports stay with Z013" {
+    var linter: Linter = .init(testing.allocator,
+        \\const unused = @import("unused.zig");
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(1, linter.diagnosticCount(.Z013));
+    try testing.expectEqual(0, linter.diagnosticCount(.Z037));
+}
+
+test "Z037: inferred container member call counts as a use" {
+    var linter: Linter = .init(testing.allocator,
+        \\const Foo = struct {
+        \\    fn init() Foo { return .{}; }
+        \\};
+        \\fn make() Foo { return .init(); }
+        \\pub fn main() void { _ = make(); }
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(0, linter.diagnosticCount(.Z037));
+}
+
+test "Z037: equal names in different containers are separate declarations" {
+    var linter: Linter = .init(testing.allocator,
+        \\const A = struct { const hidden = 1; };
+        \\const B = struct { const hidden = 2; };
+        \\pub fn main() void {
+        \\    _ = A;
+        \\    _ = B;
+        \\}
+    , "test.zig", null);
+    defer linter.deinit();
+    linter.lint();
+    try testing.expectEqual(2, linter.diagnosticCount(.Z037));
+}
+
+test "Z038: detect a constructor that returns the receiver type" {
+    try testing.expectEqual(1, try lintWithSemantics(.Z038,
+        \\const Foo = struct {
+        \\    pub fn init() Foo { return .{}; }
+        \\};
+        \\fn make() void {
+        \\    const foo = Foo.init();
+        \\    _ = foo;
+        \\}
+    ));
+}
+
+test "Z038: diagnostic names the variable and the explicit type" {
+    var tmp_dir = testing.tmpDir(.{});
+    defer tmp_dir.cleanup();
+
+    const source =
+        \\const Foo = struct {
+        \\    pub fn init() Foo { return .{}; }
+        \\};
+        \\fn make() void {
+        \\    const foo = Foo.init();
+        \\    _ = foo;
+        \\}
+    ;
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
+
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
+    defer graph.deinit();
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
+    defer resolver.deinit();
+
+    var linter: Linter = .initWithSemantics(testing.allocator, source, path, &resolver, path, null);
+    defer linter.deinit();
+    linter.lint();
+
+    for (linter.diagnostics.items) |diagnostic| {
+        if (diagnostic.rule == .Z038) {
+            try testing.expectEqualStrings("foo\x00Foo", diagnostic.context);
+            return;
+        }
+    }
+    return error.MissingDiagnostic;
+}
+
+test "Z038: allow a method whose return type differs" {
+    try testing.expectEqual(0, try lintWithSemantics(.Z038,
+        \\const Foo = struct {
+        \\    pub fn count() u32 { return 0; }
+        \\};
+        \\fn make() void {
+        \\    const n = Foo.count();
+        \\    _ = n;
+        \\}
+    ));
+}
+
+test "Z038: allow a call on a value rather than a type" {
+    try testing.expectEqual(0, try lintWithSemantics(.Z038,
+        \\const Foo = struct {
+        \\    pub fn clone(self: Foo) Foo { return self; }
+        \\};
+        \\fn make(foo: Foo) void {
+        \\    const copy = foo.clone();
+        \\    _ = copy;
+        \\}
+    ));
+}
+
+test "Z038: allow a constructor returning an error union" {
+    try testing.expectEqual(0, try lintWithSemantics(.Z038,
+        \\const Foo = struct {
+        \\    pub fn init() !Foo { return .{}; }
+        \\};
+        \\fn make() void {
+        \\    const foo = Foo.init();
+        \\    _ = foo;
+        \\}
+    ));
+}
+
+test "Z038: allow a discarded result" {
+    try testing.expectEqual(0, try lintWithSemantics(.Z038,
+        \\const Foo = struct {
+        \\    pub fn init() Foo { return .{}; }
+        \\};
+        \\fn make() void {
+        \\    const _ = Foo.init();
+        \\}
+    ));
 }

@@ -1,7 +1,11 @@
 //! ziglint - A linter for Zig source code
 
 const std = @import("std");
-const meta_compat = @import("meta_compat.zig");
+const testing = std.testing;
+const Io = std.Io;
+const Allocator = std.mem.Allocator;
+const print = std.debug.print;
+const cli = @import("cli");
 const build_options = @import("build_options");
 pub const version = build_options.version;
 
@@ -9,10 +13,12 @@ const FileConfig = @import("Config.zig");
 const Linter = @import("Linter.zig");
 const ModuleGraph = @import("ModuleGraph.zig");
 const explain = @import("explain.zig");
+const fixer = @import("fixer.zig");
 const rule_docs = @import("rule_docs.zig");
 const rules = @import("rules.zig");
 const TypeResolver = @import("TypeResolver.zig");
 
+// ast-grep-ignore: public-struct-field-default -- an options bag; the default is no flags
 pub const Config = struct {
     zig_lib_path: ?[]const u8 = null,
     paths: []const []const u8 = &.{},
@@ -21,6 +27,9 @@ pub const Config = struct {
     named_imports: []ModuleGraph.NamedImport = &.{},
     file_config: FileConfig = .{},
     verbose: bool = false,
+    /// Apply rule fixes in place before reporting. Files are only rewritten
+    /// when a rule actually produced an edit and the result parses.
+    fix: bool = false,
     explain_rule: ?rules.Rule = null,
     list_rules: bool = false,
 };
@@ -29,7 +38,7 @@ pub fn main(init: std.process.Init) !u8 {
     const allocator = init.arena.allocator();
     const io = init.io;
 
-    const stderr_file = std.Io.File.stderr();
+    const stderr_file = Io.File.stderr();
     const use_color = detectColorSupport(io, stderr_file, init.environ_map);
 
     var stderr_buf: [4096]u8 = undefined;
@@ -37,9 +46,12 @@ pub fn main(init: std.process.Init) !u8 {
     const stderr = &stderr_writer.interface;
     defer stderr.flush() catch {};
 
-    const args = try init.minimal.args.toSlice(allocator);
+    // `initAllocator`, not `init`: this ships a Windows build, and the
+    // allocation-free POSIX constructor does not compile there.
+    var args = try cli.Args.initAllocator(init.minimal.args, allocator);
+    defer args.deinit();
 
-    var config = parseArgs(allocator, args, stderr) catch |err| switch (err) {
+    var config = parseArgs(allocator, &args, stderr) catch |err| switch (err) {
         error.HelpOrVersion => return 0,
         error.InvalidArgs => return 1,
         else => return err,
@@ -76,7 +88,7 @@ pub fn main(init: std.process.Init) !u8 {
 
     var total_issues: usize = 0;
     for (config.paths) |path| {
-        const abs_path = std.Io.Dir.cwd().realPathFileAlloc(io, path, allocator) catch path;
+        const abs_path = Io.Dir.cwd().realPathFileAlloc(io, path, allocator) catch path;
         const project_root = findProjectRoot(io, abs_path);
         total_issues += try lintPath(allocator, io, path, zig_lib_path, &config, use_color, project_root, stderr);
     }
@@ -92,7 +104,7 @@ pub fn main(init: std.process.Init) !u8 {
     return if (total_issues > 0) 1 else 0;
 }
 
-fn detectColorSupport(io: std.Io, file: std.Io.File, environ_map: *const std.process.Environ.Map) bool {
+fn detectColorSupport(io: Io, file: Io.File, environ_map: *const std.process.Environ.Map) bool {
     // NO_COLOR takes precedence (https://no-color.org/)
     if (environ_map.get("NO_COLOR") != null) return false;
     if (environ_map.get("FORCE_COLOR") != null) return true;
@@ -100,19 +112,19 @@ fn detectColorSupport(io: std.Io, file: std.Io.File, environ_map: *const std.pro
     return file.isTty(io) catch false;
 }
 
-fn findProjectRoot(io: std.Io, start_path: []const u8) ?[]const u8 {
+fn findProjectRoot(io: Io, start_path: []const u8) ?[]const u8 {
     var path = start_path;
     while (true) {
         // Check if build.zig exists in this directory
-        const build_zig = std.Io.Dir.path.join(std.heap.page_allocator, &.{ path, "build.zig" }) catch return null;
+        const build_zig = Io.Dir.path.join(std.heap.page_allocator, &.{ path, "build.zig" }) catch return null;
         defer std.heap.page_allocator.free(build_zig);
 
-        if (std.Io.Dir.cwd().access(io, build_zig, .{})) |_| {
+        if (Io.Dir.cwd().access(io, build_zig, .{})) |_| {
             return std.heap.page_allocator.dupe(u8, path) catch null;
         } else |_| {}
 
         // Move up one directory
-        const parent = std.Io.Dir.path.dirname(path) orelse return null;
+        const parent = Io.Dir.path.dirname(path) orelse return null;
         if (std.mem.eql(u8, parent, path)) return null; // at root
         path = parent;
     }
@@ -123,7 +135,7 @@ fn makeRelativePath(path: []const u8, project_root: ?[]const u8) []const u8 {
     if (std.mem.startsWith(u8, path, root)) {
         var rel = path[root.len..];
         // Skip leading path separator
-        if (rel.len > 0 and rel[0] == std.Io.Dir.path.sep) {
+        if (rel.len > 0 and rel[0] == Io.Dir.path.sep) {
             rel = rel[1..];
         }
         if (rel.len > 0) return rel;
@@ -131,91 +143,84 @@ fn makeRelativePath(path: []const u8, project_root: ?[]const u8) []const u8 {
     return path;
 }
 
-fn timerStart(io: std.Io, enabled: bool) ?std.Io.Clock.Timestamp {
+fn timerStart(io: Io, enabled: bool) ?Io.Clock.Timestamp {
     if (!enabled) return null;
-    return std.Io.Clock.Timestamp.now(io, .awake);
+    return Io.Clock.Timestamp.now(io, .awake);
 }
 
-fn timerRead(io: std.Io, timer: std.Io.Clock.Timestamp) u64 {
+fn timerRead(io: Io, timer: Io.Clock.Timestamp) u64 {
     const elapsed_ns = timer.untilNow(io).raw.toNanoseconds();
     return @intCast(@max(elapsed_ns, 0));
 }
 
-fn parseArgs(allocator: std.mem.Allocator, args: []const []const u8, writer: *std.Io.Writer) !Config {
+fn parseArgs(allocator: Allocator, args: *cli.Args, writer: *Io.Writer) !Config {
     var config: Config = .{};
     var paths: std.ArrayList([]const u8) = .empty;
     var only_rules: std.ArrayList(rules.Rule) = .empty;
     var ignored_rules: std.ArrayList(rules.Rule) = .empty;
     var named_imports: std.ArrayList(ModuleGraph.NamedImport) = .empty;
 
-    var i: usize = 1;
-    while (i < args.len) : (i += 1) {
-        const arg = args[i];
-        if (std.mem.eql(u8, arg, "--zig-lib-path")) {
-            i += 1;
-            if (i >= args.len) {
-                try writer.writeAll("error: --zig-lib-path requires a path argument\n");
-                return error.InvalidArgs;
-            }
-            config.zig_lib_path = args[i];
-        } else if (std.mem.eql(u8, arg, "--module-import")) {
-            if (args.len - i < 4) {
-                try writer.writeAll("error: --module-import requires a source directory, import name, and module root\n");
-                return error.InvalidArgs;
-            }
-            try named_imports.append(allocator, .{ .source_dir = args[i + 1], .name = args[i + 2], .root = args[i + 3] });
-            i += 3;
-        } else if (std.mem.eql(u8, arg, "--only")) {
-            i += 1;
-            if (i >= args.len) {
-                try writer.writeAll("error: --only requires a rule code (e.g., Z001)\n");
-                return error.InvalidArgs;
-            }
-            if (parseRuleCode(args[i])) |rule| {
+    while (args.next()) |tok| switch (tok) {
+        .positional => |path| try paths.append(allocator, path),
+        .option => |opt| {
+            if (opt.is("zig-lib-path", null)) {
+                config.zig_lib_path = args.takeValue(opt) orelse {
+                    try writer.writeAll("error: --zig-lib-path requires a path argument\n");
+                    return error.InvalidArgs;
+                };
+            } else if (opt.is("module-import", null)) {
+                const mapping = parseModuleImport(args, opt) orelse {
+                    try writer.writeAll("error: --module-import requires a source directory, import name, and module root\n");
+                    return error.InvalidArgs;
+                };
+                try named_imports.append(allocator, mapping);
+            } else if (opt.is("only", null)) {
+                const raw = args.takeValue(opt) orelse {
+                    try writer.writeAll("error: --only requires a rule code (e.g., Z001)\n");
+                    return error.InvalidArgs;
+                };
+                const rule = parseRuleCode(raw) orelse {
+                    try writer.print("error: unknown rule code '{s}'\n", .{raw});
+                    return error.InvalidArgs;
+                };
                 try only_rules.append(allocator, rule);
-            } else {
-                try writer.print("error: unknown rule code '{s}'\n", .{args[i]});
-                return error.InvalidArgs;
-            }
-        } else if (std.mem.eql(u8, arg, "--ignore")) {
-            i += 1;
-            if (i >= args.len) {
-                try writer.writeAll("error: --ignore requires a rule code (e.g., Z001)\n");
-                return error.InvalidArgs;
-            }
-            if (parseRuleCode(args[i])) |rule| {
+            } else if (opt.is("ignore", null)) {
+                const raw = args.takeValue(opt) orelse {
+                    try writer.writeAll("error: --ignore requires a rule code (e.g., Z001)\n");
+                    return error.InvalidArgs;
+                };
+                const rule = parseRuleCode(raw) orelse {
+                    try writer.print("error: unknown rule code '{s}'\n", .{raw});
+                    return error.InvalidArgs;
+                };
                 try ignored_rules.append(allocator, rule);
+            } else if (opt.is("explain", null)) {
+                const raw = args.takeValue(opt) orelse {
+                    try writer.writeAll("error: --explain requires a rule code (e.g., Z024)\n");
+                    return error.InvalidArgs;
+                };
+                config.explain_rule = parseRuleCode(raw) orelse {
+                    try writer.print("error: unknown rule code '{s}'\n", .{raw});
+                    return error.InvalidArgs;
+                };
+            } else if (opt.isSwitch("list-rules", null)) {
+                config.list_rules = true;
+            } else if (opt.isSwitch("verbose", null)) {
+                config.verbose = true;
+            } else if (opt.isSwitch("fix", null)) {
+                config.fix = true;
+            } else if (opt.isSwitch("help", 'h')) {
+                try printUsage(writer);
+                return error.HelpOrVersion;
+            } else if (opt.isSwitch("version", 'v')) {
+                try printVersion(writer);
+                return error.HelpOrVersion;
             } else {
-                try writer.print("error: unknown rule code '{s}'\n", .{args[i]});
+                try writer.print("error: unknown option '{f}'\n", .{opt});
                 return error.InvalidArgs;
             }
-        } else if (std.mem.eql(u8, arg, "--explain")) {
-            i += 1;
-            if (i >= args.len) {
-                try writer.writeAll("error: --explain requires a rule code (e.g., Z024)\n");
-                return error.InvalidArgs;
-            }
-            config.explain_rule = parseRuleCode(args[i]) orelse {
-                try writer.print("error: unknown rule code '{s}'\n", .{args[i]});
-                return error.InvalidArgs;
-            };
-        } else if (std.mem.eql(u8, arg, "--list-rules")) {
-            config.list_rules = true;
-        } else if (std.mem.eql(u8, arg, "--verbose")) {
-            config.verbose = true;
-        } else if (std.mem.eql(u8, arg, "--help") or std.mem.eql(u8, arg, "-h")) {
-            try printUsage(writer);
-            return error.HelpOrVersion;
-        } else if (std.mem.eql(u8, arg, "--version") or std.mem.eql(u8, arg, "-v")) {
-            try printVersion(writer);
-            return error.HelpOrVersion;
-        } else if (std.mem.startsWith(u8, arg, "-")) {
-            try writer.print("error: unknown option '{s}'\n", .{arg});
-            return error.InvalidArgs;
-        } else {
-            try paths.append(allocator, arg);
-        }
-    }
+        },
+    };
 
     config.paths = paths.items;
     config.only_rules = only_rules.items;
@@ -224,10 +229,19 @@ fn parseArgs(allocator: std.mem.Allocator, args: []const []const u8, writer: *st
     return config;
 }
 
+fn parseModuleImport(args: *cli.Args, opt: cli.Args.Option) ?ModuleGraph.NamedImport {
+    return .{
+        .source_dir = args.takeValue(opt) orelse return null,
+        .name = args.nextRaw() orelse return null,
+        .root = args.nextRaw() orelse return null,
+    };
+}
+
 fn parseRuleCode(code: []const u8) ?rules.Rule {
-    inline for (meta_compat.enumFields(rules.Rule)) |field| {
-        if (std.mem.eql(u8, code, field.name)) {
-            return @fromBackingInt(@intCast(field.value));
+    const info = @typeInfo(rules.Rule).@"enum";
+    inline for (info.field_names, info.field_values) |name, value| {
+        if (std.mem.eql(u8, code, name)) {
+            return @fromBackingInt(value);
         }
     }
     return null;
@@ -236,8 +250,9 @@ fn parseRuleCode(code: []const u8) ?rules.Rule {
 fn applyOnlyRules(config: *Config) void {
     if (config.only_rules.len == 0) return;
 
-    inline for (meta_compat.enumFields(rules.Rule)) |field| {
-        const rule: rules.Rule = @fromBackingInt(@intCast(field.value));
+    const info = @typeInfo(rules.Rule).@"enum";
+    inline for (info.field_values) |value| {
+        const rule: rules.Rule = @fromBackingInt(value);
         config.file_config.setRuleEnabled(rule, false);
     }
 
@@ -252,9 +267,8 @@ fn applyOnlyRules(config: *Config) void {
 }
 
 fn detectZigLibPath(allocator: std.mem.Allocator, io: std.Io, writer: *std.Io.Writer) !?[]const u8 {
-    const zig_exe = build_options.zig_exe;
     const result = std.process.run(allocator, io, .{
-        .argv = &.{ zig_exe, "env" },
+        .argv = &.{ build_options.zig_exe, "env" },
         .stdout_limit = .limited(64 * 1024),
         .stderr_limit = .limited(4 * 1024),
     }) catch |err| {
@@ -272,7 +286,7 @@ fn detectZigLibPath(allocator: std.mem.Allocator, io: std.Io, writer: *std.Io.Wr
     return parseLibDirFromZigEnv(allocator, result.stdout);
 }
 
-fn parseLibDirFromZigEnv(allocator: std.mem.Allocator, output: []const u8) ?[]const u8 {
+fn parseLibDirFromZigEnv(allocator: Allocator, output: []const u8) ?[]const u8 {
     const needle = ".lib_dir = \"";
     const start_idx = std.mem.find(u8, output, needle) orelse return null;
     const value_start = start_idx + needle.len;
@@ -280,8 +294,8 @@ fn parseLibDirFromZigEnv(allocator: std.mem.Allocator, output: []const u8) ?[]co
     return allocator.dupe(u8, output[value_start..end_idx]) catch null;
 }
 
-fn lintPath(allocator: std.mem.Allocator, io: std.Io, path: []const u8, zig_lib_path: ?[]const u8, config: *const Config, use_color: bool, project_root: ?[]const u8, writer: *std.Io.Writer) !usize {
-    const stat = std.Io.Dir.cwd().statFile(io, path, .{}) catch |err| {
+fn lintPath(allocator: Allocator, io: Io, path: []const u8, zig_lib_path: ?[]const u8, config: *const Config, use_color: bool, project_root: ?[]const u8, writer: *Io.Writer) !usize {
+    const stat = Io.Dir.cwd().statFile(io, path, .{}) catch |err| {
         try writer.print("error: cannot access '{s}': {}\n", .{ path, err });
         return 1;
     };
@@ -293,8 +307,8 @@ fn lintPath(allocator: std.mem.Allocator, io: std.Io, path: []const u8, zig_lib_
     return lintFile(allocator, io, path, zig_lib_path, config, use_color, project_root, writer);
 }
 
-fn lintDirectory(allocator: std.mem.Allocator, io: std.Io, path: []const u8, zig_lib_path: ?[]const u8, config: *const Config, use_color: bool, project_root: ?[]const u8, writer: *std.Io.Writer) !usize {
-    var dir = std.Io.Dir.cwd().openDir(io, path, .{ .iterate = true }) catch |err| {
+fn lintDirectory(allocator: Allocator, io: Io, path: []const u8, zig_lib_path: ?[]const u8, config: *const Config, use_color: bool, project_root: ?[]const u8, writer: *Io.Writer) !usize {
+    var dir = Io.Dir.cwd().openDir(io, path, .{ .iterate = true }) catch |err| {
         try writer.print("error: cannot open directory '{s}': {}\n", .{ path, err });
         return 1;
     };
@@ -316,15 +330,18 @@ fn lintDirectory(allocator: std.mem.Allocator, io: std.Io, path: []const u8, zig
     };
     defer walker.deinit();
 
-    while (walker.next(io) catch |err| {
-        try writer.print("error: cannot walk directory '{s}': {}\n", .{ path, err });
-        return 1;
-    }) |entry| {
+    while (true) {
+        // A failed `next` used to end the walk silently, which reports success
+        // for the files it never reached.
+        const entry = walker.next(io) catch |err| {
+            try writer.print("error: cannot walk directory '{s}': {}\n", .{ path, err });
+            return 1;
+        } orelse break;
         if (shouldSkip(entry.path, gitignore)) continue;
         if (entry.kind != .file) continue;
         if (!std.mem.endsWith(u8, entry.basename, ".zig")) continue;
 
-        const full_path = std.Io.Dir.path.join(allocator, &.{ path, entry.path }) catch continue;
+        const full_path = Io.Dir.path.join(allocator, &.{ path, entry.path }) catch continue;
         files.append(allocator, full_path) catch {
             allocator.free(full_path);
             continue;
@@ -332,6 +349,13 @@ fn lintDirectory(allocator: std.mem.Allocator, io: std.Io, path: []const u8, zig
     }
 
     if (files.items.len == 0) return 0;
+
+    // Fix before the module graph is built so it reads the final sources.
+    if (config.fix) {
+        for (files.items) |file_path| {
+            try fixOne(allocator, io, file_path, config, project_root, writer);
+        }
+    }
 
     const dim = if (use_color) "\x1b[2m" else "";
     const cyan = if (use_color) "\x1b[36m" else "";
@@ -397,7 +421,7 @@ fn lintDirectory(allocator: std.mem.Allocator, io: std.Io, path: []const u8, zig
 }
 
 fn shouldSkip(path: []const u8, gitignore: ?[]const u8) bool {
-    var iter = std.mem.splitScalar(u8, path, std.Io.Dir.path.sep);
+    var iter = std.mem.splitScalar(u8, path, Io.Dir.path.sep);
     while (iter.next()) |component| {
         if (std.mem.startsWith(u8, component, ".")) return true;
         if (std.mem.eql(u8, component, "zig-cache")) return true;
@@ -426,7 +450,7 @@ fn matchesGitignore(path: []const u8, pattern: []const u8) bool {
         return std.mem.startsWith(u8, path, clean_pattern[1..]);
     }
 
-    var iter = std.mem.splitScalar(u8, path, std.Io.Dir.path.sep);
+    var iter = std.mem.splitScalar(u8, path, Io.Dir.path.sep);
     while (iter.next()) |component| {
         if (std.mem.eql(u8, component, clean_pattern)) return true;
     }
@@ -434,11 +458,13 @@ fn matchesGitignore(path: []const u8, pattern: []const u8) bool {
     return std.mem.find(u8, path, clean_pattern) != null;
 }
 
-fn loadGitignore(allocator: std.mem.Allocator, io: std.Io, dir: std.Io.Dir) ?[]const u8 {
+fn loadGitignore(allocator: Allocator, io: Io, dir: Io.Dir) ?[]const u8 {
     return dir.readFileAlloc(io, ".gitignore", allocator, .limited(1024 * 64)) catch null;
 }
 
-fn lintFile(allocator: std.mem.Allocator, io: std.Io, path: []const u8, zig_lib_path: ?[]const u8, config: *const Config, use_color: bool, project_root: ?[]const u8, writer: *std.Io.Writer) !usize {
+fn lintFile(allocator: Allocator, io: Io, path: []const u8, zig_lib_path: ?[]const u8, config: *const Config, use_color: bool, project_root: ?[]const u8, writer: *Io.Writer) !usize {
+    if (config.fix) try fixOne(allocator, io, path, config, project_root, writer);
+
     const timer = timerStart(io, config.verbose);
 
     const dim = if (use_color) "\x1b[2m" else "";
@@ -479,8 +505,8 @@ fn lintFile(allocator: std.mem.Allocator, io: std.Io, path: []const u8, zig_lib_
     return result;
 }
 
-fn lintFileSimple(allocator: std.mem.Allocator, io: std.Io, path: []const u8, config: *const Config, use_color: bool, project_root: ?[]const u8, writer: *std.Io.Writer) !usize {
-    const source = std.Io.Dir.cwd().readFileAllocOptions(
+fn lintFileSimple(allocator: Allocator, io: Io, path: []const u8, config: *const Config, use_color: bool, project_root: ?[]const u8, writer: *Io.Writer) !usize {
+    const source = Io.Dir.cwd().readFileAllocOptions(
         io,
         path,
         allocator,
@@ -500,7 +526,7 @@ fn lintFileSimple(allocator: std.mem.Allocator, io: std.Io, path: []const u8, co
     return writeDiagnostics(linter.diagnostics.items, config, use_color, project_root, writer);
 }
 
-fn lintFileWithGraph(allocator: std.mem.Allocator, io: std.Io, path: []const u8, graph: *ModuleGraph, resolver: *TypeResolver, config: *const Config, use_color: bool, project_root: ?[]const u8, writer: *std.Io.Writer) !usize {
+fn lintFileWithGraph(allocator: Allocator, io: Io, path: []const u8, graph: *ModuleGraph, resolver: *TypeResolver, config: *const Config, use_color: bool, project_root: ?[]const u8, writer: *Io.Writer) !usize {
     const mod = graph.getModule(path) orelse {
         return lintFileSimple(allocator, io, path, config, use_color, project_root, writer);
     };
@@ -527,7 +553,28 @@ fn lintFileWithGraph(allocator: std.mem.Allocator, io: std.Io, path: []const u8,
     return writeDiagnostics(linter.diagnostics.items, config, use_color, project_root, writer);
 }
 
-fn writeDiagnostics(diagnostics: []const Linter.Diagnostic, config: *const Config, use_color: bool, project_root: ?[]const u8, writer: *std.Io.Writer) !usize {
+/// Applies rule fixes to one file. Failures are reported per file instead of
+/// aborting the run: one unreadable path should not skip the rest.
+fn fixOne(allocator: Allocator, io: Io, path: []const u8, config: *const Config, project_root: ?[]const u8, writer: *Io.Writer) !void {
+    const filter: fixer.Filter = .{
+        .config = &config.file_config,
+        .ignored_rules = config.ignored_rules,
+    };
+
+    const stats = fixer.fixFile(allocator, io, path, filter) catch |err| {
+        try writer.print("error: cannot fix '{s}': {}\n", .{ path, err });
+        return;
+    };
+
+    if (!stats.changed) return;
+    try writer.print("fixed: {s} ({d} fixes, {d} passes)\n", .{
+        makeRelativePath(path, project_root),
+        stats.fixes_applied,
+        stats.passes,
+    });
+}
+
+fn writeDiagnostics(diagnostics: []const Linter.Diagnostic, config: *const Config, use_color: bool, project_root: ?[]const u8, writer: *Io.Writer) !usize {
     var count: usize = 0;
     var rule_counts = std.AutoHashMap(rules.Rule, usize).init(std.heap.page_allocator);
     defer rule_counts.deinit();
@@ -566,8 +613,8 @@ fn writeDiagnostics(diagnostics: []const Linter.Diagnostic, config: *const Confi
 }
 
 /// Prints `--explain` / `--list-rules` output to stdout and returns the exit code.
-fn printRuleHelp(io: std.Io, config: *const Config, environ_map: *const std.process.Environ.Map) !u8 {
-    const stdout_file = std.Io.File.stdout();
+fn printRuleHelp(io: Io, config: *const Config, environ_map: *const std.process.Environ.Map) !u8 {
+    const stdout_file = Io.File.stdout();
     const use_color = detectColorSupport(io, stdout_file, environ_map);
 
     var buf: [8192]u8 = undefined;
@@ -584,7 +631,7 @@ fn printRuleHelp(io: std.Io, config: *const Config, environ_map: *const std.proc
     return 0;
 }
 
-fn printUsage(writer: *std.Io.Writer) !void {
+fn printUsage(writer: *Io.Writer) !void {
     try writer.writeAll(
         \\Usage: ziglint [options] <paths...>
         \\
@@ -594,7 +641,10 @@ fn printUsage(writer: *std.Io.Writer) !void {
         \\  --explain <rule>      Print documentation for a rule (e.g., Z024).
         \\  --list-rules          List all rules with their titles.
         \\  --only <rule>         Lint only this rule (e.g., Z001). Can be repeated.
+        \\                        Runs the rule even if the config disables it.
         \\  --ignore <rule>       Ignore a rule (e.g., Z001). Can be repeated.
+        \\  --fix                 Apply the fixes rules offer, then report what is left.
+        \\                        Only rewrites a file whose result still parses.
         \\  --zig-lib-path <path> Override the path to the Zig standard library.
         \\  --module-import <source-dir> <name> <root-file>
         \\                       Resolve a named import for sources under a directory. Can be repeated.
@@ -608,7 +658,7 @@ fn printUsage(writer: *std.Io.Writer) !void {
     );
 }
 
-fn printVersion(writer: *std.Io.Writer) !void {
+fn printVersion(writer: *Io.Writer) !void {
     try writer.writeAll("ziglint " ++ version ++ "\n");
 }
 
@@ -616,12 +666,36 @@ test {
     _ = Linter;
     _ = ModuleGraph;
     _ = FileConfig;
+    _ = fixer;
     _ = @import("rules.zig");
     _ = @import("doc_comments.zig");
     _ = @import("TypeResolver.zig");
     _ = @import("doc_tests.zig");
     _ = explain;
     _ = rule_docs;
+}
+
+test "inaccessible source path counts as a failure" {
+    var buffer: [256]u8 = undefined;
+    var writer = Io.Writer.fixed(&buffer);
+    const issues = try lintPath(testing.allocator, testing.io, "/dev/null/missing.zig", null, &.{}, false, null, &writer);
+    try testing.expectEqual(@as(usize, 1), issues);
+}
+
+test "unreadable file counts as a failure" {
+    var buffer: [256]u8 = undefined;
+    var writer = Io.Writer.fixed(&buffer);
+    // `/dev/null` is a character device, so nothing can exist below it: the
+    // read fails after a path lookup that would otherwise look fine.
+    const issues = try lintFileSimple(testing.allocator, testing.io, "/dev/null/missing.zig", &.{}, false, null, &writer);
+    try testing.expectEqual(@as(usize, 1), issues);
+}
+
+test "directory that cannot be opened counts as a failure" {
+    var buffer: [256]u8 = undefined;
+    var writer = Io.Writer.fixed(&buffer);
+    const issues = try lintDirectory(testing.allocator, testing.io, "/dev/null/missing", null, &.{}, false, null, &writer);
+    try testing.expectEqual(@as(usize, 1), issues);
 }
 
 test "parseLibDirFromZigEnv" {
@@ -632,52 +706,60 @@ test "parseLibDirFromZigEnv" {
         \\    .std_dir = "/usr/lib/zig/std",
         \\}
     ;
-    const result = parseLibDirFromZigEnv(std.testing.allocator, output);
-    defer if (result) |r| std.testing.allocator.free(r);
-    try std.testing.expectEqualStrings("/usr/lib/zig", result.?);
+    const result = parseLibDirFromZigEnv(testing.allocator, output);
+    defer if (result) |r| testing.allocator.free(r);
+    try testing.expectEqualStrings("/usr/lib/zig", result.?);
 }
 
 test "parseLibDirFromZigEnv: missing field" {
     const output = ".{ .zig_exe = \"/usr/bin/zig\" }";
-    try std.testing.expectEqual(null, parseLibDirFromZigEnv(std.testing.allocator, output));
+    try testing.expectEqual(null, parseLibDirFromZigEnv(testing.allocator, output));
 }
 
 test "--explain parses a rule code" {
     var buf: [256]u8 = undefined;
-    var writer = std.Io.Writer.fixed(&buf);
-    const config = try parseArgs(std.testing.allocator, &.{ "ziglint", "--explain", "Z024" }, &writer);
+    var writer = Io.Writer.fixed(&buf);
+    var args = cli.Args.fromSlice(&.{ "--explain", "Z024" });
+    const config = try parseArgs(testing.allocator, &args, &writer);
 
-    try std.testing.expectEqual(rules.Rule.Z024, config.explain_rule.?);
-    try std.testing.expect(!config.list_rules);
+    try testing.expectEqual(rules.Rule.Z024, config.explain_rule.?);
+    try testing.expect(!config.list_rules);
 }
 
 test "--explain without a code is an argument error" {
     var buf: [256]u8 = undefined;
-    var writer = std.Io.Writer.fixed(&buf);
+    var writer = Io.Writer.fixed(&buf);
 
-    try std.testing.expectError(
+    try testing.expectError(
         error.InvalidArgs,
-        parseArgs(std.testing.allocator, &.{ "ziglint", "--explain" }, &writer),
+        blk: {
+            var args = cli.Args.fromSlice(&.{"--explain"});
+            break :blk parseArgs(testing.allocator, &args, &writer);
+        },
     );
 }
 
 test "--explain rejects an unknown rule code" {
     var buf: [256]u8 = undefined;
-    var writer = std.Io.Writer.fixed(&buf);
+    var writer = Io.Writer.fixed(&buf);
 
-    try std.testing.expectError(
+    try testing.expectError(
         error.InvalidArgs,
-        parseArgs(std.testing.allocator, &.{ "ziglint", "--explain", "Z999" }, &writer),
+        blk: {
+            var args = cli.Args.fromSlice(&.{ "--explain", "Z999" });
+            break :blk parseArgs(testing.allocator, &args, &writer);
+        },
     );
 }
 
 test "--list-rules sets the flag" {
     var buf: [256]u8 = undefined;
-    var writer = std.Io.Writer.fixed(&buf);
-    const config = try parseArgs(std.testing.allocator, &.{ "ziglint", "--list-rules" }, &writer);
+    var writer = Io.Writer.fixed(&buf);
+    var args = cli.Args.fromSlice(&.{"--list-rules"});
+    const config = try parseArgs(testing.allocator, &args, &writer);
 
-    try std.testing.expect(config.list_rules);
-    try std.testing.expectEqual(null, config.explain_rule);
+    try testing.expect(config.list_rules);
+    try testing.expectEqual(null, config.explain_rule);
 }
 
 test "applyOnlyRules enables selected rules" {
@@ -687,9 +769,9 @@ test "applyOnlyRules enables selected rules" {
 
     applyOnlyRules(&config);
 
-    try std.testing.expect(config.file_config.isRuleEnabled(.Z001));
-    try std.testing.expect(config.file_config.isRuleEnabled(.Z033));
-    try std.testing.expect(!config.file_config.isRuleEnabled(.Z002));
+    try testing.expect(config.file_config.isRuleEnabled(.Z001));
+    try testing.expect(config.file_config.isRuleEnabled(.Z033));
+    try testing.expect(!config.file_config.isRuleEnabled(.Z002));
 }
 
 test "applyOnlyRules keeps ignore precedence" {
@@ -700,7 +782,7 @@ test "applyOnlyRules keeps ignore precedence" {
 
     applyOnlyRules(&config);
 
-    try std.testing.expect(config.file_config.isRuleEnabled(.Z001));
-    try std.testing.expect(!config.file_config.isRuleEnabled(.Z002));
-    try std.testing.expect(!config.file_config.isRuleEnabled(.Z003));
+    try testing.expect(config.file_config.isRuleEnabled(.Z001));
+    try testing.expect(!config.file_config.isRuleEnabled(.Z002));
+    try testing.expect(!config.file_config.isRuleEnabled(.Z003));
 }

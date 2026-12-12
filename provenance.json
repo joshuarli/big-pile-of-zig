@@ -270,6 +270,83 @@
         }
       ],
       "skipped": "flake.lock, flake.nix, wrangler.jsonc, .envrc, .github workflows and brand static assets in every repository"
+    },
+    {
+      "date": "2026-12-12",
+      "advanced": [
+        {
+          "name": "tls",
+          "from": "83f5630114cf624f12d26d3877720c7e4e02dda9",
+          "to": "c26558c28d0c9783430e270e1166f63175190898",
+          "commits_reviewed": 113
+        },
+        {
+          "name": "quic",
+          "from": "0aeedbe4691c89df84d0df4f880ff0a5f62de572",
+          "to": "1657d6e1052162cbbec046b562fbab63ea81bd7d",
+          "commits_reviewed": 25
+        },
+        {
+          "name": "http",
+          "from": "c2e70319cc6e77f53bfffa438cfef4ba6f3d99bc",
+          "to": "1ad7acbaf9d37f335b72b961b509a314344e2f5e",
+          "commits_reviewed": 41
+        },
+        {
+          "name": "ziglint",
+          "from": "4e6aa5f1a74151a4ecce8098f88bfa6b1cf40988",
+          "to": "d24901cf438641773e60496ad50210e4fc729252",
+          "commits_reviewed": 21
+        }
+      ],
+      "adopted": [
+        {
+          "name": "crypto",
+          "source_url": "https://github.com/baskingspot/crypto",
+          "commit_sha": "94a41333b13ce78bcc49638842ad987bdacf2ae9",
+          "destination": "libs/crypto",
+          "note": "Provider seam for TLS; MIT license and third-party notices retained. Production has no Zig dependencies. The monorepo uses local testingx for tests and benchmarks."
+        }
+      ],
+      "excluded": [
+        {
+          "name": "nix",
+          "reason": "The upstream toolchain packaging and flake changes are outside this resync."
+        },
+        {
+          "name": "site",
+          "reason": "Deployment and branding content are outside this resync."
+        },
+        {
+          "name": "bs",
+          "reason": "Brand exclusion; no clone."
+        }
+      ],
+      "local": {
+        "tls": "Keep the pinned compiler, offline build wiring, native production default, TLS 1.2 client and Rustls interop. Use the provider head's by-pointer KEM API and ML-KEM-1024 support.",
+        "http": "Keep the HTTP/1.1 and HTTP/2 pool and the optional HTTP/3 dependency.",
+        "ziglint": "Keep the monorepo scope-aware module resolver and lint profile."
+      },
+      "verification": {
+        "openssl_replay": {
+          "openssl": "3.5.10",
+          "fixture": "libs/tls/tests/fixtures/openssl_replay.txtar",
+          "sha256": "63751c7b6715b3056887bacb5dcd2c0a9b47937b74c27a5783e48db300a5dfe9",
+          "result": "AES-128-GCM, AES-256-GCM and ChaCha20-Poly1305 replayed"
+        },
+        "uring": {
+          "revision": "ff3222f4e29b23940f6899bfc1117ba5a2c9bba2",
+          "platform": "linux/arm64",
+          "image": "oci.17166969.xyz/fleet/alpine@sha256:2d75a80170d9754876d0afe00242df944d95f78d69098c39b1651fcb5aa789c4",
+          "alpine": "3.24.2",
+          "command": "./zig build test-unit -Dmodule=uring --summary all -j2",
+          "exit_code": 1,
+          "passed": 2,
+          "failed": 32,
+          "blocker": "io_uring_setup returned PermissionDenied with seccomp unconfined, including a privileged rerun."
+        }
+      },
+      "skipped": "Upstream deployment, CI, flake, site generator, and proprietary brand assets."
     }
   ],
   "method": {
@@ -682,6 +759,51 @@
           "disposition": "exclude proprietary brand assets; preserve factual attribution"
         }
       ]
+    },
+    {
+      "name": "crypto",
+      "status": "imported",
+      "source_url": "https://github.com/baskingspot/crypto",
+      "commit_sha": "94a41333b13ce78bcc49638842ad987bdacf2ae9",
+      "destination": "libs/crypto",
+      "license_files": [
+        {
+          "path": "LICENSE",
+          "spdx": "MIT"
+        }
+      ],
+      "third_party_notices": [
+        "THIRD_PARTY_NOTICES.md"
+      ],
+      "compiler_baseline": {
+        "zon_present": true,
+        "minimum_zig_version": "0.17.0"
+      },
+      "dependencies": {
+        "production": [],
+        "test": [
+          {
+            "name": "testingx",
+            "url": "https://baskingspot.dev/testingx/v0.6.0.tar.gz"
+          }
+        ],
+        "lazy": [],
+        "third_party": []
+      },
+      "build_roots": {
+        "root": "libs/crypto/build.zig",
+        "nested": []
+      },
+      "test_roots": [
+        "libs/crypto/src"
+      ],
+      "pkg_hash_guard": {
+        "exact_return_guard": [
+          "libs/crypto/build.zig"
+        ],
+        "variants": []
+      },
+      "brand_assets": []
     },
     {
       "name": "docgen",
@@ -1106,7 +1228,7 @@
       "name": "http",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/http.git",
-      "commit_sha": "c2e70319cc6e77f53bfffa438cfef4ba6f3d99bc",
+      "commit_sha": "1ad7acbaf9d37f335b72b961b509a314344e2f5e",
       "destination": "libs/http",
       "license_files": [
         {
@@ -1123,11 +1245,11 @@
         "production": [
           {
             "name": "tls",
-            "url": "git+https://github.com/baskingspot/tls#83f5630114cf624f12d26d3877720c7e4e02dda9"
+            "url": "https://baskingspot.dev/tls/v0.6.1.tar.gz"
           },
           {
             "name": "quic",
-            "url": "git+https://github.com/baskingspot/quic#0aeedbe4691c89df84d0df4f880ff0a5f62de572"
+            "url": "git+https://github.com/baskingspot/quic#fb7e808b53be831ba794806b7f0366352a7116cf"
           },
           {
             "name": "stdx",
@@ -1595,7 +1717,7 @@
       "name": "quic",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/quic.git",
-      "commit_sha": "0aeedbe4691c89df84d0df4f880ff0a5f62de572",
+      "commit_sha": "1657d6e1052162cbbec046b562fbab63ea81bd7d",
       "destination": "libs/quic",
       "license_files": [
         {
@@ -1611,8 +1733,12 @@
       "dependencies": {
         "production": [
           {
+            "name": "stdx",
+            "url": "https://baskingspot.dev/stdx/v0.6.0.tar.gz"
+          },
+          {
             "name": "tls",
-            "url": "git+https://github.com/baskingspot/tls#83f5630114cf624f12d26d3877720c7e4e02dda9"
+            "url": "https://baskingspot.dev/tls/v0.6.1.tar.gz"
           }
         ],
         "test": [],
@@ -1925,7 +2051,7 @@
       "name": "tls",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/tls.git",
-      "commit_sha": "83f5630114cf624f12d26d3877720c7e4e02dda9",
+      "commit_sha": "c26558c28d0c9783430e270e1166f63175190898",
       "destination": "libs/tls",
       "license_files": [
         {
@@ -1946,7 +2072,11 @@
         "production": [
           {
             "name": "stdx",
-            "url": "https://baskingspot.dev/stdx/v0.6.0.tar.gz"
+            "url": "https://baskingspot.dev/stdx/v0.7.0.tar.gz"
+          },
+          {
+            "name": "crypto",
+            "url": "git+https://github.com/baskingspot/crypto#af398b05ea88066e3463ecbe987b6efef3db3ebb"
           }
         ],
         "test": [
@@ -2412,7 +2542,7 @@
       "name": "ziglint",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/ziglint.git",
-      "commit_sha": "4e6aa5f1a74151a4ecce8098f88bfa6b1cf40988",
+      "commit_sha": "d24901cf438641773e60496ad50210e4fc729252",
       "destination": "tools/ziglint",
       "license_files": [
         {
@@ -2423,11 +2553,25 @@
       "third_party_notices": [],
       "compiler_baseline": {
         "zon_present": true,
-        "minimum_zig_version": "0.16.0"
+        "minimum_zig_version": "0.17.0"
       },
       "dependencies": {
-        "production": [],
-        "test": [],
+        "production": [
+          {
+            "name": "cli",
+            "url": "https://baskingspot.dev/cli/v0.4.0.tar.gz"
+          },
+          {
+            "name": "stdx",
+            "url": "https://baskingspot.dev/stdx/v0.7.0.tar.gz"
+          }
+        ],
+        "test": [
+          {
+            "name": "testingx",
+            "url": "https://baskingspot.dev/testingx/v0.6.0.tar.gz"
+          }
+        ],
         "lazy": [],
         "third_party": []
       },
