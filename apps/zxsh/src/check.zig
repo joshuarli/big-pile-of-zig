@@ -1397,7 +1397,7 @@ const ConstResult = union(enum) {
 const max_const_depth = 128;
 const max_const_steps = 100_000;
 
-const NarrowingState = union(enum) { typed: Type, inferred_present, invalidated, place_overwritten };
+const NarrowingState = union(enum) { typed: Type, error_variant: struct { family: Type, ordinal: u32 }, inferred_present, invalidated, place_overwritten };
 
 const Narrowing = struct {
     ref: Ref,
@@ -3766,7 +3766,7 @@ const Checker = struct {
             .name => |name| {
                 const binding = self.lookup(name) orelse return;
                 for (if (outcome) binding.proofs else binding.false_proofs) |fact| {
-                    if (fact.state == .inferred_present or fact.readType() != fact.declared) try self.addNarrowing(out, fact);
+                    if (fact.state == .inferred_present or fact.state == .error_variant or fact.readType() != fact.declared) try self.addNarrowing(out, fact);
                 }
             },
             .unary => |u| if (u.op == .not) try self.factsOf(u.operand, !outcome, out),
@@ -3825,6 +3825,15 @@ const Checker = struct {
                     break :blk try self.facts.table.@"union"(self.arena, rest.items);
                 };
                 try self.addNarrowing(out, .{ .ref = place.ref, .path = place.path, .state = .{ .typed = narrowed_to }, .declared = self.projectionDeclared(x.value), .mutable = place.mutable });
+            },
+            .scalar_match => |match| {
+                if (!outcome or !match.pattern_test or match.arms.len == 0) return;
+                const pattern = match.arms[0].pattern orelse return;
+                const ordinal = self.facts.scalar_error_variants.get(pattern) orelse return;
+                const family = self.facts.types[match.subject.id];
+                if (self.facts.table.desc(family) != .error_family) return;
+                const place = (try self.projection(match.subject)) orelse return;
+                try self.addNarrowing(out, .{ .ref = place.ref, .path = place.path, .state = .{ .error_variant = .{ .family = family, .ordinal = ordinal } }, .declared = self.projectionDeclared(match.subject), .mutable = place.mutable });
             },
             else => {},
         }
@@ -8991,7 +9000,15 @@ const Checker = struct {
                         @memset(dynamic_covered, false);
                         try self.checkScalarPattern(&pattern_type, arm, pattern, coverage, dynamic_covered, false, match.pattern_condition);
                         try self.facts.scalar_dynamic_enums.put(self.arena, arm, family);
-                    } else try self.checkScalarPattern(&subject, arm, pattern, coverage, covered, arm.guard == null, match.pattern_condition);
+                    } else {
+                        try self.checkScalarPattern(&subject, arm, pattern, coverage, covered, arm.guard == null, match.pattern_condition);
+                        if (match.pattern_test) if (try self.projectionProof(match.subject)) |fact| if (fact.state == .error_variant) {
+                            if (self.facts.scalar_error_variants.get(pattern)) |ordinal| if (fact.state.error_variant.family == subject and fact.state.error_variant.ordinal != ordinal) {
+                                const message = "error variant pattern does not match value type";
+                                try self.err("check.pattern-type", message, pattern.span, message);
+                            };
+                        };
+                    }
                 }
                 for (arm.alternatives) |pattern| try self.checkScalarPattern(&subject, arm, pattern, coverage, covered, arm.guard == null, match.pattern_condition);
             }
