@@ -536,7 +536,12 @@ const Parser = struct {
             if (std.mem.eql(u8, word, "fail") and self.operandFollowsOnLine() and start.end < self.source.text.len and (self.source.text[start.end] == ' ' or self.source.text[start.end] == '\t')) {
                 self.advance();
                 const value = try self.parseExpr();
-                const failed = try self.newStmt(start.join(value.span), .{ .@"fail" = value });
+                const end = switch (self.tok.tag) {
+                    .semicolon, .newline => self.tok.span,
+                    .comma => if (self.endsMatchArmBody()) self.tok.span else value.span,
+                    else => value.span,
+                };
+                const failed = try self.newStmt(start.join(end), .{ .@"fail" = value });
                 return self.parseStatementModifier(failed);
             }
             if (std.mem.eql(u8, word, "assert")) return self.parseAssert();
