@@ -11,7 +11,7 @@ const CipherSuite13 = @import("../cipher_suite.zig").CipherSuite;
 
 pub const Hash = enum { sha256, sha384 };
 
-pub fn hashType(hash: Hash) type {
+pub fn HashType(hash: Hash) type {
     return switch (hash) {
         .sha256 => backend.sha2.Sha256,
         .sha384 => backend.sha2.Sha384,
