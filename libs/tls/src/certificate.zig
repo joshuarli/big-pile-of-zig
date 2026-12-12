@@ -20,7 +20,7 @@ const certificate_policy = @import("certificate_policy.zig");
 pub const LeafUsage = certificate_policy.LeafUsage;
 pub const Policy = certificate_policy.Policy;
 pub const PolicyError = certificate_policy.PolicyError;
-const Certificate = @import("certificate_parser.zig");
+const Certificate = @import("CertificateParser.zig");
 const ecdsa = @import("crypto/ecdsa.zig");
 const extension_type = @import("extension_type.zig");
 const ExtensionType = extension_type.ExtensionType;
@@ -570,7 +570,7 @@ fn verifyIssuerNameConstraints(
 /// `pub_key` is the leaf certificate's SubjectPublicKey bits: a SEC1 point for
 /// ECDSA, an RSAPublicKey for RSA. Every scheme tls accepts for CertificateVerify
 /// verifies here, on in-tree primitives rather than the crypto backend:
-/// std.crypto for ECDSA, and the RSA module in `certificate_parser.zig` for
+/// std.crypto for ECDSA, and the RSA module in `CertificateParser.zig` for
 /// RSASSA-PSS. That module's PSS verifier had no caller before this path, so
 /// #183 is where it starts to run. No libcrypto call is reachable from here,
 /// so a peer cannot exercise the C backend through a signature. RFC 8446 §4.4.3.
@@ -2477,7 +2477,7 @@ test "certificate_policy.verifyServerAuth: RSA PKCS1 SHA-256 certificate signatu
 // RFC 8446 §4.4.2.2 vs §4.4.3 — the certificate-chain signature algorithm
 // (signature_algorithms_cert) is independent of the CertificateVerify scheme.
 // Ed25519 chain signatures are verified via std.crypto.sign.Ed25519 in
-// certificate_parser.zig, so .ed25519 is advertised in the backend's
+// CertificateParser.zig, so .ed25519 is advertised in the backend's
 // certificate_signature_schemes even though certificate_verify_schemes omits it.
 test "certificate_policy: Ed25519 chain signature algorithm accepted when advertised" {
     const schemes = [_]SignatureScheme{.ed25519};

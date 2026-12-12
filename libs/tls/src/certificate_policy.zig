@@ -5,7 +5,7 @@ const std = @import("std");
 const mem = std.mem;
 const testing = std.testing;
 const backend = @import("crypto/backend.zig");
-const Certificate = @import("certificate_parser.zig");
+const Certificate = @import("CertificateParser.zig");
 const SignatureScheme = @import("signature_scheme.zig").SignatureScheme;
 
 pub const PolicyError = error{

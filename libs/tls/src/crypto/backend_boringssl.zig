@@ -54,7 +54,7 @@ pub const capabilities = struct {
     // certificate-chain signature algorithm (cert-to-cert), which is
     // independent of the CertificateVerify scheme (§4.4.3). Ed25519 chain
     // signatures are verified via std.crypto.sign.Ed25519 in
-    // certificate_parser.zig, not the backend seam, so they are advertised
+    // CertificateParser.zig, not the backend seam, so they are advertised
     // here even though certificate_verify_schemes omits ed25519.
     pub const certificate_signature_schemes: []const SignatureScheme = mldsa_chain_schemes(&.{
         .rsa_pkcs1_sha256,

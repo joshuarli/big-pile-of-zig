@@ -3,7 +3,7 @@
 //! This backend is for development and iteration, not production. No performance
 //! comparison against libcrypto or independent security review exists.
 //! ML-KEM-1024, RSA signing, and encrypted PEM remain unsupported. RSA
-//! verification runs in `certificate_parser.zig`, outside this seam.
+//! verification runs in `CertificateParser.zig`, outside this seam.
 const std = @import("std");
 const crypto = std.crypto;
 const mem = std.mem;
@@ -11,7 +11,7 @@ const testing = std.testing;
 const assert = std.debug.assert;
 
 const CipherSuite = @import("../cipher_suite.zig").CipherSuite;
-const Certificate = @import("../certificate_parser.zig");
+const Certificate = @import("../CertificateParser.zig");
 const ParameterSet = @import("mlkem_parameters.zig").ParameterSet;
 const SignatureScheme = @import("../signature_scheme.zig").SignatureScheme;
 const MldsaParameterSet = @import("mldsa_parameters.zig").ParameterSet;

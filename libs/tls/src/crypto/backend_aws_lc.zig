@@ -53,7 +53,7 @@ pub const capabilities = struct {
     // certificate-chain signature algorithm (cert-to-cert), which is
     // independent of the CertificateVerify scheme (§4.4.3). Ed25519 chain
     // signatures are verified via std.crypto.sign.Ed25519 in
-    // certificate_parser.zig, not the backend seam, so they are advertised
+    // CertificateParser.zig, not the backend seam, so they are advertised
     // here even though certificate_verify_schemes omits ed25519. These are
     // declared here, not reexported from OpenSSL, so AWS-LC can diverge when
     // provider/FIPS version probing says it must.

@@ -73,7 +73,7 @@ Certificate signature verification and ECDSA signature arithmetic are not
 part of that seam. CertificateVerify and certificate-chain signatures verify
 in-tree:
 ECDSA through `std.crypto`, RSA-PSS and RSA PKCS#1 v1.5 through the module in
-`certificate_parser.zig`, and Ed25519 chain signatures through `std.crypto`.
+`CertificateParser.zig`, and Ed25519 chain signatures through `std.crypto`.
 ML-DSA chain signatures are the exception (#245): they call `crypto.mldsa.verify`,
 which runs in the linked provider on OpenSSL, AWS-LC, and BoringSSL, and in
 `std.crypto.sign.mldsa` on native.
