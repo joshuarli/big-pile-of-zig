@@ -3977,8 +3977,8 @@ pub const rsa = struct {
             // Reject modulus below 512 bits.
             // 512-bit RSA was factored in 1999, so this limit barely means anything,
             // but establish some limit now to ratchet in what we can.
-            const _n = Modulus.fromBytes(modulus_bytes, .big) catch return error.CertificatePublicKeyInvalid;
-            if (_n.bits() < 512) return error.CertificatePublicKeyInvalid;
+            const modulus = Modulus.fromBytes(modulus_bytes, .big) catch return error.CertificatePublicKeyInvalid;
+            if (modulus.bits() < 512) return error.CertificatePublicKeyInvalid;
 
             // Exponent must be odd and greater than 2.
             // Also, it must be less than 2^32 to mitigate DoS attacks.
@@ -3995,14 +3995,14 @@ pub const rsa = struct {
             while (e_offset < pub_bytes.len and pub_bytes[e_offset] == 0) : (e_offset += 1) {}
             const e_bytes = pub_bytes[e_offset..];
             if (e_bytes.len == 0 or e_bytes.len > 4) return error.CertificatePublicKeyInvalid;
-            const _e = Fe.fromBytes(_n, e_bytes, .big) catch return error.CertificatePublicKeyInvalid;
-            if (!_e.isOdd()) return error.CertificatePublicKeyInvalid;
-            const e_v = _e.toPrimitive(u32) catch return error.CertificatePublicKeyInvalid;
+            const exponent = Fe.fromBytes(modulus, e_bytes, .big) catch return error.CertificatePublicKeyInvalid;
+            if (!exponent.isOdd()) return error.CertificatePublicKeyInvalid;
+            const e_v = exponent.toPrimitive(u32) catch return error.CertificatePublicKeyInvalid;
             if (e_v < 2) return error.CertificatePublicKeyInvalid;
 
             return .{
-                .n = _n,
-                .e = _e,
+                .n = modulus,
+                .e = exponent,
             };
         }
 
