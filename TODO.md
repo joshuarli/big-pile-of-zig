@@ -7,7 +7,7 @@ Next: 312
 
 - **Area:** Campaign tooling
 - **Where:** zig launcher, build.zig, apps/zxsh/build.zig, scripts/zxsh-parity.py
-- **Problem:** Measured 2026-12-05 on a 10-core Mac with a dozen lanes: a fresh worktree at the commit the integration checkout had built, sharing ZIG_LOCAL_CACHE_DIR, took 147 s for its first zxsh build against 5 s for an in-place rebuild, so identical sources in another worktree miss the Zig cache. Every edit recompiles zxsh as one unit. Load average reached 80 and the full gate took over 25 minutes instead of 14. The owner asks whether `kache` can cache Zig compilation and whether the worktree optimizations of the custom git build apply.
+- **Problem:** Blocked: the owner deferred all performance work on 2026-12-12; unblock when the owner resumes performance work. Measured 2026-12-05 on a 10-core Mac with a dozen lanes: a fresh worktree at the commit the integration checkout had built, sharing ZIG_LOCAL_CACHE_DIR, took 147 s for its first zxsh build against 5 s for an in-place rebuild, so identical sources in another worktree miss the Zig cache. Every edit recompiles zxsh as one unit. Load average reached 80 and the full gate took over 25 minutes instead of 14. The owner asks whether `kache` can cache Zig compilation and whether the worktree optimizations of the custom git build apply.
 - **Recommendation:** Measure the loop (first build, rebuild after one edit, test binary, app tests, paired selection, progress gate), find why a second worktree misses and make it hit, evaluate the self-hosted backend and incremental compilation for the development loop, evaluate kache for Zig, and parallelize or reuse runner work where that is safe. Gates keep building and checking exactly what they do now.
 - **Fix with:** make-it-fast
 - **Effort:** L
@@ -79,7 +79,7 @@ Next: 312
 
 - **Area:** XSH campaign Z5
 - **Where:** apps/zxsh/src/eval.zig list comprehension and bytes.concat; core/tests/test-gnu-cut.xsh
-- **Problem:** Found by the native-runner lane at 2c92eebef: `let boundary = bytes.concat([b"a" for _ in range(262143)])` inside a test passes in Rust xsht and exceeds a 5 s limit in the debug zxsht, so the first case of core/tests/test-gnu-cut.xsh hits the 120 s file watchdog and the file is rejected. The cost is not yet attributed between the comprehension, the list growth and bytes.concat.
+- **Problem:** Blocked: the owner deferred all performance work on 2026-12-12; unblock when the owner resumes performance work. Found by the native-runner lane at 2c92eebef: `let boundary = bytes.concat([b"a" for _ in range(262143)])` inside a test passes in Rust xsht and exceeds a 5 s limit in the debug zxsht, so the first case of core/tests/test-gnu-cut.xsh hits the 120 s file watchdog and the file is rejected. The cost is not yet attributed between the comprehension, the list growth and bytes.concat.
 - **Recommendation:** Measure each of the three steps at 1e4, 1e5 and 262143 elements in debug and release builds, find the superlinear one, fix it, and pin a bounded-time app test.
 - **Fix with:** make-it-fast
 - **Effort:** S
@@ -268,7 +268,7 @@ Next: 312
 
 - **Area:** XSH campaign Z5
 - **Where:** apps/zxsh/src/lower.zig place assignment (list_place_get, list_concat, list_set)
-- **Problem:** `buckets[slot] += [item]` lowers to list_place_get into a temporary, list_concat into a new temporary and list_set back, so the inner list is shared with its parent during the concat and every append copies it. core/split.xsh round_robin appends every input line that way: `split -n r/1` over 10,240 lines of 32 bytes takes 2.3 s in a Debug zxsh and 1.2 s in ReleaseSafe, against 0.16 s for Rust XSH (the sample is dominated by Machine.newList, memset and release). core/tests/test-uu-split-1.xsh::test_uu_split_filter_broken_pipe runs that command with a 5 s process timeout; under the native runner's 12 workers on macOS it timed out in 2 of about 10 runs (err: timeout: process timed out at core/tests/support/uu.xsh:189), so the full native run intermittently reports 1 differ. Present at least since 6d2abc90; not caused by the BPOZ-307 fixes.
+- **Problem:** Blocked: the owner deferred all performance work on 2026-12-12; unblock when the owner resumes performance work. `buckets[slot] += [item]` lowers to list_place_get into a temporary, list_concat into a new temporary and list_set back, so the inner list is shared with its parent during the concat and every append copies it. core/split.xsh round_robin appends every input line that way: `split -n r/1` over 10,240 lines of 32 bytes takes 2.3 s in a Debug zxsh and 1.2 s in ReleaseSafe, against 0.16 s for Rust XSH (the sample is dominated by Machine.newList, memset and release). core/tests/test-uu-split-1.xsh::test_uu_split_filter_broken_pipe runs that command with a 5 s process timeout; under the native runner's 12 workers on macOS it timed out in 2 of about 10 runs (err: timeout: process timed out at core/tests/support/uu.xsh:189), so the full native run intermittently reports 1 differ. Present at least since 6d2abc90; not caused by the BPOZ-307 fixes.
 - **Recommendation:** Move the element out of its parent for the duration of the compound update (a take that leaves the slot empty, then list_set), so list_concat can append in place when the element is uniquely owned; add a paired case and a timing-insensitive app test that counts element copies.
 - **Fix with:** make-it-fast
 - **Effort:** M
@@ -421,7 +421,7 @@ Next: 312
 
 - **Area:** XSH campaign Z7
 - **Where:** apps/zxsh/src/eval.zig, apps/zxsh/src/lower.zig
-- **Problem:** Measured 2026-12-06 with the debug-profile zxsh the campaign builds against the verification-profile Rust xsh: `bytes.concat([b"a" for _ in range(262143)])` takes 0.49 s against 0.09 s; core/cut.xsh on one 256 KiB line takes 3.7 s against 2.0 s with `-d é -f2` and 7.8 s against 3.7 s with `-c4`. core/tests/test-gnu-cut.xsh needed concurrent tests (BPOZ-183) to fit the 120 s native limit and still takes 34.7 s against 20.8 s.
+- **Problem:** Blocked: the owner deferred all performance work on 2026-12-12; unblock when the owner resumes performance work. Measured 2026-12-06 with the debug-profile zxsh the campaign builds against the verification-profile Rust xsh: `bytes.concat([b"a" for _ in range(262143)])` takes 0.49 s against 0.09 s; core/cut.xsh on one 256 KiB line takes 3.7 s against 2.0 s with `-d é -f2` and 7.8 s against 3.7 s with `-c4`. core/tests/test-gnu-cut.xsh needed concurrent tests (BPOZ-183) to fit the 120 s native limit and still takes 34.7 s against 20.8 s.
 - **Recommendation:** First measure a release-mode zxsh on the same three inputs: the campaign binaries are Debug builds, and that alone may explain the gap. If a gap remains, profile the comprehension loop (list_extend of a one-item list per element in lower.zig) and the byte-indexing path.
 - **Fix with:** make-it-fast
 - **Effort:** M

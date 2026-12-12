@@ -211,15 +211,16 @@ when they block a campaign ticket.
 
 The owner set these on 2026-12-05. They hold until the owner changes them.
 
-- **Routing.** Lanes run in the Codex CLI: `gpt-6.2-astra` at high effort for
-  the hardest slices only, `gpt-6.2-sol` at high effort for expert slices, and
-  `gpt-6.1-terra` at high effort for worker slices (the newest Terra the CLI
-  lists; the owner named 6.2). Native Claude lanes are
-  used sparingly and become the default again only when Codex usage runs out.
-  Codex usage ran out on 2026-12-05 and resets on 2026-12-12: until then lanes
-  are native Claude subagents on Opus at medium effort, the owner's earlier
-  setting for native lanes.
+- **Routing.** Lanes run in the Codex CLI with the owner's tiers of 2026-12-12:
+  `gpt-6.2-sol` at medium effort for worker slices, `gpt-6.3-astra` at medium
+  effort for expert slices and at high effort for the hardest slices only.
+  `gpt-6.1-terra` and `gpt-6.2-astra` are banned: in that day's lanes Terra
+  stopped early with work left five times, and a same-task comparison on
+  BPOZ-184 and BPOZ-193 is recorded in `~/usr/docs/model-profiles.md`. Codex's
+  content filter refuses work that reads fuzzer crash output or network
+  protocol failures; such lanes run as native Claude subagents instead.
   The integrator is the only Fable session; no lane runs on Fable.
+
 - **Driving Codex.** `codex exec -C <worktree> -m <model> -c
   'model_reasoning_effort="<effort>"' --json -o <last-message file> - < <brief>`
   runs one lane to its final report, and `codex exec resume <thread id>`
@@ -228,15 +229,23 @@ The owner set these on 2026-12-05. They hold until the owner changes them.
 - **Capacity.** The integration host has 10 cores. Size the number of lanes so
   that builds and gates still finish: a gate that times out from load proves
   nothing.
-- **Lane checks.** A lane runs its own paired cases, the native files it owns
+- **Lane checks.** A lane runs its own paired cases, the whole paired selection
+  at the gate's default diagnostic level, the native files it owns
   (`--native-only`), the app tests and `./zig build check lint`. It also runs
   the sweep on its base and final builds, and may not add a divergent file,
   and the whole native inventory once on its final build: no test may differ,
-  no file may be rejected, and the run may not stop. The Z5 lanes that ran
-  only their own files left 20 divergent swept files and eight failing native
-  files for integration (BPOZ-306, BPOZ-307). A lane does not run
-  `./zig build zxsh-parity` and does not commit `passing.txt` or
-  `frontier.tsv`.
+  no file may be rejected, and the run may not stop. A file that a change makes
+  reachable counts: when it starts to differ, the lane fixes it or refuses the
+  construct again. The Z5 lanes that ran only their own files left 20
+  divergent swept files and eight failing native files for integration
+  (BPOZ-306, BPOZ-307). A lane does not run `./zig build zxsh-parity` and does
+  not commit `passing.txt` or `frontier.tsv`.
+- **Host load.** Lanes take builds and full native runs through the
+  integrator's slot wrappers, which hold four build and two native slots and
+  give each worktree its own `ZIG_GLOBAL_CACHE_DIR`: concurrent builds sharing
+  `~/.cache/zig` deadlocked for two hours on 2026-12-12. Full runs under a
+  load average above about 30 time out in `dd`, `od`, `tee`, `chmod` and
+  `stat`; the integrator pauses the slots before a gate.
 - **Integration.** The integrator merges finished lanes in batches,
   regenerates both ratchets, and runs `./zig build zxsh-parity` on the clean
   batch head. The batch head is what meets the `zxsh-progress` line of the
