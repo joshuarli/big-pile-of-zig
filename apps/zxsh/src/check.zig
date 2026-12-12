@@ -6787,6 +6787,7 @@ const Checker = struct {
                 } else blk: {
                     const kind = unparen(stmt.kind.expr).kind;
                     if (stmt.kind.expr.kind == .paren and kind == .name) break :blk try self.checkOperand(stmt.kind.expr);
+                    if (kind == .record_spread and self.facts.table.view().isOptional(ret)) break :blk try self.checkExprExpected(stmt.kind.expr, self.facts.table.view().present(ret));
                     const contextual = kind == .scalar_match or (kind == .record_spread and self.facts.table.view().isRecord(ret)) or (kind == .if_expr and (self.facts.table.view().isOptional(ret) or self.facts.table.view().isUnion(ret))) or
                         ((kind == .record or kind == .record_spread or kind == .block) and opaqueRecordLiteralMessage(ret) != null) or
                         (contextualResultConstructor(stmt.kind.expr) and (self.facts.table.desc(ret) == .result or self.facts.table.desc(ret) == .typed_result));
@@ -7692,6 +7693,7 @@ const Checker = struct {
                         self.list_expected = if ((a.op == .add or a.op == .set) and self.isList(ty)) try self.solver.substitute(ty, &.{}, &.{}) else ty;
                     }
                     const kind = unparen(a.value).kind;
+                    if (a.op == .set and self.isResultType(ty) and contextualResultConstructor(a.value)) expected = ty;
                     if (a.op == .set and (kind == .scalar_match or (kind == .record_spread and self.facts.table.view().isRecord(ty)) or (kind == .if_expr and (self.isList(ty) or self.facts.table.view().isRecord(ty))) or self.facts.table.desc(self.facts.table.view().present(ty)) == .callable)) expected = ty;
                 }
                 const saved_accumulator_operand = self.integer_accumulator_operand;
@@ -8065,6 +8067,7 @@ const Checker = struct {
                             };
                             break :blk try self.checkExprExpected(v, context);
                         }
+                        if (node.kind == .record_spread and self.facts.table.view().isOptional(self.ctx.ret)) break :blk try self.checkExprExpected(v, self.facts.table.view().present(self.ctx.ret));
                         const contextual_branch = (node.kind == .record_spread and self.facts.table.view().isRecord(self.ctx.ret)) or (node.kind == .if_expr and (self.isList(self.ctx.ret) or self.facts.table.view().isOptional(self.ctx.ret) or self.facts.table.view().isUnion(self.ctx.ret))) or
                             ((node.kind == .record or node.kind == .record_spread or node.kind == .block) and opaqueRecordLiteralMessage(self.ctx.ret) != null) or
                             (contextualResultConstructor(v) and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result));
