@@ -4161,7 +4161,7 @@ const Parser = struct {
         } else return null;
         const next = probe.next();
         const operand = switch (next.tag) {
-            .dot, .bang, .string, .fstring, .int => true,
+            .dot, .bang, .minus, .string, .fstring, .int => true,
             .ident => operation == .where or probe.next().tag == .lparen,
             else => false,
         };
@@ -4446,7 +4446,7 @@ const Parser = struct {
             },
         };
         const shaped = try self.newExpr(source.span.join(stage), .{ .shape_pipeline = .{ .source = source, .stage = stage, .operator = operator } });
-        return if (self.tok.tag == .dot) self.parsePostfixOn(shaped, .all) else shaped;
+        return if (self.tok.tag == .dot or self.tok.tag == .lbracket) self.parsePostfixOn(shaped, .all) else shaped;
     }
 
     fn parseBatchOptions(self: *Parser, args: Args, pipe: Span) Error!ast.BatchStage {
@@ -4465,7 +4465,8 @@ const Parser = struct {
             }
         } else if (args.positional.len == 1 and args.named.len == 0 and args.positional[0].kind == .named_spread) {
             const record = args.positional[0].kind.named_spread;
-            if (record.kind != .record or record.kind.record.len > values.len) return self.unsupported(pipe, refusal);
+            if (record.kind != .record) return .{ .spread = args.positional[0] };
+            if (record.kind.record.len > values.len) return self.unsupported(pipe, refusal);
             for (record.kind.record) |field| {
                 const option = std.meta.stringToEnum(ast.BatchOption, field.name) orelse return self.unsupported(pipe, refusal);
                 if (field.path_tail.len != 0) return self.unsupported(pipe, refusal);
@@ -4478,7 +4479,7 @@ const Parser = struct {
             if (seen.contains(arg.option)) return self.unsupported(pipe, refusal);
             seen.insert(arg.option);
         }
-        return .{ .arguments = try self.arena.dupe(ast.BatchArgument, values[0..count]), .configured = count != 1 or values[0].option == .max_argv };
+        return .{ .arguments = try self.arena.dupe(ast.BatchArgument, values[0..count]) };
     }
 
     const BufferAdapter = enum { bytes, json, text };
@@ -4650,9 +4651,10 @@ const Parser = struct {
         }
         const key = if (by != null) try self.parseKeyCallback(named_key, name, pipe, &end) else null;
         if (self.tok.tag == .dot or self.tok.tag == .minus) return self.unsupported(pipe, "the `|>` operator");
-        return self.newExpr(source.span.join(end), .{ .sort_pipeline = .{
+        const sorted = try self.newExpr(source.span.join(end), .{ .sort_pipeline = .{
             .source = source, .stage = name.join(end), .descending = descending, .key = key,
         } });
+        return if (self.tok.tag == .lbracket) self.parsePostfixOn(sorted, .all) else sorted;
     }
 
     fn parseKeyCallback(self: *Parser, named: ?*ast.Expr, stage: Span, pipe: Span, end: *Span) Error!ast.KeyCallback {
@@ -4782,9 +4784,10 @@ const Parser = struct {
         var end = start;
         const callback = try self.parseKeyCallback(null, start, pipe, &end);
         if (self.tok.tag == .dot) return self.unsupported(pipe, "the `|>` operator");
-        return self.newExpr(source.span.join(end), .{ .parallel_pipeline = .{
+        const mapped = try self.newExpr(source.span.join(end), .{ .parallel_pipeline = .{
             .source = source, .stage = start.join(end), .jobs = jobs, .callback = callback,
         } });
+        return if (self.tok.tag == .lbracket) self.parsePostfixOn(mapped, .all) else mapped;
     }
 
     fn isStreamStageName(namespace: []const u8, member: []const u8) bool {
@@ -4966,8 +4969,13 @@ const Parser = struct {
                     self.advance();
                     if (self.tok.tag != .lparen) return self.unsupported(operator, "the `|>` operator");
                     const args = try self.parseArgs(name);
-                    if (args.positional.len != 1 or args.named.len != 0) return self.unsupported(operator, "the `|>` operator");
-                    lhs = try self.newExpr(lhs.span.join(args.close), .{ .take_stream = .{ .source = lhs, .limit = args.positional[0], .stage = name.join(args.close) } });
+                    const limit = if (args.positional.len == 1 and args.named.len == 0)
+                        args.positional[0]
+                    else if (args.positional.len == 0 and args.named.len == 1 and std.mem.eql(u8, args.named[0].name, "count"))
+                        args.named[0].value
+                    else
+                        return self.unsupported(operator, "the `|>` operator");
+                    lhs = try self.newExpr(lhs.span.join(args.close), .{ .take_stream = .{ .source = lhs, .limit = limit, .stage = name.join(args.close) } });
                     if ((self.tok.tag == .question and self.tok.span.start == args.close.end) or self.tok.tag == .lbracket or self.memberFollows()) {
                         lhs = try self.parsePostfixOn(lhs, .all);
                     }

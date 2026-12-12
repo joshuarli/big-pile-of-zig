@@ -272,7 +272,7 @@ pub const ShapeStage = union(enum) {
 
 pub const BatchOption = enum { count, max_bytes, max_argv };
 pub const BatchArgument = struct { option: BatchOption, value: *Expr };
-pub const BatchStage = struct { arguments: []const BatchArgument, configured: bool };
+pub const BatchStage = union(enum) { arguments: []const BatchArgument, spread: *Expr };
 
 pub const RangeBound = struct { kind: enum { start, end }, value: *Expr };
 

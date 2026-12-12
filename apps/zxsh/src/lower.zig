@@ -1250,16 +1250,11 @@ const Lowerer = struct {
         defer if (streamed) {
             self.cleanup_depth -= 1;
         };
-        const host_stream = if (streamed) try self.openHostStream(count.source, where) else null;
-        const source = if (host_stream) |stream| stream.cursor else blk: {
-            const saved = try self.temp(self.typeOf(count.source));
-            try self.copyInto(saved, try self.expr(count.source));
-            break :blk saved;
-        };
+        const input = try self.shapeInput(count.source, self.pipelineStream(count.source.id), where);
         try self.emit(.{ .op = .map_new, .a = result, .b = try self.list(&.{}) });
         const one = try self.constInt(1);
         const item = self.keyStageLayout(expression.id).item;
-        const iteration = try self.beginKeyIteration(source, if (host_stream) |stream| stream.next else null, item, where);
+        const iteration = try self.beginKeyIteration(input.slot, input.next, item, where);
         const projected = try self.blockValue(count.key.body);
         const key = if (self.slots.items[projected] == .str) projected else blk: {
             const text = try self.temp(.str);
@@ -1575,7 +1570,7 @@ const Lowerer = struct {
         const ty = self.typeOf(expression);
         const output = try self.temp(ty);
         switch (stage.operator) {
-            .batch => |batch| try self.batchShape(input, batch, output, source_span, where),
+            .batch => |batch| try self.batchShape(input, batch, output, source_span, if (batch == .spread) try self.span(expression.span) else where),
             .drop => |count| {
                 const amount = try self.expr(count);
                 const zero = try self.constInt(0);
@@ -1720,14 +1715,26 @@ const Lowerer = struct {
 
     fn batchShape(self: *Lowerer, input: ShapeInput, batch: ast.BatchStage, output: u32, source_span: u32, where: u32) Error!void {
         var limits = [_]u32{ ir.none, ir.none, ir.none };
-        for (batch.arguments) |arg| {
-            const ty: ir.Type = if (arg.option == .max_argv) .bool else .int;
-            const saved = try self.temp(ty);
-            try self.copyInto(saved, try self.expr(arg.value));
-            limits[@intFromEnum(arg.option)] = saved;
+        switch (batch) {
+            .arguments => |args| for (args) |arg| {
+                const ty: ir.Type = if (arg.option == .max_argv) .bool else .int;
+                const saved = try self.temp(ty);
+                try self.copyInto(saved, try self.expr(arg.value));
+                limits[@intFromEnum(arg.option)] = saved;
+            },
+            .spread => |spread| {
+                const record = try self.expr(spread.kind.named_spread);
+                for (self.facts.table.desc(self.slots.items[record]).record, 0..) |field, index| {
+                    const option = std.meta.stringToEnum(ast.BatchOption, field.name).?;
+                    const slot = try self.temp(field.ty);
+                    try self.emit(.{ .op = .field_get, .a = slot, .b = record, .c = @intCast(index), .span = where });
+                    limits[@intFromEnum(option)] = slot;
+                }
+            },
         }
+        const configured = limits[2] != ir.none or (limits[0] != ir.none and limits[1] != ir.none);
         const argv = try self.temp(.int);
-        try self.emit(.{ .op = .batch_limits, .a = argv, .b = try self.list(&limits), .c = @intFromBool(batch.configured), .span = where });
+        try self.emit(.{ .op = .batch_limits, .a = argv, .b = try self.list(&limits), .c = @intFromBool(configured), .span = where });
         try self.emit(.{ .op = .list_new, .a = output, .b = try self.list(&.{}) });
         const byte_count = try self.constInt(0);
         const source = if (input.next == null) try self.shapeList(input.slot, where) else input.slot;
@@ -2288,6 +2295,41 @@ const Lowerer = struct {
             }
         }
         return dst;
+    }
+
+    fn envInt(self: *Lowerer, expression: *const ast.Expr, dst: u32, spans: u32) Error!void {
+        const args = expression.kind.method.args;
+        const name = try self.expr(args[0]);
+        const fallback = if (args.len == 2) try self.expr(args[1]) else try self.constInt(0);
+        try self.emit(.{ .op = .env_int, .a = dst, .b = name, .c = fallback, .span = spans });
+    }
+
+    fn testScript(self: *Lowerer, expression: *const ast.Expr, dst: u32, spans: u32) Error!void {
+        const plan = self.facts.test_scripts.get(expression.id).?;
+        var operands: [9]u32 = @splat(ir.none);
+        var remaining = [_]?*const ast.Expr{ plan.ctx, plan.source, plan.status, plan.stdout, plan.stderr, plan.args, plan.name, plan.env, plan.stdin };
+        for (0..remaining.len) |_| {
+            var next: ?usize = null;
+            for (remaining, 0..) |arg, i| {
+                if (arg) |a| if (next == null or a.span.start < remaining[next.?].?.span.start) {
+                    next = i;
+                };
+            }
+            const i = next orelse break;
+            operands[i] = try self.expr(remaining[i].?);
+            remaining[i] = null;
+        }
+        const extended = plan.env != null or plan.stdin != null;
+        const kind: u32 = if (plan.expect) 1 else if (extended and plan.xsh) 2 else 0;
+        const result = self.facts.table.desc(self.slots.items[dst]) == .result;
+        try self.emit(.{
+            .op = if (extended) .test_script_io else .test_script,
+            .a = dst,
+            .b = try self.list(if (extended) &operands else operands[0..7]),
+            .c = kind,
+            .d = if (result and plan.expect) @intFromEnum(self.facts.assertion_error.?) else ir.none,
+            .span = spans,
+        });
     }
 
     fn testTemp(self: *Lowerer, e: *const ast.Expr, dst: u32, spans: u32) Error!void {
@@ -3323,20 +3365,25 @@ const Lowerer = struct {
         if (self.recovery) |scope| if (scope.retry and ast.literalBool(cond_expr) == false) {
             return self.failAssertion(cond_expr, message, .condition);
         };
-        if (cond_expr.kind == .binary) switch (cond_expr.kind.binary.op) {
-            .@"and" => return self.assertConjunction(cond_expr, cond_expr, message, 0),
-            .@"or" => return self.orAssertion(cond_expr, message),
-            else => {},
-        };
-        const observed = try self.assertionOperand(cond_expr);
+        var condition = cond_expr;
+        while (condition.kind == .paren) condition = condition.kind.paren;
+        const compound = condition.kind == .binary and condition.kind.binary.op.isBoolean();
+        const reached = if (compound) try self.constStr("") else ir.none;
+        const observed = if (compound)
+            AssertionOperand{ .slot = try self.assertionCondition(condition, reached), .operands = null }
+        else
+            try self.assertionOperand(condition);
         const branch = self.here();
         try self.emit(.{ .op = .branch, .a = observed.slot });
         self.body.items[branch].c = self.here();
-        try self.failAssertion(cond_expr, message, if (observed.comparison) |detail| .{ .operands = detail.operands } else .condition);
+        const detail: ir.AssertionDetail = if (compound) .{ .reached = reached } else if (observed.operands) |pair| .{ .operands = pair } else .condition;
+        try self.failAssertion(cond_expr, message, detail);
         self.body.items[branch].b = self.here();
     }
 
-    fn assertionOperand(self: *Lowerer, operand: *const ast.Expr) Error!struct { slot: u32, comparison: ?ir.AssertionComparison } {
+    const AssertionOperand = struct { slot: u32, operands: ?ir.AssertionOperands };
+
+    fn assertionOperand(self: *Lowerer, operand: *const ast.Expr) Error!AssertionOperand {
         if (operand.kind == .binary) {
             const comparison = operand.kind.binary;
             if (comparison.op.isEquality() or comparison.op.isOrdering() or comparison.op.isMembership()) {
@@ -3345,15 +3392,54 @@ const Lowerer = struct {
                 const right = try self.dataExpr(comparison.rhs);
                 return .{
                     .slot = if (operand.isEmptyListMembership()) try self.emptyMembership(comparison.op) else try self.compare(comparison.op, left, right),
-                    .comparison = .{
-                        .operands = .{ .left = left, .right = right },
-                        .operator = try self.string(comparison.op.text()),
-                        .kind = if (comparison.op.isOrdering()) .ordering else if (comparison.op.isMembership()) .membership else .equality,
-                    },
+                    .operands = .{ .left = left, .right = right },
                 };
             }
         }
-        return .{ .slot = try self.expr(operand), .comparison = null };
+        return .{ .slot = try self.expr(operand), .operands = null };
+    }
+
+    fn assertionCondition(self: *Lowerer, condition: *const ast.Expr, reached: u32) Error!u32 {
+        if (condition.kind == .paren) return self.assertionCondition(condition.kind.paren, reached);
+        if (condition.kind == .binary and condition.kind.binary.op.isBoolean()) {
+            const operation = condition.kind.binary;
+            const result = try self.temp(.bool);
+            try self.copyInto(result, try self.assertionCondition(operation.lhs, reached));
+            const branch = self.here();
+            try self.emit(.{ .op = .branch, .a = result });
+            if (operation.op == .@"and") {
+                self.body.items[branch].c = self.here();
+                try self.emit(.{ .op = .assert_skip_detail, .a = reached, .b = reached });
+            }
+            const skipped = self.here();
+            try self.emit(.{ .op = .jump });
+            if (operation.op == .@"and") {
+                self.body.items[branch].b = self.here();
+                try self.copyInto(result, try self.assertionCondition(operation.rhs, reached));
+            } else {
+                self.body.items[branch].b = skipped;
+                self.body.items[branch].c = self.here();
+                const left_detail = try self.temp(.str);
+                try self.copyInto(left_detail, reached);
+                try self.copyInto(result, try self.assertionCondition(operation.rhs, reached));
+                const joined = self.here();
+                try self.emit(.{ .op = .branch, .a = result, .c = joined + 1 });
+                try self.emit(.{ .op = .assert_join_detail, .a = reached, .b = left_detail, .c = reached });
+                self.body.items[joined].b = self.here();
+            }
+            self.patchTarget(skipped, self.here());
+            return result;
+        }
+        const observed = try self.assertionOperand(condition);
+        const branch = self.here();
+        try self.emit(.{ .op = .branch, .a = observed.slot, .c = branch + 1 });
+        if (observed.operands) |pair| {
+            try self.emit(.{ .op = .assert_compare_detail, .a = reached, .b = pair.left, .c = pair.right, .d = @intFromEnum(condition.kind.binary.op) });
+        } else {
+            try self.copyInto(reached, try self.constStr(""));
+        }
+        self.body.items[branch].b = self.here();
+        return observed.slot;
     }
 
     fn failAssertion(self: *Lowerer, cond: *const ast.Expr, message: ?*const ast.Expr, detail: ir.AssertionDetail) Error!void {
@@ -3367,50 +3453,6 @@ const Lowerer = struct {
         if (self.recovery) |recovery| {
             try self.emit(.{ .op = .assert_capture, .a = recovery.result, .b = info, .d = if (recovery.retry) ir.retry_propagation else ir.none, .c = @intFromEnum(self.facts.assertion_error.?), .span = try self.span(at) });
         } else try self.emit(.{ .op = .assert, .b = info, .span = try self.span(at) });
-    }
-
-    fn assertConjunction(self: *Lowerer, cond: *const ast.Expr, leaf: *const ast.Expr, message: ?*const ast.Expr, skipped: usize) Error!void {
-        switch (leaf.kind) {
-            .paren => |inner| return self.assertConjunction(cond, inner, message, skipped),
-            .binary => |conjunction| if (conjunction.op == .@"and") {
-                try self.assertConjunction(cond, conjunction.lhs, message, skipped + 1);
-                return self.assertConjunction(cond, conjunction.rhs, message, skipped);
-            },
-            else => {},
-        }
-        const observed = try self.assertionOperand(leaf);
-        const branch = self.here();
-        try self.emit(.{ .op = .branch, .a = observed.slot });
-        self.body.items[branch].c = self.here();
-        const detail: ir.AssertionDetail = if (skipped != 0)
-            .{ .short_circuit = .{ .comparison = observed.comparison, .skipped = skipped } }
-        else if (observed.comparison) |comparison|
-            .{ .comparison = comparison }
-        else
-            .condition;
-        try self.failAssertion(cond, message, detail);
-        self.body.items[branch].b = self.here();
-    }
-
-    fn orAssertion(self: *Lowerer, cond: *const ast.Expr, message: ?*const ast.Expr) Error!void {
-        const operation = cond.kind.binary;
-        const first = try self.assertionOperand(operation.lhs);
-        const branch = self.here();
-        try self.emit(.{ .op = .branch, .a = first.slot });
-        self.body.items[branch].c = self.here();
-        const second = try self.assertionOperand(operation.rhs);
-        const last = self.here();
-        try self.emit(.{ .op = .branch, .a = second.slot });
-        self.body.items[last].c = self.here();
-        const detail: ir.AssertionDetail = if (first.comparison) |comparison|
-            .{ .alternatives = .{ .left = comparison, .right = second.comparison } }
-        else if (second.comparison) |comparison|
-            .{ .comparison = comparison }
-        else
-            .condition;
-        try self.failAssertion(cond, message, detail);
-        self.body.items[last].b = self.here();
-        self.body.items[branch].b = self.here();
     }
 
     fn command(self: *Lowerer, s: *const ast.Stmt, cmd: ast.Command) Error!void {
@@ -4741,10 +4783,19 @@ const Lowerer = struct {
                     try self.emit(.{ .op = op, .a = result, .b = slots[0], .c = slots[1], .d = slots[2], .span = try self.spanThroughLinePair(e.span, e.span) });
                     return result;
                 }
-                if (self.facts.builtins[e.id] == .test_temp) {
-                    const dst = try self.temp(.path);
-                    try self.testTemp(e, dst, try self.spanPair(e.span, e.span));
-                    return dst;
+                switch (self.facts.builtins[e.id]) {
+                    .test_temp, .test_script, .env_int => |builtin| {
+                        const dst = try self.temp(self.typeOf(e));
+                        const spans = try self.spanPair(e.span, e.span);
+                        switch (builtin) {
+                            .test_temp => try self.testTemp(e, dst, spans),
+                            .test_script => try self.testScript(e, dst, spans),
+                            .env_int => try self.envInt(e, dst, spans),
+                            else => unreachable,
+                        }
+                        return dst;
+                    },
+                    else => {},
                 }
                 if (self.facts.builtins[e.id] == .process_script_path) {
                     const dst = try self.temp(self.typeOf(e));
@@ -5475,37 +5526,10 @@ const Lowerer = struct {
                         try self.emit(.{ .op = pathQueryOp(builtin).?, .a = failable, .b = receiver, .span = spans });
                         return self.propagateResult(failable, self.typeOf(e), spans, propagation_span);
                     },
-                    .env_int => {
-                        const name = try self.expr(m.args[0]);
-                        const fallback = if (m.args.len == 2) try self.expr(m.args[1]) else blk: {
-                            const zero = try self.temp(.int);
-                            try self.ints.append(self.arena, 0);
-                            try self.emit(.{ .op = .const_int, .a = zero, .b = @intCast(self.ints.items.len - 1) });
-                            break :blk zero;
-                        };
-                        try self.emit(.{ .op = .env_int, .a = dst, .b = name, .c = fallback, .span = spans });
-                    },
+                    .env_int => try self.envInt(inner, dst, spans),
                     .test_skip => return self.testStop(inner, m),
                     .test_timeout => unreachable,
-                    .test_script => {
-                        const plan = self.facts.test_scripts.get(inner.id).?;
-                        var operands: [9]u32 = @splat(ir.none);
-                        var remaining = [_]?*const ast.Expr{ plan.ctx, plan.source, plan.status, plan.stdout, plan.stderr, plan.args, plan.name, plan.env, plan.stdin };
-                        for (0..remaining.len) |_| {
-                            var next: ?usize = null;
-                            for (remaining, 0..) |arg, i| {
-                                if (arg) |a| if (next == null or a.span.start < remaining[next.?].?.span.start) {
-                                    next = i;
-                                };
-                            }
-                            const i = next orelse break;
-                            operands[i] = try self.expr(remaining[i].?);
-                            remaining[i] = null;
-                        }
-                        const extended = plan.env != null or plan.stdin != null;
-                        const kind: u32 = if (plan.expect) 1 else if (extended and plan.xsh) 2 else 0;
-                        try self.emit(.{ .op = if (extended) .test_script_io else .test_script, .a = dst, .b = try self.list(if (extended) &operands else operands[0..7]), .c = kind, .span = spans });
-                    },
+                    .test_script => try self.testScript(inner, dst, spans),
                     .test_temp => try self.testTemp(inner, dst, spans),
                     .none, .cli_call, .pure_call, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .env_path_value, .env_typed_read, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .test_error_kind, .test_eq, .test_ne, .test_ok, .test_fail, .str_replace, .str_split, .str_fields, .str_wrap, .str_reverse, .str_count_words, .str_translate, .str_delete, .str_squeeze, .float_atan2, .float_format_number, .str_find, .regex_matches, .regex_captures, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_ints, .bytes_unpack_be, .bytes_from_text, .bytes_utf8, .process_command, .process_run, .process_exit_code, .status_ok, .status_kind, .status_exited, .status_signaled, .status_exited_with, .bytes_concat, .set_from, .set_empty, .set_add, .set_remove, .set_to_list, .time_now, .time_millis, .time_sleep, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .map_get, .map_set, .map_remove, .map_push, .map_len, .map_keys, .map_values, .nonempty_first, .nonempty_last, .record_get, .json_get, .json_encode, .json_decode, .json_edit, .error_fail, .test_skip_result, .list_len, .list_join, .list_push, .list_extend, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_starts_with, .path_touch_from, .path_stream_lines, .path_stream_bytes, .path_parent, .path_normalize, .path_name, .path_basename, .path_write, .path_write_atomic, .path_mkdir, .host_call, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .result_context, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction, .int_float, .float_pow, .process_shell_code, .float_ceil, .str_parse_float, .process_handle_pid, .process_handle_cancel, .process_kill, .process_kill_group, .process_current_pid, .process_signal, .process_wait_timeout, .process_wait_any, .process_wait_ready, .process_list => unreachable,
                 }
@@ -6112,22 +6136,16 @@ const Lowerer = struct {
     }
 
     fn countStreamValue(self: *Lowerer, source: *const ast.Expr) Error!u32 {
-        var call = source;
-        while (call.kind == .paren) call = call.kind.paren;
-        const host_call = self.facts.host_calls.get(call.id);
-        const fallible = self.facts.table.desc(self.typeOf(source)) == .result;
-        const ty = if (fallible) self.facts.table.desc(self.typeOf(source)).result else self.typeOf(source);
-        const cursor = if (fallible) try self.hostMethod(call, host_call.?, ty) else try self.expr(source);
         const where = try self.span(source.span);
         try self.emit(.{ .op = .scope_enter, .span = where });
         self.cleanup_depth += 1;
         defer self.cleanup_depth -= 1;
-        try self.emit(.{ .op = .stream_own, .a = cursor, .span = where });
+        const input = try self.shapeInput(source, self.pipelineStream(source.id), where);
         const total = try self.constInt(0);
         const one = try self.constInt(1);
-        const next = try self.temp(self.facts.aggregate_stream_next.get(ty).?);
+        const next = try self.temp(input.next.?);
         const top = self.here();
-        const step = try self.nextStreamValue(cursor, next, self.facts.table.desc(ty).stream, where);
+        const step = try self.nextStreamValue(input.slot, next, self.facts.table.desc(self.slots.items[input.slot]).stream, where);
         try self.emit(.{ .op = .add, .a = total, .b = total, .c = one, .span = where });
         try self.emit(.{ .op = .jump, .a = top });
         self.body.items[step.end_branch].b = self.here();
