@@ -367,6 +367,9 @@ pub const Call = enum(u32) {
     csv_write,
     codec_decode,
     codec_decode_bytes,
+    codec_decode_all,
+    codec_decode_all_bytes,
+    codec_read_all,
     codec_encode,
     codec_encode_bytes,
     codec_encode_all,
@@ -550,7 +553,9 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, diff_result, patch_result, record, codec_formats };
+const codec_sequence = @import("host_codec_sequence.zig");
+
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, diff_result, patch_result, record, codec_formats, codec_sequence };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -589,11 +594,13 @@ pub const Failure = enum {
     archive,
     ssh,
     process,
+    codec,
 
     pub fn resultType(failure: Failure, payload: types.Type, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
         return switch (failure) {
             .untyped => table.result(arena, payload),
             .archive => table.typedResult(arena, payload, try archive_codec.errorType(table, arena)),
+            .codec => table.typedResult(arena, payload, try codec_sequence.errorType(table, arena)),
             .ssh => table.typedResult(arena, payload, try host_ssh.family(table, arena)),
             .process => table.typedResult(arena, payload, try table.processError(arena)),
         };
@@ -603,6 +610,7 @@ pub const Failure = enum {
         return switch (failure) {
             .untyped => false,
             .archive => archive_codec.isErrorFamily(view, ty),
+            .codec => codec_sequence.isErrorFamily(view, ty),
             .ssh => isSshError(view, ty),
             .process => view.desc(ty) == .error_family and types.isProcessErrorFamily(view.desc(ty).error_family),
         };
@@ -1577,7 +1585,7 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .mime_lookup_path = .{ .owner = .module, .module = "mime", .name = "lookup_path", .output = .mime_info, .fallible = false, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
     .mime_parse = .{ .owner = .module, .module = "mime", .name = "parse", .output = .mime_parse, .effects = &.{}, .params = &.{.{ .name = "value", .arg = .str }} },
     .json_encode_lines = .{ .owner = .module, .module = "json", .name = "encode_lines", .output = .str, .effects = &.{}, .params = &.{.{ .name = "values", .arg = .any_list }} },
-    .toml_declared_keys = .{ .owner = .module, .module = "toml", .name = "declared_keys", .output = .str_list, .effects = &.{}, .params = &.{ .{ .name = "text", .arg = .str }, .{ .name = "path", .arg = .str_list, .optional = true } } },
+    .toml_declared_keys = .{ .owner = .module, .module = "toml", .name = "declared_keys", .output = .str_list, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "text", .arg = .str }, .{ .name = "path", .arg = .str_list, .optional = true } } },
     .toml_decode = .{ .owner = .module, .module = "toml", .name = "decode", .output = .any, .effects = &.{}, .params = &.{.{ .name = "text", .arg = .str }} },
     .toml_encode = .{ .owner = .module, .module = "toml", .name = "encode", .output = .str, .effects = &.{}, .params = &.{.{ .name = "value", .arg = .any }} },
     .toml_read = .{ .owner = .module, .module = "toml", .name = "read", .output = .any, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
@@ -1620,12 +1628,12 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "escape_formulas", .arg = .bool, .optional = true, .labeled = true },
         .{ .name = "overwrite", .arg = .bool, .optional = true, .labeled = true },
     } },
-    .codec_decode = .{ .owner = .module, .module = "codec", .name = "decode", .output = .any, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "text", .arg = .str } } },
-    .codec_decode_bytes = .{ .owner = .module, .module = "codec", .name = "decode_bytes", .output = .any, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "bytes", .arg = .bytes } } },
-    .codec_encode = .{ .owner = .module, .module = "codec", .name = "encode", .output = .str, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "value", .arg = .any } } },
-    .codec_encode_bytes = .{ .owner = .module, .module = "codec", .name = "encode_bytes", .output = .bytes, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "value", .arg = .any } } },
-    .codec_encode_all = .{ .owner = .module, .module = "codec", .name = "encode_all", .output = .str, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "values", .arg = .any_list } } },
-    .codec_encode_all_bytes = .{ .owner = .module, .module = "codec", .name = "encode_all_bytes", .output = .bytes, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "values", .arg = .any_list } } },
+    .codec_decode = .{ .owner = .module, .module = "codec", .name = "decode", .output = .any, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "text", .arg = .str } } },
+    .codec_decode_bytes = .{ .owner = .module, .module = "codec", .name = "decode_bytes", .output = .any, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "bytes", .arg = .bytes } } },
+    .codec_encode = .{ .owner = .module, .module = "codec", .name = "encode", .output = .str, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "value", .arg = .any } } },
+    .codec_encode_bytes = .{ .owner = .module, .module = "codec", .name = "encode_bytes", .output = .bytes, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "value", .arg = .any } } },
+    .codec_encode_all = .{ .owner = .module, .module = "codec", .name = "encode_all", .output = .str, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "values", .arg = .any_list } } },
+    .codec_encode_all_bytes = .{ .owner = .module, .module = "codec", .name = "encode_all_bytes", .output = .bytes, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "values", .arg = .any_list } } },
     .codec_read = .{ .owner = .module, .module = "codec", .name = "read", .output = .any, .effects = fs, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "path", .arg = .path } } },
     .codec_write = .{ .owner = .module, .module = "codec", .name = "write", .output = .unit, .effects = fs, .params = &.{
         .{ .name = "format", .arg = .str },
@@ -1633,6 +1641,9 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "value", .arg = .any },
         .{ .name = "overwrite", .arg = .bool, .optional = true, .labeled = true },
     } },
+    .codec_decode_all = .{ .owner = .module, .module = "codec", .name = "decode_all", .output = .codec_sequence, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "text", .arg = .str } } },
+    .codec_decode_all_bytes = .{ .owner = .module, .module = "codec", .name = "decode_all_bytes", .output = .codec_sequence, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "bytes", .arg = .bytes } } },
+    .codec_read_all = .{ .owner = .module, .module = "codec", .name = "read_all", .output = .codec_sequence, .effects = fs, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "path", .arg = .path } } },
     .codec_formats = .{ .owner = .module, .module = "codec", .name = "formats", .output = .codec_formats, .fallible = false, .effects = &.{}, .params = &.{} },
 });
 
@@ -2561,6 +2572,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .diff_result => shapeType(&diff_result_fields, table, arena),
         .patch_result => shapeType(&patch_result_fields, table, arena),
         .record => .erased_record,
+        .codec_sequence => table.stream(arena, try table.typedResult(arena, .any, try codec_sequence.errorType(table, arena))),
         .codec_formats => table.list(arena, try shapeType(&codec_format_fields, table, arena)),
     };
 }
@@ -2569,6 +2581,9 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
 pub fn resultType(signature: Signature, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
     const payload = try outputType(signature.output, table, arena);
     if (!signature.fallible) return payload;
+    if (signature.owner == .module and std.mem.eql(u8, signature.name, "read") and
+        (std.mem.eql(u8, signature.module, "codec") or std.mem.eql(u8, signature.module, "csv") or std.mem.eql(u8, signature.module, "json")))
+        _ = try codec_sequence.errorType(table, arena);
     return signature.failure.resultType(payload, table, arena);
 }
 
@@ -2662,6 +2677,12 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .diff_result => matchesShape(&diff_result_fields, view, ty),
         .patch_result => matchesShape(&patch_result_fields, view, ty),
         .record => ty == .erased_record,
+        .codec_sequence => blk: {
+            const stream = view.desc(ty);
+            if (stream != .stream) break :blk false;
+            const item = view.desc(stream.stream);
+            break :blk item == .typed_result and item.typed_result.item == .any and codec_sequence.isErrorFamily(view, item.typed_result.failure);
+        },
         .codec_formats => view.desc(ty) == .list and matchesShape(&codec_format_fields, view, view.desc(ty).list),
     };
 }

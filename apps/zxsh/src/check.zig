@@ -5379,6 +5379,7 @@ const Checker = struct {
         if (t.args.len == 0) if (try host.standardRecord(t.name, &self.facts.table, self.arena)) |record| return record;
         if (std.mem.eql(u8, t.name, "AssertionError") and t.args.len == 0) return self.facts.table.assertionError(self.arena);
         if (std.mem.eql(u8, t.name, "ProcessError") and t.args.len == 0) return self.facts.table.processError(self.arena);
+        if (t.args.len == 0 and std.mem.eql(u8, t.name, "CodecError")) return @import("host_codec_sequence.zig").errorType(&self.facts.table, self.arena);
         if (t.args.len == 0) if (try @import("archive_codec.zig").namedType(&self.facts.table, self.arena, t.name)) |named| return named;
         if (std.mem.eql(u8, t.name, host_ssh.family_name) and t.args.len == 0) return host_ssh.family(&self.facts.table, self.arena);
         if (std.mem.eql(u8, t.name, sqlite_adapter.family_name) and t.args.len == 0) return sqlite_adapter.family(&self.facts.table, self.arena);
@@ -9243,6 +9244,7 @@ const Checker = struct {
         const index = switch (value.kind) {
             .name => |name| self.module_types[self.module].get(name) orelse {
                 if (std.mem.eql(u8, name, "AssertionError")) return try self.facts.table.assertionError(self.arena);
+                if (std.mem.eql(u8, name, "CodecError")) return try @import("host_codec_sequence.zig").errorType(&self.facts.table, self.arena);
                 if (std.mem.eql(u8, name, host_net.family_name)) return try host_net.family(&self.facts.table, self.arena);
                 if (std.mem.eql(u8, name, sqlite_adapter.family_name)) return try sqlite_adapter.family(&self.facts.table, self.arena);
                 return null;
@@ -12980,7 +12982,7 @@ const Checker = struct {
                 try self.condition(i.cond, "check.if-condition");
                 const diagnostics_start = self.diags.items.items.len;
                 const want = if (result_expected) |ty|
-                    if (ty.isScalar() or self.facts.table.view().isUnion(ty) or self.isList(ty) or (self.facts.table.view().isRecord(ty) and spreadBlockTail(i.then) and spreadBlockTail(i.otherwise)) or self.facts.table.view().nominal(self.facts.table.view().present(ty)) != null or self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result or self.facts.table.desc(ty) == .callable or self.facts.table.desc(ty) == .enumeration) ty else self.guardedOptionalExpectation(i.cond, ty)
+                    if (ty == .any or ty.isScalar() or self.facts.table.view().isUnion(ty) or self.isList(ty) or (self.facts.table.view().isRecord(ty) and spreadBlockTail(i.then) and spreadBlockTail(i.otherwise)) or self.facts.table.view().nominal(self.facts.table.view().present(ty)) != null or self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result or self.facts.table.desc(ty) == .callable or self.facts.table.desc(ty) == .enumeration) ty else self.guardedOptionalExpectation(i.cond, ty)
                 else null;
                 if (expected) |ty| try self.expectEmptyMapTail(i.then, ty);
                 const then_expected = want orelse try self.reverseResultExpectation(i.then, i.otherwise);
@@ -15152,6 +15154,7 @@ const Checker = struct {
             try self.checkUncheckedJsonOutput(e.span, expected, if (propagated) .propagated else .result);
             try self.checkArgAs(if (m.args.len == 1) m.args[0] else m.named[0].value, .str);
             self.facts.builtins[e.id] = .json_decode;
+            _ = try @import("host_codec_sequence.zig").errorType(&self.facts.table, self.arena);
             return self.facts.table.result(self.arena, .any);
         }
         if (m.receiver.kind == .name and std.mem.eql(u8, m.receiver.kind.name, "json") and
@@ -17479,7 +17482,7 @@ const Checker = struct {
                 try self.spellHostRequireHelp(diagnostic);
             }
         }
-        if (self.diags.items.items.len != before) return result;
+        if (self.diags.items.items.len != before) return if (signature.failure == .codec) .poison else result;
         if (signature.forbidsPure() and self.ctx.kind == .pure) {
             const message = if (method) "effectful method is not allowed in pure functions" else "effectful module API is not allowed in pure functions";
             try self.diags.add(.{ .phase = phase_purity, .code = "check.pure-effect", .message = message, .span = e.span, .label = message });
@@ -19620,10 +19623,7 @@ const Checker = struct {
                 var family = item;
                 if (pattern.family) |written| {
                     const named = try self.errorFamilyReceiver(written);
-                    if (named == null and unparen(written).kind == .name and std.mem.eql(u8, unparen(written).kind.name, "CodecError")) {
-                        return self.unsupportedTypeExpr(written, "a `CodecError` variant pattern");
-                    }
-                    if (named == null or errorVariantIndex(view.desc(named.?).error_family, pattern.name) == null) {
+                    if (named == null or errorVariantIndex(self.facts.table.desc(named.?).error_family, pattern.name) == null) {
                         try self.err("check.pattern-constructor", "unknown error variant pattern", pattern.span.?, "unknown error variant pattern");
                         return .poison;
                     }
@@ -19633,7 +19633,7 @@ const Checker = struct {
                         return .poison;
                     }
                 }
-                const descriptor = view.desc(family);
+                const descriptor = self.facts.table.desc(family);
                 if (descriptor != .error_family) return self.unsupportedTypeExpr(branch.value, "this error variant subject");
                 const index = errorVariantIndex(descriptor.error_family, pattern.name) orelse return self.unsupportedTypeExpr(branch.value, "this error match pattern");
                 var fields: std.ArrayList(BindingField) = .empty;

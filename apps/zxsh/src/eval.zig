@@ -46,6 +46,8 @@ const ini_lib = @import("ini");
 const yaml_lib = @import("yaml").xsh;
 const toml_lib = @import("toml");
 const host_csv = @import("host_csv.zig");
+const codec_sequence = @import("host_codec_sequence.zig");
+const BoundedWriter = @import("stdx").BoundedWriter;
 const digest_lib = @import("digest");
 const host_dns = @import("host_dns.zig");
 const test_mock = @import("test_mock.zig");
@@ -1117,10 +1119,32 @@ const StreamCursor = struct {
         directory: *DirectoryEntries,
         directory_snapshot: struct { entries: *ListObj, next: usize = 0 },
         archive: *ArchiveEntries,
+        codec_sequence: *CodecSequence,
         /// A stream that crossed into a multi-worker par-map stage; pulling
         /// it fails, as the stream belongs to another evaluator.
         foreign,
     },
+};
+
+const CodecSequence = struct {
+    operand: Slot,
+    format: codec_sequence.Format,
+    family: ir.Type,
+    input: union(enum) { memory: std.Io.Reader, file: std.Io.File.Reader } = undefined,
+    buffer: [8192]u8 = undefined,
+    yaml: ?yaml_lib.Stream = null,
+    frames: codec_sequence.Frames = .{},
+    columns: ?[][]const u8 = null,
+    items: usize = 0,
+    used: usize = 0,
+    reserve: usize = 0,
+
+    fn reader(sequence: *CodecSequence) *std.Io.Reader {
+        return switch (sequence.input) {
+            .memory => |*input| input,
+            .file => |*input| &input.interface,
+        };
+    }
 };
 
 const ArchiveEntries = struct {
@@ -2450,6 +2474,10 @@ const Machine = struct {
                     self.heap.destroy(entries);
                 },
                 .directory_snapshot => |snapshot| self.release(.{ .list = snapshot.entries }),
+                .codec_sequence => |sequence| {
+                    self.closeCodecSequence(stream);
+                    self.heap.destroy(sequence);
+                },
                 .archive => |entries| {
                     entries.listing.deinit();
                     self.heap.destroy(entries);
@@ -3698,11 +3726,21 @@ const Machine = struct {
             .failed => |failed| return failed,
         };
         var toml_table = document.root.table;
-        if (path) |segments| for (segments.list.items.items) |segment| {
+        if (path) |segments| for (segments.list.items.items, 0..) |segment, index| {
             const name = segment.str.bytes;
-            const child = toml_table.get(name) orelse return self.failureValue(try std.fmt.allocPrint(scratch, "TOML table has no key `{s}`", .{name}), "CodecError.Schema", span);
-            if (child != .table) return self.failureValue(try std.fmt.allocPrint(scratch, "TOML key `{s}` is not a table", .{name}), "CodecError.Schema", span);
-            toml_table = child.table;
+            const child = toml_table.get(name);
+            if (child) |value| if (value == .table) {
+                toml_table = value.table;
+                continue;
+            };
+            const prefix = try scratch.alloc([]const u8, index + 1);
+            for (prefix, segments.list.items.items[0..prefix.len]) |*part, key| part.* = key.str.bytes;
+            const value_path = try std.mem.join(scratch, ".", prefix);
+            const message = if (child == null)
+                try std.fmt.allocPrint(scratch, "TOML table has no key `{s}`", .{name})
+            else
+                try std.fmt.allocPrint(scratch, "TOML key `{s}` is not a table", .{name});
+            return self.contextualCodecError(.Schema, .{ .format = "toml" }, .{ .value_path = value_path }, message, span);
         };
         const list = try self.newList(&.{}, toml_table.count());
         errdefer self.release(.{ .list = list });
@@ -3799,6 +3837,7 @@ const Machine = struct {
             if (err == error.OutOfMemory) return error.OutOfMemory;
             const kind: []const u8 = switch (diagnostic.kind) {
                 .syntax => "CodecError.Syntax",
+                .encoding => "CodecError.Encoding",
                 .duplicate_key => "CodecError.DuplicateKey",
                 .unsupported_value => "CodecError.UnsupportedValue",
                 .overflow => "CodecError.Overflow",
@@ -3872,19 +3911,32 @@ const Machine = struct {
     }
 
     fn yamlEncode(self: *Machine, scratch: std.mem.Allocator, value: Slot, span: u32) Error!Slot {
+        var output: BoundedWriter = .init(self.heap, std.math.maxInt(usize));
+        defer output.deinit();
+        if (try self.writeYamlDocument(scratch, value, &output, span)) |failure| return failure;
+        return self.successValue(try self.ownStr(try output.toOwnedSlice()));
+    }
+
+    fn yamlOutputError(self: *Machine, output: *const BoundedWriter, span: u32) Error!Slot {
+        if (output.allocation_failed) return error.OutOfMemory;
+        return self.failureValue("codec output exceeds 128 MiB", "CodecError.Limit", span);
+    }
+
+    fn writeYamlDocument(self: *Machine, scratch: std.mem.Allocator, value: Slot, output: *BoundedWriter, span: u32) Error!?Slot {
         var unsupported: ?[]const u8 = null;
         const input = yamlValue(scratch, value, 0, &unsupported) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
-            error.Limit => return self.failureValue("codec nesting exceeds 128", "CodecError.Limit", span),
-            error.NonStringKey => return self.failureValue("JSON objects require Str map keys", "CodecError.UnsupportedValue", span),
-            error.UnsupportedSlot => return self.failureValue(try std.fmt.allocPrint(scratch, "{s} is not representable in yaml", .{unsupported.?}), "CodecError.UnsupportedValue", span),
+            error.Limit => return try self.failureValue("codec nesting exceeds 128", "CodecError.Limit", span),
+            error.NonStringKey => return try self.failureValue("JSON objects require Str map keys", "CodecError.UnsupportedValue", span),
+            error.UnsupportedSlot => return try self.failureValue(try std.fmt.allocPrint(scratch, "{s} is not representable in yaml", .{unsupported.?}), "CodecError.UnsupportedValue", span),
         };
-        const text = yaml_lib.encodeAlloc(scratch, input) catch |err| switch (err) {
-            error.OutOfMemory, error.WriteFailed => return error.OutOfMemory,
-            error.Limit => return self.failureValue("codec output exceeds limit", "CodecError.Limit", span),
-            else => return self.failureValue("value is not representable in yaml", "CodecError.UnsupportedValue", span),
+        yaml_lib.encode(scratch, input, &output.writer) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.WriteFailed => return try self.yamlOutputError(output, span),
+            error.Limit => return try self.failureValue("codec output exceeds limit", "CodecError.Limit", span),
+            else => return try self.failureValue("value is not representable in yaml", "CodecError.UnsupportedValue", span),
         };
-        return self.successValue(try self.ownStr(try self.heap.dupe(u8, text)));
+        return null;
     }
 
     fn iniCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
@@ -3921,17 +3973,20 @@ const Machine = struct {
             .csv_decode, .csv_read, .csv_encode => 1,
             else => 2,
         };
-        const delimiter = if (args.get(offset + 1)) |text| host_csv.parseDelimiter(text.str.bytes) orelse
-            return self.failureValue(host_csv.delimiter_message, "CodecError.Options", span) else ',';
+        const context: CodecContext = .{ .format = "csv", .path = if (call == .csv_read) args.get(0).? else .none };
+        const delimiter = if (args.get(offset + 1)) |text| host_csv.parseDelimiter(text.str.bytes) orelse {
+            if (call == .csv_read) return self.contextualCodecError(.Options, context, .{}, host_csv.delimiter_message, span);
+            return self.failureValue(host_csv.delimiter_message, "CodecError.Options", span);
+        } else ',';
         const headers = args.flag(offset, true);
         switch (call) {
             .csv_decode => return self.tableDecode(scratch, args.get(0).?.str.bytes, .csv, delimiter, headers, span),
             .csv_read => {
-                const text = switch (try self.readCodecText(scratch, args.path(0), span)) {
+                const text = switch (try self.readCodecTextWithContext(scratch, args.path(0), context, span)) {
                     .text => |text| text,
                     .failed => |failed| return failed,
                 };
-                return self.tableDecode(scratch, text, .csv, delimiter, headers, span);
+                return self.contextualCodecResult(try self.tableDecode(scratch, text, .csv, delimiter, headers, span), context, span);
             },
             .csv_encode, .csv_write => {
                 const columns: ?[]const []const u8 = if (args.get(offset + 2)) |list| blk: {
@@ -3958,41 +4013,379 @@ const Machine = struct {
         }
     }
 
-    const CodecFormat = enum { json, yaml, toml, ini, csv, tsv };
+    const CodecFormat = codec_sequence.Format;
+
+    const CodecContext = struct { format: []const u8, path: Slot = .none };
+
+    fn codecFamily(self: *const Machine) ir.Type {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        for (self.p.types, 0..) |_, index| {
+            const ty: ir.Type = @enumFromInt(index);
+            if (codec_sequence.isErrorFamily(view, ty)) return ty;
+        }
+        unreachable;
+    }
+
+    fn contextualCodecError(self: *Machine, kind: codec_sequence.Kind, context: CodecContext, location: codec_sequence.Location, message: []const u8, span: u32) Error!Slot {
+        return self.codecError(self.codecFamily(), kind, context.format, context.path, location, message, span);
+    }
+
+    fn contextualCodecResult(self: *Machine, value: Slot, context: CodecContext, span: u32) Error!Slot {
+        if (value != .result_fail or value.result_fail.typed != null) return value;
+        const name = value.result_fail.kindName();
+        if (!std.mem.startsWith(u8, name, "CodecError.")) return value;
+        const kind = std.meta.stringToEnum(codec_sequence.Kind, name["CodecError.".len..]) orelse return value;
+        defer self.release(value);
+        return self.contextualCodecError(kind, context, .{}, (try value.result_fail.detail.display(self.arena)).bytes, span);
+    }
+
+    fn codecError(self: *Machine, family: ir.Type, kind: codec_sequence.Kind, format: []const u8, path: Slot, place: codec_sequence.Location, message: []const u8, span: u32) Error!Slot {
+        const payload = try self.heap.alloc(Slot, 7);
+        @memset(payload, .none);
+        errdefer {
+            for (payload) |value| self.release(value);
+            self.heap.free(payload);
+        }
+        payload[0] = try self.ownStr(try self.heap.dupe(u8, message));
+        payload[1] = try self.ownStr(try self.heap.dupe(u8, format));
+        payload[2] = share(path);
+        for ([_]?usize{ place.line, place.column, place.offset }, payload[3..6]) |coordinate, *value| {
+            if (coordinate) |n| value.* = .{ .int = @intCast(n) };
+        }
+        if (place.item) |index| {
+            payload[6] = try self.ownStr(try std.fmt.allocPrint(self.heap, "[{d}]", .{index}));
+        } else if (place.value_path) |value_path| {
+            payload[6] = try self.ownStr(try self.heap.dupe(u8, value_path));
+        }
+        const typed = try self.heap.create(TypedError);
+        errdefer self.heap.destroy(typed);
+        typed.* = .{ .refs = 1, .family = family, .variant = @intFromEnum(kind), .fields = payload };
+        const failed = try self.heap.create(ResultFailure);
+        errdefer self.heap.destroy(failed);
+        failed.* = try self.typedErrorFailure(typed);
+        failed.payload_span = span;
+        self.release(.{ .typed_error = typed });
+        return .{ .result_fail = failed };
+    }
+
+    fn openCodecSequence(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const stream_type = switch (view.desc(result_type)) {
+            .result => |stream| stream,
+            .typed_result => |result| result.item,
+            else => unreachable,
+        };
+        const inner = view.desc(view.desc(stream_type).stream).typed_result.failure;
+        const name = args.get(0).?.str.bytes;
+        const input = args.get(1).?;
+        const path = if (call == .codec_read_all) input else .none;
+        const format = std.meta.stringToEnum(CodecFormat, name) orelse
+            return self.codecError(inner, .UnsupportedFormat, name, path, .{}, try std.fmt.allocPrint(scratch, "unsupported codec format `{s}`", .{name}), span);
+        if (!format.sequences()) return self.codecError(inner, .UnsupportedFormat, name, path, .{}, "format does not support this sequence operation", span);
+        const text = switch (input) {
+            .str => |str| str.bytes,
+            .bytes => |bytes| bytes.bytes,
+            .path => null,
+            else => unreachable,
+        };
+        if (text) |bytes| if (bytes.len > codec_sequence.input_limit)
+            return self.codecError(inner, .Limit, name, path, .{}, "codec input exceeds 64 MiB", span);
+        const opened = if (text == null) file: {
+            const host = try self.scopedPath(input.path.bytes);
+            defer host.deinit(self.heap);
+            break :file std.Io.Dir.cwd().openFile(self.host.io, host.bytes, .{}) catch |err|
+                return self.pathFailure("fs-read", err, input.path.bytes, span);
+        } else null;
+        const output: Slot = blk: {
+            errdefer if (opened) |file| file.close(self.host.io);
+            const state = try self.heap.create(CodecSequence);
+            errdefer self.heap.destroy(state);
+            const cursor = try self.heap.create(StreamCursor);
+            errdefer self.heap.destroy(cursor);
+            state.* = .{ .operand = share(input), .format = format, .family = inner };
+            errdefer self.release(state.operand);
+            state.input = if (opened) |file|
+                .{ .file = .initStreaming(file, self.host.io, &state.buffer) }
+            else
+                .{ .memory = .fixed(text.?) };
+            if (format == .yaml) state.yaml = .init(self.heap, state.reader(), .{});
+            errdefer if (state.yaml) |*yaml| yaml.deinit();
+            cursor.* = .{ .refs = 1, .origin = span, .source = .{ .codec_sequence = state } };
+            const limit_error = try self.codecStreamError(cursor, .Limit, .{ .item = codec_sequence.item_limit + 1 }, "codec stream resource limit exceeded", span);
+            defer self.release(limit_error);
+            state.reserve = codecItemCost(limit_error);
+            break :blk .{ .stream = cursor };
+        };
+        return self.successValue(output);
+    }
+
+    fn closeCodecSequence(self: *Machine, cursor: *StreamCursor) void {
+        if (cursor.finished) return;
+        const state = cursor.source.codec_sequence;
+        if (state.yaml) |*parser| parser.deinit();
+        if (state.input == .file) state.input.file.file.close(self.host.io);
+        if (state.columns) |columns| {
+            for (columns) |key| self.heap.free(key);
+            self.heap.free(columns);
+        }
+        self.release(state.operand);
+        cursor.finished = true;
+    }
+
+    fn codecStreamReadFailure(self: *Machine, cursor: *StreamCursor, span: u32) (Error || error{Failed})!Slot {
+        const state = cursor.source.codec_sequence;
+        const err = state.input.file.err.?;
+        defer self.closeCodecSequence(cursor);
+        if (err == error.Canceled) return error.Canceled;
+        var scratch = std.heap.ArenaAllocator.init(self.heap);
+        defer scratch.deinit();
+        const arena = scratch.allocator();
+        const path = try lossyUtf8(arena, state.operand.path.bytes);
+        const detail = try fileErrorDetail(arena, err);
+        const message = try std.fmt.allocPrint(arena, "{s}: {s}", .{ path, detail.message });
+        const failure = try self.failureValue(message, "fs-read", span);
+        defer self.release(failure);
+        failure.result_fail.errno = detail.errno;
+        return self.fail(.{ .result_failure = try self.propagatedFailure(failure.result_fail, span, null) });
+    }
+
+    fn codecStreamError(self: *Machine, cursor: *StreamCursor, kind: codec_sequence.Kind, location: codec_sequence.Location, message: []const u8, span: u32) Error!Slot {
+        const state = cursor.source.codec_sequence;
+        const path = if (state.operand == .path) state.operand else .none;
+        return self.codecError(state.family, kind, @tagName(state.format), path, location, message, span);
+    }
+
+    fn codecStreamLimit(self: *Machine, cursor: *StreamCursor, span: u32) Error!Slot {
+        defer self.closeCodecSequence(cursor);
+        return self.codecStreamError(cursor, .Limit, .{ .item = cursor.source.codec_sequence.items }, "codec stream resource limit exceeded", span);
+    }
+
+    fn nextCodecSequence(self: *Machine, cursor: *StreamCursor, span: u32) (Error || error{Failed})!Slot {
+        if (cursor.finished) return .none;
+        const state = cursor.source.codec_sequence;
+        var frame_arena = std.heap.ArenaAllocator.init(self.heap);
+        defer frame_arena.deinit();
+        const scratch = frame_arena.allocator();
+        if (state.yaml) |*parser| {
+            const item = (parser.nextAlloc(scratch) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                error.Io => return self.codecStreamReadFailure(cursor, span),
+                error.Limit => {
+                    state.items += 1;
+                    return self.codecStreamLimit(cursor, span);
+                },
+                else => unreachable,
+            }) orelse {
+                self.closeCodecSequence(cursor);
+                return .none;
+            };
+            state.items = item.index;
+            if (item.value) |value| return self.accountCodecItem(cursor, try self.successValue(try self.yamlSlot(value)), span);
+            const diagnostic = parser.diagnostic;
+            if (item.kind == .limit) return self.codecStreamLimit(cursor, span);
+            defer self.closeCodecSequence(cursor);
+            const kind: codec_sequence.Kind = switch (item.kind.?) {
+                .syntax => .Syntax,
+                .encoding => .Encoding,
+                .duplicate_key => .DuplicateKey,
+                .overflow => .Overflow,
+                .unsupported_value, .io => .UnsupportedValue,
+                .limit => unreachable,
+            };
+            const place: codec_sequence.Location = .{
+                .item = item.index,
+                .line = if (diagnostic.line == 0) null else diagnostic.line,
+                .column = if (diagnostic.column == 0) null else diagnostic.column,
+                .offset = diagnostic.offset,
+            };
+            return self.codecStreamError(cursor, kind, place, diagnostic.message, span);
+        }
+
+        while (true) {
+            const frame = (state.frames.next(state.reader(), scratch, state.format) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                error.ReadFailed => return self.codecStreamReadFailure(cursor, span),
+                error.Limit => {
+                    state.items += 1;
+                    return self.codecStreamLimit(cursor, span);
+                },
+            }) orelse {
+                self.closeCodecSequence(cursor);
+                return .none;
+            };
+            const header = state.format != .json and state.columns == null;
+            if (!header) state.items += 1;
+            const item_index = @max(1, state.items);
+            if (item_index > codec_sequence.item_limit) return self.codecStreamLimit(cursor, span);
+            const value = selected: {
+                if (!std.unicode.utf8ValidateSlice(frame.bytes)) {
+                    defer if (header) self.closeCodecSequence(cursor);
+                    const offset = frame.offset + source_mod.invalidUtf8Offset(frame.bytes);
+                    break :selected try self.codecStreamError(cursor, .Encoding, .{ .offset = offset, .item = item_index }, "invalid UTF-8", span);
+                }
+                if (state.format == .json) break :selected try self.jsonSequenceItem(cursor, frame, span);
+                const format: host_csv.Format = if (state.format == .csv) .csv else .tsv;
+                var rows = host_csv.Rows.init(frame.bytes, format, host_csv.defaultDelimiter(format));
+                const row = (try rows.next(scratch)).?;
+                if (row == .malformed) {
+                    defer if (header) self.closeCodecSequence(cursor);
+                    break :selected try self.codecStreamError(cursor, .Syntax, frame.location(row.malformed.offset orelse 0, item_index), row.malformed.message, span);
+                }
+                const fields = row.fields;
+                if (header) {
+                    const names = try scratch.alloc([]const u8, fields.len);
+                    for (names, fields, 0..) |*name, field, index| {
+                        name.* = field orelse "\\N";
+                        for (names[0..index]) |prior| {
+                            if (!std.mem.eql(u8, prior, name.*)) continue;
+                            defer self.closeCodecSequence(cursor);
+                            const message = try std.fmt.allocPrint(scratch, "duplicate header `{s}`", .{name.*});
+                            break :selected try self.codecStreamError(cursor, .DuplicateKey, frame.location(0, item_index), message, span);
+                        }
+                    }
+                    const columns = try self.heap.alloc([]const u8, names.len);
+                    errdefer self.heap.free(columns);
+                    var count: usize = 0;
+                    errdefer for (columns[0..count]) |key| self.heap.free(key);
+                    for (columns, names) |*column, name| {
+                        column.* = try self.heap.dupe(u8, name);
+                        count += 1;
+                    }
+                    state.columns = columns;
+                    _ = frame_arena.reset(.retain_capacity);
+                    continue;
+                }
+                const names = state.columns.?;
+                if (fields.len != names.len) {
+                    const message = try std.fmt.allocPrint(scratch, "record has {d} field{s}, expected {d}", .{ fields.len, if (fields.len == 1) "" else "s", names.len });
+                    break :selected try self.codecStreamError(cursor, .Syntax, frame.location(0, item_index), message, span);
+                }
+                const entries = try scratch.alloc(JsonEntry, names.len);
+                var filled: usize = 0;
+                defer for (entries[0..filled]) |entry| self.release(entry.value);
+                for (entries, names, fields) |*entry, name, field| {
+                    entry.* = .{ .name = name, .value = try self.tableField(field) };
+                    filled += 1;
+                }
+                break :selected try self.successValue(.{ .record = try self.newJsonRecord(entries) });
+            };
+            if (cursor.finished) return value;
+            return self.accountCodecItem(cursor, value, span);
+        }
+    }
+
+    fn jsonSequenceItem(self: *Machine, cursor: *StreamCursor, frame: codec_sequence.Frame, span: u32) Error!Slot {
+        var diagnostic: json_codec.Diagnostics = .{};
+        var document = json_codec.parseToEvents(self.heap, frame.bytes, .{ .xsh_stream_diagnostics = true }, &diagnostic) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            const state = cursor.source.codec_sequence;
+            defer if (diagnostic.kind == .limit) self.closeCodecSequence(cursor);
+            const kind = jsonErrorKind(diagnostic.kind);
+            return self.codecStreamError(cursor, kind, frame.location(diagnostic.offset, state.items), diagnostic.message, span);
+        };
+        defer document.deinit();
+        var events: []const json_codec.Event = document.items.items;
+        return self.successValue(try self.jsonEventValue(&events));
+    }
+
+    fn codecItemCost(value: Slot) usize {
+        return switch (value) {
+            .none, .unit => 1,
+            .boolean => 2,
+            .int, .float => 9,
+            .str, .bytes, .path => |text| 9 + text.bytes.len,
+            .list => |list| blk: {
+                var size: usize = 9;
+                for (list.items.items) |item| size +|= codecItemCost(item);
+                break :blk size;
+            },
+            .record, .map => blk: {
+                var size: usize = 9;
+                var fields = RecordFields.of(value);
+                while (fields.next()) |field| size +|= 9 +| field.name.len +| codecItemCost(field.value);
+                break :blk size;
+            },
+            .result_ok => |ok| 1 +| codecItemCost(ok.?.value),
+            .result_fail => |err| blk: {
+                const typed = err.typed.?;
+                const name = err.kindName();
+                var size: usize = 1 + 1 + 9 + "CodecError".len + 9 + name.len - "CodecError.".len + 9 + name.len + 9 + typed.fields[0].str.bytes.len + 9 + 9;
+                for ([_][]const u8{ "message", "format", "input_path", "line", "column", "offset", "value_path" }, typed.fields) |field, item| {
+                    size +|= 9 +| field.len +| codecItemCost(item);
+                }
+                const kind: codec_sequence.Kind = @enumFromInt(typed.variant);
+                for (kind.facets()) |facet| size += 9 + facet.len;
+                break :blk size;
+            },
+            else => unreachable,
+        };
+    }
+
+    fn accountCodecItem(self: *Machine, cursor: *StreamCursor, value: Slot, span: u32) Error!Slot {
+        const state = cursor.source.codec_sequence;
+        const size = codecItemCost(value);
+        if (size <= codec_sequence.output_limit - state.used - state.reserve) {
+            state.used += size;
+            return value;
+        }
+        self.release(value);
+        return self.codecStreamLimit(cursor, span);
+    }
+
+    fn encodeYamlSequence(self: *Machine, items: []const Slot, span: u32) Error!Slot {
+        var document_arena = std.heap.ArenaAllocator.init(self.heap);
+        defer document_arena.deinit();
+        var output: BoundedWriter = .init(self.heap, codec_sequence.output_limit);
+        defer output.deinit();
+        for (items, 0..) |item, index| {
+            if (index == codec_sequence.item_limit) return self.failureValue("codec sequence exceeds 1000000 items", "CodecError.Limit", span);
+            if (index != 0) output.writer.writeAll("---\n") catch return self.yamlOutputError(&output, span);
+            if (try self.writeYamlDocument(document_arena.allocator(), item, &output, span)) |failure| return failure;
+            output.writer.writeAll("...\n") catch return self.yamlOutputError(&output, span);
+            _ = document_arena.reset(.retain_capacity);
+        }
+        return self.successValue(try self.ownStr(try output.toOwnedSlice()));
+    }
 
     fn codecCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         if (call == .codec_formats) {
             const view: ir.types.View = .{ .descs = self.p.types };
             const fields = view.desc(view.desc(result_type).list).record;
-            const names = [_][]const u8{ "json", "yaml", "toml", "ini", "csv", "tsv" };
-            const list = try self.newList(&.{}, names.len);
+            const formats = std.enums.values(CodecFormat);
+            const list = try self.newList(&.{}, formats.len);
             errdefer self.release(.{ .list = list });
-            for (names) |name| {
-                const sequence = !std.mem.eql(u8, name, "toml") and !std.mem.eql(u8, name, "ini");
-                const lexical = std.mem.eql(u8, name, "ini") or std.mem.eql(u8, name, "csv") or std.mem.eql(u8, name, "tsv");
-                const identifier = try self.ownStr(try self.heap.dupe(u8, name));
+            for (formats) |format| {
+                const lexical = format == .ini or format == .csv or format == .tsv;
+                const identifier = try self.ownStr(try self.heap.dupe(u8, @tagName(format)));
                 defer self.release(identifier);
-                const values = [_]Slot{ identifier, .{ .boolean = lexical }, .{ .boolean = sequence }, .{ .boolean = true } };
+                const values = [_]Slot{ identifier, .{ .boolean = lexical }, .{ .boolean = format.sequences() }, .{ .boolean = true } };
                 list.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &values) });
             }
             return .{ .list = list };
         }
         const name = args.get(0).?.str.bytes;
+        const context: CodecContext = .{ .format = name, .path = if (call == .codec_read or call == .codec_write) args.get(1).? else .none };
+        const value = try self.codecValueCall(call, scratch, args, context, span);
+        return if (call == .codec_write) value else self.contextualCodecResult(value, context, span);
+    }
+
+    fn codecValueCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, context: CodecContext, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        const name = context.format;
         const format = std.meta.stringToEnum(CodecFormat, name) orelse
             return self.failureValue(try std.fmt.allocPrint(scratch, "unsupported codec format `{s}`", .{name}), "CodecError.UnsupportedFormat", span);
         switch (call) {
-            .codec_decode => return self.codecDecode(scratch, format, args.get(1).?.str.bytes, span),
+            .codec_decode => return self.codecDecode(scratch, format, args.get(1).?.str.bytes, context, span),
             .codec_decode_bytes => {
                 const bytes = args.get(1).?.bytes.bytes;
-                if (!std.unicode.utf8ValidateSlice(bytes)) return self.failureValue("invalid UTF-8", "CodecError.Encoding", span);
-                return self.codecDecode(scratch, format, bytes, span);
+                if (!std.unicode.utf8ValidateSlice(bytes)) return self.contextualCodecError(.Encoding, context, .{ .offset = source_mod.invalidUtf8Offset(bytes) }, "invalid UTF-8", span);
+                return self.codecDecode(scratch, format, bytes, context, span);
             },
             .codec_read => {
-                const text = switch (try self.readCodecText(scratch, args.path(1), span)) {
+                const text = switch (try self.readCodecTextWithContext(scratch, args.path(1), context, span)) {
                     .text => |text| text,
                     .failed => |failed| return failed,
                 };
-                return self.codecDecode(scratch, format, text, span);
+                return self.codecDecode(scratch, format, text, context, span);
             },
             .codec_encode, .codec_encode_bytes => {
                 const encoded = try self.codecEncode(scratch, format, args.get(1).?, span);
@@ -4004,18 +4397,7 @@ const Machine = struct {
                 const items = args.get(1).?.list.items.items;
                 const text: Slot = switch (format) {
                     .toml, .ini => return self.failureValue("format does not support this sequence operation", "CodecError.UnsupportedFormat", span),
-                    .yaml => blk: {
-                        var output: std.ArrayList(u8) = .empty;
-                        for (items, 0..) |item, index| {
-                            const encoded = try self.yamlEncode(scratch, item, span);
-                            if (encoded != .result_ok) return encoded;
-                            defer self.release(encoded);
-                            if (index != 0) try output.appendSlice(scratch, "---\n");
-                            try output.appendSlice(scratch, encoded.result_ok.?.value.str.bytes);
-                            try output.appendSlice(scratch, "...\n");
-                        }
-                        break :blk try self.successValue(try self.ownStr(try self.heap.dupe(u8, output.items)));
-                    },
+                    .yaml => try self.encodeYamlSequence(items, span),
                     .csv, .tsv => try self.tableEncode(scratch, args.get(1).?, .{ .format = if (format == .csv) .csv else .tsv, .delimiter = host_csv.defaultDelimiter(if (format == .csv) .csv else .tsv) }, span),
                     .json => blk: {
                         var output: std.ArrayList(u8) = .empty;
@@ -4047,9 +4429,9 @@ const Machine = struct {
         }
     }
 
-    fn codecDecode(self: *Machine, scratch: std.mem.Allocator, format: CodecFormat, text: []const u8, span: u32) (Error || error{Failed})!Slot {
+    fn codecDecode(self: *Machine, scratch: std.mem.Allocator, format: CodecFormat, text: []const u8, context: CodecContext, span: u32) (Error || error{Failed})!Slot {
         return switch (format) {
-            .json => self.decodeJson(text, span),
+            .json => self.decodeJson(text, context, span),
             .ini => self.iniDecode(scratch, text, span),
             .csv => self.tableDecode(scratch, text, .csv, ',', true, span),
             .tsv => self.tableDecode(scratch, text, .tsv, '\t', true, span),
@@ -4077,6 +4459,10 @@ const Machine = struct {
     const CodecText = union(enum) { text: []const u8, failed: Slot };
 
     fn readCodecText(self: *Machine, scratch: std.mem.Allocator, path: []const u8, span: u32) Error!CodecText {
+        return self.readCodecTextWithContext(scratch, path, null, span);
+    }
+
+    fn readCodecTextWithContext(self: *Machine, scratch: std.mem.Allocator, path: []const u8, context: ?CodecContext, span: u32) Error!CodecText {
         const host = try self.scopedPath(path);
         defer host.deinit(self.heap);
         const limit = (json_codec.Options{}).input_limit;
@@ -4085,7 +4471,10 @@ const Machine = struct {
             error.StreamTooLong => return .{ .failed = try self.failureValue("codec input exceeds 64 MiB", "CodecError.Limit", span) },
             else => return .{ .failed = try self.pathFailure("fs-read", err, path, span) },
         };
-        if (!std.unicode.utf8ValidateSlice(bytes)) return .{ .failed = try self.failureValue("invalid UTF-8", "CodecError.Encoding", span) };
+        if (!std.unicode.utf8ValidateSlice(bytes)) return .{ .failed = if (context) |source|
+            try self.contextualCodecError(.Encoding, source, .{ .offset = source_mod.invalidUtf8Offset(bytes) }, "invalid UTF-8", span)
+        else
+            try self.failureValue("invalid UTF-8", "CodecError.Encoding", span) };
         return .{ .text = bytes };
     }
 
@@ -4277,8 +4666,9 @@ const Machine = struct {
                     },
                 };
                 defer self.heap.free(bytes);
-                if (!std.unicode.utf8ValidateSlice(bytes)) return self.failureValue("invalid UTF-8", "CodecError.Encoding", span);
-                return self.decodeJson(bytes, span);
+                const context: CodecContext = .{ .format = "json", .path = args.get(0).? };
+                if (!std.unicode.utf8ValidateSlice(bytes)) return self.contextualCodecError(.Encoding, context, .{ .offset = source_mod.invalidUtf8Offset(bytes) }, "invalid UTF-8", span);
+                return self.decodeJson(bytes, context, span);
             },
             .json_write => {
                 const encoded = try self.encodeJson(args.get(1).?, args.flag(2, false), span);
@@ -4474,6 +4864,16 @@ const Machine = struct {
         return self.successValue(.{ .list = list });
     }
 
+    fn jsonErrorKind(problem: json_codec.Kind) codec_sequence.Kind {
+        return switch (problem) {
+            .syntax => .Syntax,
+            .duplicate_key => .DuplicateKey,
+            .overflow => .Overflow,
+            .limit => .Limit,
+            .io => .UnsupportedValue,
+        };
+    }
+
     fn jsonFailureKind(problem: json_codec.Kind) []const u8 {
         return switch (problem) {
             .syntax => "CodecError.Syntax",
@@ -4484,18 +4884,18 @@ const Machine = struct {
         };
     }
 
-    fn decodeJson(self: *Machine, input: []const u8, span: u32) Error!Slot {
+    fn decodeJson(self: *Machine, input: []const u8, context: CodecContext, span: u32) Error!Slot {
         const options: json_codec.Options = .{};
-        if (input.len > options.input_limit) return self.jsonDecodeFailure("codec input exceeds 64 MiB", .limit, span);
+        if (input.len > options.input_limit) return self.contextualCodecError(.Limit, context, .{}, "codec input exceeds 64 MiB", span);
         var diagnostic: json_codec.Diagnostics = .{};
         var document = json_codec.parseToEvents(self.heap, input, options, &diagnostic) catch |err| {
             if (err == error.OutOfMemory) return error.OutOfMemory;
             const message = if (std.mem.eql(u8, diagnostic.message, "unexpected end of input")) "unexpected end of file" else diagnostic.message;
-            return self.jsonDecodeFailure(message, diagnostic.kind, span);
+            return self.contextualCodecError(jsonErrorKind(diagnostic.kind), context, .{ .line = diagnostic.line, .column = diagnostic.column, .offset = diagnostic.offset }, message, span);
         };
         defer document.deinit();
         var events: []const json_codec.Event = document.items.items;
-        if (events.len == 0) return self.jsonDecodeFailure("unexpected end of file", .syntax, span);
+        if (events.len == 0) return self.contextualCodecError(.Syntax, context, .{}, "unexpected end of file", span);
         return self.successValue(try self.jsonEventValue(&events));
     }
 
@@ -9358,10 +9758,12 @@ const Machine = struct {
             .diff_unified => return self.diffUnified(scratch, args, result_type, span),
             .patch_apply => return self.patchApply(scratch, args, result_type, span),
             .mime_lookup_ext, .mime_lookup_path, .mime_parse => return self.mimeCall(call, scratch, args, result_type, span),
-            .toml_declared_keys, .toml_decode, .toml_encode, .toml_read, .toml_write => return self.tomlCall(call, scratch, args, span),
+            .toml_declared_keys => return self.contextualCodecResult(try self.tomlCall(call, scratch, args, span), .{ .format = "toml" }, span),
+            .toml_decode, .toml_encode, .toml_read, .toml_write => return self.tomlCall(call, scratch, args, span),
             .yaml_decode, .yaml_encode, .yaml_read, .yaml_write => return self.yamlCall(call, scratch, args, span),
             .ini_decode, .ini_encode, .ini_read, .ini_write => return self.iniCall(call, scratch, args, span),
             .csv_decode, .csv_encode, .csv_read, .csv_write => return self.csvCall(call, scratch, args, span),
+            .codec_decode_all, .codec_decode_all_bytes, .codec_read_all => return self.openCodecSequence(scratch, call, args, result_type, span),
             .codec_decode, .codec_decode_bytes, .codec_encode, .codec_encode_bytes, .codec_encode_all, .codec_encode_all_bytes, .codec_read, .codec_write, .codec_formats => return self.codecCall(call, scratch, args, result_type, span),
             .shlex_quote => return self.ownStr(try host_shlex.quote(self.heap, args.get(0).?.str.bytes)),
             .shlex_join => {
@@ -14305,6 +14707,7 @@ const Machine = struct {
                             var owned = true;
                             errdefer if (owned) self.release(.{ .stream = stream });
                             if (stream.source == .file_lines) self.closeFileLines(stream);
+                            if (stream.source == .codec_sequence) self.closeCodecSequence(stream);
                             if (stream.source == .process_lines) self.closeProcessLines(stream);
                             if (stream.source == .directory) self.closeDirectory(stream);
                             if (stream.source == .directory_snapshot or stream.source == .archive or stream.source == .foreign) stream.finished = true;
@@ -15141,7 +15544,7 @@ const Machine = struct {
                 },
                 .json_lines => self.store(&s[inst.a], try self.parseJsonLines(s[inst.b].str.bytes, inst.span)),
                 .json_encode => self.store(&s[inst.a], try self.encodeJson(s[inst.b], s[inst.c].boolean, inst.span)),
-                .json_decode => self.store(&s[inst.a], try self.decodeJson(s[inst.b].str.bytes, inst.span)),
+                .json_decode => self.store(&s[inst.a], try self.decodeJson(s[inst.b].str.bytes, .{ .format = "json" }, inst.span)),
                 .json_get => self.store(&s[inst.a], try self.jsonPathGet(s[inst.b], s[inst.c].list.items.items, if (inst.d == ir.none) null else s[inst.d])),
                 .json_edit => self.store(&s[inst.a], try self.editJson(s[inst.b], s[inst.c].list.items.items, if (inst.d == ir.none) null else s[inst.d], inst.span)),
                 .bytes_chunks => self.store(&s[inst.a], try self.bytesChunks(textBytes(s[inst.b]), s[inst.c].int, inst.span)),
@@ -16384,6 +16787,10 @@ const Machine = struct {
                         }
                         remaining.* -= 1;
                     };
+                    if (cursor.source == .codec_sequence) {
+                        self.store(&s[inst.a], try self.nextCodecSequence(cursor, inst.span));
+                        continue;
+                    }
                     if (cursor.source == .file_lines) {
                         self.store(&s[inst.a], try self.nextFileLine(cursor, inst.span));
                         continue;

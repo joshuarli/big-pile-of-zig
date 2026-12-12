@@ -93,14 +93,17 @@ pub const Rows = struct {
         return .{ .text = text, .format = format, .delimiter = delimiter };
     }
 
-    pub const Row = union(enum) { fields: []const Field, malformed: []const u8 };
+    pub const Problem = struct { message: []const u8, offset: ?usize = null };
+
+    pub const Row = union(enum) { fields: []const Field, malformed: Problem };
 
     /// Skips blank lines. Parsed fields can borrow input or storage in the
     /// caller's scratch arena. A malformed row leaves this decoder at its error.
     pub fn next(self: *Rows, scratch: std.mem.Allocator) error{OutOfMemory}!?Row {
         while (self.atTerminator()) self.skipTerminator();
         if (self.index == self.text.len) return null;
-        return try self.row(scratch);
+        const parsed = try self.row(scratch);
+        return parsed;
     }
 
     fn atTerminator(self: *const Rows) bool {
@@ -118,7 +121,7 @@ pub const Rows = struct {
             const field = switch (self.format) {
                 .csv => switch (try self.csvField(scratch)) {
                     .text => |text| text,
-                    .malformed => |message| return .{ .malformed = message },
+                    .malformed => |problem| return .{ .malformed = problem },
                 },
                 .tsv => try self.tsvField(scratch),
             };
@@ -134,12 +137,12 @@ pub const Rows = struct {
         return .{ .fields = try fields.toOwnedSlice(scratch) };
     }
 
-    fn csvField(self: *Rows, scratch: std.mem.Allocator) error{OutOfMemory}!union(enum) { text: []const u8, malformed: []const u8 } {
+    fn csvField(self: *Rows, scratch: std.mem.Allocator) error{OutOfMemory}!union(enum) { text: []const u8, malformed: Problem } {
         if (self.index < self.text.len and self.text[self.index] == '"') {
             self.index += 1;
             var out: std.ArrayList(u8) = .empty;
             while (true) {
-                if (self.index >= self.text.len) return .{ .malformed = "unterminated quoted field" };
+                if (self.index >= self.text.len) return .{ .malformed = .{ .message = "unterminated quoted field" } };
                 const byte = self.text[self.index];
                 self.index += 1;
                 if (byte != '"') {
@@ -154,14 +157,14 @@ pub const Rows = struct {
                 break;
             }
             if (self.index < self.text.len and self.text[self.index] != self.delimiter and !self.atTerminator()) {
-                return .{ .malformed = "unexpected character after a quoted field" };
+                return .{ .malformed = .{ .message = "unexpected character after a quoted field", .offset = self.index } };
             }
             const text = try out.toOwnedSlice(scratch);
             return .{ .text = text };
         }
         const start = self.index;
         while (self.index < self.text.len and self.text[self.index] != self.delimiter and !self.atTerminator()) : (self.index += 1) {
-            if (self.text[self.index] == '"') return .{ .malformed = "unexpected quote in an unquoted field" };
+            if (self.text[self.index] == '"') return .{ .malformed = .{ .message = "unexpected quote in an unquoted field", .offset = self.index } };
         }
         return .{ .text = self.text[start..self.index] };
     }

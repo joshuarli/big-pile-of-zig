@@ -56,7 +56,7 @@ pub fn decode(arena: std.mem.Allocator, text: []const u8, format: Format, delimi
     while (try parser.next(arena)) |row| {
         const fields = switch (row) {
             .fields => |fields| fields,
-            .malformed => |message| return failure("CodecError.Syntax", message),
+            .malformed => |problem| return failure("CodecError.Syntax", problem.message),
         };
         if (width) |expected| {
             if (fields.len != expected) return widthFailure(arena, fields.len, expected);

@@ -57,6 +57,9 @@ pub const Parser = struct {
         while (true) {
             const token = self.scanner.nextAllocMax(self.gpa, .alloc_always, self.options.max_len) catch |err| {
                 if (err == error.OutOfMemory) return self.oom();
+                if (self.options.xsh_stream_diagnostics and (err == error.SyntaxError or err == error.UnexpectedEndOfInput)) {
+                    return self.streamSyntaxError();
+                }
                 const message = if (err == error.SyntaxError and self.currentKeyPosition())
                     "expected map key"
                 else if (err == error.SyntaxError and self.events != 0 and self.frames.items.len == 0)
@@ -93,6 +96,67 @@ pub const Parser = struct {
                 .null => try self.scalar(.null),
             }
         }
+    }
+
+    fn streamSyntaxError(self: *Parser) t.Error {
+        const cursor = self.scanner.cursor;
+        const input = self.scanner.input;
+        const eof = cursor == input.len;
+        const byte = if (eof) 0 else input[cursor];
+        const message: []const u8, const advance: usize = switch (self.scanner.state) {
+            .number_minus => .{ "invalid integer", @intFromBool(!eof) },
+            .number_post_dot => .{ "expected a digit", 0 },
+            .number_post_e, .number_post_e_sign => .{ "expected digit after exponent", @intFromBool(!eof) },
+            .string => .{ if (eof) "unexpected end of string" else "unexpected character in string", 0 },
+            else => if (eof) .{ "unexpected end of file", 0 } else switch (self.scanner.state) {
+                .object_start, .object_post_comma => .{ "expected map key", 0 },
+                .value, .array_start => .{ switch (byte) {
+                    ',' => "unexpected comma",
+                    ':' => "unexpected colon",
+                    ']', '}' => "expected a value",
+                    else => "unexpected character",
+                }, 0 },
+                .literal_t, .literal_tr, .literal_tru, .literal_f, .literal_fa, .literal_fal, .literal_fals,
+                .literal_n, .literal_nu, .literal_nul,
+                => .{ "unexpected character", 1 },
+                .string_backslash => .{ "invalid escape in string", 1 },
+                .string_backslash_u, .string_backslash_u_1, .string_backslash_u_2, .string_backslash_u_3,
+                .string_surrogate_half_backslash_u_2, .string_surrogate_half_backslash_u_3,
+                => if (std.ascii.isHex(byte))
+                    .{ "lone surrogate in unicode escape in string", 0 }
+                else
+                    .{ "invalid hex escape", 1 },
+                .string_surrogate_half, .string_surrogate_half_backslash => .{ "lone surrogate in unicode escape in string", 1 },
+                .string_surrogate_half_backslash_u, .string_surrogate_half_backslash_u_1 => self.lowSurrogateDiagnostic(),
+                .post_value => .{ self.postValueSyntax(input, cursor), 0 },
+                else => .{ "unexpected character", 0 },
+            },
+        };
+        const err = self.fail(.syntax, message);
+        self.diagnostics.column += advance;
+        self.diagnostics.offset += advance;
+        return err;
+    }
+
+    fn postValueSyntax(self: *const Parser, input: []const u8, cursor: usize) []const u8 {
+        if (cursor != 0 and input[cursor - 1] == '0' and std.ascii.isDigit(input[cursor])) return "only a single leading 0 is allowed";
+        const frame = self.frames.last() orelse return "garbage after input";
+        if (frame.is_object and !frame.expecting_key) return "expected colon";
+        return switch (input[cursor]) {
+            ']' => "unexpected end of seq",
+            '}' => "unexpected end of map",
+            else => "expected a comma",
+        };
+    }
+
+    fn lowSurrogateDiagnostic(self: *const Parser) struct { []const u8, usize } {
+        const tail = self.scanner.input[self.scanner.cursor..];
+        const remaining: usize = if (self.scanner.state == .string_surrogate_half_backslash_u) 4 else 3;
+        for (tail[0..@min(tail.len, remaining)], 1..) |byte, advanced| {
+            if (!std.ascii.isHex(byte)) return .{ "invalid hex escape", advanced };
+        }
+        if (tail.len < remaining) return .{ "unexpected end of file", tail.len };
+        return .{ "lone surrogate in unicode escape in string", remaining };
     }
 
     fn beginContainer(self: *Parser, is_object: bool) t.Error!void {
