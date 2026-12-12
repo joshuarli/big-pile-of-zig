@@ -3767,6 +3767,8 @@ const Parser = struct {
                     if (self.spawn_command) break;
                     if (self.run_capture_head != null and (pos.* + 1 >= t.len or isWordEnd(t[pos.* + 1]) or
                         t[pos.* + 1] == ')' or t[pos.* + 1] == ']')) break;
+                    if (pos.* + 1 < t.len and t[pos.* + 1] == '.' and parts.items.len != 0 and parts.items[parts.items.len - 1] == .value)
+                        return self.fail("parse.expected-terminator", "expected statement terminator", .{ .start = pos.* + 1, .end = pos.* + 2 }, "expected statement terminator");
                     return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "`?` after a command");
                 },
                 '>', '<', '|', '&' => return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "redirections and pipelines"),
