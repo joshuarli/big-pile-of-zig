@@ -6637,14 +6637,15 @@ const Checker = struct {
         return null;
     }
 
-    fn recordAsReturnedMap(self: *Checker, value: *const ast.Expr, ret: Type) ?Type {
+    fn returnedRecordTarget(self: *Checker, value: *const ast.Expr, ret: Type) ?Type {
         if (value.kind != .record) return null;
         const success = switch (self.facts.table.desc(ret)) {
             .result => |item| item,
             .typed_result => |result| result.item,
             else => ret,
         };
-        return if (self.facts.table.desc(success) == .map) success else null;
+        return if (self.facts.table.desc(success) == .map or
+            (self.facts.table.desc(ret) == .result and self.facts.table.view().isRecord(success))) success else null;
     }
 
     fn checkBody(self: *Checker, body: *const ast.Block, ret: Type) error{OutOfMemory}!void {
@@ -6758,8 +6759,8 @@ const Checker = struct {
                 const ty = if (stmt.kind.expr.kind == .record and self.facts.table.view().isRecord(ret)) blk: {
                     try self.checkArgAs(stmt.kind.expr, ret);
                     break :blk self.facts.types[stmt.kind.expr.id];
-                } else if (self.recordAsReturnedMap(stmt.kind.expr, ret)) |map| blk: {
-                    try self.checkArgAs(stmt.kind.expr, map);
+                } else if (self.returnedRecordTarget(stmt.kind.expr, ret)) |target| blk: {
+                    try self.checkArgAs(stmt.kind.expr, target);
                     break :blk self.facts.types[stmt.kind.expr.id];
                 } else blk: {
                     const kind = unparen(stmt.kind.expr).kind;
@@ -8019,8 +8020,8 @@ const Checker = struct {
                     const ty = if (v.kind == .record and self.facts.table.view().isRecord(self.ctx.ret)) blk: {
                         try self.checkArgAs(v, self.ctx.ret);
                         break :blk self.facts.types[v.id];
-                    } else if (self.recordAsReturnedMap(v, self.ctx.ret)) |map| blk: {
-                        try self.checkArgAs(v, map);
+                    } else if (self.returnedRecordTarget(v, self.ctx.ret)) |target| blk: {
+                        try self.checkArgAs(v, target);
                         break :blk self.facts.types[v.id];
                     } else blk: {
                         const node = unparen(v);
@@ -12971,8 +12972,15 @@ const Checker = struct {
                 if (expected != null) self.list_expected = null;
                 try self.condition(i.cond, "check.if-condition");
                 const diagnostics_start = self.diags.items.items.len;
+                const view = self.facts.table.view();
                 const want = if (result_expected) |ty|
-                    if (ty.isScalar() or self.facts.table.view().isUnion(ty) or self.isList(ty) or (self.facts.table.view().isRecord(ty) and spreadBlockTail(i.then) and spreadBlockTail(i.otherwise)) or self.facts.table.view().nominal(self.facts.table.view().present(ty)) != null or self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result or self.facts.table.desc(ty) == .callable or self.facts.table.desc(ty) == .enumeration) ty else self.guardedOptionalExpectation(i.cond, ty)
+                    if (ty.isScalar() or view.isUnion(ty) or self.isList(ty) or
+                        (view.isRecord(ty) and (recordBlockMatches(i.then, view, ty) or recordBlockMatches(i.otherwise, view, ty) or
+                            (spreadBlockTail(i.then) and spreadBlockTail(i.otherwise)))) or
+                        view.nominal(view.present(ty)) != null or view.desc(ty) == .result or view.desc(ty) == .typed_result or view.desc(ty) == .callable or view.desc(ty) == .enumeration)
+                        ty
+                    else
+                        self.guardedOptionalExpectation(i.cond, ty)
                 else null;
                 if (expected) |ty| try self.expectEmptyMapTail(i.then, ty);
                 const then_expected = want orelse try self.reverseResultExpectation(i.then, i.otherwise);
@@ -17406,12 +17414,6 @@ const Checker = struct {
     }
 
     fn checkHostCall(self: *Checker, e: *const ast.Expr, call: host.Call, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
-        if (call == .system_format_long_double and named.len != 0) {
-            for (args) |arg| try self.checkUnsupportedApiArg(arg);
-            for (named) |arg| try self.checkUnsupportedApiArg(arg.value);
-            try self.unsupported(e.span, "`system.format_long_double` with named arguments");
-            return .poison;
-        }
         const signature = call.signature();
         const result = try host.resultType(signature, &self.facts.table, self.arena);
         const written = @min(args.len, signature.params.len);

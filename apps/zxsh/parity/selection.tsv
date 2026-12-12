@@ -5036,4 +5036,6 @@ local/bpoz299-process-cpu-max-invalid	local:cases/bpoz299/process-cpu-max-invali
 local/bpoz299-process-spawn-input	local:cases/bpoz299/process-spawn-input.xsh	[]
 local/bpoz299-tui-read-secret	local:cases/bpoz299/tui-read-secret.xsh	[]
 local/bpoz299-generic-map-empty	local:cases/bpoz299/generic-map-empty.xsh	[]
+local/bpoz299-format-long-double-named	local:cases/bpoz299/format-long-double-named.xsh	[]
+local/bpoz299-result-record-context	local:cases/bpoz299/result-record-context.xsh	[]
 local/bpoz299-tui-cells	local:cases/bpoz299/tui-cells.xsh	[]
