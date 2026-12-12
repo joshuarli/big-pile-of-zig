@@ -14225,7 +14225,11 @@ const Checker = struct {
                 if (entry != .field or !self.facts.table.view().isRecord(want)) break :target null;
                 const field = self.facts.table.view().field(want, entry.field.name) orelse break :target null;
                 break :target self.facts.table.desc(want).record[field].ty;
-            } else null;
+            } else target: {
+                if (!saw_spread or entry != .field or value.kind != .null) break :target null;
+                const previous = fields.get(entry.field.name) orelse break :target null;
+                break :target if (self.facts.table.view().isOptional(previous.ty)) previous.ty else null;
+            };
             var ty = if (target) |want| try self.checkArgType(value, want, .expression) else try self.checkExpr(value);
             if (ty != .poison and ty != .unit) if (target) |want| {
                 if (self.facts.table.view().isOptional(want) and self.facts.table.assignable(ty, want)) ty = want;
