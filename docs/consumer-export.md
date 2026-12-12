@@ -98,9 +98,10 @@ macOS arm64 that closure is 11 files, 10104 KiB, and the consumer binary is
 2.1 MB in ReleaseSafe and 1.0 MB in ReleaseSmall.
 
 The TLS lane needs the same host libcrypto and pkg-config installation as the
-development TLS OpenSSL lane. On this host the selected closure builds with 562
-files, **12076 KiB** acquired. Checks reject any `../..` escape in exported
-manifests, any top-level `toolchain/`, `libs/`, `tests/`, `bench/`, or
+development TLS OpenSSL lane. The December 2026 transport resync's
+`export-check` acquired 651 files and **14056 KiB** on macOS arm64.
+Checks reject any `../..` escape in exported manifests, any top-level
+`toolchain/`, `libs/`, `tests/`, `bench/`, or
 `benchmarks/` directory in a package, and any compiler archive or `zig`
 executable in the acquired set. The top-level check does not reject
 implementation-adjacent files inside a copied production `src/` tree, such as

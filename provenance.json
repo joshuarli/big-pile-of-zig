@@ -328,6 +328,13 @@
         "ziglint": "Keep the monorepo scope-aware module resolver and lint profile. Z037 remains opt-in because it flags unused declarations in imported TLS code and tests. Z038 remains opt-in because it requires anonymous method calls in place of existing qualified HTTP and TLS constructor calls."
       },
       "verification": {
+        "tls_provider_matrix": {
+          "platform": "macos/arm64",
+          "libcrypto": "OpenSSL 4.1.1",
+          "native": { "passed": 1123, "failed": 0, "skipped": 16 },
+          "auto": { "passed": 1202, "failed": 0, "skipped": 9 },
+          "auto_approved_only": { "passed": 1127, "failed": 0, "skipped": 84 }
+        },
         "native_crypto": {
           "command": "../../zig build test -Dcrypto=native",
           "cwd": "libs/crypto",
@@ -340,6 +347,24 @@
           "selection_cases_matched": 4,
           "sweep_base_and_resync": { "files": 1569, "divergent": 0, "unmeasured": 6 },
           "note": "Earlier witness runs reproduced intermittent SSH command status and HTTP/2 cancellation failures on the base as well as the resync."
+        },
+        "zxsh_full_native": {
+          "exit_code": 1,
+          "files": 1072,
+          "tests": 15877,
+          "passed_as_recorded": 6702,
+          "skipped_as_recorded": 595,
+          "unsupported": 8569,
+          "different": 4,
+          "tests_in_rejected_files": 7,
+          "baseline_ids": 7307,
+          "baseline_ids_lost": 10,
+          "z4_ids_lost": 0,
+          "dd_timeout": "core/tests/test-gnu-dd.xsh::test_gnu_dd_bytes_log hit the 20-second process limit. The direct 10,000-factor invocation also exceeded that limit on the base.",
+          "od_watchdogs": "core/tests/test-gnu-od.xsh reached the 120-second candidate and 900-second reference watchdogs in test_gnu_od_big_w_log.",
+          "tee_rerun": "core/tests/test-tee.xsh passed on both builds in a focused rerun after a FIFO exit assertion failed in the inventory run.",
+          "chmod_staging": "The deep-directory test in core/tests/test-uu-chmod.xsh hit the macOS path limit and passed with a shorter lane-local staging path.",
+          "stat_rerun": "The /dev/ptmx timestamp changed between reads in test_uu_stat_date. The test file passed on both builds in focused reruns."
         },
         "openssl_replay": {
           "openssl": "3.5.10",

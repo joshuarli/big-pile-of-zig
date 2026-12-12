@@ -1,7 +1,8 @@
 # Provenance — Baskingspot ecosystem consolidation
 
-The initial consolidation was recorded on 2026-11-24. The inventory and totals
-below describe that snapshot. The machine-readable record is `provenance.json`.
+The initial consolidation was recorded on 2026-11-24. The totals describe
+that snapshot. The commit table tracks reviewed upstream bases through the
+resyncs. The machine-readable record is `provenance.json`.
 
 Evidence: `.repos-inventory.tsv` (36 repositories), shallow upstream clones with full `.git` history at `.work/imports/<name>`, dependency map at `.work/tmp/depmap.json`, and the imported destinations under `libs/`, `tools/`, `support/`, `vendor/`. Commit SHAs are `git -C .work/imports/<name> rev-parse HEAD`; source URLs are the observed `origin` remotes (`git@github.com:baskingspot/<name>.git`, including `.github`). Baselines come from the original `build.zig.zon` in each clone and were cross-checked against `depmap.json`. License identifiers are inferred from file titles/text; no file carries an explicit SPDX header.
 
@@ -211,6 +212,10 @@ deferrals.
   ML-DSA backports. Consumers use the new credential, handshake scratch, and
   state APIs. The monorepo retains native as its production backend, the local
   TLS 1.2 client, and the Rustls loopback tests.
+- The TLS provider matrix passed on macOS arm64. Native passed 1,123 tests with
+  16 skipped. Auto with OpenSSL 4.1.1 passed 1,202 with 9 skipped, and the
+  approved-only policy passed 1,127 with 84 skipped. Root `check`, `lint`,
+  `export`, `export-check` and the fresh and relocated M0 gate passed.
 - Imported `crypto` at `94a4133` under `libs/crypto`. It supplies TLS with its
   native and libcrypto provider seam. It has no production Zig dependencies.
   The import includes the MIT license and third-party notices for the
@@ -248,6 +253,18 @@ deferrals.
   witness runs on both the base and the resync intermittently failed in SSH
   command status and HTTP/2 cancellation. The cancellation fixture showed
   `/fast` reaching a different connection from `/slow` when the base failed.
+  The full native run exited 1 after 15,877 tests in 1,072 files. It matched
+  6,702 passes and 595 skips, with 8,569 unsupported, four differences and
+  seven IDs in a rejected file. Ten of 7,307 baseline IDs were lost in this
+  run, all outside Z4. The GNU `dd` test hit its 20-second process limit
+  while parsing a 10,000-factor argument. The direct invocation also exceeded
+  that limit on the base build. The GNU `od` file reached both the 120-second
+  candidate and 900-second Rust reference watchdogs while running its wide
+  output case. The FIFO `tee` test passed on both builds in a focused rerun.
+  The deep-directory `chmod` test hit the macOS path limit in the full run's
+  staging directory and passed with a shorter staging path inside the lane.
+  The `/dev/ptmx` timestamp changed between reads in the `stat` test, and the
+  file passed in focused reruns on both builds.
 - The pinned Zig compiler, local package paths, and export gates apply to the
   imported packages. Upstream infrastructure, CI, brand assets and site
   generator changes were skipped. `nix`, `site` and `bs` remain excluded.
