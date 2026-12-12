@@ -5021,3 +5021,5 @@ local/bpoz287-result-match-block-completion	local:cases/bpoz287-result-match-blo
 local/bpoz307/bound-fs-results	local:cases/bpoz307/bound-fs-results.xsh	[]
 local/bpoz307/bound-fs-results-in-proc	local:cases/bpoz307/bound-fs-results-in-proc.xsh	[]
 local/bpoz307/in-place-resources	local:cases/bpoz307/in-place-resources.xsh	[]
+local/bpoz307/try-unit-proc-tail	local:cases/bpoz307/try-unit-proc-tail.xsh	[]
+local/bpoz307/root-mkdir-modes	local:cases/bpoz307/root-mkdir-modes.xsh	[]

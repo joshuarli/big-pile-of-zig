@@ -11976,6 +11976,30 @@ const Machine = struct {
         return captured;
     }
 
+    fn recoverableResultFailure(self: *Machine, failure: *ResultFailure, base: usize) error{OutOfMemory}!RecoverableError {
+        return .{
+            .detail = switch (failure.detail) {
+                .text => |source| .fromText(try self.arena.dupe(u8, try self.contextMessage(source.bytes, base))),
+                .module_read => |read| preserve: {
+                    const message = (try failure.detail.display(self.arena)).bytes;
+                    const contextual = try self.contextMessage(message, base);
+                    var preserved = try read.copy(self.arena);
+                    if (contextual.ptr != message.ptr) preserved.contextual_message = contextual;
+                    break :preserve .{ .module_read = preserved };
+                },
+            },
+            .error_variant = failure.errorVariant(),
+            .typed = null,
+            .facets = failure.facets,
+            .cli_stop = failure.cli_stop,
+            .kind = failure.kind,
+            .label = failure.kind_label,
+            .origin = if (failure.typed != null) null else failure.origin,
+            .payload_span = failure.payload_span,
+            .cleanup_rendered = failure.cleanup_rendered,
+        };
+    }
+
     fn captureFailure(self: *Machine) error{OutOfMemory}!CleanupFailure {
         const primary = self.failure.?;
         const worker = if (primary == .dynamic_unsupported or primary == .null_unwrapped) null else self.parallel_worker;
@@ -12003,27 +12027,7 @@ const Machine = struct {
                 .error_variant = failure.variant,
                 .typed = if (failure.typed) |typed| share(.{ .typed_error = typed }).typed_error else null,
             },
-            .result_failure => |failure| .{
-                .detail = switch (failure.detail) {
-                    .text => |source| .fromText(try self.arena.dupe(u8, try self.contextMessage(source.bytes, base))),
-                    .module_read => |read| preserve: {
-                        const message = (try failure.detail.display(self.arena)).bytes;
-                        const contextual = try self.contextMessage(message, base);
-                        var preserved = try read.copy(self.arena);
-                        if (contextual.ptr != message.ptr) preserved.contextual_message = contextual;
-                        break :preserve .{ .module_read = preserved };
-                    },
-                },
-                .error_variant = failure.errorVariant(),
-                .typed = null,
-                .facets = failure.facets,
-                .cli_stop = failure.cli_stop,
-                .kind = failure.kind,
-                .label = failure.kind_label,
-                .origin = if (failure.typed != null) null else failure.origin,
-                .payload_span = failure.payload_span,
-                .cleanup_rendered = failure.cleanup_rendered,
-            },
+            .result_failure => |failure| try self.recoverableResultFailure(failure, base),
             else => null,
         } else null;
         var candidates = std.mem.reverseIterator(self.frames.items);
@@ -12044,6 +12048,7 @@ const Machine = struct {
                 try self.captureOrdinary(failure.kind.ordinary, failure.message, base)
             else
                 null,
+            .result_failure => |failure| if (recovery == observer) recoverable else try self.recoverableResultFailure(failure, base),
             else => null,
         } else null;
         const secondary = self.renderCleanupFailure() catch return error.OutOfMemory;

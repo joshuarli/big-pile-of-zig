@@ -12102,7 +12102,11 @@ const Checker = struct {
                     self.ctx.recovery_expected_failure = prior_expected_failure;
                     self.ctx.recovery_invalid_failure = prior_invalid_failure;
                 }
-                const value = try self.blockValue(body, .expression);
+                const block_value = try self.blockValue(body, .expression);
+                const value = if (!has_expected_result and block_value == .unit and body.stmts[body.stmts.len - 1].kind == .expr)
+                    (try self.liftImplicitUnitResult(body.stmts[body.stmts.len - 1].kind.expr)) orelse block_value
+                else
+                    block_value;
                 if (self.ctx.recovery_invalid_failure) return .poison;
                 if (value == .poison) {
                     const tail = if (body.stmts.len != 0) body.stmts[body.stmts.len - 1] else null;
