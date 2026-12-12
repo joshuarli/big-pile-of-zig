@@ -91,7 +91,7 @@ cost. The Rust oracle is imported at a pinned commit under
 | Bundled compiler execution | verified | verified on the native CI runner; Rosetta cannot run `zig build` (see below) | verified native in an OrbStack alpine container |
 | Native unit/component/e2e | verified | CI runs the eight `qualify` profiles | container gate run: unit/component/integration/e2e lanes executed |
 | io_uring (`uring`) | skipped, Linux-only | declared Linux lane | 31 tests passed in the native aarch64 container |
-| fastmem C bench/export checks | skipped, Linux + llvm-objdump | host prerequisites declared | libc resolution case fails (tracked in BPOZ-22) |
+| fastmem C bench/export checks | skipped, Linux + llvm-objdump | host prerequisites declared | libc resolution checks pass with a glibc evidence fixture; the benchmark itself requires glibc |
 | TLS crypto | auto-detected host OpenSSL used in tests | OpenSSL/AWS-LC prerequisite | OpenSSL/AWS-LC prerequisite |
 
 Under OrbStack Rosetta the vendored x86_64 compiler reports its version and
