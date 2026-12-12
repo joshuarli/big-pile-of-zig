@@ -19,7 +19,7 @@ const example_codecs = [_][]const u8{ "brotli", "snappy", "lz4", "flate", "gzip"
 const bench_codecs = [_][]const u8{ "snappy", "lz4", "flate", "gzip", "zlib", "zstd", "brotli" };
 
 /// The codecs with an oracle harness (src/<codec>/oracle.zig).
-const oracle_codecs = [_][]const u8{ "brotli", "bzip2", "flate", "gzip", "snappy", "xz", "zlib", "zstd" };
+const oracle_codecs = [_][]const u8{ "brotli", "bzip2", "flate", "gzip", "lz4", "snappy", "xz", "zlib", "zstd" };
 
 /// One binary fixture the golden data commits as base64 text: `path` is the
 /// committed file, `name` the file name it decodes back to inside the
@@ -444,7 +444,7 @@ pub fn build(b: *Build) !void {
 
     // The 32-bit probes (src/zstd/probe32.zig, src/brotli/probe32.zig): decode
     // inputs whose totals run past 2^32 on a usize=32 target, where a 32-bit
-    // wrap is observable. Both are built for wasm32-wasi in ReleaseSafe (a
+    // wrap is observable. Both are built for wasm32-wasi in safe mode (a
     // wrap panics) with an explicit 8 MiB stack (the codecs' scratch lives on
     // it), and `just check-32` runs them under wasmtime. They are correctness
     // checks, not benchmarks, so they sit outside the lazy benchmark block
@@ -514,7 +514,7 @@ pub fn build(b: *Build) !void {
     if (testingx_dep) |bench_dep| {
         const testingx_mod = bench_dep.module("testingx");
 
-        const bench_step = b.step("bench", "Run codec benchmarks (ReleaseFast)");
+        const bench_step = b.step("bench", "Run codec benchmarks (fast)");
 
         // One suite per codec: src/<codec>/bench.zig declares benchmarkMain
         // and registers its own rows. The shared import set is compress +

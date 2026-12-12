@@ -154,8 +154,11 @@ descriptions come from google/snappy (BSD-3-Clause).
 Reference implementations read or run to settle behavior. No code is copied from
 them; the rows are here so the debt is visible.
 
-- `src/lz4/`: upstream used the reference C library through Python `lz4`
-  4.4.5 and pierrec/lz4 v4.1.34 (BSD-3-Clause) as block oracles.
+- `src/lz4/`: the reference C library through Python `lz4` 4.4.5, pierrec/lz4
+  v4.1.34 (BSD-3-Clause), and lz4_flex 0.14.2 (MIT) run as block oracles. The
+  Rust seat is the consumer's interop target: `scripts/lz4_flex` pins the crate
+  in `Cargo.lock` and calls `block::compress_into` and `block::decompress_into`.
+  No decoder code is copied.
 - `src/gzip/`, `src/zlib/`: klauspost/compress (BSD-3-Clause) `gzip/` and `zlib/`,
   the Go stdlib containers over the klauspost flate engine, for the header and
   trailer emission policy and where the checksum is computed.
