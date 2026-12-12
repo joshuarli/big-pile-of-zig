@@ -6813,7 +6813,7 @@ const Checker = struct {
                 const actual = try self.pathLiteralAs(stmt.kind.expr, ty, candidate);
                 const expected = if (candidate != ret and !self.facts.table.isOpen(actual) and !self.facts.table.assignable(actual, candidate)) ret else candidate;
                 if (self.facts.table.isOpen(actual)) {
-                    if (self.facts.table.view().isOptional(expected)) {
+                    if (self.facts.table.view().isOptional(expected) and !self.facts.table.view().isOptional(actual)) {
                         try self.unsupported(stmt.kind.expr.span, "an inferred value in nullable storage");
                     } else try self.unifyTypes(expected, actual, stmt.kind.expr.span);
                 } else if ((expected != .uint or actual != .int) and !self.facts.table.view().recordUintConvertible(actual, expected)) try self.mismatch(stmt.kind.expr.span, expected, actual);
@@ -7716,10 +7716,13 @@ const Checker = struct {
                     break :blk self.facts.types[a.value.id];
                 } else if (a.op == .set) try self.checkBoundValue(a.value, expected) else try self.checkExprExpected(a.value, expected);
                 if (binding.inferred_nullable_payload) |payload| {
-                    if (a.op != .set) return self.unsupported(stmt.span, "compound assignment to an inferred nullable local");
+                    if (a.op != .set) {
+                        const ty = try self.solver.substitute(binding.ty, &.{}, &.{});
+                        return self.rejectCompoundAssignment(stmt.span, a.op, ty);
+                    }
                     if (value_ty != .null) {
                         const value = self.facts.table.view().present(value_ty);
-                        if (value == .unit or self.facts.table.isOpen(value)) return self.unsupported(a.value.span, "this inferred nullable assignment");
+                        if (value == .unit or (self.facts.table.isOpen(value) and self.facts.table.desc(value) != .variable)) return self.unsupported(a.value.span, "this inferred nullable assignment");
                         if (self.solver.resolve(payload) == .rel_path and value == .path) {
                             if (self.localAlreadyRead(binding.ref)) return self.unsupported(a.value.span, "widening an inferred relative path after it was read");
                             self.solver.widen(payload, .path);
@@ -7826,9 +7829,10 @@ const Checker = struct {
                     try self.facts.bindings.put(self.arena, stmt, binding.ref);
                     return;
                 }
-                if (a.op == .add and self.facts.table.desc(binding.ty) == .map) return self.rejectMapAddition(stmt.span, binding.ty);
+                if ((a.op == .add and self.facts.table.desc(binding.ty) == .map) or (a.op != .set and self.facts.table.view().isOptional(binding.ty)))
+                    return self.rejectCompoundAssignment(stmt.span, a.op, binding.ty);
                 if (a.op != .set and !(binding.ty == .int or (binding.ty == .float and a.op != .rem) or (a.op == .add and (binding.ty == .str or self.isList(binding.ty))))) {
-                    if (binding.ty == .path or binding.ty == .rel_path) return self.rejectPathAssignment(stmt.span, a.op, binding.ty);
+                    if (binding.ty == .path or binding.ty == .rel_path) return self.rejectCompoundAssignment(stmt.span, a.op, binding.ty);
                     return self.unsupported(stmt.span, "this compound assignment");
                 }
                 const found = try self.pathLiteralAs(a.value, value_ty, binding.ty);
@@ -11351,7 +11355,7 @@ const Checker = struct {
             break :blk self.facts.types[value.id];
         } else try self.checkExprExpected(value, if (op == .set and contextual) target_ty else null);
         if (target_ty == .poison or value_ty == .poison) return;
-        if (op == .add and self.facts.table.desc(target_ty) == .map) return self.rejectMapAddition(assignment_span, target_ty);
+        if (op == .add and self.facts.table.desc(target_ty) == .map) return self.rejectCompoundAssignment(assignment_span, op, target_ty);
         if (op == .set and target.kind == .index and self.facts.table.desc(root_type) == .map and self.facts.table.isOpen(target_ty)) {
             if (value_ty == .unit or value_ty == .null) return self.unsupported(value.span, "this inferred map value");
             try self.unifyTypes(target_ty, value_ty, value.span);
@@ -16670,12 +16674,7 @@ const Checker = struct {
         return receiver;
     }
 
-    fn rejectMapAddition(self: *Checker, span: Span, ty: Type) error{OutOfMemory}!void {
-        const message = try self.diags.fmt("`+=` is not defined for {s}", .{try self.typeName(ty)});
-        return self.err("check.operator-type", message, span, "compound assignment requires Int or Float operands");
-    }
-
-    fn rejectPathAssignment(self: *Checker, span: Span, op: ast.AssignOp, ty: Type) error{OutOfMemory}!void {
+    fn rejectCompoundAssignment(self: *Checker, span: Span, op: ast.AssignOp, ty: Type) error{OutOfMemory}!void {
         const operator = switch (op) {
             .set => unreachable,
             .add => "+=",
@@ -16684,12 +16683,13 @@ const Checker = struct {
             .div => "/=",
             .rem => "%=",
         };
+        const path = ty == .path or ty == .rel_path;
         try self.diags.add(.{
             .code = "check.operator-type",
             .message = try self.diags.fmt("`{s}` is not defined for {s}", .{ operator, try self.typeName(ty) }),
-            .span = self.terminatedStatementSpan(span),
+            .span = if (path) self.terminatedStatementSpan(span) else span,
             .label = "compound assignment requires Int or Float operands",
-            .note = path_operator_note,
+            .note = if (path) path_operator_note else null,
         });
     }
 
@@ -25700,7 +25700,8 @@ const Checker = struct {
     fn recordNullableStore(self: *Checker, store: StoreRequirement) error{OutOfMemory}!bool {
         const function = self.ctx.func orelse return false;
         const info = &self.facts.funcs[function];
-        if (info.signature != .active or self.facts.table.desc(store.value) != .variable or self.facts.table.isOpen(store.destination) or
+        const inferred_payload = store.kind == .nullable_local and self.solver.resolve(self.facts.table.view().present(store.destination)) == self.solver.resolve(store.value);
+        if (info.signature != .active or self.facts.table.desc(store.value) != .variable or (self.facts.table.isOpen(store.destination) and !inferred_payload) or
             (store.kind != .nullable_parameter and self.facts.table.view().present(store.destination) == .uint))
         {
             return false;
