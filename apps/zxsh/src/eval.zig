@@ -2683,7 +2683,10 @@ const Machine = struct {
         const failure = try self.heap.create(ResultFailure);
         errdefer self.heap.destroy(failure);
         failure.* = .{ .detail = .{ .text = owned_message.str }, .kind_label = kind, .payload_span = payload_span, .refs = 1 };
-        if (kind) |name| if (std.mem.eql(u8, name, "not-found")) failure.facets.insert(.not_found);
+        if (kind) |name| {
+            if (std.mem.eql(u8, name, "not-found")) failure.facets.insert(.not_found);
+            if (std.mem.eql(u8, name, "timeout")) failure.facets.insert(.timeout);
+        }
         return .{ .result_fail = failure };
     }
 

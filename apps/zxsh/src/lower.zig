@@ -4415,7 +4415,11 @@ const Lowerer = struct {
                         self.body.items[branch].c = self.here();
                     }
                 } else if (self.facts.tested_error_variants.get(e.id)) |variant| {
-                    try self.emit(.{ .op = .is_result_error_variant, .a = dst, .b = value, .c = @intFromEnum(self.facts.tested[e.id]), .d = variant });
+                    if (self.facts.table.desc(self.typeOf(x.value)) == .error_family) {
+                        try self.emit(.{ .op = .is_error_variant, .a = dst, .b = value, .c = variant });
+                    } else {
+                        try self.emit(.{ .op = .is_result_error_variant, .a = dst, .b = value, .c = @intFromEnum(self.facts.tested[e.id]), .d = variant });
+                    }
                 } else if (self.staticErrorTypeTest(self.facts.tested[e.id], self.typeOf(x.value))) {
                     try self.emit(.{ .op = .const_bool, .a = dst, .b = 1 });
                 } else try self.emit(.{ .op = .is_type, .a = dst, .b = value, .c = @intFromEnum(self.facts.tested[e.id]) });

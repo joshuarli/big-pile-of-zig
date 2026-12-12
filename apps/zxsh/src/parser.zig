@@ -163,6 +163,7 @@ const Parser = struct {
     index_recovery: bool = false,
     key_item: ?[]const u8 = null,
     explicit_item: ?[]const u8 = null,
+    failure_variant_start: ?u32 = null,
     item_used: ?*bool = null,
     fold_item: bool = false,
     shorthand_pipeline_depth: ?u32 = null,
@@ -535,7 +536,18 @@ const Parser = struct {
             }
             if (std.mem.eql(u8, word, "fail") and self.operandFollowsOnLine() and start.end < self.source.text.len and (self.source.text[start.end] == ' ' or self.source.text[start.end] == '\t')) {
                 self.advance();
-                const value = try self.parseExpr();
+                const value = blk: {
+                    const saved_variant = self.failure_variant_start;
+                    defer self.failure_variant_start = saved_variant;
+                    const dot = self.tok.span;
+                    if (self.explicit_item != null and self.tok.tag == .dot and dot.end < self.lex.limit and std.ascii.isUpper(self.source.text[dot.end])) {
+                        var probe = self.lex;
+                        const variant = probe.next();
+                        const open = probe.next();
+                        if (variant.tag == .ident and open.tag == .lparen and open.span.start == variant.span.end) self.failure_variant_start = dot.start;
+                    }
+                    break :blk try self.parseExpr();
+                };
                 const failed = try self.newStmt(start.join(value.span), .{ .@"fail" = value });
                 return self.parseStatementModifier(failed);
             }
@@ -560,6 +572,7 @@ const Parser = struct {
             if (std.mem.eql(u8, word, "error") and self.nextIsIdent()) return self.parseBoundedErrorDecl();
             if (std.mem.eql(u8, word, "env") and !self.nextIsDot()) {
                 if (self.nextIsParen()) return self.parseEnvScope(.env);
+                if (self.startsLegacyEnvScope()) return self.parseLegacyEnvScope();
                 if (self.scopeCommandHasBlock()) return self.removedScopeCommand(.env);
             }
             if (std.mem.eql(u8, word, "cd")) {
@@ -2692,6 +2705,7 @@ const Parser = struct {
         const matched = try self.parseBlock();
         const fallback = if (kind == .loop) try self.singleStatementBlock(try self.newStmt(start, .@"break")) else if (self.isIdent("else")) blk: {
             self.advance();
+            if (self.isIdent("if")) break :blk try self.patternElseIfBlock(kind == .value);
             break :blk try self.parseBlock();
         } else blk: {
             if (kind == .value) return self.fail("parse.if-expression-else", "if expressions require an `else` branch", self.tok.span, "if expressions require an `else` branch");
@@ -3047,6 +3061,50 @@ const Parser = struct {
             }) else null,
         });
         return error.Reported;
+    }
+
+    fn startsLegacyEnvScope(self: *const Parser) bool {
+        var probe = self.lex;
+        if (probe.next().tag != .lbrace) return false;
+        return nextBraceToken(&probe).tag == .ident and probe.next().tag == .eq;
+    }
+
+    fn parseLegacyEnvScope(self: *Parser) Error!*ast.Stmt {
+        const start = self.tok.span;
+        self.advance();
+        const open = self.tok.span;
+        try self.enter(open);
+        defer self.leave();
+        self.advance();
+        self.skipNewlines();
+        var fields: std.ArrayList(ast.RecordField) = .empty;
+        var help: std.ArrayList([]const u8) = .empty;
+        while (self.tok.tag != .rbrace and self.tok.tag != .eof) {
+            const name = try self.expect(.ident, "environment name");
+            _ = try self.expect(.eq, "`=` in env assignment");
+            const value = try self.parseExpr();
+            try fields.append(self.arena, .{ .name = self.text(name.span), .name_span = name.span, .value = value, .span = name.span.join(value.span) });
+            try help.appendSlice(self.arena, &.{ "use a record field -> :", "separate overlay fields -> ," });
+            try self.expectTerminator(value.span, true);
+            while (self.tok.tag == .newline or self.tok.tag == .semicolon) self.advance();
+        }
+        const close = try self.expect(.rbrace, "`}` after env assignments");
+        try help.append(self.arena, "close explicit overlay -> })");
+        try self.diags.add(.{
+            .code = "parse.env-scope-migration",
+            .message = "expression environment assignments require an explicit overlay",
+            .span = start,
+            .label = "use `env ({NAME: value}) { body }`",
+            .help = "open explicit overlay -> env (",
+            .additional_help = try help.toOwnedSlice(self.arena),
+        });
+        self.skipNewlines();
+        const overlay = try self.newExpr(open.join(close.span), .{ .record = try fields.toOwnedSlice(self.arena) });
+        const body = try self.parseBlock();
+        const propagated = self.tok.tag == .question;
+        const end = if (propagated) self.tok.span else body.span;
+        if (propagated) self.advance();
+        return self.newStmt(start.join(end), .{ .env_scope = .{ .overlay = overlay, .body = body, .propagated = propagated, .kind = .env } });
     }
 
     fn parseEnvScope(self: *Parser, kind: ast.ContextScope) Error!*ast.Stmt {
@@ -5473,7 +5531,7 @@ const Parser = struct {
                 }
             }
             if (nextBraceToken(&probe).tag == .colon) return .record;
-        } else if (first.tag == .ident or first.tag == .string) {
+        } else if (first.tag == .ident or self.quotedRecordField(first)) {
             var next = nextBraceToken(&probe);
             var dotted = false;
             while (next.tag == .dot) {
@@ -5712,11 +5770,17 @@ const Parser = struct {
         return self.newExpr(open.join(close), .{ .record = try fields.toOwnedSlice(self.arena) });
     }
 
+    fn quotedRecordField(self: *const Parser, token: Token) bool {
+        return token.tag == .string or (token.tag == .string_other and std.mem.startsWith(u8, self.source.slice(token.span), "r\""));
+    }
+
     fn parseRecordField(self: *Parser) Error!ast.RecordField {
-        const quoted = self.tok.tag == .string;
+        const quoted = self.quotedRecordField(self.tok);
         if (!quoted and self.tok.tag != .ident) return self.unsupported(self.tok.span, "this record or map literal");
         const name_span = self.tok.span;
-        const name = if (quoted) blk: {
+        const name = if (self.tok.tag == .string_other)
+            try self.stringLiteralContent(name_span, true)
+        else if (quoted) blk: {
             var buffer: std.ArrayList(u8) = .empty;
             try self.decodeString(&buffer, .{ .start = name_span.start + 1, .end = name_span.end - 1 });
             break :blk try buffer.toOwnedSlice(self.arena);
@@ -6305,8 +6369,9 @@ const Parser = struct {
                     try self.diags.add(.{ .code = "parse.expected-ident", .message = message, .span = second, .label = message });
                     return error.RecoverFromToken;
                 }
+                const failure_variant = self.failure_variant_start == t.span.start;
                 if (t.tag == .dot and self.fold_item) return self.fail("check.stream-item", "`fold` and `reduce` blocks take `|acc, item|`; name the item instead of `.`", t.span, "`fold` and `reduce` blocks take `|acc, item|`; name the item instead of `.`");
-                if (t.tag == .dot) if (self.explicit_item) |binding| {
+                if (t.tag == .dot and !failure_variant) if (self.explicit_item) |binding| {
                     const message = if (std.mem.eql(u8, binding, "_"))
                         "this block discards its parameter with `_`; name it instead of using `.`"
                     else

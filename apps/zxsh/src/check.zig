@@ -8200,7 +8200,8 @@ const Checker = struct {
                     _ = try self.checkValueExpression(value, .expression);
                     return;
                 };
-                const ty = try self.checkValueExpression(value, .expression);
+                const contextual = if (loop.ty) |expected| self.isResultType(expected) and resultConstructor(value) else false;
+                const ty = if (contextual) try self.checkExprExpected(value, loop.ty.?) else try self.checkValueExpression(value, .expression);
                 if (loop.ty) |expected| try self.unifyTypes(expected, ty, value.span) else loop.ty = ty;
             },
             .@"break", .@"continue" => if (self.ctx.loops == 0) {
@@ -12432,6 +12433,16 @@ const Checker = struct {
                         return .bool;
                     }
                 }
+                if (value_desc == .error_family and x.error_variant == null and x.ty.module != null and x.ty.args.len == 0 and !x.ty.optional) {
+                    if (self.module_types[self.module].get(x.ty.module.?)) |index| {
+                        if (try self.resolveDecl(index, x.ty.span) == value) {
+                            const variant = errorVariantIndex(value_desc.error_family, x.ty.name) orelse
+                                return self.unsupportedTypeExpr(e, "this error variant pattern");
+                            try self.facts.tested_error_variants.put(self.arena, e.id, @intCast(variant));
+                            return .bool;
+                        }
+                    }
+                }
                 if (value == .any and x.error_variant == null and x.ty.module == null and x.ty.args.len == 0 and !x.ty.optional) if (self.module_types[self.module].get(x.ty.name)) |index| {
                     const declaration = self.type_decls.items[index].stmt.kind.type_decl;
                     if (declaration.value.module_contract != null and declaration.parameters.len == 0) {
@@ -14741,6 +14752,11 @@ const Checker = struct {
         for (items[1..]) |item| {
             if (item.kind == .list) self.list_expected = inferred;
             const actual = try self.listItemType(item, inferred, scope);
+            if (inferred == .erased_record and self.facts.table.view().isRecord(actual)) continue;
+            if (actual == .erased_record and self.facts.table.view().isRecord(inferred)) {
+                inferred = .erased_record;
+                continue;
+            }
             if (inferred != actual and self.facts.table.view().isRecord(inferred) and self.facts.table.view().isRecord(actual)) {
                 if (scope.empty.items.len != 0) try self.refineRecordListFields(inferred, actual, item.span, 0);
                 const previous = try self.solver.substitute(inferred, &.{}, &.{});
@@ -18288,6 +18304,15 @@ const Checker = struct {
     }
 
     fn rejectUnknownFsApi(self: *Checker, span: Span, name: []const u8) error{OutOfMemory}!bool {
+        const removed = std.StaticStringMap([]const u8).initComptime(.{
+            .{ "root_mkdir", "mkdir" },
+            .{ "root_write", "write" },
+        });
+        if (removed.get(name)) |method| {
+            const message = try self.diags.fmt("`fs.{s}` was removed; use an FsRoot receiver's `{s}` method", .{ name, method });
+            try self.err("check.unsupported-api", message, span, message);
+            return true;
+        }
         var APIs = ApiNames.init("module.fs.");
         var nearest: NearestName = .{ .unknown = name };
         while (APIs.next()) |api| {
@@ -18772,7 +18797,11 @@ const Checker = struct {
         } else false;
         if (noncompleting) try self.facts.noncompleting_retries.put(self.arena, expr.id, {});
         if (!noncompleting) if (item_expected) |ty| try self.mismatch(body.span, ty, item);
-        const success = if (noncompleting) item_expected orelse item else item;
+        const returning_payload = if (noncompleting and attempt.returning != null) switch (self.facts.table.desc(self.ctx.ret)) {
+            .result => |payload| payload,
+            else => null,
+        } else null;
+        const success = if (noncompleting) item_expected orelse returning_payload orelse item else item;
         if (expected) |context| if (attempt.assertion_span) |assertion_span| {
             const failure = attempt.failure.?;
             const desc = self.facts.table.desc(context);
@@ -20132,6 +20161,7 @@ const Checker = struct {
         const left_expected = if (right_first) |ty|
             if (b.lhs.kind == .variant or (freshTextErr(b.lhs) and self.isTextFailureResult(ty)) or (resultConstructor(b.lhs) and (self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result))) ty else null
         else set_expected;
+        const left_diagnostics = self.diags.items.items.len;
         var lhs = try self.checkOperandExpected(b.lhs, left_expected);
         if (b.op.isMembership()) {
             const container = unparen(b.rhs);
@@ -20165,6 +20195,10 @@ const Checker = struct {
             try self.pushScope();
             defer self.popScope();
             if (b.op == .fallback and b.rhs.kind == .block) if (b.rhs.kind.block.fallback_binding) |binding| {
+                if (lhs == .poison) {
+                    const findings = self.diags.items.items[left_diagnostics..];
+                    if (findings.len == 1 and std.mem.eql(u8, findings[0].code, "zxsh.unsupported") and findings[0].span.start == b.lhs.span.start and findings[0].span.end == b.lhs.span.end) return .poison;
+                }
                 const inferred = self.facts.table.isOpen(lhs);
                 const descriptor = self.facts.table.desc(lhs);
                 const failure: ?Type = if (inferred) blk: {
