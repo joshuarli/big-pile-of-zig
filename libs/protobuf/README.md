@@ -47,7 +47,7 @@ Not implemented:
 ## Install
 
 ```sh
-zig fetch --save https://baskingspot.dev/protobuf/v0.2.0.tar.gz
+zig fetch --save https://baskingspot.dev/protobuf/v0.3.0.tar.gz
 ```
 
 Add the module in `build.zig`:
@@ -70,7 +70,7 @@ Import it as `const pb = @import("protobuf");`. `protobuf` builds with Zig 0.17.
 
 `nix develop` provides the toolchain. `just ci` runs what CI runs: `just test` and `just lint`.
 
-`just test` runs the unit tests, the protoc interop tests, and the examples under `docs/examples/`. `just bench` runs the benchmarks in ReleaseFast.
+`just test` runs the unit tests, the protoc interop tests, and the examples under `docs/examples/`. `just bench` runs the benchmarks in fast mode.
 
 ## License
 

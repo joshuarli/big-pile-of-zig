@@ -124,7 +124,7 @@ pub fn build(b: *std.Build) !void {
     passthruArgs(b, run_example_tests);
     test_step.dependOn(&run_example_tests.step);
 
-    // Benchmarks. testingx's addBench builds the suite as ReleaseFast.
+    // Benchmarks. testingx's addBench builds the suite as a fast executable.
     {
         const run_bench = addBench(b, testingx_dep, .{
             .name = "bench-protobuf",
@@ -133,7 +133,7 @@ pub fn build(b: *std.Build) !void {
             .imports = &.{.{ .name = "protobuf", .module = mod }},
         });
         run_bench.addPassthruArgs();
-        const bench_step = b.step("bench", "Run benchmarks (ReleaseFast)");
+        const bench_step = b.step("bench", "Run benchmarks (fast)");
         bench_step.dependOn(&run_bench.step);
     }
 }
