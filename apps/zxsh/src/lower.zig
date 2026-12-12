@@ -5810,6 +5810,11 @@ const Lowerer = struct {
         const view = self.facts.table.view();
         const guard = try self.beginGuardedSelection(target, returned, at);
         const record = self.slots.items[guard.present];
+        if (view.desc(record) == .failure) {
+            const message = try self.temp(.str);
+            try self.emit(.{ .op = .failure_message, .a = message, .b = guard.present });
+            return self.finishGuardedSelection(guard, message);
+        }
         if (record == .erased_record) {
             const key = try self.constStr(name);
             const selected = try self.temp(.any);

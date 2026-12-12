@@ -13129,6 +13129,7 @@ const Checker = struct {
             },
             .field => |field| blk: {
                 if (present == .erased_record and propagates) break :blk .any;
+                if (view.desc(present) == .failure and std.mem.eql(u8, field.name, "message")) break :blk .str;
                 if (!view.isRecord(present)) return self.unsupportedTypeExpr(expression, "guarded field access on this receiver");
                 const index = view.field(present, field.name) orelse {
                     const message = try self.diags.fmt("unknown field `{s}` on known record type", .{field.name});
