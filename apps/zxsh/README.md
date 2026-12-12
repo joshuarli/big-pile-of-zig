@@ -606,6 +606,14 @@ and 8,192 items) and nothing is live at the end.
   matching arm. Literal patterns can be joined with `|`, including a `_`
   alternative. An integer match used as a value requires a catch-all arm.
   An incomplete statement match can finish without taking an arm.
+  List arms check the length before testing elements or binding captures,
+  including a trailing rest binding. A guard runs with the captures in scope.
+  A list match can cover every length with an unguarded catch-all or with
+  unguarded `[]` and `[head, ..]` arms. List patterns can also bind Result
+  payloads with `Ok(name)` and `Err(name)`. The rest of a `NonEmpty[T]` value
+  has type `List[T]` and can be empty.
+  Record arms and `is` can test literal fields of checked records.
+  A record pattern after `is` cannot bind names.
   A two-arm Result match expression evaluates its subject once and returns
   the value of its selected arm. Both arms can bind or discard the payload.
   A match expression can name a variant, bind its fields and test named

@@ -6498,15 +6498,87 @@ const Lowerer = struct {
         try self.emit(.{ .op = if (pattern.rest) .ge else .eq, .a = condition, .b = length, .c = size });
         var misses: std.ArrayList(u32) = .empty;
         const element_type = self.facts.table.item(self.slots.items[value]);
-        for (pattern.elements, 0..) |entry, index| if (entry == .literal) {
+        for (pattern.elements, 0..) |entry, index| {
+            const at = switch (entry) {
+                .literal => |literal| literal.span,
+                .result => |nested| nested.constructor.span,
+                .binding, .discard => continue,
+            };
             const branch = self.here();
             try misses.append(self.arena, branch);
             try self.emit(.{ .op = .branch, .a = condition, .b = branch + 1 });
             const element = try self.temp(element_type);
-            try self.emit(.{ .op = .list_index, .a = element, .b = value, .c = try self.constInt(@intCast(index)), .span = try self.span(entry.literal.span) });
-            try self.emit(.{ .op = .eq, .a = condition, .b = element, .c = try self.expr(entry.literal) });
-        };
+            try self.emit(.{ .op = .list_index, .a = element, .b = value, .c = try self.constInt(@intCast(index)), .span = try self.span(at) });
+            switch (entry) {
+                .literal => |literal| try self.emit(.{ .op = .eq, .a = condition, .b = element, .c = try self.expr(literal) }),
+                .result => |nested| {
+                    try self.emit(.{ .op = .is_result_fail, .a = condition, .b = element });
+                    if (nested.constructor.side == .ok) try self.emit(.{ .op = .not, .a = condition, .b = condition });
+                },
+                .binding, .discard => unreachable,
+            }
+        }
         for (misses.items) |branch| self.body.items[branch].c = self.here();
+    }
+
+    fn bindListPattern(self: *Lowerer, value: u32, items: ast.ListPattern, bindings: []const check.Ref) Error!void {
+        const subject_type = self.slots.items[value];
+        var next: usize = 0;
+        for (items.elements, 0..) |entry, index| {
+            const name = switch (entry) {
+                .binding => |binding| binding,
+                .result => |nested| nested.binding orelse continue,
+                .literal, .discard => continue,
+            };
+            const ref = bindings[next];
+            const item = try self.temp(self.facts.table.item(subject_type));
+            try self.emit(.{ .op = .list_index, .a = item, .b = value, .c = try self.constInt(@intCast(index)), .span = try self.span(name) });
+            const captured = if (entry == .result) blk: {
+                const ty = switch (ref) {
+                    .local => |slot| self.slots.items[slot],
+                    .global => |global| self.facts.globals.items[global],
+                    else => unreachable,
+                };
+                const payload = try self.temp(ty);
+                if (ty == .unit) {
+                    try self.emit(.{ .op = .const_unit, .a = payload });
+                } else {
+                    const success = entry.result.constructor.side == .ok;
+                    const location = entry.result.constructor.span;
+                    try self.emit(.{ .op = if (success) .result_value else .result_error_value, .a = payload, .b = item, .span = try self.spanPair(location, location) });
+                }
+                break :blk payload;
+            } else item;
+            try self.write(ref, captured);
+            next += 1;
+        }
+        if (items.tail != null) {
+            const source = if (self.facts.table.desc(subject_type) == .nonempty) blk: {
+                const plain = try self.temp(self.shapeListType(self.facts.table.item(subject_type)));
+                try self.copyInto(plain, value);
+                break :blk plain;
+            } else value;
+            const tail = try self.temp(self.slots.items[source]);
+            try self.emit(.{ .op = .list_tail, .a = tail, .b = source, .c = @intCast(items.elements.len) });
+            try self.write(bindings[next], tail);
+        }
+    }
+
+    fn recordPatternCondition(self: *Lowerer, value: u32, fields: []const ast.ErrorFieldLiteral, condition: u32) Error!void {
+        const ty = self.slots.items[value];
+        const view = self.facts.table.view();
+        const skips = try self.arena.alloc(u32, fields.len - 1);
+        for (fields, 0..) |pattern, index| {
+            const field_index = view.field(ty, pattern.name).?;
+            const field = try self.temp(view.desc(ty).record[field_index].ty);
+            try self.emit(.{ .op = .field_get, .a = field, .b = value, .c = field_index, .span = try self.span(pattern.span) });
+            try self.emit(.{ .op = .eq, .a = condition, .b = field, .c = try self.expr(pattern.value) });
+            if (index < skips.len) {
+                skips[index] = self.here();
+                try self.emit(.{ .op = .branch, .a = condition, .b = self.here() + 1 });
+            }
+        }
+        for (skips) |at| self.body.items[at].c = self.here();
     }
 
     fn ifLet(self: *Lowerer, stmt_node: *const ast.Stmt, dst: ?u32, tail_ifs: ?[]const TailIf) Error!void {
@@ -6542,22 +6614,7 @@ const Lowerer = struct {
         const branch = self.here();
         try self.emit(.{ .op = .branch, .a = condition });
         const matched = self.here();
-        if (kind == .list) {
-            const items = kind.list;
-            const bindings = self.facts.list_pattern_bindings.get(stmt_node).?;
-            var next: usize = 0;
-            for (items.elements, 0..) |entry, index| if (entry == .binding) {
-                const item = try self.temp(self.facts.table.item(subject_type));
-                try self.emit(.{ .op = .list_index, .a = item, .b = value, .c = try self.constInt(@intCast(index)), .span = try self.span(entry.binding) });
-                try self.write(bindings[next], item);
-                next += 1;
-            };
-            if (items.tail != null) {
-                const tail = try self.temp(subject_type);
-                try self.emit(.{ .op = .list_tail, .a = tail, .b = value, .c = @intCast(items.elements.len) });
-                try self.write(bindings[next], tail);
-            }
-        }
+        if (kind == .list) try self.bindListPattern(value, kind.list, self.facts.list_pattern_bindings.get(stmt_node).?);
         if (kind == .error_variant) {
             const plan = self.facts.if_error_variants.get(stmt_node).?;
             const failure = try self.temp(plan.family);
@@ -6782,6 +6839,17 @@ const Lowerer = struct {
                 const skip = self.here();
                 try self.emit(.{ .op = .jump });
                 break :test_type skip;
+            } else if (arm.structural_pattern != null and (dst == ir.none or index + 1 < match.arms.len)) structural: {
+                const matches = try self.temp(.bool);
+                switch (arm.structural_pattern.?) {
+                    .list => |items| try self.listPatternCondition(subject, items, matches),
+                    .record => |record| try self.recordPatternCondition(subject, record.fields, matches),
+                }
+                const at = self.here();
+                try self.emit(.{ .op = .branch, .a = matches, .b = at + 2, .c = at + 1 });
+                const skip = self.here();
+                try self.emit(.{ .op = .jump });
+                break :structural skip;
             } else if (needs_test) test_patterns: {
                 const tests = try self.arena.alloc(u32, if (facets) |items| items.len else arm.alternatives.len + 1);
                 for (tests, 0..) |*test_at, pattern_index| {
@@ -6892,6 +6960,9 @@ const Lowerer = struct {
                 }
                 break :test_patterns skip;
             } else null;
+            if (self.facts.scalar_list_bindings.get(arm)) |bindings| {
+                try self.bindListPattern(subject, arm.structural_pattern.?.list, bindings);
+            }
             if (self.facts.scalar_match_bindings.get(arm)) |ref| {
                 const bound = if (dynamic_type) |ty| narrowed: {
                     const slot = try self.temp(ty);
@@ -6980,7 +7051,7 @@ const Lowerer = struct {
         if (dst == ir.none) {
             var sides: [2]bool = @splat(false);
             const catches_all = for (match.arms) |*arm| {
-                if (arm.guard == null and (arm.wildcard or (arm.pattern == null and arm.facet == null and arm.type_pattern == null and self.facts.scalar_match_variants.get(arm) == null))) {
+                if (arm.guard == null and (arm.wildcard or (arm.pattern == null and arm.structural_pattern == null and arm.facet == null and arm.type_pattern == null and self.facts.scalar_match_variants.get(arm) == null))) {
                     const constructor = arm.constructor orelse break true;
                     sides[@intFromEnum(constructor.side)] = true;
                 }

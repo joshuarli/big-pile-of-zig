@@ -1014,6 +1014,7 @@ pub const Facts = struct {
     scalar_error_alternative_fields: std.AutoHashMapUnmanaged(*const ast.Expr, ScalarErrorFields) = .empty,
     common_error_fields: std.AutoHashMapUnmanaged(u32, []const u32) = .empty,
     scalar_pattern_bindings: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, []const ScalarPatternBinding) = .empty,
+    scalar_list_bindings: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, []const Ref) = .empty,
     dynamic_contracts: std.ArrayList(CheckedModuleContract) = .empty,
     dynamic_calls: std.AutoHashMapUnmanaged(u32, DynamicCall) = .empty,
     dynamic_projections: std.AutoHashMapUnmanaged(u32, Ref) = .empty,
@@ -8891,9 +8892,17 @@ const Checker = struct {
             if (arm.constructor) |constructor| {
                 var payload = if (constructor.side == .ok) constructed.?.ok else constructed.?.err;
                 if (!try self.checkConstructorArm(arm, &payload)) return .poison;
-            } else if (constructed != null and (arm.pattern != null or arm.facet != null)) {
+            } else if (constructed != null and (arm.pattern != null or arm.structural_pattern != null or arm.facet != null)) {
                 return self.unsupportedTypeExpr(expression, "this match pattern");
             }
+            if (arm.structural_pattern) |pattern| switch (pattern) {
+                .list => |items| {
+                    if (!self.isList(subject)) return self.unsupportedTypeExpr(match.subject, "a list pattern on this subject");
+                    const item = self.itemOf(subject);
+                    try self.facts.scalar_list_bindings.put(self.arena, arm, try self.bindListPattern(items, subject, item));
+                },
+                .record => |record| try self.checkRecordMatchPattern(record, subject),
+            };
             if (match.pattern_test) if (arm.pattern) |original| {
                 const pattern = unparen(original);
                 const args: []const *ast.Expr = switch (pattern.kind) {
@@ -9012,7 +9021,7 @@ const Checker = struct {
             }
             if (self.rejected_pattern_catch_all) has_else = true;
             self.rejected_pattern_catch_all = false;
-            if (arm.guard == null and (arm.wildcard or (arm.pattern == null and enum_variant == null and arm.facet == null and arm.type_pattern == null))) {
+            if (arm.guard == null and (arm.wildcard or (arm.pattern == null and arm.structural_pattern == null and enum_variant == null and arm.facet == null and arm.type_pattern == null))) {
                 if (arm.constructor) |constructor| {
                     if (constructor.side == .ok) ok_covered = true else err_covered = true;
                 } else has_else = true;
@@ -9042,6 +9051,18 @@ const Checker = struct {
             }
         }
         const value_type = expected orelse joined orelse .unit;
+        if (!has_else and self.isList(subject)) {
+            if (listMatchExhaustive(match.arms)) |complete| {
+                if (complete) return if (statement) .unit else value_type;
+                const span = self.valueMatchSpan(expression, match.subject.span);
+                const value_first = span.start == expression.span.start;
+                if (!partial and value_first) _ = try self.nonExhaustiveValueMatch(expression, match.subject.span);
+                const message = "list match requires a catchall or complete length partition";
+                try self.err("check.non-exhaustive-match", message, span, message);
+                if (!partial and !value_first) _ = try self.nonExhaustiveValueMatch(expression, match.subject.span);
+                return .poison;
+            }
+        }
         if ((enum_desc == .enumeration or enum_desc == .error_family) and !has_else) {
             var missing: std.ArrayList([]const u8) = .empty;
             if (enum_desc == .enumeration) {
@@ -9069,6 +9090,43 @@ const Checker = struct {
         if (mixed_error_families) return if (has_else) .poison else self.nonExhaustiveValueMatch(expression, match.subject.span);
         if (!has_else and !(subject == .bool and bool_patterns[0] and bool_patterns[1])) return self.nonExhaustiveValueMatch(expression, match.subject.span);
         return value_type;
+    }
+
+    fn checkRecordMatchPattern(self: *Checker, record: @FieldType(ast.StructuralPattern, "record"), subject: Type) error{OutOfMemory}!void {
+        if (!self.facts.table.view().isRecord(subject)) return self.unsupported(record.span, "a record pattern on this subject");
+        const fields = self.facts.table.desc(subject).record;
+        var seen: std.StringHashMapUnmanaged(void) = .empty;
+        for (record.fields) |field| {
+            if ((try seen.getOrPut(self.arena, field.name)).found_existing) {
+                try self.err("check.pattern-field", "duplicate pattern field", field.span, "duplicate pattern field");
+            }
+            if (self.facts.table.view().field(subject, field.name)) |index| {
+                try self.checkArgAs(field.value, fields[index].ty);
+            } else {
+                try self.err("check.pattern-field", "unknown pattern field", field.span, "unknown pattern field");
+            }
+        }
+    }
+
+    fn listMatchExhaustive(arms: []const ast.ScalarMatchArm) ?bool {
+        var saw_list = false;
+        var empty = false;
+        var nonempty = false;
+        for (arms) |arm| {
+            const shape = arm.structural_pattern orelse continue;
+            if (shape != .list) continue;
+            saw_list = true;
+            if (arm.guard != null) continue;
+            const pattern = shape.list;
+            if (pattern.elements.len == 0) {
+                if (pattern.rest) return true;
+                empty = true;
+            } else if (pattern.rest and pattern.elements.len == 1) switch (pattern.elements[0]) {
+                .binding, .discard => nonempty = true,
+                .literal, .result => {},
+            };
+        }
+        return if (saw_list) empty and nonempty else null;
     }
 
     fn checkConstructorArm(self: *Checker, arm: *const ast.ScalarMatchArm, payload: *Type) error{OutOfMemory}!bool {
@@ -19417,6 +19475,46 @@ const Checker = struct {
         });
     }
 
+    fn bindListPattern(self: *Checker, pattern: ast.ListPattern, subject: Type, item: Type) error{OutOfMemory}![]const Ref {
+        var bindings: std.ArrayList(Ref) = .empty;
+        var captures: std.ArrayList(struct { name: Span, pattern: Span, ty: Type }) = .empty;
+        for (pattern.elements) |entry| switch (entry) {
+            .literal => |value| try self.checkArgAs(value, item),
+            .binding => |name| try captures.append(self.arena, .{ .name = name, .pattern = name, .ty = item }),
+            .result => |nested| {
+                const success = nested.constructor.side == .ok;
+                const payload = switch (self.facts.table.desc(item)) {
+                    .result => |ty| if (success) ty else try self.facts.table.errorValue(self.arena),
+                    .typed_result => |ty| if (success) ty.item else ty.failure,
+                    else => {
+                        const message = "constructor patterns require a Result value";
+                        try self.err("check.pattern-type", message, nested.constructor.span, message);
+                        continue;
+                    },
+                };
+                if (nested.binding) |name| try captures.append(self.arena, .{ .name = name, .pattern = name, .ty = payload });
+            },
+            .discard => {},
+        };
+        if (pattern.tail) |tail| {
+            const tail_type = if (self.facts.table.desc(subject) == .nonempty) try self.facts.table.list(self.arena, item) else subject;
+            try captures.append(self.arena, .{ .name = tail.name, .pattern = tail.pattern, .ty = tail_type });
+        }
+        var names: std.StringHashMapUnmanaged(void) = .empty;
+        var valid = true;
+        for (captures.items) |binding| {
+            const entry = try names.getOrPut(self.arena, self.source.slice(binding.name));
+            if (entry.found_existing) {
+                try self.err("check.pattern-binding", "duplicate name in pattern", binding.pattern, "duplicate name in pattern");
+                valid = false;
+            }
+        }
+        if (valid) for (captures.items) |binding| {
+            try bindings.append(self.arena, try self.declare(self.source.slice(binding.name), binding.ty, false, binding.name));
+        };
+        return bindings.toOwnedSlice(self.arena);
+    }
+
     fn checkIfLet(self: *Checker, stmt: *const ast.Stmt, position: enum { statement, value, proc_completion }, expected: ?Type) error{OutOfMemory}!Type {
         const branch = stmt.kind.if_let;
         const subject_diagnostics = self.diags.items.items.len;
@@ -19461,9 +19559,7 @@ const Checker = struct {
                     const message = "pattern condition cannot fail; bind the subject with `let` instead";
                     try self.err("check.irrefutable-pattern-condition", message, span.join(branch.value.span), message);
                 };
-                const element = self.itemOf(subject);
-                for (pattern.elements) |entry| if (entry == .literal) try self.checkArgAs(entry.literal, element);
-                break :blk element;
+                break :blk self.itemOf(subject);
             },
             .ok => switch (self.facts.table.desc(subject)) {
                 .result => |value| value,
@@ -19594,26 +19690,7 @@ const Checker = struct {
                 }
             }
             if (branch.pattern == .list) {
-                const pattern = branch.pattern.list;
-                var bindings: std.ArrayList(Ref) = .empty;
-                var captures: std.ArrayList(struct { name: Span, pattern: Span, ty: Type }) = .empty;
-                for (pattern.elements) |entry| if (entry == .binding) {
-                    try captures.append(self.arena, .{ .name = entry.binding, .pattern = entry.binding, .ty = item });
-                };
-                if (pattern.tail) |tail| try captures.append(self.arena, .{ .name = tail.name, .pattern = tail.pattern, .ty = subject });
-                var names: std.StringHashMapUnmanaged(void) = .empty;
-                var valid = true;
-                for (captures.items) |binding| {
-                    const entry = try names.getOrPut(self.arena, self.source.slice(binding.name));
-                    if (entry.found_existing) {
-                        try self.err("check.pattern-binding", "duplicate name in pattern", binding.pattern, "duplicate name in pattern");
-                        valid = false;
-                    }
-                }
-                if (valid) for (captures.items) |binding| {
-                    try bindings.append(self.arena, try self.declare(self.source.slice(binding.name), binding.ty, false, binding.name));
-                };
-                try self.facts.list_pattern_bindings.put(self.arena, stmt, try bindings.toOwnedSlice(self.arena));
+                try self.facts.list_pattern_bindings.put(self.arena, stmt, try self.bindListPattern(branch.pattern.list, subject, item));
             }
             if (branch.pattern == .error_variant) {
                 const pattern = branch.pattern.error_variant;
@@ -26422,7 +26499,7 @@ fn isTestAssertionName(name: []const u8) bool {
 }
 
 fn hasCatchAllArm(arms: []const ast.ScalarMatchArm) bool {
-    for (arms) |arm| if (arm.pattern == null and arm.constructor == null and arm.type_pattern == null and arm.guard == null) return true;
+    for (arms) |arm| if (arm.pattern == null and arm.structural_pattern == null and arm.constructor == null and arm.type_pattern == null and arm.guard == null) return true;
     return false;
 }
 
