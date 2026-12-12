@@ -15794,6 +15794,12 @@ const Checker = struct {
         try self.redundantParens(m.receiver, .postfix);
         const receiver_type = try self.checkOperandExpected(m.receiver, if (freshMapSet(e)) expected else null);
         var receiver = self.facts.table.view().methodReceiver(receiver_type);
+        if (self.facts.table.desc(receiver) == .callable) {
+            const message = try self.diags.fmt("a value of type `{s}` is called directly, as `name(...)`; it has no `.{s}` method", .{ try self.typeName(receiver), m.name });
+            try self.err("check.unknown-method", message, e.span, message);
+            for (m.args) |arg| _ = try self.checkExpr(arg);
+            return .poison;
+        }
         if (receiver == .fs_root) return self.checkRootMethod(e, m);
         if (receiver == .path) if (host.find(.path_method, "Path", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
         if (receiver == .bytes) if (host.find(.bytes_method, "Bytes", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
