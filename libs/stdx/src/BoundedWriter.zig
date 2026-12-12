@@ -22,6 +22,7 @@ const BoundedWriter = @This();
 allocator: Allocator,
 writer: Io.Writer,
 limit: usize,
+allocation_failed: bool = false,
 
 const vtable: Io.Writer.VTable = .{
     .drain = drain,
@@ -46,14 +47,28 @@ pub fn written(self: *BoundedWriter) []const u8 {
     return self.writer.buffered();
 }
 
-fn drain(w: *Io.Writer, data: []const []const u8, splat: usize) Io.Writer.Error!usize {
-    const self: *BoundedWriter = @fieldParentPtr("writer", w);
-    const pattern = data[data.len - 1];
-    var list: ArrayList(u8) = .{
+/// Transfers the accumulated bytes to the caller and empties the writer.
+pub fn toOwnedSlice(self: *BoundedWriter) Allocator.Error![]u8 {
+    var list = listFromWriter(&self.writer);
+    const bytes = try list.toOwnedSlice(self.allocator);
+    self.writer.buffer = &.{};
+    self.writer.end = 0;
+    self.allocation_failed = false;
+    return bytes;
+}
+
+fn listFromWriter(w: *Io.Writer) ArrayList(u8) {
+    return .{
         .items = w.buffer[0..w.end],
         .capacity = w.buffer.len,
         .pointer_stability = .{},
     };
+}
+
+fn drain(w: *Io.Writer, data: []const []const u8, splat: usize) Io.Writer.Error!usize {
+    const self: *BoundedWriter = @fieldParentPtr("writer", w);
+    const pattern = data[data.len - 1];
+    var list = listFromWriter(w);
     defer {
         w.buffer = list.allocatedSlice();
         w.end = list.items.len;
@@ -82,7 +97,7 @@ fn drain(w: *Io.Writer, data: []const []const u8, splat: usize) Io.Writer.Error!
         return error.WriteFailed;
     if (projected > self.limit) return error.WriteFailed;
 
-    self.ensureCapacity(&list, projected) catch return error.WriteFailed;
+    try self.ensureCapacity(&list, projected);
     const append = if (splat == 0) data[0 .. data.len - 1] else data;
     for (append) |bytes| {
         list.appendSliceAssumeCapacity(bytes);
@@ -105,16 +120,12 @@ fn rebase(w: *Io.Writer, preserve: usize, minimum_len: usize) Io.Writer.Error!vo
     const total = math.add(usize, w.end, minimum_len) catch
         return error.WriteFailed;
     if (total > self.limit) return error.WriteFailed;
-    var list: ArrayList(u8) = .{
-        .items = w.buffer[0..w.end],
-        .capacity = w.buffer.len,
-        .pointer_stability = .{},
-    };
+    var list = listFromWriter(w);
     defer {
         w.buffer = list.allocatedSlice();
         w.end = list.items.len;
     }
-    self.ensureCapacity(&list, total) catch return error.WriteFailed;
+    try self.ensureCapacity(&list, total);
 }
 
 /// Grows the buffer to hold `needed` bytes with the same super-linear growth
@@ -123,10 +134,13 @@ fn rebase(w: *Io.Writer, preserve: usize, minimum_len: usize) Io.Writer.Error!vo
 /// Capacity stays at or below `limit`. `Io.Writer` fills unused capacity
 /// without calling `drain`, so a capacity above the limit would let a write
 /// pass the limit without the check in `drain`.
-fn ensureCapacity(self: *BoundedWriter, list: *ArrayList(u8), needed: usize) Allocator.Error!void {
+fn ensureCapacity(self: *BoundedWriter, list: *ArrayList(u8), needed: usize) Io.Writer.Error!void {
     assert(needed <= self.limit);
     const capacity = @min(ArrayList(u8).growCapacity(needed), self.limit);
-    return list.ensureTotalCapacityPrecise(self.allocator, capacity);
+    list.ensureTotalCapacityPrecise(self.allocator, capacity) catch {
+        self.allocation_failed = true;
+        return error.WriteFailed;
+    };
 }
 
 test "writes within limit" {
@@ -222,4 +236,26 @@ test "a zero splat drops the pattern without buffering it" {
     try bw.writer.writeAll("ef");
     try testing.expectEqualStrings("abef", bw.written());
     try testing.expectError(error.WriteFailed, bw.writer.writeByte('x'));
+}
+
+test "transfer bytes and reuse the writer" {
+    var bw: BoundedWriter = .init(testing.allocator, 10);
+    defer bw.deinit();
+    try bw.writer.writeAll("hello");
+    const bytes = try bw.toOwnedSlice();
+    defer testing.allocator.free(bytes);
+    try testing.expectEqualStrings("hello", bytes);
+    try testing.expectEqualStrings("", bw.written());
+    try bw.writer.writeAll("again");
+    try testing.expectEqualStrings("again", bw.written());
+}
+
+test "distinguish an allocation failure from reaching the limit" {
+    var failing: testing.FailingAllocator = .init(testing.allocator, .{ .fail_index = 0 });
+    var bw: BoundedWriter = .init(failing.allocator(), 8);
+    defer bw.deinit();
+    try testing.expectError(error.WriteFailed, bw.writer.writeAll("beyond the limit"));
+    try testing.expect(!bw.allocation_failed);
+    try testing.expectError(error.WriteFailed, bw.writer.writeAll("bytes"));
+    try testing.expect(bw.allocation_failed);
 }
