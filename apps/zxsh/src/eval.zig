@@ -9685,6 +9685,7 @@ const Machine = struct {
             .env_bool => return self.envBool(args, span),
             .env_list, .env_path, .env_path_entries, .env_path_list => return self.envListingCall(scratch, call, args, result_type, span),
             .cli_tokens => return self.cliTokens(scratch, args, result_type, span),
+            .cli_usage => return self.cliUsage(args, span),
             .unix_tty_attrs => return self.ttyAttrs(if (args.get(0)) |value| value.int else 0, result_type, span),
             .compression_transform => return self.compressionTransform(scratch, args, span),
             .compression_gzip_name => return self.compressionGzipName(scratch, args, span),
@@ -11022,6 +11023,18 @@ const Machine = struct {
         return failure;
     }
 
+    fn cliUsage(self: *Machine, args: HostOperands, span: u32) (Error || error{Failed})!Slot {
+        const command = if (args.get(1)) |value| value.str.bytes else "command";
+        var reader: cli_schema.Reader = .{ .arena = self.arena };
+        const schema = try self.cliPairs(args.get(0).?.record, 0);
+        const rendered = reader.renderUsage(schema, command) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Rejected => return self.fail(.{ .runtime_error = .{ .message = reader.problem.message, .kind = reader.problem.kind.label(), .span = span } }),
+            error.Unsupported => return self.fail(.{ .dynamic_unsupported = .{ .message = try std.fmt.allocPrint(self.arena, "{s} is not supported by zxsh yet", .{reader.problem.message}), .span = span } }),
+        };
+        return self.ownStr(try self.heap.dupe(u8, rendered));
+    }
+
     fn cliCall(self: *Machine, slots: []Slot, inst: ir.Inst, result_type: ir.Type) (Error || error{Failed})!void {
         const operation: cli_schema.Operation = @enumFromInt(inst.c);
         const slots_used = self.operands(inst.b);
@@ -11072,13 +11085,13 @@ const Machine = struct {
         return .{ .record = try self.newRecord(fields, &.{ sources, values, .{ .list = warnings } }) };
     }
 
-    fn cliPairs(self: *Machine, record: *const RecordObj, depth: usize) (Error || cli_schema.Error)![]const cli_schema.Pair {
+    fn cliPairs(self: *Machine, record: *const RecordObj, depth: usize) error{OutOfMemory}![]const cli_schema.Pair {
         const pairs = try self.arena.alloc(cli_schema.Pair, record.names.len);
         for (record.names, record.values, pairs) |field, value, *pair| pair.* = .{ .name = field.name, .value = try self.cliDatum(value, depth) };
         return pairs;
     }
 
-    fn cliDatum(self: *Machine, value: Slot, depth: usize) (Error || cli_schema.Error)!cli_schema.Datum {
+    fn cliDatum(self: *Machine, value: Slot, depth: usize) error{OutOfMemory}!cli_schema.Datum {
         if (depth > @import("types.zig").max_type_depth) return .{ .other = slotTypeName(value) };
         return switch (value) {
             .none => .null,

@@ -298,6 +298,7 @@ pub const Call = enum(u32) {
     env_path_entries,
     env_path_list,
     cli_tokens,
+    cli_usage,
     test_linux_fake,
     linux_root_device,
     linux_meminfo,
@@ -1213,6 +1214,7 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .env_path_entries = .{ .owner = .module, .module = "env", .name = "path_entries", .output = .env_path_entries, .effects = &.{.env}, .params = &.{.{ .name = "name", .arg = .str }} },
     .env_path_list = .{ .owner = .module, .module = "env", .name = "path_list", .output = .path_list, .effects = &.{.env}, .params = &.{.{ .name = "name", .arg = .str }} },
     .cli_tokens = .{ .owner = .module, .module = "cli", .name = "tokens", .output = .cli_tokens, .effects = &.{}, .params = &.{ .{ .name = "argv", .arg = .str_list }, .{ .name = "value_flags", .arg = .str_list, .optional = true } } },
+    .cli_usage = .{ .owner = .module, .module = "cli", .name = "usage", .output = .str, .fallible = false, .effects = &.{}, .params = &.{ .{ .name = "schema", .arg = .record }, .{ .name = "command", .arg = .str, .optional = true } } },
     .time_duration_compact = .{ .owner = .module, .module = "time", .name = "duration_compact", .output = .str, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "seconds", .arg = .int }} },
     .fs_children = .{ .owner = .module, .module = "fs", .name = "children", .output = .directory_entries, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
