@@ -4,7 +4,7 @@ Working notes for AI coding agents in baskingspot/cli.
 
 ## What this is
 
-Command-line argument parsing for Zig. The API is not yet tagged.
+Command-line argument parsing for Zig. v0.1.0 is the first tag; the public API moves with semver.
 
 ## Environment
 

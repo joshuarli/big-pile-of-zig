@@ -12,7 +12,7 @@ It stops at tokens. `Args.next()` says whether a token is an option or a positio
 - [Grammar](#grammar): the forms the cursor accepts.
 - [Short clusters](#short-clusters): `-lah`, `-vvvv`, and values inside a cluster.
 - [The separator](#the-separator): what `--` does.
-- [Subcommands](#subcommands): an enum, a switch, and a cursor that moves down.
+- [Subcommands](#subcommands): an enum, a switch, a fold for hyphenated names, and a cursor that moves down.
 - [Values](#values): strings at the boundary, and `cli.parse` at the flag.
 - [Help and errors](#help-and-errors): the command writes both.
 - [Input and output](#input-and-output): the caller owns the writers.
@@ -184,6 +184,35 @@ Nested commands repeat the pattern. `config` reads its nested command with `next
 Fixed arity is a command that reads one positional per argument and then checks that the cursor is empty. `remote add <name> <url>` is an example. Extra tokens are an error the command writes.
 
 Global flags go before the command. Parse them with the same cursor until the first positional, then dispatch. Do not scan the whole argv for global flags; a scan cannot tell a flag from a value without the command's grammar.
+
+## Hyphenated commands
+
+Fold `-` to `_` before the lookup. `stringToEnum` compares tag names, and a tag cannot contain a hyphen, so `watch-list` has no tag to match until you write one.
+
+```zig
+const Cmd = enum { build, watch_list, @"export" };
+
+fn commandTag(comptime T: type, name: []const u8) ?T {
+    var buf: [32]u8 = undefined;
+    if (name.len > buf.len) return null;
+    for (name, 0..) |c, i| buf[i] = if (c == '-') '_' else c;
+    return std.meta.stringToEnum(T, buf[0..name.len]);
+}
+
+const cmd = commandTag(Cmd, name) orelse {
+    try stderr.print("{s}: unknown command '{s}'\n", .{ prog, name });
+    try stderr.writeAll(top_usage);
+    return 2;
+};
+```
+
+A token longer than the buffer is an unknown command, not a truncated one.
+
+Some tags are Zig keywords too: `export` and `error` are written `@"export"` and `@"error"`. The token stays the bare word, because `@tagName` returns `"export"`, so `kitchen export` reaches the `@"export"` arm.
+
+The fold is lossy. `watch-list` and `watch_list` both become `watch_list`, so a name spelled both ways reaches one tag and neither spelling is an error. Pick one spelling per command.
+
+The fold stays in the command because only the command knows its own names. `examples/kitchen.zig` compiles `commandTag` and dispatch for `export` and `watch-list`.
 
 # Values
 

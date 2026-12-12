@@ -4,9 +4,14 @@
 //!   cli-kitchen run -- ls -lah
 //!   cli-kitchen config set color always
 //!   cli-kitchen build -- -weird-source
+//!   cli-kitchen watch-list
+//!   cli-kitchen export
 //!
 //! Global flags come before the command. Command flags come after. `--` ends
 //! option parsing, so the rest is positional.
+//!
+//! `watch-list` and `export` show the two spellings a tag cannot take on its
+//! own: one has a hyphen, the other is a Zig keyword.
 
 const std = @import("std");
 const Io = std.Io;
@@ -15,7 +20,7 @@ const stringToEnum = std.meta.stringToEnum;
 
 const cli = @import("cli");
 
-const Cmd = enum { build, run, config, help };
+const Cmd = enum { build, run, config, help, @"export", watch_list };
 const ConfigCmd = enum { get, set, remove, list };
 const Color = enum { auto, always, never };
 
@@ -47,6 +52,8 @@ const top_usage =
     \\  build [options] [--] <source...>   compile sources
     \\  run [options] [--] <program>...    run a program
     \\  config <get|set|remove|list> ...   read or write config
+    \\  export                             write the config to a file
+    \\  watch-list                         list the watched paths
     \\  help [command]                     show help
     \\
 ;
@@ -80,6 +87,8 @@ const config_usage =
     \\
 ;
 
+const export_usage = "usage: kitchen export\n";
+const watch_list_usage = "usage: kitchen watch-list\n";
 const config_get_usage = "usage: kitchen config get <key>\n";
 const config_set_usage = "usage: kitchen config set <key> <value>\n";
 const config_remove_usage = "usage: kitchen config remove <key>\n";
@@ -155,7 +164,7 @@ fn run(ctx: *Ctx) !u8 {
         return 2;
     };
 
-    const cmd = stringToEnum(Cmd, name) orelse
+    const cmd = commandTag(Cmd, name) orelse
         return usageError(ctx, top_usage, "unknown command '{s}'", .{name});
 
     return switch (cmd) {
@@ -163,7 +172,23 @@ fn run(ctx: *Ctx) !u8 {
         .run => runCommand(ctx),
         .config => config(ctx),
         .help => helpCommand(ctx),
+        .@"export" => exportCommand(ctx),
+        .watch_list => watchList(ctx),
     };
+}
+
+/// The token on the command line can hold a hyphen and an enum tag cannot, so
+/// fold `-` to `_` before the lookup. `export` and `error` are Zig keywords, so
+/// those tags are written `@"export"` and `@"error"`; `@tagName` returns the
+/// bare word, so the fold covers them too.
+///
+/// The fold is lossy: `watch-list` and `watch_list` both become `watch_list`.
+/// Pick one spelling per command.
+fn commandTag(comptime T: type, name: []const u8) ?T {
+    var buf: [32]u8 = undefined;
+    if (name.len > buf.len) return null;
+    for (name, 0..) |c, i| buf[i] = if (c == '-') '_' else c;
+    return stringToEnum(T, buf[0..name.len]);
 }
 
 fn build(ctx: *Ctx) !u8 {
@@ -269,7 +294,7 @@ fn config(ctx: *Ctx) !u8 {
         },
     };
 
-    const cmd = stringToEnum(ConfigCmd, name) orelse
+    const cmd = commandTag(ConfigCmd, name) orelse
         return usageError(ctx, config_usage, "unknown command '{s}'", .{name});
 
     return switch (cmd) {
@@ -311,6 +336,22 @@ fn configRemove(ctx: *Ctx) !u8 {
     return 0;
 }
 
+fn exportCommand(ctx: *Ctx) !u8 {
+    if (helpRequested(ctx.args)) return showHelp(ctx, export_usage);
+    if (ctx.args.next()) |extra| return extraArgument(ctx, extra, export_usage);
+
+    if (!ctx.global.quiet) try ctx.stdout.writeAll("export: wrote .kitchenrc\n");
+    return 0;
+}
+
+fn watchList(ctx: *Ctx) !u8 {
+    if (helpRequested(ctx.args)) return showHelp(ctx, watch_list_usage);
+    if (ctx.args.next()) |extra| return extraArgument(ctx, extra, watch_list_usage);
+
+    if (!ctx.global.quiet) try ctx.stdout.writeAll("watch-list: src, docs\n");
+    return 0;
+}
+
 fn configList(ctx: *Ctx) !u8 {
     if (helpRequested(ctx.args)) return showHelp(ctx, config_list_usage);
     if (ctx.args.next()) |extra| return extraArgument(ctx, extra, config_list_usage);
@@ -333,7 +374,7 @@ fn helpCommand(ctx: *Ctx) !u8 {
         },
     };
 
-    const cmd = stringToEnum(Cmd, name) orelse
+    const cmd = commandTag(Cmd, name) orelse
         return usageError(ctx, top_usage, "unknown command '{s}'", .{name});
 
     if (ctx.args.next()) |extra| return extraArgument(ctx, extra, top_usage);
@@ -347,6 +388,8 @@ fn usageFor(cmd: Cmd) []const u8 {
         .run => run_usage,
         .config => config_usage,
         .help => top_usage,
+        .@"export" => export_usage,
+        .watch_list => watch_list_usage,
     };
 }
 
