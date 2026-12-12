@@ -303,10 +303,11 @@ test "native parity ends a FIFO write when a spawned child refuses its script" {
         \\  fifo.write("never read")
         \\  p"continued-after-refusal".write("unexpected")
         \\}
-        \\test helper { |ctx|
+        \\test refused_process { |ctx|
         \\  test.timeout(ctx, 10s)
-        \\  let helper = fp"{ctx.xsh_bin.parent()}/xsh-test-helper"
-        \\  let ran = process.run(process.command_argv(helper, [helper], ctx.temp_root, {}, b""))?
+        \\  let script = test.temp_file(ctx, contents: b"let report = rx\"(?i)a{100002}\"\n")?
+        \\  let log = fp"{ctx.temp_root}/err"
+        \\  let ran = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, script], ctx.temp_root, {}, b"", log, log))?
         \\}
         \\
     ;
@@ -314,10 +315,8 @@ test "native parity ends a FIFO write when a spawned child refuses its script" {
     try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "continued-after-refusal", .{}));
     const data = try tmp.dir.readFileAlloc(testing.io, "events.jsonl", arena, .limited(64 * 1024));
     var rows = std.mem.splitScalar(u8, data, '\n');
-    const helper = try std.json.parseFromSliceLeaky(CaseOutcome, arena, rows.next().?, .{});
-    try testing.expectEqualStrings("fixture.xsh::helper", helper.case_id);
-    try testing.expectEqualStrings("failed", helper.outcome);
-    try testing.expect(std.mem.startsWith(u8, helper.detail.?, "err[zxsh.unsupported]: the reference `xsh-test-helper` is not supported by zxsh yet\n"));
+    const synchronous = try std.json.parseFromSliceLeaky(CaseOutcome, arena, rows.next().?, .{});
+    try testing.expectEqualDeep(CaseOutcome{ .case_id = "fixture.xsh::refused_process", .outcome = "failed", .detail = "err[zxsh.unsupported]: this regex pattern is not supported by zxsh yet\n" }, synchronous);
     const reader = try std.json.parseFromSliceLeaky(CaseOutcome, arena, rows.next().?, .{});
     try testing.expectEqualDeep(CaseOutcome{ .case_id = "fixture.xsh::refused_reader", .outcome = "failed", .detail = "err[zxsh.unsupported]: this regex pattern is not supported by zxsh yet\n" }, reader);
     try testing.expectEqualStrings("", rows.rest());
