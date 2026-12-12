@@ -4390,6 +4390,19 @@ const Parser = struct {
         self.advance();
         if (self.tok.tag != .lparen) return self.unsupported(pipe, "the `|>` operator");
         const args = try self.parseArgs(stage);
+        const options = if (args.positional.len == 1 and args.named.len == 0 and args.positional[0].kind == .named_spread)
+            ast.ReduceOptions{ .spread = args.positional[0] }
+        else
+            try self.parseReduceOptions(args, pipe);
+        var end = stage;
+        const callback = try self.parseKeyCallback(null, stage, pipe, &end);
+        if (self.tok.tag == .dot) return self.unsupported(pipe, "the `|>` operator");
+        return self.newExpr(source.span.join(end), .{ .reduce_by = .{
+            .source = source, .stage = stage.join(end), .options = options, .binding = callback.binding, .binding_span = callback.binding_span, .body = callback.body,
+        } });
+    }
+
+    fn parseReduceOptions(self: *Parser, args: Args, pipe: Span) Error!ast.ReduceOptions {
         if (args.positional.len != 0 or args.named.len > 4) return self.unsupported(pipe, "the `|>` operator");
         var seen: std.EnumSet(ast.ReduceOption) = .empty;
         var configured: [4]ast.ReduceArgument = undefined;
@@ -4413,7 +4426,7 @@ const Parser = struct {
             modes[mode_count] = .{ .mode = mode, .selection = if (flag.kind == .boolean) .literal else .dynamic };
             mode_count += 1;
         }
-        const options: ast.ReduceOptions = if (dynamic_mode)
+        return if (dynamic_mode)
             .{ .configured = .{
                 .arguments = try self.arena.dupe(ast.ReduceArgument, configured[0..args.named.len]),
                 .possible_modes = try self.arena.dupe(ast.ReduceCandidate, modes[0..mode_count]),
@@ -4422,12 +4435,6 @@ const Parser = struct {
             .{ .fixed = .{ .mode = modes[0].mode, .jobs = jobs } }
         else
             .{ .invalid_literal = jobs };
-        var end = stage;
-        const callback = try self.parseKeyCallback(null, stage, pipe, &end);
-        if (self.tok.tag == .dot) return self.unsupported(pipe, "the `|>` operator");
-        return self.newExpr(source.span.join(end), .{ .reduce_by = .{
-            .source = source, .stage = stage.join(end), .options = options, .binding = callback.binding, .binding_span = callback.binding_span, .body = callback.body,
-        } });
     }
 
     fn parseShapeStage(self: *Parser, source: *ast.Expr, pipe: Span) Error!?*ast.Expr {
@@ -4467,10 +4474,10 @@ const Parser = struct {
             .batch => .{ .batch = try self.parseBatchOptions(args, pipe) },
             .enumerate => unreachable,
             .drop, .repeat, .shuffle, .zip => blk: {
-                const parameter = switch (kind) { .drop, .repeat => "count", .shuffle => "seed", .zip => "other", else => unreachable };
+                const parameter: ast.StageParameter = switch (kind) { .drop, .repeat => .count, .shuffle => .seed, .zip => .other, else => unreachable };
                 const value: ?*ast.Expr = if (args.positional.len == 1)
-                    args.positional[0]
-                else if (args.named.len == 1 and std.mem.eql(u8, args.named[0].name, parameter))
+                    markStageSpread(args.positional[0], parameter)
+                else if (args.named.len == 1 and std.mem.eql(u8, args.named[0].name, @tagName(parameter)))
                     args.named[0].value
                 else if (kind == .shuffle and args.positional.len == 0 and args.named.len == 0)
                     null
@@ -4485,6 +4492,8 @@ const Parser = struct {
                 };
             },
             .range => blk: {
+                if (args.positional.len == 1 and args.positional[0].kind == .named_spread)
+                    break :blk .{ .range = .{ .spread = args.positional[0] } };
                 var bounds: [2]ast.RangeBound = undefined;
                 if (args.positional.len == 2) {
                     bounds = .{ .{ .kind = .start, .value = args.positional[0] }, .{ .kind = .end, .value = args.positional[1] } };
@@ -4500,7 +4509,7 @@ const Parser = struct {
                     }
                     if (bounds[0].kind == bounds[1].kind) return self.unsupported(pipe, "the `|>` operator");
                 } else return self.unsupported(pipe, "the `|>` operator");
-                break :blk .{ .range = try self.arena.dupe(ast.RangeBound, &bounds) };
+                break :blk .{ .range = .{ .bounds = bounds } };
             },
         };
         const shaped = try self.newExpr(source.span.join(stage), .{ .shape_pipeline = .{ .source = source, .stage = stage, .operator = operator } });
@@ -4542,6 +4551,11 @@ const Parser = struct {
 
     const BufferAdapter = enum { bytes, json, text };
 
+    fn markStageSpread(argument: *ast.Expr, parameter: ast.StageParameter) *ast.Expr {
+        if (argument.kind == .named_spread) argument.stage_spread_parameter = parameter;
+        return argument;
+    }
+
     fn bufferAdapterKind(self: *Parser, namespace: Token, tail: lexer.Lexer) ?BufferAdapter {
         if (namespace.tag != .ident) return null;
         const kind = std.meta.stringToEnum(BufferAdapter, self.text(namespace.span)) orelse return null;
@@ -4571,14 +4585,15 @@ const Parser = struct {
         const stage = start.join(args.close);
         if (kind == .bytes) {
             const size = if (args.positional.len == 1 and args.named.len == 0)
-                args.positional[0]
+                markStageSpread(args.positional[0], .size)
             else if (args.positional.len == 0 and args.named.len == 1 and std.mem.eql(u8, args.named[0].name, "size"))
                 args.named[0].value
             else
                 return self.unsupported(pipe, "the `|>` operator");
-            return self.newExpr(source.span.join(stage), .{ .buffer_adapter = .{
+            const chunks = try self.newExpr(source.span.join(stage), .{ .buffer_adapter = .{
                 .source = source, .stage = stage, .kind = .{ .bytes_chunks = size },
             } });
+            return if (self.tok.tag == .lbracket or self.memberFollows()) self.parsePostfixOn(chunks, .all) else chunks;
         }
         return self.newExpr(source.span.join(stage), .{ .buffer_adapter = .{
             .source = source,
@@ -4600,15 +4615,18 @@ const Parser = struct {
         self.advance();
         if (self.tok.tag != .lparen) return self.unsupported(operator, "the `|>` operator");
         const args = try self.parseArgs(start);
-        if (args.positional.len != 0 or args.named.len > 1 or
-            (args.named.len == 1 and !std.mem.eql(u8, args.named[0].name, "columns")))
-        {
+        const columns = if (args.positional.len == 1 and args.named.len == 0 and args.positional[0].kind == .named_spread)
+            markStageSpread(args.positional[0], .columns)
+        else if (args.positional.len == 0 and args.named.len == 1 and std.mem.eql(u8, args.named[0].name, "columns"))
+            args.named[0].value
+        else if (args.positional.len == 0 and args.named.len == 0)
+            null
+        else
             return self.unsupported(operator, "the `|>` operator");
-        }
         const stage = start.join(args.close);
         const expression = try self.newExpr(source.span.join(stage), .{ .table_print = .{
             .source = source,
-            .columns = if (args.named.len == 1) args.named[0].value else null,
+            .columns = columns,
             .stage = stage,
         } });
         return expression;
@@ -4620,14 +4638,9 @@ const Parser = struct {
         self.advance();
         if (self.tok.tag != .lparen) return self.unsupported(pipe, "the `|>` operator");
         const args = try self.parseArgs(stage);
-        const initial = if (args.positional.len == 1 and args.named.len == 0) blk: {
-            const argument = args.positional[0];
-            if (argument.kind != .named_spread) break :blk argument;
-            const record = argument.kind.named_spread;
-            if (record.kind != .record or record.kind.record.len != 1 or
-                !std.mem.eql(u8, record.kind.record[0].name, "init")) return self.unsupported(pipe, "the `|>` operator");
-            break :blk record.kind.record[0].value;
-        } else if (args.positional.len == 0 and args.named.len == 1 and std.mem.eql(u8, args.named[0].name, "init"))
+        const initial = if (args.positional.len == 1 and args.named.len == 0)
+            markStageSpread(args.positional[0], .init)
+        else if (args.positional.len == 0 and args.named.len == 1 and std.mem.eql(u8, args.named[0].name, "init"))
             args.named[0].value
         else
             return self.unsupported(pipe, "the `|>` operator");
@@ -4698,12 +4711,16 @@ const Parser = struct {
         var named_key: ?*ast.Expr = null;
         if (self.tok.tag == .lparen) {
             const args = try self.parseArgs(name);
-            if (args.positional.len > @as(usize, @intFromBool(by != null)) or args.named.len > 1 or
-                (args.named.len == 1 and !std.mem.eql(u8, args.named[0].name, "desc"))) return self.unsupported(pipe, "the `|>` operator");
-            if (args.named.len == 1) descending = args.named[0].value;
-            if (args.positional.len == 1) {
-                named_key = args.positional[0];
-                if (named_key.?.kind != .name) return self.unsupported(pipe, "the `|>` operator");
+            if (args.positional.len == 1 and args.named.len == 0 and args.positional[0].kind == .named_spread) {
+                descending = markStageSpread(args.positional[0], .desc);
+            } else {
+                if (args.positional.len > @as(usize, @intFromBool(by != null)) or args.named.len > 1 or
+                    (args.named.len == 1 and !std.mem.eql(u8, args.named[0].name, "desc"))) return self.unsupported(pipe, "the `|>` operator");
+                if (args.named.len == 1) descending = args.named[0].value;
+                if (args.positional.len == 1) {
+                    named_key = args.positional[0];
+                    if (named_key.?.kind != .name) return self.unsupported(pipe, "the `|>` operator");
+                }
             }
             end = args.close;
         }
@@ -4835,9 +4852,12 @@ const Parser = struct {
         var jobs: ?*ast.Expr = null;
         if (self.tok.tag == .lparen) {
             const args = try self.parseArgs(start);
-            if (args.positional.len != 0 or args.named.len != 1 or
-                !std.mem.eql(u8, args.named[0].name, "jobs")) return self.unsupported(pipe, "the `|>` operator");
-            jobs = args.named[0].value;
+            jobs = if (args.positional.len == 1 and args.named.len == 0 and args.positional[0].kind == .named_spread)
+                markStageSpread(args.positional[0], .jobs)
+            else if (args.positional.len == 0 and args.named.len == 1 and std.mem.eql(u8, args.named[0].name, "jobs"))
+                args.named[0].value
+            else
+                return self.unsupported(pipe, "the `|>` operator");
         }
         var end = start;
         const callback = try self.parseKeyCallback(null, start, pipe, &end);
@@ -4948,6 +4968,8 @@ const Parser = struct {
                     .max
                 else if (self.isIdent("first"))
                     .first
+                else if (self.isIdent("last"))
+                    .last
                 else
                     null;
                 if (self.isIdent("collect") or aggregate != null) {
@@ -4962,6 +4984,7 @@ const Parser = struct {
                                 .min => "arguments to pipeline min",
                                 .max => "arguments to pipeline max",
                                 .first => "arguments to pipeline first",
+                                .last => "arguments to pipeline last",
                             } else "arguments to pipeline collect";
                             return self.unsupported(name.join(args.close), description);
                         }
@@ -5028,7 +5051,7 @@ const Parser = struct {
                     if (self.tok.tag != .lparen) return self.unsupported(operator, "the `|>` operator");
                     const args = try self.parseArgs(name);
                     const limit = if (args.positional.len == 1 and args.named.len == 0)
-                        args.positional[0]
+                        markStageSpread(args.positional[0], .count)
                     else if (args.positional.len == 0 and args.named.len == 1 and std.mem.eql(u8, args.named[0].name, "count"))
                         args.named[0].value
                     else

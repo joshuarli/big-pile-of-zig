@@ -1123,6 +1123,7 @@ pub const ForStream = struct {
     plan: ?[]const ArgSource = null,
     application: ?u32 = null,
     limit: ?*const ast.Expr = null,
+    drop: ?*const ast.Expr = null,
     collected_list: ?Type = null,
 };
 pub const DelegatedStream = union(enum) {
@@ -12168,6 +12169,18 @@ const Checker = struct {
                 return .poison;
             },
             .named_spread => |inner| {
+                if (e.stage_spread_parameter) |parameter| {
+                    const fields = (try self.stageSpreadFields(e)) orelse return .poison;
+                    for (fields) |field| {
+                        if (std.mem.eql(u8, @tagName(parameter), field.name)) continue;
+                        try self.unknownStageSpreadField(e.span, field.name);
+                        return .poison;
+                    }
+                    return switch (parameter) {
+                        .count, .jobs, .seed, .size => if (fields[0].ty == .uint) .int else fields[0].ty,
+                        else => fields[0].ty,
+                    };
+                }
                 _ = try self.checkExpr(inner);
                 try self.unsupported(e.span, "named argument spreads");
                 return .poison;
@@ -12883,6 +12896,19 @@ const Checker = struct {
             },
             .take_stream => |take| {
                 const input = unparen(take.source);
+                if (input.kind == .shape_pipeline and input.kind.shape_pipeline.operator == .drop) {
+                    const drop = input.kind.shape_pipeline;
+                    const producer = unparen(drop.source);
+                    if (producer.kind != .take_stream) if (self.namedStreamProducer(producer)) |index| {
+                        var stream = (try self.checkNamedStream(index, drop.source, .value_pipeline)) orelse return .poison;
+                        try self.checkArgAs(drop.operator.drop, .int);
+                        try self.checkArgAs(take.limit, .int);
+                        stream.drop = drop.operator.drop;
+                        stream.limit = take.limit;
+                        try self.facts.collected_streams.put(self.arena, e.id, stream);
+                        return (try self.listOf(self.facts.table.desc(stream.cursor).stream)) orelse .poison;
+                    };
+                }
                 const lazy = switch (input.kind) {
                     .pipeline => |stage| stage.stage == .where or stage.stage == .flat_map,
                     .key_pipeline => |stage| stage.operator == .unique,
@@ -12920,7 +12946,7 @@ const Checker = struct {
             .aggregate_pipeline => |aggregate| return switch (aggregate.operator) {
                 .sum => self.sumPipelineType(e, aggregate),
                 .min, .max => self.extremaPipelineType(e, aggregate),
-                .first => self.firstPipelineType(e, aggregate.source),
+                .first, .last => self.endpointPipelineType(e, aggregate.source, aggregate.operator),
             },
             .fold_pipeline => |fold| return self.foldPipelineType(e, fold),
             .sort_pipeline => |sort| return self.sortPipelineType(e, sort),
@@ -13140,7 +13166,7 @@ const Checker = struct {
         try self.err("check.index-out-of-range", message, index.span, message);
     }
 
-    fn firstPipelineType(self: *Checker, expression: *const ast.Expr, source: *const ast.Expr) error{OutOfMemory}!Type {
+    fn endpointPipelineType(self: *Checker, expression: *const ast.Expr, source: *const ast.Expr, operator: ast.AggregateStage) error{OutOfMemory}!Type {
         if (self.namedStreamProducer(source)) |index| {
             const stream = (try self.checkNamedStream(index, source, .value_pipeline)) orelse return .poison;
             try self.facts.collected_streams.put(self.arena, expression.id, stream);
@@ -13157,12 +13183,12 @@ const Checker = struct {
             }
         }
         const upstream = if (input.kind == .take_stream) unparen(input.kind.take_stream.source) else input;
-        switch (upstream.kind) {
+        if (operator == .first) switch (upstream.kind) {
             // Callback stages need to stop as soon as first has an item.
             .pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .buffer_adapter =>
                 return self.unsupportedTypeExpr(expression, "this stage before pipeline first"),
             else => {},
-        }
+        };
         const ty = try self.checkExpr(source);
         if (ty == .poison) return .poison;
         if (self.facts.host_calls.get(input.id) == .fs_files) {
@@ -13479,7 +13505,6 @@ const Checker = struct {
     }
 
     fn shapePipelineType(self: *Checker, expression: *const ast.Expr, stage: anytype) error{OutOfMemory}!Type {
-        if (stage.operator == .drop and self.namedStreamProducer(stage.source) != null) return self.unsupportedTypeExpr(expression, "drop on a stream");
         const source = unparen(stage.source);
         if (stage.operator == .range and source.kind == .list and source.kind.list.len == 0) {
             self.list_expected = try self.facts.table.list(self.arena, .any);
@@ -13505,22 +13530,11 @@ const Checker = struct {
                         }
                     },
                     .spread => |spread| {
-                        const actual = try self.checkExpr(spread.kind.named_spread);
-                        if (actual == .poison) return .poison;
-                        const view = self.facts.table.view();
+                        const fields = (try self.stageSpreadFields(spread)) orelse return .poison;
                         const at = spread.span;
-                        if (!view.isRecord(actual) or view.desc(actual).record.len == 0) {
-                            const message = if (view.isRecord(actual) or actual == .erased_record)
-                                "open Record has no statically visible fields to spread"
-                            else
-                                "named argument spread requires a checked finite Record";
-                            try self.err("check.named-spread", message, at, message);
-                            return .poison;
-                        }
-                        for (view.desc(actual).record) |field| {
+                        for (fields) |field| {
                             const option = std.meta.stringToEnum(ast.BatchOption, field.name) orelse {
-                                const message = try self.diags.fmt("unknown named parameter `{s}`", .{field.name});
-                                try self.err("check.named-arg", message, at, message);
+                                try self.unknownStageSpreadField(at, field.name);
                                 return .poison;
                             };
                             try self.mismatch(at, if (option == .max_argv) .bool else .int, field.ty);
@@ -13551,9 +13565,46 @@ const Checker = struct {
             },
             .drop, .repeat => |count| try self.checkArgAs(count, .int),
             .shuffle => |seed| if (seed) |value| try self.checkArgAs(value, .int),
-            .range => |bounds| for (bounds) |bound| try self.checkArgAs(bound.value, .int),
+            .range => |range| switch (range) {
+                .bounds => |bounds| for (bounds) |bound| try self.checkArgAs(bound.value, .int),
+                .spread => |spread| {
+                    const fields = (try self.stageSpreadFields(spread)) orelse return .poison;
+                    var endpoints: std.EnumSet(ast.RangeEndpoint) = .empty;
+                    for (fields) |field| {
+                        const endpoint = std.meta.stringToEnum(ast.RangeEndpoint, field.name) orelse {
+                            try self.unknownStageSpreadField(spread.span, field.name);
+                            return .poison;
+                        };
+                        endpoints.insert(endpoint);
+                        try self.mismatch(spread.span, .int, field.ty);
+                    }
+                    for (std.enums.values(ast.RangeEndpoint)) |endpoint| {
+                        if (endpoints.contains(endpoint)) continue;
+                        const message = try self.diags.fmt("missing required parameter `{s}`", .{@tagName(endpoint)});
+                        try self.err("check.named-arg", message, spread.span, message);
+                    }
+                },
+            },
         }
         return self.facts.table.list(self.arena, if (stage.operator == .range) .int else item);
+    }
+
+    fn stageSpreadFields(self: *Checker, spread: *const ast.Expr) error{OutOfMemory}!?[]const types.Field {
+        const actual = try self.checkExpr(spread.kind.named_spread);
+        if (actual == .poison) return null;
+        const view = self.facts.table.view();
+        if (view.isRecord(actual) and view.desc(actual).record.len != 0) return view.desc(actual).record;
+        const message = if (view.isRecord(actual) or actual == .erased_record)
+            "open Record has no statically visible fields to spread"
+        else
+            "named argument spread requires a checked finite Record";
+        try self.err("check.named-spread", message, spread.span, message);
+        return null;
+    }
+
+    fn unknownStageSpreadField(self: *Checker, span: Span, field: []const u8) error{OutOfMemory}!void {
+        const message = try self.diags.fmt("unknown named parameter `{s}`", .{field});
+        try self.err("check.named-arg", message, span, message);
     }
 
     fn reduceByType(self: *Checker, expression: *const ast.Expr, reduce: anytype) error{OutOfMemory}!Type {
@@ -13582,6 +13633,16 @@ const Checker = struct {
                 const message = "reduce-by requires exactly one enabled reduction mode";
                 try self.err("check.stream-reduce-mode", message, reduce.stage, message);
             },
+            .spread => |spread| {
+                const fields = (try self.stageSpreadFields(spread)) orelse return .poison;
+                for (fields) |field| {
+                    const option = std.meta.stringToEnum(ast.ReduceOption, field.name) orelse {
+                        try self.unknownStageSpreadField(spread.span, field.name);
+                        return .poison;
+                    };
+                    try self.mismatch(spread.span, if (option == .jobs) .int else .bool, field.ty);
+                }
+            },
         }
         try self.invalidateForLoop(reduce.body);
         try self.pushScope();
@@ -13601,7 +13662,7 @@ const Checker = struct {
                 if (candidate.selection == .dynamic) continue;
                 if (!try self.requireReduceValue(value, candidate.mode, reduce.stage)) return .poison;
             },
-            .invalid_literal => {},
+            .invalid_literal, .spread => {},
         }
         try self.facts.reduce_items.put(self.arena, expression.id, binding.local);
         return self.facts.table.map(self.arena, .str, value);
@@ -13919,7 +13980,6 @@ const Checker = struct {
             self.facts.types[stage.source.id] = collected;
             break :blk collected;
         } else if (self.namedStreamProducer(stage.source)) |index| blk: {
-            if (workers) return self.unsupportedTypeExpr(expression, "a multi-worker par-map over a stream");
             if (unparen(stage.source).kind == .take_stream) return self.unsupportedTypeExpr(expression, "the `|>` operator");
             var stream = (try self.checkNamedStream(index, stage.source, .value_pipeline)) orelse return .poison;
             const item = self.facts.table.desc(stream.cursor).stream;
