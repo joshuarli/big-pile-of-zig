@@ -5026,3 +5026,22 @@ local/bpoz307/root-mkdir-modes	local:cases/bpoz307/root-mkdir-modes.xsh	[]
 local/bpoz307/require-rel-path-kind	local:cases/bpoz307/require-rel-path-kind.xsh	[]
 local/bpoz307/quoted-shorthand-call	local:cases/bpoz307/quoted-shorthand-call.xsh	[]
 local/bpoz307/path-unknown-field	local:cases/bpoz307/path-unknown-field.xsh	[]
+local/bpoz303-completion-output	local:cases/bpoz303/helper.py	["completion-output"]	{}	xsh-test-helper
+local/bpoz303-fifo-write-acked	local:cases/bpoz303/helper.py	["fifo-write-acked"]	{}	xsh-test-helper
+local/bpoz303-bytes-echo	local:cases/bpoz303/helper.py	["bytes-echo"]	{}	xsh-test-helper
+local/bpoz303-bytes-prefix	local:cases/bpoz303/helper.py	["bytes-prefix"]	{}	xsh-test-helper
+local/bpoz303-bytes-sink-marker	local:cases/bpoz303/helper.py	["bytes-sink-marker"]	{}	xsh-test-helper
+local/bpoz303-delayed-marker	local:cases/bpoz303/helper.py	["delayed-marker"]	{}	xsh-test-helper
+local/bpoz303-fork-new-session-leak	local:cases/bpoz303/helper.py	["fork-new-session-leak"]	{}	xsh-test-helper
+local/bpoz303-group-leak	local:cases/bpoz303/helper.py	["group-leak"]	{}	xsh-test-helper
+local/bpoz303-ready-sleep	local:cases/bpoz303/helper.py	["ready-sleep"]	{}	xsh-test-helper
+local/bpoz303-self-signal	local:cases/bpoz303/helper.py	["self-signal"]	{}	xsh-test-helper
+local/bpoz303-session	local:cases/bpoz303/helper.py	["session"]	{}	xsh-test-helper
+local/bpoz303-show-argv	local:cases/bpoz303/helper.py	["show-argv"]	{}	xsh-test-helper
+local/bpoz303-show-fds	local:cases/bpoz303/helper.py	["show-fds"]	{}	xsh-test-helper
+local/bpoz303-signal-parent-after	local:cases/bpoz303/helper.py	["signal-parent-after"]	{}	xsh-test-helper
+local/bpoz303-signal-parent-sequence	local:cases/bpoz303/helper.py	["signal-parent-sequence"]	{}	xsh-test-helper
+local/bpoz303-signal-parent-then-sleep	local:cases/bpoz303/helper.py	["signal-parent-then-sleep"]	{}	xsh-test-helper
+local/bpoz303-trap-and-wait	local:cases/bpoz303/helper.py	["trap-and-wait"]	{}	xsh-test-helper
+local/bpoz303-unknown	local:cases/bpoz303/helper.py	["unknown"]	{}	xsh-test-helper
+local/bpoz303-fifo-zero-width	local:cases/bpoz303/helper.py	["fifo-write-acked","fifo","input","0","1"]	{}	xsh-test-helper

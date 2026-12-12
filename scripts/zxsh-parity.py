@@ -176,7 +176,8 @@ class Case:
     source: str
     args: list[str]
     env: dict[str, str] = field(default_factory=dict)
-    mode: Literal['script', 'missing-module', 'xsht-trace', 'xsht-test', 'xsht-lint', 'xsht-check'] = 'script'
+    mode: Literal['script', 'missing-module', 'xsht-trace', 'xsht-test', 'xsht-lint', 'xsht-check',
+                  'xsh-test-helper'] = 'script'
 
 
 @dataclass(frozen=True)
@@ -303,8 +304,8 @@ def load_selection(path: Path) -> list[Case]:
             die(f'{path}:{number}: local source must be relative to apps/zxsh/parity: {source_path}')
         if len(fields) == 5:
             mode = fields[4]
-            if kind != 'local' or mode not in ('missing-module', *TOOL_MODES):
-                die(f'{path}:{number}: expected missing-module, xsht-trace, xsht-test, xsht-lint or xsht-check on an authored case')
+            if kind != 'local' or mode not in ('missing-module', *TOOL_MODES, 'xsh-test-helper'):
+                die(f'{path}:{number}: unknown mode or mode on a non-authored case: {mode}')
         else:
             mode = 'script'
         cases.append(Case(case_id, source, parsed, env, mode))
@@ -949,6 +950,7 @@ def observe(binary: Path, case: Case, operand: str, files: dict[str, Staged], wo
     }
     child = subprocess.Popen(
         [str(binary), 'test', *case.args] if case.mode == 'xsht-test'
+        else [sys.executable, '-I', operand, str(binary), *case.args] if case.mode == 'xsh-test-helper'
         else [str(binary), 'lint', *case.args, operand] if case.mode == 'xsht-lint'
         else [str(binary), 'check', *case.args, operand] if case.mode == 'xsht-check'
         else [str(binary), *(['trace'] if case.mode == 'xsht-trace' else []), operand, *case.args],
@@ -1256,9 +1258,12 @@ def run_root() -> Path:
     worktree, so that a path a test builds below its root is as long wherever
     the runner starts. core/tests/test-uu-chmod.xsh builds one within eight
     bytes of the macOS path limit."""
-    common = Path(git(ROOT, 'rev-parse', '--path-format=absolute', '--git-common-dir'))
-    main = common.parent if common.name == '.git' else ROOT
-    root = main / '.work' / 'tmp' / 'zxsh-parity'
+    if override := os.environ.get('ZXSH_PARITY_RUN_ROOT'):
+        root = Path(override).resolve()
+    else:
+        common = Path(git(ROOT, 'rev-parse', '--path-format=absolute', '--git-common-dir'))
+        main = common.parent if common.name == '.git' else ROOT
+        root = main / '.work' / 'tmp' / 'zxsh-parity'
     root.mkdir(parents=True, exist_ok=True)
     return root
 
@@ -1282,8 +1287,17 @@ def run_selection(reference: Path, candidate: Path, cases: list[Case], target: s
             for label, tool in zip(('reference', 'candidate'), trace_binaries, strict=True)
         }
     counts = {'match': 0, 'differ': 0, 'invalid': 0}
+    helpers = (reference.with_name('xsh-test-helper'), candidate.with_name('xsh-test-helper'))
+    if any(case.mode == 'xsh-test-helper' for case in cases):
+        if not helpers[0].is_file():
+            die(f'xsh-test-helper cases need the reference helper at {helpers[0]}')
+        receipt.data['test_helpers'] = {
+            label: {'path': str(helper), 'sha256': digest(helper) if helper.is_file() else None}
+            for label, helper in zip(('reference', 'candidate'), helpers, strict=True)
+        }
     for case in cases:
-        ref, cand = trace_binaries if case.mode in TOOL_MODES else (reference, candidate)
+        ref, cand = (trace_binaries if case.mode in TOOL_MODES else helpers if case.mode == 'xsh-test-helper'
+                     else (reference, candidate))
         outcome = run_case(ref, cand, case, target, run_dir / case.case_id.replace('/', '__'), timeout, False)
         counts[outcome.verdict] += 1
         receipt.record(case.case_id, outcome)
@@ -1670,7 +1684,13 @@ def native_fixture_check(path: str, missing: list[str], verdicts: dict[str, str]
 def native_tools(tool: Path, directory: Path) -> dict[str, Path]:
     directory.mkdir()
     tools = {'xsht': directory / 'xsht', 'xsh': directory / 'zxsh'}
-    for source, dest in [(tool, tools['xsht']), (tool.parent / 'zxsh', tools['xsh'])]:
+    sources = {'xsht': tool, 'xsh': tool.with_name('zxsh')}
+    helper = tool.with_name('xsh-test-helper')
+    if helper.is_file():
+        tools[helper.name] = directory / helper.name
+        sources[helper.name] = helper
+    for name, source in sources.items():
+        dest = tools[name]
         try:
             os.link(source.resolve(), dest)
         except OSError as error:
@@ -2182,7 +2202,7 @@ def sweep_paths(target: str) -> list[str]:
             and not path.startswith('core/tests/data/')]
 
 
-def reference_binary(target: str, *, build_xsht: bool) -> Path:
+def reference_binary(target: str, *, build_xsht: bool, build_helper: bool = False) -> Path:
     """Rust XSH built in a dedicated worktree at the compatibility target."""
     worktree = ROOT / '.work' / 'tmp' / 'xsh-oracle' / f'rev-{target}'
     if not (worktree / '.git').exists():
@@ -2203,6 +2223,9 @@ def reference_binary(target: str, *, build_xsht: bool) -> Path:
     if build_xsht:
         command.extend(('-p', 'xsht', '--bin', 'xsht'))
         wanted.append(binary.with_name('xsht'))
+    if build_helper:
+        command.extend(('--bin', 'xsh-test-helper'))
+        wanted.append(binary.with_name('xsh-test-helper'))
     # On macOS cargo removes and copies a binary again on every build, even a
     # fresh one, so a second runner building here would take the binary away
     # from under a running one. Build once per binary, under a lock shared by
@@ -2214,7 +2237,8 @@ def reference_binary(target: str, *, build_xsht: bool) -> Path:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if not reference_built(stamp, wanted):
             subprocess.run(command, cwd=worktree, check=True, stdout=subprocess.DEVNULL)
-            built = [path for path in (binary, binary.with_name('xsht')) if path.exists()]
+            built = [path for path in (binary, binary.with_name('xsht'), binary.with_name('xsh-test-helper'))
+                     if path.exists()]
             stamp.write_text(json.dumps({path.name: binary_identity(path) for path in built}), encoding='utf-8')
     return binary
 
@@ -3209,7 +3233,8 @@ def main() -> int:
         cases = [case for case in cases if case.case_id in wanted]
     if options.reference is None:
         build_trace = not options.self_test and (options.sweep or any(case.mode in TOOL_MODES for case in cases))
-        reference = reference_binary(target, build_xsht=native_only or build_trace).resolve()
+        build_helper = native_only or any(case.mode == 'xsh-test-helper' for case in cases)
+        reference = reference_binary(target, build_xsht=native_only or build_trace, build_helper=build_helper).resolve()
         provenance = {'revision': target, 'built': 'by this runner in .work/tmp/xsh-oracle, verification profile'}
     else:
         reference = options.reference.resolve()

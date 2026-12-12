@@ -10655,17 +10655,6 @@ const Machine = struct {
         return self.failureValue(failure.message, failure.kind, span);
     }
 
-    /// A native test that runs the reference's `xsh-test-helper` beside `xsh`
-    /// reaches a tool zxsh does not ship.
-    fn refuseTestHelper(self: *Machine, target: []const u8, span: u32) (Error || error{Failed})!void {
-        if (self.host.scripts == null) return;
-        const directory = std.fs.path.dirname(self.host.executable) orelse return;
-        if (!std.mem.eql(u8, std.fs.path.basename(target), "xsh-test-helper")) return;
-        const parent = std.fs.path.dirname(target) orelse return;
-        if (!std.mem.eql(u8, parent, directory)) return;
-        return self.fail(.{ .dynamic_unsupported = .{ .message = "the reference `xsh-test-helper` is not supported by zxsh yet", .span = span } });
-    }
-
     fn resolveExec(self: *Machine, scratch: std.mem.Allocator, cwd: []const u8, target: []const u8, path: ?[]const u8) Error!ExecResolution {
         if (std.mem.indexOfScalar(u8, target, 0) != null) return .not_found;
         if (std.mem.indexOfScalar(u8, target, '/') != null) {
@@ -18043,7 +18032,6 @@ const Machine = struct {
         const cwd = if (values[2] == .path) try self.hostPath(scratch.allocator(), values[2].path.bytes) else self.childCwd();
         const executable = if (inst.op == .process_run) resolved: {
             const resolution = try self.resolveExec(scratch.allocator(), cwd orelse self.cwd, target, environment.get("PATH"));
-            if (resolution == .not_found) try self.refuseTestHelper(target, inst.span);
             if (resolution != .path) {
                 self.store(&s[inst.a], try self.successValue(.{ .process_status = .exec }));
                 return;

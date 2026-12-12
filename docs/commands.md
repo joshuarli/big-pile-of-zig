@@ -291,7 +291,8 @@ It builds that XSH in `.work/tmp/xsh-oracle/rev-TARGET` from `$XSH_REPO`
 (default `~/repos/laputa-systems/xsh`).
 
 For a lane install, run these commands from the repository root. The install
-and progress gate use the same compile steps for both executables. Keep the
+and progress gate build `zxsh`, `zxsht`, and `xsh-test-helper` together.
+Native tests find the helper beside the interpreter. Keep the
 cache, target and optimization options the same across commands.
 
 ```sh

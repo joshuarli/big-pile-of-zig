@@ -91,6 +91,14 @@ pub fn build(b: *std.Build) void {
     }) });
     b.installArtifact(tool);
 
+    const test_helper = b.addExecutable(.{ .name = "xsh-test-helper", .root_module = b.createModule(.{
+        .root_source_file = b.path("src/test_helper.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    }) });
+    b.installArtifact(test_helper);
+
     const tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("src/tests.zig"),
         .target = target,

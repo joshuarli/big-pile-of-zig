@@ -95,36 +95,40 @@ pub fn build(b: *std.Build) void {
     const zxsh_dep = b.dependency("zxsh", .{ .target = target, .optimize = optimize });
     const zxsh_exe = zxsh_dep.artifact("zxsh");
     const zxsht_exe = zxsh_dep.artifact("zxsht");
-    const zxsh_build = b.step("zxsh-build", "Install the zxsh interpreter and native test runner");
+    const test_helper_exe = zxsh_dep.artifact("xsh-test-helper");
+    const zxsh_build = b.step("zxsh-build", "Install the zxsh interpreter, native test runner and test helper");
     zxsh_build.dependOn(&b.addInstallArtifact(zxsh_exe, .{}).step);
     zxsh_build.dependOn(&b.addInstallArtifact(zxsht_exe, .{}).step);
+    zxsh_build.dependOn(&b.addInstallArtifact(test_helper_exe, .{}).step);
 
-    const zxsh_cross = b.step("zxsh-cross", "Cross-compile zxsh and zxsht for aarch64-linux-musl and x86_64-linux-musl");
+    const zxsh_cross = b.step("zxsh-cross", "Cross-compile zxsh and its test tools for aarch64-linux-musl and x86_64-linux-musl");
     for ([_][]const u8{ "aarch64-linux-musl", "x86_64-linux-musl" }) |triple| {
         const query = std.Target.Query.parse(.{ .arch_os_abi = triple }) catch unreachable;
         const cross_dep = b.dependency("zxsh", .{ .target = b.resolveTargetQuery(query), .optimize = optimize });
         zxsh_cross.dependOn(&cross_dep.artifact("zxsh").step);
         zxsh_cross.dependOn(&cross_dep.artifact("zxsht").step);
+        zxsh_cross.dependOn(&cross_dep.artifact("xsh-test-helper").step);
     }
     check.dependOn(zxsh_cross);
 
     const parity_step = b.step("zxsh-parity", "Compare zxsh with Rust XSH at the compatibility target on the selected cases");
     // zxsht runs nested scripts with the zxsh installed beside it.
     const zxsh_bin = b.addWriteFiles();
-    _ = zxsh_bin.addCopyFile(zxsh_exe.getEmittedBin(), "zxsh");
+    const zxsh = zxsh_bin.addCopyFile(zxsh_exe.getEmittedBin(), "zxsh");
     const zxsht = zxsh_bin.addCopyFile(zxsht_exe.getEmittedBin(), "zxsht");
+    _ = zxsh_bin.addCopyFile(test_helper_exe.getEmittedBin(), "xsh-test-helper");
     const parity_controls = b.addSystemCommand(&.{ "python3", "-I", "./scripts/zxsh-parity.py", "--self-test", "--candidate-from-build", "--native" });
     parity_controls.setCwd(b.path("."));
     parity_controls.addFileArg(zxsht);
     const parity_run = b.addSystemCommand(&.{ "python3", "-I", "./scripts/zxsh-parity.py", "--candidate-from-build", "--candidate" });
     parity_run.setCwd(b.path("."));
-    parity_run.addArtifactArg(zxsh_exe);
+    parity_run.addFileArg(zxsh);
     parity_run.addArg("--trace-tool");
     parity_run.addFileArg(zxsht);
     parity_run.step.dependOn(&parity_controls.step);
     const parity_sweep = b.addSystemCommand(&.{ "python3", "-I", "./scripts/zxsh-parity.py", "--sweep", "--candidate-from-build", "--candidate" });
     parity_sweep.setCwd(b.path("."));
-    parity_sweep.addArtifactArg(zxsh_exe);
+    parity_sweep.addFileArg(zxsh);
     parity_sweep.addArg("--trace-tool");
     parity_sweep.addFileArg(zxsht);
     parity_sweep.step.dependOn(&parity_run.step);
