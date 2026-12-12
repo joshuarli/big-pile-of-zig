@@ -14725,7 +14725,7 @@ const Checker = struct {
                 if (item.kind == .list and self.isList(want)) self.list_expected = want;
                 if (item.kind == .variant or item.kind == .variant_payload) self.variant_expected = want;
                 const want_result = self.facts.table.desc(want) == .result or self.facts.table.desc(want) == .typed_result;
-                const actual = if (self.facts.table.desc(want) == .callable and item.kind != .spread) blk: {
+                const actual = if ((want == .pure_handle or self.facts.table.desc(want) == .callable) and item.kind != .spread) blk: {
                     break :blk try self.checkExprExpected(item, want);
                 } else if (want_result and item.kind != .spread and resultConstructor(item)) blk: {
                     break :blk try self.checkExprExpected(item, want);
