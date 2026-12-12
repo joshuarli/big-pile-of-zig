@@ -5041,3 +5041,4 @@ local/bpoz287-return-inferred-optional-fields	local:cases/bpoz287-return-inferre
 local/bpoz287-destructure-present	local:cases/bpoz287-destructure-present.xsh	[]
 local/bpoz287-destructure-nested	local:cases/bpoz287-destructure-nested.xsh	[]
 local/bpoz287-nested-null-branch	local:cases/bpoz287-nested-null-branch.xsh	[]
+local/bpoz287-branch-record-null	local:cases/bpoz287-branch-record-null.xsh	[]
