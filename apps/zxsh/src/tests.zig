@@ -98,12 +98,12 @@ test "a Result[Bool] condition propagates its failure from a proc" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
-test "negated Result conditions, detached command plans and records with differing empty fields are named as unsupported" {
+test "negated Result conditions, command acceptance lists and records with differing empty fields are named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     for ([_][]const u8{
         "pure ready() -> Result[Bool] { Ok(true) }\npure check() -> Result[Unit] {\n  if ! ready() { return Ok() }\n  Ok()\n}\n",
-        "let plan = process.command_argv(\"true\", [\"true\"], detach: true)\n",
+        "let plan = process.command_argv(\"true\", [\"true\"], accept: [0])\n",
         "for row in [{vars: {}}, {vars: {P: \"1\"}}] { print \"row\" }\n",
     }) |source| {
         switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
@@ -7983,7 +7983,7 @@ test "test temporary helpers name and create resources like xsh" {
 test "a command plan option zxsh cannot run is a valid unsupported overload" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
-    const source = "let plan = process.command_argv(p\"/bin/cat\", [\"cat\"], p\".\", {}, p\"input\", p\"out\", p\"err\", cpu_max: 1)\n";
+    const source = "let plan = process.command_argv(p\"/bin/cat\", [\"cat\"], p\".\", {}, p\"input\", p\"out\", p\"err\", accept: [0])\n";
     const outcome = try zxsh.prepare(arena.allocator(), "plan.xsh", source, .run);
     switch (outcome) {
         .program => return error.TestUnexpectedResult,

@@ -17671,11 +17671,15 @@ const Checker = struct {
             const ty = try self.checkExpr(input.value);
             if (ty != .bytes and ty != .path and ty != .poison) try self.err("check.type-mismatch", "expected Bytes or Path", input.span, "expected Bytes or Path");
         }
-        const expected = [_]struct { usize, Type }{ .{ 5, .path }, .{ 6, .path }, .{ 7, .bool }, .{ 8, .bool }, .{ 9, .duration }, .{ 15, .bool } };
+        const expected = [_]struct { usize, Type }{ .{ 5, .path }, .{ 6, .path }, .{ 7, .bool }, .{ 8, .bool }, .{ 9, .duration }, .{ 10, .bool }, .{ 11, .bool }, .{ 12, .bool }, .{ 13, .int }, .{ 15, .bool } };
         for (expected) |entry| if (slots[entry[0]]) |slot| try self.checkArgAsAt(slot.value, entry[1], slot.span);
-        for (slots[10..15], command_argv_slots[10..15]) |slot, name| if (slot) |option| {
-            try self.unsupported(option.span, try std.fmt.allocPrint(self.arena, "the `{s}` option of `process.command_argv`", .{name}));
-        };
+        if (slots[13]) |option| {
+            if (runIntLiteral(option.value)) |value| {
+                if (value <= 0) try self.err("check.named-arg", "cpu_max must be positive", option.value.span, "cpu_max must be positive");
+            }
+            if (@import("builtin").os.tag == .linux) try self.unsupported(option.span, "the `cpu_max` option of `process.command_argv` on Linux");
+        }
+        if (slots[14]) |option| try self.unsupported(option.span, "the `accept` option of `process.command_argv`");
         const plan = try self.arena.alloc(ArgSource, ir.process_command_operands);
         for (plan, slots) |*source, slot| source.* = if (slot) |bound| bound.source else .callee_default;
         try self.facts.call_plans.put(self.arena, e.id, plan);

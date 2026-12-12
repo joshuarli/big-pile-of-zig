@@ -5027,3 +5027,8 @@ local/bpoz307/require-rel-path-kind	local:cases/bpoz307/require-rel-path-kind.xs
 local/bpoz307/quoted-shorthand-call	local:cases/bpoz307/quoted-shorthand-call.xsh	[]
 local/bpoz307/path-unknown-field	local:cases/bpoz307/path-unknown-field.xsh	[]
 local/bpoz299-env-path-list	local:cases/bpoz299/env-path-list.xsh	[]
+local/bpoz299-process-session-id	local:cases/bpoz299/process-session-id.xsh	[]
+local/bpoz299-process-new-session	local:cases/bpoz299/process-new-session.xsh	[]
+local/bpoz299-process-spawn	local:cases/bpoz299/process-spawn.xsh	[]
+local/bpoz299-process-cpu-max-invalid	local:cases/bpoz299/process-cpu-max-invalid.xsh	[]
+local/bpoz299-process-spawn-input	local:cases/bpoz299/process-spawn-input.xsh	[]

@@ -9976,6 +9976,14 @@ const Machine = struct {
                 };
                 break :blk .{ host_process_control.groupId(pid), "process-group-id" };
             },
+            .process_session_id => blk: {
+                const pid = switch (try self.pidOperand(args.optionalInt(0) orelse 0, "process.session_id", span)) {
+                    .pid => |value| value,
+                    .failure => |failure| return failure,
+                };
+                break :blk .{ host_process_control.sessionId(pid), "process-session-id" };
+            },
+            .process_new_session => .{ host_process_control.newSession(), "process-new-session" },
             .process_priority => blk: {
                 const id = args.optionalInt(0) orelse 0;
                 const which_text = if (args.get(1)) |value| value.str.bytes else "process";
@@ -16524,6 +16532,7 @@ const Machine = struct {
                 },
                 .process_command => {
                     const args = self.operands(inst.b);
+                    if (args[13] != ir.none) try self.checkSpawnOperand(s[args[13]], .cpumax, inst.span);
                     const target = switch (s[args[0]]) { .str => |v| v.bytes, .path => |v| v.bytes, else => unreachable };
                     if (std.mem.indexOfScalar(u8, target, 0) != null) return self.fail(.{ .runtime_error = .{ .kind = "nul-target", .message = "run target cannot contain NUL", .span = inst.span } });
                     const argv = s[args[1]].list.items.items;
@@ -16551,7 +16560,7 @@ const Machine = struct {
                     for (args) |operand| plan.items.appendAssumeCapacity(if (operand == ir.none) @as(Slot, .none) else share(s[operand]));
                     self.store(&s[inst.a], .{ .command = plan });
                 },
-                .process_run => try self.commandPlan(s, inst, inst.b),
+                .process_run => try self.commandPlan(s, inst, inst.b, null),
                 .spawn_operand_check => try self.checkSpawnOperand(s[inst.a], @enumFromInt(inst.b), inst.span),
                 .spawn_env_paths => {
                     var joined: std.ArrayList(u8) = .empty;
@@ -17416,7 +17425,7 @@ const Machine = struct {
 
     fn spawnChild(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed, WithinExpired})!void {
         const items = self.operands(inst.b);
-        if (inst.c == ir.none) return self.commandPlan(s, inst, items[0]);
+        if (inst.c == ir.none) return self.commandPlan(s, inst, items[0], null);
         const flags: ir.RunFlags = @bitCast(inst.c);
         const args = items[0 .. items.len - flags.trailing()];
         var trailing = items[args.len..];
@@ -17999,10 +18008,19 @@ const Machine = struct {
         }
     }
 
-    fn commandPlan(self: *Machine, s: []Slot, inst: ir.Inst, plan: u32) (Error || error{Failed, WithinExpired})!void {
+    fn commandPlan(self: *Machine, s: []Slot, inst: ir.Inst, plan: u32, background: ?ir.Type) (Error || error{Failed, WithinExpired})!void {
         const values = s[plan].command.items.items;
         const target = commandWordBytes(values[0]);
         const words = values[1].list.items.items;
+        const spawning = inst.op == .spawn or background != null;
+        const detach = spawning and values[10] == .boolean and values[10].boolean;
+        const new_session = spawning and values[11] == .boolean and values[11].boolean;
+        const ignore_hup = spawning and values[12] == .boolean and values[12].boolean;
+        const same_group = values[15] == .boolean and values[15].boolean;
+        if (same_group and (detach or new_session)) {
+            self.store(&s[inst.a], try self.failureValue("same_group conflicts with detach and new_session, which leave the caller's group", "spawn-options", inst.span));
+            return;
+        }
         if (words.len == 0) {
             self.store(&s[inst.a], try self.failureValue("argv must include argv[0]", "argv-empty", inst.span));
             return;
@@ -18042,11 +18060,14 @@ const Machine = struct {
         var scratch = std.heap.ArenaAllocator.init(self.heap);
         defer scratch.deinit();
         const cwd = if (values[2] == .path) try self.hostPath(scratch.allocator(), values[2].path.bytes) else self.childCwd();
-        const executable = if (inst.op == .process_run) resolved: {
+        const executable = if (inst.op == .process_run or background != null) resolved: {
             const resolution = try self.resolveExec(scratch.allocator(), cwd orelse self.cwd, target, environment.get("PATH"));
             if (resolution == .not_found) try self.refuseTestHelper(target, inst.span);
             if (resolution != .path) {
-                self.store(&s[inst.a], try self.successValue(.{ .process_status = .exec }));
+                self.store(&s[inst.a], if (background != null)
+                    try self.execResolutionFailure(scratch.allocator(), resolution, target, inst.span)
+                else
+                    try self.successValue(.{ .process_status = .exec }));
                 return;
             }
             break :resolved resolution.path;
@@ -18069,27 +18090,64 @@ const Machine = struct {
             try self.host.err.flush();
         }
         var observation = observe: {
+            if (background != null) break :observe null;
             const host = self.host.scripts orelse break :observe null;
             if (host.records == null or argv.items.len < 2) break :observe null;
             break :observe try self.runObservation(&environment, inst.span);
         };
         defer if (observation) |file| file.close(self.host.io);
         const relayed = relay: {
-            if (observation != null or self.host.scripts != null) break :relay null;
+            if (background != null or observation != null or self.host.scripts != null) break :relay null;
             const resolved = executable orelse break :relay null;
             break :relay try self.relayObservation(scratch.allocator(), &environment, resolved);
         };
         const options: process.SpawnOptions = .{
             .argv = argv.items,
             .sigpipe_ignored = sigpipeIgnored(),
-            .process_group = if (values[15] == .boolean and values[15].boolean) .inherited else .new,
+            .process_group = if (same_group or (background != null and !detach and !new_session)) .inherited else .new,
+            .new_session = new_session,
+            .default_signals = if (spawning) &.{
+                @intFromEnum(std.posix.SIG.HUP), @intFromEnum(std.posix.SIG.INT), @intFromEnum(std.posix.SIG.QUIT),
+                @intFromEnum(std.posix.SIG.TERM), @intFromEnum(std.posix.SIG.TSTP), @intFromEnum(std.posix.SIG.TTIN),
+                @intFromEnum(std.posix.SIG.TTOU), @intFromEnum(std.posix.SIG.USR1), @intFromEnum(std.posix.SIG.USR2),
+                @intFromEnum(std.posix.SIG.ALRM), @intFromEnum(std.posix.SIG.XCPU), @intFromEnum(std.posix.SIG.XFSZ),
+            } else &.{},
+            .ignored_signals = if (ignore_hup) &.{@intFromEnum(std.posix.SIG.HUP)} else &.{},
             .cwd = cwd,
             .environ_map = &environment,
             .inherited_file = observation orelse relayed,
-            .stdin = if (input) |file| .{ .file = file } else if (values[4] == .bytes) .pipe else .inherit,
-            .stdout = if (output) |file| .{ .file = file } else if (quiet) .ignore else .inherit,
-            .stderr = if (errors) |file| .{ .file = file } else if (shared) .{ .file = output.? } else if (quiet) .ignore else .inherit,
+            .stdin = if (input) |file| .{ .file = file } else if (values[4] == .bytes) .pipe else if (background != null) .ignore else .inherit,
+            .stdout = if (output) |file| .{ .file = file } else if (quiet or background != null) .ignore else .inherit,
+            .stderr = if (errors) |file| .{ .file = file } else if (shared) .{ .file = output.? } else if (quiet or background != null) .ignore else .inherit,
         };
+        if (background) |result_type| {
+            const text = try self.ownStr(try lossyUtf8(self.heap, target));
+            defer self.release(text);
+            const shown = try std.mem.join(scratch.allocator(), " ", argv.items);
+            const display = try self.ownStr(try lossyUtf8(self.heap, shown));
+            defer self.release(display);
+            argv.items[0] = executable.?;
+            var child = process.Child.spawn(self.host.gpa, self.host.io, options) catch |err| {
+                self.store(&s[inst.a], try self.spawnFailure(err, target, inst.span));
+                return;
+            };
+            var transferred = false;
+            defer if (!transferred) child.deinit(self.host.io);
+            const result = try self.rootObservationRecord(result_type, &.{
+                display, text, .{ .boolean = detach }, .{ .boolean = ignore_hup }, .{ .boolean = new_session }, .{ .int = child.status.pid },
+            });
+            errdefer self.release(result);
+            child.releaseToReaper(if (values[4] == .bytes) values[4].bytes.bytes else "") catch |err| {
+                if (err == error.OutOfMemory) return error.OutOfMemory;
+                const failure = try self.failureValue(@errorName(err), "spawn", inst.span);
+                self.release(result);
+                self.store(&s[inst.a], failure);
+                return;
+            };
+            transferred = true;
+            self.store(&s[inst.a], result);
+            return;
+        }
         if (inst.op == .spawn) {
             const observed: ?SpawnObservation = if (observation) |file| .{ .file = file, .source = try self.arena.dupe(u8, argv.items[1]) } else null;
             observation = null;
@@ -18198,7 +18256,7 @@ const Machine = struct {
         const quiet = args.flag(1, false);
         const before = childCpuNs();
         const started = std.Io.Clock.Timestamp.now(self.host.io, .awake);
-        try self.commandPlan(&local, .{ .op = .process_run, .a = 0, .b = 1, .d = @intFromBool(quiet), .span = span }, 1);
+        try self.commandPlan(&local, .{ .op = .process_run, .a = 0, .b = 1, .d = @intFromBool(quiet), .span = span }, 1, null);
         const elapsed = started.durationTo(std.Io.Clock.Timestamp.now(self.host.io, .awake)).raw.nanoseconds;
         if (local[0] != .result_ok) return local[0];
         defer self.release(local[0]);

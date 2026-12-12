@@ -346,6 +346,21 @@ pub const Child = struct {
         }
     }
 
+    /// Transfers the child and its stdin to a reaper. On failure the caller still owns both.
+    pub fn releaseToReaper(self: *Child, input: []const u8) !void {
+        std.debug.assert(self.stdout == null);
+        std.debug.assert(self.stderr == null);
+        std.debug.assert(self.stdin != null or input.len == 0);
+        const owned = try std.heap.page_allocator.dupe(u8, input);
+        errdefer std.heap.page_allocator.free(owned);
+        if (self.stdin) |*file| try setNonblocking(file);
+        const fd = if (self.stdin) |file| file.handle else null;
+        const thread = try std.Thread.spawn(.{}, reapDetached, .{ self.status.pid, fd, owned });
+        thread.detach();
+        self.gpa.destroy(self.status);
+        self.* = undefined;
+    }
+
     pub fn takeStdout(self: *Child) ?Io.File {
         const file = self.stdout;
         self.stdout = null;
@@ -415,6 +430,47 @@ pub const Child = struct {
         return collect(gpa, io, self, options, input);
     }
 };
+
+fn reapDetached(pid: pid_t, stdin: ?fd_t, input: []const u8) void {
+    defer std.heap.page_allocator.free(input);
+    var pending = stdin;
+    defer if (pending) |fd| {
+        _ = c.close(fd);
+    };
+    if (pending != null) {
+        const signals = job.SignalMask.empty().adding(@intFromEnum(posix.SIG.PIPE)) catch unreachable;
+        _ = signals.apply(posix.SIG.BLOCK);
+    }
+    var offset: usize = 0;
+    var status: c_int = 0;
+    while (true) {
+        if (pending) |fd| {
+            const waited = c.waitpid(pid, &status, @intCast(c.W.NOHANG));
+            if (waited > 0 or (waited < 0 and c.errno(waited) != .INTR)) return;
+            if (offset < input.len) {
+                const count = c.write(fd, input[offset..].ptr, input.len - offset);
+                if (count > 0) {
+                    offset += @intCast(count);
+                    continue;
+                }
+                switch (c.errno(count)) {
+                    .INTR => continue,
+                    .AGAIN => {
+                        var writable = [1]posix.pollfd{.{ .fd = fd, .events = posix.POLL.OUT, .revents = 0 }};
+                        _ = c.poll(&writable, writable.len, 10);
+                        continue;
+                    },
+                    else => {},
+                }
+            }
+            _ = c.close(fd);
+            pending = null;
+        } else {
+            const waited = c.waitpid(pid, &status, 0);
+            if (waited >= 0 or c.errno(waited) != .INTR) return;
+        }
+    }
+}
 
 /// One captured output pipe. Bytes beyond `max_bytes` are read into
 /// `discard`, so a child is never blocked on a full pipe the caller stopped

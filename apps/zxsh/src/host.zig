@@ -266,6 +266,9 @@ pub const Call = enum(u32) {
     tui_right_pad,
     process_signals,
     process_group_id,
+    process_session_id,
+    process_new_session,
+    process_spawn,
     process_priority,
     process_nice,
     io_write_stderr_bytes,
@@ -541,7 +544,7 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, unix_pty, unix_window_size, unix_tty_table, any, mime_info, mime_parse, diff_result, patch_result, record, codec_formats };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, unix_pty, unix_window_size, unix_tty_table, any, mime_info, mime_parse, diff_result, patch_result, record, codec_formats };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -1148,6 +1151,9 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .tui_right_pad = .{ .owner = .module, .module = "tui", .name = "right_pad", .output = .str, .fallible = false, .effects = &.{}, .params = &.{ .{ .name = "text", .arg = .str }, .{ .name = "width", .arg = .int } } },
     .process_signals = .{ .owner = .module, .module = "process", .name = "signals", .output = .signals, .fallible = false, .effects = &.{}, .params = &.{} },
     .process_group_id = .{ .owner = .module, .module = "process", .name = "group_id", .output = .int, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
+    .process_session_id = .{ .owner = .module, .module = "process", .name = "session_id", .output = .int, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
+    .process_new_session = .{ .owner = .module, .module = "process", .name = "new_session", .output = .int, .effects = process, .params = &.{} },
+    .process_spawn = .{ .owner = .module, .module = "process", .name = "spawn", .output = .process_spawned, .effects = process, .params = &.{.{ .name = "command", .arg = .command }} },
     .process_priority = .{ .owner = .module, .module = "process", .name = "priority", .output = .int, .effects = process, .params = &.{ .{ .name = "pid", .arg = .int, .optional = true }, .{ .name = "which", .arg = .str, .optional = true } } },
     .process_nice = .{ .owner = .module, .module = "process", .name = "nice", .output = .int, .effects = process, .params = &.{.{ .name = "increment", .arg = .int }} },
     .io_write_stderr_bytes = .{ .owner = .module, .module = "io", .name = "write_stderr_bytes", .output = .unit, .effects = &.{.io}, .params = &.{.{ .name = "data", .arg = .bytes }} },
@@ -2032,6 +2038,15 @@ pub const long_double_formatted_fields = [_]ShapeField{
     .{ .name = "text", .item = .str },
 };
 
+const process_spawned_fields = [_]ShapeField{
+    .{ .name = "argv", .item = .str },
+    .{ .name = "command", .item = .str },
+    .{ .name = "detach", .item = .bool },
+    .{ .name = "ignore_hup", .item = .bool },
+    .{ .name = "new_session", .item = .bool },
+    .{ .name = "pid", .item = .int },
+};
+
 pub const process_scheduler_fields = [_]ShapeField{
     .{ .name = "deadline_ns", .item = .int },
     .{ .name = "period_ns", .item = .int },
@@ -2498,6 +2513,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .long_double_formatted => shapeType(&long_double_formatted_fields, table, arena),
         .rlimit => shapeType(&rlimit_fields, table, arena),
         .rlimits => table.list(arena, try shapeType(&rlimit_fields, table, arena)),
+        .process_spawned => shapeType(&process_spawned_fields, table, arena),
         .process_scheduler => shapeType(&process_scheduler_fields, table, arena),
         .process_scheduler_range => shapeType(&process_scheduler_range_fields, table, arena),
         .process_io_priority => shapeType(&process_io_priority_fields, table, arena),
@@ -2598,6 +2614,7 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .long_double_formatted => matchesShape(&long_double_formatted_fields, view, ty),
         .rlimit => matchesShape(&rlimit_fields, view, ty),
         .rlimits => view.desc(ty) == .list and matchesShape(&rlimit_fields, view, view.desc(ty).list),
+        .process_spawned => matchesShape(&process_spawned_fields, view, ty),
         .process_scheduler => matchesShape(&process_scheduler_fields, view, ty),
         .process_scheduler_range => matchesShape(&process_scheduler_range_fields, view, ty),
         .process_io_priority => matchesShape(&process_io_priority_fields, view, ty),
