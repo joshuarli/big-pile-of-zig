@@ -9779,7 +9779,8 @@ const Machine = struct {
                 }, "time-calendar", span);
                 return self.successValue(.{ .int = ns });
             },
-            .io_stdin_text, .io_stdin_line => return self.stdinText(call == .io_stdin_line, span),
+            .io_stdin_text, .io_stdin_line => return self.stdinText(if (call == .io_stdin_line) .line else .text, span),
+            .tui_read_secret => return self.readSecret(args.get(0).?.str.bytes, span),
             .float_log => return .{ .float = @log(args.get(0).?.float) / @log(args.get(1).?.float) },
             .bytes_chunks => return self.bytesChunks(args.get(0).?.bytes.bytes, args.int(1), span),
             .bytes_lower => {
@@ -9914,7 +9915,12 @@ const Machine = struct {
             .system_hostname, .system_memory, .system_os_release, .system_execution_units, .cpu_count, .time_boottime, .time_clock_resolution, .time_duration_compact => return self.systemCall(scratch, call, args, result_type, span),
             .tui_reset, .tui_bold, .tui_dim, .tui_red, .tui_green, .tui_yellow, .tui_blue, .tui_magenta, .tui_cyan, .tui_white, .tui_gray, .tui_clear, .tui_home, .tui_erase_line, .tui_hide_cursor, .tui_show_cursor => return staticText(host_tui.escape(call.signature().name)),
             .system_locale_numeric_info, .system_locale_time_info, .system_parse_long_double, .system_format_long_double => return self.localeNumericCall(scratch, call, args, result_type, span),
-            .process_signals, .process_group_id, .process_priority, .process_nice => return self.processControl(scratch, call, args, result_type, span),
+            .process_signals, .process_group_id, .process_session_id, .process_new_session, .process_priority, .process_nice => return self.processControl(scratch, call, args, result_type, span),
+            .process_spawn => {
+                var local = [_]Slot{ .none, args.get(0).? };
+                try self.commandPlan(&local, .{ .op = .host_call, .a = 0, .b = 1, .span = span }, 1, result_type);
+                return local[0];
+            },
             .process_rlimit, .process_rlimits, .process_set_rlimit => return self.resourceLimitCall(scratch, call, args, result_type, span),
             .process_affinity, .process_set_affinity, .process_scheduler, .process_set_scheduler, .process_scheduler_priorities, .process_io_priority, .process_set_io_priority => return self.schedulingCall(scratch, call, args, result_type, span),
             .io_write_stderr_bytes => {
@@ -9922,6 +9928,20 @@ const Machine = struct {
                 return self.successValue(.unit);
             },
             .tui_left_pad, .tui_right_pad => return self.ownStr(try host_tui.pad(self.heap, args.get(0).?.str.bytes, args.int(1), call == .tui_left_pad)),
+            .tui_safe_single_line => return self.ownStr(try host_tui.safeSingleLine(self.heap, args.get(0).?.str.bytes)),
+            .tui_cell_width, .tui_cell_clip, .tui_cell_slice, .tui_cell_left_pad, .tui_cell_right_pad => {
+                const safe = try host_tui.safeSingleLine(scratch, args.get(0).?.str.bytes);
+                if (call == .tui_cell_width) return .{ .int = std.math.cast(i64, host_tui.cellWidth(safe)) orelse std.math.maxInt(i64) };
+                const count: usize = @intCast(@max(0, args.int(1)));
+                const value = switch (call) {
+                    .tui_cell_clip => try host_tui.cellClip(self.heap, safe, count),
+                    .tui_cell_slice => try host_tui.cellSlice(self.heap, safe, count, @intCast(@max(0, args.int(2)))),
+                    .tui_cell_left_pad => try host_tui.cellPad(self.heap, safe, count, .left),
+                    .tui_cell_right_pad => try host_tui.cellPad(self.heap, safe, count, .right),
+                    else => unreachable,
+                };
+                return self.ownStr(value);
+            },
             .applet_current_exe => {
                 if (builtin.os.tag.isDarwin()) {
                     var size: u32 = 1024;
@@ -12406,16 +12426,55 @@ const Machine = struct {
         return self.successValue(.{ .bytes = value.str });
     }
 
-    /// `io.stdin_text` reads to end of input; `io.stdin_line` reads one byte at a
-    /// time through LF so nothing past the line is consumed, and drops a CR before it.
-    fn stdinText(self: *Machine, line: bool, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
-        const kind = if (line) "io.stdin_line" else "io.stdin_text";
+    fn readSecret(self: *Machine, prompt: []const u8, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
+        const kind = "tui.read_secret";
+        const checked = if (self.host.checked_stdout) |out| if (self.host.out == &out.interface) out else null else null;
+        if (self.host.stdin_closed) return self.hostFailure(kind, null, .BADF, span);
+        if (checked) |out| if (out.absent) return self.hostFailure(kind, null, .BADF, span);
+        try self.host.out.writeAll(prompt);
+        if (checked) |out| {
+            if (out.flushChecked()) |code| return self.hostFailure(kind, null, code, span);
+        } else try self.host.out.flush();
+
+        var attrs: std.c.termios = undefined;
+        const terminal = std.c.tcgetattr(0, &attrs) == 0;
+        const result = read: {
+            if (terminal) {
+                var hidden = attrs;
+                hidden.lflag.ECHO = false;
+                _ = std.c.tcsetattr(0, .NOW, &hidden);
+            }
+            defer if (terminal) {
+                _ = std.c.tcsetattr(0, .NOW, &attrs);
+            };
+            break :read try self.stdinText(.secret, span);
+        };
+        errdefer self.release(result);
+        if (terminal) {
+            try self.host.out.writeByte('\n');
+            if (checked) |out| {
+                if (out.flushChecked()) |code| {
+                    const failure = try self.hostFailure(kind, null, code, span);
+                    self.release(result);
+                    return failure;
+                }
+            } else try self.host.out.flush();
+        }
+        return result;
+    }
+
+    fn stdinText(self: *Machine, mode: enum { text, line, secret }, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
+        const kind = switch (mode) {
+            .text => "io.stdin_text",
+            .line => "io.stdin_line",
+            .secret => "tui.read_secret",
+        };
         if (self.host.stdin_closed) return self.stdinFailureAs(error.NotOpenForReading, kind, span);
         const fs = @import("zio").os.fs;
         var input: std.ArrayList(u8) = .empty;
         defer input.deinit(self.heap);
         var buffer: [8192]u8 = undefined;
-        const chunk = if (line) buffer[0..1] else buffer[0..];
+        const chunk = if (mode == .text) buffer[0..] else buffer[0..1];
         var fds = [_]std.posix.pollfd{.{ .fd = fs.stdin(), .events = std.posix.POLL.IN, .revents = 0 }};
         while (true) {
             try self.checkInputWait();
@@ -12426,11 +12485,14 @@ const Machine = struct {
                 else => return self.stdinFailureAs(err, kind, span),
             };
             if (count == 0) break;
-            if (line and chunk[0] == '\n') {
-                if (input.items.len != 0 and input.items[input.items.len - 1] == '\r') input.items.len -= 1;
+            if (mode != .text and chunk[0] == '\n') {
+                if (mode == .line and input.items.len != 0 and input.items[input.items.len - 1] == '\r') input.items.len -= 1;
                 break;
             }
             try input.appendSlice(self.heap, chunk[0..count]);
+        }
+        if (mode == .secret) {
+            return self.successValue(try self.ownStr(try lossyUtf8(self.heap, std.mem.trimEnd(u8, input.items, "\r\n"))));
         }
         if (host_scalar.utf8Failure(input.items)) |failure| {
             var message: [host_scalar.utf8_message_len]u8 = undefined;
