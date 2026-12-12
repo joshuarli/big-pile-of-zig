@@ -81,7 +81,7 @@ check-golden:
     done
     echo "golden: $(ls "$out" | wc -l | tr -d ' ') documents accepted by prom2json"
 
-[doc("Run the benchmarks in ReleaseFast through testingx: the writer and the histogram fold, both reported as bytes per second. Pass --count=N to repeat")]
+[doc("Run the benchmarks in fast mode through testingx: the writer and the histogram fold, both reported as bytes per second. Pass --count=N to repeat")]
 [group("test")]
 bench:
     zig build bench -- --count=5

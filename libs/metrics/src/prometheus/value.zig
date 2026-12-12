@@ -158,7 +158,7 @@ test "everything else is Go's 'g' with the shortest digits" {
 }
 
 test "a value outside the integer range falls through instead of trapping" {
-    // `@intFromFloat` is UB in ReleaseFast and a panic in Debug on a value that
+    // `@intFromFloat` is UB in fast mode and a panic in debug on a value that
     // does not fit, so the range is checked before the cast, not after.
     try expectValue("1e+300", 1e300);
     try expectValue("-1e+300", -1e300);

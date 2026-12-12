@@ -4,7 +4,7 @@ Working notes for AI coding agents in baskingspot/metrics.
 
 ## What this is
 
-Prometheus text exposition format for Zig: write metrics to any writer, no HTTP. It is incubating: unstable, with no promises about its API.
+Prometheus text exposition format for Zig: write metrics to any writer, no HTTP. v0.1.0 is the first tag; the public API moves with semver.
 
 ## Environment
 
@@ -24,7 +24,7 @@ The justfile is the command interface: `just test`, `just lint`, `just ci`. Run 
 - Ordering, family uniqueness, and help-or-no-help are the caller's. Do not add a registry, a document type, or a sample sequence.
 - `Counter` is the only recording type, and it has no write method: the writer writes, `get` supplies the number. Do not add `set`, a gauge, or a registry.
 - The format lives under `metrics.prometheus`, so a second format is a namespace beside it, not a flag. `Counter` is not under it, because a counter is not format-specific.
-- Merging is additive and wraps: `Fixed.merge`/`mergeAll` for local histograms, and `Snapshot.merge`/`mergeAll` for what an atomic one fills. `mergeAll` exists because a fold that owns its accumulator keeps it in registers, which measures 2.7x a caller's merge loop (14 ns against 38 ns, sixteen workers of twelve buckets). It is defined as the merge loop, and a test pins that they agree. Do not add `noalias` to `merge` to close the remaining gap: it buys the same registers by making `h.merge(&h)` undefined, and silently wrong counts are the worst failure a metrics library has.
+- Merging is additive and wraps: `Fixed.merge`/`mergeAll` for local histograms, and `Snapshot.merge`/`mergeAll` for what an atomic one fills. `mergeAll` exists because a fold that owns its accumulator keeps it in registers, which measures 2.7x a caller's merge loop (14 ns against 38 ns, sixteen workers of twelve buckets). Each type carries `mergeAll` for a slice of values and `mergeAllPtrs` for a slice of pointers, following std's `Ptr` suffix for the pointer form (`get`/`getPtr`); the pair exists so a histogram that lives in a worker's struct never has to be copied into an array to be folded, and a test pins that all four entry points agree with the merge loop. It is defined as the merge loop, and a test pins that they agree. Do not add `noalias` to `merge` to close the remaining gap: it buys the same registers by making `h.merge(&h)` undefined, and silently wrong counts are the worst failure a metrics library has.
 - Bucket adds go through `addBuckets`: vector-width chunks and a scalar tail. The width is 2 lanes on aarch64, because `@Vector` cannot reach SVE's wide registers and `std.simd` answers 256 bits for any SVE core, which measures 1.4x worse there. Everywhere else it is `std.simd`'s answer, which is the register x86 really has.
 - Names are comptime, which is what makes a bad name a compile error. The predicates live in `name.zig` and are tested there; the `comptime if` in the writer is only the wiring, and there are no compile-fail snippets pinning compiler messages. A guard with no runtime predicate and no test (a non-histogram `Metric`, a labels struct carrying `le`) stays a one-line `comptime if`, because deleting it is a visible diff.
 - Invalid UTF-8 in a label value is `std.debug.assert`, not an error. Do not turn it into one without settling it with Matt.

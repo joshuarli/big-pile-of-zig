@@ -1,7 +1,7 @@
 //! What the encoder costs: headers, label reflection, escaping, and buckets,
 //! measured as bytes of exposition per second.
 //!
-//! `just bench` runs this ReleaseFast through testingx and prints the Go
+//! `just bench` runs this in fast mode through testingx and prints the Go
 //! benchmark format, so `benchstat` compares two runs with no glue. Names use
 //! benchfmt parts so a matrix groups: `Encoder/labels=2`, `Encoder/escape`,
 //! `Histogram/buckets=12`.

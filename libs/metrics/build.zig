@@ -107,7 +107,7 @@ pub fn build(b: *std.Build) !void {
     addTool(b, mod, target, optimize, "corpus", "tools/corpus.zig");
 
     if (testingx_dep) |bench_dep| {
-        const bench_step = b.step("bench", "Run the benchmarks (ReleaseFast)");
+        const bench_step = b.step("bench", "Run the benchmarks (fast)");
         const run_bench = addBench(b, bench_dep, .{
             .name = "bench",
             .module = bench_dep.module("testingx"),
