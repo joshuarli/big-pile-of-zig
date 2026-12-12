@@ -3,7 +3,6 @@ const Build = std.Build;
 const crypto_libs = @import("crypto_libs.zig");
 const passthru = @import("args.zig");
 
-
 const BenchOptions = struct {
     name: []const u8 = "bench",
     module: *Build.Module,
@@ -37,31 +36,69 @@ fn addBenchExe(b: *Build, testingx_dep: *Build.Dependency, options: BenchOptions
 pub const Options = struct {
     target: Build.ResolvedTarget,
     tls_mod: *Build.Module,
+    crypto_mod: *Build.Module,
     c_mod: *Build.Module,
     c_ssl_mod: *Build.Module,
-    /// Translated libcrypto C API (#145) — the benchmark_root tree
-    /// reaches src/crypto via relative imports (../aead.zig, ../root.zig),
-    /// so it compiles c_openssl.zig within itself.
     openssl_c: *Build.Module,
+    openssl_ssl: *Build.Module,
     build_options: *Build.Step.Options,
     fixtures_mod: *Build.Module,
     stdx_mod: *Build.Module,
-    /// libcrypto-family pkg-config modules (#223).
     libs: crypto_libs.Libraries,
 };
 
-pub fn addSteps(b: *Build, opts: Options) void {
-    const dep = b.lazyDependency("testingx", .{
-        // testingx declares no `optimize` option; the suite executable sets
-        // ReleaseFast through `addBenchExe`.
-        .target = opts.target,
-    }) orelse return;
-    const testingx_mod = dep.module("testingx");
+pub const NativeOptions = struct {
+    target: Build.ResolvedTarget,
+    tls_mod: *Build.Module,
+    crypto_mod: *Build.Module,
+    build_options: *Build.Step.Options,
+    fixtures_mod: *Build.Module,
+    stdx_mod: *Build.Module,
+};
 
-    addTlsBenchmarks(b, opts, dep, testingx_mod);
+const TlsOptions = struct {
+    target: Build.ResolvedTarget,
+    tls_mod: *Build.Module,
+    crypto_mod: *Build.Module,
+    openssl_c: ?*Build.Module,
+    build_options: *Build.Step.Options,
+    fixtures_mod: *Build.Module,
+    stdx_mod: *Build.Module,
+    libs: ?crypto_libs.Libraries,
+};
+
+pub fn addSteps(b: *Build, opts: Options) void {
+    const dep = b.dependencyLazy("testingx", .{ .target = opts.target }) catch return;
+    const testingx_mod = dep.module("testingx");
+    addTlsBenchmarks(b, .{
+        .target = opts.target,
+        .tls_mod = opts.tls_mod,
+        .crypto_mod = opts.crypto_mod,
+        .openssl_c = opts.openssl_c,
+        .build_options = opts.build_options,
+        .fixtures_mod = opts.fixtures_mod,
+        .stdx_mod = opts.stdx_mod,
+        .libs = opts.libs,
+    }, dep, testingx_mod);
     addEvpBenchmarks(b, opts, dep, testingx_mod);
     addLibsslBenchmarks(b, opts, dep, testingx_mod);
     addReplayFixtureGenerator(b, opts);
+}
+
+/// Native registers only the tls rows. It has no libcrypto modules to import or link.
+pub fn addNativeSteps(b: *Build, opts: NativeOptions) void {
+    const dep = b.dependencyLazy("testingx", .{ .target = opts.target }) catch return;
+    const testingx_mod = dep.module("testingx");
+    addTlsBenchmarks(b, .{
+        .target = opts.target,
+        .tls_mod = opts.tls_mod,
+        .crypto_mod = opts.crypto_mod,
+        .openssl_c = null,
+        .build_options = opts.build_options,
+        .fixtures_mod = opts.fixtures_mod,
+        .stdx_mod = opts.stdx_mod,
+        .libs = null,
+    }, dep, testingx_mod);
 }
 
 fn addRunStep(
@@ -81,33 +118,33 @@ fn addRunStep(
 
 fn addTlsBenchmarks(
     b: *Build,
-    opts: Options,
+    opts: TlsOptions,
     testingx_dep: *Build.Dependency,
     testingx_mod: *Build.Module,
 ) void {
+    var imports: [6]Build.Module.Import = undefined;
+    imports[0] = .{ .name = "tls", .module = opts.tls_mod };
+    imports[1] = .{ .name = "crypto", .module = opts.crypto_mod };
+    imports[2] = .{ .name = "stdx", .module = opts.stdx_mod };
+    imports[3] = .{ .name = "fixtures", .module = opts.fixtures_mod };
+    imports[4] = .{ .name = "build_options", .module = opts.build_options.createModule() };
+    var import_count: usize = 5;
+    if (opts.openssl_c) |openssl_c| {
+        imports[5] = .{ .name = "openssl_c", .module = openssl_c };
+        import_count = 6;
+    }
     const exe = addBenchExe(b, testingx_dep, .{
         .name = "benchmark",
         .module = testingx_mod,
         .root_source_file = b.path("src/bench.zig"),
         .target = opts.target,
-        .imports = &.{
-            .{ .name = "tls", .module = opts.tls_mod },
-            .{ .name = "stdx", .module = opts.stdx_mod },
-            .{ .name = "fixtures", .module = opts.fixtures_mod },
-            .{ .name = "openssl_c", .module = opts.openssl_c },
-            .{ .name = "build_options", .module = opts.build_options.createModule() },
-        },
+        .imports = imports[0..import_count],
     });
-    exe.root_module.link_libc = true;
-    exe.root_module.linkSystemLibrary(opts.libs.crypto, .{});
-
-    addRunStep(
-        b,
-        exe,
-        "bench",
-        "Run performance benchmarks",
-        "Build the benchmark binary for profiling",
-    );
+    if (opts.libs) |libs| {
+        exe.root_module.link_libc = true;
+        exe.root_module.linkSystemLibrary(libs.crypto, .{});
+    }
+    addRunStep(b, exe, "bench", "Run performance benchmarks", "Build the benchmark binary");
 }
 
 fn addReplayFixtureGenerator(b: *Build, opts: Options) void {
@@ -116,7 +153,7 @@ fn addReplayFixtureGenerator(b: *Build, opts: Options) void {
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/bench/generate_replay_fixtures.zig"),
             .target = opts.target,
-            .optimize = .ReleaseFast,
+            .optimize = .fast,
             .imports = &.{
                 .{ .name = "tls", .module = opts.tls_mod },
             },
@@ -147,13 +184,12 @@ fn addEvpBenchmarks(
             .{ .name = "c", .module = opts.c_mod },
         },
     });
-
     addRunStep(
         b,
         exe,
         "bench-evp",
         "Run OpenSSL EVP AEAD benchmarks",
-        "Build the OpenSSL EVP benchmark binary",
+        "Build the EVP benchmark binary",
     );
 }
 
@@ -178,12 +214,11 @@ fn addLibsslBenchmarks(
     exe.root_module.link_libc = true;
     exe.root_module.linkSystemLibrary(opts.libs.ssl, .{});
     exe.root_module.linkSystemLibrary(opts.libs.crypto, .{});
-
     addRunStep(
         b,
         exe,
         "bench-openssl",
         "Run OpenSSL libssl memory BIO benchmarks",
-        "Build the OpenSSL memory BIO benchmark binary",
+        "Build the libssl benchmark binary",
     );
 }

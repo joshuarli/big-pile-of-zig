@@ -208,7 +208,6 @@ pub fn build(b: *std.Build) void {
     run_xsh_contract.setCwd(b.graph.cwdRelativePath("."));
     xsh_contract.dependOn(&run_xsh_contract.step);
 
-    const qual_std_dep = b.dependency("stdx", .{ .target = target, .optimize = optimize });
     const qual_tls_dep = b.dependency("tls", .{
         .target = target,
         .optimize = optimize,
@@ -230,13 +229,8 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
         }),
     });
-    const qual_api = b.createModule(.{
-        .root_source_file = b.path("libs/tls/src/qualification.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-    qual_api.addImport("stdx", qual_std_dep.module("stdx"));
-    qual_primitives.root_module.addImport("tls_qualification", qual_api);
+    qual_primitives.root_module.addImport("tls", qual_tls_dep.module("tls"));
+    qual_primitives.root_module.addImport("crypto", qual_tls_dep.module("tls").import_table.get("crypto").?);
 
     const qual_handshake = b.addExecutable(.{
         .name = "qualification-handshake",

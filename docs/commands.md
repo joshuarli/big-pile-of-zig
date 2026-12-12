@@ -104,7 +104,7 @@ Formatting is deliberately not a required gate.
 compatible work fail. The unfiltered build includes the root cross-module
 tests. HTTP also provides filtered integration and end-to-end lanes.
 `test-unit -Dmodule=http` builds `libs/http/tests/h2_tls_mux.zig` as a standalone
-consumer of the exported `http`, `tls`, `tls_std` and `stdx` packages. It drives
+consumer of the exported `crypto`, `http`, `tls`, `tls_std` and `stdx` packages. It drives
 twenty concurrent streams, cancellation, a peer reset and a stalled reader over
 one h2 connection against an in-process loopback TLS server. It also builds
 `libs/http/tests/pool.zig`: scripted h1 connections prove sequential and
@@ -125,8 +125,8 @@ standalone exported-package consumer that makes an h2 request over TLS against
 an in-process loopback server on the zio runtime. It rejects unknown milestone
 arguments with exit 2. The gate archives committed `HEAD` into a temporary
 workspace outside the checkout, exports packages from that snapshot, copies
-only `http`, `stdx`, `tls` and `zio` plus a consumer-owned compiler, and runs
-the consumer twice with empty caches: once in place and once after relocating
+only `crypto`, `http`, `stdx`, `tls` and `zio` plus a consumer-owned compiler.
+It runs the consumer twice with empty caches: once in place and once after relocating
 the whole workspace. A macOS network sandbox denies egress except loopback,
 and a sentinel `PATH` fails any external fetch tool. Like `offline-check`, this
 network isolation is macOS-only: on a host without `sandbox-exec` the gate
@@ -215,9 +215,9 @@ staging checkpoints must publish nothing. Its one success line must appear once
 in each run. Unknown milestone arguments exit 2.
 `./scripts/gate.sh M3` (or `./zig build gate-m3`) runs the M3 gate with the
 same snapshot isolation, sandbox, sentinel and fresh/relocated cache proof. It
-copies the exported `archive`, `compress`, `digest`, `extract`, `fastmem`,
-`http`, `net`, `rootfs`, `shakedown`, `stdx`, `tls`, `trust` and `zio` packages,
-and restores `compress`'s private `donor/aegis` snapshot as in M2. The single
+copies the exported `archive`, `compress`, `crypto`, `digest`, `extract`,
+`fastmem`, `http`, `net`, `rootfs`, `shakedown`, `stdx`, `tls`, `trust` and `zio`
+packages, then restores `compress`'s private `donor/aegis` snapshot as in M2. The single
 consumer under `tests/gates/M3/downloader` drives one zio runtime and one
 threaded I/O runtime: a loopback UDP fixture answers an A query through `net`'s
 bounded runtime while a second name proves a shared deadline times out and a

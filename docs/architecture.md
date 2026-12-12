@@ -52,7 +52,7 @@ These rules came from the consolidation and still govern changes:
 `./zig build graph` prints the canonical catalog and production edges. The graph is
 derived from the imported `build.zig.zon` manifests; all active manifests use local
 `.path` dependencies and pin Zig 0.17.1. There is one copy of each shared package
-(`stdx`, `testingx`, TLS, compression), so dependency diamonds resolve to one module
+(`stdx`, `testingx`, `crypto`, TLS, compression), so dependency diamonds resolve to one module
 instance per complete build configuration.
 
 Key production edges (test-only `testingx` omitted here):
@@ -65,17 +65,19 @@ http -> tls, quic, stdx, cli
 image -> compress
 pg -> stdx
 protobuf -> stdx
-quic -> tls
+quic -> stdx, tls
 text -> ucd
-tls -> stdx
+tls -> crypto, stdx
 websocket -> http
 zigdoc -> ziglint
+ziglint -> cli, stdx
 docgen -> cli, stdx
 ```
 
 The generated root build passes one `crypto` backend to `tls`, `quic`, `http` and
 `grpc`, keeping those four on the same TLS package identity. The default is
-`native`; `-Dcrypto=auto`, `openssl`, `aws-lc` and `boringssl` select test
+`native`. TLS passes that backend and the approved-only policy to `libs/crypto`.
+`-Dcrypto=auto`, `openssl`, `aws-lc` and `boringssl` select test
 oracles and are refused when the root build configures a release profile.
 
 `./zig build qualification-all` runs the native qualification lanes: Wycheproof

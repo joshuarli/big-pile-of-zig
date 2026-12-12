@@ -11,8 +11,8 @@ const IpAddress = Io.net.IpAddress;
 const Stream = Io.net.Stream;
 const Server = Io.net.Server;
 
-const backend = @import("crypto/backend.zig");
-const entropy = @import("entropy.zig");
+const backend = @import("crypto");
+const entropy = backend.entropy;
 const fixtures = @import("fixtures");
 const tls = @import("root.zig");
 
@@ -215,7 +215,7 @@ fn exitedZero(term: Child.Term) bool {
 fn keypairsFor(group: ?tls.kex.NamedGroup, kp: tls.x25519.KeyPair) !tls.ClientHandshake.KeyPairs {
     var keypairs: tls.ClientHandshake.KeyPairs = try .init(kp);
     if (group == .secp384r1 or group == .secp384r1_mlkem1024)
-        keypairs.p384 = try .generate();
+        keypairs.useP384(try .generate());
     return keypairs;
 }
 
@@ -241,18 +241,18 @@ fn clientHandshake(stream: Stream, group: ?tls.kex.NamedGroup, with_credentials:
         .supported_groups = &offered,
         .initial_key_share = selected,
     } else .empty;
-    var hs: tls.ClientHandshake = .init(config);
-    errdefer hs.deinit();
     var credential_signer: ?tls.signature.PrivateKey = null;
     defer if (credential_signer) |*signer| signer.deinit();
     if (with_credentials) {
         credential_signer = try tls.signature.PrivateKey.fromP256Scalar(client_scalar[0..32]);
-        hs.setCredentials(&.{client_cert_der}, credential_signer.?.signer());
+        config.credentials = try .init(.init(&.{client_cert_der}), credential_signer.?.signer());
     }
 
     var out: [4096]u8 = undefined;
     var storage: tls.RecordBuffer.Storage = .empty;
     var rb: tls.RecordBuffer = .init(&storage.buffer);
+    var hs: tls.ClientHandshake = .init(config);
+    errdefer hs.deinit();
     try tls.io.writeAll(testing.io, stream, try hs.start(&out));
     hs.completeWrite();
     while (!hs.isConnected()) {
@@ -348,7 +348,7 @@ fn serveRecords(hs: *tls.ServerHandshake, stream: Stream, rb: *tls.RecordBuffer,
                 .write => |wire| {
                     try tls.io.writeAll(testing.io, stream, wire);
                     hs.completeWrite();
-                    if (try hs.sendPreparedServerFlight(out)) |flight| {
+                    if (try hs.sendServerFlight(out)) |flight| {
                         try tls.io.writeAll(testing.io, stream, flight);
                         hs.completeWrite();
                     }
@@ -360,7 +360,7 @@ fn serveRecords(hs: *tls.ServerHandshake, stream: Stream, rb: *tls.RecordBuffer,
                     }
                 },
                 .none => {},
-                .application_data, .closed => return error.UnexpectedDuringHandshake,
+                .application_data, .closed, .new_session_ticket => return error.UnexpectedDuringHandshake,
             }
             if (hs.isConnected()) break;
         }
@@ -379,6 +379,7 @@ fn serveRecords(hs: *tls.ServerHandshake, stream: Stream, rb: *tls.RecordBuffer,
                 }
             },
             .closed => return,
+            .new_session_ticket => return error.UnexpectedDuringHandshake,
             .none => {},
         };
         if (try tls.io.fill(testing.io, stream, rb) == 0) return error.ClientClosed;
@@ -391,13 +392,20 @@ fn serve(stream: Stream, suite: tls.CipherSuite, group: ?tls.kex.NamedGroup, req
     entropy.fill(&server_random.data);
     var keypairs: tls.ServerHandshake.KeyPairs = try .init(server_keypair);
     if (group == .secp384r1 or group == .secp384r1_mlkem1024)
-        keypairs.p384 = try .generate();
+        keypairs.useP384(try .generate());
     const hybrid = if (group) |selected|
         if (selected.hybridSpec() != null) selected else null
     else
         null;
     const offered = [_]tls.kex.NamedGroup{hybrid orelse .x25519_mlkem768};
-    var server_config: tls.ServerHandshake.ServerConfig = .{};
+    const supported = [_]tls.CipherSuite{suite};
+    var signer = try tls.signature.PrivateKey.fromP256Scalar(server_scalar[0..32]);
+    defer signer.deinit();
+    var server_config: tls.ServerHandshake.ServerConfig = .{
+        .alpn_protocols = &.{alpn_protocol},
+        .supported_suites = &supported,
+        .credentials = .{ .single = try .init(.init(&.{server_cert_der}), signer.signer()) },
+    };
     if (require_client) server_config.client_auth = .required;
     if (require_client) server_config.insecure_no_client_chain_anchor = true;
     server_config.hybrid_groups = if (hybrid != null) &offered else &.{};
@@ -406,12 +414,6 @@ fn serve(stream: Stream, suite: tls.CipherSuite, group: ?tls.kex.NamedGroup, req
         .random = server_random,
     });
     defer hs.deinit();
-    hs.supportAlpn(&.{alpn_protocol});
-    const supported = [_]tls.CipherSuite{suite};
-    hs.supportSuites(&supported);
-    var signer = try tls.signature.PrivateKey.fromP256Scalar(server_scalar[0..32]);
-    defer signer.deinit();
-    try hs.setCredentials(&.{server_cert_der}, signer.signer());
     var storage: tls.RecordBuffer.Storage = .empty;
     var rb: tls.RecordBuffer = .init(&storage.buffer);
     var out: [4096]u8 = undefined;
@@ -530,7 +532,7 @@ test "Rustls client interoperates with tls server" {
 
 // RFC 8446 §4.2.8.2, §7.4 — Rustls independently validates the engine P-384 share.
 test "Rustls server negotiates P-384 with tls client" {
-    if (!backend.supportsClientP384()) return error.SkipZigTest;
+    if (!tls.capabilities.supportsGroup(.client, .secp384r1)) return error.SkipZigTest;
     var arena_state: heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     try runClientPeer(arena_state.allocator(), suites[0], p384_group, false);
@@ -538,7 +540,7 @@ test "Rustls server negotiates P-384 with tls client" {
 
 // RFC 8446 §4.2.8.2, §7.4 — Rustls drives a P-384 share against the engine server.
 test "Rustls client negotiates P-384 with tls server" {
-    if (!backend.supportsServerP384()) return error.SkipZigTest;
+    if (!tls.capabilities.supportsGroup(.server, .secp384r1)) return error.SkipZigTest;
     var arena_state: heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const result = try runServerPeer(arena_state.allocator(), suites[0], p384_group, false, false, alpn_protocol);
@@ -551,7 +553,7 @@ test "Rustls client negotiates P-384 with tls server" {
 
 // RFC 9370 §3 — Rustls independently validates the engine hybrid key share.
 test "Rustls server negotiates X25519MLKEM768 with tls client" {
-    if (!backend.supportsClientHybridGroup(.x25519_mlkem768)) return error.SkipZigTest;
+    if (!tls.capabilities.supportsHybridGroup(.client, .x25519_mlkem768)) return error.SkipZigTest;
     var arena_state: heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     try runClientPeer(arena_state.allocator(), suites[0], hybrid_group, false);
@@ -559,7 +561,7 @@ test "Rustls server negotiates X25519MLKEM768 with tls client" {
 
 // RFC 9370 §3 — Rustls drives a hybrid key share against the engine server.
 test "Rustls client negotiates X25519MLKEM768 with tls server" {
-    if (!backend.supportsServerHybridGroup(.x25519_mlkem768)) return error.SkipZigTest;
+    if (!tls.capabilities.supportsHybridGroup(.server, .x25519_mlkem768)) return error.SkipZigTest;
     var arena_state: heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const result = try runServerPeer(arena_state.allocator(), suites[0], hybrid_group, false, false, alpn_protocol);

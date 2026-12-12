@@ -1,5 +1,7 @@
 //! Independent TLS peer over real sockets. Only this test adapter owns I/O.
 const std = @import("std");
+const Allocator = std.mem.Allocator;
+const assert = std.debug.assert;
 const Io = std.Io;
 const c = std.c;
 const testing = std.testing;
@@ -33,17 +35,18 @@ const Context = struct {
         defer std.crypto.secureZero(u8, &record);
         var out: [tls.frame.max_wire_record_len]u8 = undefined;
         defer std.crypto.secureZero(u8, &out);
-        var reassembly: [tls.ServerHandshake.ch_reassembly_buffer_size]u8 = undefined;
-        defer std.crypto.secureZero(u8, &reassembly);
+        var scratch: Server.HandshakeScratch = .init;
+        defer std.crypto.secureZero(u8, &scratch.reassembly);
         var server: Server = undefined;
-        try server.init(&.{
-            .handshake = .{ .alpn_protocols = &.{"h2"} },
-            .cert_chain = &.{&fixtures.server_ecdsa_cert_der},
-            .signer = key.signer(),
-        }, .{
+        try server.init(&.{ .handshake = .{
+            .alpn_protocols = &.{"h2"},
+            .credentials = .{ .single = try .init(
+                .singleCert(&fixtures.server_ecdsa_cert_der),
+                key.signer(),
+            ) },
+        } }, &scratch, .{
             .keypairs = try .init(.generate()),
             .random = .init(@splat(0x87)),
-            .reassembly = &reassembly,
         }, .{ .record = &record, .out = &out });
         defer server.deinit();
         try echo(&server, socket.socket.handle, self.early, self.stop_after_handshake);
@@ -633,7 +636,7 @@ const ShortSocketIo = struct {
         const base: Io = .{ .userdata = userdata, .vtable = testing.io.vtable };
         switch (operation) {
             .net_read => |read| {
-                std.debug.assert(read.data.len == 1);
+                assert(read.data.len == 1);
                 var bounded = read;
                 var data: [1][]u8 = read.data[0..1].*;
                 if (read_limit < data[0].len) {
@@ -644,8 +647,8 @@ const ShortSocketIo = struct {
                 return base.operate(.{ .net_read = bounded });
             },
             .net_write => |write| {
-                std.debug.assert(write.data.len == 1);
-                std.debug.assert(write.splat == 1);
+                assert(write.data.len == 1);
+                assert(write.splat == 1);
                 var bounded = write;
                 var data: [1][]const u8 = write.data[0..1].*;
                 if (write_limit < data[0].len) {
@@ -666,7 +669,7 @@ const OpenSslCredentials = struct {
     pem: []const u8,
     now_sec: i64,
 
-    fn init(allocator: std.mem.Allocator, tmp: anytype) !OpenSslCredentials {
+    fn init(allocator: Allocator, tmp: anytype) !OpenSslCredentials {
         var path_buffer: [Io.Dir.max_path_bytes]u8 = undefined;
         const path_len = try tmp.dir.realPath(testing.io, &path_buffer);
         const dir = try allocator.dupe(u8, path_buffer[0..path_len]);
@@ -714,7 +717,7 @@ const OpenSslCredentials = struct {
 };
 
 fn startOpenSslServer(
-    allocator: std.mem.Allocator,
+    allocator: Allocator,
     credentials: *const OpenSslCredentials,
     trace_path: []const u8,
     port: u16,

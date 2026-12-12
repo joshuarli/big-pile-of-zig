@@ -12,8 +12,7 @@
         // Development-only: test runner and comptime fixtures. Lazy so
         // consumers of this package never fetch it.
         .testingx = .{
-            .url = "https://baskingspot.dev/testingx/v0.6.0.tar.gz",
-            .hash = "testingx-0.6.0-ib95-yaGAwC1_nvSTOk8ktbCgVfBtDAVTCjNKgXRxBeo",
+            .path = "../../../testingx",
             .lazy = true,
         },
     },

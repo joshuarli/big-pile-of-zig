@@ -1,21 +1,26 @@
-[doc("Unit tests (Debug)")]
+[doc("Unit tests (debug)")]
 [group("check")]
 test:
     zig build test -Dcrypto=openssl --summary all
 
-[doc("Unit tests (ReleaseSafe): the option matrix, because lazy analysis hides code that only instantiates in release modes")]
+[doc("Unit tests (safe): the option matrix, because lazy analysis hides code that only instantiates in release modes")]
 [group("check")]
-test-release-safe:
-    zig build test -Dcrypto=openssl -Doptimize=ReleaseSafe --summary all
+test-safe:
+    zig build test -Dcrypto=openssl -Doptimize=safe --summary all
 
-[doc("Unit tests (ReleaseFast)")]
+[doc("Unit tests (fast)")]
 [group("check")]
-test-release-fast:
-    zig build test -Dcrypto=openssl -Doptimize=ReleaseFast --summary all
+test-fast:
+    zig build test -Dcrypto=openssl -Doptimize=fast --summary all
 
-[doc("The per-version gate: the Debug and release-mode test suites")]
+[doc("The per-version gate: the debug, safe, and fast test suites")]
 [group("check")]
-check: test test-release-safe test-release-fast
+check: test test-safe test-fast check-crypto-consumer-configure
+
+[doc("Configure a libcrypto consumer that has no libssl pkg-config module (#253)")]
+[group("check")]
+check-crypto-consumer-configure:
+    ./scripts/check-crypto-consumer-configure.sh
 
 [doc("Test native primitives, handshakes, and conformance; verify that the test binary has no libcrypto linkage")]
 [group("check")]
@@ -23,8 +28,8 @@ check-native:
     #!/usr/bin/env bash
     set -euo pipefail
     zig build test -Dcrypto=native --summary all
-    zig build test -Dcrypto=native -Doptimize=ReleaseSafe --summary all
-    zig build test -Dcrypto=native -Doptimize=ReleaseFast --summary all
+    zig build test -Dcrypto=native -Doptimize=safe --summary all
+    zig build test -Dcrypto=native -Doptimize=fast --summary all
     zig build test -Dcrypto=openssl -Dcpu=baseline --summary all
     zig build test -Dcrypto=native -Dcpu=baseline --summary all
     zig build test-bin --summary all
@@ -46,13 +51,18 @@ check-native:
     fi
     just conformance/ci-native
 
-# Runs the whole `test` step, not one filtered target. Zig 0.17 returns
-# success after a fuzz-time failure (baskingspot/testingx#9), so read the
-# output. Do not use this recipe as a CI gate.
-[doc("Fuzz the unit-test suite for RUNS iterations")]
+# Run the whole libcrypto `test` step, not one filtered target. Zig 0.17's
+# Maker/Fuzz.zig can return success after a mutation-time failure, so the
+# wrapper gates on its diagnostics and crash artifact as well as the exit code.
+[doc("Fuzz every libcrypto target for RUNS iterations under safe mode")]
 [group("dev")]
-fuzz RUNS="1000":
-    zig build test -Dfuzz=true --fuzz={{ RUNS }} --summary all
+fuzz $RUNS="1000":
+    CRYPTO=openssl OPTIMIZE=safe scripts/run-fuzz.sh
+
+[doc("Fuzz the native-reachable targets for RUNS iterations under safe mode")]
+[group("dev")]
+fuzz-native $RUNS="1000":
+    CRYPTO=native OPTIMIZE=safe scripts/run-fuzz.sh
 
 [doc("Check unit and handshake-replay ownership with Linux Memcheck")]
 [group("check")]
@@ -450,7 +460,10 @@ lint-zig:
     zig fmt --check src/ examples/ bench/ tests/distribution-consumer/ build.zig
     ziglint-0-17 build.zig examples bench tests/distribution-consumer $(fd --extension zig --exclude certificate_parser.zig . src)
     baskingspot-lint src
-    ast-grep scan --rule rules/no-tls-owned-allocations.yml src --globs '*.zig' --globs '!src/test/**' --globs '!src/bench/**' --globs '!src/interop.zig' --report-style short
+    # Every engine file under `src/`. Test-only and benchmark modules live in
+    # `src/test/` and `src/bench/`, so the allocation rule needs no per-file
+    # exception.
+    ast-grep scan --rule rules/no-tls-owned-allocations.yml src --globs '*.zig' --globs '!src/test/**' --globs '!src/bench/**' --report-style short
     ast-grep scan --rule rules/no-c-pointer-types.yml src --globs '*.zig' --report-style short
     # std-alias rules: enforce the aliases we always want. certificate_parser.zig
     # is an upstream-derived std fork kept close to upstream, so it is excluded

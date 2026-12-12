@@ -20,12 +20,57 @@ fixture:
     cd tools/hpack-interop && go run . > ../../tests/hpack-interop.txtar.tmp
     mv tests/hpack-interop.txtar.tmp tests/hpack-interop.txtar
 
-[doc("Run the fuzzer with an iteration budget, for example `just fuzz 50M`. Uses the built-in test runner, which testingx does not replace in fuzz mode. ReleaseSafe keeps the loop on optimized code with the safety checks on")]
+# The generator needs pylsqpack, ls-qpack's Python binding, which the dev shell
+# does not carry. flake.lock pins nixpkgs, so its version is pinned too.
+[doc("Regenerate the QPACK interop fixture from quic-go/qpack, ls-qpack, and RFC 9204 Appendix B. Needs the network on the first run")]
 [group("test")]
-fuzz LIMIT="10M":
-    zig build fuzz -Doptimize=ReleaseSafe --fuzz={{ LIMIT }}
+fixture-qpack:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rev=$(nix eval --raw --impure --expr '(builtins.fromJSON (builtins.readFile ./flake.lock)).nodes.nixpkgs.locked.rev')
+    nix shell --impure --expr "let p = builtins.getFlake \"github:NixOS/nixpkgs/$rev\"; in p.legacyPackages.\${builtins.currentSystem}.python3.withPackages (ps: [ ps.aioquic ])" -c go -C tools/qpack-interop run . -root "$PWD" > tests/qpack-interop.txtar.tmp
+    mv tests/qpack-interop.txtar.tmp tests/qpack-interop.txtar
 
-[doc("Run benchmarks (ReleaseFast by default); args pass to the binary: just bench --benchtime=250ms --filter=Negotiate")]
+[doc("Fuzz with an iteration budget, for example `just fuzz 50M`. Uses the built-in test runner, which testingx does not replace in fuzz mode. Safe mode keeps the loop on optimized code with the safety checks on. Fails when the fuzzer reports a failure even though `zig build` exits 0 (baskingspot/testingx#9)")]
+[group("test")]
+fuzz LIMIT="10M" TIMEOUT="10m":
+    just fuzz-run "{{ LIMIT }}" "{{ TIMEOUT }}"
+
+# Zig 0.17.1 exits 0 when a fuzz target *returns an error*: only a panic fails
+# the step. Every invariant in these targets is an `expect`, so a campaign that
+# finds a real violation would print one line and look green. The wrapper reads
+# the output as well as the status. Same shape as testingx's `fuzz-run`.
+[group("test")]
+fuzz-run LIMIT TIMEOUT:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    log=$(mktemp)
+    trap 'rm -f "${log}"' EXIT
+    timeout --kill-after=5s "{{ TIMEOUT }}" zig build fuzz -Doptimize=safe --fuzz="{{ LIMIT }}" 2>&1 | tee "${log}"
+    statuses=("${PIPESTATUS[@]}")
+    status=${statuses[0]}
+    tee_status=${statuses[1]:-0}
+    if [[ ${tee_status} -ne 0 ]]; then
+        echo "fuzz-run: tee failed (${tee_status}); the log is incomplete" >&2
+        exit 1
+    fi
+    if [[ ${status} -eq 124 ]]; then
+        echo "fuzz-run: timed out after {{ TIMEOUT }}" >&2
+        exit 124
+    fi
+    if [[ ${status} -ne 0 ]]; then
+        exit "${status}"
+    fi
+    if grep -Eq 'failed with error\.|terminated with signal|input saved to ' "${log}"; then
+        echo "fuzz-run: fuzzer reported a failure while zig build exited 0" >&2
+        exit 1
+    fi
+    if ! grep -q '======= FUZZING REPORT =======' "${log}"; then
+        echo "fuzz-run: no fuzzing report in the output" >&2
+        exit 1
+    fi
+
+[doc("Run benchmarks (fast by default); args pass to the binary: just bench --benchtime=250ms --filter=Negotiate")]
 [group("bench")]
 bench *ARGS:
     zig build bench -- {{ ARGS }}
@@ -142,6 +187,31 @@ conformance-run-tls-readiness *ARGS:
     fi
     h2spec -t -k -h 127.0.0.1 -p 8443 {{ ARGS }}
 
+[doc("Build h3spec from Hackage into .zig-cache/h3spec; nixpkgs cannot build it because its quic dependency's version bounds do not match the package set. Not in CI; needs the network")]
+[group("test")]
+h3spec-build:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rev=$(nix eval --raw --impure --expr '(builtins.fromJSON (builtins.readFile ./flake.lock)).nodes.nixpkgs.locked.rev')
+    mkdir -p .zig-cache/h3spec
+    nix-shell -I "nixpkgs=https://github.com/NixOS/nixpkgs/archive/$rev.tar.gz" \
+        -p haskell.compiler.ghc98 cabal-install zlib openssl pkg-config \
+        --run "cabal update && cabal install h3spec-0.1.15 \
+            --index-state=2026-11-29T00:00:00Z \
+            --installdir=$PWD/.zig-cache/h3spec/bin --overwrite-policy=always"
+
+[doc("Run h3spec against the HTTP/3 example on 127.0.0.1:8443 (start `just example-h3` first). Pass a case description to run one case, e.g. `just h3spec \"a control stream is closed\"`; extra args go to h3spec. Build it once with `just h3spec-build`; it is not in the dev shell")]
+[group("test")]
+h3spec match="" *ARGS:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export PATH="{{ justfile_directory() }}/.zig-cache/h3spec/bin:$PATH"
+    args=(-n 127.0.0.1 8443 {{ ARGS }})
+    if [ -n "{{ match }}" ]; then
+        args+=(-m "{{ match }}")
+    fi
+    h3spec "${args[@]}"
+
 [doc("Run h2load against the example on 127.0.0.1:8081 (start `just example-h2` first)")]
 [group("test")]
 load *ARGS:
@@ -152,7 +222,7 @@ load *ARGS:
 lint:
     ziglint-0-17
     baskingspot-lint src
-    zig fmt --check src tests bench examples build.zig build.zig.zon
+    zig fmt --check src tests bench examples tools build.zig build.zig.zon
     nix fmt -- --ci
     oxfmt --check .oxfmtrc.jsonc README.md AGENTS.md docs/content docs/config.toml .github
     actionlint
@@ -163,7 +233,7 @@ lint:
 [doc("Format everything lint checks")]
 [group("lint")]
 fmt:
-    zig fmt src tests bench examples build.zig build.zig.zon
+    zig fmt src tests bench examples tools build.zig build.zig.zon
     nix fmt
     oxfmt .oxfmtrc.jsonc README.md AGENTS.md docs/content docs/config.toml .github
     just --fmt
@@ -255,6 +325,7 @@ check-example:
     zig build example-h2-tls-readiness-bin
     zig build example-h1-tls-bin
     zig build example-h1-tls-client-bin
+    zig build example-sse-client-bin
     zig build example-http3-bin
     zig build example-unified-bin
     zig build example-curl-bin
@@ -281,7 +352,7 @@ interop:
 [doc("Run the tiny curl example: just curl [-s] [-v] [-k] [-I] [-X method] [-d body] [-H header] <url>")]
 [group("example")]
 curl *ARGS:
-    zig build example-curl -Doptimize=ReleaseFast -- {{ ARGS }}
+    zig build example-curl -Doptimize=fast -- {{ ARGS }}
 
 [doc("Run TLS 8445 and cleartext 8082, both serving HTTP/1.1 and HTTP/2")]
 [group("example")]
@@ -297,6 +368,11 @@ example-sse:
 [group("example")]
 example-sse-poll:
     zig build example-sse-poll
+
+[doc("Read the poll-engine SSE example as a stream (start `just example-sse-poll` first); args: --chunk=N, --limit=N")]
+[group("example")]
+example-sse-client *ARGS:
+    zig build example-sse-client -- plain {{ ARGS }}
 
 [doc("Run the deferred-handler example on 127.0.0.1:8093")]
 [group("example")]
@@ -317,6 +393,11 @@ example-h1-tls:
 [group("example")]
 example-h1-tls-client:
     zig build example-h1-tls-client
+
+[doc("Read the TLS example's event stream, with a supplied CA and ALPN http/1.1 (start `just example-h1-tls` first); args: --chunk=N, --limit=N")]
+[group("example")]
+example-sse-client-tls *ARGS:
+    zig build example-sse-client -- tls {{ ARGS }}
 
 [doc("Run the HTTP/1.1 TLS client against the TLS example server")]
 [group("test")]

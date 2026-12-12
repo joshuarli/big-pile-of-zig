@@ -1,25 +1,11 @@
-//! What a connection's two tasks and every handle on it share: the machine, the
-//! socket, the mutex they all take, and the conditions they park on.
+//! One connection's machine, protocol state, stream slots, and recovery.
 //!
-//! Two tasks, not one, and neither spawned with `Io.async`:
+//! The socket owns the tasks, mutex, conditions, clock origin, and datagram
+//! buffers. This record points at that socket. A pool can later multiply this
+//! record without a change to the socket loop.
 //!
-//! - `Io.async` may run its function inline, at the call site, when the `Io`
-//!   has no unit of concurrency to spare (`Io.Threaded` does exactly this once
-//!   its busy count reaches `async_limit`, and always when single-threaded). A
-//!   task that only ends when canceled then never returns, and `accept` never
-//!   returns either. `Io.concurrent` fails with `error.ConcurrencyUnavailable`
-//!   instead of deadlocking, and that error reaches the caller.
-//! - One task cannot wait on a socket and on an `Io.Condition` at once: the
-//!   receive is an `Io.Operation` and the condition is a futex, and `Io.Batch`
-//!   takes operations only. So the receiver blocks in `Socket.receive` and the
-//!   sender parks on `wake` with the next timer as its deadline, and a
-//!   `Stream.write` wakes the sender without touching the socket.
-//!
-//! Both tasks live in one `Io.Group`, and `stop` cancels and awaits the group,
-//! so nothing outlives the storage it points into.
-//!
-//! Everything below runs with `mutex` held unless it says otherwise. The
-//! receive and the condition waits are the only places a task lets go of it.
+//! Everything below runs with `socket.mutex` held unless it says otherwise.
+//! The receive and the condition waits are the only places a task releases it.
 //!
 //! A stream's buffers come from the endpoint's pool (`Pool`) and sit in the
 //! machine's stream entries (`Conn.Stream.send_buffer`, `recv_buffer`) only
@@ -39,15 +25,25 @@ const Io = std.Io;
 const Conn = quic.Conn;
 const Recovery = quic.Recovery;
 const RecoveryDriver = quic.RecoveryDriver;
+const StreamTable = quic.StreamTable;
 const frame = quic.frame;
 const stream_id = quic.stream_id;
 const error_code = quic.error_code;
+const Socket = @import("Socket.zig");
 
 const Core = @This();
+
+/// The width of the connection IDs this endpoint issues. One length for every
+/// connection, chosen once, so a datagram's destination ID is a fixed-width
+/// key for the socket's table.
+pub const id_len = 8;
 
 /// Where a connection is in its life. `listening` is a server that has not
 /// met its client, so there is no machine yet; `closed` holds `failure`.
 pub const Phase = enum { listening, handshaking, established, closed };
+
+/// Where a server connection is in the endpoint's accept queue.
+pub const AcceptState = enum { none, queued, handed };
 
 /// Why a connection ended, which every waiter on it is told.
 pub const Failure = error{
@@ -56,6 +52,10 @@ pub const Failure = error{
     /// §10.1: nothing arrived for the idle timeout, so the connection is
     /// discarded without a word.
     IdleTimeout,
+    /// §6.2: the server answered Version Negotiation with a list that does not
+    /// hold the version this client offered, so the attempt is abandoned. There
+    /// is nothing to send: the connection never existed.
+    VersionNegotiation,
 } || Conn.Error || Io.net.Socket.ReceiveError;
 
 /// Who holds a stream slot. Exhaustive: a slot is never both pending and held.
@@ -78,10 +78,11 @@ pub const Slot = struct {
     /// Read waits on it; the receiver broadcasts it when the stream changes.
     changed: Io.Condition = .init,
     handle: Handle = .none,
-    /// A RESET_STREAM the sender owes: `shutdown(.both)`, a peer's
-    /// STOP_SENDING, or a lost one.
+    /// A RESET_STREAM the sender owes: `Stream.reset`, `shutdown(.both)`, a
+    /// peer's STOP_SENDING, or a lost one.
     owe_reset: bool = false,
-    /// A STOP_SENDING the sender owes: `shutdown(.recv)`, or a lost one.
+    /// A STOP_SENDING the sender owes: `Stream.stopSending`, `shutdown(.recv)`,
+    /// or a lost one.
     owe_stop: bool = false,
 };
 
@@ -117,24 +118,23 @@ pub const Pool = struct {
     destroy: *const fn (context: *anyopaque, buffers: Buffers) void,
 };
 
-/// The buffers the core works in, all the caller's (`Sizing`'s).
+/// The caller-owned buffers that belong to one connection.
 pub const Storage = struct {
-    /// The receiver's datagram, filled without the mutex held.
-    datagram_in: []u8,
-    /// Every packet sealed, by whichever task holds the mutex.
-    datagram_out: []u8,
-    plaintext: []u8,
-    /// Frames composed before they are sealed. It also carries an Initial's
-    /// padding, so it holds `initial_payload_floor` bytes at least.
-    scratch: []u8,
-    frames: []frame.Frame,
-    stream_events: []Conn.StreamEvent,
-    /// What `Conn.flowControlOwed` writes into.
-    control: []frame.Frame,
-    offers: []Conn.Offer,
-    written: []Conn.Written,
-    /// The machine's stream entries, and this shell's state beside each, the
-    /// same length. `attach` sets both.
+    /// CRYPTO reassembly and replay at each encryption level.
+    crypto: Conn.CryptoStorage = .{},
+    crypto_sent: Conn.CryptoStorage = .{},
+    /// Scratch for the first Initial's two connection IDs.
+    connection_ids: []u8 = &.{},
+    adopted_id: []u8 = &.{},
+    /// §17.2.5: where a Retry's token and Source Connection ID are copied, so
+    /// they outlive the datagram they arrived in. Empty until a client sets it.
+    retry_storage: []u8 = &.{},
+    original_id: []u8 = &.{},
+    own_id: []u8 = &.{},
+    parameter_bytes: []u8 = &.{},
+    /// The machine's stream-table slots, entries, and this shell's slots.
+    stream_slots: []StreamTable.Slot = &.{},
+    /// `attach` sets the entries and shell slots, which have the same length.
     streams: []Conn.Stream = &.{},
     slots: []Slot = &.{},
     records: []Record,
@@ -147,12 +147,24 @@ pub const Storage = struct {
 /// the packet at 1220.
 pub const initial_payload_floor = Conn.min_initial_datagram - 34;
 
-/// The most a long header, a packet number, a tag, and a CRYPTO frame's own
-/// fields can take, so a CRYPTO chunk this much under the datagram fits.
-const crypto_overhead = 96;
+/// §17.2: the longest connection ID, which is what a destination ID may be.
+const max_peer_id_len = 20;
 
-io: Io,
-socket: Io.net.Socket,
+/// The most a CRYPTO frame's own fields can take: the type byte, an eight-byte
+/// offset, and an eight-byte length, which is a varint's widest form (§16).
+const max_crypto_frame_overhead = 1 + 8 + 8;
+
+/// The most a packet's own framing can take before its payload: a long header
+/// with a 20-byte destination ID and this endpoint's own source ID, a four-byte
+/// Length varint (§16's widest form, so a packet over 16383 bytes is covered
+/// too), a four-byte packet number, and the tag. The cap the anti-amplification
+/// budget hands the machine leaves this much of the budget for everything that
+/// is not payload, so a payload that fits leaves a packet that fits. A client's
+/// Initial may carry a token on top of this, and a client is never limited.
+const packet_overhead = 1 + 4 + 1 + max_peer_id_len + 1 + id_len + 4 + 4 + quic.protection.tag_length;
+
+/// The shared socket state. The connection does not own this pointer.
+socket: *Socket,
 /// Where packets go. A server learns it from the first datagram; §9 says a
 /// datagram from anywhere else is not followed, because this layer validates no
 /// path, so it is dropped.
@@ -161,20 +173,20 @@ storage: Storage,
 phase: Phase = .listening,
 /// Meaningful once `phase` is `closed`.
 failure: Failure = error.ConnectionClosed,
-/// Built in place by `begin`, because a `Conn` refuses to move once used.
-conn: Conn = undefined,
-mutex: Io.Mutex = .init,
-/// Connection-wide: the handshake finished, a peer stream arrived, credit
-/// grew, or the connection ended.
-changed: Io.Condition = .init,
-/// The sender's: there is something to send.
-wake: Io.Condition = .init,
-group: Io.Group = .init,
-events: Recovery.Events,
+/// This connection's destination connection ID as the socket's table keys it,
+/// or null while it is not in the table.
+route_key: ?u64 = null,
+/// The destination ID of the first Initial, for duplicate-Initial routing.
+initial_id: []const u8 = &.{},
+/// Incremented on reuse, so an old public handle names no later connection.
+generation: u64 = 0,
+/// Whether `accept` still owes the application this connection or its failure.
+accept_state: AcceptState = .none,
+/// The machine, built in place by `begin`. The endpoint owns it beside this
+/// core, and neither moves after `begin`.
+conn: *Conn = undefined,
 recovery_spaces: [3]*Recovery.Space,
 recovery: RecoveryDriver = undefined,
-/// The zero of every `Conn.Duration` this core hands the machine.
-origin: Io.Timestamp,
 /// §10.1: when a packet last opened, which restarts the idle timer.
 received_at: Conn.Duration = 0,
 /// This endpoint's max_idle_timeout, in nanoseconds; zero is none.
@@ -189,11 +201,10 @@ peer_opened: Conn.StreamLimits = .{},
 peer_backlog: Conn.StreamLimits,
 
 pub const Options = struct {
-    io: Io,
-    socket: Io.net.Socket,
+    socket: *Socket,
     peer: Io.net.IpAddress,
+    conn: *Conn,
     storage: Storage,
-    events: Recovery.Events,
     loss: Conn.Loss,
     idle_timeout_ms: u64,
     pool: Pool,
@@ -205,21 +216,19 @@ pub const Options = struct {
 pub fn init(self: *Core, options: Options) void {
     const storage = options.storage;
     assert(storage.records.len > 0);
-    assert(storage.scratch.len >= initial_payload_floor);
-    assert(storage.datagram_out.len > crypto_overhead);
+    assert(options.socket.storage.scratch.len >= initial_payload_floor);
+    assert(options.socket.storage.datagram_out.len > packet_overhead);
     assert(storage.streams.len == storage.slots.len);
     for (storage.slots) |*slot| slot.* = .{};
     for (storage.records) |*record| record.* = .{};
     self.* = .{
-        .io = options.io,
         .socket = options.socket,
         .peer = options.peer,
+        .conn = options.conn,
         .storage = storage,
         .pool = options.pool,
         .peer_backlog = options.peer_streams,
-        .events = options.events,
         .recovery_spaces = .{ &options.loss.spaces[0], &options.loss.spaces[1], &options.loss.spaces[2] },
-        .origin = Io.Timestamp.now(options.io, .awake),
         .idle_timeout = options.idle_timeout_ms *| std.time.ns_per_ms,
     };
     self.recovery = .init(options.loss.shared, &self.recovery_spaces);
@@ -238,48 +247,91 @@ pub fn attach(self: *Core, streams: []Conn.Stream, slots: []Slot) void {
     self.storage.slots = slots;
 }
 
-/// Build the machine, walk the datagram that started it (a server's first
-/// Initial), and spawn the two tasks.
-pub fn begin(self: *Core, config: Conn.Config, first: ?[]u8) Io.ConcurrentError!void {
+/// Return a closed core to the free pool. Allocated tables stay in place, live
+/// stream buffers go back, and every old handle's generation becomes stale.
+pub fn reset(self: *Core, loss: Conn.Loss) void {
+    assert(self.phase == .closed);
+    assert(self.route_key == null);
+    for (self.storage.streams) |*entry| {
+        if (entry.send_buffer.len > 0) {
+            self.pool.destroy(self.pool.context, .{ .send = entry.send_buffer, .recv = entry.recv_buffer });
+        }
+        entry.* = .{};
+    }
+    for (self.storage.slots) |*slot| {
+        slot.generation +%= 1;
+        slot.handle = .none;
+        slot.owe_reset = false;
+        slot.owe_stop = false;
+    }
+    for (self.storage.records) |*record| record.* = .{};
+    self.generation +%= 1;
+    self.accept_state = .none;
+    self.phase = .listening;
+    self.initial_id = &.{};
+    self.failure = error.ConnectionClosed;
+    self.received_at = 0;
+    self.opened = .{};
+    self.peer_opened = .{};
+    self.recovery_spaces = .{ &loss.spaces[0], &loss.spaces[1], &loss.spaces[2] };
+    self.recovery = .init(loss.shared, &self.recovery_spaces);
+}
+
+/// Build the machine and walk the datagram that started it. The endpoint owns
+/// task startup because one socket drives every core.
+pub fn begin(self: *Core, config: Conn.Config, first: ?[]u8) void {
     assert(self.phase == .listening);
     // In place: the machine is first used, and so pinned, after this.
-    self.conn = .init(config);
+    self.conn.* = .init(config);
+    self.initial_id = config.original_destination_connection_id;
+    // Before the first datagram: the socket cannot deliver to a connection the
+    // table does not name, and `first` is walked just below.
+    self.socket.register(self, config.source_connection_id);
     self.phase = .handshaking;
     self.received_at = self.clock();
-    // No task runs yet, so nothing else can hold the mutex.
+    // The caller holds the socket mutex, so the sender cannot run meanwhile.
     if (first) |data| self.onDatagram(data);
-    try self.group.concurrent(self.io, receiveTask, .{self});
-    self.group.concurrent(self.io, sendTask, .{self}) catch |err| {
-        self.group.cancel(self.io);
-        return err;
-    };
 }
 
 /// Wait until the handshake is done or the connection has failed.
 pub fn awaitEstablished(self: *Core, io: Io) (Failure || Io.Cancelable)!void {
-    try self.mutex.lock(io);
-    defer self.mutex.unlock(io);
-    while (self.phase == .handshaking) try self.changed.wait(io, &self.mutex);
+    try self.socket.mutex.lock(io);
+    defer self.socket.mutex.unlock(io);
+    while (self.phase == .handshaking) try self.socket.changed.wait(io, &self.socket.mutex);
     if (self.phase == .closed) return self.failure;
     assert(self.phase == .established);
 }
 
 /// Cancel both tasks and return once neither runs. Idempotent.
 pub fn stop(self: *Core, io: Io) void {
-    self.group.cancel(io);
+    self.socket.stop(io);
 }
 
-/// Stop the tasks, send what the application already wrote, then
-/// CONNECTION_CLOSE with an application `code` (§10.2.3).
+/// Send what the application already wrote, then CONNECTION_CLOSE with an
+/// application `code` (§10.2.3). A single-connection endpoint stops its tasks.
+/// A pool keeps the other connections' tasks running.
 ///
 /// Cleanup, like a `defer`: a canceled caller still sends the close, so the
 /// whole of it runs with cancelation blocked.
-pub fn close(self: *Core, io: Io, code: u64) void {
+///
+/// A single-connection endpoint stops its tasks even when the connection has
+/// already failed. A `connect` that timed out is closed before its caller sees
+/// the error, and the receive task would otherwise sit in the socket forever.
+pub fn close(self: *Core, io: Io, code: u64, generation: u64) void {
     const protection = io.swapCancelProtection(.blocked);
     defer _ = io.swapCancelProtection(protection);
-    self.stop(io);
-    self.mutex.lockUncancelable(io);
-    defer self.mutex.unlock(io);
+    self.socket.mutex.lockUncancelable(io);
+    const ours = self.generation == generation;
+    const current = ours and self.phase != .listening and self.phase != .closed;
+    self.socket.mutex.unlock(io);
+    // A single-connection endpoint keeps its old stop-before-close behavior,
+    // and the tasks are its one core's whether the connection is open or not.
+    // A pool keeps the other connections' tasks running.
+    if (ours and self.socket.capacity == 1) self.stop(io);
+    if (!current) return;
+    self.socket.mutex.lockUncancelable(io);
+    defer self.socket.mutex.unlock(io);
+    if (self.generation != generation) return;
     if (self.phase == .listening or self.phase == .closed) return;
     // Nothing is a cancelation point while protection is blocked.
     self.flush() catch unreachable;
@@ -322,10 +374,11 @@ fn hold(self: *Core, index: u16) Held {
 
 /// The next stream the peer opened, lowest ID first, waiting for one. Taking
 /// it lets the peer open another (`replenish`).
-pub fn acceptStream(self: *Core, io: Io) (Failure || Io.Cancelable)!Held {
-    try self.mutex.lock(io);
-    defer self.mutex.unlock(io);
+pub fn acceptStream(self: *Core, io: Io, generation: u64) (Failure || Io.Cancelable)!Held {
+    try self.socket.mutex.lock(io);
+    defer self.socket.mutex.unlock(io);
     while (true) {
+        if (self.generation != generation) return error.ConnectionClosed;
         // A stream that arrived with the close is still the application's.
         if (try self.takePending()) |index| {
             const taken = self.hold(index);
@@ -333,7 +386,7 @@ pub fn acceptStream(self: *Core, io: Io) (Failure || Io.Cancelable)!Held {
             return taken;
         }
         try self.alive();
-        try self.changed.wait(io, &self.mutex);
+        try self.socket.changed.wait(io, &self.socket.mutex);
     }
 }
 
@@ -346,15 +399,17 @@ pub fn openStream(
     self: *Core,
     io: Io,
     direction: stream_id.Direction,
+    generation: u64,
 ) (Failure || Io.Cancelable || error{OutOfMemory})!Held {
-    try self.mutex.lock(io);
-    defer self.mutex.unlock(io);
+    try self.socket.mutex.lock(io);
+    defer self.socket.mutex.unlock(io);
     const kind: stream_id.Kind = .{ .initiator = self.initiator(), .direction = direction };
     const count = switch (direction) {
         .bidi => &self.opened.bidi,
         .uni => &self.opened.uni,
     };
     while (true) {
+        if (self.generation != generation) return error.ConnectionClosed;
         try self.alive();
         const id = kind.at(count.*) catch return error.StreamLimit;
         const reserved = self.reserve();
@@ -364,7 +419,7 @@ pub fn openStream(
         try self.arm(reserved + 1);
         const entry = self.conn.openStream(id) catch |err| switch (err) {
             error.NoStreamCredit => {
-                try self.changed.wait(io, &self.mutex);
+                try self.socket.changed.wait(io, &self.socket.mutex);
                 continue;
             },
             else => |e| return e,
@@ -384,26 +439,28 @@ pub fn release(self: *Core, index: u16) void {
     assert(slot.handle == .held);
     slot.handle = .released;
     slot.generation +%= 1;
+    slot.changed.broadcast(self.socket.io);
     self.reclaim(index);
     self.rearm();
     self.replenish();
 }
 
-/// §3.5: ask the peer to stop sending, if the receive half is still taking
-/// bytes. Code 0, the application's to define.
-pub fn stopReceiving(self: *Core, index: u16) void {
+/// §3.5: ask the peer to stop sending with application error `code`, if the
+/// receive half is still taking bytes and was not already asked. The first
+/// code wins, so `close` after `Stream.stopSending` owes nothing.
+pub fn stopReceiving(self: *Core, index: u16, code: u64) void {
     const entry = &self.conn.streams[index];
     if (!entry.canRecv()) return;
-    if (entry.recv.onStopSending(0) == null) return;
+    if (entry.recv.onStopSending(code) == null) return;
     self.storage.slots[index].owe_stop = true;
 }
 
-/// §3.1: abandon the send half with RESET_STREAM, code 0. A half that already
-/// ended, or was already reset, owes nothing.
-pub fn resetSending(self: *Core, index: u16) void {
+/// §3.1: abandon the send half with RESET_STREAM carrying application error
+/// `code`. A half that already ended, or was already reset, owes nothing.
+pub fn resetSending(self: *Core, index: u16, code: u64) void {
     const entry = &self.conn.streams[index];
     if (!entry.canSend()) return;
-    entry.send.reset(0) catch return;
+    entry.send.reset(code) catch return;
     self.storage.slots[index].owe_reset = true;
 }
 
@@ -416,42 +473,7 @@ pub fn finishSending(self: *Core, index: u16) void {
     entry.send.finish() catch unreachable;
 }
 
-// -- The tasks -------------------------------------------------------------
-
-/// Wait for datagrams from the peer and feed them to the machine.
-fn receiveTask(self: *Core) Io.Cancelable!void {
-    while (true) {
-        // The only wait without the mutex: the sender works meanwhile.
-        const message = self.socket.receive(self.io, self.storage.datagram_in) catch |err| switch (err) {
-            error.Canceled => return error.Canceled,
-            else => |e| {
-                try self.mutex.lock(self.io);
-                defer self.mutex.unlock(self.io);
-                return self.fail(e);
-            },
-        };
-        try self.mutex.lock(self.io);
-        defer self.mutex.unlock(self.io);
-        if (self.phase == .closed) return;
-        // §9: a datagram from another address is the start of a migration this
-        // layer cannot validate, so it is dropped rather than followed.
-        if (!message.from.eql(&self.peer)) continue;
-        self.onDatagram(message.data);
-    }
-}
-
-/// Fire the timers, send what is owed, and park until either there is more or
-/// the next timer is due.
-fn sendTask(self: *Core) Io.Cancelable!void {
-    try self.mutex.lock(self.io);
-    defer self.mutex.unlock(self.io);
-    while (try self.turn()) |due| {
-        self.wake.waitTimeout(self.io, &self.mutex, due) catch |err| switch (err) {
-            error.Timeout => {},
-            error.Canceled => return error.Canceled,
-        };
-    }
-}
+// -- The sender ------------------------------------------------------------
 
 /// One pass of the sender: the timers that are due, then everything owed. Null
 /// once the connection is closed, and otherwise when to wake next.
@@ -461,7 +483,7 @@ fn sendTask(self: *Core) Io.Cancelable!void {
 /// a flush sends them. The other way round, that work waits for an unrelated
 /// wake, and with nothing else in flight there is no probe timer to give one
 /// (RFC 9002 A.8): the connection sits until its idle timeout.
-fn turn(self: *Core) Io.Cancelable!?Io.Timeout {
+pub fn turn(self: *Core) Io.Cancelable!?Io.Timeout {
     try self.onTimers();
     if (self.phase == .closed) return null;
     try self.flush();
@@ -472,16 +494,29 @@ fn turn(self: *Core) Io.Cancelable!?Io.Timeout {
 // -- Receiving -------------------------------------------------------------
 
 /// Walk one datagram, every packet in it (§12.2), then settle what changed.
-fn onDatagram(self: *Core, data: []u8) void {
+pub fn onDatagram(self: *Core, data: []u8) void {
     const now = self.clock();
+    // §17.2.5 and §6.2: a Retry and a Version Negotiation packet answer the
+    // flight this endpoint sent; they are not packets the connection opens, and
+    // the walk below would drop them as unreadable. Only while the attempt is
+    // live: afterward they are stale and belong in the bin either way.
+    // A client, and only a client: §17.2.5.1 has a server sending Retry and
+    // never receiving one, and §6.2's Version Negotiation is the answer to a
+    // client's choice of version. A server that intercepted either would tear
+    // down its own handshake on a packet any peer can send.
+    if (self.phase == .handshaking and self.conn.role == .client) {
+        self.onSetupResponse(data, now) catch |err| return self.fail(err);
+        if (self.phase == .closed) return;
+    }
+
     var walk: Conn.Datagram = .init(data);
     while (true) {
         const opened = walk.next(
-            &self.conn,
-            self.storage.plaintext,
-            self.storage.frames,
-            self.storage.stream_events,
-            &self.events,
+            self.conn,
+            self.socket.storage.plaintext,
+            self.socket.storage.frames,
+            self.socket.storage.stream_events,
+            &self.socket.events,
             now,
         ) catch |err| return self.fail(err);
         const packet = opened orelse break;
@@ -492,12 +527,83 @@ fn onDatagram(self: *Core, data: []u8) void {
     self.settle();
 }
 
+/// The two datagrams that are answers to the attempt rather than packets in it,
+/// handled before the walk sees them.
+///
+/// RFC 9368 §2.1: a Version Negotiation packet is discarded if any packet from
+/// the server has been processed, and if it lists the version this client chose.
+/// Otherwise `connection_setup` names a version the next attempt could use, and
+/// this driver ends the attempt instead of starting one: a `Core` is bound to the
+/// version it was built with, and reconnecting is the caller's decision.
+///
+/// §17.2.5: a Retry rekeys the Initial space and hands the client the token and
+/// the name to use from then on. The machine keeps the ClientHello, so the
+/// flight goes out again under the new keys without asking the driver for it.
+fn onSetupResponse(self: *Core, data: []u8, now: Conn.Duration) Failure!void {
+    switch (setupResponse(data) orelse return) {
+        .version_negotiation => |*response| switch (try self.conn.onVersionNegotiation(response)) {
+            // §6.2: ignored when the server has said something else first, or
+            // when the list holds the version this client offered. The machine
+            // keeps that state, so it answers rather than a timestamp.
+            .ignore => return,
+            .abandon => return error.VersionNegotiation,
+            // The answer a caller could act on. Nothing in this driver can
+            // start a second attempt under it, so it is reported as the end of
+            // this one.
+            .negotiate => return error.VersionNegotiation,
+        },
+        .retry => |*retry| {
+            const outcome = self.conn.onRetry(retry, data) catch |err| switch (err) {
+                // §17.2.5.2: "Clients MUST discard Retry packets that have a
+                // Retry Integrity Tag that cannot be validated." An empty token
+                // and a Retry too large for this endpoint's buffer are the same
+                // kind of packet: thrown away, with the attempt still running.
+                error.IntegrityCheckFailed, error.EmptyToken, error.NoSpace => return,
+                else => return err,
+            };
+            switch (outcome) {
+                // Not ours, or late. The connection waits.
+                .ignored => return,
+                .accepted => return self.replayCrypto(.initial, now),
+            }
+        },
+    }
+}
+
+/// The datagrams that answer this endpoint's attempt rather than join it:
+/// §6.2's Version Negotiation and §17.2.5's Retry. `null` is everything else,
+/// which is every packet the connection is meant to open and every packet it is
+/// meant to drop for its own reasons.
+///
+/// Pure, and split out so a test can pin which datagrams get intercepted without
+/// standing up a socket. A datagram that does not parse is `null` on purpose:
+/// the walk below is where a malformed packet belongs, and it already knows how
+/// to say so.
+fn setupResponse(data: []const u8) ?SetupResponse {
+    const invariant = quic.packet.parseInvariant(data) catch return null;
+    if (invariant.version == .negotiation) {
+        return .{ .version_negotiation = quic.packet.parseVersionNegotiation(invariant) catch return null };
+    }
+    // RFC 9369 §3.2: the type bits are the version's, not the protocol's.
+    // Version 2 puts Retry at 0b00, where version 1 puts Initial, so reading
+    // them as version 1's calls a version 2 Retry an Initial and leaves the
+    // walk to fail the attempt on a packet this function exists to intercept.
+    const kind = quic.packet.kindFromWire(invariant.version, @intCast((invariant.first >> 4) & 0x03));
+    if (kind != .retry) return null;
+    return .{ .retry = quic.packet.parseRetry(invariant) catch return null };
+}
+
+const SetupResponse = union(enum) {
+    version_negotiation: quic.packet.VersionNegotiation,
+    retry: quic.packet.Retry,
+};
+
 /// Act on one opened packet: what its ACK cleared and lost, the streams it
 /// changed, and the frames the machine handed back.
 fn onPacket(self: *Core, opened: Conn.Opened, now: Conn.Duration) Failure!void {
     // The report describes this packet alone; the next `next` clears it.
-    try self.onAcked(opened.space, self.events.ackedPackets());
-    try self.onLost(opened.space, self.events.lostPackets(), now);
+    try self.onAcked(opened.space, self.socket.events.ackedPackets());
+    try self.onLost(opened.space, self.socket.events.lostPackets(), now);
     for (opened.streams) |event| self.onStreamEvent(event);
     for (opened.frames) |value| switch (value) {
         // §10.2.2: the peer closed. The machine is draining and sends nothing.
@@ -511,7 +617,8 @@ fn onPacket(self: *Core, opened: Conn.Opened, now: Conn.Duration) Failure!void {
 
 /// The sent 1-RTT packets an ACK cleared: a reset they carried is acknowledged
 /// on its stream (§3.1). The machine already acknowledged the stream bytes, and
-/// a handshake space keeps no records.
+/// a handshake space keeps no records. Wake writers because acknowledged bytes
+/// also free send-ring storage.
 fn onAcked(self: *Core, id: Conn.SpaceId, packets: []const Recovery.SentPacket) Failure!void {
     if (id != .app) return;
     for (packets) |packet| {
@@ -527,6 +634,7 @@ fn onAcked(self: *Core, id: Conn.SpaceId, packets: []const Recovery.SentPacket) 
         }
         self.storage.records[index] = .{};
     }
+    for (self.storage.slots) |*slot| slot.changed.broadcast(self.socket.io);
 }
 
 /// Packets declared lost (§6.1 of RFC 9002): a handshake space replays its
@@ -543,7 +651,7 @@ fn onStreamEvent(self: *Core, event: Conn.StreamEvent) void {
     const index = self.indexOf(entry);
     // §3.5: the machine already reset the send half; the frame is ours to send.
     if (event.reset_owed != null) self.storage.slots[index].owe_reset = true;
-    self.storage.slots[index].changed.broadcast(self.io);
+    self.storage.slots[index].changed.broadcast(self.socket.io);
 }
 
 /// After a datagram: find the streams the peer opened, free the ones that
@@ -565,9 +673,12 @@ fn settle(self: *Core) void {
     for (0..self.storage.slots.len) |index| self.reclaim(@intCast(index));
     self.rearm();
     self.replenish();
-    if (self.phase == .handshaking and self.established()) self.phase = .established;
-    self.changed.broadcast(self.io);
-    self.wake.signal(self.io);
+    if (self.phase == .handshaking and self.established()) {
+        self.phase = .established;
+        self.socket.established(self);
+    }
+    self.socket.changed.broadcast(self.socket.io);
+    self.socket.wake.signal(self.socket.io);
 }
 
 /// Whether the handshake is far enough along for the application.
@@ -592,7 +703,15 @@ fn reclaim(self: *Core, index: u16) void {
     const entry = &self.conn.streams[index];
     if (entry.canRecv()) drain(&entry.recv);
     self.conn.closeStream(idOf(entry)) catch return;
-    slot.* = .{ .generation = slot.generation };
+    resetSlot(slot);
+}
+
+fn resetSlot(slot: *Slot) void {
+    // A writer can still be registered on `changed` until it returns from its
+    // wait. Keep the condition alive; only the slot's bookkeeping resets.
+    slot.handle = .none;
+    slot.owe_reset = false;
+    slot.owe_stop = false;
 }
 
 fn drain(recv: *quic.ReceiveStream) void {
@@ -751,7 +870,7 @@ fn replenish(self: *Core) void {
         }
     }
     // The sender owes the peer a MAX_STREAMS now.
-    if (granted) self.wake.signal(self.io);
+    if (granted) self.socket.wake.signal(self.socket.io);
 }
 
 // -- Sending ---------------------------------------------------------------
@@ -768,7 +887,16 @@ fn flush(self: *Core) Io.Cancelable!void {
 /// updates, stream data, then ACKs.
 fn flushOwed(self: *Core) Failure!void {
     const now = self.clock();
-    while (try self.conn.writeHandshake(self.storage.scratch, self.storage.datagram_out, now)) |length| {
+    // One cap per packet, asked again every time: what one packet sends shrinks
+    // the budget the next may spend, and a loop that kept the first answer
+    // would overshoot it once for every packet after.
+    while (true) {
+        const length = (try self.conn.writeHandshake(
+            self.socket.storage.scratch,
+            self.socket.storage.datagram_out,
+            self.payloadCap(),
+            now,
+        )) orelse break;
         try self.transmit(length);
     }
     try self.sendConfirmation(now);
@@ -779,8 +907,12 @@ fn flushOwed(self: *Core) Failure!void {
     }
     var owed: [3]Conn.SpaceId = undefined;
     for (self.conn.acksOwed(&owed)) |id| {
-        const length = try self.conn.writeAck(id, self.storage.datagram_out, now);
-        if (length == 0) continue;
+        const length = (try self.conn.writeAck(
+            id,
+            self.socket.storage.datagram_out,
+            self.payloadCap(),
+            now,
+        )) orelse continue;
         try self.transmit(length);
     }
 }
@@ -789,7 +921,11 @@ fn flushOwed(self: *Core) Failure!void {
 /// packet carrying it is lost (§13.3).
 fn sendConfirmation(self: *Core, now: Conn.Duration) Failure!void {
     if (!self.sentHasRoom(.app)) return;
-    const length = (try self.conn.writeConfirmation(self.storage.datagram_out, now)) orelse return;
+    const length = (try self.conn.writeConfirmation(
+        self.socket.storage.datagram_out,
+        self.payloadCap(),
+        now,
+    )) orelse return;
     try self.transmit(length);
 }
 
@@ -797,53 +933,68 @@ fn sendConfirmation(self: *Core, now: Conn.Duration) Failure!void {
 fn sendControl(self: *Core, now: Conn.Duration) Failure!void {
     for (self.storage.slots, self.conn.streams) |*slot, *entry| {
         if (!entry.isOpen()) continue;
+        // The flag is cleared only once the frame has left: §8.1 can stop a
+        // packet the budget cannot afford, and a frame that never left must stay
+        // owed or the peer is never told.
         if (slot.owe_reset) {
             if (!self.appHasRoom()) return;
+            if (!try self.sendOwed(.{ .reset_stream = idOf(entry) }, now)) return;
             slot.owe_reset = false;
-            try self.sendOwed(.{ .reset_stream = idOf(entry) }, now);
         }
         if (slot.owe_stop) {
             if (!self.appHasRoom()) return;
+            if (!try self.sendOwed(.{ .stop_sending = idOf(entry) }, now)) return;
             slot.owe_stop = false;
-            try self.sendOwed(.{ .stop_sending = idOf(entry) }, now);
         }
     }
 }
 
 /// One owed frame in its own packet, unless the stream moved past needing it.
-fn sendOwed(self: *Core, owed: Entry, now: Conn.Duration) Failure!void {
-    var writer: quic.Writer = .init(self.storage.scratch);
-    if (try self.rewrite(&writer, owed)) try self.sendApp(writer.written(), owed, now);
+/// False means the packet it needs is bigger than the budget allows now, so the
+/// caller keeps the frame owed.
+fn sendOwed(self: *Core, owed: Entry, now: Conn.Duration) Failure!bool {
+    var writer: quic.Writer = .init(self.socket.storage.scratch);
+    if (!try self.rewrite(&writer, owed)) return true;
+    if (writer.written().len > self.payloadCap()) return false;
+    try self.sendApp(writer.written(), owed, now);
+    return true;
 }
 
 /// §4.2: the window updates the application's reads made due, and the ones
 /// whose newest copy was lost (§13.3). The machine keeps both.
 fn sendFlowControl(self: *Core, now: Conn.Duration) Failure!void {
     if (!self.sentHasRoom(.app)) return;
-    const out = self.storage.datagram_out;
-    const length = (try self.conn.writeFlowControl(self.storage.control, self.storage.scratch, out, now)) orelse return;
+    const storage = &self.socket.storage;
+    const out = storage.datagram_out;
+    const length = (try self.conn.writeFlowControl(
+        storage.control,
+        storage.scratch,
+        out,
+        self.payloadCap(),
+        now,
+    )) orelse return;
     try self.transmit(length);
 }
 
 /// Every stream with bytes or a FIN to send, lost ranges first, packed by the
 /// machine until nothing is left that the peer's credit allows (§4.1, §13.3).
 fn sendStreams(self: *Core, now: Conn.Duration) Failure!void {
-    const out = self.storage.datagram_out;
+    const out = self.socket.storage.datagram_out;
     while (self.sentHasRoom(.app)) {
         var count: usize = 0;
         for (self.conn.streams) |*entry| {
             if (!entry.canSend()) continue;
             if (entry.send.peekSegment(@intCast(out.len)) == null) continue;
-            self.storage.offers[count] = .{ .stream_id = idOf(entry), .length = @intCast(out.len) };
+            self.socket.storage.offers[count] = .{ .stream_id = idOf(entry), .length = @intCast(out.len) };
             count += 1;
         }
         if (count == 0) return;
         const packet = (try self.conn.writeStreams(.{
-            .offers = self.storage.offers[0..count],
-            .frames = self.storage.scratch,
+            .offers = self.socket.storage.offers[0..count],
+            .frames = self.socket.storage.scratch,
             .out = out,
-            .written = self.storage.written,
-            .max_payload = @intCast(out.len),
+            .written = self.socket.storage.written,
+            .max_payload = self.payloadCap(),
             .now = now,
         })) orelse return;
         try self.transmit(packet.length);
@@ -854,7 +1005,7 @@ fn sendStreams(self: *Core, now: Conn.Duration) Failure!void {
 /// send it. The caller checked `appHasRoom`.
 fn sendApp(self: *Core, payload: []const u8, entry: Entry, now: Conn.Duration) Failure!void {
     const number = self.conn.app.?.next_packet_number;
-    const length = try self.conn.writeFrames(.app, payload, self.storage.datagram_out, .data(now));
+    const length = try self.conn.writeFrames(.app, payload, self.socket.storage.datagram_out, .data(now));
     self.claimRecord(number, entry);
     try self.transmit(length);
 }
@@ -865,7 +1016,9 @@ fn sendApp(self: *Core, payload: []const u8, entry: Entry, now: Conn.Duration) F
 /// already recorded in flight (§6 of RFC 9002), so loss recovery sends what it
 /// carried again, and an endpoint that can never send times out idle.
 fn transmit(self: *Core, length: u32) Io.Cancelable!void {
-    self.socket.send(self.io, &self.peer, self.storage.datagram_out[0..length]) catch |err| switch (err) {
+    const socket = self.socket;
+    const out = socket.storage.datagram_out[0..length];
+    socket.socket.send(socket.io, &self.peer, out) catch |err| switch (err) {
         error.Canceled => return error.Canceled,
         else => {},
     };
@@ -879,6 +1032,12 @@ fn onTimers(self: *Core) Io.Cancelable!void {
     if (self.idleDeadline()) |deadline| {
         if (now >= deadline) return self.fail(error.IdleTimeout);
     }
+    // §8.1 and §6.2.2.1 of RFC 9002: a server that cannot afford the packet a
+    // deadline asks for must not spend the deadline either. Firing it without
+    // sending would push the next one out and lose the probe; the idle timer
+    // above still runs, so a blocked connection still dies of silence.
+    const due = self.recovery.deadline(self.conn.recoveryOptions());
+    if (due.kind != .none and !self.recoveryAffordable(due)) return;
     self.pollRecovery(now) catch |err| switch (err) {
         error.Canceled => return error.Canceled,
         else => |e| self.fail(e),
@@ -891,15 +1050,15 @@ fn pollRecovery(self: *Core, now: Conn.Duration) Failure!void {
         .server => .server,
     };
     const options = self.conn.recoveryOptions();
-    const fired = (try self.recovery.poll(now, options, side, &self.events)) orelse return;
+    const fired = (try self.recovery.poll(now, options, side, &self.socket.events)) orelse return;
     // `recovery_spaces` is in `SpaceId` order, as `Conn.Loss.spaces` is.
     const id: Conn.SpaceId = @fromBackingInt(@intCast(fired.space));
     switch (fired.kind) {
         .loss => {
             // A timer's losses are the caller's to hand over: the machine saw
             // the ones an acknowledgment declared, not these (§13.3).
-            self.conn.onPacketsLost(id, self.events.lostPackets());
-            try self.onLost(id, self.events.lostPackets(), now);
+            self.conn.onPacketsLost(id, self.socket.events.lostPackets());
+            try self.onLost(id, self.socket.events.lostPackets(), now);
         },
         .probe => try self.probe(id, fired.probes, now),
     }
@@ -913,9 +1072,11 @@ fn probe(self: *Core, id: Conn.SpaceId, count: u8, now: Conn.Duration) Failure!v
     var sent: u8 = 0;
     while (sent < @max(count, 1)) : (sent += 1) {
         if (!self.sentHasRoom(id)) return;
-        var writer: quic.Writer = .init(self.storage.scratch);
+        var writer: quic.Writer = .init(self.socket.storage.scratch);
         try frame.write(&writer, .ping);
-        const length = try self.conn.writeFrames(id, self.padded(id, &writer), self.storage.datagram_out, .data(now));
+        const payload = self.padded(id, &writer, self.payloadCap()) orelse return;
+        const out = self.socket.storage.datagram_out;
+        const length = try self.conn.writeFrames(id, payload, out, .data(now));
         try self.transmit(length);
     }
 }
@@ -924,25 +1085,43 @@ fn probe(self: *Core, id: Conn.SpaceId, count: u8, now: Conn.Duration) Failure!v
 /// chunks that fit a datagram. The peer drops what it already has (§19.6).
 fn replayCrypto(self: *Core, id: Conn.SpaceId, now: Conn.Duration) Failure!void {
     const bytes = self.conn.replayCrypto(id);
-    const chunk = self.storage.datagram_out.len - crypto_overhead;
     var offset: usize = 0;
-    while (offset < bytes.len) : (offset += chunk) {
+    while (offset < bytes.len) {
         if (!self.sentHasRoom(id)) return;
-        var writer: quic.Writer = .init(self.storage.scratch);
+        // §8.1: the cap shrinks with every packet a replay sends, so it is asked
+        // again here rather than scaled once for the whole flight.
+        // A null budget is no bound of its own, so the buffers are: the frame is
+        // built in the scratch and the packet it becomes is sealed into the
+        // datagram, and both have to hold it. Chunking by the cap alone wrote a
+        // whole 2 KiB replay into a 1500-byte buffer.
+        const cap = self.payloadCap();
+        const out = self.socket.storage.datagram_out;
+        const packet_room: usize = out.len -| packet_overhead;
+        const bound = @min(@as(usize, cap), @min(self.socket.storage.scratch.len, packet_room));
+        const room = bound -| max_crypto_frame_overhead;
+        if (room == 0) return;
+        const chunk = @min(room, bytes.len - offset);
+        var writer: quic.Writer = .init(self.socket.storage.scratch);
         try frame.write(&writer, .{ .crypto = .{
             .offset = offset,
-            .data = bytes[offset..][0..@min(chunk, bytes.len - offset)],
+            .data = bytes[offset..][0..chunk],
         } });
-        const length = try self.conn.writeFrames(id, self.padded(id, &writer), self.storage.datagram_out, .data(now));
+        const payload = self.padded(id, &writer, cap) orelse return;
+        const length = try self.conn.writeFrames(id, payload, out, .data(now));
         try self.transmit(length);
+        offset += chunk;
     }
 }
 
-/// §14.1: an Initial payload grown with PADDING so its datagram reaches 1200.
-fn padded(self: *Core, id: Conn.SpaceId, writer: *const quic.Writer) []const u8 {
+/// §14.1: an Initial payload grown with PADDING so its datagram reaches 1200, or
+/// null when the packet could not be built within `cap`. A short Initial is
+/// one the peer drops, so not sending it is the only honest answer.
+fn padded(self: *Core, id: Conn.SpaceId, writer: *const quic.Writer, cap: u32) ?[]const u8 {
+    if (writer.pos > cap) return null;
     if (id != .initial or writer.pos >= initial_payload_floor) return writer.written();
-    @memset(self.storage.scratch[writer.pos..initial_payload_floor], 0);
-    return self.storage.scratch[0..initial_payload_floor];
+    if (cap < initial_payload_floor) return null;
+    @memset(self.socket.storage.scratch[writer.pos..initial_payload_floor], 0);
+    return self.socket.storage.scratch[0..initial_payload_floor];
 }
 
 /// Send a lost 1-RTT packet's owed frame again, in one new packet, under the
@@ -950,15 +1129,37 @@ fn padded(self: *Core, id: Conn.SpaceId, writer: *const quic.Writer) []const u8 
 fn resend(self: *Core, number: u64, now: Conn.Duration) Failure!void {
     const index = self.findRecord(number) orelse return;
     const entry = self.storage.records[index].entry.?;
+    var writer: quic.Writer = .init(self.socket.storage.scratch);
+    const needed = try self.rewrite(&writer, entry);
+    // The record is this frame's only memory of the packet that carried it, so
+    // it is cleared only once the frame is sent again or handed back below.
     self.storage.records[index] = .{};
-    var writer: quic.Writer = .init(self.storage.scratch);
-    if (!try self.rewrite(&writer, entry)) return;
+    if (!needed) return;
+    // §8.1: a packet the budget cannot afford is not sent, and the frame goes
+    // back to the slot that owed it rather than to a record no flush reads.
+    if (writer.written().len > self.payloadCap()) return self.reowe(entry);
     // The lost packet left the sent table and its record is free again.
     assert(self.appHasRoom());
     const fresh = self.conn.app.?.next_packet_number;
-    const length = try self.conn.writeFrames(.app, writer.written(), self.storage.datagram_out, .data(now));
+    const length = try self.conn.writeFrames(.app, writer.written(), self.socket.storage.datagram_out, .data(now));
     self.storage.records[index] = .{ .packet_number = fresh, .entry = entry };
     try self.transmit(length);
+}
+
+/// Hand a lost frame back to the slot that owed it, when §8.1's budget could not
+/// afford its packet. The slot's flag is where a frame that has not left is
+/// remembered, and `sendControl` packs it again on the next flush.
+fn reowe(self: *Core, owed: Entry) void {
+    const id = switch (owed) {
+        .reset_stream => |value| value,
+        .stop_sending => |value| value,
+    };
+    const stream = self.conn.stream(id) orelse return;
+    const slot = &self.storage.slots[self.indexOf(stream)];
+    switch (owed) {
+        .reset_stream => slot.owe_reset = true,
+        .stop_sending => slot.owe_stop = true,
+    }
 }
 
 /// Write `entry` again if it still means something, and say whether it did.
@@ -997,11 +1198,12 @@ fn writeStop(writer: *quic.Writer, entry: *Conn.Stream) Failure!bool {
 
 /// End the connection over `err`, telling the peer why when there is a peer
 /// left to tell.
-fn fail(self: *Core, err: Failure) void {
+pub fn fail(self: *Core, err: Failure) void {
     if (self.phase == .closed) return;
     switch (err) {
-        // §10.2.2 and §10.1: a draining or idle connection sends nothing.
-        error.ConnectionClosed, error.IdleTimeout => {},
+        // §10.2.2, §10.1, and §6.2: a draining connection, an idle one, and a
+        // failed attempt all send nothing.
+        error.ConnectionClosed, error.IdleTimeout, error.VersionNegotiation => {},
         else => self.sendClose(.{ .error_code = self.transportCode(err) }),
     }
     self.end(err);
@@ -1010,11 +1212,22 @@ fn fail(self: *Core, err: Failure) void {
 /// Seal and send one CONNECTION_CLOSE, best effort: the connection is over
 /// whether or not it leaves.
 fn sendClose(self: *Core, args: Conn.Close) void {
-    const out = self.storage.datagram_out;
-    const length = self.conn.close(args, self.storage.scratch, out, self.clock()) catch return;
-    self.socket.send(self.io, &self.peer, out[0..length]) catch |err| switch (err) {
+    const out = self.socket.storage.datagram_out;
+    // §8.1 has no exception for CONNECTION_CLOSE: a packet the budget cannot
+    // afford is not sent, and the peer's idle timeout ends the connection
+    // instead. A peer that cannot be reached is not made reachable by one more
+    // packet.
+    const sealed = self.conn.close(
+        args,
+        self.socket.storage.scratch,
+        out,
+        self.payloadCap(),
+        self.clock(),
+    ) catch return;
+    const length = sealed orelse return;
+    self.socket.socket.send(self.socket.io, &self.peer, out[0..length]) catch |err| switch (err) {
         // Not swallowed: the task's next cancelation point sees it again.
-        error.Canceled => self.io.recancel(),
+        error.Canceled => self.socket.io.recancel(),
         else => {},
     };
 }
@@ -1022,40 +1235,30 @@ fn sendClose(self: *Core, args: Conn.Close) void {
 /// Record the failure and wake every waiter, so each one returns it.
 fn end(self: *Core, err: Failure) void {
     assert(self.phase != .closed);
+    self.socket.unregister(self);
     self.failure = err;
     self.phase = .closed;
-    self.changed.broadcast(self.io);
-    self.wake.signal(self.io);
-    for (self.storage.slots) |*slot| slot.changed.broadcast(self.io);
+    self.socket.changed.broadcast(self.socket.io);
+    self.socket.wake.signal(self.socket.io);
+    for (self.storage.slots) |*slot| slot.changed.broadcast(self.socket.io);
+    self.socket.closed(self);
 }
 
 /// §20.1: the transport error code a failure closes the connection with.
 fn transportCode(self: *Core, err: Failure) u64 {
-    const code: error_code.Transport = switch (err) {
-        error.HandshakeFailed => return if (self.conn.tls) |tls| tls.errorCode() else 0x01,
-        error.FlowControl => .flow_control_error,
-        error.StreamLimit => .stream_limit_error,
-        error.StreamState => .stream_state_error,
-        error.FinalSize => .final_size_error,
-        error.TransportParameter => .transport_parameter_error,
-        error.ProtocolViolation, error.WrongFrameSpace, error.NonMinimalFrameType => .protocol_violation,
-        error.UnknownFrameType,
-        error.InvalidFrameType,
-        error.InvalidAckRange,
-        error.InvalidRetirePriorTo,
-        error.EmptyToken,
-        error.StreamCountTooLarge,
-        => .frame_encoding_error,
-        else => .internal_error,
-    };
-    return code.toInt();
+    // The handshake is the one failure whose code only the driver knows: it is
+    // CRYPTO_ERROR plus the TLS alert.
+    if (err == error.HandshakeFailed) {
+        return if (self.conn.tls) |tls| tls.errorCode() else error_code.Transport.internal_error.toInt();
+    }
+    return error_code.forConnectionError(err).toInt();
 }
 
 // -- Bookkeeping -----------------------------------------------------------
 
 /// Nanoseconds since `init`, the clock the machine is handed.
 fn clock(self: *const Core) Conn.Duration {
-    const elapsed = self.origin.durationTo(Io.Timestamp.now(self.io, .awake));
+    const elapsed = self.socket.origin.durationTo(Io.Timestamp.now(self.socket.io, .awake));
     return @intCast(@max(elapsed.nanoseconds, 0));
 }
 
@@ -1077,12 +1280,76 @@ fn idleDeadline(self: *const Core) ?Conn.Duration {
 fn nextTimeout(self: *Core) Io.Timeout {
     var at = self.idleDeadline();
     const due = self.recovery.deadline(self.conn.recoveryOptions());
-    if (due.kind != .none) at = if (at) |idle| @min(idle, due.at) else due.at;
+    // §6.2.2.1 of RFC 9002: a deadline this connection cannot act on must not
+    // wake it either. Without this, `turn` hands the sender an expired timer
+    // every pass and it wakes in a tight loop with nothing to send.
+    if (due.kind != .none and self.recoveryAffordable(due)) {
+        at = if (at) |idle| @min(idle, due.at) else due.at;
+    }
     const deadline = at orelse return .none;
     return .{ .deadline = .{
-        .raw = self.origin.addDuration(.fromNanoseconds(@intCast(deadline))),
+        .raw = self.socket.origin.addDuration(.fromNanoseconds(@intCast(deadline))),
         .clock = .awake,
     } };
+}
+
+/// §8.1: the payload bytes one more packet may carry. The output buffer bounds
+/// it, and while the peer's address is unvalidated so does the three-times
+/// budget: a packet's header, packet number, and tag are charged against the
+/// same budget, so the cap keeps `packet_overhead` for them. A budget that
+/// cannot pay for even that much is zero, which every writer refuses.
+///
+/// A null budget means §8.1 does not limit this endpoint — a client, or a
+/// server whose peer has proved it can receive — and the datagram is still the
+/// bound, less the same framing. It is never "no limit at all": a writer that
+/// read it that way built a packet larger than the buffer it had, which is a
+/// flush that fails with NoSpace and a connection that dies.
+fn payloadCap(self: *const Core) u32 {
+    return capFor(self.conn.amplificationBudget(), self.socket.storage.datagram_out.len);
+}
+
+/// The cap itself, split out so a test can pin both directions without standing
+/// up a socket. Null is "§8.1 does not apply", and the answer is the datagram
+/// less the packet's own framing — never the widest u32: the framing is charged
+/// to the packet whether or not a budget paid for it, and a cap that forgot it
+/// let a writer build a payload the seal then refused. A message larger than one
+/// datagram is chunked by whoever holds the buffers, not written whole. A budget
+/// whose framing cannot fit even an empty payload is zero, which every writer
+/// refuses.
+fn capFor(budget: ?u64, datagram: usize) u32 {
+    const allowed: u64 = budget orelse datagram;
+    const room = @min(@as(u64, datagram), allowed);
+    if (room <= packet_overhead) return 0;
+    return @intCast(room - packet_overhead);
+}
+
+/// §8.1: whether a recovery deadline's packet fits the budget. False means the
+/// deadline is not armed and not fired, because a probe that cannot leave is
+/// worse than a probe deferred: §6.2.2.1 asks a blocked server not to probe.
+///
+/// A deadline this endpoint may act on is the common case, and an unvalidated
+/// server's budget grows with every datagram the peer sends, so waiting is
+/// waiting on the peer, not a stall.
+fn recoveryAffordable(self: *const Core, due: RecoveryDriver.Deadline) bool {
+    const space: Conn.SpaceId = @fromBackingInt(@intCast(due.space));
+    return recoveryFits(self.conn.amplificationBudget(), self.socket.storage.datagram_out.len, space);
+}
+
+/// Whether a probe in `space` fits `budget`, split out for the test below.
+///
+/// The minimums are the writers' own, not an estimate: the cap is the one
+/// `capFor` hands them, an Initial needs §14.1's payload floor because a shorter
+/// packet is dropped, a Handshake probe prefers the CRYPTO replay, whose first
+/// frame needs room for its own fields, and a 1-RTT probe is a one-byte PING.
+/// A deadline that passed a looser check would be spent on a packet nobody
+/// sent, which is a PTO burned.
+fn recoveryFits(budget: ?u64, datagram: usize, space: Conn.SpaceId) bool {
+    const cap = capFor(budget, datagram);
+    return switch (space) {
+        .initial => cap >= initial_payload_floor,
+        .handshake => cap > max_crypto_frame_overhead,
+        .app => cap > 0,
+    };
 }
 
 /// Room for one more tracked 1-RTT packet carrying an owed frame: a sent-table
@@ -1152,7 +1419,9 @@ const TransportParameters = quic.TransportParameters;
 const LossFixture = struct {
     threaded: Io.Threaded = undefined,
     observer: Io.net.Socket = undefined,
+    socket: Socket = undefined,
     core: Core = undefined,
+    core_conn: Conn = undefined,
     server: Conn = undefined,
     client_stub: quic.handshake.Stub = undefined,
     server_stub: quic.handshake.Stub = undefined,
@@ -1165,9 +1434,16 @@ const LossFixture = struct {
     lost: [8]Recovery.SentPacket = undefined,
     send_buffer: [64]u8 = undefined,
     recv_buffer: [64]u8 = undefined,
-    stream_slots: [1]quic.StreamTable.Slot = undefined,
+    server_send_buffer: [64]u8 = undefined,
+    server_recv_buffer: [64]u8 = undefined,
+    server_send_buffer_b: [64]u8 = undefined,
+    server_recv_buffer_b: [64]u8 = undefined,
+    stream_slots: [1]StreamTable.Slot = undefined,
     streams: [1]Conn.Stream = undefined,
+    server_stream_slots: [2]StreamTable.Slot = undefined,
+    server_streams: [2]Conn.Stream = undefined,
     datagram_in: [1500]u8 = undefined,
+    opening_ids: [40]u8 = undefined,
     datagram_out: [1500]u8 = undefined,
     plaintext: [1500]u8 = undefined,
     scratch: [1500]u8 = undefined,
@@ -1178,10 +1454,13 @@ const LossFixture = struct {
     written: [Conn.stream_frames_per_packet]Conn.Written = undefined,
     slots: [1]Slot = undefined,
     records: [8]Record = undefined,
-    parameter_bytes: [3][64]u8 = undefined,
+    parameter_bytes: [2][64]u8 = undefined,
 
-    const client_id = [_]u8{0xc1};
-    const server_id = [_]u8{0x5e};
+    // Storage, not constants: `Conn` borrows these for the life of the test, so
+    // they have to outlive `init`'s frame. As locals they were read from a dead
+    // stack frame that happened not to have been overwritten yet.
+    client_id: [1]u8 = undefined,
+    server_id: [1]u8 = undefined,
     const secrets: [4][32]u8 = .{ @splat(0x11), @splat(0x22), @splat(0x33), @splat(0x44) };
 
     fn loss(self: *LossFixture, side: usize, shared: *Recovery) Conn.Loss {
@@ -1195,9 +1474,10 @@ const LossFixture = struct {
         };
     }
 
-    fn storage(self: *LossFixture) Storage {
+    fn socketStorage(self: *LossFixture) Socket.Storage {
         return .{
             .datagram_in = &self.datagram_in,
+            .opening_ids = &self.opening_ids,
             .datagram_out = &self.datagram_out,
             .plaintext = &self.plaintext,
             .scratch = &self.scratch,
@@ -1206,6 +1486,11 @@ const LossFixture = struct {
             .control = &self.control,
             .offers = &self.offers,
             .written = &self.written,
+        };
+    }
+
+    fn storage(self: *LossFixture) Storage {
+        return .{
             .streams = &self.streams,
             .slots = &self.slots,
             .records = &self.records,
@@ -1234,6 +1519,8 @@ const LossFixture = struct {
     }
 
     fn init(self: *LossFixture) !void {
+        self.client_id = .{0xc1};
+        self.server_id = .{0x5e};
         self.threaded = .init(testing.allocator, .{});
         errdefer self.threaded.deinit();
         const io = self.threaded.io();
@@ -1244,52 +1531,89 @@ const LossFixture = struct {
         errdefer socket.close(io);
 
         // Each stub stands in for TLS: the same secrets on both ends, and the
-        // other end's transport parameters. The server grants one stream.
-        const client_parameters = self.encode(0, .client, .{ .initial_source_connection_id = &client_id });
+        // other end's transport parameters. The server grants one stream of
+        // each kind, and a 64-byte window on one.
+        const client_parameters = self.encode(0, .client, .{ .initial_source_connection_id = &self.client_id });
         const both: quic.handshake.Secrets = .{ .client = &secrets[0], .server = &secrets[1] };
         const app: quic.handshake.Secrets = .{ .client = &secrets[2], .server = &secrets[3] };
         const server_parameters = self.encode(1, .server, .{
-            .original_destination_connection_id = &server_id,
-            .initial_source_connection_id = &server_id,
-            .initial_max_data = 64,
+            .original_destination_connection_id = &self.server_id,
+            .initial_source_connection_id = &self.server_id,
+            // Room for the 64-byte ring and a frame header: the connection
+            // window is spent on headers too, so exactly 64 would split the
+            // write across two packets.
+            .initial_max_data = 256,
             .initial_max_stream_data_bidi_remote = 64,
+            .initial_max_stream_data_uni = 64,
             .initial_max_streams_bidi = 1,
+            .initial_max_streams_uni = 1,
         });
         self.client_stub = .{ .handshake_secrets = both, .app_secrets = app, .peer_parameters = server_parameters };
         self.server_stub = .{ .handshake_secrets = both, .app_secrets = app, .peer_parameters = client_parameters };
 
         self.streams = .{.{ .send_buffer = &self.send_buffer, .recv_buffer = &self.recv_buffer }};
-        self.core.init(.{
+        // The server's window is what the client may send it, so the bytes a
+        // test writes from the client land in the server's ring. One stream of
+        // each kind needs one entry each.
+        self.server_streams = .{
+            .{
+                .send_buffer = &self.server_send_buffer,
+                .recv_buffer = &self.server_recv_buffer,
+                .recv_limit_bytes = 64,
+            },
+            .{
+                .send_buffer = &self.server_send_buffer_b,
+                .recv_buffer = &self.server_recv_buffer_b,
+                .recv_limit_bytes = 64,
+            },
+        };
+        self.socket.init(.{
             .io = io,
             .socket = socket,
-            .peer = self.observer.address,
-            .storage = self.storage(),
+            .connections = (&self.core)[0..1],
+            .capacity = 1,
+            .storage = self.socketStorage(),
             .events = .init(&self.acked, &self.lost),
+            .seed = 0x5EED,
+            .id_len = 1,
+        });
+        self.core.init(.{
+            .socket = &self.socket,
+            .peer = self.observer.address,
+            .conn = &self.core_conn,
+            .storage = self.storage(),
             .loss = self.loss(0, &self.client_loss),
             .idle_timeout_ms = 0,
             .pool = no_pool,
             .peer_streams = .{},
         });
-        var config = Conn.clientConfig(&server_id, &client_id, self.loss(0, &self.client_loss));
+        var config = Conn.clientConfig(&self.server_id, &self.client_id, self.loss(0, &self.client_loss));
         config.tls = self.client_stub.driver();
         config.transport_parameters = client_parameters;
         config.stream_slots = &self.stream_slots;
         config.streams = &self.streams;
-        self.core.conn = .init(config);
+        self.core.conn.* = .init(config);
         try self.core.conn.installSpaces();
+        // The fixture builds its machine by hand rather than through `begin`,
+        // so it registers the same connection ID by hand too.
+        self.socket.register(&self.core, &self.client_id);
         self.core.phase = .established;
 
         self.server = .init(.{
             .role = .server,
             .loss = self.loss(1, &self.server_loss),
-            .original_destination_connection_id = &server_id,
-            .destination_connection_id = &client_id,
-            .source_connection_id = &server_id,
+            .original_destination_connection_id = &self.server_id,
+            .destination_connection_id = &self.client_id,
+            .source_connection_id = &self.server_id,
             .tls = self.server_stub.driver(),
-            .transport_parameters = self.encode(2, .server, .{
-                .original_destination_connection_id = &server_id,
-                .initial_source_connection_id = &server_id,
-            }),
+            .stream_slots = &self.server_stream_slots,
+            .streams = &self.server_streams,
+            .max_streams_bidi = 1,
+            .max_streams_uni = 1,
+            .receive_limit = 256,
+            // The same bytes the client's stub was handed, so the fixture cannot
+            // advertise one window and hold another.
+            .transport_parameters = server_parameters,
         });
         try self.server.installSpaces();
     }
@@ -1302,6 +1626,15 @@ const LossFixture = struct {
         self.* = undefined;
     }
 
+    /// Send what the core owes, and feed back what the server acknowledges.
+    fn exchange(self: *LossFixture, io: Io) !void {
+        _ = try self.core.turn();
+        var datagram: [1500]u8 = undefined;
+        const timeout: Io.Timeout = .{ .duration = .{ .raw = .fromSeconds(1), .clock = .awake } };
+        const message = try self.observer.receiveTimeout(io, &datagram, timeout);
+        try self.acknowledge(message.data);
+    }
+
     /// Hand the server a datagram, and the core what the server acknowledges.
     fn acknowledge(self: *LossFixture, datagram: []u8) !void {
         var plaintext: [1500]u8 = undefined;
@@ -1312,13 +1645,460 @@ const LossFixture = struct {
         var report: Recovery.Events = .init(&acked, &lost);
         _ = try self.server.feed(datagram, &plaintext, &frames, &events, &report, 0);
         var ack: [64]u8 = undefined;
-        const length = try self.server.writeAck(.app, &ack, 0);
+        const length = (try self.server.writeAck(.app, &ack, @intCast(ack.len), 0)).?;
         self.core.onDatagram(ack[0..length]);
     }
 };
 
 /// File scope: the fixture holds two machines, which must not move.
 var loss_fixture: LossFixture = .{};
+var reclaim_fixture: LossFixture = .{};
+
+test "the loss fixture owns the connection IDs its machines borrow" {
+    const f = &loss_fixture;
+    f.* = .{};
+    try f.init();
+    defer f.deinit();
+
+    // `Conn` borrows these for the life of the connection, so they must be
+    // storage the fixture owns: both machines' destination and source IDs
+    // point at these fields, not at anything with a shorter lifetime.
+    try testing.expectEqual(@intFromPtr(&f.server_id[0]), @intFromPtr(f.core.conn.destination_connection_id.ptr));
+    try testing.expectEqual(@intFromPtr(&f.client_id[0]), @intFromPtr(f.core.conn.source_connection_id.ptr));
+    try testing.expectEqual(@intFromPtr(&f.client_id[0]), @intFromPtr(f.server.destination_connection_id.ptr));
+    try testing.expectEqual(@intFromPtr(&f.server_id[0]), @intFromPtr(f.server.source_connection_id.ptr));
+}
+
+/// The handle above the core. These tests drive `Stream.write`, because that is
+/// what registers on the condition in production; the core alone cannot show
+/// the call site they pin.
+const Stream = @import("../io.zig").Stream;
+
+/// An `Io` that is the real one with one entry changed: a `futexWait` on the one
+/// futex a test names is held after it wakes, until the test lets it go. That is
+/// the boundary `Io.Condition` crosses between its wake and consuming the
+/// signal, and there is no other place to stand on it: the waiter is inside
+/// `wait`, with the connection's mutex already let go.
+///
+/// Every other entry is the real vtable's, handed the real userdata, so nothing
+/// but the watched wait changes and the code under test cannot tell this is here.
+const GatedIo = struct {
+    real: Io = undefined,
+    vtable: Io.VTable = undefined,
+    /// The futex whose waits are held, or null for none.
+    watched: ?*const u32 = null,
+    /// Waiters that have entered the watched wait, so a signal can find them.
+    parked: std.atomic.Value(u32) = .init(0),
+    /// Waiters that woke and are held before consuming their signal.
+    held: std.atomic.Value(u32) = .init(0),
+    /// The test's hand on the held waiters: releasing bumps it.
+    gate: std.atomic.Value(u32) = .init(0),
+
+    /// This fake's vtable over the real userdata: every entry but the watched
+    /// wait is the real implementation, and it needs the pointer it was built
+    /// with. `self` is the file-scope `gated`, which the override also uses.
+    fn io(self: *GatedIo) Io {
+        return .{ .userdata = self.real.userdata, .vtable = &self.vtable };
+    }
+
+    fn wait(_: ?*anyopaque, ptr: *const u32, expected: u32, timeout: Io.Timeout) Io.Cancelable!void {
+        const self = &gated;
+        const watched = self.watched orelse return self.real.futexWaitTimeout(u32, ptr, expected, timeout);
+        if (ptr != watched) return self.real.futexWaitTimeout(u32, ptr, expected, timeout);
+        // A condition registers its waiter before it unlocks and gets here, so
+        // a broadcast from this point finds it. That is the order a test needs.
+        self.announce(&self.parked);
+        try self.real.futexWaitTimeout(u32, ptr, expected, timeout);
+        // Woken, and not yet consumed: hold until the test says go. The gate is
+        // read before the hold is announced, because the test releases it as
+        // soon as it sees the hold: a version read after that would match the
+        // release and sleep through it.
+        const version = self.gate.load(.acquire);
+        self.announce(&self.held);
+        while (self.gate.load(.acquire) == version) try self.real.futexWait(u32, &self.gate.raw, version);
+    }
+
+    /// Bump `counter` and wake whoever waits for it, which is the test.
+    fn announce(self: *GatedIo, counter: *std.atomic.Value(u32)) void {
+        _ = counter.fetchAdd(1, .release);
+        self.real.futexWake(u32, &counter.raw, 1);
+    }
+
+    /// Let every held waiter go.
+    fn release(self: *GatedIo) void {
+        self.announce(&self.gate);
+    }
+
+    /// Put the real vtable in place with the watched wait replaced.
+    fn arm(real: Io, watched: *const u32) void {
+        gated = .{ .real = real, .watched = watched, .vtable = real.vtable.* };
+        gated.vtable.futexWait = wait;
+    }
+};
+
+/// File scope: where the fake in `GatedIo.arm` lives, so the pointer it hands
+/// out outlives the test's stack.
+var gated: GatedIo = .{};
+
+/// Wait until `counter` leaves `from`. The gated `Io` wakes on every bump, and a
+/// bump between the load and the wait makes the wait return at once.
+///
+/// Bounded: if the writer never gets there the fixture broke, and a test that
+/// hangs is worse than one that fails.
+fn awaitCounter(io: Io, counter: *std.atomic.Value(u32), from: u32) !void {
+    const deadline = Io.Clock.Timestamp.fromNow(io, .{ .raw = .fromSeconds(5), .clock = .awake });
+    while (counter.load(.acquire) == from) {
+        try io.futexWaitTimeout(u32, &counter.raw, from, .{ .deadline = deadline });
+        if (counter.load(.acquire) == from and deadline.untilNow(io).raw.nanoseconds >= 0) {
+            return error.TestUnexpectedResult;
+        }
+    }
+}
+
+/// A writer parked in its stream's condition and held after the wake that frees
+/// the ring, on a slot production reclamation has already freed.
+const Suspended = struct {
+    io: Io,
+    writer: Io.Future(Stream.WriteError!usize),
+    slot: *Slot,
+};
+
+/// Steps 1 to 4: fill the send ring so `Stream.write` parks, let the peer
+/// acknowledge the bytes, hold the writer after its wake but before it consumes
+/// the signal, then finish the stream, acknowledge that, and release the handle.
+fn parkWriter(real: Io, f: *LossFixture) !Suspended {
+    // A one-way stream this endpoint opened: the send half is the whole stream,
+    // so only its FIN has to be acknowledged before the slot can go back.
+    const id = (stream_id.Kind{ .initiator = .client, .direction = .uni }).at(0) catch unreachable;
+    const entry = try f.core.conn.openStream(id);
+    const index = f.core.indexOf(entry);
+    const handle = f.core.hold(index);
+    const slot = &f.core.storage.slots[index];
+    const stream: Stream = .{
+        .core = &f.core,
+        .index = index,
+        .generation = handle.generation,
+        .connection_generation = f.core.generation,
+        .id = handle.id,
+    };
+
+    // The core's broadcasts go through the same `Io` as the waiter's park, so
+    // the wake the test holds is the production one.
+    GatedIo.arm(real, &slot.changed.epoch.raw);
+    const io = gated.io();
+    f.core.socket.io = io;
+
+    // 1. Fill the ring, so the next write has nowhere to put a byte and parks.
+    const payload = @as([64]u8, @splat(0x5a));
+    try testing.expectEqual(f.send_buffer.len, payload.len);
+    try testing.expectEqual(payload.len, try stream.tryWrite(io, &payload));
+    var writer = try io.concurrent(Stream.write, .{ stream, io, "x" });
+    errdefer _ = writer.cancel(io) catch {};
+    try awaitCounter(io, &gated.parked, 0);
+
+    {
+        try f.core.socket.mutex.lock(io);
+        defer f.core.socket.mutex.unlock(io);
+
+        // 2. Peer progress frees ring space and broadcasts: the writer's wake.
+        try f.exchange(io);
+
+        // 3. It woke, and has not consumed the signal yet.
+        try awaitCounter(io, &gated.held, 0);
+
+        // 4. FIN, its acknowledgment, then the release. Both halves are over,
+        //    so the `reclaim` in `release` is the call that frees the slot.
+        f.core.finishSending(index);
+        try f.exchange(io);
+        f.core.release(index);
+        try testing.expectEqual(Handle.none, slot.handle);
+
+        // The bookkeeping reset; the condition a waiter is still registered on
+        // did not, because it has a signal left to consume.
+        const state = slot.changed.state.load(.monotonic);
+        try testing.expectEqual(@as(u16, 1), state.waiters);
+        try testing.expectEqual(@as(u16, 1), state.signals);
+    }
+
+    return .{ .io = io, .writer = writer, .slot = slot };
+}
+
+/// A condition with nothing left registered on it, and no signal stuck in it.
+fn expectSettled(slot: *Slot) !void {
+    const state = slot.changed.state.load(.monotonic);
+    try testing.expectEqual(@as(u16, 0), state.waiters);
+    try testing.expectEqual(@as(u16, 0), state.signals);
+}
+
+test "RFC 9000 §6.2 and §17.2.5, only a Retry or a Version Negotiation is intercepted" {
+    const dcid = [_]u8{ 0x91, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98 };
+    const scid = [_]u8{ 0x99, 0x9a };
+
+    // §17.2: an ordinary Initial is a packet the walk sees, not an answer.
+    var initial: [64]u8 = undefined;
+    var writer: quic.Writer = .init(&initial);
+    _ = try quic.packet.writeLong(&writer, .{
+        .kind = .initial,
+        .destination_connection_id = &dcid,
+        .source_connection_id = &scid,
+        .packet_number_len = 1,
+        .body_len = 32,
+    });
+    try testing.expect(setupResponse(writer.written()) == null);
+
+    // §6.2: a Version Negotiation packet, which carries no version and no type.
+    var negotiation: [64]u8 = undefined;
+    writer = .init(&negotiation);
+    try quic.packet.writeVersionNegotiation(&writer, .{
+        .destination_connection_id = &scid,
+        .source_connection_id = &dcid,
+        .versions = &.{.v1},
+    });
+    try testing.expect(setupResponse(writer.written()).? == .version_negotiation);
+
+    // §17.2.5: a Retry, tagged against the connection ID the client invented.
+    var retry: [128]u8 = undefined;
+    const length = try quic.connection_setup.Retry.write(&retry, &dcid, .{
+        .destination_connection_id = &scid,
+        .source_connection_id = &dcid,
+        .token = "t",
+    });
+    try testing.expect(setupResponse(retry[0..length]).? == .retry);
+
+    // RFC 9369 §3.2: version 2 puts Retry at 0b00, where version 1 has Initial.
+    // The bits alone name no packet type: the version in the header decides.
+    var v2_retry: [128]u8 = undefined;
+    const v2_length = try quic.connection_setup.Retry.write(&v2_retry, &dcid, .{
+        .version = .v2,
+        .destination_connection_id = &scid,
+        .source_connection_id = &dcid,
+        .token = "t",
+    });
+    try testing.expect(setupResponse(v2_retry[0..v2_length]).? == .retry);
+
+    // Anything the parser cannot read is the walk's business, not this one's.
+    try testing.expect(setupResponse(&.{}) == null);
+    try testing.expect(setupResponse(&.{ 0x00, 0x01, 0x02 }) == null);
+}
+
+test "RFC 9000 §17.2.5.2, a Retry the client must discard leaves the attempt alone" {
+    const f = &loss_fixture;
+    f.* = .{};
+    try f.init();
+    defer f.deinit();
+
+    f.core.phase = .handshaking;
+    var retry_storage: [256]u8 = undefined;
+    f.core.conn.retry_storage = &retry_storage;
+    const original = f.core.conn.destination_connection_id;
+    const original_token = f.core.conn.token;
+
+    // A correctly addressed Retry with one bit of its tag flipped: "Clients MUST
+    // discard Retry packets that have a Retry Integrity Tag that cannot be
+    // validated." Discarded means the name and token are untouched, and the
+    // connection is not closed.
+    const retry_scid = [_]u8{ 0x7e, 0x7f };
+    var bytes: [256]u8 = undefined;
+    const length = try quic.connection_setup.Retry.write(&bytes, original, .{
+        .destination_connection_id = f.core.conn.source_connection_id,
+        .source_connection_id = &retry_scid,
+        .token = "retry-token",
+    });
+    bytes[length - 1] ^= 0x01;
+    f.core.onDatagram(bytes[0..length]);
+
+    try testing.expectEqualSlices(u8, original, f.core.conn.destination_connection_id);
+    try testing.expectEqualStrings(original_token, f.core.conn.token);
+    try testing.expect(f.core.phase != .closed);
+}
+
+test "RFC 9000 §6.2, a Version Negotiation packet with no common version ends the attempt" {
+    const f = &loss_fixture;
+    f.* = .{};
+    try f.init();
+    defer f.deinit();
+
+    f.core.phase = .handshaking;
+    var bytes: [64]u8 = undefined;
+    var writer: quic.Writer = .init(&bytes);
+    try quic.packet.writeVersionNegotiation(&writer, .{
+        .destination_connection_id = f.core.conn.source_connection_id,
+        .source_connection_id = f.core.conn.destination_connection_id,
+        // A version this build has never heard of, and not the one it chose.
+        .versions = &.{@fromBackingInt(@intCast(0x0a0a0a0a))},
+    });
+    f.core.onDatagram(writer.written());
+
+    // §6.2: the client abandons the attempt. Nothing goes on the wire, because
+    // the connection never existed.
+    try testing.expectEqual(Core.Phase.closed, f.core.phase);
+    try testing.expect(f.core.failure == error.VersionNegotiation);
+}
+
+test "RFC 9000 §17.2.5, a Retry reaches the client through the endpoint's peek" {
+    const f = &loss_fixture;
+    f.* = .{};
+    try f.init();
+    defer f.deinit();
+
+    // The fixture leaves its machine established; a Retry answers an attempt, so
+    // put it back to one and give it the storage the endpoint reserves.
+    f.core.phase = .handshaking;
+    // The same reservation `Sizing` makes for a client core.
+    var retry_storage: [256]u8 = undefined;
+    f.core.conn.retry_storage = &retry_storage;
+
+    // §17.2.5.1: the tag covers the connection ID the client invented, which is
+    // still the one it is addressing until a Retry arrives.
+    const retry_scid = [_]u8{ 0x7a, 0x7b, 0x7c, 0x7d };
+    var bytes: [256]u8 = undefined;
+    const length = try quic.connection_setup.Retry.write(
+        &bytes,
+        f.core.conn.destination_connection_id,
+        .{
+            .destination_connection_id = f.core.conn.source_connection_id,
+            .source_connection_id = &retry_scid,
+            .token = "retry-token",
+        },
+    );
+
+    f.core.onDatagram(bytes[0..length]);
+
+    // §17.2.5.3: the attempt continues under the name the server chose and the
+    // token it gave. The phase is not the assertion here — the fixture's machine
+    // already holds both key spaces, so `settle` promotes it either way.
+    try testing.expectEqualSlices(u8, &retry_scid, f.core.conn.destination_connection_id);
+    try testing.expectEqualStrings("retry-token", f.core.conn.token);
+}
+
+test "RFC 9369 §4.1, a version 2 Retry reaches a version 2 client and replays its ClientHello" {
+    const f = &loss_fixture;
+    f.* = .{};
+    try f.init();
+    defer f.deinit();
+    const io = f.threaded.io();
+
+    // The fixture's machine speaks version 1. This attempt is version 2, which
+    // is what a client that took `.negotiate` from a Version Negotiation
+    // packet builds. The Initial keys are still version 1's until the Retry
+    // rekeys them, which is exactly what this test watches happen.
+    f.core.phase = .handshaking;
+    f.core.conn.version = .v2;
+
+    // A ClientHello for the Retry to make this endpoint send again.
+    var sent: [32]u8 = undefined;
+    f.core.conn.crypto_sent[0].bytes = &sent;
+    var stub: quic.handshake.Stub = .{
+        .outbox = &.{.{ .level = .initial, .bytes = "ClientHello" }},
+    };
+    f.core.conn.tls = stub.driver();
+    _ = (try f.core.conn.writeHandshake(&f.scratch, &f.datagram_out, f.datagram_out.len, 0)).?;
+    try testing.expectEqualStrings("ClientHello", f.core.conn.replayCrypto(.initial));
+
+    // The Retry names the name the client invented, and its tag is version
+    // 2's (§3.3.3), as is the type bit that says Retry (§3.2).
+    var retry_storage: [256]u8 = undefined;
+    f.core.conn.retry_storage = &retry_storage;
+    const retry_scid = [_]u8{ 0x7a, 0x7b, 0x7c, 0x7d };
+    var bytes: [256]u8 = undefined;
+    const length = try quic.connection_setup.Retry.write(
+        &bytes,
+        f.core.conn.destination_connection_id,
+        .{
+            .version = .v2,
+            .destination_connection_id = f.core.conn.source_connection_id,
+            .source_connection_id = &retry_scid,
+            .token = "retry-token",
+        },
+    );
+
+    // Before `setupResponse` read the type bits by version, this Retry read as
+    // an Initial, went to the walk, and failed the attempt on
+    // WrongPacketType. It is intercepted now, accepted, and the ClientHello
+    // goes out again under the token and the name the Retry chose.
+    f.core.onDatagram(bytes[0..length]);
+    try testing.expect(f.core.phase != .closed);
+    try testing.expectEqualSlices(u8, &retry_scid, f.core.conn.destination_connection_id);
+    try testing.expectEqualStrings("retry-token", f.core.conn.token);
+
+    var replayed: [1500]u8 = undefined;
+    const timeout: Io.Timeout = .{ .duration = .{ .raw = .fromSeconds(1), .clock = .awake } };
+    const message = try f.observer.receiveTimeout(io, &replayed, timeout);
+    const long = (try quic.packet.parse(message.data, 0)).long;
+    try testing.expectEqual(quic.packet.Version.v2, long.version);
+    try testing.expectEqual(quic.packet.Kind.initial, long.kind);
+    try testing.expectEqualSlices(u8, &retry_scid, long.destination_connection_id);
+    try testing.expectEqualStrings("retry-token", long.token);
+}
+
+test "a reclaimed slot's held writer returns StreamClosed" {
+    const f = &reclaim_fixture;
+    f.* = .{};
+    try f.init();
+    defer f.deinit();
+
+    var suspended = try parkWriter(f.threaded.io(), f);
+    const io = suspended.io;
+    defer _ = suspended.writer.cancel(io) catch {};
+
+    // 5. Let it go. The handle names a slot that was released, so the write
+    //    fails rather than landing in whatever stream holds the slot next.
+    gated.release();
+    try testing.expectError(error.StreamClosed, suspended.writer.await(io));
+    try expectSettled(suspended.slot);
+}
+
+test "a reclaimed slot's held writer cancels without underflowing" {
+    const f = &reclaim_fixture;
+    f.* = .{};
+    try f.init();
+    defer f.deinit();
+
+    var suspended = try parkWriter(f.threaded.io(), f);
+    const io = suspended.io;
+    defer _ = suspended.writer.cancel(io) catch {};
+
+    // 5. Cancel instead of resuming: deregistering a waiter has to take its own
+    //    counts down, not the counts of a condition that was reset under it.
+    try testing.expectError(error.Canceled, suspended.writer.cancel(io));
+    try expectSettled(suspended.slot);
+}
+
+test "RFC 9000 §19.5, a stop-sending code survives close and is sent once" {
+    const f = &loss_fixture;
+    f.* = .{};
+    try f.init();
+    defer f.deinit();
+    const io = f.threaded.io();
+
+    const entry = try f.core.conn.openStream(0);
+    const index = f.core.indexOf(entry);
+    // The application stops with a code, then closes on the way out, both
+    // before the sender runs: the handler's `defer stream.close(io)` pattern.
+    f.core.stopReceiving(index, 0x10c);
+    f.core.finishSending(index);
+    f.core.stopReceiving(index, 0);
+    _ = try f.core.turn();
+
+    // The STOP_SENDING went out beside the FIN. Feed them in the order the
+    // socket has them; the stop is the one that sets the peer's code.
+    var datagram: [1500]u8 = undefined;
+    const timeout: Io.Timeout = .{ .duration = .{ .raw = .fromSeconds(1), .clock = .awake } };
+    const message = try f.observer.receiveTimeout(io, &datagram, timeout);
+    try f.acknowledge(message.data);
+    var peer = f.server.stream(entry.send.id) orelse return error.TestUnexpectedResult;
+    if (peer.send.stop_sending_code == null) {
+        const next = try f.observer.receiveTimeout(io, &datagram, timeout);
+        try f.acknowledge(next.data);
+        peer = f.server.stream(entry.send.id) orelse return error.TestUnexpectedResult;
+    }
+    try testing.expectEqual(@as(?u64, 0x10c), peer.send.stop_sending_code);
+
+    // A close after the frame went out queues nothing more and keeps the code.
+    f.core.stopReceiving(index, 0);
+    try testing.expectEqual(false, f.core.storage.slots[index].owe_stop);
+    try testing.expectEqual(@as(?u64, 0x10c), f.core.conn.streams[index].recv.stop_sending_code);
+}
 
 test "RFC 9002 §6.1.2, a loss timer's STREAM data leaves in the same turn, with nothing else in flight" {
     const f = &loss_fixture;
@@ -1344,7 +2124,7 @@ test "RFC 9002 §6.1.2, a loss timer's STREAM data leaves in the same turn, with
     // loopback round trip is microseconds, which leaves the loss delay at the
     // 1 ms granularity and lets a slow scheduler declare packet 0 lost at the
     // ACK, before the timer this test is about can ever be armed.
-    f.core.origin = Io.Timestamp.subDuration(f.core.origin, .fromMilliseconds(300));
+    f.core.socket.origin = Io.Timestamp.subDuration(f.core.socket.origin, .fromMilliseconds(300));
     try f.acknowledge(ping[0..length]);
     const due = f.core.recovery.deadline(f.core.conn.recoveryOptions());
     try testing.expectEqual(Recovery.TimerKind.loss, due.kind);
@@ -1353,7 +2133,7 @@ test "RFC 9002 §6.1.2, a loss timer's STREAM data leaves in the same turn, with
     // the clock reads `origin`, so moving that back moves now forward, and the
     // turn below is the same one every run.
     const ahead: Io.Duration = .fromNanoseconds(@intCast(due.at -| f.core.clock() + 1));
-    f.core.origin = Io.Timestamp.subDuration(f.core.origin, ahead);
+    f.core.socket.origin = Io.Timestamp.subDuration(f.core.socket.origin, ahead);
     try testing.expect(f.core.clock() >= due.at);
 
     // One turn of the sender fires the timer, and the bytes go again before it
@@ -1364,4 +2144,116 @@ test "RFC 9002 §6.1.2, a loss timer's STREAM data leaves in the same turn, with
     var carrying: usize = 0;
     for (&f.sent_streams[0]) |*record| carrying += record.written().len;
     try testing.expectEqual(@as(usize, 1), carrying);
+}
+
+test "RFC 9000 §8.1, the cap bounds the wire, not the buffer" {
+    // 4096 is the buffer that made attempt 2 send nothing: the budget was 3600,
+    // and the gate compared it to the buffer's width.
+    const datagram = 4096;
+    // A client, or a server whose peer is validated: §8.1 does not apply, and
+    // the buffer less its framing is still the bound. A cap of "the widest u32"
+    // is what wrote a 2 KiB CRYPTO frame into a 1500-byte scratch and failed the
+    // flush; a cap of the whole buffer would leave the framing unpaid for and
+    // refuse the seal in turn.
+    try testing.expectEqual(@as(u32, datagram - packet_overhead), capFor(null, datagram));
+    try testing.expectEqual(@as(u32, 1500 - packet_overhead), capFor(null, 1500));
+    // The first budget a 1200-byte ClientHello buys, less the packet's own
+    // framing: a payload that fits the cap leaves a packet that fits the budget.
+    try testing.expectEqual(@as(u32, 3600 - packet_overhead), capFor(3600, datagram));
+    // The same budget in a smaller buffer: the buffer still bounds one packet.
+    try testing.expectEqual(@as(u32, 1500 - packet_overhead), capFor(3600, 1500));
+    // A budget the framing cannot fit is no payload at all, not a negative one.
+    try testing.expectEqual(@as(u32, 0), capFor(packet_overhead, datagram));
+    try testing.expectEqual(@as(u32, 0), capFor(0, datagram));
+
+    // §6.2.2.1 of RFC 9002: a deadline is armed only when its packet fits, and
+    // the minimums are the writers': §14.1's payload floor for an Initial, and a
+    // CRYPTO frame's own fields for the spaces that replay before they ping.
+    try testing.expect(recoveryFits(null, datagram, .initial));
+    try testing.expect(recoveryFits(initial_payload_floor + packet_overhead, datagram, .initial));
+    try testing.expect(!recoveryFits(initial_payload_floor + packet_overhead - 1, datagram, .initial));
+    const handshake_first = packet_overhead + max_crypto_frame_overhead + 1;
+    try testing.expect(recoveryFits(handshake_first, datagram, .handshake));
+    try testing.expect(!recoveryFits(handshake_first - 1, datagram, .handshake));
+    // A 1-RTT probe is a PING: one payload byte is all it needs.
+    try testing.expect(recoveryFits(packet_overhead + 1, datagram, .app));
+    try testing.expect(!recoveryFits(packet_overhead, datagram, .app));
+}
+
+test "RFC 9000 §8.1, a budget under the Initial floor's cost spends no probe" {
+    // recoveryFits called an Initial affordable at §14.1's 1200 bytes, but the
+    // floor is a payload plus the packet's own framing, and 1200 buys a payload
+    // under it: the probe found nothing to send, returned, and the deadline had
+    // already moved, so the PTO was spent on no packet at all. That window is
+    // 1200 through 1224 here.
+    const datagram = 1500;
+    const first_affordable = initial_payload_floor + packet_overhead;
+    var budget: u64 = Conn.min_initial_datagram;
+    while (budget < first_affordable) : (budget += 1) {
+        try testing.expect(!recoveryFits(budget, datagram, .initial));
+        // ...and the writer says the same thing the gate does: the cap this
+        // budget buys is under the floor padded() needs.
+        try testing.expect(capFor(budget, datagram) < initial_payload_floor);
+    }
+    // The first budget that pays for the floor is where a probe may go.
+    try testing.expectEqual(@as(u32, initial_payload_floor), capFor(first_affordable, datagram));
+    try testing.expect(recoveryFits(first_affordable, datagram, .initial));
+}
+
+test "RFC 9000 §13.3, a replay larger than a datagram leaves in packets that fit" {
+    // A client has no §8.1 budget, so the cap said "no limit" and replayCrypto
+    // took the whole flight as one frame: 2 KiB into a 1500-byte scratch is
+    // error.NoSpace, and the flush turns that into a dead connection. The chunk
+    // is the buffers' size, and the cap is the datagram's less its framing.
+    const f = &loss_fixture;
+    f.* = .{};
+    try f.init();
+    defer f.deinit();
+
+    var flight: [2000]u8 = undefined;
+    for (&flight, 0..) |*byte, index| byte.* = @intCast(index % 251);
+    const id = Conn.SpaceId.handshake;
+    f.core.conn.crypto_sent[@backingInt(id)] = .{
+        .bytes = &flight,
+        .len = flight.len,
+        .sent = flight.len,
+    };
+    // §8.1 does not limit a client, and the datagram less its framing still does.
+    try testing.expectEqual(
+        @as(u32, @intCast(f.datagram_out.len - packet_overhead)),
+        f.core.payloadCap(),
+    );
+
+    try f.core.replayCrypto(id, 0);
+
+    const keys = f.core.conn.handshake.?.send_keys;
+    const io = f.threaded.io();
+    var datagram: [1500]u8 = undefined;
+    var plaintext: [1500]u8 = undefined;
+    const timeout: Io.Timeout = .{ .duration = .{ .raw = .fromSeconds(1), .clock = .awake } };
+    var received: usize = 0;
+    var packets: usize = 0;
+    while (received < flight.len) {
+        const message = try f.observer.receiveTimeout(io, &datagram, timeout);
+        packets += 1;
+        // Every packet fits the datagram the socket had, and carries the next
+        // bytes of the flight at their own offset.
+        try testing.expect(message.data.len <= f.datagram_out.len);
+        const long = try quic.packet.parseLong(message.data);
+        const opened = try quic.protection.openPacket(&keys, message.data, long.body_offset, null, &plaintext);
+        try testing.expectEqual(@as(u8, 0x06), opened.payload[0]);
+        var cursor: quic.Cursor = .init(opened.payload[1..]);
+        const at = try quic.varint.decode(&cursor);
+        const count = try quic.varint.decode(&cursor);
+        try testing.expectEqual(@as(u64, received), at);
+        try testing.expectEqualSlices(
+            u8,
+            flight[received..][0..@intCast(count)],
+            opened.payload[1 + cursor.pos ..][0..@intCast(count)],
+        );
+        received += @intCast(count);
+    }
+    // The whole flight, in more than one packet.
+    try testing.expectEqual(@as(usize, flight.len), received);
+    try testing.expect(packets > 1);
 }

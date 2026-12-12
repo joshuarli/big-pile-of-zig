@@ -20,6 +20,7 @@ const Session = session_mod.Session;
 const head = @import("../head.zig");
 const error_code = @import("../error_code.zig");
 const Header = @import("../../header.zig").Header;
+const Method = @import("../../method.zig").Method;
 const Status = @import("../../status.zig").Status;
 
 pub fn Engine(comptime limits: quic_io.SizingLimits) type {
@@ -28,68 +29,196 @@ pub fn Engine(comptime limits: quic_io.SizingLimits) type {
 
         pub const Endpoint = quic_io.Endpoint(quic_io.Sizing(limits));
 
-        /// What `Exchange.respond` reserves for the response head: the QPACK
-        /// block, the frame type and length, and the status line. A response
-        /// head made by `respond` is far smaller; this is the margin.
-        const head_reserve: usize = 1024;
-
         /// The field sections and frames the session buffers for one HEADERS
         /// or DATA frame.
         const max_header_block: usize = 16 * 1024;
         const max_frame: usize = max_header_block + 16;
         /// A DATA frame's type byte plus the worst-case 8-byte length varint.
         const data_frame_overhead: usize = 1 + 8;
-
-        /// The largest body `Exchange.respond` accepts. A QUIC stream's send
-        /// buffer does not wrap (`SizingLimits.stream_ring`), and the session's
-        /// DATA frame buffer does not either, so the whole response must fit
-        /// both once. A larger body returns `error.ResponseTooLarge`; the
-        /// driver resets that stream and leaves the connection serving.
-        pub const max_body_bytes: usize = @min(
-            if (limits.stream_ring > head_reserve) limits.stream_ring - head_reserve else 0,
-            max_frame - data_frame_overhead,
-        );
+        /// One outbound DATA payload. This is larger than `max_data_event`,
+        /// which bounds inbound events. The send buffer's 16-byte margin
+        /// leaves seven bytes after the worst-case frame header.
+        const max_data_payload: usize = max_frame - data_frame_overhead;
 
         comptime {
             assert(max_frame > data_frame_overhead);
-            assert(max_body_bytes <= limits.stream_ring);
-            assert(max_body_bytes <= max_frame - data_frame_overhead);
+        }
+
+        pub const ResponseSink = struct {
+            state: *State,
+            stream_id: u62,
+            ended: bool,
+
+            /// Accept one DATA frame, or return 0 when the preceding output
+            /// cannot drain. The accepted bytes belong to the session, so the
+            /// caller retains only the unaccepted suffix.
+            pub fn write(self: *ResponseSink, bytes: []const u8) !usize {
+                if (self.ended) return error.ResponseEnded;
+                if (self.state.session.hasPendingOutput()) {
+                    if (self.state.drain(self.stream_id) == .would_block) return 0;
+                }
+                if (self.state.failed.load(.monotonic)) return error.ConnectionClosed;
+                const count = @min(bytes.len, max_data_payload);
+                if (count == 0) return 0;
+                try self.state.session.submitData(
+                    self.state.allocator,
+                    self.stream_id,
+                    bytes[0..count],
+                    false,
+                );
+                _ = self.state.drain(self.stream_id);
+                if (self.state.failed.load(.monotonic)) return error.ConnectionClosed;
+                return count;
+            }
+
+            /// Write the whole slice, waiting when `write` returns 0.
+            pub fn writeAll(self: *ResponseSink, bytes: []const u8) !void {
+                var offset: usize = 0;
+                while (offset < bytes.len) {
+                    const count = try self.write(bytes[offset..]);
+                    if (count == 0) {
+                        try self.state.flush(self.stream_id);
+                        continue;
+                    }
+                    offset += count;
+                }
+            }
+
+            /// Drain the response and end it with a QUIC FIN. After `end`
+            /// returns, the stream task can release its session state safely.
+            /// A handler that returns without calling `end` resets the stream
+            /// and discards its partial output.
+            pub fn end(self: *ResponseSink) !void {
+                if (self.ended) return;
+                try self.state.session.submitEnd(self.state.allocator, self.stream_id);
+                try self.state.flush(self.stream_id);
+                self.ended = true;
+            }
+        };
+
+        const OwnedRequest = struct {
+            items: []Header,
+            field_bytes: []u8,
+            scalar_bytes: []u8,
+            request: head.RequestHead,
+
+            fn init(allocator: Allocator, source: head.RequestHead) !OwnedRequest {
+                const items = try allocator.alloc(Header, source.headers.items.len);
+                errdefer allocator.free(items);
+                var field_len: usize = 0;
+                for (source.headers.items) |field| field_len += field.name.len + field.value.len;
+                const field_bytes = try allocator.alloc(u8, field_len);
+                errdefer allocator.free(field_bytes);
+                var at: usize = 0;
+                for (source.headers.items, 0..) |field, index| {
+                    items[index] = .{
+                        .name = carve(field_bytes, &at, field.name),
+                        .value = carve(field_bytes, &at, field.value),
+                    };
+                }
+
+                const empty: []const u8 = "";
+                const scalar_len = source.method.token().len +
+                    (source.scheme orelse empty).len + (source.authority orelse empty).len +
+                    (source.path orelse empty).len + (source.protocol orelse empty).len;
+                const scalar_bytes = try allocator.alloc(u8, scalar_len);
+                at = 0;
+                const method_token = carve(scalar_bytes, &at, source.method.token());
+                return .{
+                    .items = items,
+                    .field_bytes = field_bytes,
+                    .scalar_bytes = scalar_bytes,
+                    .request = .{
+                        .method = Method.parse(method_token),
+                        .scheme = if (source.scheme) |value|
+                            carve(scalar_bytes, &at, value)
+                        else
+                            null,
+                        .authority = if (source.authority) |value|
+                            carve(scalar_bytes, &at, value)
+                        else
+                            null,
+                        .path = if (source.path) |value|
+                            carve(scalar_bytes, &at, value)
+                        else
+                            null,
+                        .protocol = if (source.protocol) |value|
+                            carve(scalar_bytes, &at, value)
+                        else
+                            null,
+                        .headers = .{ .items = items },
+                    },
+                };
+            }
+
+            fn deinit(self: *OwnedRequest, allocator: Allocator) void {
+                allocator.free(self.scalar_bytes);
+                allocator.free(self.field_bytes);
+                allocator.free(self.items);
+            }
+        };
+
+        fn carve(block: []u8, at: *usize, bytes: []const u8) []const u8 {
+            @memcpy(block[at.*..][0..bytes.len], bytes);
+            const carved = block[at.*..][0..bytes.len];
+            at.* += bytes.len;
+            return carved;
         }
 
         pub const Exchange = struct {
+            state: *State,
             session: *Session,
             allocator: Allocator,
             stream_id: u62,
+            owned: OwnedRequest,
             request: head.RequestHead,
 
-            /// Send a response head and body, ending the stream.
-            ///
-            /// `body` is limited to `Engine.max_body_bytes` and
-            /// `content_type` to 256 bytes, because the driver queues the
-            /// whole response in the stream's fixed send buffer. A larger
-            /// response returns `error.ResponseTooLarge` without writing;
-            /// the driver resets this stream only.
+            /// Start a response whose body arrives in more than one write.
+            /// `content_length` is null when the total is not known yet.
+            pub fn respondStream(
+                self: *Exchange,
+                status: Status,
+                content_type: []const u8,
+                content_length: ?u64,
+            ) !ResponseSink {
+                var status_text: [3]u8 = undefined;
+                _ = std.mem.print(&status_text, "{d}", .{status.code()}) catch unreachable;
+                var length_text: [20]u8 = undefined;
+                var fields = [_]Header{
+                    .{ .name = ":status", .value = &status_text },
+                    .{ .name = "content-type", .value = content_type },
+                    .{ .name = "content-length", .value = undefined },
+                };
+                var count: usize = 2;
+                if (content_length) |length| {
+                    const text = std.mem.print(&length_text, "{d}", .{length}) catch unreachable;
+                    fields[2].value = text;
+                    count = 3;
+                }
+                try self.state.session.submitResponse(
+                    self.state.allocator,
+                    self.stream_id,
+                    fields[0..count],
+                    false,
+                );
+                _ = self.state.drain(self.stream_id);
+                if (self.state.failed.load(.monotonic)) return error.ConnectionClosed;
+                return .{ .state = self.state, .stream_id = self.stream_id, .ended = false };
+            }
+
+            /// Compose `respondStream`, `writeAll`, and `end`. The streaming
+            /// primitive owns the wire format; this adds no second path.
+            /// A body larger than the QUIC send ring is split into bounded
+            /// DATA frames and written as acknowledgments free storage.
             pub fn respond(
                 self: *Exchange,
                 status: Status,
                 content_type: []const u8,
                 body: []const u8,
             ) !void {
-                if (body.len > max_body_bytes or content_type.len > 256) {
-                    return error.ResponseTooLarge;
-                }
-                var status_text: [3]u8 = undefined;
-                _ = std.mem.print(&status_text, "{d}", .{status.code()}) catch unreachable;
-                var length_text: [20]u8 = undefined;
-                const length = std.mem.print(&length_text, "{d}", .{body.len}) catch unreachable;
-
-                const fields = [_]Header{
-                    .{ .name = ":status", .value = &status_text },
-                    .{ .name = "content-type", .value = content_type },
-                    .{ .name = "content-length", .value = length },
-                };
-                try self.session.submitResponse(self.allocator, self.stream_id, &fields, false);
-                try self.session.submitData(self.allocator, self.stream_id, body, true);
+                var sink = try self.respondStream(status, content_type, body.len);
+                try sink.writeAll(body);
+                try sink.end();
             }
         };
 
@@ -101,7 +230,14 @@ pub fn Engine(comptime limits: quic_io.SizingLimits) type {
         const Entry = struct {
             id: u62,
             stream: quic_io.Stream,
+            /// The peer half ended while the session still held this stream's
+            /// field section. `events` finishes the stream when it decodes.
+            pending: bool = false,
+            /// A handler is writing this stream's response right now.
+            serving: bool = false,
         };
+
+        const Drain = enum { drained, would_block };
 
         const State = struct {
             io: Io,
@@ -114,6 +250,8 @@ pub fn Engine(comptime limits: quic_io.SizingLimits) type {
             entry_count: usize = 0,
             group: Io.Group = .init,
             failed: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
+            /// Bytes of the current session write already accepted by QUIC.
+            write_offset: usize = 0,
 
             fn add(self: *State, stream: quic_io.Stream) bool {
                 if (self.entry_count == self.entries.len) return false;
@@ -144,60 +282,155 @@ pub fn Engine(comptime limits: quic_io.SizingLimits) type {
             /// stream, free its table entry, and close the QUIC handle, which
             /// is the only thing that returns the stream slot to `quic-io`.
             /// A stream that ended without its local FIN gets a reset first.
+            ///
+            /// A stream whose field section the session still holds stays
+            /// open, because the request has not been read and its response is
+            /// not written. `events` retries once the encoder stream catches
+            /// up and the section decodes.
             fn finish(self: *State, stream: quic_io.Stream) void {
-                const id: u62 = @intCast(stream.id);
-
                 self.mutex.lockUncancelable(self.io);
                 defer self.mutex.unlock(self.io);
 
-                self.session.forgetStream(self.allocator, id) catch |err| switch (err) {
-                    error.StreamBusy => {
-                        self.session.submitReset(
-                            self.allocator,
-                            id,
-                            @backingInt(error_code.Code.internal_error),
-                        ) catch |submit_err| switch (submit_err) {
-                            error.ConnectionClosed, error.UnknownStream => {},
-                            else => {},
-                        };
-                        self.drain();
-                        self.session.forgetStream(
-                            self.allocator,
-                            id,
-                        ) catch |forget_err| switch (forget_err) {
-                            error.StreamBusy => {},
-                            else => {},
-                        };
-                    },
-                    error.UnknownStream => {},
+                if (self.release(stream)) return;
+                // A held section, or a handler still writing the response: the
+                // stream is not stuck, so `events` waits for it.
+                if (self.session.awaitingSection(@intCast(stream.id)) or self.isServing(stream)) {
+                    self.pendLocked(stream);
+                    return;
+                }
+
+                // A request that stopped before its local half closed is
+                // canceled so the session can release it.
+                const id: u62 = @intCast(stream.id);
+                self.session.discardWrites(self.allocator, id);
+                self.write_offset = 0;
+                self.session.submitReset(
+                    self.allocator,
+                    id,
+                    @backingInt(error_code.Code.internal_error),
+                ) catch |submit_err| switch (submit_err) {
+                    error.ConnectionClosed, error.UnknownStream => {},
                     else => {},
+                };
+                _ = self.drain(id);
+                _ = self.release(stream);
+            }
+
+            fn setServing(self: *State, stream_id: u62, value: bool) void {
+                for (self.entries[0..self.entry_count]) |*entry| {
+                    if (entry.id == stream_id) entry.serving = value;
+                }
+            }
+
+            /// Whether a handler is writing this stream's response.
+            fn isServing(self: *State, stream: quic_io.Stream) bool {
+                for (self.entries[0..self.entry_count]) |entry| {
+                    if (entry.id == @as(u62, @intCast(stream.id))) return entry.serving;
+                }
+                return false;
+            }
+
+            /// Keep a stream the session still owes a held section for. Every
+            /// byte is read, so the handle waits for `events` to close it.
+            fn pendLocked(self: *State, stream: quic_io.Stream) void {
+                for (self.entries[0..self.entry_count]) |*entry| {
+                    if (entry.id == @as(u62, @intCast(stream.id))) entry.pending = true;
+                }
+            }
+
+            /// Close the stream once the session released it. Returns false
+            /// while the session still holds it, for a held section or because
+            /// the response is still draining; neither is a failure.
+            fn release(self: *State, stream: quic_io.Stream) bool {
+                const id: u62 = @intCast(stream.id);
+                self.session.forgetStream(self.allocator, id) catch |err| switch (err) {
+                    error.UnknownStream => {},
+                    else => return false,
                 };
                 self.remove(id);
                 stream.close(self.io);
+                return true;
             }
 
+            /// Close the streams whose held field section has decoded.
+            fn retryPending(self: *State) void {
+                var index: usize = 0;
+                while (index < self.entry_count) {
+                    const entry = self.entries[index];
+                    if (!entry.pending) {
+                        index += 1;
+                        continue;
+                    }
+                    // A close frees this slot and moves another entry into it.
+                    if (self.release(entry.stream)) continue;
+                    index += 1;
+                }
+            }
+
+            /// Close this connection once. A second caller changes nothing:
+            /// the transport may already have closed it, and closing again
+            /// cancels the task group the accept loop is waiting on.
             fn fail(self: *State, code: error_code.Code) void {
+                if (self.failed.swap(true, .monotonic)) return;
                 self.connection.closeWith(self.io, @backingInt(code));
-                self.failed.store(true, .monotonic);
             }
 
-            fn drain(self: *State) void {
-                while (self.session.nextAction()) |action| {
+            /// Drain with the session lock held, but release it while QUIC
+            /// waits for peer progress. Other streams can run in that window.
+            fn flush(self: *State, stream_id: u62) !void {
+                while (self.session.hasPendingWrite(stream_id)) {
+                    if (self.failed.load(.monotonic)) return error.ConnectionClosed;
+                    if (self.drain(stream_id) == .would_block) try self.waitForProgress(stream_id);
+                }
+                if (self.failed.load(.monotonic)) return error.ConnectionClosed;
+            }
+
+            fn waitForProgress(self: *State, stream_id: u62) !void {
+                const stream = self.find(stream_id) orelse return error.StreamClosed;
+                self.mutex.unlock(self.io);
+                const result = stream.waitWrite(self.io);
+                self.mutex.lockUncancelable(self.io);
+                if (result) {
+                    return;
+                } else |err| {
+                    // Another task may have drained our FIN while the session
+                    // lock was released. That is completion.
+                    if (err == error.StreamClosed and !self.session.hasPendingWrite(stream_id)) {
+                        return;
+                    }
+                    return err;
+                }
+            }
+
+            fn drain(self: *State, target: ?u62) Drain {
+                if (self.failed.load(.monotonic)) return .drained;
+                var remaining = self.session.pendingActionCount();
+                actions: while (remaining > 0) {
+                    const action = self.session.nextAction() orelse break;
                     switch (action) {
                         .write => |write| {
-                            const stream = self.find(write.stream_id) orelse
-                                return self.fail(.internal_error);
+                            const stream = self.find(write.stream_id) orelse {
+                                self.fail(.internal_error);
+                                return .drained;
+                            };
                             writeStream(
                                 self.io,
                                 stream,
                                 write.bytes,
                                 write.fin,
+                                &self.write_offset,
                             ) catch |err| switch (err) {
-                                error.SendBufferFull, error.StreamReset, error.StreamClosed => {
-                                    // A write outgrew the send buffer without
-                                    // `respond`'s check, or the client stopped
-                                    // or reset the stream. Reset this stream;
-                                    // the connection serves the others.
+                                error.SendBufferFull => {
+                                    self.session.deferWrite(self.write_offset);
+                                    self.write_offset = 0;
+                                    remaining -= 1;
+                                    continue :actions;
+                                },
+                                error.StreamReset, error.StreamClosed => {
+                                    // Do not drain a partial response before
+                                    // its reset. Other streams keep their output.
+                                    self.session.discardWrites(self.allocator, write.stream_id);
+                                    self.write_offset = 0;
                                     self.session.submitReset(
                                         self.allocator,
                                         write.stream_id,
@@ -206,15 +439,21 @@ pub fn Engine(comptime limits: quic_io.SizingLimits) type {
                                         error.ConnectionClosed, error.UnknownStream => {},
                                         else => {},
                                     };
+                                    remaining = self.session.pendingActionCount();
+                                    continue :actions;
                                 },
-                                else => return self.fail(.internal_error),
+                                else => {
+                                    self.fail(.internal_error);
+                                    return .drained;
+                                },
                             };
+                            self.write_offset = 0;
                         },
                         .reset => |reset| {
-                            // The stream is already being torn down; a failure
-                            // here changes nothing.
+                            // The code is the session's: H3_MESSAGE_ERROR,
+                            // H3_REQUEST_CANCELLED, or an internal one.
                             if (self.find(reset.stream_id)) |stream| {
-                                stream.shutdown(self.io, .both) catch |err| switch (err) {
+                                stream.reset(self.io, reset.code) catch |err| switch (err) {
                                     error.StreamClosed, error.ConnectionClosed => {},
                                     else => {},
                                 };
@@ -222,20 +461,25 @@ pub fn Engine(comptime limits: quic_io.SizingLimits) type {
                         },
                         .stop_sending => |stop| {
                             if (self.find(stop.stream_id)) |stream| {
-                                stream.shutdown(self.io, .recv) catch |err| switch (err) {
+                                stream.stopSending(self.io, stop.code) catch |err| switch (err) {
                                     error.StreamClosed, error.ConnectionClosed => {},
                                     else => {},
                                 };
                             }
                         },
                         .close => |code| {
+                            if (self.failed.swap(true, .monotonic)) return .drained;
                             self.connection.closeWith(self.io, code);
-                            self.failed.store(true, .monotonic);
                         },
                     }
                     self.session.release(self.allocator);
-                    if (self.failed.load(.monotonic)) return;
+                    remaining -= 1;
+                    if (self.failed.load(.monotonic)) return .drained;
                 }
+                if (target) |id| {
+                    return if (self.session.hasPendingWrite(id)) .would_block else .drained;
+                }
+                return if (self.session.hasPendingOutput()) .would_block else .drained;
             }
 
             fn events(self: *State) !void {
@@ -243,12 +487,20 @@ pub fn Engine(comptime limits: quic_io.SizingLimits) type {
                     switch (event) {
                         .request => |request| {
                             var exchange = Exchange{
+                                .state = self,
                                 .session = &self.session,
                                 .allocator = self.allocator,
                                 .stream_id = request.stream_id,
-                                .request = request.head,
+                                .owned = try OwnedRequest.init(self.allocator, request.head),
+                                .request = undefined,
                             };
+                            exchange.request = exchange.owned.request;
+                            defer exchange.owned.deinit(self.allocator);
+                            self.setServing(request.stream_id, true);
+                            defer self.setServing(request.stream_id, false);
                             self.handler.handle(self.handler.context, &exchange) catch {
+                                self.session.discardWrites(self.allocator, request.stream_id);
+                                self.write_offset = 0;
                                 self.session.submitReset(
                                     self.allocator,
                                     request.stream_id,
@@ -258,6 +510,20 @@ pub fn Engine(comptime limits: quic_io.SizingLimits) type {
                                     else => {},
                                 };
                             };
+                            if (!self.session.isLocalClosed(request.stream_id)) {
+                                // Returning without `end` is not a response.
+                                // Discard its partial output before resetting.
+                                self.session.discardWrites(self.allocator, request.stream_id);
+                                self.write_offset = 0;
+                                self.session.submitReset(
+                                    self.allocator,
+                                    request.stream_id,
+                                    @backingInt(error_code.Code.internal_error),
+                                ) catch |err| switch (err) {
+                                    error.ConnectionClosed, error.UnknownStream => {},
+                                    else => {},
+                                };
+                            }
                         },
                         .discard_stream => |id| {
                             if (self.find(id)) |stream| {
@@ -278,13 +544,15 @@ pub fn Engine(comptime limits: quic_io.SizingLimits) type {
                     }
                     if (self.failed.load(.monotonic)) return;
                 }
-                self.drain();
+                _ = self.drain(null);
+                self.retryPending();
             }
         };
 
         /// Accept one connection from `endpoint` and serve it until it closes.
-        /// `quic-io`'s endpoint holds one connection's storage, so a second
-        /// connection needs a second endpoint.
+        /// `quic-io`'s endpoint holds up to `limits.connections` connections
+        /// and queues the next while one is served, so a server calls `serve`
+        /// once per connection on the same endpoint.
         pub fn serve(
             io: Io,
             allocator: Allocator,
@@ -310,6 +578,7 @@ pub fn Engine(comptime limits: quic_io.SizingLimits) type {
             defer connection.close(io);
 
             const control = try connection.openStream(io, .uni);
+            const encoder = try connection.openStream(io, .uni);
             const decoder = try connection.openStream(io, .uni);
 
             var state: State = .{
@@ -320,12 +589,14 @@ pub fn Engine(comptime limits: quic_io.SizingLimits) type {
                 .handler = handler,
             };
             state.entries[0] = .{ .id = @intCast(control.id), .stream = control };
-            state.entries[1] = .{ .id = @intCast(decoder.id), .stream = decoder };
-            state.entry_count = 2;
+            state.entries[1] = .{ .id = @intCast(encoder.id), .stream = encoder };
+            state.entries[2] = .{ .id = @intCast(decoder.id), .stream = decoder };
+            state.entry_count = 3;
 
             state.session = try Session.init(allocator, .{
                 .role = .server,
                 .control_stream = @intCast(control.id),
+                .encoder_stream = @intCast(encoder.id),
                 .decoder_stream = @intCast(decoder.id),
                 .qpack_max_table_capacity = 4096,
                 .qpack_blocked_streams = 16,
@@ -341,9 +612,11 @@ pub fn Engine(comptime limits: quic_io.SizingLimits) type {
 
             // The type bytes and SETTINGS the session queued for its control
             // and decoder streams.
-            state.mutex.lockUncancelable(io);
-            state.drain();
-            state.mutex.unlock(io);
+            {
+                state.mutex.lockUncancelable(io);
+                defer state.mutex.unlock(io);
+                try state.flush(@intCast(control.id));
+            }
 
             while (!state.failed.load(.monotonic)) {
                 const stream = connection.acceptStream(io) catch |err| switch (err) {
@@ -365,17 +638,22 @@ pub fn Engine(comptime limits: quic_io.SizingLimits) type {
                 };
             }
 
+            // The connection is gone. Nothing a task does from here may
+            // close it again: that would cancel the group this thread is
+            // waiting on.
+            state.failed.store(true, .monotonic);
             state.group.await(io) catch |err| switch (err) {
                 error.Canceled => {},
             };
-            control.close(io);
-            decoder.close(io);
+            // Every handle still in the table, including a stream this driver
+            // kept open for a held section and any request nobody finished.
+            for (state.entries[0..state.entry_count]) |entry| entry.stream.close(io);
         }
 
         fn streamTask(state: *State, stream: quic_io.Stream) Io.Cancelable!void {
             defer state.finish(stream);
             streamLoop(state, stream) catch |err| switch (err) {
-                error.ConnectionClosed, error.StreamClosed, error.StreamReset => {},
+                error.ConnectionClosed, error.StreamClosed => {},
                 else => state.fail(.internal_error),
             };
         }
@@ -398,7 +676,14 @@ pub fn Engine(comptime limits: quic_io.SizingLimits) type {
                         return;
                     },
                     error.ConnectionClosed, error.StreamClosed => return,
-                    else => return err,
+                    // Every other read error is a connection failure that
+                    // already closed the transport, and it carries that
+                    // failure. Failing here would close a closed connection
+                    // from a task group the accept loop is waiting on.
+                    else => {
+                        state.failed.store(true, .monotonic);
+                        return;
+                    },
                 };
 
                 if (n == 0) {
@@ -416,7 +701,7 @@ pub fn Engine(comptime limits: quic_io.SizingLimits) type {
                         offset += consumed;
                         try state.events();
                         if (state.failed.load(.monotonic)) return;
-                        if (!state.session.containsStream(id)) return;
+                        if (!state.session.acceptsReceive(id)) return;
                         if (consumed == 0) break;
                     }
                     if (offset < len) return error.MessageTooLarge;
@@ -441,7 +726,7 @@ pub fn Engine(comptime limits: quic_io.SizingLimits) type {
                         offset += consumed;
                         try state.events();
                         if (state.failed.load(.monotonic)) return;
-                        if (!state.session.containsStream(id)) return;
+                        if (!state.session.acceptsReceive(id)) return;
                         if (consumed == 0) break;
                     }
                 }
@@ -458,15 +743,15 @@ pub fn Engine(comptime limits: quic_io.SizingLimits) type {
             stream: quic_io.Stream,
             bytes: []const u8,
             fin: bool,
+            offset: *usize,
         ) !void {
-            var pos: usize = 0;
-            while (pos < bytes.len) {
-                const n = stream.write(io, bytes[pos..]) catch |err| switch (err) {
+            while (offset.* < bytes.len) {
+                const n = stream.tryWrite(io, bytes[offset.*..]) catch |err| switch (err) {
                     error.NoSpace => return error.SendBufferFull,
                     else => return err,
                 };
                 if (n == 0) return error.SendBufferFull;
-                pos += n;
+                offset.* += n;
             }
             if (fin) try stream.shutdown(io, .send);
         }

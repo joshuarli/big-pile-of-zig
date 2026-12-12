@@ -30,6 +30,11 @@ pub const EstablishedSession = @import("EstablishedSession.zig");
 pub const extension_type = @import("extension_type.zig");
 pub const ExtensionType = @import("extension_type.zig").ExtensionType;
 pub const frame = @import("frame.zig");
+/// The connected record-path core shared by both handshake roles and the
+/// extracted `EstablishedSession`: the connected event shapes (`Event`,
+/// `ReceiveEvent`, `KeyUpdateEvent`), the shared error sets, and the
+/// record/KeyUpdate/alert helpers behind every connected entry point.
+pub const handshake = @import("handshake.zig");
 pub const hkdf = @import("hkdf.zig");
 pub const io = @import("io.zig");
 pub const kex = @import("kex.zig");
@@ -42,14 +47,17 @@ pub const handshake_core = @import("handshake_core.zig");
 pub const Array = stdx.mem.Array;
 pub const mlkem = @import("mlkem.zig");
 pub const Outbox = @import("Outbox.zig");
-pub const p256 = @import("p256.zig");
-pub const p384 = @import("p384.zig");
+/// The two NIST curves, one shared implementation in `ec_kex.zig`.
+pub const p256 = kex.p256;
+pub const p384 = kex.p384;
 pub const ProtocolVersion = @import("protocol_version.zig").ProtocolVersion;
 pub const RecordBuffer = @import("RecordBuffer.zig");
 pub const RecordLayer = @import("RecordLayer.zig");
 pub const server_hello = @import("server_hello.zig");
 pub const ServerHandshake = @import("ServerHandshake.zig");
 pub const signature = @import("signature.zig");
+/// Allocation-free stateless session ticket sealing, opening, and key rotation.
+pub const ticket = @import("ticket.zig");
 /// Optional retention of TLS 1.3 traffic secrets (RFC 8446 §7.1).
 pub const traffic_secrets = @import("traffic_secrets.zig");
 pub const SignatureScheme = @import("signature_scheme.zig").SignatureScheme;

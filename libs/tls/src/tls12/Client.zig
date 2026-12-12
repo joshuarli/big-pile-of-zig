@@ -8,11 +8,11 @@ const std = @import("std");
 const testing = std.testing;
 
 const Certificate = @import("../certificate_parser.zig");
-const backend = @import("../crypto/backend.zig");
+const backend = @import("crypto");
 const certificate = @import("../certificate.zig");
 const kex = @import("../kex.zig");
-const p256 = @import("../p256.zig");
-const p384 = @import("../p384.zig");
+const p256 = @import("../ec_kex.zig").p256;
+const p384 = @import("../ec_kex.zig").p384;
 const prf = @import("prf.zig");
 const suite_mod = @import("suite.zig");
 const wire = @import("../wire.zig");
@@ -158,9 +158,9 @@ const NonceLayout = enum {
     implicit,
 
     fn fromSuite(selected: Suite) NonceLayout {
-        return switch (selected.aeadSuite()) {
-            .aes_128_gcm_sha256, .aes_256_gcm_sha384 => .explicit,
-            .chacha20_poly1305_sha256 => .implicit,
+        return switch (selected.aeadAlgorithm()) {
+            .aes_128_gcm, .aes_256_gcm => .explicit,
+            .chacha20_poly1305 => .implicit,
         };
     }
 };
@@ -706,14 +706,14 @@ pub const Client = struct {
             self.directions_ready = false;
         }
         self.write_key = .{
-            .ctx = try backend.aead.init(selected.aeadSuite(), client_key),
+            .ctx = try backend.aead.init(selected.aeadAlgorithm(), client_key),
             .fixed_iv = client_fixed,
             .iv_len = iv_len,
             .layout = layout,
         };
         write_key_ready = true;
         self.read_key = .{
-            .ctx = try backend.aead.init(selected.aeadSuite(), server_key),
+            .ctx = try backend.aead.init(selected.aeadAlgorithm(), server_key),
             .fixed_iv = server_fixed,
             .iv_len = iv_len,
             .layout = layout,
@@ -933,7 +933,7 @@ fn testDirection(selected: Suite, key: []const u8, iv: []const u8) Error!Directi
     var fixed: [12]u8 = @splat(0);
     @memcpy(fixed[0..iv.len], iv);
     return .{
-        .ctx = try backend.aead.init(selected.aeadSuite(), key),
+        .ctx = try backend.aead.init(selected.aeadAlgorithm(), key),
         .fixed_iv = fixed,
         .iv_len = iv.len,
         .layout = NonceLayout.fromSuite(selected),

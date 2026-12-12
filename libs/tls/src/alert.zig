@@ -2,7 +2,6 @@
 //!
 //! RFC 8446 §6
 const std = @import("std");
-const compat = @import("compat.zig");
 const testing = std.testing;
 const fuzz_compat = @import("fuzz_compat.zig");
 const HandshakeError = @import("errors.zig").HandshakeError;
@@ -68,15 +67,15 @@ pub fn parse(msg: []const u8) ParseError!Alert {
     if (msg.len < 2) return error.UnexpectedEof;
     if (msg.len != 2) return error.InvalidAlertLength;
     return .{
-        .level = compat.enumFromInt(Level, msg[0]),
-        .description = compat.enumFromInt(Description, msg[1]),
+        .level = @fromBackingInt(msg[0]),
+        .description = @fromBackingInt(msg[1]),
     };
 }
 
 pub fn encode(out: []u8, level: Level, description: Description) error{BufferTooShort}![]u8 {
     if (out.len < 2) return error.BufferTooShort;
-    out[0] = compat.enumToInt(level);
-    out[1] = compat.enumToInt(description);
+    out[0] = @backingInt(level);
+    out[1] = @backingInt(description);
     return out[0..2];
 }
 
@@ -101,7 +100,9 @@ pub fn alertForError(err: anyerror) ?Description {
     // members and hands each match to the exhaustive table. A name scan is the
     // only way to bridge `anyerror` into a narrower set without an unsafe
     // cast; it runs once per failed connection and never in a success path.
-    inline for (comptime compat.errorNames(HandshakeError)) |name| {
+    const names = @typeInfo(HandshakeError).error_set.error_names orelse
+        @compileError("HandshakeError must be a closed error set");
+    inline for (names) |name| {
         if (err == @field(HandshakeError, name))
             return alertForHandshakeError(@field(HandshakeError, name));
     }
@@ -131,6 +132,7 @@ pub fn alertForHandshakeError(err: HandshakeError) ?Description {
         error.EarlyDataSkipLimitExceeded => .bad_record_mac,
         error.SignatureVerificationFailed,
         error.InvalidVerifyData,
+        error.InvalidPskBinder,
         // RFC 8446 §6.2 names this case: decrypt_error covers "a certificate
         // signature that did not verify".
         error.CertificateSignatureInvalid,
@@ -188,11 +190,17 @@ pub fn alertForHandshakeError(err: HandshakeError) ?Description {
         error.RecordTooLarge => .record_overflow,
         error.UnsupportedCipherSuite,
         error.UnsupportedKeyShare,
+        // RFC 8446 §4.2.7 and §6.2 — the server's configured group policy
+        // excluded every implemented group the ClientHello offered.
+        error.KeyExchangePolicyRejected,
         // RFC 8446 §4.2.3, §4.4.3, and §6.2 — no offered CertificateVerify
         // scheme overlaps this build or matches the configured credential and
         // its signing capability. A peer-selected forbidden scheme remains an
         // illegal_parameter below.
         error.NoCommonSignatureScheme,
+        // RFC 8446 §6.2 — the caller's strict hybrid policy left no acceptable
+        // key-exchange group among the ones offered.
+        error.ClassicalKeyExchangeRejected,
         => .handshake_failure,
         // Server admission bound, not a peer violation: the ClientHello is
         // protocol-legal but offers more PSK identities than the server's
@@ -210,13 +218,19 @@ pub fn alertForHandshakeError(err: HandshakeError) ?Description {
         error.IllegalParameter,
         error.IdentityElement,
         error.MalformedKeyShare,
+        // RFC 8449 §4 — values below 64 are always illegal; a TLS 1.3 client
+        // may also reject a server value above 2^14+1.
+        error.RecordSizeLimitTooSmall,
+        error.RecordSizeLimitTooLarge,
         error.UnofferedAlpnProtocol,
         error.UnsupportedGroup,
+        error.GroupNotOffered,
         error.UnsupportedKeyShareGroup,
         error.UnsupportedSignatureScheme,
         error.SignatureSchemeNotOffered,
         => .illegal_parameter,
         error.InvalidHandshakeType,
+        error.WrongLevel,
         error.UnexpectedRecord,
         error.UnexpectedMessage,
         // RFC 8446 §6.2 — unexpected_message covers "an unexpected handshake
@@ -263,7 +277,12 @@ pub fn alertForHandshakeError(err: HandshakeError) ?Description {
         error.InvalidServerName,
         error.ServerNameTooLong,
         error.IdentityTooLong,
+        error.EmptyIdentity,
+        error.PskTooShort,
+        error.PskTooLong,
+        error.TicketServerNameMismatch,
         error.InvalidBinderLength,
+        error.ClientHelloTooLarge,
         error.TooManyAlpnBytes,
         error.AlpnProtocolTooLong,
         => .internal_error,
@@ -275,14 +294,30 @@ pub fn alertForHandshakeError(err: HandshakeError) ?Description {
         error.UnsupportedCertificateSignatureAlgorithm,
         error.DeterministicNonceUnsupported,
         error.InvalidHybridPolicy,
+        error.InvalidClassicalPolicy,
+        error.InvalidKemPolicy,
         error.HybridGroupUnavailable,
+        error.ClassicalGroupUnavailable,
+        error.KemGroupUnavailable,
+        error.EmptyCipherSuites,
+        error.EmptyAdvertisedGroups,
+        error.EmptyKeyShareGroups,
         error.UnsupportedPrimitive,
         error.MissingP384KeyPair,
+        error.MissingKeyPairs,
+        error.HybridServerUnsupported,
+        error.TicketLifetimeTooLong,
+        error.TicketNonceTooLong,
+        error.TicketTooLong,
+        error.TicketTooLarge,
+        error.PeerShareStorageTooSmall,
         => .internal_error,
         // Our own storage, counters, and provider calls. Nothing here can be
         // caused by a well-behaved peer's bytes; the list is the whole
         // `classify` internal bucket, so it stays exhaustive as that grows.
         error.AeadEncryptFailed,
+        error.QueueFull,
+        error.NoPeerSharesRetained,
         error.AeadSetupFailed,
         error.ExtensionSinkFull,
         error.EarlyDataUnsupported,
@@ -295,6 +330,7 @@ pub fn alertForHandshakeError(err: HandshakeError) ?Description {
         error.PlaintextTooLarge,
         error.RequestContextTooLong,
         error.SequenceNumberOverflow,
+        error.InputAliasesOutput,
         error.SliceLengthMismatch,
         => .internal_error,
     };
@@ -320,7 +356,7 @@ test "parse: warning-level error alert is fatal" {
 // RFC 8446 §6.2 — unknown alert descriptions are error alerts in TLS 1.3.
 test "parse: unknown alert description is fatal" {
     const a = try parse(&.{ 1, 222 });
-    try testing.expectEqual(@as(u8, 222), compat.enumToInt(a.description));
+    try testing.expectEqual(@as(u8, 222), @backingInt(a.description));
     try testing.expect(a.isFatal());
 }
 
@@ -444,6 +480,7 @@ test "alertForError: parser and semantic failures map to protocol alerts" {
         .{ .err = error.UnsupportedCipherSuite, .description = .handshake_failure },
         .{ .err = error.TooManyPskIdentities, .description = .handshake_failure },
         .{ .err = error.UnsupportedKeyShare, .description = .handshake_failure },
+        .{ .err = error.KeyExchangePolicyRejected, .description = .handshake_failure },
         .{ .err = error.NoCommonSignatureScheme, .description = .handshake_failure },
         .{ .err = error.NoApplicationProtocol, .description = .no_application_protocol },
         .{ .err = error.DuplicateExtension, .description = .illegal_parameter },
@@ -455,6 +492,8 @@ test "alertForError: parser and semantic failures map to protocol alerts" {
         .{ .err = error.IllegalParameter, .description = .illegal_parameter },
         .{ .err = error.IdentityElement, .description = .illegal_parameter },
         .{ .err = error.MalformedKeyShare, .description = .illegal_parameter },
+        .{ .err = error.RecordSizeLimitTooSmall, .description = .illegal_parameter },
+        .{ .err = error.RecordSizeLimitTooLarge, .description = .illegal_parameter },
         .{ .err = error.UnofferedAlpnProtocol, .description = .illegal_parameter },
         .{ .err = error.UnsupportedKeyShareGroup, .description = .illegal_parameter },
         .{ .err = error.UnsupportedSignatureScheme, .description = .illegal_parameter },
@@ -513,7 +552,12 @@ test "alertForError: previously unnamed failures map by fault" {
         .{ .err = error.MissingServerCredentials, .description = .internal_error },
         .{ .err = error.DeterministicNonceUnsupported, .description = .internal_error },
         .{ .err = error.InvalidHybridPolicy, .description = .internal_error },
+        .{ .err = error.InvalidClassicalPolicy, .description = .internal_error },
+        .{ .err = error.InvalidKemPolicy, .description = .internal_error },
+        .{ .err = error.KemGroupUnavailable, .description = .internal_error },
+        .{ .err = error.ClassicalKeyExchangeRejected, .description = .handshake_failure },
         .{ .err = error.HybridGroupUnavailable, .description = .internal_error },
+        .{ .err = error.ClassicalGroupUnavailable, .description = .internal_error },
         .{ .err = error.MissingP384KeyPair, .description = .internal_error },
     };
     for (cases) |case| try testing.expectEqual(case.description, alertForError(case.err).?);
@@ -522,6 +566,15 @@ test "alertForError: previously unnamed failures map by fault" {
 // RFC 8446 §6 — provider failures are local errors, not peer input errors.
 test "alertForError: provider failure maps to internal_error" {
     try testing.expectEqual(.internal_error, alertForError(error.LibcryptoFailed).?);
+}
+
+// RFC 8446 §4.2.7, §6.2 — a legal ClientHello that meets no configured
+// key-exchange group fails the handshake rather than blaming malformed input.
+test "alertForError: key exchange policy rejection maps to handshake_failure" {
+    try testing.expectEqual(
+        .handshake_failure,
+        alertForError(error.KeyExchangePolicyRejected).?,
+    );
 }
 
 // RFC 8446 §6.2 — the peer already told us why it stopped. Sending our own

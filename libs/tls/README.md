@@ -7,14 +7,13 @@
 
 TLS 1.3 in Zig, plus a narrow client-only TLS 1.2 path: a sans-I/O engine over caller-owned buffers, with blocking, nonblocking, and kTLS integrations.
 
-**Warning: the default `native` backend is for development and iteration. It is
-not yet for production use.** No performance measurement against libcrypto or
-independent security review exists for native. Production builds must select
-`-Dcrypto=openssl` or `-Dcrypto=aws-lc`.
+This checkout selects pure-Zig crypto by default. The root build permits
+libcrypto profiles as Debug test oracles. See `PRODUCTION_READINESS.md` for
+qualification evidence.
 
-Native does not support RSA signing, encrypted PEM, or ML-KEM-1024. A native
-server needs an ECDSA P-256 or P-384 credential. Native loads Ed25519 keys and
-verifies Ed25519 chain signatures, but it does not support Ed25519 CertificateVerify.
+Native supports ML-KEM-768 and ML-KEM-1024. RSA signing requires a libcrypto
+backend, and encrypted PEM is unsupported. A native server can use
+ECDSA P-256/P-384, Ed25519, or ML-DSA credentials.
 
 The engine is a TLS 1.3 state machine. You feed it the bytes you read off the
 wire and it hands back the bytes to write. The socket, the event loop, and the
@@ -34,10 +33,10 @@ version.
 ## What is in it
 
 - [Why this exists](https://baskingspot.dev/tls/#why-this-exists): when to reach for it, when to use something mature instead, and what the engine and libcrypto each do. TLS 1.3 and a narrow client-only TLS 1.2 path, on Linux and macOS.
-- [Supported surface](https://baskingspot.dev/tls/#supported-surface): what CI exercises, what the caller owns, and what is out of scope. Native crypto is the development default. OpenSSL and AWS-LC are the production choices.
+- [Supported surface](https://baskingspot.dev/tls/#supported-surface): what CI exercises, what the caller owns, and what is out of scope. The linked guide describes upstream's backend policy.
 - [The buffer model](https://baskingspot.dev/tls/#the-buffer-model): the engine owns the protocol, you own every buffer, and `RecordBuffer` frames a byte stream into records.
 - [The drive loop](https://baskingspot.dev/tls/#the-drive-loop): working client and server code, the `pending_write` interlock, close semantics, and peer alerts.
-- [Credentials and negotiation](https://baskingspot.dev/tls/#credentials-and-negotiation): server credentials, certificate policy, tickets, SNI, ALPN, and the RFC 10024 hybrid groups.
+- [Credentials and negotiation](https://baskingspot.dev/tls/#credentials-and-negotiation): server credentials, external PSKs, certificate policy, tickets, SNI, ALPN, and the RFC 10024 hybrid groups.
 - [Integrations](https://baskingspot.dev/tls/#integrations): blocking streams, epoll, io_uring, and kTLS.
 - [C ABI](https://baskingspot.dev/tls/#c-abi): the partial, client-only C surface: `baskingspot_tls_*`, `include/baskingspot_tls.h`, and `libbaskingspot_tls.a`.
 - [Performance](https://baskingspot.dev/tls/#performance): the AES-128-GCM headline row against rustls and libssl, three n=10 captures, and where it loses.
@@ -58,7 +57,7 @@ Not implemented:
 ## Install
 
 ```sh
-zig fetch --save https://baskingspot.dev/tls/v0.4.6.tar.gz
+zig fetch --save https://baskingspot.dev/tls/v0.8.0.tar.gz
 ```
 
 Add the module to your build:
@@ -102,6 +101,15 @@ PKG_CONFIG_PATH = "${pkgs.openssl.dev}/lib/pkgconfig";
 
 Without the `.pc` file a libcrypto build fails while translating the headers
 with a message about the dynamic system library `crypto` and no search paths.
+
+The symbol prefix is a packaging choice, not an aws-lc default: nixpkgs
+enables it (`symbolPrefix = "AWS_LC"`, nixpkgs 5.14 and later), while
+distribution builds such as Wolfi's ship the library unprefixed. Zig's
+translate-c cannot evaluate the prefixed header's `BORINGSSL_ADD_PREFIX`
+aliases, and defining `BORINGSSL_PREFIX` on the command line fails the same
+way. Under nixpkgs, build the unprefixed package for the dependency,
+`aws-lc.override { symbolPrefix = null; }`. It still installs
+`libcrypto-awslc.so`, which tls resolves through pkg-config.
 
 Native verifies RSA PKCS#1 v1.5 certificate-chain signatures and RSA-PSS
 CertificateVerify with SHA-256, SHA-384, and SHA-512. It loads unencrypted

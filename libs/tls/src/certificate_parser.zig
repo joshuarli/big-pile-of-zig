@@ -13,12 +13,11 @@
 
 const std = @import("std");
 const stdx = @import("stdx");
-const compat = @import("compat.zig");
 const Io = std.Io;
 const crypto = std.crypto;
 /// Provider seam for ML-DSA, whose verification runs inside the linked
 /// libcrypto on those backends and in tree on native.
-const backend = @import("crypto/backend.zig");
+const backend = @import("crypto");
 const mem = std.mem;
 const testing = std.testing;
 const assert = std.debug.assert;
@@ -398,10 +397,7 @@ pub const SanIterator = struct {
             self.index = name.slice.end;
             if (name.identifier.class != .context_specific) continue;
             return .{
-                .kind = compat.enumFromInt(
-                    GeneralNameTag,
-                    compat.enumToInt(name.identifier.tag),
-                ),
+                .kind = @fromBackingInt(@backingInt(name.identifier.tag)),
                 .value = self.bytes[name.slice.start..name.slice.end],
             };
         }
@@ -415,7 +411,7 @@ pub const SanIterator = struct {
 /// IA5String and the rest reach the same fields from older profiles.
 fn directoryStringEncoding(identifier: der.Identifier) DirectoryString.Encoding {
     if (identifier.class != .universal) return .unrecognized;
-    return switch (compat.enumToInt(identifier.tag)) {
+    return switch (@backingInt(identifier.tag)) {
         12 => .utf8_string,
         18 => .numeric_string,
         19 => .printable_string,
@@ -742,7 +738,7 @@ pub const Parsed = struct {
             const field = try der.Element.parse(extension, field_i);
             field_i = field.slice.end;
             if (field.identifier.class != .context_specific) return error.CertificateFieldHasWrongDataType;
-            switch (compat.enumToInt(field.identifier.tag)) {
+            switch (@backingInt(field.identifier.tag)) {
                 0, 1 => {},
                 else => return error.CertificateFieldHasWrongDataType,
             }
@@ -776,7 +772,7 @@ pub const Parsed = struct {
             field_i = field.slice.end;
             if (field.identifier.class != .context_specific) return error.CertificateFieldHasWrongDataType;
 
-            switch (compat.enumToInt(field.identifier.tag)) {
+            switch (@backingInt(field.identifier.tag)) {
                 0 => try ca.checkNameConstraintSubtrees(extension, field, name, .permitted, &state),
                 1 => try ca.checkNameConstraintSubtrees(extension, field, name, .excluded, &state),
                 else => return error.CertificateFieldHasWrongDataType,
@@ -840,7 +836,7 @@ pub const Parsed = struct {
             option_i = option.slice.end;
             if (option.identifier.class != .context_specific)
                 return error.CertificateFieldHasWrongDataType;
-            switch (compat.enumToInt(option.identifier.tag)) {
+            switch (@backingInt(option.identifier.tag)) {
                 0 => if (!baseDistanceIsZero(extension[option.slice.start..option.slice.end]))
                     return error.CertificateNameConstraintUnsupported,
                 1 => return error.CertificateNameConstraintUnsupported,
@@ -852,7 +848,7 @@ pub const Parsed = struct {
 
     fn supportedGeneralName(bytes: []const u8, elem: der.Element) NameConstraintError!?NameConstraintName {
         if (elem.identifier.class != .context_specific) return error.CertificateFieldHasWrongDataType;
-        const tag: GeneralNameTag = compat.enumFromInt(GeneralNameTag, compat.enumToInt(elem.identifier.tag));
+        const tag: GeneralNameTag = @fromBackingInt(@backingInt(elem.identifier.tag));
         return switch (tag) {
             .rfc822Name,
             .dNSName,
@@ -1178,7 +1174,7 @@ pub const Parsed = struct {
             name_i = general_name.slice.end;
             if (general_name.identifier.class != .context_specific) continue;
             const value = subject_alt_name[general_name.slice.start..general_name.slice.end];
-            switch (compat.enumFromInt(GeneralNameTag, compat.enumToInt(general_name.identifier.tag))) {
+            switch (@as(GeneralNameTag, @fromBackingInt(@backingInt(general_name.identifier.tag)))) {
                 .dNSName => switch (reference) {
                     .dns => |dns_name| if (checkHostName(dns_name, value)) return,
                     .ip4, .ip6 => {},
@@ -2465,10 +2461,19 @@ pub const ParseError = der.Element.ParseError || ParseVersionError || ParseTimeE
     CertificateHasDuplicateExtension,
 };
 
+fn requireCertificateSequence(element: der.Element) ParseError!void {
+    if (element.identifier.class != .universal or
+        element.identifier.tag != .sequence or
+        element.identifier.pc != .constructed)
+        return error.CertificateFieldHasWrongDataType;
+}
+
 pub fn parse(cert: Certificate) ParseError!Parsed {
     const cert_bytes = cert.buffer;
     const certificate = try der.Element.parse(cert_bytes, cert.index);
+    try requireCertificateSequence(certificate);
     const tbs_certificate = try der.Element.parse(cert_bytes, certificate.slice.start);
+    try requireCertificateSequence(tbs_certificate);
     const version_elem = try der.Element.parse(cert_bytes, tbs_certificate.slice.start);
     const version = try parseVersion(cert_bytes, version_elem);
     const serial_number = if (@as(u8, @bitCast(version_elem.identifier)) == 0xa0)
@@ -2479,6 +2484,7 @@ pub fn parse(cert: Certificate) ParseError!Parsed {
     // "This field MUST contain the same algorithm identifier as
     // the signatureAlgorithm field in the sequence Certificate."
     const tbs_signature = try der.Element.parse(cert_bytes, serial_number.slice.end);
+    try requireCertificateSequence(tbs_signature);
     const issuer = try der.Element.parse(cert_bytes, tbs_signature.slice.end);
     const validity = try der.Element.parse(cert_bytes, issuer.slice.end);
     const not_before = try der.Element.parse(cert_bytes, validity.slice.start);
@@ -2615,7 +2621,22 @@ pub fn parse(cert: Certificate) ParseError!Parsed {
             else
                 try der.Element.parse(cert_bytes, critical_elem.slice.end);
             switch (ext_id) {
-                .subject_alt_name => subject_alt_name_slice = ext_bytes_elem.slice,
+                .subject_alt_name => {
+                    // RFC 5280 §4.2.1.6 — SubjectAltName is a GeneralNames
+                    // SEQUENCE. Validate the outer wrapper here so callers
+                    // without hostname verification (such as mTLS client auth)
+                    // cannot silently accept a malformed SAN extension.
+                    const san_bytes = cert_bytes[ext_bytes_elem.slice.start..ext_bytes_elem.slice.end];
+                    const general_names = try der.Element.parse(san_bytes, 0);
+                    if (general_names.identifier.class != .universal or
+                        general_names.identifier.tag != .sequence or
+                        general_names.identifier.pc != .constructed or
+                        general_names.slice.end != san_bytes.len)
+                    {
+                        return error.CertificateFieldHasWrongDataType;
+                    }
+                    subject_alt_name_slice = ext_bytes_elem.slice;
+                },
                 .key_usage => key_usage_slice = ext_bytes_elem.slice,
                 .ext_key_usage => ext_key_usage_slice = ext_bytes_elem.slice,
                 .basic_constraints => {
@@ -2948,7 +2969,7 @@ const Date = struct {
             while (month < date.month) : (month += 1) {
                 const days: u64 = std.time.epoch.getDaysInMonth(
                     date.year,
-                    compat.enumFromInt(std.time.epoch.Month, month),
+                    @fromBackingInt(month),
                 );
                 sec += days * std.time.epoch.secs_per_day;
             }
@@ -3138,7 +3159,7 @@ fn parseRsaPssParameters(
         pos = field.slice.end;
         if (field.identifier.class != .context_specific or field.identifier.pc != .constructed)
             return error.CertificateFieldHasWrongDataType;
-        const tag: u8 = compat.enumToInt(field.identifier.tag);
+        const tag: u8 = @backingInt(field.identifier.tag);
         if (last_tag) |prev| {
             if (tag <= prev) return error.CertificateFieldHasWrongDataType;
         }

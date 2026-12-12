@@ -6,10 +6,25 @@ pub fn build(b: *std.Build) void {
 
     const version = getVersion(b);
 
+    // `-Dstrip`: no debug info, as the release workflow ships it. It also makes
+    // the Mach-O build reproducible: the debug map carries each object file's
+    // mtime, and the linker writes it into the binary.
+    const strip = b.option(bool, "strip", "Omit debug info (the release build)");
+
+    // Two imports, both the org's: `cli` is the argv cursor, and `stdx` holds
+    // the primitives ziglint reaches for instead of writing its own.
+    const stdx = b.dependency("stdx", .{ .target = target, .optimize = optimize });
+    const cli = b.dependency("cli", .{ .target = target, .optimize = optimize });
+
     const exe_mod = b.createModule(.{
         .root_source_file = b.path("src/main.zig"),
         .target = target,
         .optimize = optimize,
+        .strip = strip,
+        .imports = &.{
+            .{ .name = "stdx", .module = stdx.module("stdx") },
+            .{ .name = "cli", .module = cli.module("cli") },
+        },
     });
 
     const options = b.addOptions();
@@ -31,17 +46,32 @@ pub fn build(b: *std.Build) void {
     const run_step = b.step("run", "Run the application");
     run_step.dependOn(&run_cmd.step);
 
+    // testingx is lazy: only this build uses the runner, so a consumer that
+    // calls `addLint` never fetches it. The first configure pass runs before
+    // the fetch, `dependencyLazy` returns null, and the runner fetches it and
+    // reruns this script.
     const test_step = b.step("test", "Run unit tests");
     const test_mod = b.createModule(.{
         .root_source_file = b.path("src/main.zig"),
         .target = target,
         .optimize = optimize,
+        .imports = &.{
+            .{ .name = "stdx", .module = stdx.module("stdx") },
+            .{ .name = "cli", .module = cli.module("cli") },
+        },
     });
     test_mod.addOptions("build_options", options);
+    const testingx_dep = b.dependencyLazy("testingx", .{ .target = target }) catch null;
     const exe_tests = b.addTest(.{
         .root_module = test_mod,
+        .test_runner = if (testingx_dep) |dep|
+            .{ .path = dep.path("src/runner.zig"), .mode = .simple }
+        else
+            null,
     });
-    test_step.dependOn(&b.addRunArtifact(exe_tests).step);
+    const run_tests = b.addRunArtifact(exe_tests);
+    run_tests.addPassthruArgs();
+    test_step.dependOn(&run_tests.step);
 
     const fmt_step = b.step("fmt", "Check code formatting (not a required gate)");
     fmt_step.dependOn(&b.addFmt(.{ .paths = &.{ b.path("src"), b.path("build.zig"), b.path("build.zig.zon"), b.path("site.zig") } }).step);
@@ -68,7 +98,7 @@ pub fn build(b: *std.Build) void {
 }
 
 /// Add a ziglint step to your build. Use as a dependency to run linting.
-/// The ziglint executable is always built with ReleaseFast for speed.
+/// The ziglint executable is always built in fast mode for speed.
 /// Example usage in a downstream project:
 /// ```zig
 /// const ziglint_dep = b.dependency("ziglint", .{ .optimize = .fast });
@@ -104,9 +134,12 @@ fn addPathInputs(b: *std.Build, run: *std.Build.Step.Run, lazy_path: std.Build.L
     };
 
     const io = src.owner.graph.io;
-    const stat = src.owner.root.root_dir.handle.statFile(io, src.sub_path, .{}) catch return;
+    const stat = src.owner.root.statFile(io, src.sub_path) catch return;
     if (stat.kind == .directory) {
-        var dir = src.owner.root.root_dir.handle.openDir(io, src.sub_path, .{ .iterate = true }) catch return;
+        // The walk below reads the tree during configuration, so the dependency
+        // is declared: without this, `--cache-poison=disallowed` rejects it.
+        b.dependOnDirectoryContents(lazy_path);
+        var dir = src.owner.root.openDir(io, src.sub_path, .{ .iterate = true }) catch return;
         defer dir.close(io);
         var walker = dir.walk(b.allocator) catch return;
         defer walker.deinit();
@@ -116,6 +149,7 @@ fn addPathInputs(b: *std.Build, run: *std.Build.Step.Run, lazy_path: std.Build.L
             }
         }
     } else if (stat.kind == .file) {
+        b.dependOnFileMetadata(lazy_path);
         run.addFileInput(lazy_path);
     }
 }
@@ -127,9 +161,10 @@ fn getVersion(b: *std.Build) []const u8 {
         return version;
     }
 
-    const git_describe = switch (b.runFallible(&.{ "git", "describe", "--match", "v*.*.*", "--tags" }, .{
-        .stderr_behavior = .ignore,
-    })) {
+    const git_describe = switch (b.runFallible(
+        &.{ "git", "describe", "--match", "v*.*.*", "--tags" },
+        .{ .stderr_behavior = .ignore },
+    )) {
         .success => |stdout| stdout,
         else => return "unknown",
     };
