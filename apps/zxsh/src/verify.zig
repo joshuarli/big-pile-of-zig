@@ -1721,7 +1721,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (pure) return "a pure function runs a command";
             if (s.table().desc(f.ret) == .typed_result and !s.table().isProcessResult(f.ret)) return "a command cannot propagate into a typed return";
             const flags: ir.RunFlags = @bitCast(if (inst.op == .run) inst.b else inst.c);
-            if (flags.unused != 0 or flags.redirect_order != 0 or flags.stdin == .bytes or flags.stdout == .bytes or flags.stderr == .bytes) return "bad run flags";
+            if (flags.unused != 0 or flags.redirect_order != 0 or flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes) return "bad run flags";
             if (inst.op == .run_capture) {
                 const form = std.enums.fromInt(ir.RunForm, inst.d) orelse return "bad run_capture form";
                 const result = s.table().desc(s.typeOf(inst.a) orelse return "bad run_capture result");

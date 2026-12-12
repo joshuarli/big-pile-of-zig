@@ -16156,7 +16156,9 @@ const Machine = struct {
                         // propagate at this site or attach its context labels.
                         return .{ .returned = .{ .result_fail = try self.propagatedFailure(s[inst.a].result_fail, inst.span, call) } };
                     }
-                    if (inst.a != ir.none and s[inst.a] == .record and self.frames.items.len >= 2 and self.frames.items[self.frames.items.len - 2].func == 0) s[inst.a].record.lowered_stats = false;
+                    if (inst.a != ir.none and self.frames.items.len >= 2 and self.frames.items[self.frames.items.len - 2].func == 0) {
+                        try self.clearReturnedStats(s[inst.a]);
+                    }
                     return .{ .returned = if (inst.a != ir.none) share(s[inst.a]) else if (frame.boxes_unit) .unit else .none };
                 },
                 .print => {
@@ -17052,6 +17054,31 @@ const Machine = struct {
 
     fn erasedStats(self: *const Machine, v: Slot) bool {
         return v == .record and v.record.lowered_stats and self.inFunction();
+    }
+
+    fn clearReturnedStats(self: *Machine, value: Slot) Error!void {
+        switch (value) {
+            .record => |record| record.lowered_stats = false,
+            .list => |list| {
+                var visited: std.AutoHashMapUnmanaged(*ListObj, void) = .empty;
+                defer visited.deinit(self.heap);
+                var pending: std.ArrayList(*ListObj) = .empty;
+                defer pending.deinit(self.heap);
+                var current = list;
+                while (true) {
+                    for (current.items.items) |item| switch (item) {
+                        .record => |record| record.lowered_stats = false,
+                        .list => |nested| {
+                            const known = try visited.getOrPut(self.heap, nested);
+                            if (!known.found_existing) try pending.append(self.heap, nested);
+                        },
+                        else => {},
+                    };
+                    current = pending.pop() orelse break;
+                }
+            },
+            else => {},
+        }
     }
 
     fn holds(self: *Machine, v: Slot, t: ir.Type) bool {
@@ -18590,7 +18617,9 @@ const Machine = struct {
         const unchecked_status = form == .status and accept == null;
         const status_failure_slot = if (unchecked_status) &s[inst.a] else null;
         const launch_form = if (form == .status and !unchecked_status) null else form;
-        const stdin_path = if (flags.stdin != .none) s[takeOperand(&trailing)].str.bytes else null;
+        const stdin = if (flags.stdin != .none) s[takeOperand(&trailing)] else .none;
+        const stdin_path = if (flags.stdin == .file) stdin.str.bytes else null;
+        const stdin_bytes = if (flags.stdin == .bytes) stdin.bytes.bytes else null;
         const stdout_path = if (flags.stdout != .none) s[takeOperand(&trailing)].str.bytes else null;
         const stderr_path = if (flags.stderr != .none) s[takeOperand(&trailing)].str.bytes else null;
         var environment: ?std.process.Environ.Map = null;
@@ -18652,7 +18681,7 @@ const Machine = struct {
             .sigpipe_ignored = sigpipeIgnored(),
             .cwd = self.childCwd(),
             .environ_map = env,
-            .stdin = if (stdin_file) |file| .{ .file = file } else .inherit,
+            .stdin = if (stdin_file) |file| .{ .file = file } else if (stdin_bytes != null) .pipe else .inherit,
             .stdout = stdout,
             .stderr = stderr,
             .inherited_file = observation orelse relayed,
@@ -18684,14 +18713,15 @@ const Machine = struct {
         var relay: Relay = .{ .io = io, .hook_owner = self };
         var captured: ?process.Output = null;
         defer if (captured) |*output| output.deinit(self.heap);
-        const term: process.Term = if (capturing) term: {
-            captured = child.output(self.heap, io, .{
+        const term: process.Term = if (capturing or stdin_bytes != null) term: {
+            const collect_options: process.CollectOptions = .{
                 .max_bytes = capture_limit,
                 .timeout = deadline,
                 .enforcement = if (scope_first) .kill_on_overflow else .kill_group,
                 .end = .child_exit,
                 .checkpoint = relay.checkpoint(),
-            }) catch |err| {
+            };
+            captured = (if (stdin_bytes) |bytes| child.exchange(self.heap, io, bytes, collect_options) else child.output(self.heap, io, collect_options)) catch |err| {
                 if (err == error.Interrupted) {
                     try self.saveInterruptedCommand(child, launch_clock);
                     transferred = true;
@@ -18705,7 +18735,13 @@ const Machine = struct {
             if (output.stderr_truncated) return self.fail(.{ .process = .{ .kind = "capture-limit", .message = "captured stderr exceeded the capture limit", .span = inst.span } });
             if (output.timed_out) {
                 if (scope_first) return self.expireRun(&child, &relay, argv, inst.span);
-                if (deadlineReached(io, own)) return self.commandTimedOut(inst.span);
+                if (deadlineReached(io, own)) {
+                    if (!capturing) if (status_failure_slot) |slot| {
+                        self.store(slot, try self.failureValue("process timed out", "timeout", inst.span));
+                        return;
+                    };
+                    return self.commandTimedOut(inst.span);
+                }
                 if (clock) |active| return self.failTestDeadline(active);
                 return self.commandFailed(.{ .spawn = error.Canceled }, argv, inst.span);
             }

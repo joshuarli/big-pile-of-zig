@@ -9909,7 +9909,7 @@ const Checker = struct {
         }
     }
 
-    const RunWord = enum { text, spawn_env, spawn_input, spawn_output };
+    const RunWord = enum { text, input, spawn_env, spawn_input, spawn_output };
 
     fn checkRunWord(self: *Checker, word: ast.Word, kind: RunWord) error{OutOfMemory}!void {
         for (word.parts) |part| switch (part) {
@@ -9927,6 +9927,7 @@ const Checker = struct {
                         continue;
                     },
                     .spawn_env => if (self.isList(ty) and self.itemOf(ty) == .path) continue,
+                    .input => if (ty == .bytes) continue,
                     .text => {},
                 };
                 if (ty == .poison or self.facts.table.view().isDisplayable(ty)) continue;
@@ -10027,7 +10028,13 @@ const Checker = struct {
             if (cmd.cpumax) |limit| try self.checkCpumax(limit);
             for (cmd.overlays) |overlay| try self.checkRunWord(overlay.value, if (self.command_spawned) .spawn_env else .text);
             for (cmd.redirects) |redirect| {
-                try self.checkRunWord(redirect.target, if (!self.command_spawned) .text else if (redirect.stream == .stdin) .spawn_input else .spawn_output);
+                const kind: RunWord = if (self.command_spawned)
+                    if (redirect.stream == .stdin) .spawn_input else .spawn_output
+                else if (redirect.stream == .stdin)
+                    .input
+                else
+                    .text;
+                try self.checkRunWord(redirect.target, kind);
             }
         }
         for (cmd.words) |word| {

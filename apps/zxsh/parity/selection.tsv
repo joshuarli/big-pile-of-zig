@@ -5036,3 +5036,5 @@ local/bpoz282/worker-net	local:cases/bpoz282/worker-net.xsh	[]
 local/bpoz282/worker-mock	local:cases/bpoz282/worker-mock.xsh	[]	{}	xsht-test
 local/bpoz277/hidden-discovery	local:cases/bpoz277/tests/.work/discovery.xsh	[]	{}	xsht-test
 local/bpoz277/discover-unignored-hidden	local:cases/bpoz277/tests/.hidden/discovery.xsh	[]	{}	xsht-test
+local/bpoz266/run-stdin-bytes	local:cases/bpoz266/run-stdin-bytes.xsh	[]
+local/bpoz266/stats-return	local:cases/bpoz266/stats-return.xsh	[]
