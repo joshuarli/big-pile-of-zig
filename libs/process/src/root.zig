@@ -40,6 +40,7 @@ pub const Argv0 = enum { supplied, resolved_executable };
 pub const SpawnOptions = struct {
     argv0: Argv0 = .supplied,
     argv: []const []const u8,
+    executable: ?[]const u8 = null,
     environ_map: ?*const std.process.Environ.Map = null,
     cwd: ?[]const u8 = null,
     stdin: Stream = .inherit,
@@ -741,6 +742,7 @@ fn collect(gpa: Allocator, io: Io, child: *Child, options: CollectOptions, input
 
 fn refuseNul(options: SpawnOptions) error{ContainsNul}!void {
     for (options.argv) |argument| try refuseNulIn(argument);
+    if (options.executable) |name| try refuseNulIn(name);
     if (options.cwd) |directory| try refuseNulIn(directory);
     if (options.environ_map) |map| {
         for (map.keys(), map.values()) |key, value| {
@@ -755,7 +757,7 @@ fn refuseNulIn(bytes: []const u8) error{ContainsNul}!void {
 }
 
 fn resolveCandidates(arena: Allocator, options: SpawnOptions) ![]const [*:0]const u8 {
-    const name = options.argv[0];
+    const name = options.executable orelse options.argv[0];
     if (std.mem.indexOfScalar(u8, name, '/') != null) {
         const single = try arena.alloc([*:0]const u8, 1);
         single[0] = (try arena.dupeSentinel(u8, name, 0)).ptr;

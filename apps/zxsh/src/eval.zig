@@ -7817,6 +7817,101 @@ const Machine = struct {
         }
     }
 
+    fn appletSession(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, span: u32) (Error || error{Failed, WithinExpired})!Slot {
+        const su = call == .applet_su_session;
+        const sulogin = call == .applet_sulogin_session;
+        const kind = switch (call) {
+            .applet_login_session => "applet.login_session",
+            .applet_su_session => "applet.su_session",
+            .applet_sulogin_session => "applet.sulogin_session",
+            else => unreachable,
+        };
+        const user = args.get(0).?.record;
+        const uid = std.math.cast(u32, netField(user, "uid").?.int) orelse return self.fail(.{ .runtime_error = .{ .kind = "uid-range", .message = "uid is out of range", .span = span } });
+        const gid = std.math.cast(u32, netField(user, "gid").?.int) orelse return self.fail(.{ .runtime_error = .{ .kind = "uid-range", .message = "gid is out of range", .span = span } });
+        const name = netField(user, "name").?.str.bytes;
+        const home = try self.hostPath(scratch, netField(user, "home").?.path.bytes);
+        const written_shell = netField(user, "shell").?.str.bytes;
+        const default_shell = if (written_shell.len == 0) "/bin/sh" else written_shell;
+        const shell = if (su and args.get(3) != null and args.get(3).? == .path) try self.hostPath(scratch, args.path(3)) else default_shell;
+        const login = !su or args.flag(1, false);
+        const preserve = !sulogin and args.flag(if (su) 2 else 1, false);
+        const script = if (su) args.get(4).?.str.bytes else "";
+        const extras: []const Slot = if (su) args.get(5).?.list.items.items else &.{};
+        const direct = script.len == 0 and extras.len != 0;
+        const executable = if (direct) extras[0].str.bytes else shell;
+        const name_start = if (std.mem.lastIndexOfScalar(u8, shell, '/')) |at| at + 1 else 0;
+        const argv0 = if (login) try std.fmt.allocPrint(scratch, "-{s}", .{shell[name_start..]}) else executable;
+        var argv: std.ArrayList([]const u8) = .empty;
+        try argv.append(scratch, argv0);
+        if (script.len != 0) try argv.appendSlice(scratch, &.{ "-c", script });
+        for (extras[@intFromBool(direct)..]) |word| try argv.append(scratch, word.str.bytes);
+
+        const host_env = self.host.env;
+        const inherit = if (su) !login else preserve;
+        var env = if (inherit) try host_env.clone(scratch) else std.process.Environ.Map.init(scratch);
+        defer env.deinit();
+        const default_path = "/usr/bin:/sbin:/bin";
+        const raw_path = host_env.get("PATH");
+        const path = if (raw_path) |value| if (std.unicode.utf8ValidateSlice(value)) value else default_path else default_path;
+        if (login and !sulogin) {
+            if (host_env.get("TERM")) |term| if (std.unicode.utf8ValidateSlice(term)) try env.put("TERM", term);
+            if (su or (preserve and raw_path == null)) try env.put("PATH", default_path);
+        }
+        if (!preserve) {
+            try env.put("HOME", home);
+            try env.put("SHELL", shell);
+            try env.put("USER", if (sulogin) "root" else name);
+            try env.put("LOGNAME", if (sulogin) "root" else name);
+            try env.put("PATH", path);
+        }
+        if (!su and !sulogin and args.get(2).?.str.bytes.len != 0) try env.put("REMOTEHOST", args.get(2).?.str.bytes);
+
+        const change_credentials = uid != std.c.geteuid() or gid != std.c.getegid();
+        const groups: []const std.c.gid_t = if (change_credentials) groups: {
+            if (std.mem.indexOfScalar(u8, name, 0) != null) return self.failureValue("nul byte found in provided data", kind, span);
+            if (std.c.geteuid() != 0) return self.hostFailure(kind, null, .PERM, span);
+            break :groups switch (try host_identity.supplementaryFor(scratch, name, gid)) {
+                .found => |found| found,
+                .failure => return self.hostFailure(kind, null, .INVAL, span),
+            };
+        } else &.{};
+        var child = process.Child.spawn(self.host.gpa, self.host.io, .{
+            .argv = argv.items,
+            .executable = executable,
+            .environ_map = &env,
+            .cwd = if (login) home else null,
+            .process_group = .inherited,
+            .stdin = .inherit,
+            .stdout = .inherit,
+            .stderr = .inherit,
+            .uid = if (change_credentials) uid else null,
+            .gid = if (change_credentials) gid else null,
+            .supplementary_groups = groups,
+            .sigpipe_ignored = sigpipeIgnored(),
+        }) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.FileNotFound, error.BadWorkingDirectory => return self.hostFailure(kind, null, .NOENT, span),
+            error.CredentialsFailed => return self.hostFailure(kind, null, .PERM, span),
+            error.AccessDenied => return self.hostFailure(kind, null, .ACCES, span),
+            error.InvalidExe => return self.hostFailure(kind, null, .NOEXEC, span),
+            error.ContainsNul => return self.failureValue("nul byte found in provided data", kind, span),
+            else => return self.failureValue(@errorName(err), kind, span),
+        };
+        defer child.deinit(self.host.io);
+        const limit = if (self.host.scripts) |host| if (host.clock) |clock| clock.deadline() else host.deadline else .none;
+        const scope = self.nearestWithin();
+        const timeout = earlierDeadline(self.host.io, if (scope) |active| active.when else null, limit);
+        var relay: Relay = .{ .io = self.host.io, .hook_owner = self };
+        const term = child.waitChecking(self.host.io, timeout, relay.checkpoint()) catch |err| return self.failureValue(@errorName(err), kind, span);
+        if (term == null) {
+            if (scope != null) try self.checkWithin();
+            try self.checkTestDeadline();
+            return self.failureValue("process timed out", "timeout", span);
+        }
+        return self.successValue(.{ .int = switch (term.?) { .exited => |code| code, .signal, .stopped => 1 } });
+    }
+
     fn identityCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
         switch (call) {
             .user_current => return self.userRecord(try host_identity.userByUid(scratch, std.c.getuid()), result_type, span),
@@ -9596,6 +9691,21 @@ const Machine = struct {
             },
             .user_current, .user_lookup, .user_by_uid, .user_groups, .group_current, .group_lookup, .group_by_gid, .unix_id => return self.identityCall(scratch, call, args, result_type, span),
             .applet_current_euid => return .{ .int = std.c.geteuid() },
+            .applet_test_host => return .{ .boolean = @import("zxsh_options").native_tests },
+            .applet_login_session, .applet_su_session, .applet_sulogin_session => return self.appletSession(scratch, call, args, span),
+            .applet_verify_password => return .{ .boolean = try digest_lib.crypt.verifyXshHash(self.heap, args.get(0).?.str.bytes, args.get(1).?.str.bytes) },
+            .applet_hash_password => {
+                const kind = "applet-hash-password";
+                const word = args.get(1).?.str.bytes;
+                const scheme = std.meta.stringToEnum(digest_lib.crypt.Scheme, word) orelse
+                    return self.failureValue(try std.fmt.allocPrint(scratch, "invalid algorithm '{s}'", .{word}), kind, span);
+                const hashed = digest_lib.crypt.hashXsh(.{ .gpa = self.heap, .io = self.host.io }, args.get(0).?.str.bytes, scheme) catch |err| switch (err) {
+                    error.OutOfMemory, error.Canceled => |failure| return failure,
+                    error.UnsupportedAlgorithm => return self.failureValue("failed to hash password", kind, span),
+                    else => return self.failureValue(try std.fmt.allocPrint(scratch, "reading /dev/urandom: {s}", .{@errorName(err)}), kind, span),
+                };
+                return self.successValue(try self.ownStr(hashed));
+            },
             .fs_umask => return self.successValue(.{ .int = host_identity.umask() }),
             .linux_file_attrs, .linux_set_file_attrs, .linux_file_version, .linux_set_file_version, .linux_file_project, .linux_set_file_project, .linux_partition_table, .linux_write_partition_table, .linux_open_files, .linux_chroot, .linux_root_device, .linux_meminfo, .linux_modules, .linux_dmesg, .linux_is_mountpoint, .linux_disk_usage, .linux_sysctl_get, .linux_sysctl_set, .linux_mknod, .linux_insmod, .linux_rmmod, .linux_pivot_root, .linux_switch_root, .linux_hwclock, .linux_set_hwclock, .linux_set_system_clock, .linux_modinfo, .linux_module_plan, .linux_modprobe, .linux_depmod, .linux_halt, .linux_poweroff, .linux_reboot => return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span),
             .linux_kill_all => {

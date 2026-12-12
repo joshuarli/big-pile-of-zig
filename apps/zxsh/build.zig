@@ -25,6 +25,9 @@ fn cpuFloor(b: *std.Build, target: std.Build.ResolvedTarget) std.Build.ResolvedT
 pub fn build(b: *std.Build) void {
     const target = cpuFloor(b, b.standardTargetOptions(.{}));
     const optimize = b.standardOptimizeOption(.{});
+    const native_tests = b.option(bool, "native-tests", "Enable fixture account paths in the native verification build") orelse false;
+    const build_options = b.addOptions();
+    build_options.addOption(bool, "native_tests", native_tests);
     const args = .{ .target = target, .optimize = optimize };
     const process = b.dependency("process", args).module("process");
     const zio = b.dependency("zio", args).module("zio");
@@ -71,6 +74,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "text", .module = text },
         .{ .name = "trust", .module = trust },
         .{ .name = "walk", .module = walk },
+        .{ .name = "zxsh_options", .module = build_options.createModule() },
         .{ .name = "xsh_api", .module = b.createModule(.{ .root_source_file = b.path("compat/inventory/api.tsv") }) },
     };
 
