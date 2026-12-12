@@ -56,6 +56,19 @@ class TextTest(unittest.TestCase):
                 text, rf'\[doc\("[^"]+"\)\]\n\[group\("[a-z]+"\)\]\n{recipe}'
             )
 
+    def test_the_ziglint_config_keeps_the_house_line_length(self) -> None:
+        # A path that does not exist is a ziglint error, so the list holds only
+        # what `zig init` writes.
+        self.assertEqual(
+            inc.ZIGLINT,
+            ".{\n"
+            '    .paths = .{ "build.zig", "src" },\n'
+            "    .rules = .{\n"
+            "        .Z024 = .{ .max_length = 100 },\n"
+            "    },\n"
+            "}\n",
+        )
+
     def test_the_workflows_pin_the_gh_actions_release_by_sha_with_its_tag(self) -> None:
         for text in (inc.render_ci(SHA, "v1.2.3"), inc.render_zizmor(SHA, "v1.2.3")):
             self.assertIn(f"@{SHA} # v1.2.3", text)
@@ -70,7 +83,8 @@ class TextTest(unittest.TestCase):
 
 
 class UnchangedTest(unittest.TestCase):
-    """Without `--zig-dual`, the rendered text is what it was before the flag.
+    """The rendered text is the bytes every single-version repo was created
+    from.
 
     These are the bytes every single-version repo was created from. A
     deliberate change to the single-version template updates a hash here in
@@ -90,50 +104,16 @@ class UnchangedTest(unittest.TestCase):
         text = inc.render_agents("mylib", "Does a thing.")
         self.assertEqual(
             hashlib.sha256(text.encode()).hexdigest(),
-            "33427e7007709671730c127a6aa03d91e7eb6b59cfd344ae2f8bca88e26eb8b4",
+            "bf96c7cdd62804070a8f13f6c3b3d8cee965d1419de3f47ee85ba2b24deeefc9",
         )
 
 
-class DualTest(unittest.TestCase):
-    """`--zig-dual`: the same repo with the previous Zig version wired in."""
-
-    def test_the_dual_justfile_gates_on_check(self) -> None:
-        text = inc.render_justfile("mylib", "Does a thing.", dual=True)
-        self.assertIn("check: test", text)
-        self.assertIn("ci: check lint", text)
-        self.assertNotIn("ci: test lint", text)
-        self.assertIn("\n    ziglint-0-16\n", text)
-        self.assertNotIn("\n    ziglint\n", text)
-        self.assertRegex(
-            text,
-            r'\[doc\("The per-version gate[^"]*"\)\]\n\[group\("ci"\)\]\ncheck: test',
-        )
-
-    def test_the_dual_ci_config_runs_check_in_the_old_shell(self) -> None:
-        text = inc.render_ci_config()
-        self.assertIn("jobs:\n", text)
-        self.assertIn("- recipe: ci\n", text)
-        self.assertIn("- recipe: check\n    shell: zig-old\n", text)
-
-    def test_the_dual_agents_md_names_both_versions_and_the_old_shell(self) -> None:
-        text = inc.render_agents("mylib", "Does a thing.", dual=True)
-        self.assertIn("Zig 0.16 and 0.17", text)
-        self.assertIn("nix develop .#zig-old", text)
-        self.assertIn("just check", text)
-        self.assertIn("ziglint-0-16", text)
-        self.assertNotIn("follows the dual-version pattern", text)
-
-    def test_the_flag_picks_the_dual_template(self) -> None:
+class TemplateTest(unittest.TestCase):
+    def test_the_template_is_the_single_version_library(self) -> None:
+        self.assertEqual(inc.template_ref(None), "github:baskingspot/nix#zig-library")
         self.assertEqual(
-            inc.template_ref(False, None), "github:baskingspot/nix#zig-library"
-        )
-        self.assertEqual(
-            inc.template_ref(True, None),
-            "github:baskingspot/nix#zig-library-dual",
-        )
-        self.assertEqual(
-            inc.template_ref(True, "/tmp/nix#zig-library-dual"),
-            "/tmp/nix#zig-library-dual",
+            inc.template_ref("/tmp/nix#zig-library"),
+            "/tmp/nix#zig-library",
         )
 
 
@@ -141,42 +121,41 @@ class ZigInitTest(unittest.TestCase):
     """The fix-ups for the tree `zig init` writes."""
 
     ROOT_ZIG = 'try writer.print("Run `zig build test` to run the tests.\\n", .{});\n'
+    MAIN_ZIG = (
+        "    // Try command `zig build test --fuzz -Doptimize=ReleaseFast` to see if "
+        "it manages to fail this test case!\n"
+    )
 
     def make_tree(self, root: Path) -> None:
         (root / "src").mkdir(parents=True)
         (root / "src" / "root.zig").write_text(self.ROOT_ZIG)
-        (root / "build.zig").write_text(
-            "pub fn build(b: *std.Build) void {}\n\n" + inc.ARGS_BLOCK
-        )
+        (root / "src" / "main.zig").write_text(self.MAIN_ZIG)
+        (root / "build.zig").write_text("pub fn build(b: *std.Build) void {}\n")
 
     def test_the_print_without_placeholders_becomes_a_write_all(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self.make_tree(root)
-            inc.patch_zig_init(root, dual=False)
+            inc.patch_zig_init(root)
             text = (root / "src" / "root.zig").read_text()
             self.assertIn("writer.writeAll(", text)
             self.assertNotIn("writer.print(", text)
 
-    def test_the_dual_tree_gets_the_passthru_args_helper(self) -> None:
+    def test_the_long_comment_is_wrapped_to_the_house_limit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self.make_tree(root)
-            inc.patch_zig_init(root, dual=True)
-            text = (root / "build.zig").read_text()
-            self.assertIn("passthruArgs(b, run_cmd);", text)
-            self.assertIn(
-                "fn passthruArgs(b: *std.Build, run: *std.Build.Step.Run)", text
-            )
-            # The one reference left is inside the helper.
-            self.assertEqual(text.count("b.args"), 1)
+            inc.patch_zig_init(root)
+            lines = (root / "src" / "main.zig").read_text().splitlines()
+            self.assertEqual(len(lines), 2)
+            self.assertLessEqual(max(len(line.encode()) for line in lines), 100)
 
-    def test_the_single_tree_keeps_zig_own_build_zig(self) -> None:
+    def test_the_build_zig_is_left_alone(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self.make_tree(root)
             before = (root / "build.zig").read_text()
-            inc.patch_zig_init(root, dual=False)
+            inc.patch_zig_init(root)
             self.assertEqual((root / "build.zig").read_text(), before)
 
     def test_a_tree_zig_did_not_write_is_refused(self) -> None:
@@ -186,7 +165,7 @@ class ZigInitTest(unittest.TestCase):
             (root / "src" / "root.zig").write_text("// nothing to patch\n")
             (root / "build.zig").write_text("pub fn build() void {}\n")
             with self.assertRaises(SystemExit):
-                inc.patch_zig_init(root, dual=True)
+                inc.patch_zig_init(root)
 
 
 if __name__ == "__main__":
