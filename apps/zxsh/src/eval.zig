@@ -14984,6 +14984,11 @@ const Machine = struct {
                     for (s[inst.b].list.items.items) |value| if (value != .none and value.int < 0) return self.fail(.{ .uint_list = .{ .span = inst.span, .optional = inst.c == 1 } });
                     self.store(&s[inst.a], share(s[inst.b]));
                 },
+                .require_fs_entry_list => {
+                    for (s[inst.a].list.items.items) |value| {
+                        if (value == .record and value.record.without_metadata) return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = self.p.strings[inst.b], .span = if (inst.d == ir.constraint_caller_span and frame.call_span != ir.none) frame.call_span else inst.span } });
+                    }
+                },
                 .require_uint_record => {
                     const wanted = self.p.slot_types[f.slots.start + inst.a];
                     const input = self.p.slot_types[f.slots.start + inst.b];

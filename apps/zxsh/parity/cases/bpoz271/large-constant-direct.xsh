@@ -1,0 +1,21 @@
+const leaf = {item: 5}
+const level_0 = {left: leaf, right: leaf}
+const level_1 = {left: level_0, right: level_0}
+const level_2 = {left: level_1, right: level_1}
+const level_3 = {left: level_2, right: level_2}
+const level_4 = {left: level_3, right: level_3}
+const level_5 = {left: level_4, right: level_4}
+const level_6 = {left: level_5, right: level_5}
+const level_7 = {left: level_6, right: level_6}
+const level_8 = {left: level_7, right: level_7}
+const level_9 = {left: level_8, right: level_8}
+const level_10 = {left: level_9, right: level_9}
+const level_11 = {left: level_10, right: level_10}
+const level_12 = {left: level_11, right: level_11}
+const level_13 = {left: level_12, right: level_12}
+const level_14 = {left: level_13, right: level_13}
+const level_15 = {left: level_14, right: level_14}
+const level_16 = {left: level_15, right: level_15}
+const level_17 = {left: level_16, right: level_16}
+const level_18 = {left: level_17, right: level_17}
+print $level_18.left

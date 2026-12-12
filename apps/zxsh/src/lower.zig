@@ -8,6 +8,7 @@ const check = @import("check.zig");
 const ir = @import("ir.zig");
 const types = @import("types.zig");
 const diag = @import("diag.zig");
+const fs_root_contract = @import("fs_root_contract.zig");
 const Source = @import("source.zig").Source;
 const Span = @import("source.zig").Span;
 
@@ -2200,6 +2201,12 @@ const Lowerer = struct {
         const arg_type = self.slots.items[arg];
         const span_mode = if (origin == .dynamic_call) ir.constraint_caller_span else ir.none;
         const view = self.facts.table.view();
+        if (self.facts.funcs[callee.func].decl.params[index].ty) |annotation| {
+            if (self.isFsEntryList(param)) {
+                const message = try self.string(try std.fmt.allocPrint(self.arena, "lowered call expected {s}, found List", .{try fsEntryListName(self.arena, annotation)}));
+                try self.emit(.{ .op = .require_fs_entry_list, .a = arg, .b = message, .d = span_mode, .span = where });
+            }
+        }
         if (view.nominal(arg_type) != null and view.recordWidthFits(arg_type, view.present(param))) {
             const converted = try self.temp(param);
             try self.emit(.{ .op = .record_view, .a = converted, .b = arg });
@@ -2420,6 +2427,12 @@ const Lowerer = struct {
         const ty = if (self.instance) |instance| instance.types.get(e.id) orelse self.facts.types[e.id] else self.facts.types[e.id];
         std.debug.assert(!self.facts.table.isOpen(ty));
         return irType(ty);
+    }
+
+    fn isFsEntryList(self: *Lowerer, ty: ir.Type) bool {
+        const view = self.facts.table.view();
+        const descriptor = view.desc(ty);
+        return descriptor == .list and fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, descriptor.list);
     }
 
     /// The slot holding a binding's value; `at` is where it is read.
@@ -2792,6 +2805,10 @@ const Lowerer = struct {
                         .local => |slot| self.slots.items[slot],
                         .global => |g| irType(self.facts.globals.items[g]),
                         .constant, .module, .callable => unreachable,
+                    };
+                    if (l.ty) |annotation| if (self.isFsEntryList(wanted)) {
+                        const message = try self.string(try std.fmt.allocPrint(self.arena, "expected {s}, found List", .{try fsEntryListName(self.arena, annotation)}));
+                        try self.emit(.{ .op = .require_fs_entry_list, .a = value, .b = message, .span = try self.span(l.value.span) });
                     };
                     if (self.facts.table.view().present(wanted) == .uint and self.slots.items[value] == .int) {
                         const converted = try self.temp(.uint);
@@ -7359,6 +7376,11 @@ const Lowerer = struct {
         return slot;
     }
 };
+
+fn fsEntryListName(arena: std.mem.Allocator, annotation: *const ast.TypeExpr) error{OutOfMemory}![]const u8 {
+    if (std.mem.eql(u8, annotation.name, "List") and annotation.args.len == 1) return std.fmt.allocPrint(arena, "List[{s}]", .{annotation.args[0].name});
+    return annotation.name;
+}
 
 fn runForm(form: ast.RunForm) ir.RunForm {
     return switch (form) {

@@ -129,6 +129,49 @@ pub const ConstValue = union(enum) {
     }
 };
 
+fn constantKeySize(value: ConstValue) usize {
+    return switch (value) {
+        .str, .bytes, .path => |text| text.len,
+        .int, .uint, .duration => 8,
+        .boolean => 1,
+        else => 0,
+    };
+}
+
+fn constantSizeWithinLimit(value: ConstValue, units: *usize, depth: usize) bool {
+    if (depth > max_const_depth) return false;
+    std.debug.assert(depth <= max_const_depth);
+    units.* +|= 1;
+    switch (value) {
+        .str, .bytes, .path, .regex => |text| units.* +|= text.len,
+        .uint_list => |list| units.* +|= list.values.len,
+        .list => |list| for (list.values) |item| {
+            if (!constantSizeWithinLimit(item, units, depth + 1)) return false;
+        },
+        .record => |record| for (record.values) |item| {
+            if (!constantSizeWithinLimit(item, units, depth + 1)) return false;
+        },
+        .enum_value => |tag| for (tag.payload) |item| {
+            if (!constantSizeWithinLimit(item, units, depth + 1)) return false;
+        },
+        .map => |map| {
+            for (map.entries, 0..) |item, index| {
+                if (index % 2 == 0) units.* +|= constantKeySize(item) else if (!constantSizeWithinLimit(item, units, depth + 1)) return false;
+            }
+        },
+        .set => |set| {
+            units.* +|= set.values.len;
+            for (set.values) |item| units.* +|= constantKeySize(item);
+        },
+        .optional => |optional| if (optional.value) |item| {
+            units.* -= 1;
+            return constantSizeWithinLimit(item.*, units, depth + 1);
+        },
+        else => {},
+    }
+    return units.* <= 1_048_576;
+}
+
 /// A `proc main` the script calls after its top-level statements because
 /// the last of them does not call it.
 pub const Main = struct {
@@ -1333,6 +1376,7 @@ const Constant = struct {
     stmt: *const ast.Stmt,
     state: enum { pending, active, ready, failed } = .pending,
     ty: Type = .poison,
+    size_limit_origin: ?Span = null,
     /// The annotation, resolved when the constant is hoisted.
     declared: ?Type = null,
 };
@@ -1342,6 +1386,7 @@ const ConstFailure = struct {
     message: []const u8,
     code: []const u8 = "check.const",
     typecheck_reports: bool = false,
+    size_limit_exceeded: bool = false,
 };
 
 const ConstResult = union(enum) {
@@ -1353,7 +1398,7 @@ const ConstResult = union(enum) {
 const max_const_depth = 128;
 const max_const_steps = 100_000;
 
-const NarrowingState = union(enum) { typed: Type, inferred_present, invalidated, place_overwritten };
+const NarrowingState = union(enum) { typed: Type, error_variant: struct { family: Type, ordinal: u32 }, inferred_present, invalidated, place_overwritten };
 
 const Narrowing = struct {
     ref: Ref,
@@ -1601,6 +1646,7 @@ const Checker = struct {
     scoped_copied_store: ?ScopedCopiedStore = null,
     implicit_path_condition: ?u32 = null,
     control_conditions: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    oversized_constant_fields: std.AutoHashMapUnmanaged(u32, void) = .empty,
     copied_constructor_contexts: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     deferred_copied_oks: std.AutoHashMapUnmanaged(u32, struct { result: Type, item: ?Type = null }) = .empty,
     equality_result_holes: std.AutoHashMapUnmanaged(Type, void) = .empty,
@@ -1657,6 +1703,9 @@ const Checker = struct {
                             if (std.mem.eql(u8, variant, name)) try self.err("check.duplicate-name", "duplicate enum constructor name", span, "duplicate enum constructor name");
                         }
                     }
+                    if (builtinOrStandardRecordTypeName(variant) or std.mem.eql(u8, variant, "Error") or std.mem.eql(u8, variant, "Result")) {
+                        try self.err("check.duplicate-name", "enum constructor conflicts with a built-in type", span, "enum constructor conflicts with a built-in type");
+                    }
                     for (module.program.stmts) |other| {
                         const name: ?[]const u8 = switch (other.kind) {
                             .func => |f| f.name,
@@ -1680,7 +1729,7 @@ const Checker = struct {
                     continue;
                 }
                 if (builtinOrStandardRecordTypeName(decl.name)) {
-                    const message = try self.diags.fmt("type name `{s}` conflicts with a built-in type", .{decl.name});
+                    const message = if (decl.value.error_variants.len != 0) "error family name conflicts with a built-in type" else try self.diags.fmt("type name `{s}` conflicts with a built-in type", .{decl.name});
                     try self.err("check.duplicate-name", message, stmt.span, message);
                 }
                 if (self.module_types[mi].contains(decl.name)) {
@@ -3718,7 +3767,7 @@ const Checker = struct {
             .name => |name| {
                 const binding = self.lookup(name) orelse return;
                 for (if (outcome) binding.proofs else binding.false_proofs) |fact| {
-                    if (fact.state == .inferred_present or fact.readType() != fact.declared) try self.addNarrowing(out, fact);
+                    if (fact.state == .inferred_present or fact.state == .error_variant or fact.readType() != fact.declared) try self.addNarrowing(out, fact);
                 }
             },
             .unary => |u| if (u.op == .not) try self.factsOf(u.operand, !outcome, out),
@@ -3777,6 +3826,15 @@ const Checker = struct {
                     break :blk try self.facts.table.@"union"(self.arena, rest.items);
                 };
                 try self.addNarrowing(out, .{ .ref = place.ref, .path = place.path, .state = .{ .typed = narrowed_to }, .declared = self.projectionDeclared(x.value), .mutable = place.mutable });
+            },
+            .scalar_match => |match| {
+                if (!outcome or !match.pattern_test or match.arms.len == 0) return;
+                const pattern = match.arms[0].pattern orelse return;
+                const ordinal = self.facts.scalar_error_variants.get(pattern) orelse return;
+                const family = self.facts.types[match.subject.id];
+                if (self.facts.table.desc(family) != .error_family) return;
+                const place = (try self.projection(match.subject)) orelse return;
+                try self.addNarrowing(out, .{ .ref = place.ref, .path = place.path, .state = .{ .error_variant = .{ .family = family, .ordinal = ordinal } }, .declared = self.projectionDeclared(match.subject), .mutable = place.mutable });
             },
             else => {},
         }
@@ -7349,7 +7407,7 @@ const Checker = struct {
                                 break :blk local;
                             } else try self.declare(name, stream.cursor, l.mutable, stmt.span);
                             const producer = self.facts.funcs[stream.function];
-                            if (l.mutable and (producer.declared orelse producer.effects).contains(.@"error")) self.mutableBindingInScope(name).?.stream_may_fail = true;
+                            if ((producer.declared orelse producer.effects).contains(.@"error")) self.mutableBindingInScope(name).?.stream_may_fail = true;
                             try self.facts.bindings.put(self.arena, stmt, ref);
                         }
                         try self.facts.stream_bindings.put(self.arena, stmt, stream);
@@ -8986,7 +9044,15 @@ const Checker = struct {
                         @memset(dynamic_covered, false);
                         try self.checkScalarPattern(&pattern_type, arm, pattern, coverage, dynamic_covered, false, match.pattern_condition);
                         try self.facts.scalar_dynamic_enums.put(self.arena, arm, family);
-                    } else try self.checkScalarPattern(&subject, arm, pattern, coverage, covered, arm.guard == null, match.pattern_condition);
+                    } else {
+                        try self.checkScalarPattern(&subject, arm, pattern, coverage, covered, arm.guard == null, match.pattern_condition);
+                        if (match.pattern_test) if (try self.projectionProof(match.subject)) |fact| if (fact.state == .error_variant) {
+                            if (self.facts.scalar_error_variants.get(pattern)) |ordinal| if (fact.state.error_variant.family == subject and fact.state.error_variant.ordinal != ordinal) {
+                                const message = "error variant pattern does not match value type";
+                                try self.err("check.pattern-type", message, pattern.span, message);
+                            };
+                        };
+                    }
                 }
                 for (arm.alternatives) |pattern| try self.checkScalarPattern(&subject, arm, pattern, coverage, covered, arm.guard == null, match.pattern_condition);
             }
@@ -10271,6 +10337,7 @@ const Checker = struct {
             .value => {},
             .failed => |f| {
                 self.constants.items[index].state = .failed;
+                self.constants.items[index].size_limit_origin = if (f.size_limit_exceeded) f.span else null;
                 if (f.typecheck_reports and std.meta.eql(f.span, self.constants.items[index].stmt.kind.let.value.span)) return;
                 const label = if (std.mem.eql(u8, f.code, "check.const")) "constant preparation failed" else "unsupported";
                 try self.diags.add(.{ .phase = phase_constants, .code = f.code, .message = f.message, .span = f.span, .label = label });
@@ -10333,6 +10400,12 @@ const Checker = struct {
                 else
                     .{ .failed = .{ .span = expr.span, .code = "zxsh.unsupported", .message = "a constant record requiring a type conversion" } };
             };
+        }
+        if (result == .value) {
+            var units: usize = 0;
+            if (!constantSizeWithinLimit(result.value, &units, 0)) {
+                result = .{ .failed = .{ .span = expr.span, .message = "constant data exceeds the preparation limit", .size_limit_exceeded = true } };
+            }
         }
         const done = &self.constants.items[index];
         switch (result) {
@@ -11423,10 +11496,20 @@ const Checker = struct {
     }
 
     fn checkExprAt(self: *Checker, e: *const ast.Expr, result_expected: ?Type, position: Position) error{OutOfMemory}!Type {
+        const bound_stream_collection = if (e.kind == .collect_stream and unparen(e.kind.collect_stream).kind == .name)
+            if (self.lookup(unparen(e.kind.collect_stream).kind.name)) |binding| self.facts.table.desc(binding.ty) == .stream else false
+        else
+            false;
+        const named_stream_take = e.kind == .take_stream and self.namedStreamProducer(e) != null and
+            !self.producerArgumentsCallProc(e.kind.take_stream.source) and !self.callsProc(e.kind.take_stream.limit);
+        const bound_stream_take = if (e.kind == .take_stream and unparen(e.kind.take_stream.source).kind == .name and !self.callsProc(e.kind.take_stream.limit))
+            if (self.lookup(unparen(e.kind.take_stream.source).kind.name)) |binding| self.facts.table.desc(binding.ty) == .stream else false
+        else
+            false;
         if (self.ctx.in_recovery and e.kind == .collect_stream and self.namedStreamProducer(e.kind.collect_stream) != null and !self.producerArgumentsCallProc(e.kind.collect_stream)) {
             const index = self.namedStreamProducer(e.kind.collect_stream).?;
             if (self.producerMayFail(index)) self.ctx.recovery_broad = true;
-        } else if (self.ctx.in_recovery and !self.eagerRecoveryExpr(e) and self.callsProc(e)) {
+        } else if (self.ctx.in_recovery and !bound_stream_collection and !named_stream_take and !bound_stream_take and !self.eagerRecoveryExpr(e) and self.callsProc(e)) {
             try self.unsupported(e.span, "a proc call in a try block");
             return .poison;
         }
@@ -12235,6 +12318,8 @@ const Checker = struct {
                     const destination = self.facts.table.desc(context);
                     const source = self.facts.table.desc(value);
                     if (destination == .result and destination.result == .unit and source == .result and source.result == .unit) return context;
+                    if (destination == .typed_result and !self.ctx.recovery_broad and self.ctx.recovery_failure == null and
+                        self.facts.table.assignable(value, destination.typed_result.item)) return context;
                 }
                 const expected_result = if (expected) |context| self.facts.table.desc(context) == .result else false;
                 if (!expected_result and !self.ctx.recovery_broad) if (self.ctx.recovery_failure) |failure| {
@@ -12734,7 +12819,24 @@ const Checker = struct {
                 }
                 if (target == .poison) {
                     const receiver = unparen(f.target);
+                    if (self.oversized_constant_fields.contains(receiver.id)) {
+                        const message = "field access requires a record-like value";
+                        try self.diags.add(.{ .phase = phase_purity, .code = "check.field-access", .message = message, .span = e.span, .label = message });
+                        return .poison;
+                    }
                     if (receiver.kind == .name) if (self.lookup(receiver.kind.name)) |binding| {
+                        if (binding.ref == .constant) {
+                            const constant = self.constants.items[binding.ref.constant];
+                            if (constant.size_limit_origin) |origin| {
+                                if (!std.meta.eql(origin, constant.stmt.kind.let.value.span)) {
+                                    try self.oversized_constant_fields.put(self.arena, e.id, {});
+                                    return .poison;
+                                }
+                                const message = "field access requires a record-like value";
+                                try self.diags.add(.{ .phase = phase_purity, .code = "check.field-access", .message = message, .span = e.span, .label = message });
+                                return .poison;
+                            }
+                        }
                         if (binding.failed_constructor_default) {
                             const message = "field access requires a record-like value";
                             try self.err("check.field-access", message, e.span, message);
@@ -12977,6 +13079,9 @@ const Checker = struct {
                 if (input.kind == .name) if (self.lookup(input.kind.name)) |binding| if (try self.boundStream(binding)) |stream| {
                     try self.redundantParens(take.source, .none);
                     try self.checkArgAs(take.limit, .int);
+                    const may_fail = self.boundStreamMayFail(binding);
+                    if (try self.rejectTypedStreamCollection(may_fail)) return .poison;
+                    if (try self.noteStreamPullFailure(take.source.span, may_fail)) return .poison;
                     try self.facts.bound_stream_collections.put(self.arena, e.id, stream);
                     return (try self.listOf(self.facts.table.desc(stream.cursor).stream)) orelse .poison;
                 };
@@ -15058,7 +15163,10 @@ const Checker = struct {
         if (source.kind == .name) {
             if (self.lookup(source.kind.name)) |binding| {
                 if (try self.boundStream(binding)) |stream| {
-                    if (self.ctx.in_recovery or self.ctx.retry_attempt != null) return self.unsupportedTypeExpr(e, "collecting a stream inside a recovery");
+                    if (self.ctx.retry_attempt != null) return self.unsupportedTypeExpr(e, "collecting a stream inside a recovery");
+                    const may_fail = self.boundStreamMayFail(binding);
+                    if (try self.rejectTypedStreamCollection(may_fail)) return .poison;
+                    if (try self.noteStreamPullFailure(iterable.span, may_fail)) return .poison;
                     try self.redundantParens(iterable, .none);
                     try self.facts.bound_stream_collections.put(self.arena, e.id, stream);
                     return (try self.listOf(self.facts.table.desc(stream.cursor).stream)) orelse .poison;
@@ -21302,6 +21410,12 @@ const Checker = struct {
         return .{ .slot = binding.ref.local, .cursor = binding.ty, .next = try self.facts.table.optional(self.arena, descriptor.stream) };
     }
 
+    fn boundStreamMayFail(self: *Checker, binding: Binding) bool {
+        if (binding.stream_may_fail) return true;
+        const function = self.ctx.func orelse return false;
+        return binding.ref == .local and binding.ref.local < self.facts.funcs[function].params.len;
+    }
+
     const CollectSource = struct { item: Type, stream: ?Type };
 
     fn collectSource(self: *Checker, ty: Type) ?CollectSource {
@@ -21356,6 +21470,13 @@ const Checker = struct {
         return false;
     }
 
+    fn rejectTypedStreamCollection(self: *Checker, may_fail: bool) error{OutOfMemory}!bool {
+        if (!self.ctx.in_recovery or !may_fail or self.ctx.recovery_expected_failure == null) return false;
+        const message = "indexed IR could not encode `full_ir_verification`: captured error producer disagrees with its nominal error contract";
+        try self.err("compact.indexed-build", message, .{ .start = 0, .end = 1 }, message);
+        return true;
+    }
+
     /// Reports whether the pull's failure was rejected by the enclosing try block's declared failure.
     fn noteStreamPullFailure(self: *Checker, span: Span, may_fail: bool) error{OutOfMemory}!bool {
         if (!may_fail or !self.ctx.in_recovery) return false;
@@ -21396,6 +21517,7 @@ const Checker = struct {
         };
         if (self.namedStreamProducer(iterable)) |index| {
             const stream = (try self.checkNamedStream(index, iterable, if (collected == null) .loop else .value_pipeline)) orelse return .poison;
+            if (collected != null and try self.rejectTypedStreamCollection(self.producerMayFail(index))) return .poison;
             if (try self.noteStreamPullFailure(iterable.span, self.producerMayFail(index))) return .poison;
             if (stmt) |statement| try self.facts.for_streams.put(self.arena, statement, stream);
             if (collected) |id| try self.facts.collected_streams.put(self.arena, id, stream);

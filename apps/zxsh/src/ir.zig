@@ -53,6 +53,7 @@ pub const Op = enum(u16) {
     require_uint,
     require_uint_schema,
     require_uint_list,
+    require_fs_entry_list,
     require_uint_record,
     result_ok,
     result_fail,
