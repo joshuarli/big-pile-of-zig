@@ -7319,7 +7319,7 @@ const Checker = struct {
                                 break :blk local;
                             } else try self.declare(name, stream.cursor, l.mutable, stmt.span);
                             const producer = self.facts.funcs[stream.function];
-                            if (l.mutable and (producer.declared orelse producer.effects).contains(.@"error")) self.mutableBindingInScope(name).?.stream_may_fail = true;
+                            if ((producer.declared orelse producer.effects).contains(.@"error")) self.mutableBindingInScope(name).?.stream_may_fail = true;
                             try self.facts.bindings.put(self.arena, stmt, ref);
                         }
                         try self.facts.stream_bindings.put(self.arena, stmt, stream);
@@ -11330,10 +11330,20 @@ const Checker = struct {
     }
 
     fn checkExprAt(self: *Checker, e: *const ast.Expr, result_expected: ?Type, position: Position) error{OutOfMemory}!Type {
+        const bound_stream_collection = if (e.kind == .collect_stream and unparen(e.kind.collect_stream).kind == .name)
+            if (self.lookup(unparen(e.kind.collect_stream).kind.name)) |binding| self.facts.table.desc(binding.ty) == .stream else false
+        else
+            false;
+        const named_stream_take = e.kind == .take_stream and self.namedStreamProducer(e) != null and
+            !self.producerArgumentsCallProc(e.kind.take_stream.source) and !self.callsProc(e.kind.take_stream.limit);
+        const bound_stream_take = if (e.kind == .take_stream and unparen(e.kind.take_stream.source).kind == .name and !self.callsProc(e.kind.take_stream.limit))
+            if (self.lookup(unparen(e.kind.take_stream.source).kind.name)) |binding| self.facts.table.desc(binding.ty) == .stream else false
+        else
+            false;
         if (self.ctx.in_recovery and e.kind == .collect_stream and self.namedStreamProducer(e.kind.collect_stream) != null and !self.producerArgumentsCallProc(e.kind.collect_stream)) {
             const index = self.namedStreamProducer(e.kind.collect_stream).?;
             if (self.producerMayFail(index)) self.ctx.recovery_broad = true;
-        } else if (self.ctx.in_recovery and !self.eagerRecoveryExpr(e) and self.callsProc(e)) {
+        } else if (self.ctx.in_recovery and !bound_stream_collection and !named_stream_take and !bound_stream_take and !self.eagerRecoveryExpr(e) and self.callsProc(e)) {
             try self.unsupported(e.span, "a proc call in a try block");
             return .poison;
         }
@@ -12142,6 +12152,8 @@ const Checker = struct {
                     const destination = self.facts.table.desc(context);
                     const source = self.facts.table.desc(value);
                     if (destination == .result and destination.result == .unit and source == .result and source.result == .unit) return context;
+                    if (destination == .typed_result and !self.ctx.recovery_broad and self.ctx.recovery_failure == null and
+                        self.facts.table.assignable(value, destination.typed_result.item)) return context;
                 }
                 const expected_result = if (expected) |context| self.facts.table.desc(context) == .result else false;
                 if (!expected_result and !self.ctx.recovery_broad) if (self.ctx.recovery_failure) |failure| {
@@ -12884,6 +12896,9 @@ const Checker = struct {
                 if (input.kind == .name) if (self.lookup(input.kind.name)) |binding| if (try self.boundStream(binding)) |stream| {
                     try self.redundantParens(take.source, .none);
                     try self.checkArgAs(take.limit, .int);
+                    const may_fail = self.boundStreamMayFail(binding);
+                    if (try self.rejectTypedStreamCollection(may_fail)) return .poison;
+                    if (try self.noteStreamPullFailure(take.source.span, may_fail)) return .poison;
                     try self.facts.bound_stream_collections.put(self.arena, e.id, stream);
                     return (try self.listOf(self.facts.table.desc(stream.cursor).stream)) orelse .poison;
                 };
@@ -14959,7 +14974,10 @@ const Checker = struct {
         if (source.kind == .name) {
             if (self.lookup(source.kind.name)) |binding| {
                 if (try self.boundStream(binding)) |stream| {
-                    if (self.ctx.in_recovery or self.ctx.retry_attempt != null) return self.unsupportedTypeExpr(e, "collecting a stream inside a recovery");
+                    if (self.ctx.retry_attempt != null) return self.unsupportedTypeExpr(e, "collecting a stream inside a recovery");
+                    const may_fail = self.boundStreamMayFail(binding);
+                    if (try self.rejectTypedStreamCollection(may_fail)) return .poison;
+                    if (try self.noteStreamPullFailure(iterable.span, may_fail)) return .poison;
                     try self.redundantParens(iterable, .none);
                     try self.facts.bound_stream_collections.put(self.arena, e.id, stream);
                     return (try self.listOf(self.facts.table.desc(stream.cursor).stream)) orelse .poison;
@@ -21177,6 +21195,12 @@ const Checker = struct {
         return .{ .slot = binding.ref.local, .cursor = binding.ty, .next = try self.facts.table.optional(self.arena, descriptor.stream) };
     }
 
+    fn boundStreamMayFail(self: *Checker, binding: Binding) bool {
+        if (binding.stream_may_fail) return true;
+        const function = self.ctx.func orelse return false;
+        return binding.ref == .local and binding.ref.local < self.facts.funcs[function].params.len;
+    }
+
     const CollectSource = struct { item: Type, stream: ?Type };
 
     fn collectSource(self: *Checker, ty: Type) ?CollectSource {
@@ -21231,6 +21255,13 @@ const Checker = struct {
         return false;
     }
 
+    fn rejectTypedStreamCollection(self: *Checker, may_fail: bool) error{OutOfMemory}!bool {
+        if (!self.ctx.in_recovery or !may_fail or self.ctx.recovery_expected_failure == null) return false;
+        const message = "indexed IR could not encode `full_ir_verification`: captured error producer disagrees with its nominal error contract";
+        try self.err("compact.indexed-build", message, .{ .start = 0, .end = 1 }, message);
+        return true;
+    }
+
     /// Reports whether the pull's failure was rejected by the enclosing try block's declared failure.
     fn noteStreamPullFailure(self: *Checker, span: Span, may_fail: bool) error{OutOfMemory}!bool {
         if (!may_fail or !self.ctx.in_recovery) return false;
@@ -21271,6 +21302,7 @@ const Checker = struct {
         };
         if (self.namedStreamProducer(iterable)) |index| {
             const stream = (try self.checkNamedStream(index, iterable, if (collected == null) .loop else .value_pipeline)) orelse return .poison;
+            if (collected != null and try self.rejectTypedStreamCollection(self.producerMayFail(index))) return .poison;
             if (try self.noteStreamPullFailure(iterable.span, self.producerMayFail(index))) return .poison;
             if (stmt) |statement| try self.facts.for_streams.put(self.arena, statement, stream);
             if (collected) |id| try self.facts.collected_streams.put(self.arena, id, stream);
