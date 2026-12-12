@@ -669,18 +669,34 @@ fn formatFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
             .program => |program| .{ program.source, program.notes },
             .rejected => |rejected| .{ rejected.source, rejected.diagnostics },
         };
-        if (diagnostics.len != 0) {
-            if (prepared == .rejected and prepared.rejected.hasUnsupported()) notePreparationRefusal(io, env, "child xsht format preparation is not supported by zxsh yet");
-            for (diagnostics) |diagnostic| {
-                var rendered: std.Io.Writer.Allocating = .init(arena);
-                try zxsh.diag.render(&rendered.writer, source, diagnostic);
-                if (!(try printed.getOrPut(arena, rendered.written())).found_existing) try err.writeAll(rendered.written());
+        if (prepared == .rejected and prepared.rejected.hasUnsupported()) notePreparationRefusal(io, env, "child xsht format preparation is not supported by zxsh yet");
+        var removals: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
+        var blocked = false;
+        for (diagnostics) |diagnostic| {
+            if (std.mem.eql(u8, diagnostic.code, "check.redundant-parens")) {
+                const span = diagnostic.span;
+                if (span.end <= original.len) {
+                    try removals.append(arena, .{ .span = .{ .start = span.start, .end = span.start + 1 }, .replacement = "" });
+                    try removals.append(arena, .{ .span = .{ .start = span.end - 1, .end = span.end }, .replacement = "" });
+                }
+                continue;
             }
+            blocked = true;
+            var rendered: std.Io.Writer.Allocating = .init(arena);
+            try zxsh.diag.render(&rendered.writer, source, diagnostic);
+            if (!(try printed.getOrPut(arena, rendered.written())).found_existing) try err.writeAll(rendered.written());
+        }
+        if (blocked) {
             status = 2;
             continue;
         }
-        const formatted = (try @import("xsht_format.zig").format(arena, source, width)) orelse {
-            if (args.len == 1 and files.len == 1 and !check_only) {
+        const format_source = if (removals.items.len == 0) source else rewritten: {
+            const stripped = (try handler_tools.applyEdits(arena, original, removals.items)) orelse
+                return refuse(io, env, err, "formatting overlapping redundant parentheses is not supported by zxsh yet");
+            break :rewritten try zxsh.Source.init(arena, path, stripped);
+        };
+        const formatted = (try @import("xsht_format.zig").format(arena, format_source, width)) orelse {
+            if (args.len == 1 and files.len == 1 and removals.items.len == 0 and !check_only) {
                 return editHandlerHeaders(arena, io, env, err, .fmt, path);
             }
             return refuse(io, env, err, "formatting this syntax is not supported by zxsh yet");

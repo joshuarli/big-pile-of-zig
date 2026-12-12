@@ -3288,6 +3288,7 @@ const Parser = struct {
             if (at < text_all.len and text_all[at] == '(' and !groupedRunStart(text_all, at)) return self.unsupported(head, "`run` blocks");
         }
         const scanned = try self.scanCommand(kind, head, head.end, .ordinary);
+        if (kind == .run and self.tok.tag == .question) return self.unsupported(self.tok.span, "`?` after a command");
         const command = try self.newStmt(head.join(scanned.end), .{ .command = scanned.command });
         if (kind == .print or kind == .eprint) return self.parseStatementModifier(command);
         return command;

@@ -5085,3 +5085,5 @@ local/bpoz291-fmt-orphan-doc	local:cases/bpoz291-fmt/plain.xsh	["fmt","orphan/ma
 local/bpoz302-lint-cycle-root	local:cases/bpoz302-fixes/bool.xsh	["lint","cycle"]	{}	xsht-cli
 local/bpoz302-lint-selected-fix	local:cases/bpoz302-fixes/selected-check-fix.xsh	["lint","--fix","--only","check.bool-statement","{file}"]	{}	xsht-cli
 local/bpoz291-check-attached-doc	local:cases/bpoz291-fmt/plain.xsh	["check","documented/main.xsh"]	{}	xsht-cli
+local/bpoz291-fmt-redundant-parens	local:cases/bpoz291-fmt/redundant-parens.xsh	["fmt","{file}"]	{}	xsht-cli
+local/bpoz291-check-empty-try	local:cases/bpoz291-fmt/empty-try.xsh	["check","{file}"]	{}	xsht-cli

@@ -12169,7 +12169,7 @@ const Checker = struct {
                     self.ctx.recovery_invalid_failure = prior_invalid_failure;
                 }
                 const block_value = try self.blockValue(body, .expression);
-                const value = if (!has_expected_result and block_value == .unit and body.stmts[body.stmts.len - 1].kind == .expr)
+                const value = if (!has_expected_result and block_value == .unit and body.stmts.len != 0 and body.stmts[body.stmts.len - 1].kind == .expr)
                     (try self.liftImplicitUnitResult(body.stmts[body.stmts.len - 1].kind.expr)) orelse block_value
                 else
                     block_value;
