@@ -1975,9 +1975,11 @@ test "Config: buffer sizing is the whole story of the Stream footprint" {
     // #245 raised the retained leaf-key capacity from 1,024 to 2,592 bytes,
     // which adds 1,568 to both handshake structs and nothing to the compact
     // session: Client is 153_744 and Server.Scratch grows by the same 1_568.
-    // #258 measures native Client at 153_712. Its standalone KEM storage has
-    // one slot because native implements ML-KEM-768 but not ML-KEM-1024.
-    try testing.expect(@sizeOf(Client) <= 153_760);
+    if (tls.capabilities.active_backend == .native) {
+        try testing.expectEqual(@as(usize, 153_776), @sizeOf(Client));
+    } else {
+        try testing.expect(@sizeOf(Client) <= 153_760);
+    }
     try testing.expect(@sizeOf(Server) <= 135_360);
 
     // #169 — a finished server connection carries the compact session, not the

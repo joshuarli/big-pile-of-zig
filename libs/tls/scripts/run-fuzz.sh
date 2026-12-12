@@ -1,7 +1,9 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/bin/sh
+set -eu
 
 : "${RUNS:?Set RUNS to the per-target fuzz iteration limit.}"
+script_dir=$(dirname "$0")
+cd "$script_dir/.."
 crypto=${CRYPTO:-openssl}
 optimize=${OPTIMIZE:-safe}
 output_dir=${FUZZ_OUTPUT_DIR:-zig-out/fuzz}
@@ -12,17 +14,16 @@ mkdir -p "$cache_dir/f"
 # reproducer remains available for CI upload when the gate fails.
 rm -f -- "$cache_dir/f/crash" "$log"
 
-set +e
-zig build test \
+status=0
+../../zig build test \
     -Dcrypto="$crypto" \
     -Dfuzz=true \
     -Doptimize="$optimize" \
     --fuzz="$RUNS" \
     --summary all \
-    --cache-dir "$cache_dir" 2>&1 | tee "$log"
-status=${PIPESTATUS[0]}
-set -e
-if ((status != 0)); then
+    --cache-dir "$cache_dir" > "$log" 2>&1 || status=$?
+cat "$log"
+if [ "$status" -ne 0 ]; then
     exit "$status"
 fi
 
@@ -32,7 +33,7 @@ if grep -E 'error: test|input saved to|TESTS FAILED|exited with code [1-9]' "$lo
     echo "fuzz gate found a test failure despite zig's zero exit status" >&2
     exit 1
 fi
-if [[ -f "$cache_dir/f/crash" ]]; then
+if [ -f "$cache_dir/f/crash" ]; then
     echo "fuzz gate found a crash reproducer: $cache_dir/f/crash" >&2
     exit 1
 fi

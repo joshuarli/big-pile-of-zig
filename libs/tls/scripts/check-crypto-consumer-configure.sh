@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # Configure a libcrypto consumer that has no libssl pkg-config module (#253).
 #
 # `translate_c.addModules` used to run for every package, so a consumer with
@@ -11,14 +11,18 @@
 #
 # The shim rejects an ssl query other than `--exists`, the family probe
 # `crypto_libs.zig` performs deliberately. A rejected query fails the build.
-set -euo pipefail
+set -eu
 
-script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-repo_root=$(git -C "$script_dir" rev-parse --show-toplevel)
+script_dir=$(dirname "$0")
+repo_root=$(CDPATH='' cd "$script_dir/../../.." && pwd)
 real_pkg_config=$(command -v pkg-config)
 
-tmp=$(mktemp -d)
+mkdir -p "$repo_root/.work/tmp"
+tmp=$(mktemp -d "$repo_root/.work/tmp/tls-configure.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+(cd "$repo_root" && ./zig build export)
 consumer="$tmp/consumer"
 mkdir -p "$consumer" "$tmp/pkgconfig" "$tmp/shim"
 
@@ -74,15 +78,14 @@ pub fn build(b: *std.Build) void {
 }
 EOF
 
-relative_repo=$(realpath --relative-to="$consumer" "$repo_root")
 cat > "$consumer/build.zig.zon" <<EOF
 .{
     .name = .tls_crypto_configure_consumer,
     .version = "0.0.0",
     .fingerprint = 0x7d71c83c6e8117af,
-    .minimum_zig_version = "0.17.0",
+    .minimum_zig_version = "0.17.1",
     .dependencies = .{
-        .tls = .{ .path = "$relative_repo" },
+        .tls = .{ .path = "../../../../zig-out/export/tls" },
     },
     .paths = .{ "build.zig", "build.zig.zon" },
 }
@@ -108,7 +111,7 @@ esac
         PKG_CONFIG_GATE_LOG="$tmp/pkg-config.log" \
         PKG_CONFIG_PATH="$tmp/pkgconfig" \
         PKG_CONFIG_LIBDIR="$tmp/pkgconfig" \
-        zig build -Dtarget="$target" --cache-dir "$tmp/cache" --summary all
+        "$repo_root/zig" build -Dtarget="$target" --cache-dir "$tmp/cache" --summary all
 )
 
 if ! grep -Fxq -- '--exists libcrypto' "$tmp/pkg-config.log" 2>/dev/null; then
