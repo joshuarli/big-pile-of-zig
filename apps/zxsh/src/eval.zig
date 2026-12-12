@@ -4003,8 +4003,19 @@ const Machine = struct {
             .codec_encode_all, .codec_encode_all_bytes => {
                 const items = args.get(1).?.list.items.items;
                 const text: Slot = switch (format) {
-                    .toml, .ini => return self.failureValue("format does not support this sequence operation", "CodecError.UnsupportedValue", span),
-                    .yaml => return self.codecFormatRefusal(format, span),
+                    .toml, .ini => return self.failureValue("format does not support this sequence operation", "CodecError.UnsupportedFormat", span),
+                    .yaml => blk: {
+                        var output: std.ArrayList(u8) = .empty;
+                        for (items, 0..) |item, index| {
+                            const encoded = try self.yamlEncode(scratch, item, span);
+                            if (encoded != .result_ok) return encoded;
+                            defer self.release(encoded);
+                            if (index != 0) try output.appendSlice(scratch, "---\n");
+                            try output.appendSlice(scratch, encoded.result_ok.?.value.str.bytes);
+                            try output.appendSlice(scratch, "...\n");
+                        }
+                        break :blk try self.successValue(try self.ownStr(try self.heap.dupe(u8, output.items)));
+                    },
                     .csv, .tsv => try self.tableEncode(scratch, args.get(1).?, .{ .format = if (format == .csv) .csv else .tsv, .delimiter = host_csv.defaultDelimiter(if (format == .csv) .csv else .tsv) }, span),
                     .json => blk: {
                         var output: std.ArrayList(u8) = .empty;
@@ -4034,10 +4045,6 @@ const Machine = struct {
             },
             else => unreachable,
         }
-    }
-
-    fn codecFormatRefusal(self: *Machine, format: CodecFormat, span: u32) (Error || error{Failed})!Slot {
-        return self.fail(.{ .dynamic_unsupported = .{ .message = try std.fmt.allocPrint(self.arena, "the `{s}` codec format is not supported by zxsh yet", .{@tagName(format)}), .span = span } });
     }
 
     fn codecDecode(self: *Machine, scratch: std.mem.Allocator, format: CodecFormat, text: []const u8, span: u32) (Error || error{Failed})!Slot {
