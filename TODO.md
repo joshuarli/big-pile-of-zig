@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 308
+Next: 310
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -416,4 +416,13 @@ Next: 308
 - **Recommendation:** First measure a release-mode zxsh on the same three inputs: the campaign binaries are Debug builds, and that alone may explain the gap. If a gap remains, profile the comprehension loop (list_extend of a one-item list per element in lower.zig) and the byte-indexing path.
 - **Fix with:** make-it-fast
 - **Effort:** M
+
+### BPOZ-308 · P3 · zxsh lets a `$name.method()` shorthand in a command word consume a trailing `?`
+
+- **Area:** XSH campaign Z5
+- **Where:** apps/zxsh/src/parser.zig parseDollar
+- **Problem:** Rust XSH at 2c92eebef ends a `$name.method(...)` shorthand before a trailing `?`, so the `?` applies to the enclosing print or run statement. `let p = p"f"` then `print $p.read_text()?` is rejected by Rust with check.display-conversion (value of type `Result[Str, Error]` cannot be displayed by print) and check.try-result; `run echo $p.read_text()?` is rejected with check.argv-conversion; `print $p.read_text()? "x"` is rejected with parse.expected-terminator. zxsh parses the shorthand with parsePostfix, which takes the `?`, and runs all three programs. The same holds for FsRoot.host_path() (`print $root.host_path()?`).
+- **Recommendation:** Parse the shorthand's call without the `?` postfix and let the statement parser see the `?`, then add paired cases for the print, run and trailing-word forms with --diagnostics exact.
+- **Fix with:** reference-parity
+- **Effort:** S
 

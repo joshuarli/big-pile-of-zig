@@ -17124,6 +17124,11 @@ const Machine = struct {
             }
             if (self.missing_field) |name| return std.fmt.allocPrint(arena, "schema check failed at {s}: missing required field {s}", .{ self.path, name });
             if (self.map_key_path) |key_path| return std.fmt.allocPrint(arena, "schema check failed at {s}: expected {s} key at {s}", .{ self.path, try view.name(arena, self.ty), key_path });
+            if (self.ty == .rel_path) {
+                const found = slotTypeName(self.value);
+                if (std.mem.eql(u8, found, "Path")) return std.fmt.allocPrint(arena, "schema check failed at {s}: expected RelPath, found a path that is empty, absolute, or climbs above where it starts", .{self.path});
+                return std.fmt.allocPrint(arena, "schema check failed at {s}: expected Path, found {s}", .{ self.path, found });
+            }
             const name = switch (view.desc(self.ty)) {
                 .list, .nonempty => "List",
                 .record => "Record",
