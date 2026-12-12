@@ -5663,18 +5663,21 @@ const Checker = struct {
         }
         if (self.ctx.authored_error) |authored| {
             const success = self.solver.resolve(authored.success);
-            if (self.facts.table.desc(success) == .variable) {
-                const anchored = for (info.params) |parameter| {
-                    if (self.solver.occurs(success, parameter)) break true;
-                } else false;
-                if (!anchored and (self.facts.table.desc(authored.payload) == .failure or self.facts.table.desc(authored.payload) == .error_family)) {
+            const unresolved = self.facts.table.desc(success) == .variable;
+            const anchored = for (info.params) |parameter| {
+                if (unresolved and self.solver.occurs(success, parameter)) break true;
+            } else false;
+            if (unresolved and !anchored) {
+                if (self.facts.table.desc(authored.payload) == .failure or self.facts.table.desc(authored.payload) == .error_family) {
                     try self.unifyTypes(success, .unit, authored.span);
-                } else if (!anchored) {
+                } else {
                     const label = try self.diags.fmt("expected Error, found {s}", .{try self.typeName(authored.payload)});
                     const secondary = try self.arena.dupe(diag.Secondary, &.{.{ .span = authored.span, .label = "type inference started here" }});
                     try self.diags.add(.{ .code = "check.type-mismatch", .message = "inferred types disagree", .span = func.body.span, .label = label, .secondary = secondary });
                     self.ctx.inferred_type = .poison;
                 }
+            } else if (self.facts.table.desc(authored.payload) == .enumeration) {
+                try self.unsupported(authored.span, "this authored proc error payload");
             }
         }
         if (func.kind == .stream and func.ret == null) {
@@ -21740,7 +21743,8 @@ const Checker = struct {
                     try self.mismatch(call.args[0].span, try self.facts.table.errorValue(self.arena), payload);
                     return .poison;
                 }
-                if (!existing_failure and !nominal_failure and !payload.isDisplayable()) return self.unsupportedTypeExpr(e, "this authored proc error payload");
+                const infer_enum_failure = self.ctx.authored_error == null and self.facts.table.desc(payload) == .enumeration;
+                if (!existing_failure and !nominal_failure and !infer_enum_failure and !payload.isDisplayable()) return self.unsupportedTypeExpr(e, "this authored proc error payload");
                 const success = try self.solver.fresh(e.span);
                 if (!self.ctx.inferred_pure and self.ctx.authored_error == null) {
                     self.ctx.authored_error = .{ .success = success, .payload = payload, .span = e.span };
