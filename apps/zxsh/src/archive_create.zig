@@ -417,7 +417,7 @@ const Walk = struct {
         const leaf = try w.arena.dupeSentinel(u8, parts[parts.len - 1], 0);
         if (parts.len == 1) return .{ .dir = w.source, .owned = false, .leaf = leaf };
         const parent = try std.mem.join(w.arena, "/", parts[0 .. parts.len - 1]);
-        return switch (rootfs.confine.openObservation(w.source, parent, .directory)) {
+        return switch (rootfs.confine.openObservation(w.source, parent, .directory_no_symlinks)) {
             .fd => |fd| .{ .dir = fd, .owned = true, .leaf = leaf },
             .errno => |code| w.reportErrno(.io, code),
             .invalid_path => w.reportErrno(.io, .INVAL),

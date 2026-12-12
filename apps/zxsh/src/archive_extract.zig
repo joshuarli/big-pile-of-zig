@@ -3,6 +3,7 @@
 //! directory beside or inside the destination and published only after the
 //! archive and its outer decoder have been read to their ends.
 const std = @import("std");
+const rootfs = @import("rootfs");
 const builtin = @import("builtin");
 const archive_list = @import("archive_list.zig");
 const archive_codec = @import("archive_codec.zig");
@@ -850,16 +851,12 @@ const Run = struct {
     }
 
     fn openStrict(self: *Run, base: posix.fd_t, components: []const []const u8, kind: archive_codec.ErrorKind) Error!posix.fd_t {
-        var fd = openRetry(base, ".", .{ .DIRECTORY = true, .CLOEXEC = true });
-        if (fd < 0) return self.failOs(kind, posix.errno(fd), null, null);
-        for (components) |part| {
-            const next = openRetry(fd, try self.state().dupeSentinel(u8, part, 0), .{ .DIRECTORY = true, .NOFOLLOW = true, .CLOEXEC = true });
-            const code = posix.errno(next);
-            _ = c.close(fd);
-            if (next < 0) return self.failOs(kind, code, null, null);
-            fd = next;
-        }
-        return fd;
+        const path = if (components.len == 0) "." else try joinPath(self.state(), components);
+        return switch (rootfs.confine.openObservation(base, path, .directory_no_symlinks)) {
+            .fd => |fd| fd,
+            .errno => |code| self.failOs(kind, code, null, null),
+            .invalid_path => self.failOs(kind, .INVAL, null, null),
+        };
     }
 
     fn metadata(self: *Run, base: posix.fd_t, components: []const []const u8) Error!Stat {
