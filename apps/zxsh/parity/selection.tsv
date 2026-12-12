@@ -5040,3 +5040,4 @@ local/bpoz300-linux-replay-inputs	local:cases/bpoz300/linux-replay-inputs.xsh	["
 local/bpoz300-unix-fake-inferred-attrs	local:cases/bpoz300/unix-fake-inferred-attrs.xsh	["--jobs", "1"]	{}	xsht-test
 local/bpoz300-linux-network-effects-refusal	local:cases/bpoz300/linux-network-effects-refusal.xsh	[]
 local/bpoz300-linux-ping-nullable-record	local:cases/bpoz300/linux-ping-nullable-record.xsh	[]
+local/bpoz300-linux-iw-constant-help	local:cases/bpoz300/linux-iw-constant-help.xsh	[]
