@@ -5032,3 +5032,5 @@ local/bpoz282/worker-adapters	local:cases/bpoz282/worker-adapters.xsh	[]
 local/bpoz277/symlink-errno	local:cases/bpoz277/symlink-errno.xsh	[]
 local/bpoz275/stream-decompress	local:cases/bpoz275/stream-decompress.xsh	[]
 local/bpoz275/compressed-process-input	local:cases/bpoz275/compressed-process-input.xsh	[]
+local/bpoz282/worker-net	local:cases/bpoz282/worker-net.xsh	[]
+local/bpoz282/worker-mock	local:cases/bpoz282/worker-mock.xsh	[]	{}	xsht-test

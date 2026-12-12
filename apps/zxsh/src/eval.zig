@@ -706,14 +706,21 @@ const SshSession = struct {
     refs: std.atomic.Value(u32),
     connection: ?*ssh_client.Connection,
     owner: *const Machine,
-    busy: std.atomic.Value(bool) = .init(false),
+    busy: std.Io.Mutex = .init,
 
     fn acquire(session: *SshSession) bool {
-        return session.busy.cmpxchgStrong(false, true, .acquire, .monotonic) == null;
+        return session.busy.tryLock();
     }
 
-    fn releaseUse(session: *SshSession) void {
-        session.busy.store(false, .release);
+    fn releaseUse(session: *SshSession, io: std.Io) void {
+        session.busy.unlock(io);
+    }
+
+    fn closeAcquired(session: *SshSession) bool {
+        const connection = session.connection orelse return false;
+        session.connection = null;
+        connection.destroy();
+        return true;
     }
 };
 
@@ -3117,8 +3124,9 @@ const Machine = struct {
             },
             .ssh_session => |session| blk: {
                 if (!self.shares_resources and !self.inherits(session.owner)) {
-                    if (session.connection) |connection| connection.destroy();
-                    session.connection = null;
+                    session.busy.lockUncancelable(self.host.io);
+                    defer session.releaseUse(self.host.io);
+                    _ = session.closeAcquired();
                 }
                 break :blk share(value);
             },
@@ -4574,8 +4582,9 @@ const Machine = struct {
                 break :blk .{ .result_ok = null };
             },
             .ssh_session => |session| blk: {
-                if (session.connection) |connection| connection.destroy();
-                session.connection = null;
+                if (!session.acquire()) break :blk self.sshFailure(.{ .variant = .Busy, .message = "session is already in use" }, span);
+                defer session.releaseUse(self.host.io);
+                _ = session.closeAcquired();
                 break :blk .{ .result_ok = null };
             },
             .fs_root => |root| self.closeFsRoot(root, true, span),
@@ -8535,10 +8544,10 @@ const Machine = struct {
             },
             .ssh_info => {
                 const session = args.get(0).?.ssh_session;
+                if (!session.acquire()) return self.sshFailure(.{ .variant = .Busy, .message = "session is already in use" }, span);
+                defer session.releaseUse(self.host.io);
                 const connection = session.connection orelse
                     return self.sshFailure(.{ .variant = .Session, .message = "session is closed or unknown" }, span);
-                if (!session.acquire()) return self.sshFailure(.{ .variant = .Busy, .message = "session is already in use" }, span);
-                defer session.releaseUse();
                 const item = view.desc(result_type).typed_result.item;
                 var values: [host_api.ssh_info_fields.len]Slot = undefined;
                 var made: usize = 0;
@@ -8562,12 +8571,9 @@ const Machine = struct {
             .ssh_exec => return self.sshExec(scratch, args, result_type, span),
             .ssh_close => {
                 const session = args.get(0).?.ssh_session;
-                const connection = session.connection orelse
-                    return self.sshFailure(.{ .variant = .Session, .message = "session is already closed" }, span);
                 if (!session.acquire()) return self.sshFailure(.{ .variant = .Busy, .message = "session is already in use" }, span);
-                defer session.releaseUse();
-                connection.destroy();
-                session.connection = null;
+                defer session.releaseUse(self.host.io);
+                if (!session.closeAcquired()) return self.sshFailure(.{ .variant = .Session, .message = "session is already closed" }, span);
                 return .{ .result_ok = null };
             },
             else => unreachable,
@@ -8589,10 +8595,10 @@ const Machine = struct {
         const command = args.get(1).?.str.bytes;
         if (std.mem.indexOfScalar(u8, command, 0) != null) return self.sshFailure(.{ .variant = .Options, .message = "command must not contain NUL" }, span);
         const session = args.get(0).?.ssh_session;
+        if (!session.acquire()) return self.sshFailure(.{ .variant = .Busy, .message = "session is already in use" }, span);
+        defer session.releaseUse(self.host.io);
         const connection = session.connection orelse
             return self.sshFailure(.{ .variant = .Session, .message = "session is closed or unknown" }, span);
-        if (!session.acquire()) return self.sshFailure(.{ .variant = .Busy, .message = "session is already in use" }, span);
-        defer session.releaseUse();
         const record = args.get(2).?.record;
         const options = try scratch.alloc(ssh_exec.Option, record.values.len);
         for (record.names, record.values, options) |field, value, *option| option.* = .{ .name = field.name, .value = switch (value) {
