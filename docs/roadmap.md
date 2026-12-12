@@ -10,7 +10,7 @@
 work is resumed as a separate lane: use isolated paths and gates, and sequence any shared
 changes after the corresponding ZXSH work. Ownership behavior required for ZXSH parity
 continues in the port lane. Keep macOS-only work pending until the owner's laptop is available.
-The compiler-side work is owned by [zig-build O7](https://github.com/laputa-systems/zig-build/blob/master/docs/roadmap.md#status). BPOZ supplies consumer fixtures, starting with the existing `stdx.intern.Pool` growth/use-after-teardown pair. Keep its replay pinned to the recorded checker and BPOZ revisions; do not create a separate checker or treat the historical pair as O7 acceptance.
+The compiler-side work is owned by [zig-build's ownership campaign](https://github.com/laputa-systems/zig-build/blob/master/docs/roadmap.md#campaign-ownership-checked-zig), currently at O7. BPOZ supplies the [pinned consumer pilot](#zig-ownership-consumer-lane). Keep the existing `stdx.intern.Pool` growth/use-after-teardown replay pinned to its recorded checker and BPOZ revisions; do not create a separate checker or treat the historical pair as O7 acceptance.
 
 [PR 22](https://github.com/joshuarli/big-pile-of-zig/pull/22) integrated Z3–Z5 work on `main`. On Linux it recorded Z3 at 282/304 and Z4 at 150/161. [PR 23](https://github.com/joshuarli/big-pile-of-zig/pull/23) raised those results to **Z3 295/304** and **Z4 158/161** against the same pinned oracle (`2c92eebef`). These are integration results, not milestone acceptance.
 
@@ -39,6 +39,46 @@ The clean reviewed tree `3aaee2bc` passed `./zig build zxsh-parity`. Qualifying 
 
 Keep `full-inference-membership.xsh` in Z2. The owner authorized its scoped PATH behavior. The four prior file moves to Z3 stand. Upstream XSH issues laputa-systems/xsh#54 and #59–#62 record the BPOZ-163 defects. zxsh matches the pin on each.
 The other unmerged local and remote `campaign/*` and `archive/zxsh-dec03-*` branches come from earlier sessions. `dec3-set-inference` (`ce37f763`), `dec3-generic-membership` (`4f11ba8e`) and `dec3-value-blocks-current` (`e5c78aa5`) hold overlapping prototypes; compare before reimplementing. The rest preserve earlier revisions only.
+
+## Zig ownership consumer lane
+
+The owner clarified the delivery scope and cadence on 2026-12-12. The product is
+an opt-in Zig compiler check for lifetime and allocation errors, with explicit
+contracts, conservative refusals and an audit of trusted boundaries. Its
+[delivery stages](https://github.com/laputa-systems/zig-build/blob/master/docs/roadmap.md#delivery-stages)
+are owned by `zig-build`; BPOZ supplies realistic consumers and later adopts the
+qualified toolchain. ZXSH's Z2 ownership semantics govern XSH programs. Checking
+the Zig implementation is a separate capability with separate acceptance.
+
+**Pilot.** Fix the checker, exporter, BPOZ revision, target, roots and contract
+inventory before comparing results. The pilot covers `std.ArrayList`,
+`stdx.intern.Pool` and multi-leaf `stdx.btree`, retaining SQLite boundary pairs
+where they already exist in the ownership corpus. Each slice needs a valid
+consumer and its invalid counterpart, reported verdicts, source diagnostics and
+trusted boundaries. Existing captures remain evidence only for their recorded
+inputs. The first preview closes on this fixed pilot; broader library/tool
+adoption and checking `apps/zxsh` are separate later scopes, accepted one
+dependency closure at a time. The full compiler release retains the existing
+application checks as `zig-build` O12-ZXSH: checked tests and executable plus
+`zxsh-parity` at a fixed revision. This does not require finishing every later
+ZXSH feature milestone before ownership work can proceed.
+
+**Cadence.** Run ownership alongside ZXSH under the
+[coordination rules](https://github.com/laputa-systems/zig-build/blob/master/docs/roadmap.md#coordination-with-zxsh).
+It does not wait for the XSH port to finish. ZXSH keeps priority when lanes
+compete for shared files, compiler artifacts or native build capacity. Use
+separate worktrees, caches and gates; serialize shared library or build changes
+after the corresponding ZXSH work. Keep the ownership pilot on frozen pins
+while ZXSH advances, and coordinate a pin change with its replay and affected
+consumer gates. Ownership evidence does not advance ZXSH's ratchet or close a
+ZXSH milestone.
+
+Use cloud capacity for checker development, unit tests and replay of preserved,
+verified inputs. Exporter or consumer changes that alter the facts require new
+captures from a suitable native Linux executor. Missing captures or executors
+block the gates that need them; platform and release qualification wait for
+their specified native hosts. This lane follows `zig-build`'s sequence rather
+than the XSH sequence below.
 
 ## Repository and pins
 
@@ -204,8 +244,9 @@ runs of `verify`; BPOZ-98 records the first one for the `zxsh` campaign.
    picking more work.
 7. Repeat.
 
-Work outside the sequence is out of scope. Other `TODO.md` tickets are done only
-when they block a campaign ticket.
+Work outside the sequence is out of scope except for the separately sequenced
+[Zig ownership consumer lane](#zig-ownership-consumer-lane). Other `TODO.md`
+tickets are done only when they block a campaign ticket.
 
 ### Lanes and integration
 
