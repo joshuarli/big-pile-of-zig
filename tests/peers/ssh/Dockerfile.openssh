@@ -36,12 +36,12 @@ COPY licenses/musl-COPYRIGHT /usr/share/licenses/musl/COPYRIGHT
 RUN --mount=from=client,source=/ssh.tar.xz,target=/ssh.tar.xz \
     tar -xJf /ssh.tar.xz -C /usr/bin && mkdir -p /var/empty /etc/ssh
 
-FROM alpine@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 AS runtime
+FROM oci.17166969.xyz/fleet/alpine@sha256:2d75a80170d9754876d0afe00242df944d95f78d69098c39b1651fcb5aa789c4 AS runtime
 COPY --from=build /out/ /
 COPY licenses/musl-COPYRIGHT /usr/share/licenses/musl/COPYRIGHT
 COPY entry-openssh.sh /usr/local/bin/entry.sh
 RUN chmod 0755 /usr/local/bin/entry.sh && mkdir -p /etc/ssh && \
-    apk del apk-tools ssl_client libssl3 libcrypto3
+    apk del laputa-apk-tools laputa-wget laputa-libcurl
 
 FROM scratch
 COPY --from=runtime / /
