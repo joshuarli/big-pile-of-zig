@@ -1408,7 +1408,11 @@ const Narrowing = struct {
     mutable: bool,
 
     fn readType(fact: Narrowing) Type {
-        return if (fact.state == .typed) fact.state.typed else fact.declared;
+        return switch (fact.state) {
+            .typed => |narrowed| narrowed,
+            .error_variant => |variant| variant.family,
+            .inferred_present, .invalidated, .place_overwritten => fact.declared,
+        };
     }
 };
 
