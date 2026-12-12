@@ -623,6 +623,8 @@ pub const Table = struct {
     }
 };
 
+const ModuleCallType = enum { int, str, bool, int_list };
+
 /// Type queries over a table's descriptors, which the indexed program
 /// carries. A view borrows the descriptors: results that are slices, such as
 /// a record's fields, point into them and live as long as they do.
@@ -995,6 +997,16 @@ fn ViewFor(comptime Descriptor: type) type {
             } else true,
             .enumeration => true,
             else => false,
+        };
+    }
+
+    pub fn moduleCallType(self: Self, t: Type) ?ModuleCallType {
+        if (!self.valid(t)) return null;
+        return switch (t) {
+            .int => .int,
+            .str => .str,
+            .bool => .bool,
+            else => if (self.rawDesc(t) == .list and self.rawDesc(t).list == .int) .int_list else null,
         };
     }
 

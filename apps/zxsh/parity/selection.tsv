@@ -5041,3 +5041,5 @@ local/bpoz288-list-match-empty-and-rest	local:cases/bpoz288/list-match-empty-and
 local/bpoz288-list-match-nonempty-rest	local:cases/bpoz288/list-match-nonempty-rest.xsh	[]
 local/bpoz289-rest-list	local:cases/bpoz289/rest-list.xsh	[]
 local/bpoz289-rest-splice	local:cases/bpoz289/rest-splice.xsh	[]
+local/bpoz289-module-int-list	local:cases/bpoz289/module-int-list.xsh	[]
+local/bpoz289-module-list-mismatch	local:cases/bpoz289/module-list-mismatch.xsh	[]

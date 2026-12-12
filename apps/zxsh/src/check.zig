@@ -2567,12 +2567,12 @@ const Checker = struct {
             }
         }
         for (checked.methods) |entry| {
-            if (entry.syntax.kind != .pure or entry.syntax.ret == null or entry.params.len > 8 or (entry.ret != .str and entry.ret != .int and entry.ret != .bool)) {
+            if (entry.syntax.kind != .pure or entry.syntax.ret == null or entry.params.len > 8 or view.moduleCallType(entry.ret) == null) {
                 try self.unsupported(span, "this dynamic module signature");
                 return null;
             }
             for (entry.params, entry.syntax.params) |ty, param| {
-                if ((ty != .str and ty != .int and ty != .bool) or param.rest) {
+                if (view.moduleCallType(ty) == null or param.rest) {
                     try self.unsupported(span, "this dynamic module signature");
                     return null;
                 }

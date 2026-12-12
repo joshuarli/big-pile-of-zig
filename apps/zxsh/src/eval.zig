@@ -11664,6 +11664,8 @@ const Machine = struct {
             }
         }.less);
         var value_index: usize = 0;
+        const caller_types: ir.types.View = .{ .descs = self.p.types };
+        const child_types: ir.types.View = .{ .descs = program.types };
         for (methods) |method| {
             while (value_index < values.len and std.mem.order(u8, values[value_index].name, method.name) == .lt) : (value_index += 1) {
                 try self.checkChildContractValue(program, values[value_index], arena, &reasons, span);
@@ -11701,7 +11703,7 @@ const Machine = struct {
                     }
                     const got = program.slot_types[function.slots.start + i];
                     if (got == .uint and wanted == .int) return self.fail(.{ .dynamic_unsupported = .{ .message = "a UInt dynamic module parameter is not supported by zxsh yet", .span = span } });
-                    if (got != wanted) {
+                    if (child_types.moduleCallType(got) != caller_types.moduleCallType(wanted)) {
                         const got_name = try (ir.types.View{ .descs = program.types }).name(arena, got);
                         const want_name = try (ir.types.View{ .descs = self.p.types }).name(arena, wanted);
                         difference = try std.fmt.allocPrint(arena, "parameter {d} has type {s}, the contract declares {s}", .{ i + 1, got_name, want_name });
@@ -11713,7 +11715,7 @@ const Machine = struct {
                     }
                 }
                 if (difference == null and function.ret == .uint and method.ret == .int) return self.fail(.{ .dynamic_unsupported = .{ .message = "a UInt dynamic module return is not supported by zxsh yet", .span = span } });
-                if (difference == null and function.ret != method.ret) {
+                if (difference == null and child_types.moduleCallType(function.ret) != caller_types.moduleCallType(method.ret)) {
                     const got_name = try (ir.types.View{ .descs = program.types }).name(arena, function.ret);
                     const want_name = try (ir.types.View{ .descs = self.p.types }).name(arena, method.ret);
                     difference = try std.fmt.allocPrint(arena, "the return type is {s}, the contract declares {s}", .{ got_name, want_name });

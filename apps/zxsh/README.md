@@ -152,7 +152,7 @@ and 8,192 items) and nothing is live at the end.
   A handle keeps that version alive.
   Reloading after an imported file changes picks up the new version.
   The contract can declare pure functions with up to eight
-  `Str`, `Int`, or `Bool` parameters and a result of one of those types.
+  `Str`, `Int`, `Bool` or `List[Int]` parameters and a result of one of those types.
   Calls accept positional or named arguments and evaluate them in source
   order. Parameter names and default presence must match the contract. An
   omitted argument uses the export's default in the loaded module's scope.
