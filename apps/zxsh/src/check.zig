@@ -19604,6 +19604,7 @@ const Checker = struct {
         const value_type = if (expected) |ty| if (ty.isScalar() or view.desc(ty) == .result or view.desc(ty) == .typed_result or
             (view.isRecord(ty) and recordBlockMatches(branch.then, view, ty) and
                 (if (branch.otherwise) |other| recordBlockMatches(other, view, ty) else false)) or
+            (view.isOptional(ty) and self.isList(view.present(ty))) or
             (branch.pattern == .present and view.isOptional(ty) and view.present(ty).isScalar() and view.present(ty) != .uint)) ty else null else null;
         const matched = blk: {
             try self.pushScope();
@@ -19683,7 +19684,7 @@ const Checker = struct {
                     break :blk Type.poison;
                 }
                 if (value_type) |ty| {
-                    if (view.isOptional(ty)) {
+                    if (view.isOptional(ty) and view.present(ty).isScalar()) {
                         const value = try self.blockValue(branch.then, .expression);
                         const span = if (branch.then.stmts.len != 0) branch.then.stmts[branch.then.stmts.len - 1].span else branch.then.span;
                         if (self.facts.table.isOpen(value)) {

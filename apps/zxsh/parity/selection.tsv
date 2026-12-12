@@ -5028,3 +5028,6 @@ local/bpoz307/quoted-shorthand-call	local:cases/bpoz307/quoted-shorthand-call.xs
 local/bpoz307/path-unknown-field	local:cases/bpoz307/path-unknown-field.xsh	[]
 local/bpoz184-inferred-proc-error	local:cases/bpoz184/inferred-proc-error.xsh	[]
 local/bpoz184-nested-result	local:cases/bpoz184/nested-result.xsh	[]
+local/bpoz193-if-let-optional	local:cases/bpoz193/if-let-optional.xsh	[]
+local/bpoz193-optional-branches	local:cases/bpoz193/optional-branches.xsh	[]
+local/bpoz193-optional-branch-mismatch	local:cases/bpoz193/optional-branch-mismatch.xsh	[]
