@@ -16,7 +16,7 @@ target "alpine" {
     "${REGISTRY}:${ZIG_VERSION}-alpine"
   ]
   args = {
-    BASE_IMAGE  = "alpine:3@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc"
+    BASE_IMAGE  = "oci.17166969.xyz/fleet/alpine@sha256:2d75a80170d9754876d0afe00242df944d95f78d69098c39b1651fcb5aa789c4"
     ZIG_VERSION = "${ZIG_VERSION}"
   }
 }

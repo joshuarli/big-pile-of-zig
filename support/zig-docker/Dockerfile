@@ -2,7 +2,7 @@ ARG BASE_IMAGE
 
 # Shared stage: download Zig from the org's mirror, which picks a random
 # community mirror and caches the answer at the edge.
-FROM alpine:3@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS downloader
+FROM oci.17166969.xyz/fleet/alpine@sha256:2d75a80170d9754876d0afe00242df944d95f78d69098c39b1651fcb5aa789c4 AS downloader
 
 ARG ZIG_VERSION
 
