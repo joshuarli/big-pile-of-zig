@@ -7420,7 +7420,7 @@ const Checker = struct {
                     break :blk if (l.fields != null) found else self.facts.types[l.value.id];
                 } else value: {
                     const expected = if (stream_alias) |source| source.ty else if (constructor or context_value) early else null;
-                    break :value try self.checkExprExpected(l.value, expected);
+                    break :value try self.checkBoundValue(l.value, expected);
                 };
                 self.aggregate_initializer = aggregate_initializer;
                 if (l.ty == null and l.value.kind == .call) {
@@ -7697,7 +7697,7 @@ const Checker = struct {
                 } else if (a.op == .set and a.value.kind == .record and target_type != null and self.facts.table.desc(target_type.?) == .map) blk: {
                     try self.checkArgAs(a.value, target_type.?);
                     break :blk self.facts.types[a.value.id];
-                } else try self.checkExprExpected(a.value, expected);
+                } else if (a.op == .set) try self.checkBoundValue(a.value, expected) else try self.checkExprExpected(a.value, expected);
                 if (binding.inferred_nullable_payload) |payload| {
                     if (a.op != .set) return self.unsupported(stmt.span, "compound assignment to an inferred nullable local");
                     if (value_ty != .null) {
@@ -22015,6 +22015,17 @@ const Checker = struct {
         self.facts.types[call.id] = result;
         self.facts.types[e.id] = result;
         return result;
+    }
+
+    /// A Path write or mkdir whose result is bound or assigned is a Result
+    /// value, as in Rust XSH, not a statement that propagates its failure.
+    fn checkBoundValue(self: *Checker, value: *const ast.Expr, expected: ?Type) error{OutOfMemory}!Type {
+        const saved = self.ctx.result_match_subject;
+        self.ctx.result_match_subject = unparen(value).id;
+        defer self.ctx.result_match_subject = saved;
+        const ty = try self.checkExprExpected(value, expected);
+        if (ty == .unit) if (try self.liftFsUnitResult(value)) |result| return result;
+        return ty;
     }
 
     fn requirePathFailureEffect(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!void {
