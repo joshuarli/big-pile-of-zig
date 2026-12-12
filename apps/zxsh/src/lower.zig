@@ -3223,7 +3223,8 @@ const Lowerer = struct {
                 const result = try self.temp(self.current_return);
                 const typed = self.facts.table.desc(self.current_return) == .typed_result;
                 try self.emit(.{ .op = if (typed) .result_error else .result_fail, .a = result, .b = message });
-                try self.emit(.{ .op = .ret, .a = result });
+                const test_failure = self.instance != null and self.facts.funcs[self.instance.?.func].decl.kind == .@"test";
+                try self.emit(.{ .op = .ret, .a = result, .span = if (test_failure) try self.spanPair(s.span, s.span) else ir.none });
             },
             .assert => |a| try self.assertStmt(a.cond, a.message),
             .exit => |e| {

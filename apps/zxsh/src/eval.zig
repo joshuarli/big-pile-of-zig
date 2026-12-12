@@ -16094,6 +16094,8 @@ const Machine = struct {
                     if (inst.b != ir.none) self.store(&s[inst.b], share(s[inst.a].result_ok.?.value));
                 },
                 .ret => {
+                    if (f.kind == .@"test" and inst.span != ir.none and inst.a != ir.none and s[inst.a] == .result_fail)
+                        return self.fail(.{ .result_failure = try self.propagatedFailure(s[inst.a].result_fail, inst.span, null) });
                     if (inst.d == 1) self.parallel_worker.?.transferred = true;
                     if (inst.span != ir.none and inst.a != ir.none and s[inst.a] == .result_fail and s[inst.a].result_fail.origin != null and (f.kind == .proc or f.kind == .pure)) {
                         const call: ResultCall = .{ .func = frame.func, .span = frame.call_span };
