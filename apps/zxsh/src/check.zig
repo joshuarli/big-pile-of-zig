@@ -20572,6 +20572,7 @@ const Checker = struct {
             }
         }
         const fallback_payload = view.fallbackPayload(lhs);
+        if (b.op == .fallback) rhs = try self.pathLiteralAs(b.rhs, rhs, if (proven_fallback) lhs else fallback_payload orelse .poison);
         const typed_fallback = b.op == .fallback and (fallback_payload == rhs or (fallback_payload == .uint and rhs == .int));
         const typed_map_membership = b.op.isMembership() and view.desc(rhs) == .map and !view.containsTypedError(lhs);
         const optional_typed_result_null_test = b.op.isEquality() and
