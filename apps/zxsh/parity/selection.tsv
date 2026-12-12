@@ -5031,3 +5031,5 @@ local/bpoz298-yaml-invalid-document	local:cases/bpoz298/yaml-invalid-document.xs
 local/bpoz298-yaml-controls	local:cases/bpoz298/yaml-controls.xsh	[]
 local/bpoz298-yaml-unsupported	local:cases/bpoz298/yaml-unsupported.xsh	[]
 local/bpoz298-toml	local:cases/bpoz298/toml.xsh	[]
+local/bpoz298-elf	local:cases/bpoz298/elf.xsh	[]
+local/bpoz298-elf-errors	local:cases/bpoz298/elf-errors.xsh	[]

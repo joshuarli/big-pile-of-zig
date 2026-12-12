@@ -40,6 +40,7 @@ const linux_net_constants = @import("linux_net_constants.zig");
 const host_scalar = @import("host_scalar.zig");
 const host_shlex = @import("host_shlex.zig");
 const host_mime = @import("host_mime.zig");
+const host_elf = @import("host_elf.zig");
 const patch_lib = @import("patch");
 const ini_lib = @import("ini");
 const yaml_lib = @import("yaml").xsh;
@@ -3456,6 +3457,54 @@ const Machine = struct {
         };
         if (output.written().len > JsonEncoder.max_output) return self.jsonEncodeFailure("codec output exceeds 128 MiB", .codec_limit, span);
         return self.successValue(try self.ownStr(try output.toOwnedSlice()));
+    }
+
+    fn elfTextList(self: *Machine, texts: []const []const u8) Error!Slot {
+        const list = try self.newList(&.{}, texts.len);
+        errdefer self.release(.{ .list = list });
+        for (texts) |text| list.items.appendAssumeCapacity(try self.ownStr(try self.heap.dupe(u8, text)));
+        return .{ .list = list };
+    }
+
+    fn elfInspect(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const host = try self.scopedPath(args.path(0));
+        defer host.deinit(self.heap);
+        const bytes = std.Io.Dir.cwd().readFileAlloc(self.host.io, host.bytes, scratch, .unlimited) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return self.stdinFailureAs(err, "elf-read", span),
+        };
+        const info = switch (try host_elf.inspect(scratch, bytes)) {
+            .info => |info| info,
+            .malformed => |message| return self.failureValue(message, "elf-malformed", span),
+        };
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(result_type).result).record;
+        const tag_fields = view.desc(view.desc(fields[1].ty).list).record;
+        const tags = try self.newList(&.{}, info.dynamic_tags.items.len);
+        defer self.release(.{ .list = tags });
+        for (info.dynamic_tags.items) |tag| {
+            const name = try self.ownStr(try self.heap.dupe(u8, tag.tag));
+            defer self.release(name);
+            const values = [_]Slot{ name, .{ .int = tag.value } };
+            tags.items.appendAssumeCapacity(.{ .record = try self.newRecord(tag_fields, &values) });
+        }
+        var values: [13]Slot = undefined;
+        var count: usize = 0;
+        defer for (values[0..count]) |value| self.release(value);
+        values[count] = try self.ownStr(try self.heap.dupe(u8, info.class)); count += 1;
+        values[count] = share(.{ .list = tags }); count += 1;
+        values[count] = try self.ownStr(try self.heap.dupe(u8, info.endian)); count += 1;
+        values[count] = try self.elfTextList(info.flags.items); count += 1;
+        values[count] = try self.ownStr(try self.heap.dupe(u8, info.interpreter)); count += 1;
+        values[count] = try self.ownStr(try self.heap.dupe(u8, info.machine)); count += 1;
+        values[count] = try self.elfTextList(info.needed.items); count += 1;
+        values[count] = try self.ownStr(try self.heap.dupe(u8, info.os_abi)); count += 1;
+        values[count] = share(args.get(0).?); count += 1;
+        values[count] = try self.ownStr(try self.heap.dupe(u8, info.rpath)); count += 1;
+        values[count] = try self.ownStr(try self.heap.dupe(u8, info.runpath)); count += 1;
+        values[count] = try self.ownStr(try self.heap.dupe(u8, info.soname)); count += 1;
+        values[count] = try self.ownStr(try self.heap.dupe(u8, info.kind)); count += 1;
+        return self.successValue(.{ .record = try self.newRecord(fields, &values) });
     }
 
     fn diffUnified(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
@@ -9298,6 +9347,7 @@ const Machine = struct {
             },
             .archive_create => return self.archiveCreate(scratch, args, span),
             .json_read, .json_write, .json_encode_lines => return self.jsonHostCall(call, args, span),
+            .elf_inspect => return self.elfInspect(scratch, args, result_type, span),
             .diff_unified => return self.diffUnified(scratch, args, result_type, span),
             .patch_apply => return self.patchApply(scratch, args, result_type, span),
             .mime_lookup_ext, .mime_lookup_path, .mime_parse => return self.mimeCall(call, scratch, args, result_type, span),
