@@ -1981,14 +1981,6 @@ const Checker = struct {
                 return null;
             };
         }
-        // The checked call can diagnose an unresolved map domain, but
-        // materializing map.empty() in a generic argument remains unsupported.
-        for (call.empty_literals) |empty| {
-            if (empty.expression.kind == .method) {
-                try self.unsupported(empty.expression.span, "`map.empty`");
-                return null;
-            }
-        }
         if (try self.refuseDepth(call.span)) return null;
         const forwarded = if (call.owner) |owner| self.facts.funcs[owner].scheme != null else false;
         const requirements = info.callOperators();
@@ -15199,6 +15191,7 @@ const Checker = struct {
                     const key = try self.solver.fresh(e.span);
                     const value = try self.solver.fresh(e.span);
                     try scope.noteEmpty(self.arena, e);
+                    try self.facts.empty_map_calls.put(self.arena, e.id, {});
                     return self.facts.table.map(self.arena, key, value);
                 }
             }
