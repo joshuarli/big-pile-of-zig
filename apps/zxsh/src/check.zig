@@ -4895,13 +4895,15 @@ const Checker = struct {
 
     fn resolveUnion(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
         var members: std.ArrayList(Type) = .empty;
+        var has_record = false;
         for (t.args) |arg| {
             const member = try self.resolveType(arg);
             if (member == .poison) return .poison;
-            if (!member.isScalar()) {
+            if (!member.isScalar() and (has_record or self.facts.table.view().nominal(member) == null)) {
                 try self.unsupported(t.span, "a union of these types");
                 return .poison;
             }
+            if (!member.isScalar()) has_record = true;
             if (std.mem.indexOfScalar(Type, members.items, member) != null) {
                 const message = try self.diags.fmt("`{s}` is listed twice", .{try self.typeName(member)});
                 try self.err("check.union-type", message, t.span, message);
@@ -8902,7 +8904,7 @@ const Checker = struct {
         var has_else = false;
         var bool_patterns: [2]bool = @splat(false);
         const enum_desc = self.facts.table.desc(subject);
-        const covered = try self.arena.alloc(bool, switch (enum_desc) { .enumeration => |value| value.variants.len, .error_family => |value| value.variants.len, else => 0 });
+        const covered = try self.arena.alloc(bool, switch (enum_desc) { .enumeration => |value| value.variants.len, .error_family => |value| value.variants.len, .@"union" => |members| members.len, else => 0 });
         @memset(covered, false);
         var joined: ?Type = null;
         for (match.arms) |*arm| {
@@ -8913,7 +8915,10 @@ const Checker = struct {
             if (arm.type_pattern) |pattern| {
                 const ty = try self.resolveType(pattern);
                 if (ty == .poison) return .poison;
-                if (constructed != null or subject != .any or !ty.isScalar()) return self.unsupportedTypeExpr(expression, "this match type pattern");
+                if (enum_desc == .@"union") {
+                    const index = std.mem.indexOfScalar(Type, enum_desc.@"union", ty) orelse return self.unsupportedTypeExpr(expression, "this match type pattern");
+                    if (arm.guard == null) covered[index] = true;
+                } else if (constructed != null or subject != .any or !ty.isScalar()) return self.unsupportedTypeExpr(expression, "this match type pattern");
                 try self.facts.scalar_type_patterns.put(self.arena, arm, ty);
             }
             if (arm.constructor) |constructor| {
@@ -9078,6 +9083,7 @@ const Checker = struct {
             }
         }
         const value_type = expected orelse joined orelse .unit;
+        if (enum_desc == .@"union" and std.mem.indexOfScalar(bool, covered, false) == null) return if (statement) .unit else value_type;
         if (!has_else and self.isList(subject)) {
             if (listMatchExhaustive(match.arms)) |complete| {
                 if (complete) return if (statement) .unit else value_type;

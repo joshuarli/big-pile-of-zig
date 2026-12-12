@@ -499,13 +499,14 @@ and 8,192 items) and nothing is live at the end.
   The implicit `main` entry supports
   `List[Str]` rest arguments and a sole `List[Bytes]` rest parameter for raw
   script arguments.
-- Unions: `Union[...]` of two or more supported scalar members, in
+- Unions: `Union[...]` of two or more members, in
   written order (unions with the same members are interchangeable), and
   `value is T` tests, which narrow to the member where they pass and to the
   remaining members where they fail. A value `if` whose result is a
   union checks each branch against the union. SQLite query cells use an optional union
-  of `Int`, `Float`, `Str` and `Bytes`; unions with list or record members are
-  not implemented.
+  of `Int`, `Float`, `Str` and `Bytes`. A union can include one nominal
+  record alongside scalars. Type patterns can bind the selected member
+  in an exhaustive match. Lists and structural records remain unsupported.
 - Optionals: `null`, `T?`, `??` (lazy, right-associative), and narrowing as
   SPEC 5.4 states it: `x != null` and `x == null` combined with `!`, `and`
   and `or` narrow in `if`, `else if`, `else`, value `if`, `while`, after

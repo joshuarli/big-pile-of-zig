@@ -782,8 +782,13 @@ fn ViewFor(comptime Descriptor: type) type {
                 },
                 .@"union" => |members| {
                     if (members.len < 2) return "a union of fewer than two members";
+                    var has_record = false;
                     for (members, 0..) |m, mi| {
-                        if (!m.isScalar()) return "a union member that is not scalar";
+                        if (!earlier(m, i)) return "invalid union member";
+                        if (!m.isScalar()) {
+                            if (has_record or self.nominal(m) == null) return "invalid non-scalar union member";
+                            has_record = true;
+                        }
                         if (std.mem.indexOfScalar(Type, members[0..mi], m) != null) return "a union lists a member twice";
                     }
                 },

@@ -6835,6 +6835,7 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .jump });
                 break :blk skip;
             } else if (dynamic_type) |ty| test_type: {
+                if (dst != ir.none and index + 1 == match.arms.len and self.facts.table.view().isUnion(subject_type)) break :test_type null;
                 const matches = try self.temp(.bool);
                 try self.emit(.{ .op = .is_type, .a = matches, .b = subject, .c = @intFromEnum(ty) });
                 const test_at = self.here();
@@ -6969,7 +6970,9 @@ const Lowerer = struct {
             if (self.facts.scalar_match_bindings.get(arm)) |ref| {
                 const bound = if (dynamic_type) |ty| narrowed: {
                     const slot = try self.temp(ty);
-                    try self.emit(.{ .op = .any_require, .a = slot, .b = subject, .span = try self.spanPair(arm.type_pattern.?.span, match.subject.span) });
+                    if (self.facts.table.view().isUnion(subject_type)) {
+                        try self.emit(.{ .op = .unwrap, .a = slot, .b = subject, .span = try self.span(arm.type_pattern.?.span) });
+                    } else try self.emit(.{ .op = .any_require, .a = slot, .b = subject, .span = try self.spanPair(arm.type_pattern.?.span, match.subject.span) });
                     break :narrowed slot;
                 } else subject;
                 try self.write(ref, bound);
