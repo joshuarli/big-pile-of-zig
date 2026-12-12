@@ -5718,6 +5718,8 @@ const Checker = struct {
                         if (result == .typed_result and result.typed_result.failure != failure) {
                             try self.unsupported(func.body.span, "inferred mixed Result failure types");
                         } else if (result != .typed_result) info.ret = try self.facts.table.typedResult(self.arena, inferred, failure);
+                    } else if (result == .typed_result and self.ctx.inferred_failure == .ordinary and self.facts.table.desc(result.typed_result.failure) == .error_family) {
+                        info.ret = try self.facts.table.result(self.arena, result.typed_result.item);
                     } else if (result != .result and result != .typed_result) {
                         info.ret = if (self.ctx.inferred_failure == .ordinary)
                             try self.facts.table.result(self.arena, inferred)
@@ -6573,11 +6575,18 @@ const Checker = struct {
                     const call = host.find(.root_method, "FsRoot", method.name) orelse break :direct false;
                     break :direct call.signature().fallible and call.signature().output == .unit;
                 }
+                if (self.bindingInScope(module)) |binding| {
+                    if (binding.ref != .module) break :direct false;
+                    const callee = self.exportedFunc(binding.ref.module, method.name) orelse break :direct false;
+                    const target = self.facts.funcs[callee].decl;
+                    const ret = target.ret orelse break :direct false;
+                    break :direct target.kind == .proc and ret.module == null and std.mem.eql(u8, ret.name, "Result");
+                }
                 const unit_host_call = if (host.find(.module, module, method.name)) |call| call.signature().fallible and call.signature().output == .unit else false;
                 const returns_result = unit_host_call or (std.mem.eql(u8, module, "io") and std.mem.eql(u8, method.name, "write_stderr")) or
                     (std.mem.eql(u8, module, "error") and std.mem.eql(u8, method.name, "fail")) or
                     (std.mem.eql(u8, module, "test") and isTestAssertionName(method.name));
-                if (!returns_result or self.bindingInScope(module) != null) break :direct false;
+                if (!returns_result) break :direct false;
                 for (declaration.params) |param| if (std.mem.eql(u8, param.name, module)) break :direct false;
                 for ([_][]const *const ast.Stmt{ self.module_statements, stmts }) |scope| {
                     for (scope) |stmt| {
@@ -6637,6 +6646,10 @@ const Checker = struct {
             const payload = try self.joinReturnTypes(if (a == .result) a.result else a.typed_result.item, if (b == .result) b.result else b.typed_result.item, span);
             if (payload == .poison) return .poison;
             return self.facts.table.result(self.arena, payload);
+        }
+        if (self.ctx.inferred_proc) {
+            if (first == .unit and b == .typed_result and b.typed_result.item == .unit) return second;
+            if (second == .unit and a == .typed_result and a.typed_result.item == .unit) return first;
         }
         if (!self.ctx.inferred_proc or (a != .result and b != .result)) return self.joinReturnTypes(first, second, span);
         const payload = try self.joinReturnTypes(if (a == .result) a.result else first, if (b == .result) b.result else second, span);
@@ -16954,7 +16967,7 @@ const Checker = struct {
         return .poison;
     }
 
-    fn exportedFunc(self: *Checker, module: u32, name: []const u8) ?u32 {
+    fn exportedFunc(self: *const Checker, module: u32, name: []const u8) ?u32 {
         if (self.module_funcs[module].get(name)) |index| {
             if (self.facts.funcs[index].decl.exported) return index;
         }
