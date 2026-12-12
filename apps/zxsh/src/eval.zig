@@ -304,7 +304,15 @@ pub fn writeInvocationRecords(arena: std.mem.Allocator, io: std.Io, root: []cons
     var json: std.Io.Writer.Allocating = .init(arena);
     try std.json.Stringify.value(records, .{}, &json.writer);
     const path = try std.fs.path.join(arena, &.{ root, "zxsh-invocations.json" });
-    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = json.written() });
+    const cwd = std.Io.Dir.cwd();
+    const options: std.Io.Dir.WriteFileOptions = .{ .sub_path = path, .data = json.written() };
+    cwd.writeFile(io, options) catch |err| switch (err) {
+        error.FileNotFound => {
+            try cwd.createDir(io, root, .fromMode(0o700));
+            try cwd.writeFile(io, options);
+        },
+        else => return err,
+    };
 }
 
 pub const ScriptHost = struct {

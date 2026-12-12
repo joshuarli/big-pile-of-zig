@@ -19652,7 +19652,9 @@ const Checker = struct {
             },
         };
         if (branch.ty) |annotation| if (item != .poison) try self.mismatch(stmt.span, try self.resolveType(annotation), item);
-        if (self.facts.table.desc(item) == .stream) return self.unsupportedTypeExpr(branch.value, "binding a stream with `if let`");
+        if (self.facts.table.desc(item) == .stream and
+            (branch.pattern != .ok or branch.continuation or position != .statement or self.ctx.func == null or self.hostStreamCall(unparen(branch.value)) == null))
+            return self.unsupportedTypeExpr(branch.value, "binding a stream with `if let`");
         if (branch.continuation) {
             const failure = branch.otherwise.?;
             const before = try self.saveProofState();

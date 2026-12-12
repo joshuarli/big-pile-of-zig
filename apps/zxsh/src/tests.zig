@@ -8358,6 +8358,20 @@ test "verifier rejects malformed test helper instructions" {
     try expectRejected(arena, m.program(), "test script argv has invalid item type");
 }
 
+test "invocation records survive a test removing its temporary root" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDir(testing.io, "root", .default_dir);
+    const root = try tmp.dir.realPathFileAlloc(testing.io, "root", arena);
+    try tmp.dir.deleteDir(testing.io, "root");
+    try zxsh.eval.writeInvocationRecords(arena, testing.io, root, &.{});
+    const data = try tmp.dir.readFileAlloc(testing.io, "root/zxsh-invocations.json", arena, .limited(4096));
+    try testing.expectEqualStrings("[]", data);
+}
+
 test "nested invocation recording is optional and preserves arguments and stderr bytes" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

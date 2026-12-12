@@ -6632,7 +6632,7 @@ const Lowerer = struct {
                 .ok => blk: {
                     const result = self.facts.table.desc(self.typeOf(pattern.value));
                     const ty = if (result == .result) result.result else result.typed_result.item;
-                    const extracted = try self.temp(ty);
+                    const extracted = if (self.facts.table.desc(ty) == .stream) capture.?.local else try self.temp(ty);
                     if (ty == .unit) try self.emit(.{ .op = .const_unit, .a = extracted }) else try self.emit(.{ .op = .result_value, .a = extracted, .b = value, .span = try self.span(pattern.value.span) });
                     break :blk extracted;
                 },
