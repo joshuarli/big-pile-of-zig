@@ -6645,14 +6645,15 @@ const Checker = struct {
         return null;
     }
 
-    fn recordAsReturnedMap(self: *Checker, value: *const ast.Expr, ret: Type) ?Type {
+    fn returnedRecordContext(self: *Checker, value: *const ast.Expr, ret: Type) ?Type {
         if (value.kind != .record) return null;
-        const success = switch (self.facts.table.desc(ret)) {
+        const view = self.facts.table.view();
+        const item = switch (view.desc(ret)) {
             .result => |item| item,
             .typed_result => |result| result.item,
             else => ret,
         };
-        return if (self.facts.table.desc(success) == .map) success else null;
+        return if (view.isRecord(item) or view.desc(item) == .map) item else null;
     }
 
     fn checkBody(self: *Checker, body: *const ast.Block, ret: Type) error{OutOfMemory}!void {
@@ -6763,11 +6764,8 @@ const Checker = struct {
                 if (stmt.kind.expr.kind == .recovery and (self.facts.table.desc(ret) == .result or self.facts.table.desc(ret) == .typed_result)) self.list_expected = ret;
                 if (stmt.kind.expr.kind == .list and self.isList(ret)) self.list_expected = ret;
                 if (stmt.kind.expr.kind == .variant or stmt.kind.expr.kind == .variant_payload) self.variant_expected = if (self.facts.table.desc(ret) == .result) self.facts.table.desc(ret).result else ret;
-                const ty = if (stmt.kind.expr.kind == .record and self.facts.table.view().isRecord(ret)) blk: {
-                    try self.checkArgAs(stmt.kind.expr, ret);
-                    break :blk self.facts.types[stmt.kind.expr.id];
-                } else if (self.recordAsReturnedMap(stmt.kind.expr, ret)) |map| blk: {
-                    try self.checkArgAs(stmt.kind.expr, map);
+                const ty = if (self.returnedRecordContext(stmt.kind.expr, ret)) |context| blk: {
+                    try self.checkArgAs(stmt.kind.expr, context);
                     break :blk self.facts.types[stmt.kind.expr.id];
                 } else blk: {
                     const kind = unparen(stmt.kind.expr).kind;
@@ -8024,11 +8022,8 @@ const Checker = struct {
                     try self.expectInferredReturnCollection(v);
                     if (v.kind == .recovery and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result)) self.list_expected = self.ctx.ret;
                     if (v.kind == .variant or v.kind == .variant_payload) self.variant_expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
-                    const ty = if (v.kind == .record and self.facts.table.view().isRecord(self.ctx.ret)) blk: {
-                        try self.checkArgAs(v, self.ctx.ret);
-                        break :blk self.facts.types[v.id];
-                    } else if (self.recordAsReturnedMap(v, self.ctx.ret)) |map| blk: {
-                        try self.checkArgAs(v, map);
+                    const ty = if (self.returnedRecordContext(v, self.ctx.ret)) |context| blk: {
+                        try self.checkArgAs(v, context);
                         break :blk self.facts.types[v.id];
                     } else blk: {
                         const node = unparen(v);
