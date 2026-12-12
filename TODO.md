@@ -57,24 +57,6 @@ Next: 312
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-184 · P2 · A typed error constructor is refused as the failure of an [error] proc
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/check.zig; dev/source_metrics.xsh:63
-- **Problem:** Found by BPOZ-177 at 2c92eebef: `proc invalid(...) [error] { Err(MetricError.Invalid(...)) }` gets check.type-mismatch "expected Error, found MetricError" in zxsh; Rust accepts it. It became visible in dev/source_metrics.xsh once `when`/`unless` modifiers stopped ending the check early, and reproduces on a minimal script.
-- **Recommendation:** Pair the minimal script and its variants (typed error enum, error family, nested Result) and match Rust.
-- **Fix with:** reference-parity
-- **Effort:** S
-
-### BPOZ-193 · P2 · An if-let value with a null else arm is refused against an optional Bytes annotation
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/check.zig; core/lib/checksums.xsh:411
-- **Problem:** Found while fixing the native refusal marker at 2c92eebef: `pure missing(input: Str?) -> Bool { let value: Bytes? = if let s = input { bytes.from_text(s) } else { null }; value == null }` exits 0 in Rust and gets check.type-mismatch "expected Bytes, found Null" at the `null` in zxsh. It is one of the diagnostics that refuse core/lib/checksums.xsh, behind the six checksum applet test files.
-- **Recommendation:** Pair the reproduction and its variants (other optional types, if/else, match arms) and make the expected optional type reach both arms as Rust does.
-- **Fix with:** reference-parity
-- **Effort:** S
-
 ### BPOZ-194 · P2 · A 262143-element comprehension into bytes.concat times out in zxsht
 
 - **Area:** XSH campaign Z5
@@ -102,24 +84,6 @@ Next: 312
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-264 · P2 · A stream read failure inside try ends zxsh where Rust returns an Err
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src eval.zig, lower.zig
-- **Problem:** Found by BPOZ-105. Inside a `try` block a failure while reading a stream stops zxsh; Rust returns an Err to the block. Collecting a stored stream inside `try` is refused for that reason, but a `for` loop over a failing stream inside `try` runs and differs.
-- **Recommendation:** Route stream read failures through the try recovery frame; paired cases for collect, for and take inside try. Until then the for form must be refused rather than differ.
-- **Fix with:** reference-parity
-- **Effort:** M
-
-### BPOZ-271 · P2 · zxsh accepts three programs Rust refuses: walk entries without stat, an oversized nested constant, reused built-in constructor names
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/check.zig, apps/zxsh/src/eval.zig
-- **Problem:** Recorded by Z4 lanes and left; each accepts what Rust XSH 2c92eebef refuses, which the roadmap treats as a difference that must be removed. (1) Entries from `fs.walk(..., stat: false)` are accepted as `List[FsEntry]` where Rust fails at run time. (2) Rust bounds constant data in preparation (`check.const`, "constant data exceeds the preparation limit", constants.rs constant_size_within_limit) and zxsh does not: a 20-level nest of record constants prints check.const and check.field-access in Rust. BPOZ-279 ported the type-size part, so zxsh now rejects the same program with check.local-inference only. (3) An error family or enum whose constructor reuses a built-in name is accepted where Rust rejects the declaration.
-- **Recommendation:** Reduce each to a script, record Rust's exit status and diagnostic, pair it with `--diagnostics exact`, then add the rule.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-275 · P2 · Compressed archives and archive.decompress are decoded whole into memory, without cancellation, and leave a temporary file on allocation failure
 
 - **Area:** XSH campaign Z5
@@ -136,15 +100,6 @@ Next: 312
 - **Problem:** Z4 gate review finding 3, a supported risk that was not reproduced (report .work/tmp/codex/z4-review-runtime.last). The h2 request's header names and authority live in an arena that pool.zig frees when submit or stream.response() fails. Stream.abort only marks the stream; it stays in mux.streams, and processWorkLocked still calls conn.open(stream.request, ...) for a pending stream without checking user_done. If response() returns before the owner opens the stream (a head or total deadline already passed, or a progress hook such as NetJob.cancel stopping the first wait), the owner encodes freed bytes.
 - **Recommendation:** Prove it with a unit test: hold the mux owner, make response() fail by an expired deadline, release the owner under a poisoning allocator. Then either skip pending streams whose user is done or let the mux own a copy of the request fields.
 - **Fix with:** root-cause
-- **Effort:** M
-
-### BPOZ-283 · P2 · After `assert e is .Variant {..}` Rust narrows the error to that variant and rejects a later test for another; zxsh accepts it
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/check.zig (pattern tests on a typed error value)
-- **Problem:** Left open by BPOZ-273 (report .work/tmp/codex/bpoz-273.last, "Left open"). Rust XSH 2c92eebef treats the value as the tested variant after an assert or a guard with `is .Variant {..}`, and rejects a later `is` test for a different variant at check time; zxsh keeps the family type and accepts the program. Accepting what Rust refuses is a difference that must be removed.
-- **Recommendation:** Read the narrowing rule in Rust's src/sema/check (pattern tests and flow facts), pair the witness from the lane report with --diagnostics exact, then narrow after assert, in the then-branch of if, and after a guard that exits.
-- **Fix with:** reference-parity
 - **Effort:** M
 
 ### BPOZ-286 · P2 · Stage pipelines are refused in the forms the corpus uses
