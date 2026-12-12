@@ -17792,11 +17792,9 @@ const Checker = struct {
         if (std.mem.eql(u8, module, "fs") and std.mem.eql(u8, m.name, "write")) {
             return self.rejectRemovedFsWrite(e, m.args, m.named, propagated);
         }
-        if (std.mem.eql(u8, module, "fs")) for ([_][]const u8{ "chmod", "copy", "executable", "exists", "metadata", "mkdir", "read_text", "remove", "rename", "write_atomic" }) |removed| {
-            if (!std.mem.eql(u8, removed, m.name)) continue;
+        if (std.mem.eql(u8, module, "fs") and host.removedFsFunction(m.name)) {
             if (try self.removedFsCall(e, m, propagated, result_expected)) |ty| return ty;
-            break;
-        };
+        }
         const removed_test_membership = std.mem.eql(u8, module, "test") and (std.mem.eql(u8, m.name, "contains") or std.mem.eql(u8, m.name, "not_contains"));
         if (removed_test_membership or (std.mem.eql(u8, module, "set") and std.mem.eql(u8, m.name, "has"))) {
             const message = "standard membership API was removed; use `in` or `not in`";

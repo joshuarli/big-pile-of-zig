@@ -6,6 +6,7 @@
 const std = @import("std");
 const ast = @import("ast.zig");
 const diag = @import("diag.zig");
+const host = @import("host.zig");
 const lexer = @import("lexer.zig");
 const Source = @import("source.zig").Source;
 const Span = @import("source.zig").Span;
@@ -648,10 +649,28 @@ const Parser = struct {
         }
         if (value.kind == .field and value.kind.field.target.kind == .name) switch (self.tok.tag) {
             .newline, .semicolon, .eof, .rbrace => {},
-            .comma => if (!self.endsMatchArmBody()) return self.unsupported(value.span, "a module function called in command style"),
-            else => return self.unsupported(value.span, "a module function called in command style"),
+            .comma => if (!self.endsMatchArmBody()) return self.moduleCommand(value),
+            else => return self.moduleCommand(value),
         };
         return self.parseStatementModifier(try self.newStmt(value.span, .{ .expr = value }));
+    }
+
+    fn moduleCommand(self: *Parser, value: *const ast.Expr) Error {
+        const field = value.kind.field;
+        if (field.access != .direct or !std.mem.eql(u8, field.target.kind.name, "fs") or !host.removedFsFunction(field.name))
+            return self.unsupported(value.span, "a module function called in command style");
+        var span = value.span;
+        var lex = self.lex;
+        var token = self.tok;
+        while (!scopeCommandEnd(token)) span = span.join(scopeCommandWord(&lex, &token));
+        try self.diags.add(.{
+            .code = "check.removed-fs-function",
+            .message = try self.diags.fmt("`fs.{s}` was removed; call the `Path` method `{s}`", .{ field.name, field.name }),
+            .span = span,
+            .label = try self.diags.fmt("`fs.{s}` is no longer a function", .{field.name}),
+            .note = try self.diags.fmt("a method has no command form; write the call `PATH.{s}(...)`", .{field.name}),
+        });
+        return error.Reported;
     }
 
     fn assignmentOp(tag: Tag) ?ast.AssignOp {

@@ -5061,3 +5061,4 @@ local/bpoz235/spawn-type	local:cases/bpoz235/spawn-type.xsh	[]
 local/bpoz235/process-inferred	local:cases/bpoz235/process-inferred.xsh	[]	{}	xsht-check
 local/bpoz235/fail-span	local:cases/bpoz235/fail-span.xsh	[]
 local/bpoz235/atomic-recovery	local:cases/bpoz235/atomic-recovery.xsh	[]
+local/bpoz235/removed-mkdir	local:cases/bpoz235/removed-mkdir.xsh	[]

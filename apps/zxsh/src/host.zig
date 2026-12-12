@@ -2633,3 +2633,10 @@ pub fn isSshError(view: anytype, ty: types.Type) bool {
     const desc = view.desc(ty);
     return desc == .error_family and host_ssh.isFamily(desc.error_family);
 }
+
+pub fn removedFsFunction(name: []const u8) bool {
+    for ([_][]const u8{ "chmod", "copy", "executable", "exists", "metadata", "mkdir", "read_text", "remove", "rename", "write", "write_atomic" }) |removed| {
+        if (std.mem.eql(u8, removed, name)) return true;
+    }
+    return false;
+}
