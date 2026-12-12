@@ -331,12 +331,16 @@ pub const Child = struct {
     /// Transfers responsibility for waiting to the caller. No concurrent waiters may remain.
     pub fn releasePid(self: *Child, io: Io) Pid {
         const pid = self.status.pid;
+        self.releaseResources(io);
+        self.* = undefined;
+        return pid;
+    }
+
+    fn releaseResources(self: *Child, io: Io) void {
         if (self.stdin) |file| file.close(io);
         if (self.stdout) |file| file.close(io);
         if (self.stderr) |file| file.close(io);
         self.gpa.destroy(self.status);
-        self.* = undefined;
-        return pid;
     }
 
     pub fn deinit(self: *Child, io: Io) void {
@@ -346,7 +350,8 @@ pub const Child = struct {
         self.status.mutex.lockUncancelable(io);
         self.status.term = self.status.term orelse .{ .exited = 127 };
         self.status.mutex.unlock(io);
-        _ = self.releasePid(io);
+        self.releaseResources(io);
+        self.* = undefined;
     }
 
     pub fn closeStdin(self: *Child, io: Io) void {

@@ -8513,6 +8513,7 @@ const Machine = struct {
         fn deinit(pipe: *UnixPipe) void {
             pipe.closeWriter();
             if (pipe.reader >= 0) _ = std.c.close(pipe.reader);
+            pipe.* = undefined;
         }
     };
 
@@ -8681,22 +8682,22 @@ const Machine = struct {
 
     fn installCapture(self: *Machine, capture: *SignalCapture, names: Slot, span: u32) Error!?Slot {
         for (self.signal_hooks) |hook| if (hook != null)
-            return try self.failureValue("signal capture conflicts with entry-script signal hooks", "unix-signal", span);
+            return @as(?Slot, try self.failureValue("signal capture conflicts with entry-script signal hooks", "unix-signal", span));
         capture.* = .{ .mask = std.posix.sigemptyset() };
         var seen: u64 = 0;
         var count: usize = 0;
         for (names.list.items.items) |name| {
             const signal = host_process.parseSignal(trimWhitespace(name.str.bytes)) catch |err|
-                return try self.failureValue(host_process.signalMessage(err), "invalid-signal", span);
+                return @as(?Slot, try self.failureValue(host_process.signalMessage(err), "invalid-signal", span));
             if (!@import("sys").unix.daemon.capturable(signal.number))
-                return try self.failureValue("signal cannot be captured", "invalid-signal", span);
+                return @as(?Slot, try self.failureValue("signal cannot be captured", "invalid-signal", span));
             const flag = SignalCapture.bit(signal.number);
             if (seen & flag != 0) continue;
             seen |= flag;
             capture.signals[count] = .{ .name = try self.arena.dupe(u8, signal.name), .number = signal.number };
             count += 1;
         }
-        if (SignalCapture.active.swap(true, .acq_rel)) return try self.failureValue("signal capture is already active", "unix-signal", span);
+        if (SignalCapture.active.swap(true, .acq_rel)) return @as(?Slot, try self.failureValue("signal capture is already active", "unix-signal", span));
         SignalCapture.pending.store(0, .monotonic);
         const action: std.posix.Sigaction = .{ .handler = .{ .handler = SignalCapture.receive }, .mask = std.posix.sigemptyset(), .flags = 0 };
         for (capture.signals[0..count]) |signal| {
@@ -8704,7 +8705,7 @@ const Machine = struct {
             const code = std.c.errno(std.c.sigaction(number, &action, &capture.previous[capture.count]));
             if (code != .SUCCESS) {
                 capture.restore();
-                return try self.hostFailure("unix-daemon", null, code, span);
+                return @as(?Slot, try self.hostFailure("unix-daemon", null, code, span));
             }
             capture.count += 1;
             _ = std.c.sigaddset(&capture.mask, number);

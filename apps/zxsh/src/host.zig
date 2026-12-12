@@ -2431,9 +2431,18 @@ const patch_result_fields = [_]ShapeField{
 
 /// A standard record named in a type position, such as `NetResponse`.
 pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!?types.Type {
-    if (std.mem.eql(u8, name, "UnixSpawnedChild")) return try shapeType(&unix_child_fields, table, arena);
-    if (std.mem.eql(u8, name, "UnixLoggedProcessGroup")) return try shapeType(&unix_logged_fields, table, arena);
-    if (std.mem.eql(u8, name, "UnixPollEntry")) return try shapeType(&poll_fields, table, arena);
+    if (std.mem.eql(u8, name, "UnixSpawnedChild")) {
+        const shape = try shapeType(&unix_child_fields, table, arena);
+        return shape;
+    }
+    if (std.mem.eql(u8, name, "UnixLoggedProcessGroup")) {
+        const shape = try shapeType(&unix_logged_fields, table, arena);
+        return shape;
+    }
+    if (std.mem.eql(u8, name, "UnixPollEntry")) {
+        const shape = try shapeType(&poll_fields, table, arena);
+        return shape;
+    }
     if (std.mem.eql(u8, name, "DiffResult")) {
         const record = try shapeType(&diff_result_fields, table, arena);
         return record;
