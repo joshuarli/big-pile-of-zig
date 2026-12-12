@@ -6742,7 +6742,7 @@ const Checker = struct {
                 const saved_open_tail = self.ctx.open_proc_tail;
                 defer self.ctx.open_proc_tail = saved_open_tail;
                 if (stmt.kind == .expr and self.openProcTail(null)) self.ctx.open_proc_tail = unparen(stmt.kind.expr).id;
-                if (stmt.kind == .expr) try self.expectInferredReturnCollection(stmt.kind.expr);
+                if (stmt.kind == .expr) try self.expectReturnCollection(stmt.kind.expr);
                 if (stmt.kind == .expr and (self.ctx.inferred_pure or self.ctx.inferred_proc) and !self.bareCommandName(stmt.kind.expr)) try self.allowDeclarationValue(stmt.kind.expr);
                 const ty = if (stmt.kind == .expr) try self.checkValueExpression(stmt.kind.expr, position) else try self.ifValue(stmt, position);
                 if (!self.ctx.inferred_pure and !self.ctx.inferred_proc and stmt.kind == .expr and self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) {
@@ -6768,7 +6768,7 @@ const Checker = struct {
                 self.expectCollectType(stmt.kind.expr, ret);
                 try self.provideReturnContext(stmt.kind.expr);
                 if (stmt.kind.expr.kind == .recovery and (self.facts.table.desc(ret) == .result or self.facts.table.desc(ret) == .typed_result)) self.list_expected = ret;
-                if (stmt.kind.expr.kind == .list and self.isList(ret)) self.list_expected = ret;
+                if (stmt.kind.expr.kind == .list) try self.expectReturnCollection(stmt.kind.expr);
                 if (stmt.kind.expr.kind == .variant or stmt.kind.expr.kind == .variant_payload) self.variant_expected = if (self.facts.table.desc(ret) == .result) self.facts.table.desc(ret).result else ret;
                 const ty = if (self.returnedRecordContext(stmt.kind.expr, ret)) |context| blk: {
                     _ = try self.checkArgType(stmt.kind.expr, context, if (self.isResultType(ret)) .returned_record else .expression);
@@ -8028,7 +8028,7 @@ const Checker = struct {
                     if (self.ctx.inferred_proc or self.ctx.inferred_pure) try self.allowDeclarationValue(v);
                     self.expectCollectType(v, self.ctx.ret);
                     try self.provideReturnContext(v);
-                    try self.expectInferredReturnCollection(v);
+                    try self.expectReturnCollection(v);
                     if (v.kind == .recovery and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result)) self.list_expected = self.ctx.ret;
                     if (v.kind == .variant or v.kind == .variant_payload) self.variant_expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
                     const ty = if (self.returnedRecordContext(v, self.ctx.ret)) |context| blk: {
@@ -19237,7 +19237,14 @@ const Checker = struct {
         if (tail.kind == .expr and tail.kind.expr.kind == .record and tail.kind.expr.kind.record.len == 0) try self.empty_map_types.put(self.arena, tail.kind.expr.id, expected);
     }
 
-    fn expectInferredReturnCollection(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!void {
+    fn expectReturnCollection(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!void {
+        if (expression.kind == .list) {
+            const target = self.resultItem(self.ctx.ret) orelse self.ctx.ret;
+            if (self.isList(target)) {
+                self.list_expected = target;
+                return;
+            }
+        }
         if (!self.ctx.inferred_pure) return;
         const info = &self.facts.funcs[self.ctx.func.?];
         if (expression.kind == .method and isEmptyMapCall(expression.kind.method) and self.lookup("map") == null and !self.module_types[self.module].contains("map")) {
