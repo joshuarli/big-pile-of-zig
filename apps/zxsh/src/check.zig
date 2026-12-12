@@ -639,7 +639,7 @@ const StoreRequirement = struct {
     when_present: ?Type = null,
 };
 
-const ArgumentSite = enum { expression, parameter, result_constructor, branch_value, grouped_block_tail, inferred_record_store };
+const ArgumentSite = enum { expression, parameter, result_constructor, branch_value, grouped_block_tail, inferred_record_store, returned_record };
 
 const NullGuardTest = struct { subject: *const ast.Expr, present_outcome: bool };
 const ScopedNullGuard = struct { function: u32, condition: u32, source: Type, comparison: NullGuardTest, subject_on_left: bool };
@@ -6517,6 +6517,7 @@ const Checker = struct {
             return value.kind == .wait or (value.kind == .name and self.module_funcs[info.module].contains(value.kind.name));
         }
         if (tail.kind == .@"if") {
+            if (mixedValueIf(tail)) return true;
             const branch = tail.kind.@"if";
             const other = branch.otherwise orelse return false;
             return other == .block and literalBlockTail(branch.then) and literalBlockTail(other.block);
@@ -6645,14 +6646,15 @@ const Checker = struct {
         return null;
     }
 
-    fn recordAsReturnedMap(self: *Checker, value: *const ast.Expr, ret: Type) ?Type {
+    fn returnedRecordContext(self: *Checker, value: *const ast.Expr, ret: Type) ?Type {
         if (value.kind != .record) return null;
-        const success = switch (self.facts.table.desc(ret)) {
+        const view = self.facts.table.view();
+        const item = switch (view.desc(ret)) {
             .result => |item| item,
             .typed_result => |result| result.item,
             else => ret,
         };
-        return if (self.facts.table.desc(success) == .map) success else null;
+        return if (view.isRecord(item) or view.desc(item) == .map) item else null;
     }
 
     fn checkBody(self: *Checker, body: *const ast.Block, ret: Type) error{OutOfMemory}!void {
@@ -6763,16 +6765,14 @@ const Checker = struct {
                 if (stmt.kind.expr.kind == .recovery and (self.facts.table.desc(ret) == .result or self.facts.table.desc(ret) == .typed_result)) self.list_expected = ret;
                 if (stmt.kind.expr.kind == .list and self.isList(ret)) self.list_expected = ret;
                 if (stmt.kind.expr.kind == .variant or stmt.kind.expr.kind == .variant_payload) self.variant_expected = if (self.facts.table.desc(ret) == .result) self.facts.table.desc(ret).result else ret;
-                const ty = if (stmt.kind.expr.kind == .record and self.facts.table.view().isRecord(ret)) blk: {
-                    try self.checkArgAs(stmt.kind.expr, ret);
-                    break :blk self.facts.types[stmt.kind.expr.id];
-                } else if (self.recordAsReturnedMap(stmt.kind.expr, ret)) |map| blk: {
-                    try self.checkArgAs(stmt.kind.expr, map);
+                const ty = if (self.returnedRecordContext(stmt.kind.expr, ret)) |context| blk: {
+                    _ = try self.checkArgType(stmt.kind.expr, context, if (self.isResultType(ret)) .returned_record else .expression);
                     break :blk self.facts.types[stmt.kind.expr.id];
                 } else blk: {
                     const kind = unparen(stmt.kind.expr).kind;
                     if (stmt.kind.expr.kind == .paren and kind == .name) break :blk try self.checkOperand(stmt.kind.expr);
                     const contextual = kind == .scalar_match or (kind == .record_spread and self.facts.table.view().isRecord(ret)) or (kind == .if_expr and (self.facts.table.view().isOptional(ret) or self.facts.table.view().isUnion(ret))) or
+                        (kind == .if_expr and self.facts.table.desc(ret) == .enumeration) or
                         ((kind == .record or kind == .record_spread or kind == .block) and opaqueRecordLiteralMessage(ret) != null) or
                         (contextualResultConstructor(stmt.kind.expr) and (self.facts.table.desc(ret) == .result or self.facts.table.desc(ret) == .typed_result));
                     if (self.closedReturnItem(stmt.kind.expr, ret)) |item| break :blk try self.checkExprExpected(stmt.kind.expr, item);
@@ -6834,6 +6834,7 @@ const Checker = struct {
                     .expression;
                 const view = self.facts.table.view();
                 const contextual = contextual_completion or unit_tail.constructs_result or desc == .typed_result or ret.isScalar() or desc == .@"union" or self.isList(ret) or desc == .map or
+                    (stmt.kind == .@"if" and desc == .enumeration) or
                     (stmt.kind == .@"if" and view.isOptional(ret)) or (stmt.kind == .if_let and view.isRecord(ret));
                 const ty = try self.ifValueExpected(stmt, position, if (contextual) ret else null);
                 const expected = if (desc == .result and (self.facts.table.isOpen(ty) or self.facts.table.assignable(ty, desc.result))) desc.result else ret;
@@ -8024,11 +8025,8 @@ const Checker = struct {
                     try self.expectInferredReturnCollection(v);
                     if (v.kind == .recovery and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result)) self.list_expected = self.ctx.ret;
                     if (v.kind == .variant or v.kind == .variant_payload) self.variant_expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
-                    const ty = if (v.kind == .record and self.facts.table.view().isRecord(self.ctx.ret)) blk: {
-                        try self.checkArgAs(v, self.ctx.ret);
-                        break :blk self.facts.types[v.id];
-                    } else if (self.recordAsReturnedMap(v, self.ctx.ret)) |map| blk: {
-                        try self.checkArgAs(v, map);
+                    const ty = if (self.returnedRecordContext(v, self.ctx.ret)) |context| blk: {
+                        _ = try self.checkArgType(v, context, if (self.isResultType(self.ctx.ret)) .returned_record else .expression);
                         break :blk self.facts.types[v.id];
                     } else blk: {
                         const node = unparen(v);
@@ -8045,6 +8043,7 @@ const Checker = struct {
                             break :blk try self.checkExprExpected(v, context);
                         }
                         const contextual_branch = (node.kind == .record_spread and self.facts.table.view().isRecord(self.ctx.ret)) or (node.kind == .if_expr and (self.isList(self.ctx.ret) or self.facts.table.view().isOptional(self.ctx.ret) or self.facts.table.view().isUnion(self.ctx.ret))) or
+                            (node.kind == .if_expr and self.facts.table.desc(self.ctx.ret) == .enumeration) or
                             ((node.kind == .record or node.kind == .record_spread or node.kind == .block) and opaqueRecordLiteralMessage(self.ctx.ret) != null) or
                             (contextualResultConstructor(v) and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result));
                         if (self.closedReturnItem(v, self.ctx.ret)) |item| break :blk try self.checkExprExpected(v, item);
@@ -8809,6 +8808,13 @@ const Checker = struct {
                 try self.unsupported(value.span, "this `env` value");
                 return false;
             };
+            if (self.facts.table.desc(ty) == .list) {
+                const item = self.solver.resolve(self.itemOf(ty));
+                if (self.facts.table.desc(item) == .variable) {
+                    try self.unifyTypes(.path, item, value.span);
+                    return true;
+                }
+            }
             const info = &self.facts.funcs[function];
             const guarded = self.isPresencePayload(info, ty) or try self.inferredPresence(value);
             if (guarded) try self.facts.guarded_env_values.put(self.arena, value.id, {});
@@ -15572,7 +15578,7 @@ const Checker = struct {
         }
         const find = !propagated and std.mem.eql(u8, m.name, "find");
         if (m.named.len != 0) {
-            const receiver_type = try self.checkExpr(m.receiver);
+            const receiver_type = try self.checkExprAt(m.receiver, null, .postfix);
             const receiver = self.facts.table.view().methodReceiver(receiver_type);
             if (try self.unknownListUpdate(e, m.name, receiver)) return .poison;
             if (receiver == .fs_root) return self.checkRootMethod(e, m);
@@ -19909,6 +19915,8 @@ const Checker = struct {
         const declared_payload = view.present(self.ctx.ret);
         const declared_optional_join = view.isOptional(self.ctx.ret) and
             ((then == .null and otherwise == declared_payload) or (then == declared_payload and otherwise == .null));
+        const nullable_branch = stmt.kind == .if_let and !proc_completion and
+            ((then == .null and otherwise != .any) or (otherwise == .null and then != .any));
         const inferred_pattern = stmt.kind == .if_let and (self.facts.table.isOpen(then) or self.facts.table.isOpen(otherwise));
         const inferred_branch = if (self.ctx.func) |function|
             self.facts.funcs[function].signature == .active and (view.desc(then) == .variable or view.desc(otherwise) == .variable)
@@ -19917,7 +19925,7 @@ const Checker = struct {
         const copied = if (inferred_branch) self.guardedCopiedBranch(then, otherwise) else null;
         const joined = if (copied) |ty| ty else if (then == .poison) otherwise else if (otherwise == .poison) then else if (declared_optional_join) self.ctx.ret else if (proc_completion and self.ctx.inferred_proc)
             try self.joinCompletions(then, otherwise, stmt.span)
-        else if (self.ctx.inferred_pure or self.ctx.inferred_proc or inferred_pattern or inferred_branch) try self.joinReturnTypes(then, otherwise, stmt.span) else if (self.facts.table.assignable(then, otherwise)) otherwise else if (self.facts.table.assignable(otherwise, then)) then else blk: {
+        else if (self.ctx.inferred_pure or self.ctx.inferred_proc or inferred_pattern or inferred_branch or nullable_branch) try self.joinReturnTypes(then, otherwise, stmt.span) else if (self.facts.table.assignable(then, otherwise)) otherwise else if (self.facts.table.assignable(otherwise, then)) then else blk: {
             try self.mismatch(else_span, then, otherwise);
             break :blk then;
         };
@@ -22715,6 +22723,7 @@ const Checker = struct {
             if (matching) {
                 var actual_fields: std.ArrayList(types.Field) = .empty;
                 var input_fields: std.ArrayList(types.Field) = .empty;
+                const field_site: ArgumentSite = if (site == .returned_record) .returned_record else .expression;
                 for (fields) |field| {
                     const field_type = for (expected) |item| {
                         if (std.mem.eql(u8, field.name, item.name)) break item.ty;
@@ -22726,13 +22735,15 @@ const Checker = struct {
                         const converted = (present == .uint and found == .int) or (present == .int and found == .uint);
                         if (self.facts.table.isOpen(found)) {
                             if (self.facts.table.view().isOptional(field_type)) {
-                                try self.unsupported(field.value.span, "an open argument to a nullable parameter");
+                                if (site == .returned_record and self.facts.table.view().isOptional(found)) {
+                                    try self.unifyTypes(field_type, found, field.value.span);
+                                } else try self.unsupported(field.value.span, "an open argument to a nullable parameter");
                             } else if (field_type == .uint and try self.recordUnsignedStore(found, field.value.span)) {
                                 break :blk .int;
                             } else try self.unifyTypes(field_type, found, field.value.span);
                         } else if (!converted) try self.mismatch(field.value.span, field_type, found);
                         break :blk found;
-                    } else try self.checkArgType(field.value, field_type, .expression);
+                    } else try self.checkArgType(field.value, field_type, field_site);
                     const actual = try self.solver.substitute(raw_actual, &.{}, &.{});
                     const converted = !self.facts.table.assignable(actual, field_type) and ((present == .uint and actual == .int) or (present == .int and actual == .uint));
                     const record_conversion = self.facts.table.view().recordUintConvertible(actual, field_type);
@@ -22791,6 +22802,10 @@ const Checker = struct {
                 return self.unsupportedTypeExpr(arg, "an inferred method result passed to a generic function");
             }
             if (self.facts.table.view().isOptional(want) and self.facts.table.isOpen(actual)) {
+                if (site == .returned_record and self.facts.table.view().isOptional(actual)) {
+                    try self.unifyTypes(want, actual, arg.span);
+                    return actual;
+                }
                 if (site == .parameter and !self.facts.table.isOpen(want) and self.nullableLocalArgument(actual)) {
                     try self.unifyTypes(self.facts.table.view().present(want), self.facts.table.view().present(actual), arg.span);
                     return actual;

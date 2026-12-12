@@ -2692,7 +2692,7 @@ const Parser = struct {
         const matched = try self.parseBlock();
         const fallback = if (kind == .loop) try self.singleStatementBlock(try self.newStmt(start, .@"break")) else if (self.isIdent("else")) blk: {
             self.advance();
-            break :blk try self.parseBlock();
+            break :blk if (self.isIdent("if")) try self.patternElseIfBlock(kind == .value) else try self.parseBlock();
         } else blk: {
             if (kind == .value) return self.fail("parse.if-expression-else", "if expressions require an `else` branch", self.tok.span, "if expressions require an `else` branch");
             const empty = try self.arena.create(ast.Block);
