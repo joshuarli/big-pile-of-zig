@@ -5004,7 +5004,158 @@ const Machine = struct {
         }
     }
 
-    fn rootedHostCall(self: *Machine, call: host_api.Call, args: HostOperands, span: u32) Error!Slot {
+    fn rootOpenFailure(self: *Machine, err: anyerror) Error!RootObservationError {
+        const detail = try fileErrorDetail(self.arena, err);
+        if (detail.errno) |code| return .{ .errno = @enumFromInt(code) };
+        return .invalid_path;
+    }
+
+    fn rootedChildren(self: *Machine, root: Root, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
+        const maximum = 65536;
+        const requested = args.optionalInt(2) orelse maximum;
+        if (requested < 0 or requested > maximum) return self.failureValue("max_entries must be between 0 and 65536", "fs-root-children", span);
+        const limit: usize = @intCast(requested);
+        const path = args.path(1);
+        var children: std.ArrayList(Slot) = .empty;
+        defer {
+            for (children.items) |item| self.release(item);
+            children.deinit(self.heap);
+        }
+        var truncated = false;
+        const failure: ?RootObservationError = scan: {
+            const fd = rootfs.confine.open(root.fd, path, .dir, 0, false) catch |err| break :scan try self.rootOpenFailure(err);
+            const handle = std.c.fdopendir(fd) orelse {
+                const code: std.posix.E = @enumFromInt(std.c._errno().*);
+                _ = std.c.close(fd);
+                break :scan .{ .errno = code };
+            };
+            defer _ = std.c.closedir(handle);
+            while (true) {
+                try self.checkTestDeadline();
+                std.c._errno().* = 0;
+                const entry = std.c.readdir(handle) orelse {
+                    const code: std.posix.E = @enumFromInt(std.c._errno().*);
+                    if (code != .SUCCESS) break :scan .{ .errno = code };
+                    break;
+                };
+                const name = std.mem.sliceTo(&entry.name, 0);
+                if (std.mem.eql(u8, name, ".") or std.mem.eql(u8, name, "..")) continue;
+                if (children.items.len == maximum) {
+                    truncated = true;
+                    break;
+                }
+                try children.ensureUnusedCapacity(self.heap, 1);
+                const child = if (std.mem.eql(u8, path, ".")) try self.heap.dupe(u8, name) else try std.fs.path.join(self.heap, &.{ path, name });
+                children.appendAssumeCapacity(try self.ownPath(child));
+            }
+            break :scan null;
+        };
+        if (args.flag(3, true)) std.mem.sort(Slot, children.items, {}, struct {
+            fn less(_: void, a: Slot, b: Slot) bool {
+                return std.mem.lessThan(u8, a.path.bytes, b.path.bytes);
+            }
+        }.less);
+        truncated = truncated or children.items.len > limit;
+        const count = if (failure != null) children.items.len else @min(children.items.len, limit);
+        const list: Slot = .{ .list = try self.newList(&.{children.items[0..count]}, 0) };
+        defer self.release(list);
+        return self.rootObservationRecord(result_type, &.{
+            list, .{ .boolean = failure == null and !truncated }, rootObservationErrno(failure),
+            if (failure) |problem| staticText(problem.kind()) else .none,
+            staticText(if (failure) |problem| problem.state() else if (truncated) "truncated" else "complete"),
+        });
+    }
+
+    fn rootStatsFailure(self: *Machine, result_type: ir.Type, state: []const u8, kind: []const u8, failure: ?RootObservationError) Error!Slot {
+        return self.rootObservationRecord(result_type, &.{ .none, .none, rootObservationErrno(failure), staticText(kind), staticText(state), .none, .none });
+    }
+
+    fn rootedFilesystemStats(self: *Machine, root: Root, path: []const u8, result_type: ir.Type) Error!Slot {
+        const fd = rootfs.confine.open(root.fd, path, .stat, 0, false) catch |err| {
+            const failure = try self.rootOpenFailure(err);
+            return self.rootStatsFailure(result_type, failure.state(), failure.kind(), failure);
+        };
+        defer _ = std.c.close(fd);
+        var stats: StatVfs = undefined;
+        if (fstatvfs(fd, &stats) != 0) {
+            const failure: RootObservationError = .{ .errno = std.posix.errno(-1) };
+            return self.rootStatsFailure(result_type, failure.state(), failure.kind(), failure);
+        }
+        const block: u128 = if (stats.f_frsize == 0) stats.f_bsize else stats.f_frsize;
+        if (block == 0) return self.rootStatsFailure(result_type, "malformed", "invalid_block_size", null);
+        if (stats.f_bfree > stats.f_blocks) return self.rootStatsFailure(result_type, "malformed", "free_blocks_exceed_total_blocks", null);
+        const total = block * stats.f_blocks;
+        const available = block * stats.f_bavail;
+        if (@max(total, available, block) > std.math.maxInt(i64)) return self.rootStatsFailure(result_type, "range_failure", "counter_out_of_range", null);
+        return self.rootObservationRecord(result_type, &.{
+            .{ .int = @intCast(available) }, .{ .int = @intCast(block) }, .none, .none, staticText("observed"),
+            .{ .int = @intCast(total) }, .{ .int = @intCast(total - block * stats.f_bfree) },
+        });
+    }
+
+    fn rootedWriteAtomic(self: *Machine, root: Root, args: HostOperands, span: u32) Error!Slot {
+        const io = self.host.io;
+        const kind = "fs-root-write";
+        const mode = args.optionalInt(3);
+        if (mode) |m| if (m < 0 or m > 0o7777) return self.failureValue("mode is out of range", "fs.root_write_atomic", span);
+        const scoped = root.parent(io, args.path(1), false) catch |err| return self.rootFileFailure(kind, err, span);
+        defer scoped.close(io);
+        var file = scoped.dir.createFileAtomic(io, scoped.name, .{
+            .replace = true,
+            .permissions = if (mode) |m| .fromMode(@intCast(m)) else .default_file,
+        }) catch |err| return self.rootFileFailure(kind, err, span);
+        defer file.deinit(io);
+        file.file.writeStreamingAll(io, textBytes(args.get(2).?)) catch |err| return self.rootFileFailure(kind, err, span);
+        if (mode) |m| {
+            const code = std.posix.errno(std.c.fchmod(file.file.handle, @intCast(m)));
+            if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+        }
+        file.file.sync(io) catch |err| return self.rootFileFailure(kind, err, span);
+        file.replace(io) catch |err| return self.rootFileFailure(kind, err, span);
+        return self.hostUnit(std.posix.errno(std.c.fsync(scoped.dir.handle)), kind, null, span);
+    }
+
+    fn rootedReadRegular(self: *Machine, root: Root, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
+        const kind = "fs-root-read-regular";
+        const max = args.optionalInt(2) orelse fs_root_contract.default_read_limit;
+        if (max < 0 or max > fs_root_contract.max_read_limit) return self.failureValue(std.fmt.comptimePrint("max_bytes must be between 0 and {d}", .{fs_root_contract.max_read_limit}), kind, span);
+        const limit: usize = @intCast(max);
+        const fd = switch (rootfs.confine.openObservation(root.fd, args.path(1), .read_no_symlinks)) {
+            .fd => |fd| fd,
+            .invalid_path => return self.failureValue("rooted path cannot escape the root", kind, span),
+            .errno => |code| return self.hostFailure(kind, null, code, span),
+        };
+        defer _ = std.c.close(fd);
+        const stat = switch (hostStat(fd, null, false)) {
+            .stat => |stat| stat,
+            .errno => |code| return self.hostFailure(kind, null, code, span),
+        };
+        if (stat.mode & std.posix.S.IFMT != std.posix.S.IFREG) return self.failureValue("FsRoot.read_regular path must name a regular file", "not-regular-file", span);
+        var data: std.ArrayList(u8) = .empty;
+        defer data.deinit(self.heap);
+        var scratch: [8192]u8 = undefined;
+        while (data.items.len <= limit) {
+            try self.checkTestDeadline();
+            const count = std.posix.system.read(fd, &scratch, @min(scratch.len, limit + 1 - data.items.len));
+            switch (std.posix.errno(count)) {
+                .SUCCESS => {
+                    if (count == 0) break;
+                    try data.appendSlice(self.heap, scratch[0..@intCast(count)]);
+                },
+                .INTR => continue,
+                else => |code| return self.hostFailure(kind, null, code, span),
+            }
+        }
+        if (data.items.len > limit) return self.failureValue(try std.fmt.allocPrint(self.arena, "file exceeds max_bytes of {d} bytes", .{limit}), "oversize", span);
+        const bytes: Slot = .{ .bytes = (try self.ownStr(try data.toOwnedSlice(self.heap))).str };
+        defer self.release(bytes);
+        return self.rootObservationRecord(result_type, &.{
+            bytes, .{ .int = stat.dev }, .{ .int = stat.gid }, .{ .int = stat.ino }, staticText("file"),
+            .{ .int = stat.mode }, .{ .int = stat.nlink }, .{ .int = stat.size }, .{ .int = stat.uid },
+        });
+    }
+
+    fn rootedHostCall(self: *Machine, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
         const resource = args.get(0).?.fs_root;
         if (call == .root_close) return self.closeFsRoot(resource, false, span);
         const root = resource.root orelse return self.inactiveRoot(span);
@@ -5029,6 +5180,26 @@ const Machine = struct {
                 return self.successValue(.{ .boolean = true });
             },
             .root_mkdir, .root_symlink, .root_readlink => return self.rootedEntryCall(call, root.fd, args, span),
+            .root_read_regular => return self.rootedReadRegular(root, args, result_type, span),
+            .root_children => return self.rootedChildren(root, args, result_type, span),
+            .root_filesystem_stats => return self.rootedFilesystemStats(root, path, result_type),
+            .root_write_atomic => return self.rootedWriteAtomic(root, args, span),
+            .root_chmod => {
+                const mode = args.get(2).?.int;
+                if (mode < 0 or mode > 0o7777) return self.failureValue("mode is out of range", "fs-root-chmod", span);
+                const file = root.openFile(path) catch |err| return self.rootFileFailure("fs-root-chmod", err, span);
+                defer file.close(self.host.io);
+                return self.hostUnit(std.posix.errno(std.c.fchmod(file.handle, @intCast(mode))), "fs-root-chmod", null, span);
+            },
+            .root_remove => {
+                const removed = if (args.flag(2, false)) root.removeDir(self.host.io, path) else root.unlink(self.host.io, path);
+                removed catch |err| return self.rootFileFailure("fs-root-remove", err, span);
+                return .{ .result_ok = null };
+            },
+            .root_rename => {
+                root.rename(self.host.io, path, args.path(2), args.flag(3, false)) catch |err| return self.rootFileFailure("fs-root-rename", err, span);
+                return .{ .result_ok = null };
+            },
             .root_read_bytes => {
                 const kind = "fs-root-read";
                 const fd = switch (rootfs.confine.openObservation(root.fd, path, .read)) {
@@ -6349,7 +6520,7 @@ const Machine = struct {
             var st: linux.Statx = undefined;
             const mask: linux.STATX = .{ .TYPE = true, .MODE = true, .NLINK = true, .UID = true, .GID = true, .ATIME = true, .MTIME = true, .CTIME = true, .INO = true, .SIZE = true, .BLOCKS = true, .BTIME = true };
             const flags: u32 = if (path == null) 0x1000 else if (follow) 0 else std.c.AT.SYMLINK_NOFOLLOW;
-            const code = std.posix.errno(std.c.statx(if (path == null) fd else std.c.AT.FDCWD, path orelse "", flags, mask, &st));
+            const code = std.posix.errno(std.c.statx(if (fd == -1) std.c.AT.FDCWD else fd, path orelse "", flags, mask, &st));
             if (code != .SUCCESS) return .{ .errno = code };
             return .{ .stat = .{
                 .mode = st.mode,
@@ -6371,7 +6542,7 @@ const Machine = struct {
             } };
         }
         var st: std.c.Stat = undefined;
-        const rc = if (path) |name| std.c.fstatat(std.c.AT.FDCWD, name, &st, @as(u32, if (follow) 0 else std.c.AT.SYMLINK_NOFOLLOW)) else std.c.fstat(fd, &st);
+        const rc = if (path) |name| std.c.fstatat(if (fd == -1) std.c.AT.FDCWD else fd, name, &st, @as(u32, if (follow) 0 else std.c.AT.SYMLINK_NOFOLLOW)) else std.c.fstat(fd, &st);
         const code = std.posix.errno(rc);
         if (code != .SUCCESS) return .{ .errno = code };
         const birth: ?i64 = if (@hasField(std.c.Stat, "birthtimespec") and st.birthtimespec.sec >= 0) hostTime(st.birthtimespec.sec, st.birthtimespec.nsec) else null;
@@ -9022,10 +9193,29 @@ const Machine = struct {
             .fs_lock => return self.lockFile(scratch, args, span),
             .fs_unlock => return self.unlockFile(args.get(0).?.fs_lock, false, span),
             .fs_tempdir => return self.temporaryRoot(span, null),
-            .root_close, .root_path, .root_exists, .root_open_root, .root_read_text, .root_read_bytes, .root_write, .root_mkdir, .root_symlink, .root_readlink => return self.rootedHostCall(call, args, span),
-            .fs_stat => {
-                const raw = args.path(0);
-                const stat = switch (hostStat(-1, try self.hostPath(scratch, raw), args.flag(1, false))) {
+            .root_close, .root_path, .root_exists, .root_open_root, .root_read_text, .root_read_bytes, .root_write, .root_mkdir, .root_symlink, .root_readlink, .root_chmod, .root_remove, .root_rename, .root_read_regular, .root_write_atomic, .root_children, .root_filesystem_stats => return self.rootedHostCall(call, args, result_type, span),
+            .fs_stat, .root_stat => {
+                const raw = args.path(@intFromBool(call == .root_stat));
+                const stat = if (call == .root_stat) rooted: {
+                    const root = args.get(0).?.fs_root.root orelse return self.inactiveRoot(span);
+                    const kind = "fs-root-stat";
+                    const result = if (args.flag(2, false) or rootLeaf(raw) == null) followed: {
+                        const fd = rootfs.confine.open(root.fd, raw, .stat, 0, false) catch |err| return self.rootFileFailure(kind, err, span);
+                        defer _ = std.c.close(fd);
+                        break :followed hostStat(fd, null, false);
+                    } else leaf: {
+                        const entry = switch (try self.openRootEntry(root.fd, raw, kind, span)) {
+                            .failure => |failure| return failure,
+                            .entry => |entry| entry,
+                        };
+                        defer _ = std.c.close(entry.parent);
+                        break :leaf hostStat(entry.parent, &entry.name, false);
+                    };
+                    break :rooted switch (result) {
+                        .stat => |value| value,
+                        .errno => |code| return self.hostFailure(kind, null, code, span),
+                    };
+                } else switch (hostStat(-1, try self.hostPath(scratch, raw), args.flag(1, false))) {
                     .stat => |value| value,
                     .errno => |code| return self.hostFailure("fs-stat", try lossyUtf8(scratch, raw), code, span),
                 };
@@ -20530,6 +20720,7 @@ const StatVfs = if (builtin.os.tag.isDarwin()) extern struct {
     spare: [6]c_int,
 };
 extern "c" fn statvfs(path: [*:0]const u8, stats: *StatVfs) c_int;
+extern "c" fn fstatvfs(fd: c_int, stats: *StatVfs) c_int;
 
 const StatFs = if (builtin.os.tag.isDarwin()) extern struct {
     f_bsize: u32,

@@ -219,6 +219,9 @@ and 8,192 items) and nothing is live at the end.
   reverse order after the body defers. A release failure becomes the scope's
   error after normal completion. On early exit, it is printed as a cleanup
   error and the original control transfer continues.
+  Root-relative operations include `chmod`, `remove`, `rename`, `stat`,
+  `write_atomic`, `children` and `filesystem_stats`. `read_regular` checks
+  the opened descriptor and returns its metadata with the bounded bytes.
 - SQLite: `sqlite.open(path)` and `sqlite.memory()` return shared database
   handles. `with name = handle { ... }` closes the handle on scope exit,
   including early return and failure; aliases observe the same close state.
