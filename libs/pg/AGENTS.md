@@ -4,7 +4,7 @@ Working notes for AI coding agents in baskingspot/pg.
 
 ## What this is
 
-PostgreSQL wire protocol in Zig: frontend and backend message codecs, with no IO and no allocator. It is incubating: unstable, with no promises about its API.
+PostgreSQL wire protocol in Zig: frontend and backend message codecs, with no IO and no allocator. v0.1.0 is the first tag; the public API moves with semver.
 
 ## Environment
 

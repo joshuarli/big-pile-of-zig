@@ -81,12 +81,12 @@ pub fn build(b: *std.Build) !void {
     const fuzz_step = b.step("fuzz", "Fuzz the decoders (built-in test runner)");
     fuzz_step.dependOn(&run_fuzz.step);
 
-    // The benchmark suite. testingx's engine builds it ReleaseFast by default.
+    // The benchmark suite. testingx's engine builds it fast by default.
     if (testingx_dep) |testingx_module| {
         const bench_dep = testingx_module.module("testingx");
 
         // The library at the optimization level the suite runs at. A Debug
-        // copy under a ReleaseFast harness would time a build nobody ships.
+        // copy under a fast harness would time a build nobody ships.
         const bench_lib = b.createModule(.{
             .root_source_file = b.path("src/root.zig"),
             .target = target,
