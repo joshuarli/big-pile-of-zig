@@ -7,7 +7,7 @@
 const std = @import("std");
 const testing = std.testing;
 
-const Certificate = @import("../certificate_parser.zig");
+const Certificate = @import("../CertificateParser.zig");
 const backend = @import("crypto");
 const certificate = @import("../certificate.zig");
 const kex = @import("../kex.zig");

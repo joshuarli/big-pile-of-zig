@@ -3,7 +3,7 @@
 //! This backend is for development and iteration, not production. No performance
 //! comparison against libcrypto or independent security review exists.
 //! RSA signing and encrypted PEM remain unsupported. RSA
-//! verification runs in `certificate_parser.zig`, outside this seam.
+//! verification runs in `CertificateParser.zig`, outside this seam.
 const std = @import("std");
 const crypto = std.crypto;
 const mem = std.mem;

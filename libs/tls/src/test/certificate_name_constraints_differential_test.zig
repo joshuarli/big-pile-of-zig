@@ -23,7 +23,7 @@
 const std = @import("std");
 const testing = std.testing;
 const print = std.debug.print;
-const cert = @import("../certificate_parser.zig");
+const cert = @import("../CertificateParser.zig");
 const fuzz_compat = @import("../fuzz_compat.zig");
 
 const Certificate = cert;
