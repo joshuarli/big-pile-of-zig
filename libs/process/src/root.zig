@@ -346,7 +346,6 @@ pub const Child = struct {
         }
     }
 
-    /// Transfers the child and its stdin to a reaper. On failure the caller still owns both.
     pub fn releaseToReaper(self: *Child, input: []const u8) !void {
         std.debug.assert(self.stdout == null);
         std.debug.assert(self.stderr == null);
