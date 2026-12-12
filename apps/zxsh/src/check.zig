@@ -5076,7 +5076,7 @@ const Checker = struct {
     fn genericSchema(self: *Checker, args: []const *ast.Expr, present: Type) bool {
         if (args.len != 1 or args[0].kind != .schema_type) return false;
         return switch (self.facts.table.desc(present)) {
-            .map, .set, .nonempty => true,
+            .map, .set, .nonempty, .@"union" => true,
             else => false,
         };
     }
@@ -7365,7 +7365,8 @@ const Checker = struct {
                     break :blk present == .pure_handle or present == .proc_handle or self.facts.table.desc(present) == .callable;
                 } else false;
                 const result_context = switch (initializer.kind) {
-                    .method => |method| std.mem.eql(u8, method.name, "context") or std.mem.eql(u8, method.name, "get"),
+                    .method => |method| std.mem.eql(u8, method.name, "context") or std.mem.eql(u8, method.name, "get") or
+                        (method.args.len == 0 and method.named.len == 0 and std.mem.eql(u8, method.name, "require")),
                     else => false,
                 };
                 const arithmetic_context = l.ty != null and initializer.kind == .binary and isArithmeticOperator(initializer.kind.binary.op);
@@ -13055,7 +13056,10 @@ const Checker = struct {
                 if (self.ctx.in_pipeline and self.hasLoopControlDiagnostic(diagnostics_start)) return .poison;
                 try self.recordGuardValue(i.cond, then, otherwise);
                 if (want) |ty| return ty;
-                if (then == .poison and otherwise == .poison) return self.unsupportedTypeExpr(e, "a value conditional with no completing branch");
+                if (then == .poison and otherwise == .poison) {
+                    if (diverges(i.then) and diverges(i.otherwise)) return .unit;
+                    return self.unsupportedTypeExpr(e, "a value conditional with no completing branch");
+                }
                 if (then == .poison) return otherwise;
                 if (otherwise == .poison) return then;
                 if (try self.guardOptionalResult(i.cond, then, otherwise, e.span)) |ty| return ty;
@@ -14982,7 +14986,10 @@ const Checker = struct {
         if (!m.conversion) return self.plainMethodType(e, m, propagated, expected);
         const diagnostics_start = self.diags.items.items.len;
         const ty = try self.plainMethodType(e, m, propagated, expected);
-        if (self.facts.types[m.receiver.id] == .str) return ty;
+        if (self.facts.types[m.receiver.id] == .str) {
+            if (propagated and ty == .int and self.facts.builtins[e.id] == .str_parse_uint) return .uint;
+            return ty;
+        }
         self.diags.items.shrinkRetainingCapacity(diagnostics_start);
         return self.unsupportedTypeExpr(e, "the `as` operator");
     }
@@ -16165,7 +16172,11 @@ const Checker = struct {
             return .poison;
         }
         if (receiver != .unit and receiver != .poison and (self.facts.table.assignable(receiver, .any) or self.facts.table.desc(receiver) == .failure or self.facts.table.desc(receiver) == .error_family) and std.mem.eql(u8, m.name, "require") and m.named.len == 0) {
-            const wanted = if (m.args.len == 1) (try self.schemaArgument(m.args[0])) orelse return self.unsupportedTypeExpr(m.args[0], "this schema argument") else if (m.args.len == 0 and propagated and expected != null) expected.? else return self.unsupportedTypeExpr(e, "this method");
+            const wanted = switch (m.args.len) {
+                0 => (if (propagated) expected else self.resultItem(expected)) orelse return self.unsupportedTypeExpr(e, "this method"),
+                1 => (try self.schemaArgument(m.args[0])) orelse return self.unsupportedTypeExpr(m.args[0], "this schema argument"),
+                else => return self.unsupportedTypeExpr(e, "this method"),
+            };
             if (wanted == .poison) return .poison;
             if (self.facts.table.view().isOpaqueReference(wanted)) return self.unsupportedTypeExpr(e, "a schema containing callable values");
             const present = self.facts.table.view().present(wanted);

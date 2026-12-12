@@ -195,7 +195,8 @@ and 8,192 items) and nothing is live at the end.
 - Strings: `"""..."""`, `r"..."` and `r"""..."""`, with block layout.
   `Str.parse_int()` and `Str.parse_uint()` return `Result[Int]` values that
   can be stored, matched, forwarded or propagated. `parse_uint()` accepts
-  unsigned decimal text within the `Int` range. `Str.byte_slice(offset,
+  unsigned decimal text within the `Int` range. A string cast with `as UInt`
+  uses the same parser and produces a `UInt` value. `Str.byte_slice(offset,
   length:)` takes UTF-8 byte offsets and checks both boundaries. Omitting
   `length` takes the remainder of the string.
 - Paths support `p"..."`, interpolated `fp"..."`, `Path(text)`, bytewise equality
@@ -418,9 +419,11 @@ and 8,192 items) and nothing is live at the end.
   parameter produce `Any` and raise `missing-field` for an absent field.
   Use `.require(Schema)` to check an erased record against the fields in a
   concrete schema. A scalar expectation can supply the target for
-  `value.require()?` in a typed binding or value branch. The Result from
-  `.require(Schema)` can be stored, matched or
-  propagated with `?`. Nested records, lists and optional fields are checked.
+  `value.require()?` in a typed binding or value branch. A `Result[T]` binding
+  can supply the schema for `value.require()`. An explicit schema can name a
+  union of scalar types. The Result from `.require(Schema)` can be stored,
+  matched or propagated with `?`. Nested records, lists and optional fields
+  are checked.
   A string key with `in` or `not in` tests whether the record has that field.
   On a checked record, a constant string key for a known field preserves
   its declared type through indexing and `.get(key)`. The method returns

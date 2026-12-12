@@ -5384,7 +5384,7 @@ const Parser = struct {
                                     else => {},
                                 }
                             }
-                            const generic = eqlAny(self.text(first.span), &.{ "Map", "Set", "NonEmpty" }) or (nested_comma and std.mem.eql(u8, self.text(first.span), "List"));
+                            const generic = eqlAny(self.text(first.span), &.{ "Map", "Set", "NonEmpty", "Union" }) or (nested_comma and std.mem.eql(u8, self.text(first.span), "List"));
                             if (generic and !std.mem.eql(u8, self.text(name_span), "require")) return self.unsupported(first.span, "a generic schema argument");
                             if (generic) {
                                 self.advance();
@@ -7262,7 +7262,7 @@ test "unsupported generic schema arguments remain unsupported syntax" {
     defer state.deinit();
     const arena = state.allocator();
     const cases = [_][]const u8{
-        "let x = raw.require(Union[Str, Int])\n",
+        "let x = raw.require(Result[Int])\n",
         "let x = raw.require_stripped(Map[Int, Int])\n",
         "let x = raw.require_exact(List[Map[Str, Int]])\n",
     };

@@ -5751,17 +5751,19 @@ const Lowerer = struct {
                 return result;
             },
             .if_expr => |i| {
-                const dst = try self.temp(self.typeOf(e));
+                const then_transfers = blockTransfers(i.then);
+                const else_transfers = blockTransfers(i.otherwise);
+                const dst = if (then_transfers and else_transfers) ir.none else try self.temp(self.typeOf(e));
                 if (self.foldedNullGuard(i.cond) orelse ast.literalBool(i.cond)) |value| {
                     const selected = if (value) i.then else i.otherwise;
-                    if (blockTransfers(selected)) try self.block(selected) else try self.copyInto(dst, try self.blockValue(selected));
+                    if (if (value) then_transfers else else_transfers) try self.block(selected) else try self.copyInto(dst, try self.blockValue(selected));
                     return dst;
                 }
                 const cond = try self.controlCondition(i.cond, e.span);
                 const branch = self.here();
                 try self.emit(.{ .op = .branch, .a = cond });
                 self.body.items[branch].b = self.here();
-                const skip = if (blockTransfers(i.then)) blk: {
+                const skip = if (then_transfers) blk: {
                     try self.block(i.then);
                     break :blk null;
                 } else blk: {
@@ -5771,7 +5773,7 @@ const Lowerer = struct {
                     break :blk at;
                 };
                 self.body.items[branch].c = self.here();
-                if (blockTransfers(i.otherwise)) try self.block(i.otherwise) else try self.copyInto(dst, try self.blockValue(i.otherwise));
+                if (else_transfers) try self.block(i.otherwise) else try self.copyInto(dst, try self.blockValue(i.otherwise));
                 if (skip) |at| self.patchTarget(at, self.here());
                 return dst;
             },
