@@ -12048,7 +12048,9 @@ const Machine = struct {
                 try self.captureOrdinary(failure.kind.ordinary, failure.message, base)
             else
                 null,
-            .result_failure => |failure| if (recovery == observer) recoverable else try self.recoverableResultFailure(failure, base),
+            .result_failure => |failure| if (failure.cli_stop != null or std.mem.eql(u8, failure.kindName(), "test-skip"))
+                null
+            else if (recovery == observer) recoverable else try self.recoverableResultFailure(failure, base),
             else => null,
         } else null;
         const secondary = self.renderCleanupFailure() catch return error.OutOfMemory;
@@ -18936,12 +18938,18 @@ const Machine = struct {
             }
             break :text text.items;
         } else null;
-        try host.records.?.append(self.arena, .{
-            .source = try self.arena.dupe(u8, if (argv.len > 1) argv[1] else argv[0]),
-            .argv = &.{},
-            .termination = "exit", .status = 2, .stderr_hex = "", .expected_status = null,
-            .expected_stderr = &.{}, .preparation_refused = true,
-        });
+        {
+            const serialized = self.parallel_worker != null;
+            if (serialized) worker_records_lock.lockUncancelable(ParallelAllocator.sync_io);
+            defer if (serialized) worker_records_lock.unlock(ParallelAllocator.sync_io);
+            const record_arena = self.recordArena();
+            try host.records.?.append(record_arena, .{
+                .source = try record_arena.dupe(u8, if (argv.len > 1) argv[1] else argv[0]),
+                .argv = &.{},
+                .termination = "exit", .status = 2, .stderr_hex = "", .expected_status = null,
+                .expected_stderr = &.{}, .preparation_refused = true,
+            });
+        }
         if (diagnostic) |message| return self.fail(.{ .nested_refusal = message });
     }
 
