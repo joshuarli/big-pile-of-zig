@@ -8411,6 +8411,84 @@ const Machine = struct {
         return @intCast(code);
     }
 
+    fn startDaemon(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
+        const kind = "unix-daemon";
+        for (self.signal_hooks) |hook| if (hook != null)
+            return self.failureValue("signal capture conflicts with entry-script signal hooks", "unix-signal", span);
+        const plan = args.get(0).?.command.items.items;
+        for ([_]usize{ 10, 11, 12, 15 }) |index| if (plan[index] == .boolean and plan[index].boolean)
+            return self.failureValue("daemon command requires default lifecycle options", kind, span);
+        for ([_]usize{ 4, 5, 6, 9, 13, 14 }) |index| if (plan[index] != .none)
+            return self.failureValue("daemon command requires inherited stdio and no timeout, CPU limit, namespace, or exit-code policy", kind, span);
+        try self.host.out.flush();
+        try self.host.err.flush();
+        if (childStatusDiscarded()) return self.hostFailure(kind, null, .CHILD, span);
+        var options = switch (try self.unixOptions(scratch, plan, span)) {
+            .failure => |failure| return failure,
+            .options => |value| value,
+        };
+        options.process_group = .inherited;
+        options.stdin = .inherit;
+        options.stdout = .inherit;
+        options.stderr = .inherit;
+        options.default_signals = &.{};
+        options.ignored_signals = &.{};
+        var capture: SignalCapture = .{};
+        if (try self.installCapture(&capture, args.get(1).?, span)) |failure| return failure;
+        defer capture.restore();
+        var pipe: UnixPipe = .{};
+        defer pipe.deinit();
+        const opened = pipe.open();
+        if (opened != .SUCCESS) return self.hostFailure(kind, null, opened, span);
+        try notifyWriter(scratch, &options, pipe);
+        capture.changeMask(std.posix.SIG.BLOCK);
+        const io = self.host.io;
+        var child = process.Child.spawn(self.heap, io, options) catch |err| return self.unixSpawnFailure(err, kind, span);
+        capture.restoreMask();
+        pipe.closeWriter();
+        var owned = true;
+        defer if (owned) child.deinit(io);
+        var reader: std.posix.pollfd = .{ .fd = pipe.reader, .events = std.posix.POLL.IN, .revents = 0 };
+        while (true) {
+            try self.checkInputWait();
+            const bits = SignalCapture.pending.swap(0, .acq_rel);
+            for (capture.signals[0..capture.count]) |signal| {
+                if (bits & SignalCapture.bit(signal.number) == 0) continue;
+                const code = std.c.errno(std.c.kill(child.status.pid, @enumFromInt(signal.number)));
+                if (code != .SUCCESS and code != .SRCH) return self.hostFailure(kind, null, code, span);
+            }
+            const rc = std.c.poll(@ptrCast(&reader), 1, 10);
+            const code = std.c.errno(rc);
+            if (code == .INTR) continue;
+            if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+            if (rc > 0) {
+                var byte: [1]u8 = undefined;
+                const n = std.c.read(reader.fd, &byte, 1);
+                if (n == 1) {
+                    const result = try self.successValue(.none);
+                    _ = child.releasePid(io);
+                    owned = false;
+                    return result;
+                }
+                if (n < 0) {
+                    const failure = std.c.errno(n);
+                    if (failure == .INTR) continue;
+                    return self.hostFailure(kind, null, failure, span);
+                }
+                reader.fd = -1;
+            }
+            if (child.tryWait()) |term| {
+                _ = child.releasePid(io);
+                owned = false;
+                return self.successValue(.{ .process_status = switch (term) {
+                    .exited => |value| .{ .exited = @intCast(value) },
+                    .signal => |value| .{ .signal = value },
+                    .stopped => unreachable,
+                } });
+            }
+        }
+    }
+
     const UnixPipe = struct {
         reader: std.posix.fd_t = -1,
         writer: std.posix.fd_t = -1,
@@ -9872,6 +9950,7 @@ const Machine = struct {
                 self.replacedDescriptor(target);
                 return self.successValue(.unit);
             },
+            .unix_daemon_start => return self.startDaemon(scratch, args, span),
             .unix_notify_close => {
                 if (args.int(0) >= 0) _ = std.c.close(@truncate(args.int(0)));
                 return self.successValue(.unit);
