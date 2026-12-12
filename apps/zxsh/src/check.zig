@@ -18740,7 +18740,9 @@ const Checker = struct {
             .typed_result => desc.typed_result.item,
             else => null,
         } else null;
-        const item = try self.blockValue(body, .expression);
+        if (item_expected) |ty| try self.expectEmptyMapTail(body, ty);
+        const list_context = if (item_expected) |ty| self.isList(ty) and isEmptyListBlock(body) else false;
+        const item = try self.blockValueExpected(body, .expression, if (list_context) item_expected else null);
         if (item == .poison or self.diags.items.items.len != before) return .poison;
         if (attempt.returning) |returning| try self.facts.retry_returns.put(self.arena, expr.id, returning);
         if (proofs) |entry| {
