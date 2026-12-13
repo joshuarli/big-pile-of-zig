@@ -2881,7 +2881,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "run printf @g\"*.txt\"\n",
         "let args = [\"printf\", \"ready\"]\nlet rows = run.stream @args\n",
         "type Plugin = module {\n  proc run()\n}\n",
-        "run.stream --text ls\n",
+        "run.stream --text --accept=[0] ls\n",
         "let x = fp\"\"\"abc\"\"\"\n",
         "let v = Err(1)\n",
     };
@@ -3713,6 +3713,9 @@ test "run.stream --text prepares, and a refused part of it names the run" {
         "let rows = run.stream --text printf hi\nfor row in rows { print $row }\n",
         "proc count() -> Result[Int] {\n  let rows = run.stream --text printf hi\n  var n = 0\n  for row in rows { n = n + 1 }\n  return Ok(n)\n}\n",
         "let rows = run.stream --bytes printf hi\nfor chunk in rows { print ${chunk.len()} }\n",
+        "let rows = run.stream --bytes --timeout=1s printf hi\n",
+        "let rows = run.stream --text --timeout=1s printf hi\n",
+        "let rows = run.stream --text FOO=bar printenv FOO\n",
     }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
         .program => {},
         .rejected => return error.TestUnexpectedResult,
@@ -3722,11 +3725,11 @@ test "run.stream --text prepares, and a refused part of it names the run" {
         code: []const u8 = "zxsh.unsupported",
         message: []const u8 = "`run` is not supported by zxsh yet",
     }{
-        .{ .source = "let rows = run.stream --bytes --timeout=1s printf hi\n" },
-        .{ .source = "let rows = run.stream --text --timeout=1s printf hi\n" },
-        .{ .source = "let rows = run.stream --text FOO=bar printenv FOO\n" },
+        .{ .source = "let rows = run.stream --bytes --accept=[0] printf hi\n" },
+        .{ .source = "let rows = run.stream --text --cpumax=1 printf hi\n" },
+        .{ .source = "let rows = run.stream --text FOO=@vars printenv FOO\n" },
         .{ .source = "let rows = run.stream --text\n", .code = "parse.expected-command-arg", .message = "expected command argument" },
-        .{ .source = "let rows = run.stream --text printf hi |> take(1) |> collect()\n" },
+        .{ .source = "let rows = run.stream --text printf hi |> take(1) |> collect()\n", .message = "the `|>` operator is not supported by zxsh yet" },
     };
     for (cases) |case| {
         switch (try zxsh.prepare(arena, "t.xsh", case.source, .run)) {
@@ -8423,7 +8426,7 @@ test "process candidate observation distinguishes preparation refusal from exit 
     const source =
         \\test rejected { |ctx|
         \\  let dir = test.temp_dir(ctx)?
-        \\  let source = test.temp_file(ctx, contents: b"proc publish(dest: Path) { atomically replace dest as partial {} }\n")?
+        \\  let source = test.temp_file(ctx, contents: b"proc publish(dest: Path) { let rows = run.stream --text --accept=[0] echo }\n")?
         \\  let out = fp"{dir}/out"
         \\  let err = fp"{dir}/err"
         \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, source], dir, {}, b"", out, err))?
@@ -8433,7 +8436,7 @@ test "process candidate observation distinguishes preparation refusal from exit 
         \\}
         \\test shared_redirect { |ctx|
         \\  let dir = test.temp_dir(ctx)?
-        \\  let source = test.temp_file(ctx, contents: b"proc publish(dest: Path) { atomically replace dest as partial {} }\n")?
+        \\  let source = test.temp_file(ctx, contents: b"proc publish(dest: Path) { let rows = run.stream --text --accept=[0] echo }\n")?
         \\  let out = fp"{dir}/combined"
         \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, source], dir, {}, b"", out, out))?
         \\  assert status.exit_code()? == 2
@@ -8471,7 +8474,7 @@ test "process candidate observation distinguishes preparation refusal from exit 
         \\}
         \\test runtime_refusal_after_output { |ctx|
         \\  let dir = test.temp_dir(ctx)?
-        \\  let source = test.temp_file(ctx, contents: b"print \"before\"\np\"helper.xsh\".write(\"proc publish(dest: Path) { atomically replace dest as partial {} }\\n\")\nlet loaded = module.load(p\"helper.xsh\")?\n")?
+        \\  let source = test.temp_file(ctx, contents: b"print \"before\"\np\"helper.xsh\".write(\"proc publish(dest: Path) { let rows = run.stream --text --accept=[0] echo }\\n\")\nlet loaded = module.load(p\"helper.xsh\")?\n")?
         \\  let out = fp"{dir}/out"
         \\  let err = fp"{dir}/err"
         \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, source], dir, {}, b"", out, err))?
@@ -8660,7 +8663,7 @@ test "replacement zxsh reports preparation refusal without exposing its observat
         .{ .child = "cd (p\".\") {}\nprint ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n", .refused = false },
         .{ .child = "let name = system.uname()\nprint ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n", .refused = false },
         .{ .child = "let report = rx\"(?i)a{100001}\"\n", .refused = true },
-        .{ .child = "proc publish(dest: Path) { atomically replace dest as partial {} }\n", .refused = true },
+        .{ .child = "proc publish(dest: Path) { let rows = run.stream --text --accept=[0] echo }\n", .refused = true },
     }) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "replacement.xsh", .data = case.child });
         var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;
@@ -10457,7 +10460,7 @@ test "file line streams release allocations on failure" {
 test "unresolved fresh Result holes are rejected before lowering" {
     for ([_][]const u8{
         "pure keep(value) { value }\nlet item = keep(Err(\"x\"))\nprint \"not reached\"\n",
-        "let item = Err(Err(\"x\"))\nprint \"not reached\"\n",
+        "pure keep(value) { value }\nlet item = keep(Err(Err(\"x\")))\nprint \"not reached\"\n",
         "pure keep(value) { value }\nlet expected: Result[Any, Str] = Err(\"x\")\nprint \"not reached\"\nassert keep(Err(\"x\")) == expected\n",
         "pure keep(value) { value }\ntype Input = {x: Str?}\nlet input: Input = {x: null}\nlet item = keep(Err(input.x))\nprint \"not reached\"\n",
     }) |source| {

@@ -233,6 +233,10 @@ and 8,192 items) and nothing is live at the end.
   back when the handle closes. The vendored SQLite build lacks Rust XSH's FTS3,
   FTS5, RTree, `dbstat`, `soundex` and `sqlite_stat4`; it rejects double-quoted
   string literals and treats blobs differently under `LIKE`.
+- Atomic replacement: `atomically replace DEST as NAME { BODY }` binds a
+  fresh sibling path for the body. A successful body publishes it by rename
+  after its defers run. Leaving the body early discards the sibling and
+  preserves the destination.
 - Archive creation: `archive.create(dest, root, entries, format, compression:,
   level:, collision:)` writes the named entries under `root` (`p"."` is
   every child) as a TAR with the Rust `tar` crate's GNU headers (zero times
@@ -361,7 +365,9 @@ and 8,192 items) and nothing is live at the end.
   argument, unsupported in `run` words and redirections. On macOS, `--cpumax=` checks
   that its value is positive. zxsh refuses the option on Linux.
   `run.stream --text WORDS`, with an optional trailing `?`, is a
-  `Stream[Str]` of the child's stdout lines, read as each line is pulled. A
+  `Stream[Str]` of the child's stdout lines, read as each line is pulled.
+  The `--bytes` form yields stdout chunks as `Bytes`. Both forms accept
+  `--timeout=Duration` and child environment overlays. A
   line ends at `\n`, one `\r` before it is dropped, and a final unterminated
   line is still a row. A nonzero exit or signal fails on the pull after the
   last row, a line that is not UTF-8 fails with `invalid-utf8`, and more
@@ -530,6 +536,8 @@ and 8,192 items) and nothing is live at the end.
   hangup, error and invalid-descriptor events and accepts a timeout in
   milliseconds. `io.flush_stderr` makes buffered output visible before the
   next read or wait. `unix.isatty` reports false for invalid descriptors.
+  Descriptor reads, writes and seeks report a bad descriptor for any standard
+  descriptor that was absent at startup and has not been replaced.
 - `unix.signal_setup` installs one capture per process. `unix.take_signals` drains distinct pending names in registration order. Entry-script hooks and capture are mutually exclusive.
 - `unix.spawn_process_group` returns a detached child and an optional notification descriptor. Close it with `unix.notify_close`. The log variants append both output streams to a file or feed a logger in the same group. The caller owns child reaping.
 - `unix.daemon_start` forwards startup signals to the worker and waits for one byte on `NOTIFY_FD`. It returns null on readiness or the worker status on early exit.
@@ -537,7 +545,7 @@ and 8,192 items) and nothing is live at the end.
   words, speeds, control characters and the `echo`, `raw` and `crnl`
   summaries; `unix.tty()` names the terminal on standard input. A
   descriptor that is not a terminal returns the OS error as an `Err`.
-  The `UnixTtyAttrs` type name is not supported yet.
+  The terminal attribute record is available under the `UnixTtyAttrs` type name.
 - Trust: `net.validate_root_bundle(pem)` checks a PEM root bundle with
   `trust.bundle.check` and returns `Err(NetError.TrustStore {message, status})`
   with XSH's message, or kind `net-ca-certificate` when the script names no
@@ -598,6 +606,8 @@ and 8,192 items) and nothing is live at the end.
   `Ok` can construct it in an annotated binding, an argument, or a
   callable completion. Propagation preserves the string, and equality
   compares matching success or failure values.
+  An unannotated `Err(null)` or `Err(inner_result)` retains its payload
+  for a statement match that binds the failure.
   A proc that propagates only Str failures can infer its success type
   separately for each application.
   `is Ok(_)` and `is Err(_)` test either Result variant without binding its
@@ -1181,9 +1191,9 @@ and can supply simulated terminal attributes.
   the deadline kill that group with `SIGKILL`, and capture ends when the
   child exits. A `run.stream` child also leads its own group; a stream whose
   consumer stops early, fails, or is dropped unfinished has that group killed
-  with `SIGKILL` and the child reaped. Its options, `run.stream --bytes`, a
-  `run.stream` in parentheses, as a `for` iterable or followed by `|>` are
-  unsupported. Command pipelines and descriptor redirections are unsupported.
+  with `SIGKILL` and the child reaped. A stream can be grouped in parentheses,
+  consumed in a `for` loop, or passed into a stage with `|>`. Byte pipelines
+  reject `run.stream`.
 - `spawn run`, `spawn run.status`, and `spawn plan` return `Result[ProcessHandle]`.
   A spawned run accepts one command segment with inline environment overlays
   and file redirections. A single `Bytes` value can supply stdin. An explicit

@@ -403,6 +403,7 @@ pub const Op = enum(u16) {
     extrema_choose,
     empty_stream,
     failure_message,
+    failure_kind,
     stream_limit,
     stream_propagate,
     within_begin,

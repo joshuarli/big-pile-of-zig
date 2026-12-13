@@ -241,6 +241,7 @@ pub const Host = struct {
     stdout_file: ?std.Io.File = null,
     stderr_file: ?std.Io.File = null,
     stdin_closed: bool = false,
+    stderr_closed: bool = false,
     checked_stdout: ?*@import("CheckedStdout.zig") = null,
     preparation_observation: ?std.Io.File = null,
     compile_module: ?ModuleCompiler = null,
@@ -1095,6 +1096,7 @@ const ResultFailure = struct {
     annotations: ?*FailureAnnotations = null,
     typed_string: bool = false,
     typed_null: bool = false,
+    nested_result: ?Slot = null,
     recovered_variant: ?ErrorVariantIdentity = null,
     facets: std.EnumSet(ir.ErrorFacet) = .empty,
     cli_stop: ?CliExit = null,
@@ -1198,6 +1200,7 @@ const ProcessLines = struct {
     stdout: ?std.Io.File,
     foreground: ?std.Io.File,
     name: []u8,
+    timeout: ?*ProcessStreamTimeout,
     pending: std.ArrayList(u8) = .empty,
     start: usize = 0,
     captured: usize = 0,
@@ -1205,6 +1208,67 @@ const ProcessLines = struct {
     bytes: bool = false,
     /// A failed exit XSH reports on the pull after the final unterminated line.
     deferred: ?process.Term = null,
+};
+
+const ProcessStreamTimeout = struct {
+    const State = enum(u8) { watching, stopped, completed, expired };
+
+    extern "c" fn waitid(id_type: c_int, id: c_uint, info: *std.c.siginfo_t, options: c_int) c_int;
+
+    fn childExited(self: *ProcessStreamTimeout) bool {
+        if (self.child.isReaped()) return true;
+        const pid = self.child.pid;
+        if (comptime builtin.os.tag.isDarwin()) {
+            const p_pid: c_int = 1;
+            const w_exited: c_int = 0x00000004;
+            const w_nowait: c_int = 0x00000020;
+            var info: std.c.siginfo_t = undefined;
+            info.pid = 0;
+            return waitid(p_pid, @intCast(pid), &info, std.c.W.NOHANG | w_exited | w_nowait) == 0 and info.pid == pid;
+        }
+        const linux = std.os.linux;
+        var info: linux.siginfo_t = undefined;
+        info.fields.common.first.piduid.pid = 0;
+        const rc = linux.waitid(.PID, pid, &info, linux.W.NOHANG | linux.W.EXITED | linux.W.NOWAIT, null);
+        return linux.errno(rc) == .SUCCESS and info.fields.common.first.piduid.pid == pid;
+    }
+
+    io: std.Io,
+    when: std.Io.Clock.Timestamp,
+    stdout: std.posix.fd_t,
+    child: *process.Status,
+    state: std.atomic.Value(State) = .init(.watching),
+    thread: ?std.Thread = null,
+
+    fn run(self: *ProcessStreamTimeout) void {
+        var fd: std.posix.pollfd = .{ .fd = self.stdout, .events = std.posix.POLL.IN, .revents = 0 };
+        while (self.state.load(.acquire) == .watching) {
+            const remaining = std.Io.Clock.Timestamp.now(self.io, .awake).durationTo(self.when).raw.nanoseconds;
+            if (remaining <= 0) {
+                self.expire();
+                return;
+            }
+            if (std.c.poll(@ptrCast(&fd), 1, 0) > 0 and fd.revents & std.posix.POLL.HUP != 0 and self.childExited()) {
+                const completed_before_deadline = std.Io.Clock.Timestamp.untilNow(self.when, self.io).raw.nanoseconds < 0;
+                if (completed_before_deadline) {
+                    _ = self.state.cmpxchgStrong(.watching, .completed, .acq_rel, .acquire);
+                } else self.expire();
+                return;
+            }
+            self.io.sleep(.fromNanoseconds(@intCast(@min(remaining, 10 * std.time.ns_per_ms))), .awake) catch return;
+        }
+    }
+
+    fn expire(self: *ProcessStreamTimeout) void {
+        if (self.state.cmpxchgStrong(.watching, .expired, .acq_rel, .acquire) == null) _ = self.child.signalGroup(@intFromEnum(std.posix.SIG.KILL));
+    }
+
+    fn stop(self: *ProcessStreamTimeout) bool {
+        _ = self.state.cmpxchgStrong(.watching, .stopped, .acq_rel, .acquire);
+        if (self.thread) |thread| thread.join();
+        _ = std.c.close(self.stdout);
+        return self.state.load(.acquire) == .expired;
+    }
 };
 
 const FileLines = struct {
@@ -1326,7 +1390,10 @@ fn carriesResource(value: Slot) bool {
     const children = switch (value) {
         .stream, .process_handle, .net_job => return true,
         .result_ok => |ok| return if (ok) |payload| carriesResource(payload.value) else false,
-        .result_fail => |failure| return errorCarriesResource(failure.typed, failure.annotations),
+        .result_fail => |failure| {
+            if (failure.nested_result) |nested| if (carriesResource(nested)) return true;
+            return errorCarriesResource(failure.typed, failure.annotations);
+        },
         .typed_error => |typed| typed.fields,
         .list, .map, .set => |list| list.items.items,
         .record => |record| record.values,
@@ -1586,7 +1653,7 @@ const Failure = union(enum) {
     command: struct { kind: Command, argv: []const []const u8, span: u32 },
     /// A process failure XSH reports without the command line, such as a
     /// timeout or an overflowing capture.
-    process: struct { kind: []const u8, message: []const u8, span: u32 },
+    process: struct { kind: []const u8, message: []const u8, span: u32, show_detail: bool = false },
     /// A `run.stream` child that exited nonzero, reported where the stream
     /// was started.
     stream_exit: struct { name: []const u8, code: u32, span: u32 },
@@ -1761,6 +1828,7 @@ const CleanupFailure = struct {
     /// `releaseCapturedPayload` drops.
     result: ?*ResultFailure = null,
     from_stream_close: bool = false,
+    entry_defer: bool = false,
 };
 
 const ScopeLeave = struct {
@@ -1800,6 +1868,7 @@ const Unwind = struct {
     saved_pc: u32 = 0,
     action_temps: ir.Range = .{ .start = 0, .len = 0 },
     action_base: usize = 0,
+    entry_defer_span: ?u32 = null,
     failure: ?CleanupFailure = null,
 };
 
@@ -1890,11 +1959,14 @@ pub fn runTest(arena: std.mem.Allocator, host: Host, p: ir.Program, test_fn: u32
             if (host.scripts) |scripts| if (scripts.clock) |clock| if (clock.expired.load(.acquire)) {
                 try host.out.flush();
                 if (host.test_failure) |report| {
-                    if (m.test_cancel_span != ir.none) {
-                        m.failure = .{ .runtime_error = .{ .kind = "canceled", .message = "the test harness canceled this test", .span = m.test_cancel_span } };
-                        m.failure_rendered = null;
-                    }
-                    try report.writeAll(try m.renderFailure());
+                    if (m.test_cancel) |cancellation| switch (cancellation) {
+                        .command => try report.writeAll("canceled: process work was canceled by signal 15\n"),
+                        .at => |span| {
+                            m.failure = .{ .runtime_error = .{ .kind = "canceled", .message = "the test harness canceled this test", .span = span } };
+                            m.failure_rendered = null;
+                            try report.writeAll(try m.renderFailure());
+                        },
+                    } else try report.writeAll(try m.renderFailure());
                 }
                 try host.err.flush();
                 return .{ .timed_out = clock.limit().? };
@@ -2169,7 +2241,7 @@ const Machine = struct {
     test_cancel_delivered: bool = false,
     /// Where the test runner's deadline stopped the test: the test body's
     /// call or instruction then running, as XSH reports a harness cancellation.
-    test_cancel_span: u32 = ir.none,
+    test_cancel: ?union(enum) { at: u32, command } = null,
     shutdown_handled: bool = false,
     shutdown_exit: ?u8 = null,
     hook_in_cleanup: bool = false,
@@ -2306,10 +2378,13 @@ const Machine = struct {
         self.owned_hosts -= 1;
     }
 
-    fn releaseActivities(self: *Machine, scope: *BlockScope) void {
+    fn releaseActivities(self: *Machine, scope: *BlockScope, unwind: ?usize) Error!void {
         var producer = scope.hosts;
         while (producer) |node| : (producer = node.next) {
-            if (node.value == .stream) self.closeProcessLines(node.value.stream);
+            if (node.value != .stream) continue;
+            if (unwind) |index| {
+                try self.closeOwnedProcessLines(node.value.stream, index);
+            } else self.closeProcessLines(node.value.stream);
         }
         var link = &scope.hosts;
         while (link.*) |node| {
@@ -2390,6 +2465,7 @@ const Machine = struct {
                 },
                 .result_ok => |ok| if (ok) |box| .{ @as(*const [1]Slot, &box.value), @intFromPtr(box) } else .{ &.{}, 0 },
                 .result_fail => |failure| result: {
+                    if (failure.nested_result) |nested| try remaining.append(self.heap, nested);
                     if (failure.typed) |typed| try remaining.append(self.heap, .{ .typed_error = typed });
                     if (failure.annotations) |notes| if (notes.cause) |*cause| break :result .{ @as(*const [1]Slot, cause), @intFromPtr(failure) };
                     break :result .{ &.{}, 0 };
@@ -2425,7 +2501,7 @@ const Machine = struct {
         switch (cleanup) {
             .scope => |scope| {
                 var owned = scope;
-                self.releaseActivities(&owned);
+                self.releaseActivities(&owned, null) catch unreachable;
                 while (owned.hosts) |host| {
                     owned.hosts = host.next;
                     switch (host.value) {
@@ -2629,6 +2705,7 @@ const Machine = struct {
                 failure.refs -= 1;
                 if (failure.refs == 0) {
                     if (failure.typed) |value| self.release(.{ .typed_error = value });
+                    if (failure.nested_result) |value| self.release(value);
                     if (failure.annotations) |annotations| self.releaseAnnotations(annotations);
                     if (failure.detail == .text) self.release(.{ .str = failure.detail.text });
                     if (failure.owned_module_path) |path| self.release(.{ .str = path });
@@ -2803,7 +2880,7 @@ const Machine = struct {
         if (annotations) |value| value.refs += 1;
         const path = if (prior.owned_module_path) |value| share(.{ .str = value }).str else null;
         const context = if (prior.owned_module_context) |value| share(.{ .str = value }).str else null;
-        failure.* = .{ .owned_module_path = path, .owned_module_context = context, .detail = detail, .typed = typed, .annotations = annotations, .typed_string = prior.typed_string, .typed_null = prior.typed_null, .recovered_variant = prior.recovered_variant, .facets = prior.facets, .cleanup_rendered = prior.cleanup_rendered, .cli_stop = prior.cli_stop, .kind = prior.kind, .kind_label = prior.kind_label, .errno = prior.errno, .origin = prior.origin orelse span + 1, .payload_span = prior.payload_span, .calls = calls, .traced_completion = prior.traced_completion, .refs = 1 };
+        failure.* = .{ .owned_module_path = path, .owned_module_context = context, .detail = detail, .typed = typed, .annotations = annotations, .typed_string = prior.typed_string, .typed_null = prior.typed_null, .nested_result = if (prior.nested_result) |value| share(value) else null, .recovered_variant = prior.recovered_variant, .facets = prior.facets, .cleanup_rendered = prior.cleanup_rendered, .cli_stop = prior.cli_stop, .kind = prior.kind, .kind_label = prior.kind_label, .errno = prior.errno, .origin = prior.origin orelse span + 1, .payload_span = prior.payload_span, .calls = calls, .traced_completion = prior.traced_completion, .refs = 1 };
         failure.plan_shutdown = prior.plan_shutdown;
         return failure;
     }
@@ -3157,8 +3234,11 @@ const Machine = struct {
                 const cleanup = if (failure.cleanup_rendered) |rendered| try self.arena.dupe(u8, rendered) else null;
                 const typed = if (failure.typed) |typed| (try self.transferSlot(.{ .typed_error = typed }, span)).typed_error else null;
                 errdefer if (typed) |payload| self.release(.{ .typed_error = payload });
+                const nested_result = if (failure.nested_result) |nested| try self.transferSlot(nested, span) else null;
+                errdefer if (nested_result) |nested| self.release(nested);
                 const annotations = if (failure.annotations) |metadata| try self.transferAnnotations(metadata, span) else null;
                 copy.* = failure.*;
+                copy.nested_result = nested_result;
                 copy.refs = 1;
                 copy.detail = detail;
                 copy.owned_module_path = path;
@@ -8139,6 +8219,7 @@ const Machine = struct {
         if (fd < 0 or fd > std.math.maxInt(c_int)) return .{ .failure = try self.failureValue(range_message, range_kind, span) };
         if (fd == 0 and self.host.stdin_closed) return .{ .failure = try self.hostFailure(startup_kind, null, .BADF, span) };
         if (fd == 1) if (self.host.checked_stdout) |output| if (output.absent) return .{ .failure = try self.hostFailure(startup_kind, null, .BADF, span) };
+        if (fd == 2 and self.host.stderr_closed) return .{ .failure = try self.hostFailure(startup_kind, null, .BADF, span) };
         return .{ .fd = @intCast(fd) };
     }
 
@@ -10805,7 +10886,7 @@ const Machine = struct {
         return .{ .result_fail = result };
     }
 
-    fn archiveCreate(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{Failed})!Slot {
+    fn archiveCreate(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
         const items = args.get(2).?.list.items.items;
         const entries = try scratch.alloc([]const u8, items.len);
         for (items, entries) |item, *entry| entry.* = item.path.bytes;
@@ -10822,8 +10903,12 @@ const Machine = struct {
         return switch (outcome) {
             .created => self.successValue(.unit),
             .failed => |failure| {
-                const value = try self.failureValue(try std.fmt.allocPrint(scratch, "{s}: {s}", .{ failure.kind.name(), failure.message }), failure.kind.label(), span);
-                value.result_fail.plan_shutdown = failure.kind == .canceled;
+                const view: ir.types.View = .{ .descs = self.p.types };
+                const family = view.desc(result_type).typed_result.failure;
+                const format: archive_list.Format = @enumFromInt(args.get(3).?.tag.ordinal);
+                const kind = std.meta.stringToEnum(archive_list.ErrorKind, failure.kind.name()).?;
+                const value = try self.archiveError(.{ .kind = kind, .message = failure.message, .errno = failure.errno }, family, format);
+                value.result_fail.payload_span = span;
                 return value;
             },
         };
@@ -10847,7 +10932,7 @@ const Machine = struct {
                 const text = if (extension.len == 0) "" else try lossyUtf8(scratch, extension[1..]);
                 return self.ownStr(try self.heap.dupe(u8, text));
             },
-            .archive_create => return self.archiveCreate(scratch, args, span),
+            .archive_create => return self.archiveCreate(scratch, args, result_type, span),
             .json_read, .json_write, .json_encode_lines, .json_write_lines => return self.jsonHostCall(call, args, span),
             .elf_inspect => return self.elfInspect(scratch, args, result_type, span),
             .diff_unified => return self.diffUnified(scratch, args, result_type, span),
@@ -12832,6 +12917,7 @@ const Machine = struct {
 
     fn replacedDescriptor(self: *Machine, target: std.posix.fd_t) void {
         if (target == 0) self.host.stdin_closed = false;
+        if (target == 2) self.host.stderr_closed = false;
         if (target == 1) {
             if (self.host.checked_stdout) |output| output.absent = false;
         }
@@ -14019,8 +14105,18 @@ const Machine = struct {
 
     fn captureFailure(self: *Machine) error{OutOfMemory}!CleanupFailure {
         const primary = self.failure.?;
+        const entry_defer_span = switch (primary) {
+            .result_failure, .command => self.entryDeferSpan(),
+            else => null,
+        };
         const worker = if (primary == .dynamic_unsupported or primary == .null_unwrapped) null else self.parallel_worker;
-        const rendered = if (worker == null and primary != .worker_fault) try self.renderFailure() else null;
+        const rendered = if (worker == null and primary != .worker_fault)
+            if (primary == .result_failure and entry_defer_span != null)
+                try self.renderEntryDeferFailure(primary.result_failure, entry_defer_span.?)
+            else
+                try self.renderFailure()
+        else
+            null;
         var frames = std.mem.reverseIterator(self.frames.items);
         const recovery: ?usize = recovery: {
             while (frames.next()) |frame| {
@@ -14090,6 +14186,7 @@ const Machine = struct {
             .identity = identity,
             .recoverable = recoverable,
             .observed_error = observed_error,
+            .entry_defer = entry_defer_span != null,
         };
         if (self.failure.? == .result_failure) if (self.failure.?.result_failure.typed) |typed| {
             if (captured.recoverable) |*error_value| error_value.typed = share(.{ .typed_error = typed }).typed_error;
@@ -14156,10 +14253,24 @@ const Machine = struct {
         return result;
     }
 
+    fn entryDeferSpan(self: *Machine) ?u32 {
+        const index = self.activeAction() orelse return null;
+        return self.unwinds.items[index].entry_defer_span;
+    }
+
+    fn renderEntryDeferFailure(self: *Machine, result: *const ResultFailure, span: u32) error{OutOfMemory}![]const u8 {
+        var buffer: std.Io.Writer.Allocating = .init(self.arena);
+        self.reportRuntimeError(&buffer.writer, null, result.kindName(), (try result.detail.display(self.arena)).bytes, span) catch return error.OutOfMemory;
+        buffer.writer.print("executable: {s}\nat ", .{self.host.executable}) catch return error.OutOfMemory;
+        diag.writeRange(&buffer.writer, self.host.source, self.p.spans[span]) catch return error.OutOfMemory;
+        buffer.writer.writeByte('\n') catch return error.OutOfMemory;
+        return buffer.written();
+    }
+
     fn capturedActionSpan(self: *Machine) ?u32 {
         const index = self.activeAction() orelse return null;
         const job = self.unwinds.items[index];
-        return switch (job.mode) {
+        const scoped: ?u32 = switch (job.mode) {
             .captured_result => |span| span,
             .recovered => blk: {
                 const frame = self.frames.items[job.owner];
@@ -14168,6 +14279,7 @@ const Machine = struct {
             },
             else => null,
         };
+        return scoped orelse job.entry_defer_span;
     }
 
     fn cleanupResultFailure(self: *Machine, result: *ResultFailure, call_span: u32) Error!CleanupFailure {
@@ -14190,12 +14302,15 @@ const Machine = struct {
                 .identity = identity,
             };
         }
+        const entry_defer_span = self.entryDeferSpan();
+        const primary = if (entry_defer_span) |span| try self.renderEntryDeferFailure(result, span) else rendered;
         return .{
-            .failure = .{ .rendered = rendered },
-            .rendered = rendered,
+            .failure = .{ .rendered = primary },
+            .rendered = primary,
             .secondary = rendered,
             .identity = identity,
             .result = share(.{ .result_fail = result }).result_fail,
+            .entry_defer = entry_defer_span != null,
         };
     }
 
@@ -14208,6 +14323,7 @@ const Machine = struct {
         frame.pc = job.saved_pc;
         job.active = false;
         job.cleanup = false;
+        job.entry_defer_span = null;
     }
 
     fn inCleanup(self: *const Machine) bool {
@@ -16011,17 +16127,18 @@ const Machine = struct {
         while (true) {
             if (self.unwinds.items.len != 0 and !self.unwinds.items[self.unwinds.items.len - 1].active) {
                 const index = self.unwinds.items.len - 1;
-                const job = self.unwinds.items[index];
+                var job = self.unwinds.items[index];
                 var done = self.cleanups.items.len == job.base;
                 if (!done) {
                     if (!job.scope_prepared) {
                         if (self.owned_hosts != 0) {
                             if (self.scopeBefore(self.cleanups.items.len)) |owner| if (owner >= job.base) {
                                 if (self.scopeBefore(owner)) |parent| try self.transferLeavingHosts(job, parent);
-                                self.releaseActivities(&self.cleanups.items[owner].scope);
+                                try self.releaseActivities(&self.cleanups.items[owner].scope, index);
                             };
                         }
                         self.unwinds.items[index].scope_prepared = true;
+                        job = self.unwinds.items[index];
                     }
                     if (self.owned_hosts != 0 and self.cleanups.items[self.cleanups.items.len - 1] == .scope and job.failure != null) {
                         if (self.scopeBefore(self.cleanups.items.len - 1)) |parent| try self.transferLeavingHosts(job, parent);
@@ -16055,8 +16172,10 @@ const Machine = struct {
                             if (job.mode == .scope) done = true;
                         },
                         .action, .error_action => |pc| if (item == .action or self.exitsWithError(job)) {
-                            const code = self.p.functions[self.frames.items[job.owner].func].code.start;
+                            const function = self.p.functions[self.frames.items[job.owner].func];
+                            const code = function.code.start;
                             const registration = self.p.code[code + pc];
+                            if (function.kind == .entry and job.mode != .captured_result) self.unwinds.items[index].entry_defer_span = self.p.code[code + registration.b].span;
                             if (registration.d != ir.none) self.unwinds.items[index].action_temps = .{ .start = registration.d, .len = self.p.code[code + registration.b].a - registration.d };
                             self.unwinds.items[index].active = true;
                             self.unwinds.items[index].cleanup = true;
@@ -16069,7 +16188,7 @@ const Machine = struct {
                             errdefer if (owned) self.release(.{ .stream = stream });
                             if (stream.source == .file_lines) self.closeFileLines(stream);
                             if (stream.source == .codec_sequence) self.closeCodecSequence(stream);
-                            if (stream.source == .process_lines) self.closeProcessLines(stream);
+                            if (stream.source == .process_lines) try self.closeOwnedProcessLines(stream, index);
                             if (stream.source == .directory) self.closeDirectory(stream);
                             if (stream.source == .directory_snapshot or stream.source == .archive or stream.source == .foreign) stream.finished = true;
                             if (stream.finished or stream.source.producer.pc == 0) {
@@ -16261,6 +16380,11 @@ const Machine = struct {
                     },
                     .halt, .exit => |status| {
                         if (job.failure) |secondary| {
+                            const expired_stream = secondary.from_stream_close and secondary.failure == .process and secondary.failure.process.show_detail;
+                            if (job.mode == .halt and (secondary.entry_defer or expired_stream)) {
+                                try self.beginFailure(secondary);
+                                continue;
+                            }
                             try self.host.err.writeAll(secondary.secondary);
                             self.releaseCapturedPayload(secondary);
                         }
@@ -16476,10 +16600,20 @@ const Machine = struct {
         clock.expired.store(true, .release);
         if (self.parallel_worker) |worker| return self.fail(.{ .dynamic_unsupported = .{ .message = "test timed out", .span = worker.stage.span } });
         const frames = self.frames.items;
-        if (frames.len > 1) {
-            self.test_cancel_span = frames[1].call_span;
-        } else if (frames.len == 1 and frames[0].pc > 0) self.test_cancel_span = self.p.code[self.p.functions[frames[0].func].code.start + frames[0].pc - 1].span;
+        const span = if (frames.len > 1)
+            frames[1].call_span
+        else if (frames.len == 1 and frames[0].pc > 0)
+            self.p.code[self.p.functions[frames[0].func].code.start + frames[0].pc - 1].span
+        else
+            ir.none;
+        if (span != ir.none) self.test_cancel = .{ .at = span };
         return self.fail(.{ .test_stop = .{ .skip = false, .message = "test timed out" } });
+    }
+
+    fn failTestCommandDeadline(self: *Machine, clock: *TestClock) error{Failed} {
+        const failure = self.failTestDeadline(clock);
+        if (self.parallel_worker == null) self.test_cancel = .command;
+        return failure;
     }
 
     fn checkWorkerStop(self: *Machine) error{Failed}!void {
@@ -17309,6 +17443,7 @@ const Machine = struct {
                         const message = try std.fmt.allocPrint(scratch, "{s}: {s}", .{ try lossyUtf8(scratch, shown), detail.message });
                         const failure = try self.failureValue(message, "fs-read", inst.span);
                         failure.result_fail.errno = detail.errno;
+                        if (err == error.FileNotFound) failure.result_fail.facets.insert(.not_found);
                         self.store(&s[inst.a], failure);
                         continue;
                     };
@@ -17775,10 +17910,13 @@ const Machine = struct {
                 .result_error => {
                     const failure = try self.heap.create(ResultFailure);
                     errdefer self.heap.destroy(failure);
-                    failure.* = if (s[inst.b] == .none) .{ .detail = .{ .text = .{ .bytes = "", .obj = null } }, .typed_string = true, .typed_null = true, .refs = 1 } else if (s[inst.b] == .str) blk: {
-                        const message = share(s[inst.b]).str;
-                        break :blk .{ .detail = .{ .text = message }, .typed_string = true, .refs = 1 };
-                    } else try self.typedErrorFailure(s[inst.b].typed_error);
+                    failure.* = switch (s[inst.b]) {
+                        .none => .{ .detail = .{ .text = .{ .bytes = "", .obj = null } }, .typed_string = true, .typed_null = true, .refs = 1 },
+                        .str => .{ .detail = .{ .text = share(s[inst.b]).str }, .typed_string = true, .refs = 1 },
+                        .result_ok, .result_fail => .{ .detail = FailureDetail.fromText(""), .nested_result = share(s[inst.b]), .refs = 1 },
+                        .typed_error => |value| try self.typedErrorFailure(value),
+                        else => unreachable,
+                    };
                     self.store(&s[inst.a], .{ .result_fail = failure });
                 },
                 .result_error_value => {
@@ -17793,7 +17931,11 @@ const Machine = struct {
                     const failure = s[inst.b].result_fail;
                     const ty = self.p.slot_types[f.slots.start + inst.a];
                     const view: ir.types.View = .{ .descs = self.p.types };
-                    const value: Slot = if (view.present(ty) == .str)
+                    const value: Slot = if (ty == .null and failure.typed_null)
+                        .none
+                    else if (failure.nested_result) |nested|
+                        nested
+                    else if (view.present(ty) == .str)
                         if (failure.typed_null) .none else .{ .str = failure.detail.text }
                     else if (view.desc(ty) == .failure)
                         .{ .result_fail = failure }
@@ -17813,6 +17955,11 @@ const Machine = struct {
                         const errno = source.result_fail.errno;
                         self.store(&s[inst.a], if (errno) |number| .{ .int = number } else .none);
                     }
+                },
+                .failure_kind => {
+                    const source = s[inst.b];
+                    const name = if (source == .result_fail) source.result_fail.kindName() else try self.namedFailureLabel(source.typed_error);
+                    self.store(&s[inst.a], staticText(name));
                 },
                 .failure_message => {
                     const source = s[inst.b];
@@ -19399,7 +19546,16 @@ const Machine = struct {
                 .failure => v == .result_fail or v == .typed_error,
                 .typed_result => |result| switch (v) {
                     .result_ok => |success| if (success) |value| self.holds(value.value, result.item) else self.holds(.unit, result.item),
-                    .result_fail => |failure| if (view.present(result.failure) == .str) failure.typed_string and (!failure.typed_null or view.isOptional(result.failure)) else if (failure.errorVariant()) |variant| variant.family == result.failure else false,
+                    .result_fail => |failure| if (result.failure == .null)
+                        failure.typed_null
+                    else if (failure.nested_result) |nested|
+                        self.holds(nested, result.failure)
+                    else if (view.present(result.failure) == .str)
+                        failure.typed_string and (!failure.typed_null or view.isOptional(result.failure))
+                    else if (failure.errorVariant()) |variant|
+                        variant.family == result.failure
+                    else
+                        false,
                     else => false,
                 },
                 .error_family => switch (v) {
@@ -21074,7 +21230,7 @@ const Machine = struct {
                     };
                     return self.commandTimedOut(inst.span);
                 }
-                if (clock) |active| return self.failTestDeadline(active);
+                if (clock) |active| return self.failTestCommandDeadline(active);
                 return self.commandFailed(.{ .spawn = error.Canceled }, argv, inst.span);
             }
             break :term output.term;
@@ -21121,7 +21277,7 @@ const Machine = struct {
                 if (clock) |active| return self.failTestDeadline(active);
                 return self.commandFailed(.{ .spawn = error.Canceled }, argv, inst.span);
             };
-            if (clock) |active| return self.failTestDeadline(active);
+            if (clock) |active| return self.failTestCommandDeadline(active);
             return self.commandFailed(.{ .spawn = error.Canceled }, argv, inst.span);
         };
         if (relay.signal != 0) {
@@ -21381,18 +21537,32 @@ const Machine = struct {
     /// stream is pulled.
     fn runStream(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
         const io = self.host.io;
-        const args = self.operands(inst.b);
+        const flags: ir.RunFlags = @bitCast(inst.d);
+        const items = self.operands(inst.b);
+        const args = items[0 .. items.len - flags.trailing()];
+        var trailing = items[args.len..];
+        const limit = if (flags.timeout) s[takeOperand(&trailing)].duration else null;
         const argv = try self.heap.alloc([]const u8, args.len);
         defer self.heap.free(argv);
         for (args, argv) |slot, *arg| arg.* = s[slot].str.bytes;
+        var environment: ?std.process.Environ.Map = null;
+        defer if (environment) |*map| map.deinit();
+        if (flags.overlays != 0) {
+            environment = try self.activeEnv().clone(self.heap);
+            for (0..flags.overlays) |_| {
+                const name = s[takeOperand(&trailing)].str.bytes;
+                try environment.?.put(name, s[takeOperand(&trailing)].str.bytes);
+            }
+        }
         try self.host.out.flush();
         try self.host.err.flush();
         const foreground = foregroundTerminal();
+        const deadline = timeoutDeadline(io, limit);
         var child = process.Child.spawn(self.host.gpa, io, .{
             .argv = argv,
             .sigpipe_ignored = sigpipeIgnored(),
             .cwd = self.childCwd(),
-            .environ_map = self.activeEnv(),
+            .environ_map = if (environment) |*map| map else self.activeEnv(),
             .argv0 = .resolved_executable,
             .stdin = .inherit,
             .stdout = .pipe,
@@ -21409,6 +21579,11 @@ const Machine = struct {
             _ = child.killGroup(io) catch {};
             restoreForeground(foreground);
             child.deinit(io);
+        };
+        const timeout = if (deadline) |when| try self.startProcessStreamTimeout(child, when, inst.span) else null;
+        errdefer if (timeout) |watch| {
+            _ = watch.stop();
+            self.heap.destroy(watch);
         };
         const name = try self.heap.dupe(u8, argv[0]);
         errdefer self.heap.free(name);
@@ -21428,6 +21603,7 @@ const Machine = struct {
             .stdout = stdout,
             .foreground = foreground,
             .name = name,
+            .timeout = timeout,
             .bytes = inst.c == 1,
         };
         self.live_process_lines.append(&lines.node);
@@ -21448,6 +21624,7 @@ const Machine = struct {
         if (cursor.finished) return;
         const io = self.host.io;
         const lines = cursor.source.process_lines;
+        _ = self.stopProcessStreamTimeout(lines);
         if (lines.stdout) |file| file.close(io);
         lines.stdout = null;
         if (lines.child) |child| {
@@ -21458,6 +21635,7 @@ const Machine = struct {
     }
 
     fn finishProcessLines(self: *Machine, lines: *ProcessLines) void {
+        _ = self.stopProcessStreamTimeout(lines);
         restoreForeground(lines.foreground);
         lines.child.?.deinit(self.host.io);
         lines.child = null;
@@ -21471,7 +21649,7 @@ const Machine = struct {
         }
     }
 
-    fn expireProcessLines(self: *Machine, cursor: *StreamCursor) (Error || error{Failed, WithinExpired}) {
+    fn cancelProcessLines(self: *Machine, cursor: *StreamCursor) (Error || error{Failed})!void {
         const lines = cursor.source.process_lines;
         defer self.closeProcessLines(cursor);
         if (lines.child) |*child| {
@@ -21482,7 +21660,45 @@ const Machine = struct {
             _ = wait catch |err| return self.fail(.{ .adapter_error = .{ .kind = "io", .message = @errorName(err), .span = cursor.origin } });
             self.finishProcessLines(lines);
         }
-        return error.WithinExpired;
+    }
+
+    fn startProcessStreamTimeout(self: *Machine, child: process.Child, when: std.Io.Clock.Timestamp, span: u32) (Error || error{Failed})!*ProcessStreamTimeout {
+        const fd = std.c.fcntl(child.stdout.?.handle, std.c.F.DUPFD_CLOEXEC, @as(c_int, 3));
+        const code = std.posix.errno(fd);
+        if (code != .SUCCESS) return self.fail(.{ .adapter_error = .{ .kind = "io", .message = try osErrorMessage(self.arena, code), .span = span } });
+        errdefer _ = std.c.close(fd);
+        const watch = try self.heap.create(ProcessStreamTimeout);
+        errdefer self.heap.destroy(watch);
+        watch.* = .{ .io = self.host.io, .when = when, .stdout = fd, .child = child.status };
+        if (deadlineReached(self.host.io, when)) {
+            watch.expire();
+        } else {
+            watch.thread = std.Thread.spawn(.{}, ProcessStreamTimeout.run, .{watch}) catch |err| return self.fail(.{ .adapter_error = .{ .kind = "io", .message = @errorName(err), .span = span } });
+        }
+        return watch;
+    }
+
+    fn stopProcessStreamTimeout(self: *Machine, lines: *ProcessLines) bool {
+        const watch = lines.timeout orelse return false;
+        lines.timeout = null;
+        const expired = watch.stop();
+        self.heap.destroy(watch);
+        return expired;
+    }
+
+    fn streamTimeout(cursor: *const StreamCursor) Failure {
+        return .{ .process = .{ .kind = "timeout", .message = "process timed out", .span = cursor.origin, .show_detail = true } };
+    }
+
+    fn closeOwnedProcessLines(self: *Machine, cursor: *StreamCursor, unwind: usize) Error!void {
+        if (cursor.finished) return;
+        const expired = self.stopProcessStreamTimeout(cursor.source.process_lines);
+        self.closeProcessLines(cursor);
+        if (!expired) return;
+        self.failure = streamTimeout(cursor);
+        var captured = try self.captureFailure();
+        captured.from_stream_close = true;
+        try self.addCleanupFailure(unwind, captured);
     }
 
     fn processLineWait(self: *Machine, cursor: *StreamCursor) (Error || error{Failed, WithinExpired, ShutdownPending})!i32 {
@@ -21490,7 +21706,10 @@ const Machine = struct {
             std.Io.Clock.Timestamp.now(self.host.io, .awake).durationTo(scope.when).raw.nanoseconds
         else
             10 * std.time.ns_per_ms;
-        if (remaining <= 0) return self.expireProcessLines(cursor);
+        if (remaining <= 0) {
+            try self.cancelProcessLines(cursor);
+            return error.WithinExpired;
+        }
         if (self.pendingHook() != null and shutdown.escalation.load(.acquire) == 0) {
             self.interrupted_stream = cursor.origin;
             return error.ShutdownPending;
@@ -21578,7 +21797,12 @@ const Machine = struct {
                 return self.fail(.{ .adapter_error = .{ .kind = "io", .message = @errorName(err), .span = cursor.origin } });
             }) |term| break term;
         };
+        const expired = self.stopProcessStreamTimeout(lines);
         self.finishProcessLines(lines);
+        if (expired) {
+            self.closeProcessLines(cursor);
+            return self.fail(streamTimeout(cursor));
+        }
         if (lines.relay.signal != 0) {
             self.closeProcessLines(cursor);
             self.shutdown_handled = true;
@@ -21945,7 +22169,7 @@ const Machine = struct {
                     try writeQuoted(&details.writer, arg);
                 }
                 try details.writer.writeByte('\n');
-                if (crossed) {
+                if (crossed or self.entryDeferSpan() != null) {
                     switch (c.kind) {
                         .exited => |code| try w.print("err[runtime.error]: `{s}` exited with status {d}\n", .{ name, code }),
                         .signal => |signal| try w.print("err[runtime.error]: `{s}` was terminated by signal {d}\n", .{ name, signal }),
@@ -21976,7 +22200,7 @@ const Machine = struct {
                 span = x.span;
             },
             .process => |p| {
-                if (crossed) {
+                if (crossed or p.show_detail) {
                     try w.print("err[runtime.error]: {s}\n", .{p.message});
                     try diag.excerpt(w, source, self.p.spans[p.span], "");
                 }
@@ -22592,7 +22816,12 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .pure_handle => |target| target == b.pure_handle,
         .proc_handle => |target| target == b.proc_handle,
         .result_ok => |v| valuesEqual(if (v) |value| value.value else .unit, if (b.result_ok) |other| other.value else .unit),
-        .result_fail => |v| v.typed_null == b.result_fail.typed_null and annotationsEqual(v.annotations, b.result_fail.annotations) and (v.kind != .cleanup and b.result_fail.kind != .cleanup or v.kind == b.result_fail.kind) and if (v.typed) |typed| if (b.result_fail.typed) |other| valuesEqual(.{ .typed_error = typed }, .{ .typed_error = other }) and v.detail.sameMessage(b.result_fail.detail) else false else b.result_fail.typed == null and std.meta.eql(v.recovered_variant, b.result_fail.recovered_variant) and v.detail.sameMessage(b.result_fail.detail),
+        .result_fail => |v| if (v.nested_result) |nested|
+            if (b.result_fail.nested_result) |other| valuesEqual(nested, other) and annotationsEqual(v.annotations, b.result_fail.annotations) else false
+        else if (b.result_fail.nested_result != null)
+            false
+        else
+            v.typed_null == b.result_fail.typed_null and annotationsEqual(v.annotations, b.result_fail.annotations) and (v.kind != .cleanup and b.result_fail.kind != .cleanup or v.kind == b.result_fail.kind) and if (v.typed) |typed| if (b.result_fail.typed) |other| valuesEqual(.{ .typed_error = typed }, .{ .typed_error = other }) and v.detail.sameMessage(b.result_fail.detail) else false else b.result_fail.typed == null and std.meta.eql(v.recovered_variant, b.result_fail.recovered_variant) and v.detail.sameMessage(b.result_fail.detail),
         .int => |v| v == b.int,
         .process_status => |v| std.meta.eql(v, b.process_status),
         .command => |v| commandsEqual(v.items.items, b.command.items.items),

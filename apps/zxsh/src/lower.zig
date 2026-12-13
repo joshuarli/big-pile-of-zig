@@ -3032,7 +3032,9 @@ const Lowerer = struct {
                 self.body.items[registration].d = @intCast(self.slots.items.len);
                 try self.block(body);
                 self.body.items[registration].b = self.here();
-                try self.emit(.{ .op = .defer_end, .a = @intCast(self.slots.items.len), .span = try self.span(s.span) });
+                var defer_span = self.throughTerminator(s.span);
+                defer_span.end = @min(defer_span.end, self.source.fileAt(s.span.start).end);
+                try self.emit(.{ .op = .defer_end, .a = @intCast(self.slots.items.len), .span = try self.span(defer_span) });
                 self.patchTarget(skip, self.here());
             },
             .@"if" => |i| try self.ifStmt(i.cond, i.then, i.otherwise, s.span),
@@ -4627,7 +4629,7 @@ const Lowerer = struct {
                 if (target_desc == .failure) {
                     const ty = self.typeOf(e);
                     const dst = try self.temp(ty);
-                    try self.emit(.{ .op = if (ty == .str) .failure_message else .failure_errno, .a = dst, .b = target });
+                    try self.emit(.{ .op = if (std.mem.eql(u8, f.name, "kind")) .failure_kind else if (ty == .str) .failure_message else .failure_errno, .a = dst, .b = target });
                     return dst;
                 }
                 if (self.slots.items[target] == .erased_record) {
@@ -5491,7 +5493,7 @@ const Lowerer = struct {
             .run_capture => |capture| return self.runCapture(e, capture),
             .run_stream => |cmd| {
                 const dst = try self.temp(self.typeOf(e));
-                try self.emit(.{ .op = .run_stream, .a = dst, .b = try self.commandOperands(cmd), .c = @intFromBool(cmd.stream_bytes), .span = try self.span(e.span) });
+                try self.emit(.{ .op = .run_stream, .a = dst, .b = try self.commandOperands(cmd), .c = @intFromBool(cmd.stream_bytes), .d = @bitCast(self.runFlags(cmd)), .span = try self.span(e.span) });
                 return dst;
             },
             .spawn => |spawned| {
@@ -5842,7 +5844,7 @@ const Lowerer = struct {
             },
             .collect_stream => |iterable| return self.collectStreamValue(e, iterable),
             .if_let_expr => |branch| {
-                if (branch.kind.if_let.list_match) {
+                if (branch.kind.if_let.list_match and branch.kind.if_let.otherwise == null) {
                     _ = try self.expr(branch.kind.if_let.value);
                     return if (self.typeOf(e) == .unit) ir.none else self.temp(irType(self.typeOf(e)));
                 }

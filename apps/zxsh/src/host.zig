@@ -1764,7 +1764,7 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "max_entry", .arg = .optional_uint, .optional = true },
         .{ .name = "max_entries", .arg = .optional_uint, .optional = true },
     } },
-    .archive_create = .{ .owner = .module, .module = "archive", .name = "create", .output = .unit, .effects = fs, .params = &.{
+    .archive_create = .{ .owner = .module, .module = "archive", .name = "create", .output = .unit, .failure = .archive, .effects = fs, .params = &.{
         .{ .name = "dest", .arg = .path },
         .{ .name = "root", .arg = .path },
         .{ .name = "entries", .arg = .path_list },
@@ -3243,6 +3243,10 @@ const linux_records = [_]struct { name: []const u8, fields: []const ShapeField }
 };
 
 pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!?types.Type {
+    if (std.mem.eql(u8, name, "UnixTtyAttrs")) {
+        const record = try shapeType(&tty_attrs_fields, table, arena);
+        return record;
+    }
     if (std.mem.eql(u8, name, "UnixSpawnedChild")) {
         const shape = try shapeType(&unix_child_fields, table, arena);
         return shape;
