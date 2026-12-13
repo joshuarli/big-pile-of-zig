@@ -15012,6 +15012,16 @@ const Checker = struct {
     }
 
     fn methodTypeUnrecorded(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!Type {
+        if (m.removed_fs_command) {
+            try self.diags.add(.{
+                .code = "check.removed-fs-function",
+                .message = try self.diags.fmt("`fs.{s}` was removed; call the `Path` method `{s}`", .{ m.name, m.name }),
+                .span = e.span,
+                .label = try self.diags.fmt("`fs.{s}` is no longer a function", .{m.name}),
+                .note = try self.diags.fmt("a method has no command form; write the call `PATH.{s}(...)`", .{m.name}),
+            });
+            return .poison;
+        }
         if (!m.conversion) return self.plainMethodType(e, m, propagated, expected);
         const diagnostics_start = self.diags.items.items.len;
         const ty = try self.plainMethodType(e, m, propagated, expected);

@@ -659,22 +659,20 @@ const Parser = struct {
         return self.parseStatementModifier(try self.newStmt(value.span, .{ .expr = value }));
     }
 
-    fn moduleCommand(self: *Parser, value: *const ast.Expr) Error {
+    fn moduleCommand(self: *Parser, value: *const ast.Expr) Error!*ast.Stmt {
         const field = value.kind.field;
         if (field.access != .direct or !std.mem.eql(u8, field.target.kind.name, "fs") or !host.removedFsFunction(field.name))
             return self.unsupported(value.span, "a module function called in command style");
         var span = value.span;
-        var lex = self.lex;
-        var token = self.tok;
-        while (!scopeCommandEnd(token)) span = span.join(scopeCommandWord(&lex, &token));
-        try self.diags.add(.{
-            .code = "check.removed-fs-function",
-            .message = try self.diags.fmt("`fs.{s}` was removed; call the `Path` method `{s}`", .{ field.name, field.name }),
-            .span = span,
-            .label = try self.diags.fmt("`fs.{s}` is no longer a function", .{field.name}),
-            .note = try self.diags.fmt("a method has no command form; write the call `PATH.{s}(...)`", .{field.name}),
-        });
-        return error.Reported;
+        while (!scopeCommandEnd(self.tok)) span = span.join(scopeCommandWord(&self.lex, &self.tok));
+        const call = try self.newExpr(span, .{ .method = .{
+            .receiver = field.target,
+            .name = field.name,
+            .name_span = field.name_span,
+            .args = &.{},
+            .removed_fs_command = true,
+        } });
+        return self.newStmt(span, .{ .expr = call });
     }
 
     fn assignmentOp(tag: Tag) ?ast.AssignOp {
