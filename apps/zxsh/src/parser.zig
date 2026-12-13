@@ -7373,7 +7373,7 @@ test "unsupported generic schema arguments remain unsupported syntax" {
     defer state.deinit();
     const arena = state.allocator();
     const cases = [_][]const u8{
-        "let x = raw.require(Result[Int])\n",
+        "let x = raw.require_exact(Result[Int])\n",
         "let x = raw.require_stripped(Map[Int, Int])\n",
         "let x = raw.require_exact(List[Map[Str, Int]])\n",
     };
