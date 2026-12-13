@@ -1724,6 +1724,14 @@ const Checker = struct {
                 }
                 const index: u32 = @intCast(funcs.items.len);
                 try self.checkModuleShadow(func.name, stmt.span);
+                if (self.module_types[mi].get(func.name)) |type_index| {
+                    const declaration = self.type_decls.items[type_index].stmt;
+                    if (declaration.kind.type_decl.value.record != null) {
+                        const at = if (stmt.span.start > declaration.span.start) stmt.span else declaration.span;
+                        const message = if (module.entry) "duplicate top-level name" else "duplicate module name";
+                        try self.err("check.duplicate-name", message, at, message);
+                    }
+                }
                 if (self.moduleFuncs().get(func.name)) |previous| {
                     if (func.cli and funcs.items[previous].decl.cli) {
                         for (funcs.items) |earlier| {
@@ -2527,6 +2535,7 @@ const Checker = struct {
                 if (param.default) |default| try self.checkUintArgAs(default, ty);
             }
         };
+        if (stmt.kind.type_decl.value.record == null) return;
         const schema = self.type_decls.items[index].schema orelse return;
         for (schema) |field| {
             const default = field.default orelse continue;
@@ -2539,10 +2548,16 @@ const Checker = struct {
                 self.facts.types[default.id] = field_default.empty_collection;
                 continue;
             }
-            const prepared_name = if (default.kind == .name) if (self.lookup(default.kind.name)) |binding| binding.ref == .constant else false else false;
-            if (!constantShaped(default) and !prepared_name) {
-                try self.unsupported(default.span, "this field default");
-                continue;
+            const prepared_name = if (default.kind == .name) if (self.lookup(default.kind.name)) |binding|
+                binding.ref == .constant or (!binding.mutable and binding.literal_data)
+            else false else false;
+            if (!constantShaped(default) and default.kind != .bytes and !prepared_name) {
+                const message = "record default must be a literal or a previously declared immutable literal constant";
+                try self.err("check.record-default", message, default.span, message);
+                if (default.kind == .@"try") {
+                    try self.redundantParens(default.kind.@"try", .postfix);
+                    continue;
+                }
             }
             if (default.kind == .list or default.kind == .record or default.kind == .map) self.list_expected = field.ty;
             const actual = try self.checkExpr(default);
@@ -4823,7 +4838,7 @@ const Checker = struct {
         if (l.name) |name| {
             const binding = lastNamed(scope, name) orelse return;
             binding.schema_context = context;
-            binding.literal_data = l.ty == null and literalData(l.value, 0);
+            binding.literal_data = literalData(l.value, 0);
             if (!l.mutable) binding.argument_nesting = nesting;
         }
         const fields = l.fields orelse return;
@@ -5055,6 +5070,14 @@ const Checker = struct {
 
     fn schemaArgument(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!?Type {
         switch (expression.kind) {
+            .field => |field| {
+                if (field.access != .direct or field.target.kind != .name) return null;
+                const alias = field.target.kind.name;
+                const binding = self.lookup(alias) orelse return null;
+                if (binding.ref != .module) return null;
+                const syntax: ast.TypeExpr = .{ .module = alias, .name = field.name, .span = expression.span, .args = &.{} };
+                return try self.resolveType(&syntax);
+            },
             .name => |name| {
                 const syntax: ast.TypeExpr = .{ .name = name, .span = expression.span, .args = &.{} };
                 return try self.resolveType(&syntax);
@@ -22327,8 +22350,11 @@ const Checker = struct {
             return self.planNamedSpreads(e, ty, schema, plan);
         }
         if (!spreads and args.len > schema.len) {
-            for (args) |arg| _ = try self.checkExpr(arg);
-            try self.unsupported(e.span, "more positional arguments than fields");
+            const message = try self.diags.fmt("too many positional constructor arguments: the schema declares {d} field(s)", .{schema.len});
+            for (args, 0..) |arg, position| {
+                if (position >= schema.len) try self.err("check.record-constructor", message, arg.span, message);
+                _ = try self.checkExpr(arg);
+            }
             return .poison;
         }
         // Positional fields must not be able to hold one another's values.
