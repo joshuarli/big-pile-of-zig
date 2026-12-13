@@ -15515,7 +15515,8 @@ const Machine = struct {
                     var path: SchemaPath = .{};
                     var replacement: ?Slot = null;
                     defer if (replacement) |value| self.release(value);
-                    if (try self.checkSchema(s[inst.b], schema_type, &path, 0, &replacement)) |failure| {
+                    const mode: ir.SchemaCheck = @enumFromInt(inst.c);
+                    if (try self.checkSchema(s[inst.b], schema_type, &path, 0, mode, &replacement)) |failure| {
                         const message = try failure.render(self.arena, view);
                         if (!returns_result) return self.propagateOrdinary(.schema, message, inst.span);
                         self.store(&s[inst.a], try self.failureValue(message, "schema", inst.span));
@@ -17714,7 +17715,7 @@ const Machine = struct {
         }
         for (args, self.p.slot_types[function.slots.start..][0..args.len]) |arg, ty| {
             var path: SchemaPath = .{};
-            if (try self.checkSchema(source[arg], ty, &path, 0, null) != null) {
+            if (try self.checkSchema(source[arg], ty, &path, 0, .require, null) != null) {
                 return self.fail(.{ .call_argument_type = .{ .span = inst.span, .found = slotTypeName(source[arg]), .expected = ty } });
             }
         }
@@ -17737,7 +17738,7 @@ const Machine = struct {
         if (args.len != function.params) return self.fail(.{ .call_arity = .{ .span = inst.span, .required = function.params, .fixed = function.params, .rest = false, .found = args.len } });
         for (args, self.p.slot_types[function.slots.start..][0..args.len]) |arg, ty| {
             var path: SchemaPath = .{};
-            if (try self.checkSchema(source[arg], ty, &path, 0, null) != null) return self.fail(.{ .call_argument_type = .{ .span = inst.span, .found = slotTypeName(source[arg]), .expected = ty } });
+            if (try self.checkSchema(source[arg], ty, &path, 0, .require, null) != null) return self.fail(.{ .call_argument_type = .{ .span = inst.span, .found = slotTypeName(source[arg]), .expected = ty } });
         }
         if (self.parallel_worker != null and !try @import("verify.zig").workerCode(self.heap, self.p, target)) {
             return self.fail(.{ .dynamic_unsupported = .{ .message = "external effects or nested workers in a multi-worker par-map callback are not supported by zxsh yet", .span = inst.span } });
@@ -17915,12 +17916,12 @@ const Machine = struct {
 
     // A replacement is owned by the caller even on failure. Passing null only
     // validates, so checked call boundaries never implicitly decode wire values.
-    fn checkSchema(self: *Machine, value: Slot, wanted: ir.Type, path: *SchemaPath, depth: usize, replacement: ?*?Slot) Error!?SchemaFailure {
+    fn checkSchema(self: *Machine, value: Slot, wanted: ir.Type, path: *SchemaPath, depth: usize, mode: ir.SchemaCheck, replacement: ?*?Slot) Error!?SchemaFailure {
         if (depth > @import("types.zig").max_type_depth) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
         std.debug.assert(path.len <= depth and depth <= @import("types.zig").max_type_depth);
         const view: ir.types.View = .{ .descs = self.p.types };
         if (wanted == .env_path_list) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
-        if (wanted == .pure_handle and value == .function_ref and value.function_ref != 0) if (replacement) |output| {
+        if (mode == .require and wanted == .pure_handle and value == .function_ref and value.function_ref != 0) if (replacement) |output| {
             output.* = .{ .pure_handle = value.function_ref };
             return null;
         };
@@ -17936,7 +17937,7 @@ const Machine = struct {
                     defer path.len = previous_len;
                     var child: ?Slot = null;
                     errdefer if (child) |slot| self.release(slot);
-                    if (try self.checkSchema(value.record.values[index], field.ty, path, depth + 1, if (replacement != null) &child else null)) |failure| {
+                    if (try self.checkSchema(value.record.values[index], field.ty, path, depth + 1, mode, if (replacement != null) &child else null)) |failure| {
                         if (child) |slot| self.release(slot);
                         return failure;
                     }
@@ -17952,7 +17953,7 @@ const Machine = struct {
             },
             .enumeration => |enumeration| {
                 if (self.holds(value, wanted)) return null;
-                if (replacement != null and value == .str) if (enumeration.wire_values) |values| {
+                if (mode == .require and replacement != null and value == .str) if (enumeration.wire_values) |values| {
                     for (values, 0..) |wire, ordinal| {
                         if (!std.mem.eql(u8, wire, value.str.bytes)) continue;
                         replacement.?.* = .{ .tag = .{ .declaration = wanted, .ordinal = @intCast(ordinal) } };
@@ -17973,7 +17974,7 @@ const Machine = struct {
                     defer path.len = previous_len;
                     var child: ?Slot = null;
                     errdefer if (child) |slot| self.release(slot);
-                    if (try self.checkSchema(item, item_ty, path, depth + 1, if (replacement != null) &child else null)) |failure| {
+                    if (try self.checkSchema(item, item_ty, path, depth + 1, mode, if (replacement != null) &child else null)) |failure| {
                         if (child) |slot| self.release(slot);
                         return failure;
                     }
@@ -18034,7 +18035,7 @@ const Machine = struct {
                     defer path.len = previous_len;
                     var child: ?Slot = null;
                     errdefer if (child) |slot| self.release(slot);
-                    if (try self.checkSchema(entries[i + 1], map.value, path, depth + 1, if (replacement != null) &child else null)) |failure| {
+                    if (try self.checkSchema(entries[i + 1], map.value, path, depth + 1, mode, if (replacement != null) &child else null)) |failure| {
                         if (child) |slot| self.release(slot);
                         return failure;
                     }
@@ -18053,16 +18054,16 @@ const Machine = struct {
                 if (value == .result_ok) {
                     const success = if (value.result_ok) |payload| payload.value else Slot.unit;
                     const item = switch (view.desc(wanted)) { .result => |ty| ty, .typed_result => |result| result.item, else => unreachable };
-                    if (try self.checkSchema(success, item, path, depth + 1, null) == null) return null;
+                    if (try self.checkSchema(success, item, path, depth + 1, mode, null) == null) return null;
                 } else if (self.holds(value, wanted)) return null;
                 return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
             },
-            .optional => |inner| if (value != .none) return self.checkSchema(value, inner, path, depth + 1, replacement),
+            .optional => |inner| if (value != .none) return self.checkSchema(value, inner, path, depth + 1, mode, replacement),
             .set => |item_ty| {
-                if (value == .list and replacement != null) return self.checkSetSchema(value.list.items.items, item_ty, path, depth, replacement.?);
+                if (mode == .require and value == .list and replacement != null) return self.checkSetSchema(value.list.items.items, item_ty, path, depth, replacement.?);
                 if (value != .set) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
                 for (value.set.items.items) |item| {
-                    if (try self.checkSchema(item, item_ty, path, depth + 1, null)) |failure| return failure;
+                    if (try self.checkSchema(item, item_ty, path, depth + 1, mode, null)) |failure| return failure;
                 }
             },
             else => if (!self.holds(value, wanted)) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value },
@@ -18077,7 +18078,7 @@ const Machine = struct {
             const previous_len = path.len;
             path.push(.{ .index = typed });
             defer path.len = previous_len;
-            mistyped = try self.checkSchema(items[typed], item_ty, path, depth + 1, null);
+            mistyped = try self.checkSchema(items[typed], item_ty, path, depth + 1, .require, null);
             if (mistyped != null) break;
         }
         const sorted = try self.heap.alloc(usize, typed);

@@ -6799,7 +6799,7 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .jump });
                 break :blk skip;
             } else if (schema_match) |checked| test_schema: {
-                try self.emit(.{ .op = .any_require, .a = checked, .b = subject, .span = try self.spanPair(arm.type_pattern.?.span, match.subject.span) });
+                try self.emit(.{ .op = .any_require, .a = checked, .b = subject, .c = @intFromEnum(ir.SchemaCheck.type_pattern), .span = try self.spanPair(arm.type_pattern.?.span, match.subject.span) });
                 const failed = try self.temp(.bool);
                 try self.emit(.{ .op = .is_result_fail, .a = failed, .b = checked });
                 const test_at = self.here();

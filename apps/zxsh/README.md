@@ -421,6 +421,8 @@ and 8,192 items) and nothing is live at the end.
   `value.require()?` in a typed binding or value branch. The Result from
   `.require(Schema)` can be stored, matched or
   propagated with `?`. Nested records, lists and optional fields are checked.
+  Collection type patterns inspect the stored elements. Wire-enum conversion
+  is available through `.require(Schema)`.
   A string key with `in` or `not in` tests whether the record has that field.
   On a checked record, a constant string key for a known field preserves
   its declared type through indexing and `.get(key)`. The method returns
