@@ -139,6 +139,7 @@ const Parser = struct {
     parsing_cli_default: bool = false,
     run_capture_head: ?Span = null,
     run_stream_form: bool = false,
+    atomic_binding_at: ?u32 = null,
     spawn_command: bool = false,
     place_assignments: std.ArrayList(Span) = .empty,
     /// Open parentheses inside the current expression; newlines inside them
@@ -567,9 +568,7 @@ const Parser = struct {
                 return self.removedScopeCommand(.cwd);
             }
             if (std.mem.eql(u8, word, "tempdir") and self.startsTempdirScope()) return self.parseEnvScope(.tempdir);
-            if (std.mem.eql(u8, word, "atomically") and !self.nextIsReplaceWord()) {
-                return self.fail("parse.expected-expression", "expected expression", start, "expected expression");
-            }
+            if (std.mem.eql(u8, word, "atomically")) return self.parseAtomically(start);
             if (eqlAny(word, &unsupported_heads) and !eqlAny(word, &.{ "try", "within", "spawn" }) and !(eqlAny(word, &.{ "env", "cli" }) and self.nextIsDot())) {
                 const what = try self.diags.fmt("`{s}`", .{word});
                 return self.unsupported(start, what);
@@ -790,6 +789,109 @@ const Parser = struct {
         var probe = self.lex;
         const next = probe.next();
         return next.tag == .ident and std.mem.eql(u8, self.text(next.span), "replace");
+    }
+
+    fn parseAtomically(self: *Parser, start: Span) Error!*ast.Stmt {
+        if (!self.nextIsReplaceWord()) return self.fail("parse.expected-expression", "expected expression", start, "expected expression");
+        self.advance();
+        const replace = self.tok.span;
+        self.advance();
+        const destination = destination: {
+            const saved_field = self.field_before_block;
+            const saved_binding = self.atomic_binding_at;
+            self.field_before_block = true;
+            self.atomic_binding_at = self.findAtomicBinding();
+            defer {
+                self.field_before_block = saved_field;
+                self.atomic_binding_at = saved_binding;
+            }
+            break :destination try self.parseExpr();
+        };
+        if (!self.isIdent("as")) {
+            const message = "expected `as NAME` after the destination of `atomically replace`";
+            return self.fail("parse.expected-keyword", message, self.tok.span, message);
+        }
+        const as_word = self.tok.span;
+        self.advance();
+        const expected = "expected a name for the temporary path after `as`";
+        if (self.tok.tag != .ident) return self.fail("parse.expected-ident", expected, self.tok.span, expected);
+        const name_span = self.tok.span;
+        const name = self.text(name_span);
+        if (isKeyword(name)) {
+            try self.reportReservedName(name_span, expected);
+            return error.Reported;
+        }
+        self.advance();
+        const body = try self.parseBlock();
+        const hidden = "%atomically-dest";
+
+        const destination_type = try self.arena.create(ast.TypeExpr);
+        destination_type.* = .{ .name = "Path", .span = destination.span, .args = &.{} };
+        const bind_destination = try self.newStmt(start.join(destination.span), .{ .let = .{
+            .mutable = false, .constant = false, .name = hidden, .name_span = start, .ty = destination_type, .value = destination,
+        } });
+
+        const fs = try self.newExpr(start, .{ .name = "fs" });
+        const beside = try self.newExpr(start, .{ .name = hidden });
+        const sibling = try self.newExpr(start.join(replace), .{ .method = .{
+            .receiver = fs, .name = "temp_sibling", .name_span = replace, .args = try self.arena.dupe(*ast.Expr, &.{beside}),
+        } });
+        const temporary_span = as_word.join(name_span);
+        const temporary = try self.newExpr(temporary_span, .{ .@"try" = sibling });
+        const bind_temporary = try self.newStmt(temporary_span, .{ .let = .{
+            .mutable = false, .constant = false, .name = name, .name_span = name_span, .ty = null, .value = temporary,
+        } });
+
+        const temporary_path = try self.newExpr(name_span, .{ .name = name });
+        const yes_missing = try self.newExpr(start, .{ .boolean = true });
+        const discard = try self.newExpr(name_span, .{ .method = .{
+            .receiver = temporary_path, .name = "remove", .name_span = name_span, .args = &.{},
+            .named = try self.arena.dupe(ast.NamedArg, &.{.{ .name = "missing_ok", .name_span = start, .value = yes_missing, .span = start }}),
+        } });
+        const discard_block = try self.singleStatementBlock(try self.newStmt(name_span, .{ .expr = discard }));
+        discard_block.deferred_call = .implicit;
+        const cleanup = try self.newStmt(name_span, .{ .deferred = .{ .body = discard_block, .on_error = false } });
+
+        const execute = try self.newStmt(body.span, .{ .expr = try self.newExpr(body.span, .{ .block = body }) });
+        const source = try self.newExpr(name_span, .{ .name = name });
+        const to = try self.newExpr(destination.span, .{ .name = hidden });
+        const overwrite = try self.newExpr(as_word, .{ .boolean = true });
+        const move = try self.newExpr(replace.join(destination.span), .{ .method = .{
+            .receiver = source, .name = "rename", .name_span = replace, .args = &.{},
+            .named = try self.arena.dupe(ast.NamedArg, &.{
+                .{ .name = "to", .name_span = start, .value = to, .span = start },
+                .{ .name = "overwrite", .name_span = start, .value = overwrite, .span = start },
+            }),
+        } });
+        const publish_span = replace.join(as_word);
+        const publish = try self.newStmt(publish_span, .{ .expr = try self.newExpr(publish_span, .{ .@"try" = move }) });
+
+        const scope = try self.arena.create(ast.Block);
+        const whole = start.join(body.span);
+        scope.* = .{ .span = replace.join(body.span), .stmts = try self.arena.dupe(*ast.Stmt, &.{ bind_destination, bind_temporary, cleanup, execute, publish }) };
+        return self.newStmt(whole, .{ .expr = try self.newExpr(scope.span, .{ .block = scope }) });
+    }
+
+    fn findAtomicBinding(self: *const Parser) ?u32 {
+        var probe = self.lex;
+        var token = self.tok;
+        var depth: usize = 0;
+        while (true) : (token = probe.next()) {
+            switch (token.tag) {
+                .ident => if (depth == 0 and std.mem.eql(u8, self.source.slice(token.span), "as")) {
+                    var binding = probe;
+                    if (binding.next().tag == .ident and binding.next().tag == .lbrace) return token.span.start;
+                },
+                .lparen, .lbracket, .lbrace => depth += 1,
+                .rparen, .rbracket, .rbrace => {
+                    if (depth == 0) return null;
+                    depth -= 1;
+                },
+                .semicolon => if (depth == 0) return null,
+                .eof => return null,
+                else => {},
+            }
+        }
     }
 
     fn startsTempdirScope(self: *Parser) bool {
@@ -1474,6 +1576,10 @@ const Parser = struct {
             const expression = try self.parseListMatch(start, value, .statement);
             return self.newStmt(expression.span, .{ .expr = expression });
         }
+        if (self.tok.tag == .lbrace) {
+            const expression = try self.parseRecordMatch(start, value, .statement);
+            return self.newStmt(expression.span, .{ .expr = expression });
+        }
         if (self.startsScalarMatchArm()) {
             const expression = try self.parseScalarMatchArms(start, value, .statement);
             return self.newStmt(expression.span, .{ .expr = expression });
@@ -1625,25 +1731,54 @@ const Parser = struct {
         const start = self.tok.span;
         const value = try self.parseMatchSubject();
         if (self.tok.tag == .lbracket) return self.parseListMatch(start, value, .expression);
+        if (self.tok.tag == .lbrace) return self.parseRecordMatch(start, value, .expression);
         if (self.startsScalarMatchArm()) return self.parseScalarMatchArms(start, value, .expression);
         return self.parseResultValueArms(start, value, .expression);
     }
 
     fn parseListMatch(self: *Parser, start: Span, value: *ast.Expr, context: MatchArmContext) Error!*ast.Expr {
         const pattern = try self.parseListPattern(.match_arm);
+        return self.parseDestructuringMatch(start, value, context, .{ .list = pattern }, pattern.span, null);
+    }
+
+    fn parseRecordMatch(self: *Parser, start: Span, value: *ast.Expr, context: MatchArmContext) Error!*ast.Expr {
+        const open = self.tok.span;
+        const fields = try self.parseBindingFields(null);
+        const pattern = open.join(fields.close);
+        return self.parseDestructuringMatch(start, value, context, .{ .present = pattern }, pattern, fields.fields);
+    }
+
+    fn parseDestructuringMatch(
+        self: *Parser,
+        start: Span,
+        value: *ast.Expr,
+        context: MatchArmContext,
+        pattern: ast.IfPattern,
+        pattern_span: Span,
+        fields: ?[]const ast.BindingField,
+    ) Error!*ast.Expr {
         _ = try self.expect(.fat_arrow, "`=>`");
         const arm = try self.parseMatchArm(context);
         self.skipArmSeparator();
+        const fallback = if (self.isIdent("else")) blk: {
+            self.advance();
+            _ = try self.expect(.fat_arrow, "`=>`");
+            const expression = try self.parseMatchArm(context);
+            self.skipArmSeparator();
+            break :blk try self.singleStatementBlock(try self.newStmt(expression.span, .{ .expr = expression }));
+        } else null;
         const close = try self.expect(.rbrace, "`}`");
         const span = start.join(close.span);
         const matched = try self.newStmt(span, .{ .if_let = .{
-            .pattern = .{ .list = pattern },
+            .pattern = pattern,
             .name = null,
-            .name_span = pattern.span,
+            .name_span = pattern_span,
+            .fields = fields,
             .value = value,
             .then = try self.singleStatementBlock(try self.newStmt(arm.span, .{ .expr = arm })),
-            .otherwise = null,
-            .list_match = true,
+            .otherwise = fallback,
+            .list_match = pattern == .list,
+            .record_match = fields != null,
         } });
         return self.newExpr(span, .{ .if_let_expr = matched });
     }
@@ -1844,7 +1979,23 @@ const Parser = struct {
                     try alternative_arms.append(self.arena, alternative);
                 }
             }
-            if (side == null and wildcard and patterns.items.len == 0 and !saw_else and !self.isIdent("if")) return self.unsupported(self.tok.span, "a standalone wildcard match arm");
+            if (side == null and wildcard and patterns.items.len == 0 and !current_else and !self.isIdent("if")) {
+                const file = self.source.fileAt(constructor_start.start);
+                const input = self.source.text;
+                const prefix = input[file.start..constructor_start.start];
+                const suffix = input[constructor_start.end..file.end];
+                const begin = if (std.mem.lastIndexOfScalar(u8, prefix, '\n')) |line| file.start + line + 1 else file.start;
+                const end = if (std.mem.indexOfScalar(u8, suffix, '\n')) |line| constructor_start.end + line else file.end;
+                const rewritten = try self.diags.fmt("{s}else{s}", .{ input[begin..constructor_start.start], input[constructor_start.end..end] });
+                try self.diags.add(.{
+                    .code = "parse.match-wildcard-arm",
+                    .message = "an unguarded `_` match arm is written `else =>`",
+                    .span = constructor_start,
+                    .label = "write `else` for the catch-all arm",
+                    .note = try self.diags.fmt("write `{s}`", .{std.mem.trim(u8, rewritten, " \t\r\n")}),
+                });
+                saw_else = true;
+            }
             const guard = if (self.isIdent("if")) blk: {
                 if (current_else) {
                     const message = "an `else` match arm takes no guard; write `_ if COND =>` for a guarded arm";
@@ -2875,6 +3026,7 @@ const Parser = struct {
                 const fields = try self.parseBindingFields(null);
                 break :record .{ .binding = .{ .record = fields.fields }, .span = start.join(fields.close) };
             },
+            .lbracket => self.fail("parse.expected-ident", "expected loop binding name", start, "expected loop binding name"),
             else => self.unsupported(self.tok.span, "this `for` binding"),
         };
     }
@@ -5144,6 +5296,7 @@ const Parser = struct {
                 lhs = try self.newExpr(lhs.span.join(ty.span), .{ .is_type = .{ .value = lhs, .ty = ty } });
                 continue;
             }
+            if (self.atomic_binding_at == self.tok.span.start) return lhs;
             if (self.isIdent("as") and min_level <= ast.BinaryOp.mul.level() + 1) {
                 const operator = self.tok.span;
                 self.advance();

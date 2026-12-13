@@ -228,6 +228,10 @@ and 8,192 items) and nothing is live at the end.
   back when the handle closes. The vendored SQLite build lacks Rust XSH's FTS3,
   FTS5, RTree, `dbstat`, `soundex` and `sqlite_stat4`; it rejects double-quoted
   string literals and treats blobs differently under `LIKE`.
+- Atomic replacement: `atomically replace DEST as NAME { BODY }` binds a
+  fresh sibling path for the body. A successful body publishes it by rename
+  after its defers run. Leaving the body early discards the sibling and
+  preserves the destination.
 - Archive creation: `archive.create(dest, root, entries, format, compression:,
   level:, collision:)` writes the named entries under `root` (`p"."` is
   every child) as a TAR with the Rust `tar` crate's GNU headers (zero times
@@ -526,7 +530,7 @@ and 8,192 items) and nothing is live at the end.
   words, speeds, control characters and the `echo`, `raw` and `crnl`
   summaries; `unix.tty()` names the terminal on standard input. A
   descriptor that is not a terminal returns the OS error as an `Err`.
-  The `UnixTtyAttrs` type name is not supported yet.
+  The terminal attribute record is available under the `UnixTtyAttrs` type name.
 - Trust: `net.validate_root_bundle(pem)` checks a PEM root bundle with
   `trust.bundle.check` and returns `Err(NetError.TrustStore {message, status})`
   with XSH's message, or kind `net-ca-certificate` when the script names no

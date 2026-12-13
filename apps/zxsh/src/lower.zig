@@ -5738,7 +5738,7 @@ const Lowerer = struct {
             },
             .collect_stream => |iterable| return self.collectStreamValue(e, iterable),
             .if_let_expr => |branch| {
-                if (branch.kind.if_let.list_match) {
+                if (branch.kind.if_let.list_match and branch.kind.if_let.otherwise == null) {
                     _ = try self.expr(branch.kind.if_let.value);
                     return if (self.typeOf(e) == .unit) ir.none else self.temp(irType(self.typeOf(e)));
                 }

@@ -12088,10 +12088,16 @@ const Machine = struct {
 
     fn captureFailure(self: *Machine) error{OutOfMemory}!CleanupFailure {
         const primary = self.failure.?;
-        const entry_defer_span = if (primary == .result_failure) self.entryDeferSpan() else null;
+        const entry_defer_span = switch (primary) {
+            .result_failure, .command => self.entryDeferSpan(),
+            else => null,
+        };
         const worker = if (primary == .dynamic_unsupported or primary == .null_unwrapped) null else self.parallel_worker;
         const rendered = if (worker == null and primary != .worker_fault)
-            if (entry_defer_span) |span| try self.renderEntryDeferFailure(primary.result_failure, span) else try self.renderFailure()
+            if (primary == .result_failure and entry_defer_span != null)
+                try self.renderEntryDeferFailure(primary.result_failure, entry_defer_span.?)
+            else
+                try self.renderFailure()
         else
             null;
         var frames = std.mem.reverseIterator(self.frames.items);
@@ -19747,7 +19753,7 @@ const Machine = struct {
                     try writeQuoted(&details.writer, arg);
                 }
                 try details.writer.writeByte('\n');
-                if (crossed) {
+                if (crossed or self.entryDeferSpan() != null) {
                     switch (c.kind) {
                         .exited => |code| try w.print("err[runtime.error]: `{s}` exited with status {d}\n", .{ name, code }),
                         .signal => |signal| try w.print("err[runtime.error]: `{s}` was terminated by signal {d}\n", .{ name, signal }),

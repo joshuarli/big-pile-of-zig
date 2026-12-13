@@ -6606,9 +6606,20 @@ const Checker = struct {
             .pipeline => |pipeline| pipeline.stage == .each or pipeline.stage == .tee,
             .sort_pipeline, .name, .int, .boolean, .null, .record, .wait => true,
             .binary => |binary| binary.op.isEquality() or binary.op.isOrdering(),
-            .scalar_match => |match| for (match.arms) |arm| {
-                if (unparen(arm.value).kind != .boolean) break false;
-            } else match.arms.len != 0,
+            .scalar_match => |match| completion: {
+                const has_failure = for (match.arms) |arm| {
+                    const value = unparen(arm.value);
+                    if (value.kind == .block and containsStatement(value.kind.block, failsOrScopesEnv) and diverges(value.kind.block)) break true;
+                } else false;
+                if (has_failure) break :completion for (match.arms) |arm| {
+                    const value = unparen(arm.value);
+                    if (value.kind == .block and literalBlockTail(value.kind.block)) break true;
+                    if (value.kind == .int or value.kind == .boolean) break true;
+                } else false;
+                break :completion for (match.arms) |arm| {
+                    if (unparen(arm.value).kind != .boolean) break false;
+                } else match.arms.len != 0;
+            },
             .call => |call| direct: {
                 if (resultConstructor(tail.kind.expr)) break :direct true;
                 const callee = self.module_funcs[info.module].get(call.callee) orelse break :direct false;
@@ -10130,7 +10141,6 @@ const Checker = struct {
                 try self.err("check.try-context", message, span, message);
             }
         }
-        if (cmd.kind == .run and self.ctx.in_defer and !self.command_spawned) return self.unsupported(span, "a command in a defer block");
         if (cmd.kind == .run and !self.command_spawned) {
             try self.requireEffect(.process, span, "`run` requires the `process` effect");
             switch (propagation) {
@@ -13138,7 +13148,7 @@ const Checker = struct {
             },
             .table_print => |table| return self.tablePrintType(e, table),
             .if_let_expr => |branch| {
-                if (branch.kind.if_let.list_match) {
+                if (branch.kind.if_let.list_match and branch.kind.if_let.otherwise == null) {
                     const subject = unparen(branch.kind.if_let.value);
                     const exits = switch (subject.kind) {
                         .block => |block| diverges(block),
@@ -19626,7 +19636,7 @@ const Checker = struct {
             if (try self.liftImplicitUnitResult(branch.value)) |result| subject = result;
             if (try self.liftFsUnitResult(branch.value)) |result| subject = result;
         }
-        if (branch.list_match and subject == .poison and self.diags.items.items.len == subject_diagnostics) {
+        if (branch.list_match and branch.otherwise == null and subject == .poison and self.diags.items.items.len == subject_diagnostics) {
             const body = switch (unparen(branch.value).kind) {
                 .block => |block| block,
                 .error_context => |scope| scope.body,
@@ -19683,6 +19693,11 @@ const Checker = struct {
             },
             .present => |let_span| blk: {
                 const view = self.facts.table.view();
+                if (branch.record_match) {
+                    const candidate = view.present(subject);
+                    if (view.isRecord(candidate)) break :blk candidate;
+                    return self.unsupportedTypeExpr(branch.value, "a record pattern on this subject");
+                }
                 if (view.isOptional(subject)) break :blk view.present(subject);
                 if (branch.continuation) switch (view.desc(subject)) {
                     .result => |payload| break :blk payload,
@@ -19789,6 +19804,11 @@ const Checker = struct {
                         self.scoped_copied_store = .{ .function = function, .block = branch.then, .subject = subject };
                     }
                 }
+            }
+            if (branch.record_match) {
+                const fields = branch.fields.?;
+                try self.checkBindingFields(fields, item, branch.name_span);
+                try self.declareBindingFields(fields, false, false);
             }
             if (branch.pattern == .list) {
                 const pattern = branch.pattern.list;

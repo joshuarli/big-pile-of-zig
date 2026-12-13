@@ -702,6 +702,7 @@ pub const Stmt = struct {
             otherwise: ?*Block,
             continuation: bool = false,
             list_match: bool = false,
+            record_match: bool = false,
             ty: ?*TypeExpr = null,
         },
         @"while": While,
