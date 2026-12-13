@@ -1049,8 +1049,10 @@ pub const Facts = struct {
     scalar_pattern_variants: std.AutoHashMapUnmanaged(*const ast.Expr, u32) = .empty,
     scalar_dynamic_enums: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, Type) = .empty,
     scalar_type_patterns: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, Type) = .empty,
+    scalar_type_schema_tests: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, Type) = .empty,
     module_keys: std.AutoHashMapUnmanaged(u32, []const []const u8) = .empty,
     constructor_arms: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, ConstructorPayload) = .empty,
+    erased_result_matches: std.AutoHashMapUnmanaged(u32, struct { narrowed: Type, checked: Type }) = .empty,
     scalar_nonerror_facets: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, void) = .empty,
     scalar_error_variants: std.AutoHashMapUnmanaged(*const ast.Expr, u32) = .empty,
     scalar_failure_variants: std.AutoHashMapUnmanaged(*const ast.Expr, struct { family: Type, variant: u32 }) = .empty,
@@ -1562,6 +1564,7 @@ const Checker = struct {
     /// Each module's declared types by name, indexing `type_decls`.
     module_types: []std.StringHashMapUnmanaged(u32) = &.{},
     module_names: []const []const u8 = &.{},
+    template_module: ?u32 = null,
     /// Each module's identity path, which qualifies its type names in
     /// diagnostics as Rust XSH prints them.
     module_paths: []const []const u8 = &.{},
@@ -1681,7 +1684,8 @@ const Checker = struct {
     fn run(self: *Checker, modules: []const Module, order: []const u32) error{OutOfMemory}!void {
         const names = try self.arena.alloc([]const u8, modules.len);
         const paths = try self.arena.alloc([]const u8, modules.len);
-        for (modules, names, paths) |module, *name, *path| {
+        for (modules, names, paths, 0..) |module, *name, *path, index| {
+            if (module.file.embedded_template) self.template_module = @intCast(index);
             name.* = std.fs.path.stem(module.file.absolute);
             path.* = module.file.absolute;
         }
@@ -5444,6 +5448,7 @@ const Checker = struct {
         if (t.args.len == 0) if (try host.standardRecord(t.name, &self.facts.table, self.arena)) |record| return record;
         if (std.mem.eql(u8, t.name, "AssertionError") and t.args.len == 0) return self.facts.table.assertionError(self.arena);
         if (std.mem.eql(u8, t.name, "ProcessError") and t.args.len == 0) return self.facts.table.processError(self.arena);
+        if (t.args.len == 0 and std.mem.eql(u8, t.name, "CodecError")) return @import("host_codec_sequence.zig").errorType(&self.facts.table, self.arena);
         if (t.args.len == 0) if (try @import("archive_codec.zig").namedType(&self.facts.table, self.arena, t.name)) |named| return named;
         if (std.mem.eql(u8, t.name, host_ssh.family_name) and t.args.len == 0) return host_ssh.family(&self.facts.table, self.arena);
         if (std.mem.eql(u8, t.name, sqlite_adapter.family_name) and t.args.len == 0) return sqlite_adapter.family(&self.facts.table, self.arena);
@@ -8972,7 +8977,14 @@ const Checker = struct {
                 subject = self.solver.resolve(subject);
             }
         }
-        const constructed: ?struct { ok: Type, err: Type } = if (hasConstructorArm(match.arms)) switch (self.facts.table.desc(subject)) {
+        const erased_result = subject == .any and hasConstructorArm(match.arms);
+        if (erased_result) {
+            const result_type = try self.facts.table.result(self.arena, .any);
+            try self.facts.erased_result_matches.put(self.arena, expression.id, .{ .narrowed = result_type, .checked = try self.facts.table.result(self.arena, result_type) });
+        }
+        const constructed: ?struct { ok: Type, err: Type } = if (erased_result)
+            .{ .ok = .any, .err = try self.facts.table.errorValue(self.arena) }
+        else if (hasConstructorArm(match.arms)) switch (self.facts.table.desc(subject)) {
             .result => |item| .{ .ok = item, .err = try self.facts.table.errorValue(self.arena) },
             .typed_result => |result| .{ .ok = result.item, .err = result.failure },
             else => {
@@ -8992,14 +9004,20 @@ const Checker = struct {
         @memset(covered, false);
         var joined: ?Type = null;
         for (match.arms) |*arm| {
-            if (constructed != null and (has_else or (ok_covered and err_covered) or (if (arm.constructor) |constructor| (if (constructor.side == .ok) ok_covered else err_covered) else false)))
+            if (constructed != null and (has_else or (!erased_result and ok_covered and err_covered) or (if (arm.constructor) |constructor| (if (constructor.side == .ok) ok_covered else err_covered) else false)))
                 return self.unsupportedTypeExpr(expression, "an unreachable match arm");
             try self.pushScope();
             defer self.popScope();
             if (arm.type_pattern) |pattern| {
                 const ty = try self.resolveType(pattern);
                 if (ty == .poison) return .poison;
-                if (constructed != null or subject != .any or !ty.isScalar()) return self.unsupportedTypeExpr(expression, "this match type pattern");
+                const view = self.facts.table.view();
+                const desc = view.desc(ty);
+                const schema = ty == .erased_record or desc == .list or desc == .map;
+                if (constructed != null or subject != .any or (!ty.isScalar() and ty != .null and !schema) or (schema and heldNominal(view, ty, 0) != null)) {
+                    return self.unsupportedTypeExpr(expression, "this match type pattern");
+                }
+                if (schema) try self.facts.scalar_type_schema_tests.put(self.arena, arm, try self.facts.table.result(self.arena, ty));
                 try self.facts.scalar_type_patterns.put(self.arena, arm, ty);
             }
             if (arm.constructor) |constructor| {
@@ -9205,7 +9223,7 @@ const Checker = struct {
         if (statement) return .unit;
         if (partial) return value_type;
         if (constructed != null) {
-            if (!has_else and !(ok_covered and err_covered)) return self.nonExhaustiveValueMatch(expression, match.subject.span);
+            if (!has_else and (erased_result or !(ok_covered and err_covered))) return self.nonExhaustiveValueMatch(expression, match.subject.span);
             return value_type;
         }
         if (mixed_error_families) return if (has_else) .poison else self.nonExhaustiveValueMatch(expression, match.subject.span);
@@ -9422,6 +9440,7 @@ const Checker = struct {
         const index = switch (value.kind) {
             .name => |name| self.module_types[self.module].get(name) orelse {
                 if (std.mem.eql(u8, name, "AssertionError")) return try self.facts.table.assertionError(self.arena);
+                if (std.mem.eql(u8, name, "CodecError")) return try @import("host_codec_sequence.zig").errorType(&self.facts.table, self.arena);
                 if (std.mem.eql(u8, name, host_net.family_name)) return try host_net.family(&self.facts.table, self.arena);
                 if (std.mem.eql(u8, name, sqlite_adapter.family_name)) return try sqlite_adapter.family(&self.facts.table, self.arena);
                 return null;
@@ -13201,7 +13220,7 @@ const Checker = struct {
                 try self.condition(i.cond, "check.if-condition");
                 const diagnostics_start = self.diags.items.items.len;
                 const want = if (result_expected) |ty|
-                    if (ty.isScalar() or self.facts.table.view().isUnion(ty) or self.isList(ty) or (self.facts.table.view().isRecord(ty) and spreadBlockTail(i.then) and spreadBlockTail(i.otherwise)) or self.facts.table.view().nominal(self.facts.table.view().present(ty)) != null or self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result or self.facts.table.desc(ty) == .callable or self.facts.table.desc(ty) == .enumeration) ty else self.guardedOptionalExpectation(i.cond, ty)
+                    if (ty == .any or ty.isScalar() or self.facts.table.view().isUnion(ty) or self.isList(ty) or (self.facts.table.view().isRecord(ty) and spreadBlockTail(i.then) and spreadBlockTail(i.otherwise)) or self.facts.table.view().nominal(self.facts.table.view().present(ty)) != null or self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result or self.facts.table.desc(ty) == .callable or self.facts.table.desc(ty) == .enumeration) ty else self.guardedOptionalExpectation(i.cond, ty)
                 else null;
                 if (expected) |ty| try self.expectEmptyMapTail(i.then, ty);
                 const then_expected = want orelse try self.reverseResultExpectation(i.then, i.otherwise);
@@ -15382,6 +15401,7 @@ const Checker = struct {
             try self.checkUncheckedJsonOutput(e.span, expected, if (propagated) .propagated else .result);
             try self.checkArgAs(if (m.args.len == 1) m.args[0] else m.named[0].value, .str);
             self.facts.builtins[e.id] = .json_decode;
+            _ = try @import("host_codec_sequence.zig").errorType(&self.facts.table, self.arena);
             return self.facts.table.result(self.arena, .any);
         }
         if (m.receiver.kind == .name and std.mem.eql(u8, m.receiver.kind.name, "json") and
@@ -17713,7 +17733,7 @@ const Checker = struct {
                 try self.spellHostRequireHelp(diagnostic);
             }
         }
-        if (self.diags.items.items.len != before) return result;
+        if (self.diags.items.items.len != before) return if (signature.failure == .codec) .poison else result;
         if (signature.forbidsPure() and self.ctx.kind == .pure) {
             const message = if (method) "effectful method is not allowed in pure functions" else "effectful module API is not allowed in pure functions";
             try self.diags.add(.{ .phase = phase_purity, .code = "check.pure-effect", .message = message, .span = e.span, .label = message });
@@ -18001,6 +18021,14 @@ const Checker = struct {
 
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, result_expected: ?Type) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
+        if (std.mem.eql(u8, module, "template") and std.mem.eql(u8, m.name, "render")) {
+            if (self.template_module) |index| {
+                const target = self.exportedFunc(index, m.name).?;
+                const result = try self.checkCall(e, target, m.args, m.named, null, if (propagated) null else result_expected);
+                self.facts.builtins[e.id] = .module_call;
+                return result;
+            }
+        }
         if (std.mem.eql(u8, module, "fs") and std.mem.eql(u8, m.name, "write")) {
             return self.rejectRemovedFsWrite(e, m.args, m.named, propagated);
         }
@@ -19887,10 +19915,7 @@ const Checker = struct {
                 var family = item;
                 if (pattern.family) |written| {
                     const named = try self.errorFamilyReceiver(written);
-                    if (named == null and unparen(written).kind == .name and std.mem.eql(u8, unparen(written).kind.name, "CodecError")) {
-                        return self.unsupportedTypeExpr(written, "a `CodecError` variant pattern");
-                    }
-                    if (named == null or errorVariantIndex(view.desc(named.?).error_family, pattern.name) == null) {
+                    if (named == null or errorVariantIndex(self.facts.table.desc(named.?).error_family, pattern.name) == null) {
                         try self.err("check.pattern-constructor", "unknown error variant pattern", pattern.span.?, "unknown error variant pattern");
                         return .poison;
                     }
@@ -19900,7 +19925,7 @@ const Checker = struct {
                         return .poison;
                     }
                 }
-                const descriptor = view.desc(family);
+                const descriptor = self.facts.table.desc(family);
                 if (descriptor != .error_family) return self.unsupportedTypeExpr(branch.value, "this error variant subject");
                 const index = errorVariantIndex(descriptor.error_family, pattern.name) orelse return self.unsupportedTypeExpr(branch.value, "this error match pattern");
                 var fields: std.ArrayList(BindingField) = .empty;

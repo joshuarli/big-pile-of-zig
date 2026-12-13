@@ -425,7 +425,8 @@ and 8,192 items) and nothing is live at the end.
   can supply the schema for `value.require()`. An explicit schema can name a
   union of scalar types. The Result from `.require(Schema)` can be stored,
   matched or propagated with `?`. Nested records, lists and optional fields
-  are checked.
+  are checked. Collection type patterns inspect the stored elements.
+  Wire-enum conversion is available through `.require(Schema)`.
   A string key with `in` or `not in` tests whether the record has that field.
   On a checked record, a constant string key for a known field preserves
   its declared type through indexing and `.get(key)`. The method returns
@@ -994,6 +995,14 @@ returns a `Result[Str]`. It encodes compatible scalars, lists, sets and
 objects; object keys are sorted, and `pretty: true` adds two-space
 indentation. Unsupported dynamic values and non-finite floats return a
 codec error.
+The `codec.decode_all`, `codec.decode_all_bytes`, and `codec.read_all`
+calls deliver JSON Lines, YAML documents, and CSV or TSV rows as streams.
+Each item is a `Result[Any, CodecError]`. Invalid JSON lines and CSV or
+TSV rows can be followed by valid items. A malformed YAML document or
+table header ends the stream. `codec.read_all` opens a separate reader
+for each call and includes the input path in codec errors.
+`template.render(source, data)` parses the whole template before
+rendering. Syntax and render errors carry the source line and column.
 The `table.print` stage renders lists of records. It accepts an optional
 `columns` list, leaves missing fields blank, and wraps cells to fit
 the terminal width. It evaluates the source before its options.

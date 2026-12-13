@@ -1444,6 +1444,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const dst = s.typeOf(inst.a) orelse return "bad Any requirement";
             const desc = s.table().desc(dst);
             const source = s.typeOf(inst.b) orelse return "bad Any requirement";
+            const mode = std.enums.fromInt(ir.SchemaCheck, inst.c) orelse return "bad Any requirement";
+            if (mode == .type_pattern and desc != .result) return "bad Any requirement";
             const failure = s.table().desc(source) == .failure or s.table().desc(source) == .error_family;
             if ((!s.is(inst.b, .any) and !s.is(inst.b, .erased_record) and !failure) or dst == .unit or s.table().isOpaqueReference(dst) or module_references[@intFromEnum(dst)] or (desc == .result and desc.result == .unit) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad Any requirement";
             break :blk;

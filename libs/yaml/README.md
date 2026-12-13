@@ -482,9 +482,12 @@ the test that shows yaml.zig holds up. `zig build security` runs them.
 - `Stream.next` frames documents from a `std.Io.Reader` using the donor's
   document-cut rules, so directives, quoted scalars, block scalars and `---`
   and `...` markers stay with the right document. It holds at most one
-  document plus lookahead under `max_input_bytes`. A malformed document is
-  delivered as an error item after earlier documents, after which the stream
-  stops, matching `codec.decode_all("yaml")`.
+  document and lookahead. Each document is subject to `max_input_bytes`,
+  and the input stream is capped at 256 MiB. `next` retains values for
+  the stream's lifetime. `nextAlloc` allocates each value and diagnostic
+  in a caller-owned document arena so callers can release them sooner.
+  A malformed document, including invalid UTF-8, is delivered as an
+  error item after earlier documents. The stream then stops.
 - `encode` writes one document with keys sorted, YAML-1.1-typed strings
   quoted, and bytes as `!!binary` base64. A value this layer cannot represent
   fails instead of being silently coerced.

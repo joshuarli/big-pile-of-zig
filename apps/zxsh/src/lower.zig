@@ -6834,6 +6834,17 @@ const Lowerer = struct {
         const result = self.typeOf(expression);
         const dst = if (result == .unit) ir.none else try self.temp(result);
         const matched = try self.expr(match.subject);
+        const erased_result = self.facts.erased_result_matches.get(expression.id);
+        const checked_result = if (erased_result) |plan| blk: {
+            const slot = try self.temp(plan.checked);
+            try self.emit(.{ .op = .any_require, .a = slot, .b = matched, .span = try self.spanPair(match.subject.span, match.subject.span) });
+            break :blk slot;
+        } else null;
+        const rejected_result = if (checked_result) |result_slot| blk: {
+            const failed = try self.temp(.bool);
+            try self.emit(.{ .op = .is_result_fail, .a = failed, .b = result_slot });
+            break :blk failed;
+        } else null;
         const skips = try self.arena.alloc(u32, match.arms.len);
         var emitted_skips: usize = 0;
         for (match.arms, 0..) |*arm, index| {
@@ -6841,15 +6852,37 @@ const Lowerer = struct {
             const facets = self.facts.scalar_error_facets.get(arm);
             const dynamic_enum = self.facts.scalar_dynamic_enums.get(arm);
             const dynamic_type = self.facts.scalar_type_patterns.get(arm);
-            const constructed = if (arm.constructor != null) try self.constructorArm(arm, matched, dst == ir.none or index + 1 < match.arms.len) else null;
+            var erased_skip: ?u32 = null;
+            const constructed = if (arm.constructor != null) blk: {
+                const source = if (erased_result) |plan| value: {
+                    const test_at = self.here();
+                    try self.emit(.{ .op = .branch, .a = rejected_result.?, .b = test_at + 1, .c = test_at + 2 });
+                    erased_skip = self.here();
+                    try self.emit(.{ .op = .jump });
+                    const narrowed = try self.temp(plan.narrowed);
+                    try self.emit(.{ .op = .result_value, .a = narrowed, .b = checked_result.?, .span = try self.spanPair(match.subject.span, match.subject.span) });
+                    break :value narrowed;
+                } else matched;
+                break :blk try self.constructorArm(arm, source, erased_result != null or dst == ir.none or index + 1 < match.arms.len);
+            } else null;
             const subject = if (constructed) |value| value.subject else matched;
             const subject_type = self.slots.items[subject];
             const narrowed_subject = if (dynamic_enum) |ty| try self.temp(ty) else subject;
             const needs_test = !arm.wildcard and (arm.pattern != null or variant != null or facets != null) and (arm.constructor != null or dynamic_enum != null or dst == ir.none or index + 1 < match.arms.len);
+            const schema_match = if (self.facts.scalar_type_schema_tests.get(arm)) |result_type| try self.temp(result_type) else null;
             const branch: ?u32 = if (self.facts.scalar_nonerror_facets.contains(arm)) blk: {
                 const skip = self.here();
                 try self.emit(.{ .op = .jump });
                 break :blk skip;
+            } else if (schema_match) |checked| test_schema: {
+                try self.emit(.{ .op = .any_require, .a = checked, .b = subject, .c = @intFromEnum(ir.SchemaCheck.type_pattern), .span = try self.spanPair(arm.type_pattern.?.span, match.subject.span) });
+                const failed = try self.temp(.bool);
+                try self.emit(.{ .op = .is_result_fail, .a = failed, .b = checked });
+                const test_at = self.here();
+                try self.emit(.{ .op = .branch, .a = failed, .b = test_at + 1, .c = test_at + 2 });
+                const skip = self.here();
+                try self.emit(.{ .op = .jump });
+                break :test_schema skip;
             } else if (dynamic_type) |ty| test_type: {
                 const matches = try self.temp(.bool);
                 try self.emit(.{ .op = .is_type, .a = matches, .b = subject, .c = @intFromEnum(ty) });
@@ -6985,7 +7018,11 @@ const Lowerer = struct {
             if (self.facts.scalar_match_bindings.get(arm)) |ref| {
                 const bound = if (dynamic_type) |ty| narrowed: {
                     const slot = try self.temp(ty);
-                    try self.emit(.{ .op = .any_require, .a = slot, .b = subject, .span = try self.spanPair(arm.type_pattern.?.span, match.subject.span) });
+                    if (schema_match) |checked| {
+                        try self.emit(.{ .op = .result_value, .a = slot, .b = checked, .span = try self.spanPair(arm.type_pattern.?.span, match.subject.span) });
+                    } else {
+                        try self.emit(.{ .op = .any_require, .a = slot, .b = subject, .span = try self.spanPair(arm.type_pattern.?.span, match.subject.span) });
+                    }
                     break :narrowed slot;
                 } else subject;
                 try self.write(ref, bound);
@@ -7059,6 +7096,7 @@ const Lowerer = struct {
                 }
             }
             if (branch) |at| self.patchTarget(at, self.here());
+            if (erased_skip) |at| self.patchTarget(at, self.here());
             if (guard_branch) |at| self.body.items[at].c = self.here();
             if (constructed) |value| {
                 if (value.side_branch) |at| {
@@ -7074,7 +7112,7 @@ const Lowerer = struct {
                     const constructor = arm.constructor orelse break true;
                     sides[@intFromEnum(constructor.side)] = true;
                 }
-            } else sides[0] and sides[1];
+            } else erased_result == null and sides[0] and sides[1];
             if (!catches_all) try self.emit(.{ .op = .match_no_arm, .span = try self.span(expression.span) });
         }
         for (skips[0..emitted_skips]) |skip| self.patchTarget(skip, self.here());

@@ -537,6 +537,8 @@ pub const ProcessCall = enum(u32) { pid, cancel, kill, kill_group, current_pid, 
 pub const process_signal_given: u32 = 1;
 pub const process_grace_given: u32 = 2;
 
+pub const SchemaCheck = enum(u32) { require, type_pattern };
+
 pub const Inst = struct {
     op: Op,
     checkpoint: bool = false,

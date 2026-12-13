@@ -1,6 +1,5 @@
 const std = @import("std");
 const common = @import("common.zig");
-const stream = @import("zero_allocs/stream.zig");
 const writer = @import("writer.zig");
 
 pub const Format = enum { csv, tsv };
@@ -83,90 +82,118 @@ pub const Document = struct {
     }
 };
 
-/// Rejects quote misuse before the streaming parser writes a field, since the
-/// donor's zero-allocation writer assumes well-formed quoting.
-fn validateQuotes(input: []const u8, delim: u8) Error!void {
-    var quoted = false;
-    var i: usize = 0;
-    while (i < input.len) {
-        const byte = input[i];
-        if (quoted) {
-            if (byte != '"') {
-                i += 1;
+pub const Rows = struct {
+    text: []const u8,
+    format: Format,
+    delimiter: u8,
+    index: usize = 0,
+
+    /// Input is UTF-8 and delimiter policy has already been validated by the caller.
+    pub fn init(text: []const u8, format: Format, delimiter: u8) Rows {
+        return .{ .text = text, .format = format, .delimiter = delimiter };
+    }
+
+    pub const Problem = struct { message: []const u8, offset: ?usize = null };
+
+    pub const Row = union(enum) { fields: []const Field, malformed: Problem };
+
+    /// Skips blank lines. Parsed fields can borrow input or storage in the
+    /// caller's scratch arena. A malformed row leaves this decoder at its error.
+    pub fn next(self: *Rows, scratch: std.mem.Allocator) error{OutOfMemory}!?Row {
+        while (self.atTerminator()) self.skipTerminator();
+        if (self.index == self.text.len) return null;
+        const parsed = try self.row(scratch);
+        return parsed;
+    }
+
+    fn atTerminator(self: *const Rows) bool {
+        return self.index < self.text.len and (self.text[self.index] == '\n' or self.text[self.index] == '\r');
+    }
+
+    fn skipTerminator(self: *Rows) void {
+        if (self.text[self.index] == '\r' and self.index + 1 < self.text.len and self.text[self.index + 1] == '\n') self.index += 1;
+        self.index += 1;
+    }
+
+    fn row(self: *Rows, scratch: std.mem.Allocator) error{OutOfMemory}!Row {
+        var fields: std.ArrayList(Field) = .empty;
+        while (true) {
+            const field = switch (self.format) {
+                .csv => switch (try self.csvField(scratch)) {
+                    .text => |text| text,
+                    .malformed => |problem| return .{ .malformed = problem },
+                },
+                .tsv => try self.tsvField(scratch),
+            };
+            try fields.append(scratch, field);
+            if (self.index >= self.text.len) break;
+            if (self.text[self.index] == self.delimiter) {
+                self.index += 1;
                 continue;
             }
-            if (i + 1 < input.len and input[i + 1] == '"') {
-                i += 2;
+            self.skipTerminator();
+            break;
+        }
+        return .{ .fields = try fields.toOwnedSlice(scratch) };
+    }
+
+    fn csvField(self: *Rows, scratch: std.mem.Allocator) error{OutOfMemory}!union(enum) { text: []const u8, malformed: Problem } {
+        if (self.index < self.text.len and self.text[self.index] == '"') {
+            self.index += 1;
+            var out: std.ArrayList(u8) = .empty;
+            while (true) {
+                if (self.index >= self.text.len) return .{ .malformed = .{ .message = "unterminated quoted field" } };
+                const byte = self.text[self.index];
+                self.index += 1;
+                if (byte != '"') {
+                    try out.append(scratch, byte);
+                    continue;
+                }
+                if (self.index < self.text.len and self.text[self.index] == '"') {
+                    try out.append(scratch, '"');
+                    self.index += 1;
+                    continue;
+                }
+                break;
+            }
+            if (self.index < self.text.len and self.text[self.index] != self.delimiter and !self.atTerminator()) {
+                return .{ .malformed = .{ .message = "unexpected character after a quoted field", .offset = self.index } };
+            }
+            const text = try out.toOwnedSlice(scratch);
+            return .{ .text = text };
+        }
+        const start = self.index;
+        while (self.index < self.text.len and self.text[self.index] != self.delimiter and !self.atTerminator()) : (self.index += 1) {
+            if (self.text[self.index] == '"') return .{ .malformed = .{ .message = "unexpected quote in an unquoted field", .offset = self.index } };
+        }
+        return .{ .text = self.text[start..self.index] };
+    }
+
+    fn tsvField(self: *Rows, scratch: std.mem.Allocator) error{OutOfMemory}!Field {
+        const start = self.index;
+        while (self.index < self.text.len and self.text[self.index] != self.delimiter and !self.atTerminator()) self.index += 1;
+        const raw = self.text[start..self.index];
+        if (std.mem.eql(u8, raw, "\\N")) return null;
+        if (std.mem.indexOfScalar(u8, raw, '\\') == null) return raw;
+        var out: std.ArrayList(u8) = .empty;
+        var at: usize = 0;
+        while (at < raw.len) : (at += 1) {
+            if (raw[at] != '\\' or at + 1 == raw.len) {
+                try out.append(scratch, raw[at]);
                 continue;
             }
-            quoted = false;
-            i += 1;
-            if (i < input.len and input[i] != delim and
-                input[i] != '\n' and input[i] != '\r') return error.Syntax;
-            continue;
+            at += 1;
+            try out.append(scratch, switch (raw[at]) {
+                't' => '\t',
+                'n' => '\n',
+                'r' => '\r',
+                else => raw[at],
+            });
         }
-        if (byte == '"') {
-            if (i != 0 and input[i - 1] != delim and input[i - 1] != '\n' and input[i - 1] != '\r') {
-                return error.Syntax;
-            }
-            quoted = true;
-        }
-        i += 1;
+        const text = try out.toOwnedSlice(scratch);
+        return text;
     }
-    if (quoted) return error.Syntax;
-}
-
-fn mapReadError(err: anyerror) Error {
-    return switch (err) {
-        error.UnexpectedEndOfFile,
-        error.QuotePrematurelyTerminated,
-        error.UnexpectedQuote,
-        error.InvalidLineEnding,
-        error.EndOfStream,
-        => error.Syntax,
-        error.InternalLimitReached => error.Limit,
-        error.OutOfMemory => error.OutOfMemory,
-        error.ReadFailed => error.ReadFailed,
-        error.WriteFailed => error.WriteFailed,
-        else => error.Internal,
-    };
-}
-
-fn tsvUnescape(alloc: std.mem.Allocator, text: []const u8, format: Format) Error!Field {
-    if (format != .tsv) {
-        const copy = try alloc.dupe(u8, text);
-        return copy;
-    }
-    if (std.mem.eql(u8, text, "\\N")) return null;
-    if (std.mem.indexOfScalar(u8, text, '\\') == null) {
-        const copy = try alloc.dupe(u8, text);
-        return copy;
-    }
-    var out: std.Io.Writer.Allocating = .init(alloc);
-    errdefer out.deinit();
-    var i: usize = 0;
-    while (i < text.len) : (i += 1) {
-        if (text[i] == '\\' and i + 1 < text.len) {
-            i += 1;
-            switch (text[i]) {
-                't' => try out.writer.writeByte('\t'),
-                'n' => try out.writer.writeByte('\n'),
-                'r' => try out.writer.writeByte('\r'),
-                '\\' => try out.writer.writeByte('\\'),
-                else => try out.writer.writeByte(text[i]),
-            }
-        } else {
-            try out.writer.writeByte(text[i]);
-        }
-    }
-    const value = try out.toOwnedSlice();
-    return value;
-}
-
-fn appendField(fields: *std.ArrayList(Field), alloc: std.mem.Allocator, field: Field) Error!void {
-    errdefer if (field) |text| alloc.free(text);
-    try fields.append(alloc, field);
-}
+};
 
 /// Decodes a complete CSV or TSV document into records. Input is validated as
 /// strict UTF-8 before any record is delivered, matching XSH's Encoding error.
@@ -180,70 +207,44 @@ pub fn decode(
     try validateOptions(options);
     if (input.len > options.max_input_bytes) return error.Limit;
     if (!std.unicode.utf8ValidateSlice(input)) return error.Encoding;
-    try validateQuotes(input, options.effectiveDelimiter().?);
-
     var records: std.ArrayList(Record) = .empty;
     errdefer {
         for (records.items) |record| record.deinit(alloc);
         records.deinit(alloc);
     }
 
-    var field_values: std.ArrayList(Field) = .empty;
-    defer field_values.deinit(alloc);
-
-    const reader = std.Io.Reader.fixed(input);
-    var parser = stream.init(reader, std.Io.Writer, .{
-        .column_delim = options.effectiveDelimiter().?,
-    });
-
-    var widths: ?usize = null;
+    var scratch = std.heap.ArenaAllocator.init(alloc);
+    defer scratch.deinit();
+    const bom = "\xef\xbb\xbf";
+    const payload = if (std.mem.startsWith(u8, input, bom)) input[bom.len..] else input;
+    var rows = Rows.init(payload, options.format, options.effectiveDelimiter().?);
+    var width: ?usize = null;
     var header: ?Record = null;
     defer if (header) |h| h.deinit(alloc);
 
-    while (!parser.done()) {
-        var field_writer: std.Io.Writer.Allocating = .init(alloc);
-        defer field_writer.deinit();
-        parser.next(&field_writer.writer) catch |err| return mapReadError(err);
-        const text = try field_writer.toOwnedSlice();
-        errdefer alloc.free(text);
-        const field = try tsvUnescape(alloc, text, options.format);
-        alloc.free(text);
-        try appendField(&field_values, alloc, field);
-
-        if (!parser.atRowEnd()) continue;
-
-        const fields = try alloc.dupe(Field, field_values.items);
-        field_values.clearRetainingCapacity();
-        var record = Record{ .fields = fields };
-        errdefer record.deinit(alloc);
-
-        if (widths) |width| {
-            if (width != fields.len) return error.Syntax;
-        } else {
-            widths = fields.len;
-        }
+    while (try rows.next(scratch.allocator())) |item| {
+        defer _ = scratch.reset(.retain_capacity);
+        const borrowed = switch (item) {
+            .fields => |fields| fields,
+            .malformed => return error.Syntax,
+        };
+        if (width) |expected| {
+            if (expected != borrowed.len) return error.Syntax;
+        } else width = borrowed.len;
 
         if (options.headers and header == null) {
-            for (fields, 0..) |name, i| {
+            for (borrowed, 0..) |name, i| {
                 if (name == null) return error.Syntax;
-                for (fields[0..i]) |previous| {
+                for (borrowed[0..i]) |previous| {
                     if (std.mem.eql(u8, previous.?, name.?)) return error.DuplicateKey;
                 }
             }
-            header = record;
-            continue;
+            header = try ownRow(alloc, borrowed);
+        } else {
+            const record = try ownRow(alloc, borrowed);
+            errdefer record.deinit(alloc);
+            try records.append(alloc, record);
         }
-        try records.append(alloc, record);
-    }
-
-    if (field_values.items.len != 0) {
-        const fields = try alloc.dupe(Field, field_values.items);
-        const record = Record{ .fields = fields };
-        if (widths != null and widths.? != fields.len) {
-            record.deinit(alloc);
-            return error.Syntax;
-        }
-        try records.append(alloc, record);
     }
 
     var columns: []Field = &.{};
@@ -261,6 +262,18 @@ pub fn decode(
         .columns = columns,
         .records = try records.toOwnedSlice(alloc),
     };
+}
+
+fn ownRow(alloc: std.mem.Allocator, borrowed: []const Field) Error!Record {
+    const fields = try alloc.alloc(Field, borrowed.len);
+    errdefer alloc.free(fields);
+    var filled: usize = 0;
+    errdefer for (fields[0..filled]) |field| if (field) |text| alloc.free(text);
+    for (borrowed, fields) |field, *copy| {
+        copy.* = if (field) |text| try alloc.dupe(u8, text) else null;
+        filled += 1;
+    }
+    return .{ .fields = fields };
 }
 
 fn needsQuoting(field: []const u8, options: Options) bool {

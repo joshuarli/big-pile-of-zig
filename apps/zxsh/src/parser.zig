@@ -1791,8 +1791,13 @@ const Parser = struct {
             } else {
                 while (true) {
                     if (self.isIdent("_")) {
-                        wildcard = true;
                         self.advance();
+                        if (self.isIdent("is") and patterns.items.len == 0) {
+                            self.advance();
+                            type_pattern = try self.parseType();
+                            break;
+                        }
+                        wildcard = true;
                     } else {
                         const pattern = if (self.tok.tag == .minus) negative: {
                             const sign = self.tok.span;

@@ -21,6 +21,7 @@ pub const Error = error{
 
 pub const Kind = enum {
     syntax,
+    encoding,
     duplicate_key,
     unsupported_value,
     overflow,
@@ -30,6 +31,7 @@ pub const Kind = enum {
     pub fn name(k: Kind) []const u8 {
         return switch (k) {
             .syntax => "Syntax",
+            .encoding => "Encoding",
             .duplicate_key => "DuplicateKey",
             .unsupported_value => "UnsupportedValue",
             .overflow => "Overflow",
@@ -44,6 +46,7 @@ pub const Diagnostics = struct {
     message: []const u8 = "",
     line: usize = 0,
     column: usize = 0,
+    offset: ?usize = null,
 };
 
 pub const Options = struct {
@@ -76,7 +79,7 @@ pub const Value = union(enum) {
 };
 
 fn fail(d: *Diagnostics, kind: Kind, err: Error, message: []const u8, mark: Diagnostic.Mark) Error {
-    d.* = .{ .kind = kind, .message = message, .line = mark.line, .column = mark.column };
+    d.* = .{ .kind = kind, .message = message, .line = mark.line, .column = mark.column, .offset = mark.offset };
     return err;
 }
 
@@ -263,7 +266,7 @@ pub fn decode(allocator: Allocator, text: []const u8, options: Options, diag: *D
 }
 
 /// One delivered sequence item: either a value or the XSH error kind that
-/// stopped its document. Values point into the stream's arena.
+/// stopped its document.
 pub const Item = struct {
     index: usize,
     value: ?Value = null,
@@ -281,6 +284,10 @@ pub const Stream = struct {
     eof: bool = false,
     terminal: bool = false,
     index: usize = 0,
+    diagnostic: Diagnostics = .{},
+    offset: usize = 0,
+    line: usize = 0,
+    bytes_read: usize = 0,
 
     pub fn init(allocator: Allocator, reader: *std.Io.Reader, options: Options) Stream {
         return .{ .arena = .init(allocator), .reader = reader, .options = options };
@@ -292,56 +299,102 @@ pub const Stream = struct {
         s.* = undefined;
     }
 
+    /// Values and diagnostics remain live until the stream is closed.
     pub fn next(s: *Stream) Error!?Item {
-        if (s.terminal) return null;
-        if (s.eof and s.buffer.items.len == 0) return null;
+        return s.nextAlloc(s.arena.allocator());
+    }
 
-        var cut: ?usize = null;
-        while (cut == null and !s.eof) {
-            var chunk: [8192]u8 = undefined;
-            const count = s.reader.readSliceShort(&chunk) catch return error.Io;
-            if (count == 0) {
-                s.eof = true;
-                break;
+    /// Allocates the item's value and diagnostic in the caller's document arena.
+    pub fn nextAlloc(s: *Stream, document_arena: Allocator) Error!?Item {
+        var frame_arena = std.heap.ArenaAllocator.init(s.arena.child_allocator);
+        defer frame_arena.deinit();
+        const scratch = frame_arena.allocator();
+        while (true) {
+            if (s.terminal) return null;
+            if (s.eof and s.buffer.items.len == 0) return null;
+
+            _ = frame_arena.reset(.retain_capacity);
+            var cut: ?usize = if (s.buffer.items.len != 0) try findCut(scratch, s.buffer.items[0..lastBreak(s.buffer.items)]) else null;
+            while (cut == null and !s.eof) {
+                var chunk: [8192]u8 = undefined;
+                const count = s.reader.readSliceShort(&chunk) catch return error.Io;
+                if (count == 0) {
+                    s.eof = true;
+                    break;
+                }
+                s.bytes_read += count;
+                if (s.bytes_read > 256 * 1024 * 1024) return error.Limit;
+                if (s.buffer.items.len > s.options.max_input_bytes) return error.Limit;
+                try s.buffer.appendSlice(s.arena.child_allocator, chunk[0..count]);
+                cut = try findCut(scratch, s.buffer.items[0..lastBreak(s.buffer.items)]);
             }
-            if (count > s.options.max_input_bytes - s.buffer.items.len) return error.Limit;
-            try s.buffer.appendSlice(s.arena.child_allocator, chunk[0..count]);
-            cut = try findCut(s.arena.allocator(), s.buffer.items[0..lastBreak(s.buffer.items)]);
-        }
-        if (cut == null and s.eof) cut = try findCut(s.arena.allocator(), s.buffer.items);
+            if (cut == null and s.eof) cut = try findCut(scratch, s.buffer.items);
 
-        var text: []const u8 = undefined;
-        if (cut) |end| {
-            text = try s.arena.allocator().dupe(u8, s.buffer.items[0..end]);
-            const left = s.buffer.items.len - end;
-            std.mem.copyForwards(u8, s.buffer.items[0..left], s.buffer.items[end..]);
-            s.buffer.shrinkRetainingCapacity(left);
-        } else {
-            if (s.buffer.items.len == 0) return null;
-            text = try s.arena.allocator().dupe(u8, s.buffer.items);
-            s.buffer.clearRetainingCapacity();
-        }
+            var text: []const u8 = undefined;
+            if (cut) |end| {
+                text = try scratch.dupe(u8, s.buffer.items[0..end]);
+                const left = s.buffer.items.len - end;
+                std.mem.copyForwards(u8, s.buffer.items[0..left], s.buffer.items[end..]);
+                s.buffer.shrinkRetainingCapacity(left);
+            } else {
+                if (s.buffer.items.len == 0) return null;
+                text = try scratch.dupe(u8, s.buffer.items);
+                s.buffer.clearRetainingCapacity();
+            }
 
-        s.index += 1;
-        if (s.index > s.options.max_items) {
-            s.terminal = true;
-            return .{ .index = s.index, .kind = .limit };
-        }
-        var diag: Diagnostics = .{};
-        const value = decode(s.arena.allocator(), text, s.options, &diag) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            error.Io => return error.Io,
-            else => {
+            if (text.len > s.options.max_input_bytes) return error.Limit;
+            if (invalidUtf8(text)) |offset| {
+                s.index += 1;
                 s.terminal = true;
-                return .{ .index = s.index, .kind = diag.kind };
-            },
-        };
-        return .{ .index = s.index, .value = value };
+                s.diagnostic = .{ .kind = .encoding, .message = "invalid UTF-8", .offset = s.offset + offset };
+                return .{ .index = s.index, .kind = .encoding };
+            }
+            if (!documents.hasDocument(text)) {
+                s.offset += text.len;
+                s.line += std.mem.count(u8, text, "\n");
+                if (s.eof and s.buffer.items.len == 0) return null;
+                continue;
+            }
+            s.index += 1;
+            if (s.index > s.options.max_items) {
+                s.terminal = true;
+                return .{ .index = s.index, .kind = .limit };
+            }
+            const value = decode(document_arena, text, s.options, &s.diagnostic) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                error.Io => return error.Io,
+                else => {
+                    s.terminal = true;
+                    if (s.diagnostic.offset) |offset| s.diagnostic.offset = s.offset + offset;
+                    s.diagnostic.line += s.line + 1;
+                    s.diagnostic.column += 1;
+                    if (std.mem.eql(u8, s.diagnostic.message, "a flow sequence's entries need a ',' between them, and a ']' after")) {
+                        s.diagnostic.message = "syntax error: did not find expected ',' or ']'";
+                    }
+                    return .{ .index = s.index, .kind = s.diagnostic.kind };
+                },
+            };
+            s.offset += text.len;
+            s.line += std.mem.count(u8, text, "\n");
+            return .{ .index = s.index, .value = value };
+        }
     }
 };
 
+fn invalidUtf8(text: []const u8) ?usize {
+    var offset: usize = 0;
+    while (offset < text.len) {
+        const length = std.unicode.utf8ByteSequenceLength(text[offset]) catch return offset;
+        if (length > text.len - offset) return offset;
+        _ = std.unicode.utf8Decode(text[offset..][0..length]) catch return offset;
+        offset += length;
+    }
+    return null;
+}
+
 fn findCut(allocator: Allocator, bytes: []const u8) Error!?usize {
     const found = try documents.cuts(allocator, bytes);
+    defer allocator.free(found);
     if (found.len == 0) return null;
     return @intCast(found[0].offset);
 }

@@ -11469,16 +11469,16 @@ test "explicit-file nested xsht tests prepare while unsupported tooling forms ar
     };
 }
 
-test "a CodecError variant pattern is refused while codec failures still match by message" {
+test "list patterns around codec error variants remain unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const refused = "if let Err(CodecError.Encoding {input_path: actual, ..}) = csv.read(p\"x.csv\") {\n  print \"no\"\n}\n";
+    const refused = "if let [Err(CodecError.Encoding {input_path: actual, ..})] = [csv.read(p\"x.csv\")] {\n  print \"no\"\n}\n";
     switch (try zxsh.prepare(arena, "t.xsh", refused, .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
-            try testing.expectEqualStrings("a `CodecError` variant pattern is not supported by zxsh yet", r.diagnostics[0].message);
+            try testing.expectEqualStrings("this list pattern binding is not supported by zxsh yet", r.diagnostics[0].message);
         },
     }
     switch (try zxsh.prepare(arena, "t.xsh", "if let Err(e) = csv.read(p\"x.csv\") {\n  print $e.message\n}\n", .run)) {

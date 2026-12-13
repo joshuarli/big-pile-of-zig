@@ -11,6 +11,7 @@
         .digest = .{ .path = "../../libs/digest" },
         .http = .{ .path = "../../libs/http" },
         .ini = .{ .path = "../../libs/ini" },
+        .csv = .{ .path = "../../libs/csv" },
         .json = .{ .path = "../../libs/json" },
         .net = .{ .path = "../../libs/net" },
         .patch = .{ .path = "../../libs/patch" },
