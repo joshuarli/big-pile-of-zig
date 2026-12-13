@@ -551,6 +551,8 @@ pub const Spawn = union(enum) {
 pub const Command = struct {
     kind: CommandKind,
     words: []const Word,
+    grouped: bool = false,
+    propagation: ?Span = null,
     flush: bool = false,
     /// `run --timeout=EXPR`: evaluated before the words.
     timeout: ?*Expr = null,

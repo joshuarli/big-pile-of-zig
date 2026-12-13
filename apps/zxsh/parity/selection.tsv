@@ -5087,3 +5087,8 @@ local/bpoz302-lint-selected-fix	local:cases/bpoz302-fixes/selected-check-fix.xsh
 local/bpoz291-check-attached-doc	local:cases/bpoz291-fmt/plain.xsh	["check","documented/main.xsh"]	{}	xsht-cli
 local/bpoz291-fmt-redundant-parens	local:cases/bpoz291-fmt/redundant-parens.xsh	["fmt","{file}"]	{}	xsht-cli
 local/bpoz291-check-empty-try	local:cases/bpoz291-fmt/empty-try.xsh	["check","{file}"]	{}	xsht-cli
+local/bpoz291-fmt-attached-doc	local:cases/bpoz291-fmt/plain.xsh	["fmt","documented/main.xsh"]	{}	xsht-cli
+local/bpoz291-fmt-grouped-run	local:cases/bpoz291-fmt/grouped-run.xsh	["fmt","{file}"]	{}	xsht-cli
+local/bpoz291-fmt-match-parens	local:cases/bpoz291-fmt/match-parens.xsh	["fmt","{file}"]	{}	xsht-cli
+local/bpoz291-fmt-try-layout	local:cases/bpoz291-fmt/try-layout.xsh	["fmt","{file}"]	{}	xsht-cli
+local/bpoz291-fmt-run-propagation	local:cases/bpoz291-fmt/run-propagation.xsh	["fmt","{file}"]	{}	xsht-cli
