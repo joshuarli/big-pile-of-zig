@@ -1156,6 +1156,7 @@ const ProcessLines = struct {
     stdout: ?std.Io.File,
     foreground: ?std.Io.File,
     name: []u8,
+    timeout: ?*ProcessStreamTimeout,
     pending: std.ArrayList(u8) = .empty,
     start: usize = 0,
     captured: usize = 0,
@@ -1163,6 +1164,67 @@ const ProcessLines = struct {
     bytes: bool = false,
     /// A failed exit XSH reports on the pull after the final unterminated line.
     deferred: ?process.Term = null,
+};
+
+const ProcessStreamTimeout = struct {
+    const State = enum(u8) { watching, stopped, completed, expired };
+
+    extern "c" fn waitid(id_type: c_int, id: c_uint, info: *std.c.siginfo_t, options: c_int) c_int;
+
+    fn childExited(self: *ProcessStreamTimeout) bool {
+        if (self.child.isReaped()) return true;
+        const pid = self.child.pid;
+        if (comptime builtin.os.tag.isDarwin()) {
+            const p_pid: c_int = 1;
+            const w_exited: c_int = 0x00000004;
+            const w_nowait: c_int = 0x00000020;
+            var info: std.c.siginfo_t = undefined;
+            info.pid = 0;
+            return waitid(p_pid, @intCast(pid), &info, std.c.W.NOHANG | w_exited | w_nowait) == 0 and info.pid == pid;
+        }
+        const linux = std.os.linux;
+        var info: linux.siginfo_t = undefined;
+        info.fields.common.first.piduid.pid = 0;
+        const rc = linux.waitid(.PID, pid, &info, linux.W.NOHANG | linux.W.EXITED | linux.W.NOWAIT, null);
+        return linux.errno(rc) == .SUCCESS and info.fields.common.first.piduid.pid == pid;
+    }
+
+    io: std.Io,
+    when: std.Io.Clock.Timestamp,
+    stdout: std.posix.fd_t,
+    child: *process.Status,
+    state: std.atomic.Value(State) = .init(.watching),
+    thread: ?std.Thread = null,
+
+    fn run(self: *ProcessStreamTimeout) void {
+        var fd: std.posix.pollfd = .{ .fd = self.stdout, .events = std.posix.POLL.IN, .revents = 0 };
+        while (self.state.load(.acquire) == .watching) {
+            const remaining = std.Io.Clock.Timestamp.now(self.io, .awake).durationTo(self.when).raw.nanoseconds;
+            if (remaining <= 0) {
+                self.expire();
+                return;
+            }
+            if (std.c.poll(@ptrCast(&fd), 1, 0) > 0 and fd.revents & std.posix.POLL.HUP != 0 and self.childExited()) {
+                const completed_before_deadline = std.Io.Clock.Timestamp.untilNow(self.when, self.io).raw.nanoseconds < 0;
+                if (completed_before_deadline) {
+                    _ = self.state.cmpxchgStrong(.watching, .completed, .acq_rel, .acquire);
+                } else self.expire();
+                return;
+            }
+            self.io.sleep(.fromNanoseconds(@intCast(@min(remaining, 10 * std.time.ns_per_ms))), .awake) catch return;
+        }
+    }
+
+    fn expire(self: *ProcessStreamTimeout) void {
+        if (self.state.cmpxchgStrong(.watching, .expired, .acq_rel, .acquire) == null) _ = self.child.signalGroup(@intFromEnum(std.posix.SIG.KILL));
+    }
+
+    fn stop(self: *ProcessStreamTimeout) bool {
+        _ = self.state.cmpxchgStrong(.watching, .stopped, .acq_rel, .acquire);
+        if (self.thread) |thread| thread.join();
+        _ = std.c.close(self.stdout);
+        return self.state.load(.acquire) == .expired;
+    }
 };
 
 const FileLines = struct {
@@ -1546,7 +1608,7 @@ const Failure = union(enum) {
     command: struct { kind: Command, argv: []const []const u8, span: u32 },
     /// A process failure XSH reports without the command line, such as a
     /// timeout or an overflowing capture.
-    process: struct { kind: []const u8, message: []const u8, span: u32 },
+    process: struct { kind: []const u8, message: []const u8, span: u32, show_detail: bool = false },
     /// A `run.stream` child that exited nonzero, reported where the stream
     /// was started.
     stream_exit: struct { name: []const u8, code: u32, span: u32 },
@@ -2257,10 +2319,13 @@ const Machine = struct {
         self.owned_hosts -= 1;
     }
 
-    fn releaseActivities(self: *Machine, scope: *BlockScope) void {
+    fn releaseActivities(self: *Machine, scope: *BlockScope, unwind: ?usize) Error!void {
         var producer = scope.hosts;
         while (producer) |node| : (producer = node.next) {
-            if (node.value == .stream) self.closeProcessLines(node.value.stream);
+            if (node.value != .stream) continue;
+            if (unwind) |index| {
+                try self.closeOwnedProcessLines(node.value.stream, index);
+            } else self.closeProcessLines(node.value.stream);
         }
         var link = &scope.hosts;
         while (link.*) |node| {
@@ -2377,7 +2442,7 @@ const Machine = struct {
         switch (cleanup) {
             .scope => |scope| {
                 var owned = scope;
-                self.releaseActivities(&owned);
+                self.releaseActivities(&owned, null) catch unreachable;
                 while (owned.hosts) |host| {
                     owned.hosts = host.next;
                     switch (host.value) {
@@ -13909,17 +13974,18 @@ const Machine = struct {
         while (true) {
             if (self.unwinds.items.len != 0 and !self.unwinds.items[self.unwinds.items.len - 1].active) {
                 const index = self.unwinds.items.len - 1;
-                const job = self.unwinds.items[index];
+                var job = self.unwinds.items[index];
                 var done = self.cleanups.items.len == job.base;
                 if (!done) {
                     if (!job.scope_prepared) {
                         if (self.owned_hosts != 0) {
                             if (self.scopeBefore(self.cleanups.items.len)) |owner| if (owner >= job.base) {
                                 if (self.scopeBefore(owner)) |parent| try self.transferLeavingHosts(job, parent);
-                                self.releaseActivities(&self.cleanups.items[owner].scope);
+                                try self.releaseActivities(&self.cleanups.items[owner].scope, index);
                             };
                         }
                         self.unwinds.items[index].scope_prepared = true;
+                        job = self.unwinds.items[index];
                     }
                     if (self.owned_hosts != 0 and self.cleanups.items[self.cleanups.items.len - 1] == .scope and job.failure != null) {
                         if (self.scopeBefore(self.cleanups.items.len - 1)) |parent| try self.transferLeavingHosts(job, parent);
@@ -13966,7 +14032,7 @@ const Machine = struct {
                             var owned = true;
                             errdefer if (owned) self.release(.{ .stream = stream });
                             if (stream.source == .file_lines) self.closeFileLines(stream);
-                            if (stream.source == .process_lines) self.closeProcessLines(stream);
+                            if (stream.source == .process_lines) try self.closeOwnedProcessLines(stream, index);
                             if (stream.source == .directory) self.closeDirectory(stream);
                             if (stream.source == .directory_snapshot or stream.source == .archive or stream.source == .foreign) stream.finished = true;
                             if (stream.finished or stream.source.producer.pc == 0) {
@@ -14158,6 +14224,10 @@ const Machine = struct {
                     },
                     .halt, .exit => |status| {
                         if (job.failure) |secondary| {
+                            if (job.mode == .halt and secondary.from_stream_close and secondary.failure == .process and secondary.failure.process.show_detail) {
+                                try self.beginFailure(secondary);
+                                continue;
+                            }
                             try self.host.err.writeAll(secondary.secondary);
                             self.releaseCapturedPayload(secondary);
                         }
@@ -18996,18 +19066,32 @@ const Machine = struct {
     /// stream is pulled.
     fn runStream(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
         const io = self.host.io;
-        const args = self.operands(inst.b);
+        const flags: ir.RunFlags = @bitCast(inst.d);
+        const items = self.operands(inst.b);
+        const args = items[0 .. items.len - flags.trailing()];
+        var trailing = items[args.len..];
+        const limit = if (flags.timeout) s[takeOperand(&trailing)].duration else null;
         const argv = try self.heap.alloc([]const u8, args.len);
         defer self.heap.free(argv);
         for (args, argv) |slot, *arg| arg.* = s[slot].str.bytes;
+        var environment: ?std.process.Environ.Map = null;
+        defer if (environment) |*map| map.deinit();
+        if (flags.overlays != 0) {
+            environment = try self.activeEnv().clone(self.heap);
+            for (0..flags.overlays) |_| {
+                const name = s[takeOperand(&trailing)].str.bytes;
+                try environment.?.put(name, s[takeOperand(&trailing)].str.bytes);
+            }
+        }
         try self.host.out.flush();
         try self.host.err.flush();
         const foreground = foregroundTerminal();
+        const deadline = timeoutDeadline(io, limit);
         var child = process.Child.spawn(self.host.gpa, io, .{
             .argv = argv,
             .sigpipe_ignored = sigpipeIgnored(),
             .cwd = self.childCwd(),
-            .environ_map = self.activeEnv(),
+            .environ_map = if (environment) |*map| map else self.activeEnv(),
             .argv0 = .resolved_executable,
             .stdin = .inherit,
             .stdout = .pipe,
@@ -19024,6 +19108,11 @@ const Machine = struct {
             _ = child.killGroup(io) catch {};
             restoreForeground(foreground);
             child.deinit(io);
+        };
+        const timeout = if (deadline) |when| try self.startProcessStreamTimeout(child, when, inst.span) else null;
+        errdefer if (timeout) |watch| {
+            _ = watch.stop();
+            self.heap.destroy(watch);
         };
         const name = try self.heap.dupe(u8, argv[0]);
         errdefer self.heap.free(name);
@@ -19043,6 +19132,7 @@ const Machine = struct {
             .stdout = stdout,
             .foreground = foreground,
             .name = name,
+            .timeout = timeout,
             .bytes = inst.c == 1,
         };
         self.live_process_lines.append(&lines.node);
@@ -19063,6 +19153,7 @@ const Machine = struct {
         if (cursor.finished) return;
         const io = self.host.io;
         const lines = cursor.source.process_lines;
+        _ = self.stopProcessStreamTimeout(lines);
         if (lines.stdout) |file| file.close(io);
         lines.stdout = null;
         if (lines.child) |child| {
@@ -19073,6 +19164,7 @@ const Machine = struct {
     }
 
     fn finishProcessLines(self: *Machine, lines: *ProcessLines) void {
+        _ = self.stopProcessStreamTimeout(lines);
         restoreForeground(lines.foreground);
         lines.child.?.deinit(self.host.io);
         lines.child = null;
@@ -19086,7 +19178,7 @@ const Machine = struct {
         }
     }
 
-    fn expireProcessLines(self: *Machine, cursor: *StreamCursor) (Error || error{Failed, WithinExpired}) {
+    fn cancelProcessLines(self: *Machine, cursor: *StreamCursor) (Error || error{Failed})!void {
         const lines = cursor.source.process_lines;
         defer self.closeProcessLines(cursor);
         if (lines.child) |*child| {
@@ -19097,7 +19189,45 @@ const Machine = struct {
             _ = wait catch |err| return self.fail(.{ .adapter_error = .{ .kind = "io", .message = @errorName(err), .span = cursor.origin } });
             self.finishProcessLines(lines);
         }
-        return error.WithinExpired;
+    }
+
+    fn startProcessStreamTimeout(self: *Machine, child: process.Child, when: std.Io.Clock.Timestamp, span: u32) (Error || error{Failed})!*ProcessStreamTimeout {
+        const fd = std.c.fcntl(child.stdout.?.handle, std.c.F.DUPFD_CLOEXEC, @as(c_int, 3));
+        const code = std.posix.errno(fd);
+        if (code != .SUCCESS) return self.fail(.{ .adapter_error = .{ .kind = "io", .message = try osErrorMessage(self.arena, code), .span = span } });
+        errdefer _ = std.c.close(fd);
+        const watch = try self.heap.create(ProcessStreamTimeout);
+        errdefer self.heap.destroy(watch);
+        watch.* = .{ .io = self.host.io, .when = when, .stdout = fd, .child = child.status };
+        if (deadlineReached(self.host.io, when)) {
+            watch.expire();
+        } else {
+            watch.thread = std.Thread.spawn(.{}, ProcessStreamTimeout.run, .{watch}) catch |err| return self.fail(.{ .adapter_error = .{ .kind = "io", .message = @errorName(err), .span = span } });
+        }
+        return watch;
+    }
+
+    fn stopProcessStreamTimeout(self: *Machine, lines: *ProcessLines) bool {
+        const watch = lines.timeout orelse return false;
+        lines.timeout = null;
+        const expired = watch.stop();
+        self.heap.destroy(watch);
+        return expired;
+    }
+
+    fn streamTimeout(cursor: *const StreamCursor) Failure {
+        return .{ .process = .{ .kind = "timeout", .message = "process timed out", .span = cursor.origin, .show_detail = true } };
+    }
+
+    fn closeOwnedProcessLines(self: *Machine, cursor: *StreamCursor, unwind: usize) Error!void {
+        if (cursor.finished) return;
+        const expired = self.stopProcessStreamTimeout(cursor.source.process_lines);
+        self.closeProcessLines(cursor);
+        if (!expired) return;
+        self.failure = streamTimeout(cursor);
+        var captured = try self.captureFailure();
+        captured.from_stream_close = true;
+        try self.addCleanupFailure(unwind, captured);
     }
 
     fn processLineWait(self: *Machine, cursor: *StreamCursor) (Error || error{Failed, WithinExpired, ShutdownPending})!i32 {
@@ -19105,7 +19235,10 @@ const Machine = struct {
             std.Io.Clock.Timestamp.now(self.host.io, .awake).durationTo(scope.when).raw.nanoseconds
         else
             10 * std.time.ns_per_ms;
-        if (remaining <= 0) return self.expireProcessLines(cursor);
+        if (remaining <= 0) {
+            try self.cancelProcessLines(cursor);
+            return error.WithinExpired;
+        }
         if (self.pendingHook() != null and shutdown.escalation.load(.acquire) == 0) {
             self.interrupted_stream = cursor.origin;
             return error.ShutdownPending;
@@ -19193,7 +19326,12 @@ const Machine = struct {
                 return self.fail(.{ .adapter_error = .{ .kind = "io", .message = @errorName(err), .span = cursor.origin } });
             }) |term| break term;
         };
+        const expired = self.stopProcessStreamTimeout(lines);
         self.finishProcessLines(lines);
+        if (expired) {
+            self.closeProcessLines(cursor);
+            return self.fail(streamTimeout(cursor));
+        }
         if (lines.relay.signal != 0) {
             self.closeProcessLines(cursor);
             self.shutdown_handled = true;
@@ -19591,7 +19729,7 @@ const Machine = struct {
                 span = x.span;
             },
             .process => |p| {
-                if (crossed) {
+                if (crossed or p.show_detail) {
                     try w.print("err[runtime.error]: {s}\n", .{p.message});
                     try diag.excerpt(w, source, self.p.spans[p.span], "");
                 }

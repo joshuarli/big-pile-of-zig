@@ -26944,7 +26944,7 @@ fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
         .parallel_pipeline => |stage| stage.callback.named != null,
         else => false,
     };
-    if (inner.kind == .run_capture or (inner.kind == .@"try" and inner.kind.@"try".kind == .run_capture)) return true;
+    if (inner.kind == .run_stream or inner.kind == .run_capture or (inner.kind == .@"try" and inner.kind.@"try".kind == .run_capture)) return true;
     if (inner.kind == .method and inner.kind.method.pipeline_count) return position != .none;
     if (inner.kind == .method and !inner.kind.method.conversion) {
         var receiver = inner.kind.method.receiver;

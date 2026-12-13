@@ -5359,7 +5359,7 @@ const Lowerer = struct {
             .run_capture => |capture| return self.runCapture(e, capture),
             .run_stream => |cmd| {
                 const dst = try self.temp(self.typeOf(e));
-                try self.emit(.{ .op = .run_stream, .a = dst, .b = try self.commandOperands(cmd), .c = @intFromBool(cmd.stream_bytes), .span = try self.span(e.span) });
+                try self.emit(.{ .op = .run_stream, .a = dst, .b = try self.commandOperands(cmd), .c = @intFromBool(cmd.stream_bytes), .d = @bitCast(runFlags(cmd)), .span = try self.span(e.span) });
                 return dst;
             },
             .spawn => |spawned| {

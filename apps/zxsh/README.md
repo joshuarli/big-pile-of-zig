@@ -356,7 +356,9 @@ and 8,192 items) and nothing is live at the end.
   argument, unsupported in `run` words and redirections. On macOS, `--cpumax=` checks
   that its value is positive. zxsh refuses the option on Linux.
   `run.stream --text WORDS`, with an optional trailing `?`, is a
-  `Stream[Str]` of the child's stdout lines, read as each line is pulled. A
+  `Stream[Str]` of the child's stdout lines, read as each line is pulled.
+  The `--bytes` form yields stdout chunks as `Bytes`. Both forms accept
+  `--timeout=Duration` and child environment overlays. A
   line ends at `\n`, one `\r` before it is dropped, and a final unterminated
   line is still a row. A nonzero exit or signal fails on the pull after the
   last row, a line that is not UTF-8 fails with `invalid-utf8`, and more
@@ -1144,9 +1146,9 @@ A proc exported from the entry module requires parameter annotations.
   the deadline kill that group with `SIGKILL`, and capture ends when the
   child exits. A `run.stream` child also leads its own group; a stream whose
   consumer stops early, fails, or is dropped unfinished has that group killed
-  with `SIGKILL` and the child reaped. Its options, `run.stream --bytes`, a
-  `run.stream` in parentheses, as a `for` iterable or followed by `|>` are
-  unsupported. Command pipelines and descriptor redirections are unsupported.
+  with `SIGKILL` and the child reaped. A stream can be grouped in parentheses,
+  consumed in a `for` loop, or passed into a stage with `|>`. Byte pipelines
+  reject `run.stream`.
 - `spawn run`, `spawn run.status`, and `spawn plan` return `Result[ProcessHandle]`.
   A spawned run accepts one command segment with inline environment overlays
   and file redirections. A single `Bytes` value can supply stdin. An explicit

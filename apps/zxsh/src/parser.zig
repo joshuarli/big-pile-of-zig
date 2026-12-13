@@ -3412,6 +3412,19 @@ const Parser = struct {
                 trailing_try = true;
                 break;
             }
+            if (self.run_stream_form and c == '|') {
+                const pipe = self.commandTokenAt(pos);
+                if (pipe.tag == .pipe_gt) break;
+                const next = self.commandTokenAt(pipe.span.end);
+                if (pipe.tag == .pipe and next.tag == .ident and std.mem.eql(u8, self.text(next.span), "run")) {
+                    self.run_stream_form = false;
+                    defer self.run_stream_form = true;
+                    const right = try self.scanCommand(.run, next.span, next.span.end, .ordinary);
+                    const message = "byte pipelines cannot use `run.stream`";
+                    return self.fail("check.pipeline-capture", message, head.join(right.end), message);
+                }
+                return self.unsupported(pipe.span, "redirections and pipelines");
+            }
             if (mode == .spawn and (c == '|' or c == '?')) break;
             if (kind == .run and c == ')' and self.parenthesized_expr_depth > 0) break;
             if (self.run_capture_head != null and !self.run_stream_form and c == '?') break;
@@ -3486,7 +3499,7 @@ const Parser = struct {
                     const message = try self.diags.fmt("duplicate `--{s}` option", .{word});
                     try self.diags.add(.{ .code = "parse.run-option", .message = message, .span = previous, .label = message });
                 }
-                if (self.run_stream_form) stream_option = true;
+                if (self.run_stream_form and option_kind != .timeout) stream_option = true;
                 while (value_at < text_all.len and (text_all[value_at] == ' ' or text_all[value_at] == '\t')) value_at += 1;
                 const option: Span = .{ .start = pos, .end = value_at };
                 const what = switch (option_kind) {
@@ -3537,7 +3550,6 @@ const Parser = struct {
                 continue;
             };
             if (kind == .run and !grouped and words.items.len == 0) if (runOverlay(text_all, pos)) |overlay| {
-                if (self.run_stream_form) return self.unsupported(head, "`run`");
                 const name = overlay.name;
                 pos = overlay.value_start;
                 if (pos >= text_all.len or isWordEnd(text_all[pos])) {
@@ -3752,7 +3764,11 @@ const Parser = struct {
                         t[pos.* + 1] == ')' or t[pos.* + 1] == ']')) break;
                     return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "`?` after a command");
                 },
-                '>', '<', '|', '&' => return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "redirections and pipelines"),
+                '|' => {
+                    if (self.run_stream_form) break;
+                    return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "redirections and pipelines");
+                },
+                '>', '<', '&' => return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "redirections and pipelines"),
                 '(' => {
                     if (pos.* == start) return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "this command argument");
                     pos.* = try self.reportCommandCallExpr(start, pos.*);
