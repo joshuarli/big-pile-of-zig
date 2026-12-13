@@ -9044,7 +9044,7 @@ const Machine = struct {
         return .{ .result_fail = result };
     }
 
-    fn archiveCreate(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{Failed})!Slot {
+    fn archiveCreate(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
         const items = args.get(2).?.list.items.items;
         const entries = try scratch.alloc([]const u8, items.len);
         for (items, entries) |item, *entry| entry.* = item.path.bytes;
@@ -9061,8 +9061,12 @@ const Machine = struct {
         return switch (outcome) {
             .created => self.successValue(.unit),
             .failed => |failure| {
-                const value = try self.failureValue(try std.fmt.allocPrint(scratch, "{s}: {s}", .{ failure.kind.name(), failure.message }), failure.kind.label(), span);
-                value.result_fail.plan_shutdown = failure.kind == .canceled;
+                const view: ir.types.View = .{ .descs = self.p.types };
+                const family = view.desc(result_type).typed_result.failure;
+                const format: archive_list.Format = @enumFromInt(args.get(3).?.tag.ordinal);
+                const kind = std.meta.stringToEnum(archive_list.ErrorKind, failure.kind.name()).?;
+                const value = try self.archiveError(.{ .kind = kind, .message = failure.message, .errno = failure.errno }, family, format);
+                value.result_fail.payload_span = span;
                 return value;
             },
         };
@@ -9085,7 +9089,7 @@ const Machine = struct {
                 const text = if (extension.len == 0) "" else try lossyUtf8(scratch, extension[1..]);
                 return self.ownStr(try self.heap.dupe(u8, text));
             },
-            .archive_create => return self.archiveCreate(scratch, args, span),
+            .archive_create => return self.archiveCreate(scratch, args, result_type, span),
             .json_read, .json_write, .json_encode_lines => return self.jsonHostCall(call, args, span),
             .diff_unified => return self.diffUnified(scratch, args, result_type, span),
             .patch_apply => return self.patchApply(scratch, args, result_type, span),
@@ -15316,6 +15320,7 @@ const Machine = struct {
                         const message = try std.fmt.allocPrint(scratch, "{s}: {s}", .{ try lossyUtf8(scratch, shown), detail.message });
                         const failure = try self.failureValue(message, "fs-read", inst.span);
                         failure.result_fail.errno = detail.errno;
+                        if (err == error.FileNotFound) failure.result_fail.facets.insert(.not_found);
                         self.store(&s[inst.a], failure);
                         continue;
                     };
@@ -18558,14 +18563,16 @@ const Machine = struct {
         const want = s[ops[2]].int;
         if (want != status) {
             failed = true;
-            try w.print("expected status {d}, found {d}\n", .{ want, status });
+            try w.print("  expected status {d}\n", .{want});
         }
-        for ([_]struct { u32, []const u8, []const u8 }{ .{ ops[3], stdout, "stdout" }, .{ ops[4], stderr, "stderr" } }) |entry| {
+        for ([_]struct { u32, []const u8, []const u8 }{ .{ ops[4], stderr, "stderr" }, .{ ops[3], stdout, "stdout" } }) |entry| {
             if (entry[0] == ir.none) continue;
             for (s[entry[0]].list.items.items) |fragment| {
                 if (std.mem.indexOf(u8, entry[1], fragment.str.bytes) != null) continue;
                 failed = true;
-                try w.print("{s} lacks {s}\n", .{ entry[2], fragment.str.bytes });
+                try w.print("  {s} does not contain ", .{entry[2]});
+                try writeDebugString(w, fragment.str.bytes);
+                try w.writeByte('\n');
             }
         }
         if (!failed) return;
@@ -19676,7 +19683,7 @@ const Machine = struct {
                 return;
             },
             .expectation => |x| {
-                try w.print("err: AssertionError.Failed: test.expect: {s}\n", .{x.message});
+                try w.print("err: AssertionError.Failed: test.expect: the script did not behave as expected\n{s}\n", .{x.message});
                 span = x.span;
                 call_path = true;
             },

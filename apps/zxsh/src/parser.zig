@@ -3284,7 +3284,16 @@ const Parser = struct {
         if (kind == .run) {
             var at = head.end;
             while (at < text_all.len and text_all[at] == ' ') at += 1;
-            if (head.end < text_all.len and text_all[head.end] == '.') return self.unsupported(head, "`run` forms");
+            if (head.end < text_all.len and text_all[head.end] == '.') {
+                const form = runValueForm(text_all, head.end) orelse {
+                    const name = self.commandTokenAt(head.end + 1);
+                    if (name.tag != .ident or eqlAny(self.text(name.span), &.{ "status", "text", "bytes", "capture", "stream" })) return self.unsupported(head, "`run` forms");
+                    const message = "unknown run form";
+                    return self.fail("parse.unknown-run-form", message, name.span, message);
+                };
+                const expression = try self.parseRunValue(head, form);
+                return self.newStmt(expression.span, .{ .expr = expression });
+            }
             if (at < text_all.len and text_all[at] == '(' and !groupedRunStart(text_all, at)) return self.unsupported(head, "`run` blocks");
         }
         const scanned = try self.scanCommand(kind, head, head.end, if (kind == .run) .ordinary else .output);
@@ -3493,6 +3502,7 @@ const Parser = struct {
                 } else {
                     const message = try self.diags.fmt("expected `=` after `--{s}`", .{word});
                     try self.diags.add(.{ .code = "parse.expected-token", .message = message, .span = equals.span, .label = message });
+                    if (value_at + 1 < text_all.len and text_all[value_at] == '-' and text_all[value_at + 1] == '-') return error.Reported;
                 }
                 const duplicate = slot.* != null;
                 if (duplicate) {
@@ -3507,7 +3517,19 @@ const Parser = struct {
                     .accept => "this `--accept` value",
                     .cpumax => "this `--cpumax` value",
                 };
-                if (value_at >= text_all.len or isWordEnd(text_all[value_at]) or text_all[value_at] == '$' or
+                const plain_accept = option_kind == .accept and mode == .ordinary and self.run_capture_head == null;
+                if (value_at < text_all.len and text_all[value_at] == '\\' and continuationEnd(text_all, value_at) != null) {
+                    try self.reportCommandBackslash(value_at);
+                    return error.Reported;
+                }
+                const missing_value = value_at >= text_all.len or isWordEnd(text_all[value_at]);
+                if (plain_accept and missing_value) {
+                    const at_value = self.commandTokenAt(value_at);
+                    try self.diags.add(.{ .code = "parse.expected-expression", .message = "expected expression", .span = at_value.span, .label = "expected expression" });
+                    if (words.items.len == 0) return self.fail("parse.expected-command-arg", "expected command argument", at_value.span, "expected command argument");
+                    return error.Reported;
+                }
+                if (missing_value or (text_all[value_at] == '$' and !plain_accept) or
                     (mode != .spawn and text_all[value_at] == '('))
                 {
                     return self.unsupported(option, what);
@@ -3527,7 +3549,11 @@ const Parser = struct {
                 const parsed = self.parseEmbedded(value_at, limit, if (mode == .spawn) .unary_prefix else .prefix);
                 self.run_option_value = outer_option;
                 const value = try parsed;
-                if (value.span.end < text_all.len and !isWordEnd(text_all[value.span.end])) return self.unsupported(option.join(value.span), what);
+                if (value.span.end < text_all.len and !isWordEnd(text_all[value.span.end]) and
+                    !(option_kind == .timeout and text_all[value.span.end] == '-'))
+                {
+                    return self.unsupported(option.join(value.span), what);
+                }
                 if (!duplicate) slot.* = value;
                 pos = value.span.end;
                 end = value.span;
@@ -4993,7 +5019,7 @@ const Parser = struct {
                     const args = try self.parseArgs(name);
                     if (args.positional.len != 1 or args.named.len != 0) return self.unsupported(operator, "the `|>` operator");
                     lhs = try self.newExpr(lhs.span.join(args.close), .{ .take_stream = .{ .source = lhs, .limit = args.positional[0], .stage = name.join(args.close) } });
-                    if ((self.tok.tag == .question and self.tok.span.start == args.close.end) or self.tok.tag == .lbracket or self.memberFollows()) {
+                    if ((self.tok.tag == .question and self.tok.span.start == args.close.end) or self.tok.tag == .lbracket or self.tok.tag == .newline or self.memberFollows()) {
                         lhs = try self.parsePostfixOn(lhs, .all);
                     }
                     continue;

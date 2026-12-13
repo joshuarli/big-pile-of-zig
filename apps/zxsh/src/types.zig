@@ -1309,7 +1309,7 @@ fn ViewFor(comptime Descriptor: type) type {
         return self.formatWithFamilyNames(w, t, null);
     }
 
-    pub fn formatWithFamilyNames(self: Self, w: *std.Io.Writer, t: Type, names: ?struct { current: u32, modules: []const []const u8, paths: []const []const u8 = &.{} }) std.Io.Writer.Error!void {
+    pub fn formatWithFamilyNames(self: Self, w: *std.Io.Writer, t: Type, names: ?struct { current: u32, modules: []const []const u8, paths: []const []const u8 = &.{}, summarize_records: bool = false }) std.Io.Writer.Error!void {
         const Part = union(enum) { ty: Type, text: []const u8, byte: u8, effects: u8 };
         var nodes: usize = 1;
         for ([_][]const Descriptor{ self.descs, self.open_descs }) |descs| {
@@ -1425,6 +1425,10 @@ fn ViewFor(comptime Descriptor: type) type {
                             pending.append(allocator, .{ .ty = inner }) catch return error.WriteFailed;
                         },
                         .record => |fields| {
+                            if (names != null and names.?.summarize_records) {
+                                try w.writeAll("Record");
+                                continue;
+                            }
                             try w.writeByte('{');
                             pending.append(allocator, .{ .byte = '}' }) catch return error.WriteFailed;
                             var i = fields.len;
