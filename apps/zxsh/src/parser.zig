@@ -474,17 +474,8 @@ const Parser = struct {
             }
             const hyphenated_head: ?Span = self.hyphenatedName();
             if (hyphenated_head) |head| return self.parseHyphenatedStatement(head);
-            if (self.postfixIncrement()) |operator| {
-                const increment = self.text(operator)[0] == '+';
-                const replacement = if (increment) "+= 1" else "-= 1";
-                try self.diags.add(.{
-                    .code = "parse.foreign-syntax",
-                    .message = try self.diags.fmt("XSH has no `{s}` operator", .{self.text(operator)}),
-                    .span = operator,
-                    .label = try self.diags.fmt("write `{s} {s}`", .{ word, replacement }),
-                    .help = try self.diags.fmt("use `{s}` ->  {s}", .{ replacement, replacement }),
-                });
-                return error.Reported;
+            if (!isKeyword(word)) {
+                if (self.postfixIncrement()) |operator| return self.reportIncrement(word, operator);
             }
             if (eqlAny(word, &.{ "let", "var", "const" })) return self.parseLet(word);
             if (eqlAny(word, &.{ "pure", "proc", "stream" }) or (std.mem.eql(u8, word, "cli") and !self.nextIsDot())) return self.parseFunc(word);
@@ -750,6 +741,7 @@ const Parser = struct {
     }
 
     fn parseHyphenatedStatement(self: *Parser, head: Span) Error!*ast.Stmt {
+        if (self.incrementAfter(head.end)) |operator| return self.reportIncrement(self.text(head), operator);
         if (self.hyphenatedAssignment(head)) return self.fail("parse.expected-ident", "expected assignment target", head, "expected assignment target");
         const command_head = try self.scanDottedProcHead(head);
 
@@ -6877,15 +6869,32 @@ const Parser = struct {
     }
 
     fn postfixIncrement(self: *Parser) ?Span {
-        var probe = self.lex;
+        return self.incrementAfter(self.tok.span.end);
+    }
+
+    fn incrementAfter(self: *const Parser, start: u32) ?Span {
+        var probe = lexer.Lexer.init(self.source.text, start, self.lex.limit);
         const first = probe.next();
-        if (first.span.start != self.tok.span.end or (first.tag != .plus and first.tag != .minus)) return null;
+        if (first.span.start != start or (first.tag != .plus and first.tag != .minus)) return null;
         const second = probe.next();
         if (second.span.start != first.span.end or second.tag != first.tag) return null;
         return switch (probe.next().tag) {
             .newline, .semicolon, .rbrace, .eof => first.span.join(second.span),
             else => null,
         };
+    }
+
+    fn reportIncrement(self: *Parser, word: []const u8, operator: Span) Error {
+        const increment = self.text(operator)[0] == '+';
+        const replacement = if (increment) "+= 1" else "-= 1";
+        try self.diags.add(.{
+            .code = "parse.foreign-syntax",
+            .message = try self.diags.fmt("XSH has no `{s}` operator", .{self.text(operator)}),
+            .span = operator,
+            .label = try self.diags.fmt("write `{s} {s}`", .{ word, replacement }),
+            .help = try self.diags.fmt("use `{s}` ->  {s}", .{ replacement, replacement }),
+        });
+        return error.Reported;
     }
 
     fn parseCall(self: *Parser, callee_span: Span) Error!*ast.Expr {
