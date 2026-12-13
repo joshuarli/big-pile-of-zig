@@ -15516,6 +15516,7 @@ const Machine = struct {
                     defer host.deinit(self.heap);
                     const size = std.Io.Dir.cwd().realPathFile(self.host.io, host.bytes, &buffer) catch |err| {
                         if (err == error.Canceled) return error.Canceled;
+                        if (err == error.FileNotFound) try self.refuseTestHelper(host.bytes, inst.span);
                         var scratch = std.heap.ArenaAllocator.init(self.heap);
                         defer scratch.deinit();
                         const detail = try fileErrorDetail(scratch.allocator(), err);
