@@ -1002,7 +1002,7 @@ const Parser = struct {
 
         const scope = try self.arena.create(ast.Block);
         const whole = start.join(body.span);
-        scope.* = .{ .span = replace.join(body.span), .stmts = try self.arena.dupe(*ast.Stmt, &.{ bind_destination, bind_temporary, cleanup, execute, publish }) };
+        scope.* = .{ .span = replace.join(body.span), .stmts = try self.arena.dupe(*ast.Stmt, &.{ bind_destination, bind_temporary, cleanup, execute, publish }), .atomic_replacement = true };
         return self.newStmt(whole, .{ .expr = try self.newExpr(scope.span, .{ .block = scope }) });
     }
 

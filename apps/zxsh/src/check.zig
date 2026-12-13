@@ -7043,6 +7043,7 @@ const Checker = struct {
 
     fn recordDeadCode(self: *Checker, block: *const ast.Block) error{OutOfMemory}!void {
         const spans = if (self.dead_code) |*entries| entries else return;
+        if (block.atomic_replacement) return;
         const targets: ControlTargets = .{ .callable = self.ctx.kind != .entry, .loop = self.ctx.loops != 0 };
         for (block.stmts, 1..) |statement, next| {
             if (!lintFlowExits(statement, targets)) continue;
