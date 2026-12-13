@@ -295,7 +295,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "stdx", .rev = "1e0886d26e542bfa6f5ceb0493abe42851b8291c" },
         .{ .name = "aho-corasick", .rev = "6ce6555115db9144eada2997ffec672b3228819a" },
         .{ .name = "bencode", .rev = "25e2510b8ab00ba63905a3eee6eaee7c2f62ca39" },
-        .{ .name = "http", .rev = "c2e70319cc6e77f53bfffa438cfef4ba6f3d99bc" },
+        .{ .name = "http", .rev = "1ad7acbaf9d37f335b72b961b509a314344e2f5e" },
     }) |source| {
         const name = source.name;
         const doc_run = b.addRunArtifact(docgen_exe);
