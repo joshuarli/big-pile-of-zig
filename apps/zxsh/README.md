@@ -12,7 +12,9 @@ verification, evaluation, values and XSH diagnostics.
 ## Commands
 
 `zxsh [--] SCRIPT [ARG...]` runs a script. `ARG`s become the predeclared
-`args: List[Str]`.
+`args: List[Str]`. Use `zxsh --help` for the invocation reference and
+`zxsh --startup` to start the interpreter with an empty program. Use
+`zxsht` for commands such as `check`, `test` and `trace`.
 
 Debug builds of `zxsh` and `zxsht` detect leaks and writes after free.
 Allocator reports omit the stack frames recorded at allocation and free

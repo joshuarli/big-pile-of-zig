@@ -300,6 +300,9 @@ python3 -I scripts/zxsh-parity.py --candidate .work/tmp/zxsh-build/bin/zxsh
 ./zig build zxsh-progress
 ```
 
+For parity runs in an isolated worktree, pass `--run-root "$TMPDIR"` to
+stage test executions inside that worktree.
+
 Run the app suite with `(cd apps/zxsh && ../../zig build test --summary all)`.
 The macOS arm64 profile measured about one minute of test execution.
 

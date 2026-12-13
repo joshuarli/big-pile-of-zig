@@ -489,11 +489,6 @@ pub const Mux = struct {
             .body_reader = undefined,
             .writer = undefined,
         };
-        errdefer {
-            stream.data.deinit(self.allocator);
-            stream.out.deinit(self.allocator);
-            self.allocator.destroy(stream);
-        }
         stream.body = .{ .ptr = stream, .vtable = &body_vtable, .reader = &stream.body_reader };
         stream.body_reader = .{
             .vtable = &body_reader_vtable,
@@ -549,6 +544,10 @@ pub const Mux = struct {
             if (stream.retired) continue;
             switch (stream.open_state) {
                 .pending => {
+                    if (stream.user_done or stream.want_cancel) {
+                        stream.retired = true;
+                        continue;
+                    }
                     if (self.conn.open(stream.request, stream.end_stream)) |opened| {
                         stream.id = opened.id;
                         stream.generation = opened.generation;
@@ -826,4 +825,65 @@ fn bodyWrite(ptr: *anyopaque, bytes: []const u8) shared.BodyWriteError!void {
 fn bodyWriterClose(ptr: *anyopaque) void {
     const stream: *Stream = @ptrCast(@alignCast(ptr));
     stream.closeRequestBody();
+}
+
+test "the h2 owner never opens an abandoned request with poisoned fields" {
+    const PoisonOnFree = struct {
+        bytes: [32]u8 = undefined,
+
+        fn alloc(ctx: *anyopaque, len: usize, alignment: mem.Alignment, _: usize) ?[*]u8 {
+            const self: *@This() = @ptrCast(@alignCast(ctx));
+            if (len > self.bytes.len or alignment != .@"1") return null;
+            return &self.bytes;
+        }
+
+        fn free(_: *anyopaque, bytes: []u8, _: mem.Alignment, _: usize) void {
+            @memset(bytes, ':');
+        }
+
+        const vtable: Allocator.VTable = .{
+            .alloc = alloc,
+            .resize = Allocator.noResize,
+            .remap = Allocator.noRemap,
+            .free = free,
+        };
+    };
+
+    const allocator = std.testing.allocator;
+    var mux: Mux = .{
+        .io = std.testing.io,
+        .allocator = allocator,
+        .options = .{ .allocator = allocator },
+        .transport = undefined,
+        .conn = undefined,
+        .driver = undefined,
+        .mutex = .init,
+        .streams = .empty,
+    };
+    try mux.conn.init(.{ .allocator = allocator });
+    defer mux.conn.deinit();
+    defer {
+        for (mux.streams.items) |stream| mux.destroyStream(stream);
+        mux.streams.deinit(allocator);
+    }
+
+    var storage: PoisonOnFree = .{};
+    const fields: Allocator = .{ .ptr = &storage, .vtable = &PoisonOnFree.vtable };
+    const name = try fields.dupe(u8, "x-request");
+    const stream = try mux.submit(.{
+        .method = .GET,
+        .scheme = .https,
+        .authority = "example.test",
+        .target = "/",
+        .headers = &.{.{ .name = name, .value = "one" }},
+    }, .fromNanosecondsComptime(0));
+    try std.testing.expectError(error.TimedOut, stream.response());
+    stream.abort();
+    fields.free(name);
+
+    mux.mutex.lockUncancelable(mux.io);
+    defer mux.mutex.unlock(mux.io);
+    mux.processWorkLocked();
+    try std.testing.expectEqual(@as(?anyerror, null), stream.open_err);
+    try std.testing.expectEqual(@as(u31, 0), stream.id);
 }

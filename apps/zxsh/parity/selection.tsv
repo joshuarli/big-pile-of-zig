@@ -5178,3 +5178,23 @@ local/bpoz286/stage-option-empty-spread	local:cases/bpoz286/stage-option-empty-s
 local/bpoz286/stage-option-unknown-spread	local:cases/bpoz286/stage-option-unknown-spread.xsh	[]
 local/bpoz286/table-shuffle-option-spreads	local:cases/bpoz286/table-shuffle-option-spreads.xsh	[]
 local/bpoz286/bytes-chunks-member-suffix	local:cases/bpoz286/bytes-chunks-member-suffix.xsh	[]
+local/bpoz282/pure-env	local:cases/bpoz282/pure-env.xsh	[]
+local/bpoz282/closed-root-display	local:cases/bpoz282/closed-root-display.xsh	[]
+local/bpoz282/worker-adapters	local:cases/bpoz282/worker-adapters.xsh	[]
+local/bpoz277/symlink-errno	local:cases/bpoz277/symlink-errno.xsh	[]
+local/bpoz275/stream-decompress	local:cases/bpoz275/stream-decompress.xsh	[]
+local/bpoz275/compressed-process-input	local:cases/bpoz275/compressed-process-input.xsh	[]
+local/bpoz282/worker-net	local:cases/bpoz282/worker-net.xsh	[]
+local/bpoz282/worker-mock	local:cases/bpoz282/worker-mock.xsh	[]	{}	xsht-test
+local/bpoz277/hidden-discovery	local:cases/bpoz277/tests/.work/discovery.xsh	[]	{}	xsht-test
+local/bpoz277/discover-unignored-hidden	local:cases/bpoz277/tests/.hidden/discovery.xsh	[]	{}	xsht-test
+local/bpoz266/run-stdin-bytes	local:cases/bpoz266/run-stdin-bytes.xsh	[]
+local/bpoz266/stats-return	local:cases/bpoz266/stats-return.xsh	[]
+local/bpoz266/sqlite-interrupt	local:cases/bpoz266/sqlite-interrupt.xsh	[]
+local/bpoz275/bzip-multiblock	local:cases/bpoz275/bzip-multiblock.xsh	[]
+local/bpoz266/native-cli-observations	xsh:tests/xsh/xsh-cli.xsh	["tests/xsh/xsh-cli.xsh"]	{}	xsht-test
+local/bpoz266/erased-record-match	local:cases/bpoz266/erased-record-match.xsh	[]
+local/bpoz266/retired-pool	local:cases/bpoz266/retired-pool.xsh	[]
+local/bpoz266/queued-deadline	local:cases/bpoz266/queued-deadline.xsh	[]
+local/bpoz266/ssh-parallel-connect	local:cases/bpoz266/ssh-parallel-connect.xsh	[]
+local/bpoz266/tls-timeout	local:cases/bpoz266/tls-timeout.xsh	[]

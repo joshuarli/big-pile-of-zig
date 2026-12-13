@@ -188,6 +188,7 @@ const phase_constants = 1;
 const phase_grouping = 2;
 const phase_purity = 3;
 const phase_deferred_call = 6;
+pub const phase_entry = 5;
 
 /// Where a parameter's or field's value comes from at a call.
 /// Rust XSH's `process.command_argv` parameters in positional order.
@@ -2299,7 +2300,7 @@ const Checker = struct {
             const diagnostic_start = self.diags.items.items.len;
             defer if (module.entry and stmt.kind != .func) {
                 for (self.diags.items.items[diagnostic_start..]) |*diagnostic| {
-                    if (diagnostic.phase == 4) diagnostic.phase = 5;
+                    if (diagnostic.phase == 4) diagnostic.phase = phase_entry;
                 }
             };
             const last = i + 1 == stmts.len;
@@ -7380,6 +7381,7 @@ const Checker = struct {
                 if (!l.mutable and l.ty == null and l.fields == null) if (self.envTypedNamespace(l.value)) |namespace| {
                     const message = try self.diags.fmt("standard module `env` has no function `{s}`", .{namespace});
                     try self.err("check.module-member", message, l.value.kind.field.target.span, "standard module members are functions, not values");
+                    if (self.ctx.kind == .pure) try self.refusePureEnvLookup(l.value.span);
                     if (l.name) |name| _ = try self.declare(name, .poison, false, l.name_span);
                     return;
                 };
@@ -8540,7 +8542,9 @@ const Checker = struct {
             const result = try self.facts.table.result(self.arena, item);
             return result;
         }
-        if (self.facts.table.desc(prior[0]) == .result and resultArmValue(arms[1].value, "Err") != null) return prior[0];
+        const arm = unparen(arms[1].value);
+        if (arm.kind == .@"try" and unparen(arm.kind.@"try").kind == .call and resultArmValue(arm.kind.@"try", "Err") != null) return prior[0];
+        if (self.facts.table.desc(prior[0]) == .result and resultArmValue(arm, "Err") != null) return prior[0];
         return null;
     }
 
@@ -9829,11 +9833,13 @@ const Checker = struct {
         return namespace.name;
     }
 
+    fn refusePureEnvLookup(self: *Checker, span: Span) error{OutOfMemory}!void {
+        const message = "environment lookup is not allowed in pure functions";
+        try self.err("check.pure-effect", message, span, message);
+    }
+
     fn checkEnvTypedRead(self: *Checker, e: *const ast.Expr, namespace: []const u8) error{OutOfMemory}!Type {
-        if (self.ctx.kind == .pure) {
-            const message = "environment lookup is not allowed in pure functions";
-            try self.err("check.pure-effect", message, e.span, message);
-        }
+        if (self.ctx.kind == .pure) try self.refusePureEnvLookup(e.span);
         const item: Type = if (std.mem.eql(u8, namespace, "Str")) .str else if (std.mem.eql(u8, namespace, "Path")) .path else if (std.mem.eql(u8, namespace, "PathList")) try self.facts.table.list(self.arena, .path) else {
             try self.err("check.unknown-env-namespace", "unknown env namespace", e.kind.field.target.span, "unknown env namespace");
             return .poison;
@@ -10101,7 +10107,7 @@ const Checker = struct {
         }
     }
 
-    const RunWord = enum { text, spawn_env, spawn_input, spawn_output };
+    const RunWord = enum { text, input, spawn_env, spawn_input, spawn_output };
 
     fn checkRunWord(self: *Checker, word: ast.Word, kind: RunWord) error{OutOfMemory}!void {
         for (word.parts) |part| switch (part) {
@@ -10119,6 +10125,7 @@ const Checker = struct {
                         continue;
                     },
                     .spawn_env => if (self.isList(ty) and self.itemOf(ty) == .path) continue,
+                    .input => if (ty == .bytes) continue,
                     .text => {},
                 };
                 if (ty == .poison or self.facts.table.view().isDisplayable(ty)) continue;
@@ -10220,7 +10227,13 @@ const Checker = struct {
             if (cmd.cpumax) |limit| try self.checkCpumax(limit);
             for (cmd.overlays) |overlay| try self.checkRunWord(overlay.value, if (self.command_spawned) .spawn_env else .text);
             for (cmd.redirects) |redirect| {
-                try self.checkRunWord(redirect.target, if (!self.command_spawned) .text else if (redirect.stream == .stdin) .spawn_input else .spawn_output);
+                const kind: RunWord = if (self.command_spawned)
+                    if (redirect.stream == .stdin) .spawn_input else .spawn_output
+                else if (redirect.stream == .stdin)
+                    .input
+                else
+                    .text;
+                try self.checkRunWord(redirect.target, kind);
             }
         }
         for (cmd.words) |word| {
@@ -12044,9 +12057,7 @@ const Checker = struct {
                 return self.facts.table.list(self.arena, .path);
             },
             .env_string => {
-                if (self.ctx.kind == .pure) {
-                    try self.err("check.pure-effect", "environment lookup is not allowed in pure functions", e.span, "environment lookup is not allowed in pure functions");
-                }
+                if (self.ctx.kind == .pure) try self.refusePureEnvLookup(e.span);
                 const message = "environment lookup requires the `env` effect";
                 const reported = self.ctx.kind == .proc and if (self.facts.funcs[self.ctx.func.?].declared) |effects| !allows(effects, .env) else false;
                 if (reported) try self.err("check.effect-violation", message, e.span, message);
@@ -19425,7 +19436,15 @@ const Checker = struct {
             defer self.ctx.callback_try = saved_callback_try;
             const operand_expected = if (expected) |payload| result: {
                 const descriptor = self.facts.table.desc(payload);
-                if (descriptor != .typed_result or descriptor.typed_result.failure != .str) break :result null;
+                const rethrows_error = rethrow: {
+                    const call = resultArmValue(inner, "Err") orelse break :rethrow false;
+                    if (call.kind.call.args.len != 1) break :rethrow false;
+                    const arg = unparen(call.kind.call.args[0]);
+                    if (arg.kind != .name) break :rethrow false;
+                    const binding = self.lookup(arg.kind.name) orelse break :rethrow false;
+                    break :rethrow self.facts.table.desc(binding.ty) == .failure;
+                };
+                if (!rethrows_error and (descriptor != .typed_result or descriptor.typed_result.failure != .str)) break :result null;
                 break :result try self.facts.table.result(self.arena, payload);
             } else null;
             const saved_stream_iterator = self.stream_result_iterator;

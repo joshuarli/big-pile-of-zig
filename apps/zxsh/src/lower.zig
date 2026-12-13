@@ -3519,23 +3519,23 @@ const Lowerer = struct {
         switch (cmd.kind) {
             .print => try self.emit(.{ .op = .print, .a = 0, .b = operands, .c = @intFromBool(cmd.flush) }),
             .eprint => try self.emit(.{ .op = .print, .a = 1, .b = operands, .c = @intFromBool(cmd.flush) }),
-            .run => try self.emit(.{ .op = .run, .a = operands, .b = @bitCast(runFlags(cmd)), .span = try self.span(cmd.try_operand orelse s.span) }),
+            .run => try self.emit(.{ .op = .run, .a = operands, .b = @bitCast(self.runFlags(cmd)), .span = try self.span(cmd.try_operand orelse s.span) }),
         }
     }
 
     fn runCapture(self: *Lowerer, e: *const ast.Expr, capture: ast.RunCapture) Error!u32 {
         const operands = try self.commandOperands(capture.command);
         const dst = try self.temp(self.typeOf(e));
-        try self.emit(.{ .op = .run_capture, .a = dst, .b = operands, .c = @bitCast(runFlags(capture.command)), .d = @intFromEnum(runForm(capture.form)), .span = try self.span(e.span) });
+        try self.emit(.{ .op = .run_capture, .a = dst, .b = operands, .c = @bitCast(self.runFlags(capture.command)), .d = @intFromEnum(runForm(capture.form)), .span = try self.span(e.span) });
         return dst;
     }
 
-    fn runFlags(cmd: ast.Command) ir.RunFlags {
+    fn runFlags(self: *Lowerer, cmd: ast.Command) ir.RunFlags {
         var flags: ir.RunFlags = .{ .timeout = cmd.timeout != null, .accept = cmd.accept != null, .cpumax = cmd.cpumax != null, .overlays = @intCast(cmd.overlays.len) };
         for (cmd.redirects) |redirect| {
             const mode: ir.RunFlags.Redirect = if (redirect.append) .append else .file;
             switch (redirect.stream) {
-                .stdin => flags.stdin = mode,
+                .stdin => flags.stdin = if (self.isBytesInput(redirect)) .bytes else mode,
                 .stdout => flags.stdout = mode,
                 .stderr => flags.stderr = mode,
             }
@@ -3543,8 +3543,13 @@ const Lowerer = struct {
         return flags;
     }
 
+    fn isBytesInput(self: *Lowerer, redirect: ast.Redirect) bool {
+        const parts = redirect.target.parts;
+        return redirect.stream == .stdin and parts.len == 1 and parts[0] == .value and self.typeOf(parts[0].value) == .bytes;
+    }
+
     fn spawnRunFlags(self: *Lowerer, cmd: ast.Command) ir.RunFlags {
-        var flags = runFlags(cmd);
+        var flags = self.runFlags(cmd);
         for (cmd.redirects, 0..) |redirect, index| {
             const stream: ir.RunFlags.Stream = switch (redirect.stream) {
                 .stdin => .stdin,
@@ -3552,11 +3557,6 @@ const Lowerer = struct {
                 .stderr => .stderr,
             };
             flags.redirect_order |= @as(u6, @intFromEnum(stream)) << @as(u3, @intCast(index * 2));
-            if (stream == .stdin and redirect.target.parts.len == 1 and redirect.target.parts[0] == .value and
-                self.typeOf(redirect.target.parts[0].value) == .bytes)
-            {
-                flags.stdin = .bytes;
-            }
         }
         return flags;
     }
@@ -3578,7 +3578,11 @@ const Lowerer = struct {
         if (accept) |slot| try args.append(self.arena, slot);
         if (cpumax) |slot| try args.append(self.arena, slot);
         for ([_]ast.Redirect.Stream{ .stdin, .stdout, .stderr }) |stream| {
-            for (cmd.redirects) |redirect| if (redirect.stream == stream) try args.append(self.arena, try self.wordText(redirect.target));
+            for (cmd.redirects) |redirect| {
+                if (redirect.stream != stream) continue;
+                const slot = if (self.isBytesInput(redirect)) try self.expr(redirect.target.parts[0].value) else try self.wordText(redirect.target);
+                try args.append(self.arena, slot);
+            }
         }
         for (cmd.overlays) |overlay| {
             try args.append(self.arena, try self.constStr(overlay.name));

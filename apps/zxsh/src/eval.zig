@@ -481,6 +481,10 @@ pub const shutdown = struct {
     fn requested() bool {
         return primary.load(.acquire) != 0;
     }
+
+    fn escalated() bool {
+        return escalation.load(.acquire) != 0;
+    }
 };
 
 /// Relays a shutdown signal to a waited child's process group as XSH does:
@@ -712,14 +716,21 @@ const SshSession = struct {
     refs: std.atomic.Value(u32),
     connection: ?*ssh_client.Connection,
     owner: *const Machine,
-    busy: std.atomic.Value(bool) = .init(false),
+    busy: std.Io.Mutex = .init,
 
     fn acquire(session: *SshSession) bool {
-        return session.busy.cmpxchgStrong(false, true, .acquire, .monotonic) == null;
+        return session.busy.tryLock();
     }
 
-    fn releaseUse(session: *SshSession) void {
-        session.busy.store(false, .release);
+    fn releaseUse(session: *SshSession, io: std.Io) void {
+        session.busy.unlock(io);
+    }
+
+    fn closeAcquired(session: *SshSession) bool {
+        const connection = session.connection orelse return false;
+        session.connection = null;
+        connection.destroy();
+        return true;
     }
 };
 
@@ -3159,8 +3170,9 @@ const Machine = struct {
             },
             .ssh_session => |session| blk: {
                 if (!self.shares_resources and !self.inherits(session.owner)) {
-                    if (session.connection) |connection| connection.destroy();
-                    session.connection = null;
+                    session.busy.lockUncancelable(self.host.io);
+                    defer session.releaseUse(self.host.io);
+                    _ = session.closeAcquired();
                 }
                 break :blk share(value);
             },
@@ -5341,8 +5353,9 @@ const Machine = struct {
                 break :blk .{ .result_ok = null };
             },
             .ssh_session => |session| blk: {
-                if (session.connection) |connection| connection.destroy();
-                session.connection = null;
+                if (!session.acquire()) break :blk self.sshFailure(.{ .variant = .Busy, .message = "session is already in use" }, span);
+                defer session.releaseUse(self.host.io);
+                _ = session.closeAcquired();
                 break :blk .{ .result_ok = null };
             },
             .fs_root => |root| self.closeFsRoot(root, true, span),
@@ -7525,12 +7538,12 @@ const Machine = struct {
     }
 
     fn netClosePool(self: *Machine, args: HostOperands) Error!Slot {
-        if (self.net_runtime) |transport| try transport.client.retire(if (args.get(0)) |value| value.str.bytes else "default");
+        if (self.net_runtime) |transport| transport.client.retire(if (args.get(0)) |value| value.str.bytes else "default");
         return self.successValue(.unit);
     }
 
     fn netCloseAllPools(self: *Machine) Error!Slot {
-        if (self.net_runtime) |transport| try transport.client.retire(null);
+        if (self.net_runtime) |transport| transport.client.retire(null);
         return self.successValue(.unit);
     }
 
@@ -9648,28 +9661,61 @@ const Machine = struct {
                 const targets = for (batch.names, batch.values) |field, value| {
                     if (std.mem.eql(u8, field.name, "targets") and value == .list) break value.list;
                 } else return self.sshFailure(.{ .variant = .Options, .message = "targets must be List[Record]" }, span);
+                var concurrency: usize = 4;
                 for (batch.names, batch.values) |field, value| if (std.mem.eql(u8, field.name, "jobs")) switch (value) {
                     .none => {},
-                    .int => |jobs| if (jobs < 1 or jobs > 16) return self.sshFailure(.{ .variant = .Options, .message = "jobs must be 1..=16" }, span),
+                    .int => |jobs| {
+                        if (jobs < 1 or jobs > 16) return self.sshFailure(.{ .variant = .Options, .message = "jobs must be 1..=16" }, span);
+                        concurrency = @intCast(jobs);
+                    },
                     else => return self.sshFailure(.{ .variant = .Options, .message = "jobs must be Int" }, span),
                 };
                 const list = try self.newList(&.{}, targets.items.items.len);
-                errdefer self.release(.{ .list = list });
-                for (targets.items.items) |target| {
-                    const opened = if (target == .record)
-                        try self.sshConnect(scratch, target.record, span)
+                defer self.release(.{ .list = list });
+                const dials = try scratch.alloc(SshDial, targets.items.items.len);
+                var prepared: usize = 0;
+                defer for (dials[0..prepared]) |*dial| {
+                    if (dial.connection) |connection| connection.destroy();
+                    dial.arena.deinit();
+                };
+                for (targets.items.items, dials) |target, *dial| {
+                    dial.* = .{ .admission = if (target == .record)
+                        try sshAdmission(scratch, target.record)
                     else
-                        try self.sshFailure(.{ .variant = .Options, .message = "targets must be List[Record]" }, span);
-                    list.items.appendAssumeCapacity(opened);
+                        .{ .failure = .{ .variant = .Options, .message = "targets must be List[Record]" } } };
+                    prepared += 1;
                 }
-                return self.successValue(.{ .list = list });
+                {
+                    var batch_dial: SshBatch = .{ .dials = dials, .io = self.host.io };
+                    var workers: [15]std.Thread = undefined;
+                    var spawned: usize = 0;
+                    defer for (workers[0..spawned]) |worker| worker.join();
+                    for (workers[0 .. @min(concurrency, dials.len) -| 1]) |*worker| {
+                        worker.* = std.Thread.spawn(.{}, SshBatch.run, .{&batch_dial}) catch break;
+                        spawned += 1;
+                    }
+                    batch_dial.run();
+                }
+                for (dials) |*dial| {
+                    if (dial.out_of_memory) return error.OutOfMemory;
+                    const result = switch (dial.admission) {
+                        .failure => |failure| try self.sshFailure(failure, span),
+                        .config => register: {
+                            const connection = dial.connection.?;
+                            dial.connection = null;
+                            break :register try self.sshRegister(connection);
+                        },
+                    };
+                    list.items.appendAssumeCapacity(result);
+                }
+                return self.successValue(share(.{ .list = list }));
             },
             .ssh_info => {
                 const session = args.get(0).?.ssh_session;
+                if (!session.acquire()) return self.sshFailure(.{ .variant = .Busy, .message = "session is already in use" }, span);
+                defer session.releaseUse(self.host.io);
                 const connection = session.connection orelse
                     return self.sshFailure(.{ .variant = .Session, .message = "session is closed or unknown" }, span);
-                if (!session.acquire()) return self.sshFailure(.{ .variant = .Busy, .message = "session is already in use" }, span);
-                defer session.releaseUse();
                 const item = view.desc(result_type).typed_result.item;
                 var values: [host_api.ssh_info_fields.len]Slot = undefined;
                 var made: usize = 0;
@@ -9693,12 +9739,9 @@ const Machine = struct {
             .ssh_exec => return self.sshExec(scratch, args, result_type, span),
             .ssh_close => {
                 const session = args.get(0).?.ssh_session;
-                const connection = session.connection orelse
-                    return self.sshFailure(.{ .variant = .Session, .message = "session is already closed" }, span);
                 if (!session.acquire()) return self.sshFailure(.{ .variant = .Busy, .message = "session is already in use" }, span);
-                defer session.releaseUse();
-                connection.destroy();
-                session.connection = null;
+                defer session.releaseUse(self.host.io);
+                if (!session.closeAcquired()) return self.sshFailure(.{ .variant = .Session, .message = "session is already closed" }, span);
                 return .{ .result_ok = null };
             },
             else => unreachable,
@@ -9720,10 +9763,10 @@ const Machine = struct {
         const command = args.get(1).?.str.bytes;
         if (std.mem.indexOfScalar(u8, command, 0) != null) return self.sshFailure(.{ .variant = .Options, .message = "command must not contain NUL" }, span);
         const session = args.get(0).?.ssh_session;
+        if (!session.acquire()) return self.sshFailure(.{ .variant = .Busy, .message = "session is already in use" }, span);
+        defer session.releaseUse(self.host.io);
         const connection = session.connection orelse
             return self.sshFailure(.{ .variant = .Session, .message = "session is closed or unknown" }, span);
-        if (!session.acquire()) return self.sshFailure(.{ .variant = .Busy, .message = "session is already in use" }, span);
-        defer session.releaseUse();
         const record = args.get(2).?.record;
         const options = try scratch.alloc(ssh_exec.Option, record.values.len);
         for (record.names, record.values, options) |field, value, *option| option.* = .{ .name = field.name, .value = switch (value) {
@@ -9774,7 +9817,40 @@ const Machine = struct {
         return self.successValue(.{ .record = try self.newRecord(view.desc(item).record, &values) });
     }
 
-    fn sshConnect(self: *Machine, scratch: std.mem.Allocator, record: *const RecordObj, span: u32) Error!Slot {
+    const SshDial = struct {
+        admission: host_ssh.Admission,
+        arena: std.heap.ArenaAllocator = .init(std.heap.smp_allocator),
+        connection: ?*ssh_client.Connection = null,
+        out_of_memory: bool = false,
+    };
+
+    const SshBatch = struct {
+        dials: []SshDial,
+        io: std.Io,
+        next: std.atomic.Value(usize) = .init(0),
+
+        fn run(self: *SshBatch) void {
+            while (true) {
+                const index = self.next.fetchAdd(1, .monotonic);
+                if (index >= self.dials.len) return;
+                const dial = &self.dials[index];
+                const config = switch (dial.admission) {
+                    .failure => continue,
+                    .config => |config| config,
+                };
+                const outcome = ssh_client.connect(std.heap.smp_allocator, dial.arena.allocator(), self.io, config) catch {
+                    dial.out_of_memory = true;
+                    continue;
+                };
+                switch (outcome) {
+                    .connection => |connection| dial.connection = connection,
+                    .failure => |failure| dial.admission = .{ .failure = failure },
+                }
+            }
+        }
+    };
+
+    fn sshAdmission(scratch: std.mem.Allocator, record: *const RecordObj) Error!host_ssh.Admission {
         const options = try scratch.alloc(host_ssh.Option, record.values.len);
         for (record.names, record.values, options) |field, value, *option| option.* = .{ .name = field.name, .value = switch (value) {
             .none => .null,
@@ -9783,7 +9859,11 @@ const Machine = struct {
             .int => |number| .{ .int = number },
             else => .other,
         } };
-        const config = switch (try host_ssh.admit(scratch, options)) {
+        return host_ssh.admit(scratch, options);
+    }
+
+    fn sshConnect(self: *Machine, scratch: std.mem.Allocator, record: *const RecordObj, span: u32) Error!Slot {
+        const config = switch (try sshAdmission(scratch, record)) {
             .config => |config| config,
             .failure => |failure| return self.sshFailure(failure, span),
         };
@@ -9791,6 +9871,10 @@ const Machine = struct {
             .connection => |connection| connection,
             .failure => |failure| return self.sshFailure(failure, span),
         };
+        return self.sshRegister(connection);
+    }
+
+    fn sshRegister(self: *Machine, connection: *ssh_client.Connection) Error!Slot {
         const session = self.heap.create(SshSession) catch |err| {
             connection.destroy();
             return err;
@@ -12122,7 +12206,9 @@ const Machine = struct {
             else => {
                 const owned_detail = if (connection.diagnostic.code != sqlite.c.OK) try self.sqliteErrorDetail(connection.diagnostic.code) else null;
                 defer if (owned_detail) |message| self.heap.free(message);
-                return self.sqliteCodedFailure(operation, kind, owned_detail orelse @errorName(err), if (connection.diagnostic.code != sqlite.c.OK) connection.diagnostic.code else null);
+                const failure = try self.sqliteCodedFailure(operation, kind, owned_detail orelse @errorName(err), if (connection.diagnostic.code != sqlite.c.OK) connection.diagnostic.code else null);
+                failure.result_fail.plan_shutdown = err == error.Canceled and self.shutdownRequested() and self.pendingHook() == null and self.live_handles.first == null and self.live_process_lines.first == null;
+                return failure;
             },
         };
         return self.sqliteFailure(operation, kind, detail);
@@ -12333,9 +12419,9 @@ const Machine = struct {
             self.store(&slots[inst.a], try self.successValue(.{ .boolean = connection.inTransaction() }));
             return;
         }
-        var watch: sqlite.Watch = .{ .io = self.host.io, .deadline = self.sqliteDeadline() };
-        if (watch.deadline != null) connection.setWatch(&watch);
-        defer if (watch.deadline != null) connection.unwatch();
+        var watch = self.sqliteWatch();
+        connection.setWatch(&watch);
+        defer connection.unwatch();
         const result = switch (inst.op) {
             .sqlite_begin => connection.begin(if (inst.c == ir.none) .deferred else switch (slots[inst.c].tag.ordinal) { 0 => .deferred, 1 => .immediate, 2 => .exclusive, else => unreachable }),
             .sqlite_commit => connection.commit(),
@@ -12361,9 +12447,9 @@ const Machine = struct {
             self.store(&slots[inst.a], try self.sqliteFailure(operation, .sqlite_invalid_argument, "SQL or path contains NUL"));
             return;
         }
-        var watch: sqlite.Watch = .{ .io = self.host.io, .deadline = self.sqliteDeadline() };
-        if (watch.deadline != null) connection.setWatch(&watch);
-        defer if (watch.deadline != null) connection.unwatch();
+        var watch = self.sqliteWatch();
+        connection.setWatch(&watch);
+        defer connection.unwatch();
         var statement = connection.prepare(slots[args[0]].str.bytes) catch |err| {
             self.store(&slots[inst.a], try self.databaseEngineFailure(operation, err, connection));
             return;
@@ -12416,6 +12502,10 @@ const Machine = struct {
         const fields = view.desc(sqlite_adapter.resultItem(view, result_type).?).record;
         const value = try self.sqliteRows(&statement, connection, operation, fields);
         self.store(&slots[inst.a], value);
+    }
+
+    fn sqliteWatch(self: *Machine) sqlite.Watch {
+        return .{ .io = self.host.io, .deadline = self.sqliteDeadline(), .cancel_requested = if (shutdown.requested()) shutdown.escalated else shutdown.requested };
     }
 
     fn sqliteRows(self: *Machine, statement: *sqlite.Statement, connection: *sqlite.Connection, operation: []const u8, fields: []const ir.types.Field) (Error || error{WithinExpired})!Slot {
@@ -14461,26 +14551,71 @@ const Machine = struct {
         }
     }
 
-    /// A path, bytes, or a process's byte stream read to its end in scratch.
-    fn archiveSource(self: *Machine, scratch: std.mem.Allocator, operand: Slot) (Error || error{ Failed, WithinExpired, ShutdownPending })!union(enum) { source: archive_list.Source, failure: Slot } {
+    const ArchiveProcessInput = struct {
+        const ReadFailure = Error || error{ Failed, WithinExpired, ShutdownPending };
+
+        reader: std.Io.Reader,
+        buffer: [8192]u8 = undefined,
+        machine: *Machine,
+        cursor: *StreamCursor,
+        chunk: ?Str = null,
+        offset: usize = 0,
+        failure: ?Slot = null,
+        cause: ?ReadFailure = null,
+
+        fn stream(reader: *std.Io.Reader, writer: *std.Io.Writer, limit: std.Io.Limit) std.Io.Reader.StreamError!usize {
+            const self: *ArchiveProcessInput = @fieldParentPtr("reader", reader);
+            if (limit == .nothing) return 0;
+            if (self.chunk == null) {
+                const item = self.machine.nextProcessLine(self.cursor) catch |err| {
+                    self.cause = err;
+                    return error.ReadFailed;
+                };
+                switch (item) {
+                    .none => return error.EndOfStream,
+                    .bytes => |chunk| self.chunk = chunk,
+                    else => {
+                        self.failure = item;
+                        return error.ReadFailed;
+                    },
+                }
+                self.offset = 0;
+            }
+            const chunk = self.chunk.?;
+            const bytes = limit.sliceConst(chunk.bytes[self.offset..]);
+            try writer.writeAll(bytes);
+            self.offset += bytes.len;
+            if (self.offset == chunk.bytes.len) {
+                self.machine.release(.{ .bytes = chunk });
+                self.chunk = null;
+            }
+            return bytes.len;
+        }
+
+        fn takeFailure(input: *ArchiveProcessInput) ReadFailure!?Slot {
+            if (input.cause) |cause| return cause;
+            const failure = input.failure;
+            input.failure = null;
+            return failure;
+        }
+
+        fn deinit(input: *ArchiveProcessInput) void {
+            if (input.chunk) |chunk| input.machine.release(.{ .bytes = chunk });
+            if (input.failure) |failure| input.machine.release(failure);
+            input.* = undefined;
+        }
+    };
+
+    fn archiveSource(self: *Machine, scratch: std.mem.Allocator, operand: Slot, input: *?ArchiveProcessInput) (Error || error{Failed})!archive_list.Source {
         switch (operand) {
-            .path => |path| return .{ .source = .{ .path = try self.hostPath(scratch, path.bytes) } },
-            .bytes => |bytes| return .{ .source = .{ .bytes = bytes.bytes } },
+            .path => |path| return .{ .path = try self.hostPath(scratch, path.bytes) },
+            .bytes => |bytes| return .{ .bytes = bytes.bytes },
             .stream => |cursor| {
                 if (cursor.source != .process_lines) return self.fail(.{ .dynamic_unsupported = .{ .message = "an archive read from a byte stream other than a process's is not supported by zxsh yet", .span = cursor.origin } });
-                var contents: std.ArrayList(u8) = .empty;
-                while (true) {
-                    const item = try self.nextProcessLine(cursor);
-                    switch (item) {
-                        .none => break,
-                        .bytes => |chunk| {
-                            defer self.release(item);
-                            try contents.appendSlice(scratch, chunk.bytes);
-                        },
-                        else => return .{ .failure = item },
-                    }
-                }
-                return .{ .source = .{ .stream = contents.items } };
+                input.* = .{ .reader = undefined, .machine = self, .cursor = cursor };
+                const state = &input.*.?;
+                state.reader = .{ .vtable = &.{ .stream = ArchiveProcessInput.stream }, .buffer = &state.buffer, .seek = 0, .end = 0 };
+                return .{ .stream = &state.reader };
             },
             else => unreachable,
         }
@@ -14489,10 +14624,9 @@ const Machine = struct {
     fn archiveList(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         const view: ir.types.View = .{ .descs = self.p.types };
         const typed = view.desc(result_type).typed_result;
-        const source: archive_list.Source = switch (try self.archiveSource(scratch, args.get(0).?)) {
-            .source => |found| found,
-            .failure => |failure| return failure,
-        };
+        var process_input: ?ArchiveProcessInput = null;
+        defer if (process_input) |*input| input.deinit();
+        const source = try self.archiveSource(scratch, args.get(0).?, &process_input);
         const format: archive_list.Format = @enumFromInt(args.get(1).?.tag.ordinal);
         const codec: archive_list.Compression = if (args.get(2)) |value| @enumFromInt(value.tag.ordinal) else .auto;
         const members: []const []const u8 = if (args.get(3)) |list| members: {
@@ -14505,28 +14639,31 @@ const Machine = struct {
             if (try self.archiveCount(args.get(index), "archive.list", span)) |count| @field(limits, field) = count;
         }
         const entries = try self.heap.create(ArchiveEntries);
-        errdefer self.heap.destroy(entries);
         const record = view.desc(typed.item).stream;
         entries.* = .{ .listing = undefined, .fields = view.desc(record).record, .kind = view.desc(record).record[3].ty, .failure = typed.failure, .format = format };
-        entries.listing.open(self.heap, source, format, codec, members, limits) catch |err| switch (err) {
+        var own_entries = true;
+        defer if (own_entries) {
+            entries.listing.deinit();
+            self.heap.destroy(entries);
+        };
+        entries.listing.open(self.heap, self.host.io, source, format, codec, members, limits) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.Failed => {
-                defer self.heap.destroy(entries);
-                defer entries.listing.deinit();
+                if (process_input) |*input| if (try input.takeFailure()) |failure| return failure;
                 return self.archiveFailure(entries);
             },
         };
-        errdefer entries.listing.deinit();
         if (source == .stream) {
-            defer self.heap.destroy(entries);
-            defer entries.listing.deinit();
             const records = try self.newList(&.{}, 0);
             var own_records = true;
             defer if (own_records) self.release(.{ .list = records });
             while (true) {
                 const meta = entries.listing.next() catch |err| switch (err) {
                     error.OutOfMemory => return error.OutOfMemory,
-                    error.Failed => return self.archiveFailure(entries),
+                    error.Failed => {
+                        if (try process_input.?.takeFailure()) |failure| return failure;
+                        return self.archiveFailure(entries);
+                    },
                 } orelse break;
                 const entry = try self.archiveRecord(entries, meta);
                 errdefer self.release(entry);
@@ -14539,6 +14676,7 @@ const Machine = struct {
         }
         const cursor = try self.heap.create(StreamCursor);
         cursor.* = .{ .refs = 1, .origin = span, .source = .{ .archive = entries } };
+        own_entries = false;
         return self.successValue(.{ .stream = cursor });
     }
 
@@ -14547,11 +14685,10 @@ const Machine = struct {
         const view: ir.types.View = .{ .descs = self.p.types };
         const o: usize = @intFromBool(beneath != null);
         const format: archive_list.Format = @enumFromInt(args.get(o + 2).?.tag.ordinal);
+        var process_input: ?ArchiveProcessInput = null;
+        defer if (process_input) |*input| input.deinit();
         var request: archive_extract.Request = .{
-            .source = switch (try self.archiveSource(scratch, args.get(o).?)) {
-                .source => |found| found,
-                .failure => |failure| return failure,
-            },
+            .source = try self.archiveSource(scratch, args.get(o).?, &process_input),
             .dest = if (beneath == null) try self.hostPath(scratch, args.path(o + 1)) else args.path(o + 1),
             .beneath = if (beneath) |root| root.fd else null,
             .format = format,
@@ -14572,7 +14709,9 @@ const Machine = struct {
         inline for (.{ "total_output", "entry_output", "entries" }, 11..) |field, index| {
             if (try self.archiveCount(args.get(o + index), operation, span)) |count| @field(request.limits, field) = count;
         }
-        const failure = try archive_extract.extract(self.heap, scratch, request) orelse return self.successValue(.unit);
+        const extracted = try archive_extract.extract(self.heap, scratch, self.host.io, request);
+        if (process_input) |*input| if (try input.takeFailure()) |failure| return failure;
+        const failure = extracted orelse return self.successValue(.unit);
         return self.archiveError(.{ .kind = failure.kind, .message = failure.message, .errno = failure.errno, .entry = failure.entry, .offset = failure.offset }, view.desc(result_type).typed_result.failure, format);
     }
 
@@ -17299,7 +17438,9 @@ const Machine = struct {
                         // propagate at this site or attach its context labels.
                         return .{ .returned = .{ .result_fail = try self.propagatedFailure(s[inst.a].result_fail, inst.span, call) } };
                     }
-                    if (inst.a != ir.none and s[inst.a] == .record and self.frames.items.len >= 2 and self.frames.items[self.frames.items.len - 2].func == 0) s[inst.a].record.lowered_stats = false;
+                    if (inst.a != ir.none and self.frames.items.len >= 2 and self.frames.items[self.frames.items.len - 2].func == 0) {
+                        try self.clearReturnedStats(s[inst.a]);
+                    }
                     return .{ .returned = if (inst.a != ir.none) share(s[inst.a]) else if (frame.boxes_unit) .unit else .none };
                 },
                 .print => {
@@ -18229,6 +18370,31 @@ const Machine = struct {
 
     fn erasedStats(self: *const Machine, v: Slot) bool {
         return v == .record and v.record.lowered_stats and self.inFunction();
+    }
+
+    fn clearReturnedStats(self: *Machine, value: Slot) Error!void {
+        switch (value) {
+            .record => |record| record.lowered_stats = false,
+            .list => |list| {
+                var visited: std.AutoHashMapUnmanaged(*ListObj, void) = .empty;
+                defer visited.deinit(self.heap);
+                var pending: std.ArrayList(*ListObj) = .empty;
+                defer pending.deinit(self.heap);
+                var current = list;
+                while (true) {
+                    for (current.items.items) |item| switch (item) {
+                        .record => |record| record.lowered_stats = false,
+                        .list => |nested| {
+                            const known = try visited.getOrPut(self.heap, nested);
+                            if (!known.found_existing) try pending.append(self.heap, nested);
+                        },
+                        else => {},
+                    };
+                    current = pending.pop() orelse break;
+                }
+            },
+            else => {},
+        }
     }
 
     fn holds(self: *Machine, v: Slot, t: ir.Type) bool {
@@ -19778,7 +19944,9 @@ const Machine = struct {
         const unchecked_status = form == .status and accept == null;
         const status_failure_slot = if (unchecked_status) &s[inst.a] else null;
         const launch_form = if (form == .status and !unchecked_status) null else form;
-        const stdin_path = if (flags.stdin != .none) s[takeOperand(&trailing)].str.bytes else null;
+        const stdin = if (flags.stdin != .none) s[takeOperand(&trailing)] else .none;
+        const stdin_path = if (flags.stdin == .file) stdin.str.bytes else null;
+        const stdin_bytes = if (flags.stdin == .bytes) stdin.bytes.bytes else null;
         const stdout_path = if (flags.stdout != .none) s[takeOperand(&trailing)].str.bytes else null;
         const stderr_path = if (flags.stderr != .none) s[takeOperand(&trailing)].str.bytes else null;
         var environment: ?std.process.Environ.Map = null;
@@ -19840,7 +20008,7 @@ const Machine = struct {
             .sigpipe_ignored = sigpipeIgnored(),
             .cwd = self.childCwd(),
             .environ_map = env,
-            .stdin = if (stdin_file) |file| .{ .file = file } else .inherit,
+            .stdin = if (stdin_file) |file| .{ .file = file } else if (stdin_bytes != null) .pipe else .inherit,
             .stdout = stdout,
             .stderr = stderr,
             .inherited_file = observation orelse relayed,
@@ -19872,14 +20040,15 @@ const Machine = struct {
         var relay: Relay = .{ .io = io, .hook_owner = self };
         var captured: ?process.Output = null;
         defer if (captured) |*output| output.deinit(self.heap);
-        const term: process.Term = if (capturing) term: {
-            captured = child.output(self.heap, io, .{
+        const term: process.Term = if (capturing or stdin_bytes != null) term: {
+            const collect_options: process.CollectOptions = .{
                 .max_bytes = capture_limit,
                 .timeout = deadline,
                 .enforcement = if (scope_first) .kill_on_overflow else .kill_group,
                 .end = .child_exit,
                 .checkpoint = relay.checkpoint(),
-            }) catch |err| {
+            };
+            captured = (if (stdin_bytes) |bytes| child.exchange(self.heap, io, bytes, collect_options) else child.output(self.heap, io, collect_options)) catch |err| {
                 if (err == error.Interrupted) {
                     try self.saveInterruptedCommand(child, launch_clock);
                     transferred = true;
@@ -19893,7 +20062,13 @@ const Machine = struct {
             if (output.stderr_truncated) return self.fail(.{ .process = .{ .kind = "capture-limit", .message = "captured stderr exceeded the capture limit", .span = inst.span } });
             if (output.timed_out) {
                 if (scope_first) return self.expireRun(&child, &relay, argv, inst.span);
-                if (deadlineReached(io, own)) return self.commandTimedOut(inst.span);
+                if (deadlineReached(io, own)) {
+                    if (!capturing) if (status_failure_slot) |slot| {
+                        self.store(slot, try self.failureValue("process timed out", "timeout", inst.span));
+                        return;
+                    };
+                    return self.commandTimedOut(inst.span);
+                }
                 if (clock) |active| return self.failTestDeadline(active);
                 return self.commandFailed(.{ .spawn = error.Canceled }, argv, inst.span);
             }

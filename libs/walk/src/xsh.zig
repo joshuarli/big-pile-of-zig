@@ -93,7 +93,6 @@ const Source = union(enum) {
 const Frame = struct {
     rel: []const u8,
     source: Source,
-    scopes: std.ArrayList(*Scope),
 
     fn deinit(frame: *Frame, backing: Allocator, io: Io) void {
         switch (frame.source) {
@@ -103,7 +102,6 @@ const Frame = struct {
                 backing.free(buffered.items);
             },
         }
-        frame.scopes.deinit(backing);
         backing.free(frame.rel);
         frame.* = undefined;
     }
@@ -127,6 +125,7 @@ pub const Walker = struct {
     exclude: ?GitIgnore = null,
     next_index: usize = 0,
     started: bool = false,
+    start: []const u8 = "",
     finished: bool = false,
     root_name: []const u8,
     /// Path of the entry `next` last returned; freed by the following call.
@@ -157,6 +156,20 @@ pub const Walker = struct {
         return self;
     }
 
+    /// Walks only the named subtree, with ignore rules from its ancestors
+    /// inside `root`. Returned entry paths are relative to `root`.
+    pub fn initSubtree(backing: Allocator, io: Io, root: rootfs.Root, path: []const u8, options: Options) !Walker {
+        try rootfs.confine.validate(path);
+        var self = try init(backing, io, root, path, options);
+        errdefer self.deinit(backing, io);
+        self.start = try self.arena.allocator().dupe(u8, path);
+        try self.loadScopes(backing, io, "");
+        for (path, 0..) |byte, index| {
+            if (byte == '/' and index != 0) try self.loadScopes(backing, io, path[0..index]);
+        }
+        return self;
+    }
+
     pub fn deinit(self: *Walker, backing: Allocator, io: Io) void {
         for (self.stack.items) |*frame| frame.deinit(backing, io);
         self.stack.deinit(backing);
@@ -178,14 +191,22 @@ pub const Walker = struct {
         return GitIgnore.parse(self.arena.allocator(), text);
     }
 
-    fn addScope(self: *Walker, backing: Allocator, frame: *Frame, prefix: []const u8, file: []const u8, rel: []const u8, io: Io) !void {
-        const matcher = try self.readIgnore(backing, io, rel, file);
+    fn addScope(self: *Walker, backing: Allocator, path: []const u8, file: []const u8, io: Io) !void {
+        var matcher = self.readIgnore(backing, io, path, file) catch |err| switch (err) {
+            error.FileNotFound => return,
+            else => return err,
+        };
+        errdefer matcher.deinit();
         const scope = try backing.create(Scope);
         errdefer backing.destroy(scope);
-        scope.* = .{ .prefix = try self.arena.allocator().dupe(u8, prefix), .matcher = matcher };
-        errdefer scope.matcher.deinit();
+        scope.* = .{ .prefix = try self.arena.allocator().dupe(u8, path), .matcher = matcher };
         try self.all_scopes.append(backing, scope);
-        try frame.scopes.append(backing, scope);
+    }
+
+    fn loadScopes(self: *Walker, backing: Allocator, io: Io, path: []const u8) !void {
+        if (self.options.sources.gitignore) try self.addScope(backing, path, ".gitignore", io);
+        if (self.options.sources.dot_ignore) try self.addScope(backing, path, ".ignore", io);
+        if (self.options.sources.fdignore) try self.addScope(backing, path, ".fdignore", io);
     }
 
     fn push(self: *Walker, backing: Allocator, io: Io, rel: []const u8) !void {
@@ -198,27 +219,9 @@ pub const Walker = struct {
         var frame = Frame{
             .rel = owned,
             .source = .{ .open = .{ .dir = dir, .iter = dir.iterate() } },
-            .scopes = .empty,
         };
         errdefer frame.deinit(backing, io);
-        if (self.options.sources.gitignore) {
-            self.addScope(backing, &frame, owned, ".gitignore", rel, io) catch |err| switch (err) {
-                error.FileNotFound => {},
-                else => return err,
-            };
-        }
-        if (self.options.sources.dot_ignore) {
-            self.addScope(backing, &frame, owned, ".ignore", rel, io) catch |err| switch (err) {
-                error.FileNotFound => {},
-                else => return err,
-            };
-        }
-        if (self.options.sources.fdignore) {
-            self.addScope(backing, &frame, owned, ".fdignore", rel, io) catch |err| switch (err) {
-                error.FileNotFound => {},
-                else => return err,
-            };
-        }
+        try self.loadScopes(backing, io, owned);
         try self.stack.append(backing, frame);
     }
 
@@ -374,8 +377,8 @@ pub const Walker = struct {
         if (self.finished) return null;
         if (!self.started) {
             self.started = true;
-            self.push(backing, io, "") catch |err| {
-                try self.fail(.open, ".", err);
+            self.push(backing, io, self.start) catch |err| {
+                try self.fail(.open, if (self.start.len == 0) "." else self.start, err);
                 return error.DescendFailed;
             };
         }

@@ -492,9 +492,6 @@ pub const Client = struct {
     /// without its timeout; the pool needs a poll-based Io to honor deadlines.
     threaded: *Io.Threaded,
     agents: std.ArrayList(*Agent) = .empty,
-    /// Agents of closed or reconfigured pools. A transfer still running on
-    /// one keeps it until the client is torn down.
-    retired: std.ArrayList(*Agent) = .empty,
     /// The limits `net.pool` set for a pool name.
     pools: std.ArrayList(NamedPool) = .empty,
     /// Numbers the staging files of this evaluator's downloads.
@@ -507,10 +504,8 @@ pub const Client = struct {
     }
 
     pub fn deinit(self: *Client) void {
-        for (self.retired.items) |agent| self.destroyAgent(agent);
-        for (self.agents.items) |agent| self.destroyAgent(agent);
+        for (self.agents.items) |agent| self.releaseAgent(agent);
         self.agents.deinit(self.gpa);
-        self.retired.deinit(self.gpa);
         for (self.pools.items) |pool| self.gpa.free(pool.name);
         self.pools.deinit(self.gpa);
         self.threaded.deinit();
@@ -518,7 +513,8 @@ pub const Client = struct {
         self.* = undefined;
     }
 
-    fn destroyAgent(self: *Client, agent: *Agent) void {
+    pub fn releaseAgent(self: *Client, agent: *Agent) void {
+        if (agent.refs.fetchSub(1, .acq_rel) != 1) return;
         agent.pool.deinit();
         agent.auto_pool.deinit();
         agent.roots.deinit(self.gpa);
@@ -531,19 +527,19 @@ pub const Client = struct {
     /// Sets the limits of the pool `name` and retires its agents, so its
     /// next transfer opens a pool with them.
     pub fn configurePool(self: *Client, name: []const u8, limits: PoolLimits) Error!void {
-        try self.retire(name);
         for (self.pools.items) |*pool| if (std.mem.eql(u8, pool.name, name)) {
             pool.limits = limits;
+            self.retire(name);
             return;
         };
         const owned = try self.gpa.dupe(u8, name);
         errdefer self.gpa.free(owned);
         try self.pools.append(self.gpa, .{ .name = owned, .limits = limits });
+        self.retire(name);
     }
 
     /// Retires the agents of the pool `name`, or of every pool when null.
-    pub fn retire(self: *Client, name: ?[]const u8) Error!void {
-        try self.retired.ensureUnusedCapacity(self.gpa, self.agents.items.len);
+    pub fn retire(self: *Client, name: ?[]const u8) void {
         var index: usize = 0;
         while (index < self.agents.items.len) {
             const agent = self.agents.items[index];
@@ -552,8 +548,8 @@ pub const Client = struct {
                 index += 1;
                 continue;
             }
-            self.retired.appendAssumeCapacity(agent);
             _ = self.agents.orderedRemove(index);
+            self.releaseAgent(agent);
         }
     }
 
@@ -602,7 +598,9 @@ pub const Client = struct {
         const limits = self.limitsOf(options.pool);
         const pool_limits: http.client.pool.Limits = .{ .max_idle_per_origin = limits.max_idle_per_host, .idle_timeout_ns = limits.idle_timeout_ms *| std.time.ns_per_ms };
         agent.pool.init(.{ .allocator = self.gpa, .io = self.threaded.io(), .tls = agent.connector.handle(), .limits = pool_limits }) catch return error.OutOfMemory;
+        errdefer agent.pool.deinit();
         agent.auto_pool.init(.{ .allocator = self.gpa, .io = self.threaded.io(), .tls = agent.auto_connector.handle(), .limits = pool_limits }) catch return error.OutOfMemory;
+        errdefer agent.auto_pool.deinit();
         try self.agents.append(self.gpa, agent);
         return agent;
     }
@@ -619,6 +617,7 @@ const NamedPool = struct { name: []u8, limits: PoolLimits };
 /// One pool with the trust its key selects. The connector and the roots it
 /// borrows live as long as the pool.
 pub const Agent = struct {
+    refs: std.atomic.Value(usize) = .init(1),
     key: []u8,
     pool: Pool,
     connector: http.tls.client.Connector,
@@ -629,6 +628,10 @@ pub const Agent = struct {
     pem: ?[]u8 = null,
     /// Why system trust is unusable; an https request fails with it.
     trust_failure: ?[]u8 = null,
+
+    pub fn retain(self: *Agent) void {
+        _ = self.refs.fetchAdd(1, .monotonic);
+    }
 };
 
 /// The explicit bundle's bytes, or null when the call's trust check already
@@ -720,7 +723,7 @@ fn refuse(kind: []const u8, message: []const u8) Failure {
     return .{ .kind = kind, .message = message };
 }
 
-const request_timeout = Failure{ .kind = "net-timeout", .message = "request timed out" };
+pub const request_timeout = Failure{ .kind = "net-timeout", .message = "request timed out" };
 
 fn sendFailure(exchange: *const Exchange, err: anyerror, dial_deadline: ?u64) Error!Failure {
     if (err == error.OutOfMemory) return error.OutOfMemory;
@@ -809,6 +812,10 @@ fn send(pool: *Pool, exchange: *const Exchange, method: []const u8, url: Url, he
     }
     const head_budget = phaseBudget(exchange, exchange.timeouts.headers);
     const head_timeout: stdx.time.OptionalDuration = if (head_budget) |ns| stdx.time.OptionalDuration.init(.fromNanoseconds(ns)) catch .none else .none;
+    const handshake_timeout: stdx.time.OptionalDuration = if (exchange.timeouts.tls) |ms|
+        stdx.time.OptionalDuration.init(.fromNanoseconds(@min(ms *| std.time.ns_per_ms, std.math.maxInt(u64) - 1))) catch unreachable
+    else
+        .none;
     const sent_at = nowNs();
     const response = pool.fetch(try url.absolute(arena), .{
         .method = http.Method.parse(method),
@@ -817,9 +824,12 @@ fn send(pool: *Pool, exchange: *const Exchange, method: []const u8, url: Url, he
         .body = body,
         .deadline = deadlineAt(exchange.total_deadline),
         .connect_deadline = deadlineAt(dial_deadline),
+        .handshake_timeout = handshake_timeout,
         .head_timeout = head_timeout,
         .progress = exchange.progress,
     }) catch |err| {
+        if (err == error.HandshakeTimedOut and !timedOut(exchange))
+            return .{ .failure = refuse("net-tls-timeout", "TLS negotiation timed out") };
         if (url.https) if (tlsFailure(err)) |refused| return .{ .failure = refused };
         if (head_budget) |ns| if (!timedOut(exchange) and (nowNs() -| sent_at) +| poll_slack_ns >= ns) return .{ .failure = refuse("net-headers-timeout", "request dispatch or response headers timed out") };
         return .{ .failure = try sendFailure(exchange, err, dial_deadline) };
