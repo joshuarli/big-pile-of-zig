@@ -5092,3 +5092,5 @@ local/bpoz287-result-store	local:cases/bpoz287-result-store.xsh	[]
 local/bpoz287-open-branch	local:cases/bpoz287-open-branch.xsh	[]
 local/bpoz235-process-cause	local:cases/bpoz235-process-cause.xsh	[]
 local/bpoz235/removed-mixed	local:cases/bpoz235/removed-mixed.xsh	[]
+local/bpoz235/warning-selection	local:cases/bpoz235/warning-selection.xsh	["--only", "lint.dead-code"]	{}	xsht-lint
+local/bpoz235/warning-check	local:cases/bpoz235/warning-selection.xsh	[]	{}	xsht-check

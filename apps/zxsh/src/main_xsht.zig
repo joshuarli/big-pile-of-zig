@@ -534,6 +534,14 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
         };
         const stage: CheckStage, const source: zxsh.Source, const shown: []const zxsh.diag.Diagnostic = switch (prepared) {
             .rejected => |r| blk: {
+                if (tool == .lint) {
+                    for (r.diagnostics) |finding| {
+                        if (finding.severity == .err) break;
+                    } else {
+                        linted = true;
+                        break :blk .{ .lint, r.source, &.{} };
+                    }
+                }
                 status = 2;
                 if (r.hasUnsupported()) refused = true;
                 if (tool == .lint and handler_tools.migrationOnly(r.diagnostics)) {
