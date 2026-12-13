@@ -689,6 +689,7 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "path", .arg = .rel_path },
         .{ .name = "data", .arg = .text_or_bytes },
         .{ .name = "mode", .arg = .int, .optional = true },
+        .{ .name = "replace", .arg = .str, .optional = true },
     } },
     .root_chmod = .{ .owner = .root_method, .module = "FsRoot", .name = "chmod", .output = .unit, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .rel_path },

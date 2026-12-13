@@ -5093,3 +5093,4 @@ local/bpoz288-record-scalar-default	local:cases/bpoz288/record-scalar-default.xs
 local/bpoz288-record-collision	local:cases/bpoz288/record-collision.xsh	[]
 local/bpoz288-record-first-class	local:cases/bpoz288/record-first-class.xsh	[]
 local/bpoz288-record-collision-reversed	local:cases/bpoz288/record-collision-reversed.xsh	[]
+local/bpoz288-root-atomic-policy	local:cases/bpoz288/root-atomic-policy.xsh	[]

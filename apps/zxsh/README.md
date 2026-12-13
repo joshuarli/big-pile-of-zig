@@ -222,6 +222,10 @@ and 8,192 items) and nothing is live at the end.
   Root-relative operations include `chmod`, `remove`, `rename`, `stat`,
   `write_atomic`, `children` and `filesystem_stats`. `read_regular` checks
   the opened descriptor and returns its metadata with the bounded bytes.
+  `write_atomic` replaces a symlink itself by default. With
+  `replace: "regular_or_absent"` it checks the destination without following
+  links before renaming. Concurrent writers can change the entry between
+  the check and rename.
 - SQLite: `sqlite.open(path)` and `sqlite.memory()` return shared database
   handles. `with name = handle { ... }` closes the handle on scope exit,
   including early return and failure; aliases observe the same close state.

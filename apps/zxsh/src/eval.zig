@@ -5105,6 +5105,12 @@ const Machine = struct {
         const io = self.host.io;
         const kind = "fs-root-write";
         const mode = args.optionalInt(3);
+        const policy = if (args.get(4)) |value| value.str.bytes else "any";
+        const regular = std.mem.eql(u8, policy, "regular_or_absent");
+        if (!regular and !std.mem.eql(u8, policy, "any")) {
+            const message = try std.fmt.allocPrint(self.arena, "replace must be \"any\" or \"regular_or_absent\", found \"{s}\"", .{policy});
+            return self.failureValue(message, kind, span);
+        }
         if (mode) |m| if (m < 0 or m > 0o7777) return self.failureValue("mode is out of range", "fs.root_write_atomic", span);
         const scoped = root.parent(io, args.path(1), false) catch |err| return self.rootFileFailure(kind, err, span);
         defer scoped.close(io);
@@ -5119,7 +5125,27 @@ const Machine = struct {
             if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
         }
         file.file.sync(io) catch |err| return self.rootFileFailure(kind, err, span);
-        file.replace(io) catch |err| return self.rootFileFailure(kind, err, span);
+        const leaf = try self.arena.dupeSentinel(u8, scoped.name, 0);
+        const absent = switch (hostStat(scoped.dir.handle, leaf, false)) {
+            .errno => |code| if (code == .NOENT) true else return self.hostFailure(kind, null, code, span),
+            .stat => |st| present: {
+                const entry = st.mode & std.posix.S.IFMT;
+                if (!regular or entry == std.posix.S.IFREG) break :present false;
+                const description: []const u8, const code: std.posix.E = switch (entry) {
+                    std.posix.S.IFLNK => .{ "a symlink", .LOOP },
+                    std.posix.S.IFDIR => .{ "a directory", .ISDIR },
+                    else => .{ "a special file", .EXIST },
+                };
+                const reason = try osErrorMessage(self.arena, code);
+                const message = try std.fmt.allocPrint(self.arena, "destination is {s}, not a regular file: {s}", .{ description, reason });
+                const failure = try self.failureValue(message, kind, span);
+                failure.result_fail.errno = @intFromEnum(code);
+                return failure;
+            },
+        };
+        if (builtin.os.tag == .linux and regular and absent) {
+            file.link(io) catch |err| return self.rootFileFailure(kind, err, span);
+        } else file.replace(io) catch |err| return self.rootFileFailure(kind, err, span);
         return self.hostUnit(std.posix.errno(std.c.fsync(scoped.dir.handle)), kind, null, span);
     }
 
