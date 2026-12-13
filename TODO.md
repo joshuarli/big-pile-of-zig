@@ -111,15 +111,6 @@ Next: 314
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-300 · P2 · zxsh lacks the linux module as Rust XSH presents it on macOS, and test.linux_fake
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/host.zig, check.zig, eval.zig, test_mock.zig
-- **Problem:** At the frontier of 32ef6027, 66 of the 895 Z5 closing files carry these labels. Labels on 46 files for about 130 linux functions (sockets, netlink, namespaces, mounts, block devices, modules, capabilities), and `test.linux_fake` on 29 files, the only label on 16. On macOS Rust checks every linux call and either skips the test, fails the call with its platform error, or serves it from the fake. Z5 owns that behaviour; Z6 owns the Linux run. Also owned here (found by the BPOZ-284 lane): `linux.run_in_namespaces` with named arguments (core/tests/test-nsenter.xsh). State after the first BPOZ-300 lane (merged; report .work/tmp/codex/bpoz-300.last): the linux file-attribute, IPC, partition, sampling, open_files, chroot, run_in_namespaces and socket calls and linux.net_constants are bound and fail on macOS as Rust does; on Linux they refuse by name (Z6). Still to do: `test.linux_fake` (34 files: a settings table, JSON call logs, netlink, network and storage replay fixtures, and propagation into test.run_xsh, test.run_script and test.expect; Rust runner.rs run_script_with_test_fakes and module_linux.rs) and `test.unix_fake` (3 files; modules/unix.rs UnixFake). State after the second lane (merged 2026-12-06 as 680d420f): test.linux_fake with its settings table, call log and propagation into child scripts is bound, with 24 linux kernel, module, clock and power calls. Still to do: the netlink, network and storage calls and the replay fixtures that serve them, linux.namespaces and linux.privileges (they block linux.xsh, linux_storage, the two linux_netlink files and linux_namespaces), and test.unix_fake. Report: .work/tmp/codex/bpoz-300b.last.
-- **Recommendation:** Generate the checker signatures from crates/xsh-registry so the surface cannot drift, give every call Rust's macOS failure, then implement test.linux_fake and test.unix_fake for the calls the fakes serve. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-301 · P2 · The sweep still refuses 1,096 inventory files outside the native tests
 
 - **Area:** XSH campaign Z5
