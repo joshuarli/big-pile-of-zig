@@ -3211,6 +3211,12 @@ const Checker = struct {
         try info.sites.append(self.arena, .{ .direct = .{ .effect = .@"error", .span = span, .message = message, .reported = reported } });
     }
 
+    fn inferBroadFailure(self: *const Checker, payload: Type) bool {
+        if (self.ctx.inferred_failure == .ordinary) return true;
+        const desc = self.facts.table.desc(payload);
+        return self.ctx.inferred_process_failure and desc == .error_family and !types.isProcessErrorFamily(desc.error_family);
+    }
+
     fn noteInferredFailure(self: *Checker, failure: InferredFailure, span: Span) error{OutOfMemory}!void {
         if (!self.ctx.inferred_proc or self.ctx.in_recovery) return;
         if (self.ctx.inferred_failure) |prior| {
@@ -21774,7 +21780,7 @@ const Checker = struct {
             if (cause_desc != .failure and cause_desc != .error_family) return self.unsupportedTypeExpr(e, "this error cause");
             self.facts.builtins[e.id] = .result_error;
             if (wanted_desc == .result or wanted_desc == .typed_result) return wanted;
-            if (failure_desc == .failure or (self.ctx.inferred_proc and self.ctx.inferred_failure == .ordinary)) return self.facts.table.result(self.arena, .unit);
+            if (failure_desc == .failure or (self.ctx.inferred_proc and self.inferBroadFailure(failure))) return self.facts.table.result(self.arena, .unit);
             return self.facts.table.typedResult(self.arena, .unit, failure);
         }
         if (std.mem.eql(u8, call.callee, "Ok") and call.named.len == 0 and call.args.len == 1 and self.ctx.kind == .entry and result_expected != null and
@@ -21879,7 +21885,7 @@ const Checker = struct {
                 if (!self.ctx.inferred_pure and self.ctx.authored_error == null) {
                     self.ctx.authored_error = .{ .success = success, .payload = payload, .span = e.span };
                 }
-                const ordinary_failure = self.ctx.inferred_failure == .ordinary or (self.ctx.inferred_process_failure and nominal_failure and !types.isProcessErrorFamily(self.facts.table.desc(payload).error_family));
+                const ordinary_failure = self.inferBroadFailure(payload);
                 if (!self.ctx.inferred_pure) try self.noteInferredFailure(.ordinary, e.span);
                 if (self.ctx.inferred_pure) {
                     try self.ctx.inferred_pure_error_items.append(self.arena, success);
