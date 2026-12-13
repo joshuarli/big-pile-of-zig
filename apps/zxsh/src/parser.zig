@@ -472,19 +472,19 @@ const Parser = struct {
                     return self.parseLet("var");
                 }
             }
-            if (!isKeyword(word)) {
-                if (self.postfixIncrement()) |operator| {
-                    const increment = self.text(operator)[0] == '+';
-                    const replacement = if (increment) "+= 1" else "-= 1";
-                    try self.diags.add(.{
-                        .code = "parse.foreign-syntax",
-                        .message = try self.diags.fmt("XSH has no `{s}` operator", .{self.text(operator)}),
-                        .span = operator,
-                        .label = try self.diags.fmt("write `{s} {s}`", .{ word, replacement }),
-                        .help = try self.diags.fmt("use `{s}` ->  {s}", .{ replacement, replacement }),
-                    });
-                    return error.Reported;
-                }
+            const hyphenated_head: ?Span = self.hyphenatedName();
+            if (hyphenated_head) |head| return self.parseHyphenatedStatement(head);
+            if (self.postfixIncrement()) |operator| {
+                const increment = self.text(operator)[0] == '+';
+                const replacement = if (increment) "+= 1" else "-= 1";
+                try self.diags.add(.{
+                    .code = "parse.foreign-syntax",
+                    .message = try self.diags.fmt("XSH has no `{s}` operator", .{self.text(operator)}),
+                    .span = operator,
+                    .label = try self.diags.fmt("write `{s} {s}`", .{ word, replacement }),
+                    .help = try self.diags.fmt("use `{s}` ->  {s}", .{ replacement, replacement }),
+                });
+                return error.Reported;
             }
             if (eqlAny(word, &.{ "let", "var", "const" })) return self.parseLet(word);
             if (eqlAny(word, &.{ "pure", "proc", "stream" }) or (std.mem.eql(u8, word, "cli") and !self.nextIsDot())) return self.parseFunc(word);
@@ -587,9 +587,6 @@ const Parser = struct {
                 const what = try self.diags.fmt("`{s}`", .{word});
                 return self.unsupported(start, what);
             }
-            if (!isKeyword(word)) {
-                if (self.hyphenatedName()) |head| return self.parseHyphenatedStatement(head);
-            }
             var probe = self.lex;
             const next = probe.next();
             const separated = next.span.start > start.end;
@@ -604,7 +601,7 @@ const Parser = struct {
                 else => false,
             };
             if (command_word and separated and !isKeyword(word) and !(std.mem.eql(u8, word, "ctx") and self.startsErrorContext())) {
-                return self.parseProcCommand(start);
+                return self.parseProcCommand(.{ .span = start, .name = word });
             }
         }
         const outer_head = self.statement_head;
@@ -660,25 +657,136 @@ const Parser = struct {
         return self.parseStatementModifier(try self.newStmt(value.span, .{ .expr = value }));
     }
 
-    fn parseHyphenatedStatement(self: *Parser, head: Span) Error!*ast.Stmt {
-        var probe = lexer.Lexer.init(self.source.text, head.end, self.lex.limit);
-        const next = probe.next();
-        const expression = switch (next.tag) {
-            .lparen, .lbracket, .dot, .question => next.span.start == head.end,
-            .minus => next.span.start == head.end or probe.next().span.start != next.span.end,
-            .plus, .star, .slash, .percent, .eqeq, .neq, .lt, .le, .gt, .ge, .qq, .pipe, .amp, .pipe_gt => true,
-            .ident => eqlAny(self.text(next.span), &.{ "and", "or", "not", "in", "is", "as" }),
+    const ProcCommandHead = struct { span: Span, name: []const u8 };
+
+    fn binaryOperatorTag(tag: Tag) bool {
+        return switch (tag) {
+            .minus, .plus, .star, .slash, .percent, .eqeq, .neq, .lt, .le, .gt, .ge, .qq, .pipe, .pipe_pipe, .amp, .amp_amp => true,
             else => false,
         };
-        if (expression) return self.fail("parse.expected-expression", "expected expression", head, "expected expression");
-        return self.parseProcCommand(head);
     }
 
-    fn parseProcCommand(self: *Parser, head: Span) Error!*ast.Stmt {
-        const scanned = try self.scanCommand(.print, head, head.end, .ordinary);
-        const name = try self.newExpr(head, .{ .name = self.text(head) });
-        const statement = try self.newStmt(head.join(scanned.end), .{ .expr = name });
-        statement.command_head = head;
+    fn binaryAfterName(self: *Parser, probe: *lexer.Lexer, token: Token, glued: bool) bool {
+        return switch (token.tag) {
+            .minus => glued or probe.next().span.start != token.span.end,
+            .ident => eqlAny(self.text(token.span), &.{ "and", "or", "not", "in", "is", "as" }),
+            else => binaryOperatorTag(token.tag),
+        };
+    }
+
+    fn binaryAfterDotted(self: *Parser, probe: *lexer.Lexer, token: Token) bool {
+        if (binaryOperatorTag(token.tag)) return true;
+        if (token.tag != .ident) return false;
+        const word = self.text(token.span);
+        if (eqlAny(word, &.{ "and", "or", "in", "is", "as" })) return true;
+        if (!std.mem.eql(u8, word, "not")) return false;
+        const second = probe.next();
+        return second.tag == .ident and std.mem.eql(u8, self.text(second.span), "in");
+    }
+
+    fn hyphenatedAssignment(self: *const Parser, head: Span) bool {
+        const source = self.source.text[0..self.lex.limit];
+        var probe = lexer.Lexer.init(self.source.text, head.end, self.lex.limit);
+        var token = probe.next();
+        while (true) {
+            switch (token.tag) {
+                .dot => {
+                    const member = probe.next();
+                    if (member.tag != .ident) return false;
+                    const member_end = hyphenatedTailEnd(source, member.span.end);
+                    probe = lexer.Lexer.init(self.source.text, member_end, self.lex.limit);
+                    token = probe.next();
+                },
+                .lbracket => {
+                    var depth: u32 = 1;
+                    while (depth != 0) {
+                        token = probe.next();
+                        switch (token.tag) {
+                            .lbracket => depth += 1,
+                            .rbracket => depth -= 1,
+                            .eof => return false,
+                            else => {},
+                        }
+                    }
+                    token = probe.next();
+                },
+                else => {
+                    if (assignmentOp(token.tag) != null) return true;
+                    return switch (token.tag) {
+                        .plus, .minus, .star, .slash, .percent => probe.next().tag == .eq,
+                        else => false,
+                    };
+                },
+            }
+        }
+    }
+
+    fn scanDottedProcHead(self: *Parser, head: Span) Error!ProcCommandHead {
+        const source = self.source.text[0..self.lex.limit];
+        var end = head.end;
+        var dotted = false;
+        var name: std.ArrayList(u8) = .empty;
+        while (true) {
+            var lookahead = lexer.Lexer.init(self.source.text, end, self.lex.limit);
+            const dot = lookahead.next();
+            if (dot.tag != .dot) break;
+            const member = lookahead.next();
+            if (member.tag != .ident) break;
+            const member_end = hyphenatedTailEnd(source, member.span.end);
+            const member_text = self.source.text[member.span.start..member_end];
+            if (isKeyword(member_text)) break;
+            if (!dotted) {
+                dotted = true;
+                try name.appendSlice(self.arena, self.text(head));
+            }
+            try name.append(self.arena, '.');
+            try name.appendSlice(self.arena, member_text);
+            end = member_end;
+        }
+        return .{
+            .span = .{ .start = head.start, .end = end },
+            .name = if (dotted) try name.toOwnedSlice(self.arena) else self.text(head),
+        };
+    }
+
+    fn parseHyphenatedStatement(self: *Parser, head: Span) Error!*ast.Stmt {
+        if (self.hyphenatedAssignment(head)) return self.fail("parse.expected-ident", "expected assignment target", head, "expected assignment target");
+        const command_head = try self.scanDottedProcHead(head);
+
+        var after_dotted_probe = lexer.Lexer.init(self.source.text, command_head.span.end, self.lex.limit);
+        const after_dotted = after_dotted_probe.next();
+        const after_dotted_glued = after_dotted.span.start == command_head.span.end;
+        const postfix_guard = after_dotted.tag == .ident and eqlAny(self.text(after_dotted.span), &.{ "when", "unless" });
+        const dotted_command = command_head.span.end != head.end and !after_dotted_glued and switch (after_dotted.tag) {
+            .newline, .semicolon, .rbrace, .eof, .pipe_gt => false,
+            else => !postfix_guard and !self.binaryAfterDotted(&after_dotted_probe, after_dotted),
+        };
+        if (dotted_command) return self.parseProcCommand(command_head);
+
+        var probe = lexer.Lexer.init(self.source.text, head.end, self.lex.limit);
+        const next = probe.next();
+        const glued = next.span.start == head.end;
+        var pipeline = next.tag == .pipe_gt;
+        if (!pipeline and next.tag == .newline) {
+            var continued = probe;
+            var token = continued.next();
+            while (token.tag == .newline) token = continued.next();
+            pipeline = token.tag == .pipe_gt;
+        }
+        const postfix = switch (next.tag) {
+            .lparen, .lbracket, .dot, .dotdot, .question => glued,
+            else => false,
+        };
+        const expression = postfix or self.binaryAfterName(&probe, next, glued) or pipeline;
+        if (expression) return self.fail("parse.expected-expression", "expected expression", head, "expected expression");
+        return self.parseProcCommand(command_head);
+    }
+
+    fn parseProcCommand(self: *Parser, head: ProcCommandHead) Error!*ast.Stmt {
+        const scanned = try self.scanCommand(.print, head.span, head.span.end, .ordinary);
+        const name = try self.newExpr(head.span, .{ .name = head.name });
+        const statement = try self.newStmt(head.span.join(scanned.end), .{ .expr = name });
+        statement.command_head = head.span;
         return self.parseStatementModifier(statement);
     }
 
@@ -904,7 +1012,7 @@ const Parser = struct {
         const source = self.source.text[0..self.lex.limit];
         var end = self.tok.span.end;
         if (end == source.len or source[end] != '-') return null;
-        while (end < source.len and (std.ascii.isAlphanumeric(source[end]) or source[end] == '_' or source[end] == '-')) : (end += 1) {}
+        end = hyphenatedTailEnd(source, end);
         return .{ .start = self.tok.span.start, .end = end };
     }
 
@@ -7181,6 +7289,12 @@ fn isIdentText(word: []const u8) bool {
     if (!std.ascii.isAlphabetic(word[0]) and word[0] != '_') return false;
     for (word[1..]) |c| if (!std.ascii.isAlphanumeric(c) and c != '_') return false;
     return true;
+}
+
+fn hyphenatedTailEnd(source: []const u8, start: u32) u32 {
+    var end = start;
+    while (end < source.len and (std.ascii.isAlphanumeric(source[end]) or source[end] == '_' or source[end] == '-')) : (end += 1) {}
+    return end;
 }
 
 fn bareWord(word: []const u8) ast.BareWord {
