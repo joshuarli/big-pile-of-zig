@@ -20127,11 +20127,13 @@ const Machine = struct {
                     else
                         try w.print("err: {s}: {s}\nexecutable: {s}\nat ", .{ e.kindName(), message, self.host.executable });
                 } else try w.print("err: {s}: {s}\nexecutable: {s}\nat ", .{ e.kindName(), message, self.host.executable });
-                try diag.writeRange(w, source, self.p.spans[e.origin.?]);
+                const origin = self.p.spans[e.origin.?];
+                try diag.writeRange(w, source, origin);
                 try w.writeByte('\n');
                 var listed: usize = 0;
                 for (self.frames.items[1..], 1..) |call, index| {
                     if (index + 1 == self.hook_frame) continue;
+                    if (index == 1 and origin.end == 0 and call.call_span != ir.none and self.p.spans[call.call_span].end == 0) continue;
                     const called = self.p.functions[call.func];
                     const stream = if (index == last_frame) call.stream else null;
                     if (called.kind != .proc and stream == null) continue;
