@@ -1,5 +1,6 @@
 //! Public API tests over a byte stream with deterministic fragmentation.
 const std = @import("std");
+const assert = std.debug.assert;
 const testing = std.testing;
 const Io = std.Io;
 const tls = @import("tls");
@@ -24,7 +25,8 @@ const Pair = struct {
     key: ?PrivateKey,
     record: [tls.RecordBuffer.min_storage]u8,
     out: [frame.max_wire_record_len]u8,
-    reassembly: [tls.ServerHandshake.ch_reassembly_buffer_size]u8,
+    scratch: Server.HandshakeScratch,
+    certificate: [cert.len]u8,
     client_record: [tls.RecordBuffer.min_storage]u8,
     client_out: [frame.max_wire_record_len]u8,
     client_reassembly: [tls.ClientHandshake.recommended_handshake_storage]u8,
@@ -34,6 +36,7 @@ const Pair = struct {
     fn init(self: *Pair, supported_suites: []const tls.CipherSuite) !void {
         self.key = try .fromP256Scalar(scalar);
         errdefer if (self.key) |*key| key.deinit();
+        @memcpy(&self.certificate, cert);
         try self.initClient();
         errdefer self.client.deinit();
         try self.initServer(.{
@@ -42,7 +45,22 @@ const Pair = struct {
         }, .{
             .keypairs = try .init(.generate()),
             .random = .init(@splat(0x72)),
-            .reassembly = &self.reassembly,
+        });
+    }
+
+    fn initRecordLimit(self: *Pair, limit: u16) !void {
+        self.key = try .fromP256Scalar(scalar);
+        errdefer if (self.key) |*key| key.deinit();
+        @memcpy(&self.certificate, cert);
+        try self.initClientWithRecordLimit(limit);
+        errdefer self.client.deinit();
+        try self.initServer(.{
+            .supported_suites = &.{.aes_128_gcm_sha256},
+            .alpn_protocols = &.{"h2"},
+            .record_size_limit = limit,
+        }, .{
+            .keypairs = try .init(.generate()),
+            .random = .init(@splat(0x72)),
         });
     }
 
@@ -56,12 +74,31 @@ const Pair = struct {
         errdefer self.client.deinit();
         try self.server.init(
             options,
+            &self.scratch,
             config,
             .{ .record = &self.record, .out = &self.out },
         );
     }
 
     fn initClient(self: *Pair) !void {
+        return self.initClientWithAlpn(&.{ "http/1.1", "h2" });
+    }
+
+    fn initClientWithAlpn(self: *Pair, alpn: []const []const u8) !void {
+        self.client = .init(.{
+            .keypairs = try .init(.generate()),
+            .host_name = "ztls.server.test",
+            .now_sec = 1_790_000_000,
+            .random = .init(@splat(0x31)),
+            .insecure_no_chain_anchor = true,
+            .alpn_protocols = alpn,
+            .reassembly = &self.client_reassembly,
+        });
+        self.client_rb = .init(&self.client_record);
+        self.client_pending = &.{};
+    }
+
+    fn initClientWithRecordLimit(self: *Pair, limit: u16) !void {
         self.client = .init(.{
             .keypairs = try .init(.generate()),
             .host_name = "ztls.server.test",
@@ -69,6 +106,7 @@ const Pair = struct {
             .random = .init(@splat(0x31)),
             .insecure_no_chain_anchor = true,
             .alpn_protocols = &.{ "http/1.1", "h2" },
+            .record_size_limit = limit,
             .reassembly = &self.client_reassembly,
         });
         self.client_rb = .init(&self.client_record);
@@ -80,11 +118,30 @@ const Pair = struct {
         server_config: tls.ServerHandshake.ServerConfig,
         config: tls.ServerHandshake.Config,
     ) !void {
-        try self.server.init(&.{
-            .handshake = server_config,
-            .cert_chain = &.{cert},
-            .signer = self.key.?.signer(),
-        }, config, .{ .record = &self.record, .out = &self.out });
+        try self.initServerWithBuffers(server_config, config, .{
+            .record = &self.record,
+            .out = &self.out,
+        }, null);
+    }
+
+    fn initServerWithBuffers(
+        self: *Pair,
+        server_config: tls.ServerHandshake.ServerConfig,
+        config: tls.ServerHandshake.Config,
+        buffers: Server.Buffers,
+        overflow_pool: ?*Server.OverflowPool,
+    ) !void {
+        var listener_config = server_config;
+        listener_config.credentials = .{ .single = try .init(
+            .singleCert(&self.certificate),
+            self.key.?.signer(),
+        ) };
+        try self.server.init(
+            &.{ .handshake = listener_config, .overflow_pool = overflow_pool },
+            &self.scratch,
+            config,
+            buffers,
+        );
     }
 
     fn deinit(self: *Pair) void {
@@ -93,7 +150,9 @@ const Pair = struct {
         if (self.key) |*key| key.deinit();
         std.crypto.secureZero(u8, &self.record);
         std.crypto.secureZero(u8, &self.out);
-        std.crypto.secureZero(u8, &self.reassembly);
+        std.crypto.secureZero(u8, &self.scratch.reassembly);
+        std.crypto.secureZero(u8, &self.scratch.out);
+        std.crypto.secureZero(u8, &self.certificate);
         std.crypto.secureZero(u8, &self.client_record);
         std.crypto.secureZero(u8, &self.client_out);
         std.crypto.secureZero(u8, &self.client_reassembly);
@@ -110,6 +169,27 @@ const Pair = struct {
     fn clientRecord(self: *Pair, bytes: []const u8) !void {
         try self.input(bytes);
         self.client.completeWrite();
+    }
+
+    fn inputAvailable(self: *Pair, bytes: []const u8) !usize {
+        const destination = self.server.receiveBuffer();
+        const n = @min(destination.len, bytes.len);
+        if (n == 0) return error.NoInputSpace;
+        @memcpy(destination[0..n], bytes[0..n]);
+        self.server.received(n);
+        return n;
+    }
+
+    fn initSmall(self: *Pair, pool: ?*Server.OverflowPool, out: []u8) !void {
+        try self.init(&.{.aes_128_gcm_sha256});
+        self.server.deinit();
+        try self.initServerWithBuffers(.{
+            .supported_suites = &.{.aes_128_gcm_sha256},
+            .alpn_protocols = &.{"h2"},
+        }, .{
+            .keypairs = try .init(.generate()),
+            .random = .init(@splat(0x72)),
+        }, .{ .record = self.record[0..8192], .out = out }, pool);
     }
 
     fn handshake(self: *Pair, fragment: u16, first_app: ?[]const u8) !void {
@@ -189,6 +269,14 @@ const suites = [_]tls.CipherSuite{
     .chacha20_poly1305_sha256,
 };
 
+// A live connection owns only its compact session; handshake-sized storage is
+// pooled independently by concurrent handshakes rather than by live slots.
+test "server storage: established slots exclude handshake scratch" {
+    try testing.expect(@sizeOf(Server) < 4 * 1024);
+    try testing.expect(@sizeOf(Server) * 4 < @sizeOf(tls.ServerHandshake));
+    try testing.expect(@sizeOf(Server.HandshakeScratch) > @sizeOf(tls.ServerHandshake));
+}
+
 // RFC 8446 §4.1, §4.4.4, §5.1. ALPN follows RFC 7301 §3.2.
 test "handshake: one-byte reads and writes, each cipher suite, and coalesced application data" {
     for (suites) |suite| {
@@ -211,23 +299,20 @@ test "handshake: one-byte reads and writes, each cipher suite, and coalesced app
     }
 }
 
-// RFC 8446 §4.1, §4.4.4. Static listener policy never carries connection state.
-test "fixed slots: one listener config and disjoint connection state" {
+// RFC 8446 §4.1, §4.4.4. Static listener policy never carries connection state,
+// and two in-flight ClientHellos own independent engines and reassembly buffers.
+test "fixed slots: concurrent handshakes use independent scratches" {
     var key: PrivateKey = try .fromP256Scalar(scalar);
     defer key.deinit();
-    const options: Server.Options = .{
-        .handshake = .{
-            .supported_suites = &suites,
-            .alpn_protocols = &.{"h2"},
-        },
-        .cert_chain = &.{cert},
-        .signer = key.signer(),
-    };
+    const options: Server.Options = .{ .handshake = .{
+        .supported_suites = &suites,
+        .alpn_protocols = &.{"h2"},
+        .credentials = .{ .single = try .init(.singleCert(cert), key.signer()) },
+    } };
     var slow: Pair = undefined;
     try slow.initWithOptions(&options, .{
         .keypairs = try .init(.generate()),
         .random = .init(@splat(0x72)),
-        .reassembly = &slow.reassembly,
     });
     defer slow.deinit();
     slow.client_pending = try slow.client.start(&slow.client_out);
@@ -239,7 +324,6 @@ test "fixed slots: one listener config and disjoint connection state" {
     try ready.initWithOptions(&options, .{
         .keypairs = try .init(.generate()),
         .random = .init(@splat(0x73)),
-        .reassembly = &ready.reassembly,
     });
     defer ready.deinit();
     try ready.handshake(7, null);
@@ -249,17 +333,85 @@ test "fixed slots: one listener config and disjoint connection state" {
     try testing.expect(slow.server.isConnected());
 }
 
+fn retireServerGeneration(pair: *Pair) void {
+    assert(pair.server.isConnected());
+    assert(pair.server.engine == .established);
+    pair.key.?.deinit();
+    pair.key = null;
+    std.crypto.secureZero(u8, &pair.certificate);
+}
+
+// RFC 8446 §4.4.3, §4.6.3, §7.2 — CertificateVerify and its DER are handshake-
+// only borrows. A retired generation cannot affect established traffic keys or
+// KeyUpdate, even while a replacement generation is still handshaking.
+test "credential rotation: retired generation survives traffic and KeyUpdate" {
+    var generation_a: Pair = undefined;
+    try generation_a.init(&suites);
+    defer generation_a.deinit();
+    try generation_a.handshake(7, null);
+
+    var generation_b: Pair = undefined;
+    try generation_b.init(&suites);
+    defer generation_b.deinit();
+    generation_b.client_pending = try generation_b.client.start(&generation_b.client_out);
+    try generation_b.input(generation_b.client_pending[0..1]);
+    generation_b.client_pending = generation_b.client_pending[1..];
+    try testing.expectEqual(.need_input, try generation_b.server.next());
+
+    retireServerGeneration(&generation_a);
+    for (generation_a.certificate) |byte| try testing.expectEqual(@as(u8, 0), byte);
+    try generation_a.clientRecord(try generation_a.client.sendApplicationData(
+        "retired inbound",
+        &generation_a.client_out,
+    ));
+    try testing.expectEqualStrings(
+        "retired inbound",
+        (try generation_a.server.next()).application_data,
+    );
+    generation_a.server.consumeApplication("retired inbound".len);
+    _ = try generation_a.server.write("retired outbound");
+    try generation_a.applicationOutput("retired outbound");
+
+    const request = try generation_a.client.sendKeyUpdate(
+        &generation_a.client_out,
+        .update_requested,
+    );
+    try generation_a.clientRecord(request);
+    try testing.expectEqual(.update_requested, (try generation_a.server.next()).key_update);
+    try testing.expectEqual(.need_output, try generation_a.server.next());
+    try generation_a.output(1);
+    const response = try generation_a.client.receiveRecord((try generation_a.client_rb.next()).?);
+    try testing.expectEqual(.update_not_requested, response.key_update);
+    _ = try generation_a.server.write("new TX epoch");
+    try generation_a.applicationOutput("new TX epoch");
+    try generation_a.clientRecord(try generation_a.client.sendApplicationData(
+        "new RX epoch",
+        &generation_a.client_out,
+    ));
+    try testing.expectEqualStrings(
+        "new RX epoch",
+        (try generation_a.server.next()).application_data,
+    );
+    generation_a.server.consumeApplication("new RX epoch".len);
+
+    try testing.expect(!generation_b.server.isConnected());
+    try generation_b.finishHandshake(1, null);
+    try testing.expect(generation_b.server.isConnected());
+}
+
 // RFC 8446 §4.2.10, §4.5. Early data remains distinct from authenticated data.
 test "0-RTT: separate borrowed event and input backpressure before client Finished" {
     const Lookup = struct {
-        fn lookup(_: *anyopaque, id: []const u8) ?tls.ServerHandshake.PskEntry {
-            if (!std.mem.eql(u8, id, "early-ticket")) return null;
-            return .{
-                .psk = &(@as([32]u8, @splat(0x42))),
-                .cipher_suite = .aes_128_gcm_sha256,
-                .max_early_data_size = 1024,
-                .alpn = "h2",
-            };
+        fn lookup(
+            _: *anyopaque,
+            query: *const tls.ServerHandshake.PskQuery,
+            out: *tls.ServerHandshake.PskEntry,
+        ) bool {
+            if (!std.mem.eql(u8, query.identity, "early-ticket")) return false;
+            out.* = .init(&(@as([32]u8, @splat(0x42))), .aes_128_gcm_sha256);
+            out.max_early_data_size = 1024;
+            out.alpn = "h2";
+            return true;
         }
     };
     var pair: Pair = undefined;
@@ -273,13 +425,17 @@ test "0-RTT: separate borrowed event and input backpressure before client Finish
     }, .{
         .keypairs = try .init(.generate()),
         .random = .zero,
-        .reassembly = &pair.reassembly,
     });
     var ticket: tls.ClientHandshake.SessionTicket = .init(0, 0, .aes_128_gcm_sha256, 1024);
     ticket.identity.appendSliceAssumeCapacity("early-ticket");
     ticket.psk.appendSliceAssumeCapacity(&(@as([32]u8, @splat(0x42))));
     ticket.alpn_protocol.appendSliceAssumeCapacity("h2");
-    try pair.clientRecord(try pair.client.startWithPsk(&ticket, &pair.client_out, true));
+    ticket.server_name.appendSliceAssumeCapacity("ztls.server.test");
+    try pair.clientRecord(try pair.client.startWithPsk(&pair.client_out, .{ .resumption = .{
+        .ticket = &ticket,
+        .age_ms = 0,
+        .early_data = .offer,
+    } }));
     try pair.clientRecord(try pair.client.sendEarlyData("early", &pair.client_out));
     try testing.expectEqual(.need_output, try pair.server.next());
     try pair.output(1);
@@ -435,7 +591,8 @@ test "ALPN: reject disjoint lists, expose absence for the caller to reject" {
     var rejected: Pair = undefined;
     try rejected.init(&suites);
     defer rejected.deinit();
-    rejected.client.offerAlpn(&.{"other"});
+    rejected.client.deinit();
+    try rejected.initClientWithAlpn(&.{"other"});
     try testing.expectError(error.NoApplicationProtocol, rejected.handshake(7, null));
     const wire = rejected.server.sendBuffer();
     const failure = try tls.alert.parse(wire[frame.header_len..]);
@@ -445,7 +602,8 @@ test "ALPN: reject disjoint lists, expose absence for the caller to reject" {
     var absent: Pair = undefined;
     try absent.init(&suites);
     defer absent.deinit();
-    absent.client.offerAlpn(&.{});
+    absent.client.deinit();
+    try absent.initClientWithAlpn(&.{});
     try absent.handshake(7, null);
     try testing.expect(absent.server.isConnected());
     try testing.expectEqual(@as(?[]const u8, null), absent.server.selectedAlpn());
@@ -508,6 +666,227 @@ test "write: one record is the output budget" {
     try pair.applicationOutput(large[0..frame.max_plaintext_len]);
     try testing.expectEqual(@as(usize, 1), try pair.server.write(large[frame.max_plaintext_len..]));
     try pair.applicationOutput(large[frame.max_plaintext_len..]);
+}
+
+// RFC 8449 §4 — the wrapper accepts only the negotiated application fragment,
+// including after the handshake engine moves into EstablishedSession.
+test "record_size_limit: write clamps to the negotiated outbound fragment" {
+    var pair: Pair = undefined;
+    try pair.initRecordLimit(512);
+    defer pair.deinit();
+    try pair.handshake(7, null);
+
+    const plaintext: [512]u8 = @splat(0x42);
+    try testing.expectEqual(@as(usize, 511), try pair.server.write(&plaintext));
+    try pair.applicationOutput(plaintext[0..511]);
+    try testing.expectEqual(@as(usize, 1), try pair.server.write(plaintext[511..]));
+    try pair.applicationOutput(plaintext[511..]);
+}
+
+const SmallWriteMode = enum { permanent, transient };
+
+fn exerciseSmallWrites(pair: *Pair, mode: SmallWriteMode, scratch: []u8) !void {
+    const plaintext: [4 * frame.max_plaintext_len]u8 = @splat(0x6c);
+    var offset: usize = 0;
+    while (offset < plaintext.len) {
+        const n = switch (mode) {
+            .permanent => try pair.server.write(plaintext[offset..]),
+            .transient => try pair.server.writeWithScratch(plaintext[offset..], scratch),
+        };
+        try testing.expect(n > 0);
+        try testing.expect(n <= 8192 - tls.RecordLayer.overhead);
+        try pair.applicationOutput(plaintext[offset..][0..n]);
+        offset += n;
+    }
+    try testing.expectEqual(plaintext.len, offset);
+}
+
+// RFC 8446 §5.1, §5.2 — an 8 KiB permanent or transient output buffer fragments
+// a 64 KiB stream into bounded records without a full-record allocation.
+test "write: 8 KiB permanent and transient scratch carry 64 KiB" {
+    var permanent: Pair = undefined;
+    try permanent.initSmall(null, permanent.out[0..8192]);
+    defer permanent.deinit();
+    try permanent.handshake(7, null);
+    try exerciseSmallWrites(&permanent, .permanent, &.{});
+
+    var transient: Pair = undefined;
+    try transient.initSmall(null, &.{});
+    defer transient.deinit();
+    try transient.handshake(7, null);
+    var scratch: [8192]u8 = undefined;
+    try exerciseSmallWrites(&transient, .transient, &scratch);
+    try testing.expectError(error.BufferTooShort, transient.server.write("no permanent buffer"));
+}
+
+// RFC 8446 §4.6.3, §5.1 — idle slots release all caller storage and later
+// resume with smaller buffers; inline control storage carries KeyUpdate.
+test "buffers: detach idle, reject pinned detach, and reattach 8 KiB storage" {
+    var pair: Pair = undefined;
+    try pair.init(&suites);
+    defer pair.deinit();
+    try pair.handshake(7, null);
+    _ = try pair.server.write("pending");
+    try testing.expect(!pair.server.canDetachBuffers());
+    try pair.applicationOutput("pending");
+    try pair.clientRecord(try pair.client.sendApplicationData("borrowed", &pair.client_out));
+    try testing.expectEqualStrings("borrowed", (try pair.server.next()).application_data);
+    try testing.expect(!pair.server.canDetachBuffers());
+    pair.server.consumeApplication("borrowed".len);
+
+    try testing.expect(pair.server.canDetachBuffers());
+    const detached = pair.server.detachBuffers();
+    try testing.expectEqual(tls.RecordBuffer.min_storage, detached.record.len);
+    try testing.expectEqual(frame.max_wire_record_len, detached.out.len);
+    try testing.expectEqual(@as(usize, 0), pair.server.records.storage.len);
+    try testing.expectEqual(@as(usize, 0), pair.server.out.len);
+    try pair.server.attachBuffers(.{ .record = pair.record[0..8192], .out = pair.out[0..8192] });
+    _ = try pair.server.write("after attach");
+    try pair.applicationOutput("after attach");
+    const update = try pair.client.sendKeyUpdate(&pair.client_out, .update_requested);
+    try pair.clientRecord(update);
+    try testing.expectEqual(.update_requested, (try pair.server.next()).key_update);
+    try testing.expectEqual(.need_output, try pair.server.next());
+    try pair.output(1);
+    const response = try pair.client.receiveRecord((try pair.client_rb.next()).?);
+    try testing.expectEqual(.update_not_requested, response.key_update);
+}
+
+fn receiveLargeApplication(pair: *Pair, wire: []const u8, expected: []const u8) !void {
+    var offset = try pair.inputAvailable(wire);
+    try testing.expectEqual(@as(usize, 8192), offset);
+    try testing.expectEqual(.progress, try pair.server.next());
+    try testing.expect(pair.server.overflow != null);
+    offset += try pair.inputAvailable(wire[offset..]);
+    try testing.expectEqual(wire.len, offset);
+    pair.client.completeWrite();
+    try testing.expectEqualStrings(expected, (try pair.server.next()).application_data);
+    try testing.expectEqual(@as(usize, 0), pair.server.receiveBuffer().len);
+}
+
+// RFC 8446 §5.1, §5.2 — a legal 16 KiB application record uses one pooled
+// contiguous slot, stays pinned for borrowed plaintext, then frees immediately.
+test "overflow pool: 16 KiB application record releases and reuses one slot" {
+    var slots: [1]Server.OverflowSlot = undefined;
+    var pool: Server.OverflowPool = .init(&slots);
+    var first: Pair = undefined;
+    try first.initSmall(&pool, first.out[0..8192]);
+    defer first.deinit();
+    try first.handshake(7, null);
+    var second: Pair = undefined;
+    try second.initSmall(&pool, second.out[0..8192]);
+    defer second.deinit();
+    try second.handshake(7, null);
+
+    const plaintext: [frame.max_plaintext_len]u8 = @splat(0x91);
+    const first_wire = try first.client.sendApplicationData(&plaintext, &first.client_out);
+    try receiveLargeApplication(&first, first_wire, &plaintext);
+    try testing.expectEqual(.in_use, slots[0].state);
+    first.server.consumeApplication(100);
+    try testing.expectEqual(.in_use, slots[0].state);
+    first.server.consumeApplication(plaintext.len - 100);
+    try testing.expectEqual(.free, slots[0].state);
+
+    const second_wire = try second.client.sendApplicationData(&plaintext, &second.client_out);
+    try receiveLargeApplication(&second, second_wire, &plaintext);
+    try testing.expectEqual(.in_use, slots[0].state);
+    second.server.consumeApplication(plaintext.len);
+    try testing.expectEqual(.free, slots[0].state);
+}
+
+// Teardown drops borrowed plaintext before releasing its overflow slot, and
+// repeated teardown cannot double-release the slot back into the pool.
+test "deinit: borrowed overflow plaintext releases once and permits reuse" {
+    var slots: [1]Server.OverflowSlot = undefined;
+    var pool: Server.OverflowPool = .init(&slots);
+    var first: Pair = undefined;
+    try first.initSmall(&pool, first.out[0..8192]);
+    defer first.deinit();
+    try first.handshake(7, null);
+    var second: Pair = undefined;
+    try second.initSmall(&pool, second.out[0..8192]);
+    defer second.deinit();
+    try second.handshake(7, null);
+
+    const plaintext: [frame.max_plaintext_len]u8 = @splat(0x6d);
+    const first_wire = try first.client.sendApplicationData(&plaintext, &first.client_out);
+    try receiveLargeApplication(&first, first_wire, &plaintext);
+    try testing.expectEqual(.in_use, slots[0].state);
+    first.server.deinit();
+    try testing.expectEqual(.free, slots[0].state);
+    first.server.deinit();
+    try testing.expectEqual(.free, slots[0].state);
+
+    const second_wire = try second.client.sendApplicationData(&plaintext, &second.client_out);
+    try receiveLargeApplication(&second, second_wire, &plaintext);
+    try testing.expectEqual(.in_use, slots[0].state);
+    second.server.consumeApplication(plaintext.len);
+    try testing.expectEqual(.free, slots[0].state);
+}
+
+// RFC 8446 §5.1 — pool exhaustion is backpressure, not loss or connection
+// failure; the waiting prefix resumes after the busy connection consumes data.
+test "overflow pool: exhausted slot preserves a second connection's prefix" {
+    var slots: [1]Server.OverflowSlot = undefined;
+    var pool: Server.OverflowPool = .init(&slots);
+    var busy: Pair = undefined;
+    try busy.initSmall(&pool, busy.out[0..8192]);
+    defer busy.deinit();
+    try busy.handshake(7, null);
+    var waiting: Pair = undefined;
+    try waiting.initSmall(&pool, waiting.out[0..8192]);
+    defer waiting.deinit();
+    try waiting.handshake(7, null);
+    const plaintext: [frame.max_plaintext_len]u8 = @splat(0x37);
+
+    const busy_wire = try busy.client.sendApplicationData(&plaintext, &busy.client_out);
+    _ = try busy.inputAvailable(busy_wire);
+    try testing.expectEqual(.progress, try busy.server.next());
+    const waiting_wire = try waiting.client.sendApplicationData(&plaintext, &waiting.client_out);
+    _ = try waiting.inputAvailable(waiting_wire);
+    try testing.expectEqual(.need_overflow_buffer, try waiting.server.next());
+    try testing.expectEqual(@as(usize, 8192), waiting.server.records.bufferedBytes().len);
+
+    _ = try busy.inputAvailable(busy_wire[8192..]);
+    busy.client.completeWrite();
+    try testing.expectEqualStrings(&plaintext, (try busy.server.next()).application_data);
+    busy.server.consumeApplication(plaintext.len);
+    try testing.expectEqual(.free, slots[0].state);
+    try testing.expectEqual(.progress, try waiting.server.next());
+    _ = try waiting.inputAvailable(waiting_wire[8192..]);
+    waiting.client.completeWrite();
+    try testing.expectEqualStrings(&plaintext, (try waiting.server.next()).application_data);
+    waiting.server.consumeApplication(plaintext.len);
+}
+
+// RFC 8446 §4.1.2, §4.2.11, §5.1 — the overflow slow path also covers a large
+// initial ClientHello before handshake keys exist; an unknown PSK falls back.
+test "overflow pool: large ClientHello completes on an 8 KiB ring" {
+    var slots: [1]Server.OverflowSlot = undefined;
+    var pool: Server.OverflowPool = .init(&slots);
+    var pair: Pair = undefined;
+    try pair.initSmall(&pool, pair.out[0..8192]);
+    defer pair.deinit();
+    // Sized to stay inside one record with the default X25519MLKEM768 share
+    // (a 1216-byte key_exchange, 1222 bytes of extra record) while still
+    // overrunning the 8 KiB ring.
+    const identity: [14000]u8 = @splat(0x61);
+    const psk: [32]u8 = @splat(0x42);
+    const hello = try pair.client.startWithPsk(&pair.client_out, .{ .external = .{
+        .identity = &identity,
+        .psk = &psk,
+        .cipher_suite = .aes_128_gcm_sha256,
+    } });
+    try testing.expect(hello.len > 8192);
+    _ = try pair.inputAvailable(hello);
+    try testing.expectEqual(.progress, try pair.server.next());
+    _ = try pair.inputAvailable(hello[8192..]);
+    pair.client.completeWrite();
+    pair.client_pending = &.{};
+    try testing.expectEqual(.need_output, try pair.server.next());
+    try testing.expectEqual(.free, slots[0].state);
+    try pair.finishHandshake(1, null);
+    try testing.expect(pair.server.isConnected());
 }
 
 // RFC 8446 §4.6.3, §7.2. A required response precedes the next application record.
@@ -672,27 +1051,37 @@ test "init: reject short buffers and absent credentials without resources" {
     var server: Server = undefined;
     var keys: tls.ServerHandshake.KeyPairs = try .init(.generate());
     defer keys.secureZero();
-    var options: Server.Options = .{
-        .cert_chain = &.{cert},
-        .signer = pair.key.?.signer(),
-    };
+    var options: Server.Options = .{ .handshake = .{
+        .credentials = .{ .single = try .init(.singleCert(cert), pair.key.?.signer()) },
+    } };
+    var scratch: Server.HandshakeScratch = .init;
     const config: tls.ServerHandshake.Config = .{
         .keypairs = keys,
         .random = .init(@splat(0x19)),
     };
     try testing.expectError(error.BufferTooSmall, server.init(
         &options,
+        &scratch,
         config,
         .{ .record = &.{}, .out = &pair.out },
     ));
     try testing.expectError(error.BufferTooSmall, server.init(
         &options,
+        &scratch,
         config,
-        .{ .record = &pair.record, .out = &.{} },
+        .{ .record = &pair.record, .out = pair.out[0..1] },
     ));
-    options.cert_chain = &.{};
+    try server.init(
+        &options,
+        &scratch,
+        config,
+        .{ .record = pair.record[0..8192], .out = &.{} },
+    );
+    server.deinit();
+    options.handshake.credentials = .none;
     try testing.expectError(error.MissingCredentials, server.init(
         &options,
+        &scratch,
         config,
         .{ .record = &pair.record, .out = &pair.out },
     ));
@@ -759,10 +1148,10 @@ fn anchoredBundle(pem: []const u8, now_sec: i64) !Certificate.Bundle {
 }
 
 fn derSequence(out: []u8, parts: []const []const u8) ![]const u8 {
-    std.debug.assert(parts.len <= 3);
+    assert(parts.len <= 3);
     var length: usize = 0;
     for (parts) |part| length += part.len;
-    std.debug.assert(length <= std.math.maxInt(u16));
+    assert(length <= std.math.maxInt(u16));
     var writer: Io.Writer = .fixed(out);
     try writer.writeByte(0x30);
     if (length < 0x80) {
@@ -903,7 +1292,7 @@ test "anchors: PEM bytes anchor a chain" {
     defer bundle.deinit(testing.allocator);
 
     var msg_buf: [4096]u8 = undefined;
-    const msg = try tls.certificate.encode(&msg_buf, &.{
+    const msg = try tls.certificate.encode(&msg_buf, &.{}, &.{
         &fixtures.key_capacity_leaf_der,
         &fixtures.key_capacity_root_der,
     });
@@ -923,7 +1312,7 @@ test "anchors: a different anchor rejects the same chain" {
     defer bundle.deinit(testing.allocator);
 
     var msg_buf: [4096]u8 = undefined;
-    const msg = try tls.certificate.encode(&msg_buf, &.{
+    const msg = try tls.certificate.encode(&msg_buf, &.{}, &.{
         &fixtures.key_capacity_leaf_der,
         &fixtures.key_capacity_root_der,
     });
@@ -999,7 +1388,7 @@ test "anchors: a failed block leaves earlier anchors usable" {
     try testing.expectEqual(fixtures.key_capacity_root_der.len, bundle.bytes.items.len);
 
     var msg_buf: [4096]u8 = undefined;
-    const msg = try tls.certificate.encode(&msg_buf, &.{
+    const msg = try tls.certificate.encode(&msg_buf, &.{}, &.{
         &fixtures.key_capacity_leaf_der,
         &fixtures.key_capacity_root_der,
     });
@@ -1022,7 +1411,7 @@ const Wire = struct {
     key: PrivateKey,
     record: [tls.RecordBuffer.min_storage]u8,
     out: [frame.max_wire_record_len]u8,
-    reassembly: [tls.ServerHandshake.ch_reassembly_buffer_size]u8,
+    scratch: Server.HandshakeScratch,
     client_record: [tls.RecordBuffer.min_storage]u8,
     client_out: [frame.max_wire_record_len]u8,
     client_reassembly: [tls.ClientHandshake.recommended_handshake_storage]u8,
@@ -1044,17 +1433,13 @@ const Wire = struct {
             .reassembly = &self.client_reassembly,
         }, .{ .record = &self.client_record, .out = &self.client_out });
         errdefer self.client.deinit();
-        try self.server.init(&.{
-            .handshake = .{
-                .supported_suites = &.{.aes_128_gcm_sha256},
-                .alpn_protocols = &.{"h2"},
-            },
-            .cert_chain = &.{cert},
-            .signer = self.key.signer(),
-        }, .{
+        try self.server.init(&.{ .handshake = .{
+            .supported_suites = &.{.aes_128_gcm_sha256},
+            .alpn_protocols = &.{"h2"},
+            .credentials = .{ .single = try .init(.singleCert(cert), self.key.signer()) },
+        } }, &self.scratch, .{
             .keypairs = try .init(.generate()),
             .random = .init(@splat(0x72)),
-            .reassembly = &self.reassembly,
         }, .{ .record = &self.record, .out = &self.out });
     }
 
@@ -1223,7 +1608,7 @@ test "server transport: close_notify is not closed" {
 }
 
 // std's Bundle.parseCert walks a certificate with unchecked reads, so a short
-// or truncated DER panics in Debug and reads out of bounds in ReleaseFast.
+// or truncated DER panics in debug and reads out of bounds in fast mode.
 // Caller-supplied PEM reaches it, so the outer TLV is rejected first. Each case
 // below panicked through the loader before the guard existed.
 test "anchors: structurally invalid DER is an error, not a crash" {
@@ -1332,4 +1717,530 @@ test "server transport: partial consume keeps the tail" {
         },
         else => return error.UnexpectedServerEvent,
     }
+}
+
+const ResumptionLookup = struct {
+    ring: *const tls.ticket.KeyRing,
+    policy: tls.ticket.OpenPolicy,
+    calls: usize = 0,
+    hits: usize = 0,
+
+    fn pskLookup(self: *ResumptionLookup) tls.ServerHandshake.PskLookup {
+        return .{ .context = self, .lookup = lookup };
+    }
+
+    fn lookup(
+        context: *anyopaque,
+        query: *const tls.ServerHandshake.PskQuery,
+        out: *tls.ServerHandshake.PskEntry,
+    ) bool {
+        const self: *ResumptionLookup = @ptrCast(@alignCast(context));
+        self.calls += 1;
+        if (!self.ring.openEntry(query, self.policy, out)) return false;
+        self.hits += 1;
+        return true;
+    }
+};
+
+const ResumptionWire = struct {
+    client: TransportClient,
+    server: Server,
+    key: PrivateKey,
+    record: [tls.RecordBuffer.min_storage]u8,
+    out: [frame.max_wire_record_len]u8,
+    scratch: Server.HandshakeScratch,
+    client_record: [tls.RecordBuffer.min_storage]u8,
+    client_out: [frame.max_wire_record_len]u8,
+    client_reassembly: [tls.ClientHandshake.recommended_handshake_storage]u8,
+    client_peer_cert: [2048]u8,
+    server_wire_bytes: usize = 0,
+
+    const Config = struct {
+        resumption: ?TransportClient.Options.Resumption = null,
+        psk_lookup: ?tls.ServerHandshake.PskLookup = null,
+        issue_tickets: u8 = 0,
+        record_size_limit: ?u16 = null,
+    };
+
+    fn init(self: *ResumptionWire, cfg: Config) !void {
+        self.server_wire_bytes = 0;
+        self.key = try .fromP256Scalar(scalar);
+        errdefer self.key.deinit();
+        try self.client.init(&.{
+            .insecure_no_chain_anchor = true,
+            .host_name = "ztls.server.test",
+            .now_sec = 1_790_000_000,
+            .alpn = &.{"h2"},
+            .resumption = cfg.resumption,
+        }, .{
+            .keypairs = try .init(.generate()),
+            .host_name = "ztls.server.test",
+            .now_sec = 1_790_000_000,
+            .random = .init(@splat(0x31)),
+            .alpn_protocols = &.{"h2"},
+            .record_size_limit = cfg.record_size_limit,
+            .reassembly = &self.client_reassembly,
+            .peer_cert_buffer = &self.client_peer_cert,
+        }, .{ .record = &self.client_record, .out = &self.client_out });
+        errdefer self.client.deinit();
+        try self.server.init(&.{
+            .handshake = .{
+                .supported_suites = &.{.aes_128_gcm_sha256},
+                .alpn_protocols = &.{"h2"},
+                .credentials = .{ .single = try .init(.singleCert(cert), self.key.signer()) },
+                .psk_lookup = cfg.psk_lookup,
+                .record_size_limit = cfg.record_size_limit,
+            },
+            .issue_tickets = cfg.issue_tickets,
+        }, &self.scratch, .{
+            .keypairs = try .init(.generate()),
+            .random = .init(@splat(0x72)),
+        }, .{ .record = &self.record, .out = &self.out });
+    }
+
+    fn deinit(self: *ResumptionWire) void {
+        self.server.deinit();
+        self.client.deinit();
+        self.key.deinit();
+        self.* = undefined;
+    }
+
+    fn move(self: *ResumptionWire) void {
+        const cw = self.client.sendBuffer();
+        if (cw.len != 0) {
+            const dest = self.server.receiveBuffer();
+            const n = @min(cw.len, dest.len);
+            @memcpy(dest[0..n], cw[0..n]);
+            self.server.received(n);
+            self.client.sent(n);
+        }
+        const sw = self.server.sendBuffer();
+        if (sw.len != 0) {
+            const dest = self.client.receiveBuffer();
+            const n = @min(sw.len, dest.len);
+            @memcpy(dest[0..n], sw[0..n]);
+            self.client.received(n);
+            self.server.sent(n);
+            self.server_wire_bytes += n;
+        }
+    }
+
+    fn handshakeAndCollectTicket(
+        self: *ResumptionWire,
+        ring: ?*const tls.ticket.KeyRing,
+        issued_at_ms: i64,
+        lifetime_sec: u32,
+        age_add: u32,
+        expect_ticket: bool,
+    ) !?tls.ClientHandshake.SessionTicket {
+        var client_done = false;
+        var server_done = false;
+        var derived: ?tls.ClientHandshake.SessionTicket = null;
+        for (0..10_000) |_| {
+            self.move();
+            switch (try self.client.next()) {
+                .handshake_complete => client_done = true,
+                .new_session_ticket => |nst| {
+                    derived = try self.client.deriveSessionTicket(nst);
+                },
+                .need_input, .need_output, .progress => {},
+                else => return error.UnexpectedClientEvent,
+            }
+            if (!server_done) switch (try self.server.next()) {
+                .handshake_complete => server_done = true,
+                .issue_ticket => |info| {
+                    if (ring) |r| {
+                        var id_buf: [tls.ticket.max_sealed_len]u8 = undefined;
+                        const sealed = try r.seal(.{
+                            .psk = info.psk,
+                            .nonce = @splat(0x42),
+                            .ticket_age_add = age_add,
+                            .issued_at_ms = issued_at_ms,
+                            .lifetime_sec = lifetime_sec,
+                            .server_name = info.server_name,
+                            .alpn = info.alpn,
+                        }, &id_buf);
+                        const res = try self.server.sendSessionTicket(.{
+                            .ticket_lifetime = sealed.lifetime_sec,
+                            .ticket_age_add = age_add,
+                            .ticket = sealed.identity,
+                        });
+                        try testing.expectEqual(Server.TicketResult.queued, res);
+                    } else {
+                        self.server.skipSessionTicket();
+                    }
+                },
+                .need_input, .need_output, .progress => {},
+                else => return error.UnexpectedServerEvent,
+            };
+            if (client_done and server_done and (!expect_ticket or derived != null)) {
+                return derived;
+            }
+        }
+        return error.HandshakeStuck;
+    }
+
+    fn exchangePingPong(self: *ResumptionWire) !void {
+        try testing.expectEqual(@as(usize, 4), try self.client.write("ping"));
+        var got_ping = false;
+        for (0..10_000) |_| {
+            self.move();
+            switch (try self.server.next()) {
+                .application_data => |bytes| {
+                    try testing.expectEqualStrings("ping", bytes);
+                    self.server.consumeApplication(bytes.len);
+                    got_ping = true;
+                    break;
+                },
+                .need_input, .need_output, .progress => {},
+                else => return error.UnexpectedServerEvent,
+            }
+        }
+        try testing.expect(got_ping);
+        try testing.expectEqual(@as(usize, 4), try self.server.write("pong"));
+        var got_pong = false;
+        for (0..10_000) |_| {
+            self.move();
+            switch (try self.client.next()) {
+                .application_data => |bytes| {
+                    try testing.expectEqualStrings("pong", bytes);
+                    self.client.consumeApplication(bytes.len);
+                    got_pong = true;
+                    break;
+                },
+                .need_input, .need_output, .progress => {},
+                else => return error.UnexpectedClientEvent,
+            }
+        }
+        try testing.expect(got_pong);
+    }
+};
+
+// RFC 8446 §4.2.11, §4.6.1 — full handshake issues a stateless ticket; second
+// connection resumes with no server certificate, single lookup, and app data.
+test "resumption: full handshake issues ticket and second connection resumes" {
+    var ring: tls.ticket.KeyRing = .init(.{ .id = .{ 1, 2, 3, 4 }, .secret = @splat(0xaa) });
+    defer ring.secureZero();
+
+    var w1: ResumptionWire = undefined;
+    try w1.init(.{ .issue_tickets = 1 });
+    defer w1.deinit();
+    var ticket = (try w1.handshakeAndCollectTicket(&ring, 1_000_000, 3600, 0x11223344, true)).?;
+    defer ticket.secureZero();
+    try testing.expect(!w1.client.isResumed());
+    try testing.expect(!w1.server.isResumed());
+    try testing.expectEqual(@as(usize, 1), w1.client.hs.peerCertificateChain().len);
+    const full_server_bytes = w1.server_wire_bytes;
+
+    var lookup: ResumptionLookup = .{
+        .ring = &ring,
+        .policy = .{ .now_ms = 1_005_000, .age_window_ms = 2_000 },
+    };
+    var w2: ResumptionWire = undefined;
+    try w2.init(.{
+        .resumption = .{ .ticket = &ticket, .age_ms = 5_000 },
+        .psk_lookup = lookup.pskLookup(),
+    });
+    defer w2.deinit();
+    _ = try w2.handshakeAndCollectTicket(null, 1_005_000, 3600, 0, false);
+    try testing.expect(w2.client.isResumed());
+    try testing.expect(w2.server.isResumed());
+    try testing.expectEqual(@as(usize, 1), lookup.calls);
+    try testing.expectEqual(@as(usize, 1), lookup.hits);
+    try testing.expectEqual(@as(usize, 0), w2.client.hs.peerCertificateChain().len);
+    // Resumed server flight omits Certificate + CertificateVerify.
+    try testing.expect(w2.server_wire_bytes < full_server_bytes);
+    try testing.expectEqualStrings("h2", w2.client.selectedAlpn().?);
+    try testing.expectEqualStrings("h2", w2.server.selectedAlpn().?);
+    try w2.exchangePingPong();
+}
+
+// RFC 8446 §4.2.11 — a ticket sealed under an unknown key falls back cleanly
+// to a full certificate handshake with no error and no extra round trip.
+test "resumption: unknown server key falls back cleanly to full handshake" {
+    var ring1: tls.ticket.KeyRing = .init(.{ .id = .{ 1, 0, 0, 1 }, .secret = @splat(0x11) });
+    defer ring1.secureZero();
+    var ring2: tls.ticket.KeyRing = .init(.{ .id = .{ 2, 0, 0, 2 }, .secret = @splat(0x22) });
+    defer ring2.secureZero();
+
+    var w1: ResumptionWire = undefined;
+    try w1.init(.{ .issue_tickets = 1 });
+    defer w1.deinit();
+    var ticket = (try w1.handshakeAndCollectTicket(&ring1, 1_000_000, 3600, 99, true)).?;
+    defer ticket.secureZero();
+
+    var lookup: ResumptionLookup = .{
+        .ring = &ring2,
+        .policy = .{ .now_ms = 1_001_000 },
+    };
+    var w2: ResumptionWire = undefined;
+    try w2.init(.{
+        .resumption = .{ .ticket = &ticket, .age_ms = 1_000 },
+        .psk_lookup = lookup.pskLookup(),
+    });
+    defer w2.deinit();
+    _ = try w2.handshakeAndCollectTicket(null, 1_001_000, 3600, 0, false);
+    try testing.expect(!w2.client.isResumed());
+    try testing.expect(!w2.server.isResumed());
+    try testing.expectEqual(@as(usize, 1), lookup.calls);
+    try testing.expectEqual(@as(usize, 0), lookup.hits);
+    try w2.exchangePingPong();
+}
+
+// RFC 8446 §4.2.11, §4.6.1 — a ticket older than the server's accepted age or
+// outside the age window falls back cleanly; an expired client ticket skips
+// offering PSK entirely.
+test "resumption: expired ticket and stale age fall back cleanly" {
+    var ring: tls.ticket.KeyRing = .init(.{ .id = .{ 3, 3, 3, 3 }, .secret = @splat(0x33) });
+    defer ring.secureZero();
+
+    var w1: ResumptionWire = undefined;
+    try w1.init(.{ .issue_tickets = 1 });
+    defer w1.deinit();
+    var ticket = (try w1.handshakeAndCollectTicket(&ring, 1_000_000, 600, 0xabcdef01, true)).?;
+    defer ticket.secureZero();
+
+    // Server max_age_ms rejects a ticket that is still valid on the client.
+    var expired_lookup: ResumptionLookup = .{
+        .ring = &ring,
+        .policy = .{ .now_ms = 1_120_000, .max_age_ms = 60_000 },
+    };
+    var w2: ResumptionWire = undefined;
+    try w2.init(.{
+        .resumption = .{ .ticket = &ticket, .age_ms = 120_000 },
+        .psk_lookup = expired_lookup.pskLookup(),
+    });
+    defer w2.deinit();
+    _ = try w2.handshakeAndCollectTicket(null, 1_120_000, 600, 0, false);
+    try testing.expect(!w2.client.isResumed());
+    try testing.expect(!w2.server.isResumed());
+    try testing.expectEqual(@as(usize, 0), expired_lookup.hits);
+    try w2.exchangePingPong();
+
+    // Server age_window_ms rejects a mismatched client-reported age.
+    var stale_age_lookup: ResumptionLookup = .{
+        .ring = &ring,
+        .policy = .{ .now_ms = 1_030_000, .age_window_ms = 5_000 },
+    };
+    var w3: ResumptionWire = undefined;
+    try w3.init(.{
+        .resumption = .{ .ticket = &ticket, .age_ms = 1_000 },
+        .psk_lookup = stale_age_lookup.pskLookup(),
+    });
+    defer w3.deinit();
+    _ = try w3.handshakeAndCollectTicket(null, 1_030_000, 600, 0, false);
+    try testing.expect(!w3.client.isResumed());
+    try testing.expect(!w3.server.isResumed());
+    try testing.expectEqual(@as(usize, 0), stale_age_lookup.hits);
+
+    // Client-expired ticket skips offering PSK without contacting lookup.
+    var client_expired_lookup: ResumptionLookup = .{
+        .ring = &ring,
+        .policy = .{ .now_ms = 1_001_000 },
+    };
+    var w4: ResumptionWire = undefined;
+    try w4.init(.{
+        .resumption = .{ .ticket = &ticket, .age_ms = 600_000 },
+        .psk_lookup = client_expired_lookup.pskLookup(),
+    });
+    defer w4.deinit();
+    _ = try w4.handshakeAndCollectTicket(null, 1_001_000, 600, 0, false);
+    try testing.expect(!w4.client.isResumed());
+    try testing.expectEqual(@as(usize, 0), client_expired_lookup.calls);
+}
+
+// RFC 8446 §4.6.1 — rotating the server key ring keeps prior-key tickets
+// resumable until evicted, then falls back cleanly.
+test "resumption: key rotation between connections" {
+    var ring: tls.ticket.KeyRing = .init(.{ .id = .{ 0, 0, 0, 1 }, .secret = @splat(0x11) });
+    defer ring.secureZero();
+
+    var w1: ResumptionWire = undefined;
+    try w1.init(.{ .issue_tickets = 1 });
+    defer w1.deinit();
+    var ticket = (try w1.handshakeAndCollectTicket(&ring, 1_000_000, 3600, 77, true)).?;
+    defer ticket.secureZero();
+
+    // Rotate once: old key still accepted.
+    ring.rotate(.{ .id = .{ 0, 0, 0, 2 }, .secret = @splat(0x22) });
+    var lookup1: ResumptionLookup = .{ .ring = &ring, .policy = .{ .now_ms = 1_002_000 } };
+    var w2: ResumptionWire = undefined;
+    try w2.init(.{
+        .resumption = .{ .ticket = &ticket, .age_ms = 2_000 },
+        .psk_lookup = lookup1.pskLookup(),
+    });
+    defer w2.deinit();
+    _ = try w2.handshakeAndCollectTicket(null, 1_002_000, 3600, 0, false);
+    try testing.expect(w2.client.isResumed());
+    try testing.expect(w2.server.isResumed());
+    try testing.expectEqual(@as(usize, 1), lookup1.hits);
+
+    // Rotate past ring capacity: original key evicted -> full handshake fallback.
+    ring.rotate(.{ .id = .{ 0, 0, 0, 3 }, .secret = @splat(0x33) });
+    ring.rotate(.{ .id = .{ 0, 0, 0, 4 }, .secret = @splat(0x44) });
+    ring.rotate(.{ .id = .{ 0, 0, 0, 5 }, .secret = @splat(0x55) });
+    var lookup2: ResumptionLookup = .{ .ring = &ring, .policy = .{ .now_ms = 1_003_000 } };
+    var w3: ResumptionWire = undefined;
+    try w3.init(.{
+        .resumption = .{ .ticket = &ticket, .age_ms = 3_000 },
+        .psk_lookup = lookup2.pskLookup(),
+    });
+    defer w3.deinit();
+    _ = try w3.handshakeAndCollectTicket(null, 1_003_000, 3600, 0, false);
+    try testing.expect(!w3.client.isResumed());
+    try testing.expect(!w3.server.isResumed());
+    try testing.expectEqual(@as(usize, 0), lookup2.hits);
+}
+
+// Unanswered Event.issue_ticket must implicitly discard and wipe the prepared
+// TicketPsk on the next next() call rather than wedging or failing extraction.
+test "resumption: unanswered issue_ticket discards cleanly on next()" {
+    var w: ResumptionWire = undefined;
+    try w.init(.{ .issue_tickets = 1 });
+    defer w.deinit();
+
+    var saw_issue = false;
+    var client_done = false;
+    var server_done = false;
+    for (0..10_000) |_| {
+        w.move();
+        if (!client_done) switch (try w.client.next()) {
+            .handshake_complete => client_done = true,
+            .need_input, .need_output, .progress => {},
+            else => return error.UnexpectedClientEvent,
+        };
+        if (!server_done) switch (try w.server.next()) {
+            // Deliberately neither sendSessionTicket nor skipSessionTicket.
+            .issue_ticket => saw_issue = true,
+            .handshake_complete => server_done = true,
+            .need_input, .need_output, .progress => {},
+            else => return error.UnexpectedServerEvent,
+        };
+        if (client_done and server_done) break;
+    }
+    try testing.expect(saw_issue);
+    try testing.expect(client_done and server_done);
+    try w.exchangePingPong();
+}
+
+// RFC 8446 §4.6.1 — client application data pipelined behind Finished stays in
+// RecordBuffer until ticket issuance drains and handshake_complete fires.
+test "resumption: pipelined client app data does not overtake issue_ticket" {
+    var ring: tls.ticket.KeyRing = .init(.{ .id = .{ 5, 6, 7, 8 }, .secret = @splat(0x55) });
+    defer ring.secureZero();
+    var w: ResumptionWire = undefined;
+    try w.init(.{ .issue_tickets = 1 });
+    defer w.deinit();
+
+    var client_done = false;
+    var pipelined_sent = false;
+    var saw_issue = false;
+    var server_done = false;
+    var got_app = false;
+    var got_ticket = false;
+
+    for (0..10_000) |_| {
+        w.move();
+        switch (try w.client.next()) {
+            .handshake_complete => {
+                client_done = true;
+                // Pipeline application data immediately after Finished.
+                try testing.expectEqual(@as(usize, 5), try w.client.write("early"));
+                pipelined_sent = true;
+            },
+            .new_session_ticket => got_ticket = true,
+            .need_input, .need_output, .progress => {},
+            else => return error.UnexpectedClientEvent,
+        }
+        // Push client bytes (Finished + pipelined app record) into server RX.
+        w.move();
+        switch (try w.server.next()) {
+            .issue_ticket => |info| {
+                try testing.expect(!server_done);
+                try testing.expect(!got_app);
+                saw_issue = true;
+                var id_buf: [tls.ticket.max_sealed_len]u8 = undefined;
+                const sealed = try ring.seal(.{
+                    .psk = info.psk,
+                    .nonce = @splat(0x99),
+                    .ticket_age_add = 5,
+                    .issued_at_ms = 1_000_000,
+                    .lifetime_sec = 600,
+                    .server_name = info.server_name,
+                    .alpn = info.alpn,
+                }, &id_buf);
+                _ = try w.server.sendSessionTicket(.{
+                    .ticket_lifetime = sealed.lifetime_sec,
+                    .ticket_age_add = 5,
+                    .ticket = sealed.identity,
+                });
+            },
+            .handshake_complete => {
+                try testing.expect(saw_issue);
+                try testing.expect(!got_app);
+                server_done = true;
+            },
+            .application_data => |bytes| {
+                try testing.expect(server_done);
+                try testing.expectEqualStrings("early", bytes);
+                w.server.consumeApplication(bytes.len);
+                got_app = true;
+            },
+            .need_input, .need_output, .progress => {},
+            else => return error.UnexpectedServerEvent,
+        }
+        if (client_done and pipelined_sent and server_done and got_app and got_ticket) break;
+    }
+    try testing.expect(saw_issue and server_done and got_app and got_ticket);
+}
+
+// RFC 8449 §4 — when a peer negotiates record_size_limit=64, an unfragmented
+// stateless ticket (~92B) cannot fit in one record; sendSessionTicket skips
+// cleanly without failing the authenticated session or leaving pending state.
+test "resumption: record_size_limit=64 skips oversized ticket cleanly" {
+    var ring: tls.ticket.KeyRing = .init(.{ .id = .{ 9, 9, 9, 9 }, .secret = @splat(0x77) });
+    defer ring.secureZero();
+    var w: ResumptionWire = undefined;
+    try w.init(.{ .issue_tickets = 1, .record_size_limit = 64 });
+    defer w.deinit();
+
+    var saw_skipped = false;
+    var client_done = false;
+    var server_done = false;
+    for (0..20_000) |_| {
+        w.move();
+        if (!client_done) switch (try w.client.next()) {
+            .handshake_complete => client_done = true,
+            .need_input, .need_output, .progress => {},
+            else => return error.UnexpectedClientEvent,
+        };
+        if (!server_done) switch (try w.server.next()) {
+            .issue_ticket => |info| {
+                var id_buf: [tls.ticket.max_sealed_len]u8 = undefined;
+                const sealed = try ring.seal(.{
+                    .psk = info.psk,
+                    .nonce = @splat(0xaa),
+                    .ticket_age_add = 1,
+                    .issued_at_ms = 1_000_000,
+                    .lifetime_sec = 600,
+                    .server_name = info.server_name,
+                    .alpn = info.alpn,
+                }, &id_buf);
+                const result = try w.server.sendSessionTicket(.{
+                    .ticket_lifetime = sealed.lifetime_sec,
+                    .ticket_age_add = 1,
+                    .ticket = sealed.identity,
+                });
+                try testing.expectEqual(Server.TicketResult.skipped_record_limit, result);
+                saw_skipped = true;
+            },
+            .handshake_complete => server_done = true,
+            .need_input, .need_output, .progress => {},
+            else => return error.UnexpectedServerEvent,
+        };
+        if (client_done and server_done) break;
+    }
+    try testing.expect(saw_skipped);
+    try testing.expect(client_done and server_done);
+    try w.exchangePingPong();
 }

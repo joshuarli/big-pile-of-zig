@@ -19,6 +19,11 @@ pub fn build(b: *std.Build) !void {
         .optimize = optimize,
     });
 
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+        error.FileNotFound => return,
+        else => return err,
+    };
+
     const test_step = b.step("test", "Run sys unit, privileged and recorded XSH cases");
     const privileged_step = b.step("test-privileged", "Run privileged Linux cases, reporting not-run elsewhere");
 
@@ -28,7 +33,7 @@ pub fn build(b: *std.Build) !void {
         .optimize = optimize,
     });
 
-    const testingx = b.dependency("testingx", .{ .target = target, .optimize = optimize });
+    const testingx = try b.dependencyLazy("testingx", .{ .target = target, .optimize = optimize });
     const runner: std.Build.Step.Compile.TestRunner = .{
         .path = testingx.path("src/runner.zig"),
         .mode = .simple,

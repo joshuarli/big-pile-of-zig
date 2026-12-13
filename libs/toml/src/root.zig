@@ -133,6 +133,12 @@ pub fn stringify(value: Value, writer: *Io.Writer) StringifyError!void {
     try out.write(value);
 }
 
+/// Write a TOML table using the pinned XSH serializer's text conventions.
+pub fn stringifyXsh(value: Value, writer: *Io.Writer) StringifyError!void {
+    var out: Writer = .initXsh(writer);
+    try out.write(value);
+}
+
 test "parse a small document" {
     const source =
         \\# A document.

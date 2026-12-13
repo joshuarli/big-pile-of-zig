@@ -29,6 +29,7 @@ pub fn build(b: *std.Build) void {
     const build_options = b.addOptions();
     build_options.addOption(bool, "native_tests", native_tests);
     const args = .{ .target = target, .optimize = optimize };
+    const sys = b.dependency("sys", args).module("sys");
     const process = b.dependency("process", args).module("process");
     const zio = b.dependency("zio", args).module("zio");
     const sqlite = b.dependency("sqlite", args).module("sqlite");
@@ -51,6 +52,9 @@ pub fn build(b: *std.Build) void {
     const tls = b.dependency("tls", args).module("tls");
     const patch = b.dependency("patch", args).module("patch");
     const ini = b.dependency("ini", args).module("ini");
+    const csv = b.dependency("csv", args).module("csv");
+    const yaml = b.dependency("yaml", args).module("yaml");
+    const toml = b.dependency("toml", args).module("toml");
     const imports: []const std.Build.Module.Import = &.{
         .{ .name = "compress", .module = compress },
         .{ .name = "archive", .module = archive },
@@ -58,6 +62,9 @@ pub fn build(b: *std.Build) void {
         .{ .name = "datetime", .module = datetime },
         .{ .name = "digest", .module = digest },
         .{ .name = "ini", .module = ini },
+        .{ .name = "csv", .module = csv },
+        .{ .name = "yaml", .module = yaml },
+        .{ .name = "toml", .module = toml },
         .{ .name = "json", .module = json },
         .{ .name = "net", .module = net },
         .{ .name = "patch", .module = patch },
@@ -65,6 +72,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "stdx", .module = stdx },
         .{ .name = "tls", .module = tls },
         .{ .name = "posix-regex", .module = posix_regex },
+        .{ .name = "sys", .module = sys },
         .{ .name = "process", .module = process },
         .{ .name = "regex", .module = regex },
         .{ .name = "rootfs", .module = rootfs },

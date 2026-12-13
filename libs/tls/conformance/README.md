@@ -83,6 +83,20 @@ The real server suite is wired as a dedicated GitHub Actions workflow, `.github/
 
 The client suite has the same local runner shape and a manual workflow in `.github/workflows/tls-anvil-client.yml`. `just anvil-client` launches TLS-Anvil in client mode, writes a trigger script that starts `zig-out/bin/anvil_client` for each handshake, uses the same strict adapter/report path, and captures run metadata plus TLS-Anvil command/stdout/tool logs under `zig-out/anvil/client/<timestamp>/`. Client stderr is captured per invocation: the trigger is a small generated stdlib-Python script (no shell/`date` dependency) that takes a single `time.time_ns()` snapshot for both its subsecond UTC stamp and its integer `epoch_ns` identity, `exec`s the client via `os.execv` into its own `logs/anvil_client_invocations/invocation-<epoch_ns>-<pid>.stderr` file (created exclusively, so no invocation can silently overwrite another) with a UTC/epoch_ns/PID start record, while `logs/anvil_client.invocations.log` is a one-line-per-invocation ledger indexing those files (intentional change from the previous single concatenated `anvil_client.stderr.log`, made so individual test-case failures such as the #91 KeyUpdate case can be attributed; trigger-internal log failures exit 125 loudly before exec). The latest strict client workflow derives an attempted TLS 1.3 surface and exits cleanly with the visible #52 `expected_failed` bucket. The workflow is intentionally separate from PR `just ci`; BoGo is durably deferred in `docs/research/BOGO_DEFERRED.md`.
 
+The same workflow also grades a C client, `conformance/src/anvil_client_c.c`
+(#256). That client sees only `include/baskingspot_tls.h` and
+`libbaskingspot_tls.a`: it queries the opaque handle size, drives the
+handshake through `baskingspot_tls_client_start` /
+`baskingspot_tls_client_handle_record`, echoes application data, answers
+KeyUpdate through the flattened event, replies to a failure with the alert the
+event names, and sends `close_notify`. The Zig harness imports the engine's
+module directly, so a wrong `extern struct`, a `callconv(.c)` argument slip,
+or a lost event slice cannot show up there; the C run is what surfaces it.
+`just anvil-client-c` runs it locally and `just anvil-ci-client-c` runs the
+CI-shaped sequential capture, with the same adapter, skip list, and strict
+parent report as the Zig client. A bare `zig build` builds it only for a
+libcrypto backend, because the C ABI refuses the native one.
+
 ```sh
 # Run the CI-shaped TLS-Anvil server suite locally into a deterministic dir:
 just anvil-ci-server zig-out/anvil/server/manual 5400
@@ -109,6 +123,12 @@ The report script:
 
 The parser exits 0 only when the report has no unexpected pass/fail/skipped classifications; it exits 1 when review is required. Synthetic parser tests and wrapper helper tests run in `just ci`; real TLS-Anvil server execution runs in the dedicated scheduled/manual workflow, while client execution has a manual workflow with strict normalized evidence.
 
+### ML-DSA and TLS-Anvil
+
+TLS-Anvil cannot exercise ML-DSA. Its TLS-Attacker dependency defines the MLDSA44/65/87 scheme constants, but Anvil v1.5.3 excludes all three from `getImplemented()`, `getImplementedTls13SignatureAndHashAlgorithms()`, and `getTls13SignatureAndHashAlgorithms()`, so its client never offers 0x0904-0x0906. A tls server configured with an ML-DSA credential has no common scheme to negotiate. Anvil runs use the ECDSA/RSA/Ed25519 credentials; the harness also accepts `TLS_CREDENTIAL=mldsa` for an Anvil that offers it. `docs/research/TLS_ANVIL_MLDSA.md` has the commands.
+
+The protocol-level ML-DSA gate is `tests/test_tls13.py::test_tls13_ml_dsa_65_handshake_and_application_echo`: the server harness starts with `TLS_CREDENTIAL=mldsa`, the ClientHello offers only ML-DSA-65, and `ExpectCertificateVerify(sig_alg=SignatureScheme.mldsa65)` makes tlslite verify the CertificateVerify signature against the ML-DSA leaf with `dilithium_py`. The OpenSSL interop tests in the repository root cover the same signature against a C implementation.
+
 ### Crypto backends
 
 The default backend is `native`, which is for development and iteration, not
@@ -126,7 +146,7 @@ explicit OpenSSL run. Run `just conformance/tlsfuzzer` for the default native
 suite without the helper tests. Production builds must select
 `-Dcrypto=openssl` or `-Dcrypto=aws-lc`.
 
-The client wrapper accepts `TLS_CA_FILE` for trust anchors and `TLS_HOST_NAME` for hostname verification. `TLS_CLIENT_GROUP` adds a selected classical or hybrid group to the offer. The OpenSSL cases cover chain and hostname failures, P-384 ECDH, P-384 CertificateVerify, and hybrid negotiation outcomes.
+The client wrapper accepts `TLS_CA_FILE` for trust anchors and `TLS_HOST_NAME` for hostname verification. `TLS_CLIENT_GROUP` adds a selected classical or hybrid group to the offer. Standalone ML-KEM names are rejected with `UnknownClientGroup` until the wrapper grows a standalone configuration path; they never fall through to the default offer. The OpenSSL cases cover chain and hostname failures, P-384 ECDH, P-384 CertificateVerify, and hybrid negotiation outcomes.
 
 A separate socket server crafts malformed ServerHello key shares. P-256 and P-384 cases cover off-curve, infinity, and truncated points. Each case asserts the client's exact `illegal_parameter` alert record. EOF or another alert fails the test.
 

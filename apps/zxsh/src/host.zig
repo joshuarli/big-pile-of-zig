@@ -93,6 +93,15 @@ pub const Call = enum(u32) {
     process_which,
     system_uname,
     applet_current_exe,
+    unix_exec,
+    unix_poll_fds,
+    unix_signal_setup,
+    unix_take_signals,
+    unix_notify_close,
+    unix_spawn_process_group,
+    unix_spawn_process_group_log,
+    unix_spawn_logged_process_group,
+    unix_daemon_start,
     unix_exec_env,
     unix_dup_fd,
     unix_poll_fd,
@@ -361,13 +370,24 @@ pub const Call = enum(u32) {
     json_read,
     json_write,
     json_encode_lines,
+    json_write_lines,
     shlex_quote,
     shlex_join,
     mime_lookup_ext,
     mime_lookup_path,
     mime_parse,
+    elf_inspect,
     diff_unified,
     patch_apply,
+    toml_declared_keys,
+    toml_decode,
+    toml_encode,
+    toml_read,
+    toml_write,
+    yaml_decode,
+    yaml_encode,
+    yaml_read,
+    yaml_write,
     ini_decode,
     ini_encode,
     ini_read,
@@ -378,6 +398,9 @@ pub const Call = enum(u32) {
     csv_write,
     codec_decode,
     codec_decode_bytes,
+    codec_decode_all,
+    codec_decode_all_bytes,
+    codec_read_all,
     codec_encode,
     codec_encode_bytes,
     codec_encode_all,
@@ -402,6 +425,8 @@ pub const Arg = enum {
     regex,
     str_list,
     command,
+    poll_entries,
+    optional_duration,
     exec_environment,
     optional_str,
     process_word,
@@ -469,7 +494,7 @@ pub const Arg = enum {
             .ssh_session => .ssh_session,
             .any => .any,
             .net_job => .net_job,
-            .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership, .socket_address, .optional_socket_address, .user_record, .group_record, .int_list => null,
+            .poll_entries, .optional_duration, .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership, .socket_address, .optional_socket_address, .user_record, .group_record, .int_list => null,
             .uint => .uint,
             .digest => .digest,
             .json_value => .any,
@@ -480,6 +505,8 @@ pub const Arg = enum {
     /// The type the checker wants for an argument.
     pub fn wanted(arg: Arg, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
         return switch (arg) {
+            .poll_entries => outputType(.poll_entries, table, arena),
+            .optional_duration => table.optional(arena, .duration),
             .optional_int => table.optional(arena, .int),
             .optional_uint => table.optional(arena, .uint),
             .archive_compression => archive_codec.compressionType(table, arena),
@@ -509,6 +536,8 @@ pub const Arg = enum {
             .optional_str => ty == .null or view.present(ty) == .str,
             .optional_path => ty == .null or view.present(ty) == .path,
             .text_or_bytes => ty == .str or ty == .bytes,
+            .poll_entries => desc == .list and matchesShape(&poll_fields, view, desc.list),
+            .optional_duration => ty == .null or view.present(ty) == .duration,
             .optional_int => ty == .null or view.present(ty) == .int,
             .optional_uint => ty == .null or ty == .int or ty == .uint or (view.isOptional(ty) and (view.present(ty) == .uint or view.present(ty) == .int)),
             .uint => ty == .uint or ty == .int,
@@ -561,7 +590,9 @@ pub const Param = struct {
     labeled: bool = false,
 };
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, unix_pty, unix_window_size, unix_tty_table, any, mime_info, mime_parse, diff_result, patch_result, record, codec_formats };
+const codec_sequence = @import("host_codec_sequence.zig");
+
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, diff_result, patch_result, record, codec_formats, codec_sequence };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -600,11 +631,13 @@ pub const Failure = enum {
     archive,
     ssh,
     process,
+    codec,
 
     pub fn resultType(failure: Failure, payload: types.Type, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
         return switch (failure) {
             .untyped => table.result(arena, payload),
             .archive => table.typedResult(arena, payload, try archive_codec.errorType(table, arena)),
+            .codec => table.typedResult(arena, payload, try codec_sequence.errorType(table, arena)),
             .ssh => table.typedResult(arena, payload, try host_ssh.family(table, arena)),
             .process => table.typedResult(arena, payload, try table.processError(arena)),
         };
@@ -614,6 +647,7 @@ pub const Failure = enum {
         return switch (failure) {
             .untyped => false,
             .archive => archive_codec.isErrorFamily(view, ty),
+            .codec => codec_sequence.isErrorFamily(view, ty),
             .ssh => isSshError(view, ty),
             .process => view.desc(ty) == .error_family and types.isProcessErrorFamily(view.desc(ty).error_family),
         };
@@ -1008,6 +1042,15 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "gid", .arg = .optional_int, .optional = true },
         .{ .name = "drop_groups", .arg = .bool, .optional = true },
     } },
+    .unix_exec = .{ .owner = .module, .module = "unix", .name = "exec", .output = .unit, .effects = process, .params = &.{.{ .name = "command", .arg = .command }} },
+    .unix_poll_fds = .{ .owner = .module, .module = "unix", .name = "poll_fds", .output = .poll_entries, .effects = descriptor_io, .params = &.{.{ .name = "entries", .arg = .poll_entries }, .{ .name = "timeout", .arg = .optional_duration, .optional = true }} },
+    .unix_signal_setup = .{ .owner = .module, .module = "unix", .name = "signal_setup", .output = .unit, .effects = process, .params = &.{.{ .name = "signals", .arg = .str_list }} },
+    .unix_take_signals = .{ .owner = .module, .module = "unix", .name = "take_signals", .output = .str_list, .effects = process, .params = &.{} },
+    .unix_notify_close = .{ .owner = .module, .module = "unix", .name = "notify_close", .output = .unit, .effects = process, .params = &.{.{ .name = "fd", .arg = .int }} },
+    .unix_spawn_process_group = .{ .owner = .module, .module = "unix", .name = "spawn_process_group", .output = .unix_child, .effects = process, .params = &.{.{ .name = "command", .arg = .command }, .{ .name = "notify", .arg = .bool, .optional = true }, .{ .name = "new_session", .arg = .bool, .optional = true }} },
+    .unix_spawn_process_group_log = .{ .owner = .module, .module = "unix", .name = "spawn_process_group_log", .output = .unix_child, .effects = process, .params = &.{.{ .name = "command", .arg = .command }, .{ .name = "log", .arg = .path }, .{ .name = "notify", .arg = .bool, .optional = true }} },
+    .unix_spawn_logged_process_group = .{ .owner = .module, .module = "unix", .name = "spawn_logged_process_group", .output = .unix_logged, .effects = process, .params = &.{.{ .name = "command", .arg = .command }, .{ .name = "logger", .arg = .command }} },
+    .unix_daemon_start = .{ .owner = .module, .module = "unix", .name = "daemon_start", .output = .optional_status, .effects = process, .params = &.{.{ .name = "command", .arg = .command }, .{ .name = "signals", .arg = .str_list }} },
     .unix_exec_env = .{ .owner = .module, .module = "unix", .name = "exec_env", .output = .unit, .effects = process, .params = &.{
         .{ .name = "command", .arg = .command },
         .{ .name = "environment", .arg = .exec_environment },
@@ -1614,6 +1657,7 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     } },
     .shlex_quote = .{ .owner = .module, .module = "shlex", .name = "quote", .output = .str, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "value", .arg = .str }} },
     .shlex_join = .{ .owner = .module, .module = "shlex", .name = "join", .output = .str, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "argv", .arg = .str_list }} },
+    .elf_inspect = .{ .owner = .module, .module = "elf", .name = "inspect", .output = .elf_info, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
     .diff_unified = .{ .owner = .module, .module = "diff", .name = "unified", .output = .diff_result, .effects = fs, .params = &.{
         .{ .name = "original", .arg = .path },
         .{ .name = "modified", .arg = .path },
@@ -1629,6 +1673,16 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .mime_lookup_path = .{ .owner = .module, .module = "mime", .name = "lookup_path", .output = .mime_info, .fallible = false, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
     .mime_parse = .{ .owner = .module, .module = "mime", .name = "parse", .output = .mime_parse, .effects = &.{}, .params = &.{.{ .name = "value", .arg = .str }} },
     .json_encode_lines = .{ .owner = .module, .module = "json", .name = "encode_lines", .output = .str, .effects = &.{}, .params = &.{.{ .name = "values", .arg = .any_list }} },
+    .json_write_lines = .{ .owner = .module, .module = "json", .name = "write_lines", .output = .unit, .effects = fs, .params = &.{ .{ .name = "path", .arg = .path }, .{ .name = "values", .arg = .any_list } } },
+    .toml_declared_keys = .{ .owner = .module, .module = "toml", .name = "declared_keys", .output = .str_list, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "text", .arg = .str }, .{ .name = "path", .arg = .str_list, .optional = true } } },
+    .toml_decode = .{ .owner = .module, .module = "toml", .name = "decode", .output = .any, .effects = &.{}, .params = &.{.{ .name = "text", .arg = .str }} },
+    .toml_encode = .{ .owner = .module, .module = "toml", .name = "encode", .output = .str, .effects = &.{}, .params = &.{.{ .name = "value", .arg = .any }} },
+    .toml_read = .{ .owner = .module, .module = "toml", .name = "read", .output = .any, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
+    .toml_write = .{ .owner = .module, .module = "toml", .name = "write", .output = .unit, .effects = fs, .params = &.{ .{ .name = "path", .arg = .path }, .{ .name = "value", .arg = .any }, .{ .name = "overwrite", .arg = .bool, .optional = true, .labeled = true } } },
+    .yaml_decode = .{ .owner = .module, .module = "yaml", .name = "decode", .output = .any, .effects = &.{}, .params = &.{.{ .name = "text", .arg = .str }} },
+    .yaml_encode = .{ .owner = .module, .module = "yaml", .name = "encode", .output = .str, .effects = &.{}, .params = &.{.{ .name = "value", .arg = .any }} },
+    .yaml_read = .{ .owner = .module, .module = "yaml", .name = "read", .output = .any, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
+    .yaml_write = .{ .owner = .module, .module = "yaml", .name = "write", .output = .unit, .effects = fs, .params = &.{ .{ .name = "path", .arg = .path }, .{ .name = "value", .arg = .any }, .{ .name = "overwrite", .arg = .bool, .optional = true, .labeled = true } } },
     .ini_decode = .{ .owner = .module, .module = "ini", .name = "decode", .output = .record, .effects = &.{}, .params = &.{.{ .name = "text", .arg = .str }} },
     .ini_encode = .{ .owner = .module, .module = "ini", .name = "encode", .output = .str, .effects = &.{}, .params = &.{.{ .name = "value", .arg = .record }} },
     .ini_read = .{ .owner = .module, .module = "ini", .name = "read", .output = .record, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
@@ -1663,12 +1717,12 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "escape_formulas", .arg = .bool, .optional = true, .labeled = true },
         .{ .name = "overwrite", .arg = .bool, .optional = true, .labeled = true },
     } },
-    .codec_decode = .{ .owner = .module, .module = "codec", .name = "decode", .output = .any, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "text", .arg = .str } } },
-    .codec_decode_bytes = .{ .owner = .module, .module = "codec", .name = "decode_bytes", .output = .any, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "bytes", .arg = .bytes } } },
-    .codec_encode = .{ .owner = .module, .module = "codec", .name = "encode", .output = .str, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "value", .arg = .any } } },
-    .codec_encode_bytes = .{ .owner = .module, .module = "codec", .name = "encode_bytes", .output = .bytes, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "value", .arg = .any } } },
-    .codec_encode_all = .{ .owner = .module, .module = "codec", .name = "encode_all", .output = .str, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "values", .arg = .any_list } } },
-    .codec_encode_all_bytes = .{ .owner = .module, .module = "codec", .name = "encode_all_bytes", .output = .bytes, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "values", .arg = .any_list } } },
+    .codec_decode = .{ .owner = .module, .module = "codec", .name = "decode", .output = .any, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "text", .arg = .str } } },
+    .codec_decode_bytes = .{ .owner = .module, .module = "codec", .name = "decode_bytes", .output = .any, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "bytes", .arg = .bytes } } },
+    .codec_encode = .{ .owner = .module, .module = "codec", .name = "encode", .output = .str, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "value", .arg = .any } } },
+    .codec_encode_bytes = .{ .owner = .module, .module = "codec", .name = "encode_bytes", .output = .bytes, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "value", .arg = .any } } },
+    .codec_encode_all = .{ .owner = .module, .module = "codec", .name = "encode_all", .output = .str, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "values", .arg = .any_list } } },
+    .codec_encode_all_bytes = .{ .owner = .module, .module = "codec", .name = "encode_all_bytes", .output = .bytes, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "values", .arg = .any_list } } },
     .codec_read = .{ .owner = .module, .module = "codec", .name = "read", .output = .any, .effects = fs, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "path", .arg = .path } } },
     .codec_write = .{ .owner = .module, .module = "codec", .name = "write", .output = .unit, .effects = fs, .params = &.{
         .{ .name = "format", .arg = .str },
@@ -1676,6 +1730,9 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "value", .arg = .any },
         .{ .name = "overwrite", .arg = .bool, .optional = true, .labeled = true },
     } },
+    .codec_decode_all = .{ .owner = .module, .module = "codec", .name = "decode_all", .output = .codec_sequence, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "text", .arg = .str } } },
+    .codec_decode_all_bytes = .{ .owner = .module, .module = "codec", .name = "decode_all_bytes", .output = .codec_sequence, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "bytes", .arg = .bytes } } },
+    .codec_read_all = .{ .owner = .module, .module = "codec", .name = "read_all", .output = .codec_sequence, .effects = fs, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "path", .arg = .path } } },
     .codec_formats = .{ .owner = .module, .module = "codec", .name = "formats", .output = .codec_formats, .fallible = false, .effects = &.{}, .params = &.{} },
 });
 
@@ -2031,6 +2088,31 @@ const unix_utmp_fields = [_]ShapeField{
     .{ .name = "time_usec", .item = .int },
     .{ .name = "type", .item = .int },
     .{ .name = "user", .item = .str },
+};
+
+const unix_child_fields = [_]ShapeField{
+    .{ .name = "argv", .item = .str, .wrap = .list },
+    .{ .name = "command", .item = .str },
+    .{ .name = "detach", .item = .bool },
+    .{ .name = "ignore_hup", .item = .bool },
+    .{ .name = "new_session", .item = .bool },
+    .{ .name = "notify_fd", .item = .int },
+    .{ .name = "pid", .item = .int },
+};
+
+const unix_logged_fields = [_]ShapeField{
+    .{ .name = "argv", .item = .str, .wrap = .list },
+    .{ .name = "command", .item = .str },
+    .{ .name = "detach", .item = .bool },
+    .{ .name = "ignore_hup", .item = .bool },
+    .{ .name = "log_pid", .item = .int },
+    .{ .name = "new_session", .item = .bool },
+    .{ .name = "pid", .item = .int },
+};
+
+const poll_fields = [_]ShapeField{
+    .{ .name = "events", .item = .str, .wrap = .list },
+    .{ .name = "fd", .item = .int },
 };
 
 const unix_pty_fields = [_]ShapeField{
@@ -2434,6 +2516,27 @@ fn matchesShape(fields: []const ShapeField, view: anytype, ty: types.Type) bool 
     return true;
 }
 
+const elf_tag_fields = [_]ShapeField{
+    .{ .name = "tag", .item = .str },
+    .{ .name = "value", .item = .int },
+};
+
+const elf_info_fields = [_]ShapeField{
+    .{ .name = "class", .item = .str },
+    .{ .name = "dynamic_tags", .shape = &elf_tag_fields, .wrap = .list },
+    .{ .name = "endian", .item = .str },
+    .{ .name = "flags", .item = .str, .wrap = .list },
+    .{ .name = "interpreter", .item = .str },
+    .{ .name = "machine", .item = .str },
+    .{ .name = "needed", .item = .str, .wrap = .list },
+    .{ .name = "os_abi", .item = .str },
+    .{ .name = "path", .item = .path },
+    .{ .name = "rpath", .item = .str },
+    .{ .name = "runpath", .item = .str },
+    .{ .name = "soname", .item = .str },
+    .{ .name = "type", .item = .str },
+};
+
 const diff_result_fields = [_]ShapeField{
     .{ .name = "files", .item = .int },
     .{ .name = "hunks", .item = .int },
@@ -2454,6 +2557,18 @@ const patch_result_fields = [_]ShapeField{
 
 /// A standard record named in a type position, such as `NetResponse`.
 pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!?types.Type {
+    if (std.mem.eql(u8, name, "UnixSpawnedChild")) {
+        const shape = try shapeType(&unix_child_fields, table, arena);
+        return shape;
+    }
+    if (std.mem.eql(u8, name, "UnixLoggedProcessGroup")) {
+        const shape = try shapeType(&unix_logged_fields, table, arena);
+        return shape;
+    }
+    if (std.mem.eql(u8, name, "UnixPollEntry")) {
+        const shape = try shapeType(&poll_fields, table, arena);
+        return shape;
+    }
     if (std.mem.eql(u8, name, "DiffResult")) {
         const record = try shapeType(&diff_result_fields, table, arena);
         return record;
@@ -2538,6 +2653,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .directory_entries => table.stream(arena, try fs_root_contract.record(fs_root_contract.MetadataField, table, arena)),
         .dns_records => table.list(arena, try shapeType(&dns_record_fields, table, arena)),
         .dns_hosts => table.list(arena, try shapeType(&dns_host_fields, table, arena)),
+        .optional_status => table.optional(arena, .process_status),
         .optional_path => table.optional(arena, .path),
         .archive_entries => table.stream(arena, try archive_list.entryType(table, arena)),
         .net_response => host_http.responseType(table, arena, true),
@@ -2583,15 +2699,20 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .linux_module_plan => table.list(arena, try shapeType(&linux_module_plan_fields, table, arena)),
         .unix_load_average => shapeType(&unix_load_average_fields, table, arena),
         .unix_utmp_records => table.list(arena, try shapeType(&unix_utmp_fields, table, arena)),
+        .poll_entries => table.list(arena, try shapeType(&poll_fields, table, arena)),
+        .unix_child => shapeType(&unix_child_fields, table, arena),
+        .unix_logged => shapeType(&unix_logged_fields, table, arena),
         .unix_pty => shapeType(&unix_pty_fields, table, arena),
         .unix_window_size => shapeType(&unix_window_size_fields, table, arena),
         .unix_tty_table => shapeType(&unix_tty_table_fields, table, arena),
         .any => .any,
+        .elf_info => shapeType(&elf_info_fields, table, arena),
         .mime_info => table.optional(arena, try host_mime.infoType(table, arena)),
         .mime_parse => host_mime.parseType(table, arena),
         .diff_result => shapeType(&diff_result_fields, table, arena),
         .patch_result => shapeType(&patch_result_fields, table, arena),
         .record => .erased_record,
+        .codec_sequence => table.stream(arena, try table.typedResult(arena, .any, try codec_sequence.errorType(table, arena))),
         .codec_formats => table.list(arena, try shapeType(&codec_format_fields, table, arena)),
     };
 }
@@ -2600,6 +2721,9 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
 pub fn resultType(signature: Signature, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
     const payload = try outputType(signature.output, table, arena);
     if (!signature.fallible) return payload;
+    if (signature.owner == .module and std.mem.eql(u8, signature.name, "read") and
+        (std.mem.eql(u8, signature.module, "codec") or std.mem.eql(u8, signature.module, "csv") or std.mem.eql(u8, signature.module, "json")))
+        _ = try codec_sequence.errorType(table, arena);
     return signature.failure.resultType(payload, table, arena);
 }
 
@@ -2639,6 +2763,7 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .directory_entries => view.desc(ty) == .stream and fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, view.desc(ty).stream),
         .dns_records => view.desc(ty) == .list and matchesShape(&dns_record_fields, view, view.desc(ty).list),
         .dns_hosts => view.desc(ty) == .list and matchesShape(&dns_host_fields, view, view.desc(ty).list),
+        .optional_status => view.isOptional(ty) and view.present(ty) == .process_status,
         .optional_path => view.isOptional(ty) and view.present(ty) == .path,
         .archive_entries => view.desc(ty) == .stream and archive_list.matchesEntry(view, view.desc(ty).stream),
         .net_response => host_http.matchesResponse(view, ty, true),
@@ -2684,15 +2809,25 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .linux_module_plan => view.desc(ty) == .list and matchesShape(&linux_module_plan_fields, view, view.desc(ty).list),
         .unix_load_average => matchesShape(&unix_load_average_fields, view, ty),
         .unix_utmp_records => view.desc(ty) == .list and matchesShape(&unix_utmp_fields, view, view.desc(ty).list),
+        .poll_entries => view.desc(ty) == .list and matchesShape(&poll_fields, view, view.desc(ty).list),
+        .unix_child => matchesShape(&unix_child_fields, view, ty),
+        .unix_logged => matchesShape(&unix_logged_fields, view, ty),
         .unix_pty => matchesShape(&unix_pty_fields, view, ty),
         .unix_window_size => matchesShape(&unix_window_size_fields, view, ty),
         .unix_tty_table => matchesShape(&unix_tty_table_fields, view, ty),
         .any => ty == .any,
+        .elf_info => matchesShape(&elf_info_fields, view, ty),
         .mime_info => view.isOptional(ty) and host_mime.matchesInfo(view, view.present(ty)),
         .mime_parse => host_mime.matchesParse(view, ty),
         .diff_result => matchesShape(&diff_result_fields, view, ty),
         .patch_result => matchesShape(&patch_result_fields, view, ty),
         .record => ty == .erased_record,
+        .codec_sequence => blk: {
+            const stream = view.desc(ty);
+            if (stream != .stream) break :blk false;
+            const item = view.desc(stream.stream);
+            break :blk item == .typed_result and item.typed_result.item == .any and codec_sequence.isErrorFamily(view, item.typed_result.failure);
+        },
         .codec_formats => view.desc(ty) == .list and matchesShape(&codec_format_fields, view, view.desc(ty).list),
     };
 }

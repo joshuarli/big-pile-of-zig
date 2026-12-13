@@ -99,12 +99,33 @@ The decoder is complete. A peer may use the dynamic table, so the decoder parses
 encoder instructions, resolves absolute, relative, and post-base indices, and
 holds a field section until its required insertions arrive.
 
-The encoder is static-only. It emits indexed and literal representations
-from the 99-entry static table and never sends an encoder instruction.
-RFC 9204 §4.2 lets an endpoint skip the encoder stream when the encoder does not
-use the dynamic table, so a static-only encoder opens no encoder stream and
-cannot block. The dynamic encoder needs per-stream reference tracking to evict
-safely. It comes after an end-to-end session works.
+The encoder has two modes. The static-only mode emits indexed and literal
+representations from the 99-entry static table and never sends an encoder
+instruction. RFC 9204 §4.2 lets an endpoint skip the encoder stream when the
+encoder does not use the dynamic table, so that mode opens no encoder stream
+and cannot block.
+
+The dynamic mode tracks field sections by request stream id. `encodeSection`
+may reference three kinds of entry: one the peer has acknowledged, one the peer
+has not, which makes the section arrive blocked, and one the section itself
+inserts, which it then references with a post-base index. The last two need
+room in the peer's `SETTINGS_QPACK_BLOCKED_STREAMS`; when there is none, the
+section falls back to the entries the peer has acknowledged. `encode` takes no
+stream id, so it writes no dynamic reference at all: with no record of the
+section, nothing stops those entries from being evicted under the peer.
+
+A section holds its entries until the peer's decoder stream acknowledges it,
+or cancels the whole stream. Eviction stops at whichever is older, the Known
+Received Count or the oldest entry an unacknowledged section still references,
+and an insert that would cross that line is skipped so the field stays a
+literal. A Section Acknowledgment also raises the Known Received Count to the
+section's Required Insert Count (§2.1.4).
+
+Base is the Insert Count when the section started, so an entry that was
+already there is a pre-Base reference and one the section inserted is
+post-Base. Required Insert Count is one past the newest reference, which keeps
+the declared count inside the `MaxEntries` window the decoder reconstructs it
+in (§4.5.1.1).
 
 Shared primitives:
 
@@ -135,6 +156,20 @@ The decoder emits a Section Acknowledgment on the decoder stream for every
 section it decodes with a non-zero Required Insert Count, and a Stream
 Cancellation when the request stream is reset. Both are instructions, not
 frames, and the session queues them on the decoder stream.
+
+The encoder holds the same limit from its side. It counts the streams with an
+outstanding section that referenced an entry above its Known Received Count,
+and at `SETTINGS_QPACK_BLOCKED_STREAMS` the next section on a new stream uses
+no reference that could block. A Section Acknowledgment on a stream with no
+outstanding section is `QPACK_DECODER_STREAM_ERROR`; a Stream Cancellation is
+not, because a decoder sends one whenever it abandons a stream.
+
+Nothing behind a held section can be read before it, so the session keeps the
+frames that arrive after the section, and its FIN, and parses them once the
+section decodes. `awaitingSection` reports that state. The QUIC drivers keep a
+finished stream open while it holds, because the request has not been handed to
+the handler and the response has not been written; they finish it after
+`nextEvent` produces the delayed events.
 
 ### Instruction streams
 
@@ -269,37 +304,73 @@ them.
 | 8 | `h3.Session` | in-memory client and server sessions exchange a request, a response, trailers, a reset, and GOAWAY |
 | 9 | `h3.engine.quic` driver and example | `curl --http3` gets 200 on loopback; the driver imports no tls type and makes no crypto call |
 | 10 | dynamic QPACK encoder | blocked encoder tests and interop pass |
+| 11 | QPACK interop fixture | `tests/qpack-interop.txtar` reads back through our decoder and regenerates offline |
+| 12 | h3spec | every case runs against `examples/http3_server.zig`, and the failures are our bug or a cut feature, named |
+| 13 | `h3.head` fuzz target | the target runs under `just fuzz` and fails when the bounds check is removed |
+| 14 | streaming responses | a body larger than `stream_ring` arrives byte for byte, and a slow reader applies backpressure |
+| 15 | client engine `h3.engine.quic.Client`, and connection reuse above `quic-io` | the loopback test fetches from the server engine, including a body at `max_body_bytes`; a pool accepts N connections, which needs an endpoint per connection or a multi-connection endpoint in `quic` |
 
-Steps 1 through 9 are done as of 2026-11-23. Steps 2 and 3 were independent
+Steps 1 through 10 are done as of 2026-11-28; step 10's interop check waits
+for the step 11 fixture, which is still open. Steps 2 and 3 were independent
 after step 1. Step 8 needs 2, 4, 5, 6, and 7. Step 9 needs 8 and quic#5's
-`Stream.id`, and makes `quic` a dependency of `http` itself.
+`Stream.id`, and makes `quic` a dependency of `http` itself. Steps 10 through 15
+are tracked in `baskingspot/http#32`; step 14 needs a `quic` change first, because
+the per-stream send buffer does not reclaim acknowledged space.
 
 ## Testing
 
 - RFC 9204 Appendix B is the conformance set: encoder stream, decoder stream,
   request examples, duplicate, and dynamic table.
-- A second implementation produces the interop fixture, as `golang.org/x/net/
-  http2/hpack` does for HPACK. `github.com/quic-go/qpack` is the candidate. Check
-  that its API exposes the encoder-stream bytes before fixing the fixture shape.
-  The fixture lives in `tests/qpack-interop.txtar` and is generated by
-  `tools/qpack-interop`. It is not built yet. The decoder is covered by RFC 9204
-  Appendix B; the static-only encoder currently round-trips through our decoder
-  only.
+- The interop fixture is `tests/qpack-interop.txtar`, generated by
+  `tools/qpack-interop` with `just fixture-qpack`. `github.com/quic-go/qpack`
+  has no dynamic table and no encoder stream: its encoder writes field sections
+  only, so there are no encoder-stream bytes to expose, and its decoder rejects
+  every dynamic reference. Its half is therefore static-table and literal
+  encodings, plus this package's blocks that it reads back. The dynamic half
+  comes from ls-qpack through pylsqpack, with RFC 9204 Appendix B.2-B.4
+  supplying the Duplicate instruction, which ls-qpack did not emit. The fixture
+  found a real bug: `encoder_stream.apply` copied the referenced name over the
+  parsed value when a caller used one buffer for both.
 - `tests/h3_quic.zig` runs the driver against a real loopback connection:
-  24 requests over a 16-stream table, one over `max_body_bytes`, one cancelled
-  by the client while the handler sleeps, a reserved stream type followed by a
-  control-stream-looking payload, and a 10 s watchdog. Removing `stream.close`
-  blocks the client's ninth `openStream` on stream credit; the watchdog closes
-  the connection and the test fails instead of hanging. Removing only the table
-  entry release fails before request 16.
+  24 requests over a 16-stream table, a 65,793-byte response through repeated
+  writes, and a slow reader that makes the sink return 0. A second request
+  completes while that response is blocked. Responses at the ring boundary and
+  one byte past it end without reset. An aborted POST stops request-byte
+  delivery, and a handler that returns without `end` resets its partial
+  response. The test also compares `respond` with the streaming primitive byte
+  for byte, cancels one request, and sends a reserved stream type followed by a
+  control-stream-looking payload. A 10 s watchdog bounds
+  the test. Removing `stream.close` blocks the client's ninth `openStream` on
+  stream credit. Removing only the table entry release fails before request 16.
 - The dev shell has `curl` 8.23 with ngtcp2 and nghttp3. On 2026-11-23
   `curl --http3` against `examples/http3_server.zig` returned `HTTP/3 200`, an
   18-byte body, and two requests reused one connection (`num_connects` 1 then
-  0). The example accepts one connection per endpoint; `quic-io`'s endpoint
-  holds one connection's storage, so a server needs a fresh endpoint for the
-  next connection.
-- `h3spec` is not installed. It tests a QUIC server and needs step 9. Add it to
-  the dev shell then, or run it from a container.
+  0). `quic-io`'s endpoint holds one connection's storage and owns its socket,
+  so the example builds an endpoint per connection in a loop. The socket is
+  closed between connections: a datagram that arrives in the gap is dropped and
+  the peer retransmits. Keeping one socket and demultiplexing several
+  connections belongs in `quic`, not above it.
+- `h3spec` 0.1.15 is not in the dev shell. nixpkgs carries it (as
+  `haskellPackages.h3spec`) but cannot build it: its `quic` dependency's
+  version bounds do not match any GHC package set, so the attribute is marked
+  broken and the build fails on missing `crypton`/`tls` versions. `just
+  h3spec-build` compiles it from Hackage with GHC 9.8 into
+  `.zig-cache/h3spec`; `just h3spec` runs it against a started
+  `just example-h3`. It is not in CI, because both steps need the network.
+- On 2026-11-28 the suite ran 86 cases one at a time, each against a fresh
+  server: 56 pass, 29 fail, 1 pending. The pending case is h3spec's own skip,
+  "0-RTT is not possible", for CRYPTO in 0-RTT. A single run against one
+  server is not a usable tally: a case that fails by timeout leaves its
+  connection open, the example serves one connection at a time, and the next
+  cases wait for the idle timeout, so the failure set changes with h3spec's
+  seed. In that mode the two cases that need a fourth unidirectional stream
+  are marked pending instead ("no unidirectional stream beyond the three a
+  client needs"). The 29 failures: 16 in `quic` and its TLS path, 10 where
+  a malformed-request reset carries application code 0 instead of
+  H3_MESSAGE_ERROR (the engine drops `reset.code`; `quic-io` has no reset
+  with a code), two where an unknown frame on the control stream is buffered
+  instead of ignored, and one where the peer's decoder stream is ignored.
+  Issues carry the case names.
 - Every parser with a loop gets a fuzz target, seeded from the RFC vectors and
   the interop fixture.
 

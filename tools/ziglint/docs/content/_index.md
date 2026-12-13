@@ -7,13 +7,14 @@ Opinionated linting to keep your agent in check.
 A compiler does not care that a function is named `MyBadName`, that an import
 is unused, or that a materialized type hides a private one. An agent learns
 the same way, from the error it gets, and it cannot get one that does not
-exist. ziglint is the second reader: 35 rules over the AST, each with a test,
+exist. ziglint is the second reader: 37 rules over the AST, each with a test,
 and each with a note that says why the rule exists.
 
-- [Rules](#rules): what the 35 checks cover, and how to turn one off. The [rule reference](rules/) has the note for each.
+- [Rules](#rules): what the 37 checks cover, and how to turn one off. The [rule reference](rules/) has the note for each.
 - [Inline ignores](#inline-ignores): one comment silences one rule on one line, so a deliberate exception costs one line of prose.
 - [Reading a rule](#reading-a-rule): `ziglint --explain Z024` prints the note in the terminal, and `--list-rules` prints every code and title.
-- [Limits](#limits): no autofix, no formatting, and nothing a parse cannot see.
+- [Fix it](#fix-it): `--fix` applies the mechanical edits and re-checks what is left.
+- [Limits](#limits): a fix for some rules and not others, no formatting, and nothing a parse cannot see.
 
 # Getting started
 
@@ -51,7 +52,7 @@ gh attestation verify FILE -R baskingspot/ziglint --signer-repo baskingspot/gh-a
 From source:
 
 ```sh
-zig build install -Doptimize=ReleaseFast --prefix $HOME/.local
+zig build install -Doptimize=fast --prefix $HOME/.local
 ```
 
 ## Run it
@@ -65,12 +66,26 @@ Z024: src/Linter.zig:31: line exceeds 120 bytes (252 bytes)
 ```
 
 One line per finding on stderr, `CODE: path: line: what it saw`. The exit
-status is 1 when a finding exists and 0 when it does not, so a CI job is one
-line. Pass paths to override the config:
+status is 1 when a finding exists or when an input cannot be examined, and 0
+otherwise, so a CI job is one line. Pass paths to override the config:
 
 ```sh
 ziglint src build.zig
 ```
+
+## Fix it
+
+`--fix` applies the edits rules can make on their own, then reports what is
+left. A file is written only when the edited result parses, and the output is
+re-rendered with Zig's formatter, so fixed files stay `zig fmt` clean:
+
+```sh
+ziglint --fix
+ziglint --fix --only Z024 src
+```
+
+The rules with a fix are Z007, Z013, Z018, Z024, Z025, Z029, and Z034. A rule
+without one keeps reporting.
 
 ## Configure it
 
@@ -121,6 +136,18 @@ fn AnotherBadName() void {}
 An ignore names one code. Two codes take two comments, and a comment that
 names no code silences nothing.
 
+A block silences a rule between a start and an end marker. The end is optional;
+an unterminated block runs to the end of the file:
+
+```zig
+// ziglint-ignore-start: Z024
+const table = [_][]const u8{ "one", "two", "three", "four", "five" };
+// ziglint-ignore-end: Z024
+```
+
+Both markers take a comma or space separated rule list, and `all` for every
+rule. Blocks nest, and `--fix` skips ignored lines.
+
 # Reading a rule
 
 ```console
@@ -139,7 +166,7 @@ terminal and on the [rule reference](rules/).
 
 # Limits
 
-- No autofix. A finding names the line and the rule; the edit is yours.
+- Not every rule has a fix. A finding always names the line and the rule.
 - No formatting. `zig fmt` owns layout, and ziglint does not run it.
 - A rule reads what a parse can see. A name built at comptime, a type that only exists after instantiation, and a generated file are out of reach.
 - The rules are opinions. A project that disagrees turns one off in `.ziglint.zon` and says why in the commit that does it.

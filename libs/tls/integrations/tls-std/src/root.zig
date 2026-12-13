@@ -22,7 +22,6 @@
 //! Call `abort()` to wake blocked halves. Join both tasks before `close()` or
 //! `deinit()` tears down the socket and secret storage.
 const std = @import("std");
-const compat = @import("compat.zig");
 const assert = std.debug.assert;
 const Io = std.Io;
 const net = Io.net;
@@ -80,6 +79,12 @@ pub const ClientCredentials = struct {
     cert_chain: []const []const u8,
     signer: tls.signature.Signer,
 };
+
+fn coreClientCredentials(
+    credentials: ClientCredentials,
+) tls.ClientHandshake.ClientCredentials.InitError!tls.ClientHandshake.ClientCredentials {
+    return .init(.init(credentials.cert_chain), credentials.signer);
+}
 
 /// Trust anchors for verifying a client certificate chain. A server
 /// authenticating clients must decide where its anchors come from — there is
@@ -285,6 +290,9 @@ pub const WriteError = ControlWriteError || error{
 /// `deinit`.
 pub const Info = struct {
     cipher_suite: tls.CipherSuite,
+    /// Key-exchange group the handshake settled on. Compare against
+    /// `tls.capabilities.hybrid_groups` to refuse a classical connection.
+    group: tls.kex.NamedGroup,
     alpn: ?[]const u8,
     /// Verified peer certificates, leaf first. Empty unless
     /// `Config.peer_chain_storage` was set (client-side).
@@ -396,6 +404,16 @@ fn mapClientHandshakeError(err: HandshakeError) ConnectError {
 /// Post-handshake projection of the same table. Certificate and negotiation
 /// classes are unreachable once connected, but they collapse to a peer-fault
 /// bucket rather than getting a special case.
+/// Every tls-std configuration allocates full record storage, so the limited-
+/// buffer verdict cannot occur here. Keep that invariant at the framing seam.
+fn nextRecord(rb: *RecordBuffer) HandshakeError!?[]u8 {
+    return rb.next() catch |err| switch (err) {
+        error.RecordExceedsStorage => unreachable,
+        error.RecordTooLarge => error.RecordTooLarge,
+        error.UnexpectedRecord => error.UnexpectedRecord,
+    };
+}
+
 fn mapReadError(err: HandshakeError) ReadError {
     return switch (classify(err)) {
         .alert => error.TlsAlertReceived,
@@ -496,8 +514,8 @@ pub const ClientOptions = struct {
     /// ALPN protocols to offer (e.g. &.{ "h2", "http/1.1" }). Borrowed.
     alpn: []const []const u8 = &.{},
     /// RFC 10024 hybrid supported-groups and initial key-share policy.
-    /// Disabled by default; borrowed slices must outlive the handshake.
-    hybrid: tls.ClientHandshake.HybridPolicy = .empty,
+    /// Defaults to `.recommended`; borrowed slices must outlive the handshake.
+    hybrid: tls.ClientHandshake.HybridPolicy = .recommended,
     /// Present this certificate chain (DER, leaf first) and sign
     /// CertificateVerify when the server sends a CertificateRequest. Without
     /// credentials the client sends an empty Certificate instead. An empty
@@ -529,9 +547,11 @@ pub const ServerOptions = struct {
     signer: tls.signature.Signer,
     /// ALPN protocols supported. Borrowed.
     alpn: []const []const u8 = &.{},
-    /// RFC 10024 hybrid groups accepted in server preference order. Empty
+    /// RFC 10024 hybrid groups accepted in server preference order. Defaults
+    /// to both ML-KEM-768 hybrids, which need no extra keypair;
+    /// `secp384r1_mlkem1024` stays opt-in because it requires one. `&.{}`
     /// disables hybrid negotiation. Borrowed for the handshake.
-    hybrid_groups: []const tls.kex.NamedGroup = &.{},
+    hybrid_groups: []const tls.kex.NamedGroup = tls.capabilities.recommended_server_groups,
     /// Client-certificate authentication policy. Default `.none`. A non-none
     /// mode requires a `ClientTrust` decision — no system-bundle path, no
     /// separate insecure flag. RFC 8446 §4.4.2.
@@ -621,36 +641,11 @@ pub const ServerEngine = union(enum) {
     }
 
     pub fn useHandshakeBuffer(self: *ServerEngine, storage: []u8) void {
-        self.handshakeEngine().useHandshakeBuffer(storage);
+        self.handshakeEngine().bindStorage(.{ .reassembly = storage });
     }
 
     pub fn useClientCertificateBuffer(self: *ServerEngine, storage: []u8) void {
-        self.handshakeEngine().useClientCertificateBuffer(storage);
-    }
-
-    pub fn setCredentials(
-        self: *ServerEngine,
-        certs_der: []const []const u8,
-        signer: tls.signature.Signer,
-    ) tls.ServerHandshake.CredentialError!void {
-        try self.handshakeEngine().setCredentials(certs_der, signer);
-    }
-
-    /// The client-auth policy is written once, before the handshake starts.
-    /// Union arms cannot expose fields, so the writes live here.
-    pub fn setClientAuth(
-        self: *ServerEngine,
-        mode: tls.ServerHandshake.ClientAuthPolicy,
-        trust: ClientTrust,
-        now_sec: i64,
-    ) void {
-        const hs = self.handshakeEngine();
-        hs.client_auth = mode;
-        switch (trust) {
-            .bundle => |b| hs.client_cert_policy.bundle = b,
-            .insecure => hs.client_cert_policy.insecure_no_chain_anchor = true,
-        }
-        hs.client_cert_policy.now_sec = now_sec;
+        self.handshakeEngine().bindStorage(.{ .client_certificate = storage });
     }
 
     pub fn isConnected(self: *const ServerEngine) bool {
@@ -692,6 +687,13 @@ pub const ServerEngine = union(enum) {
             .handshaking => |hs| hs.completeWrite(),
             .established => |*c| c.session.completeWrite(),
         }
+    }
+
+    pub fn maxOutboundPlaintext(self: *const ServerEngine) usize {
+        return switch (self.*) {
+            .handshaking => |hs| hs.maxOutboundPlaintext(),
+            .established => |c| c.session.maxOutboundPlaintext(),
+        };
     }
 
     pub fn sendApplicationData(
@@ -741,6 +743,15 @@ pub const ServerEngine = union(enum) {
         };
     }
 
+    /// The key-exchange group this connection settled on, or null before a
+    /// ServerHello exists. It survives `extractEstablished`.
+    pub fn negotiatedGroup(self: *const ServerEngine) ?tls.kex.NamedGroup {
+        return switch (self.*) {
+            .handshaking => |hs| hs.negotiatedGroup(),
+            .established => |c| c.session.negotiatedGroup(),
+        };
+    }
+
     pub fn clientCertificateDer(self: *const ServerEngine) ?[]const u8 {
         return switch (self.*) {
             .handshaking => |hs| hs.clientCertificateDer(),
@@ -758,7 +769,7 @@ pub const ServerEngine = union(enum) {
         // Verification is done, so the caller's trust bundle is no longer
         // borrowed. Dropping it here means the husk already holds no pointer
         // into caller memory by the time it is deinited.
-        hs.client_cert_policy.bundle = null;
+        hs.core.client_auth.verification.bundle = null;
         // Read the metadata first: extraction wipes the moved-from keys, and
         // these three are the whole of what `Info` reports afterwards.
         const alpn = hs.selectedAlpnProtocol();
@@ -842,18 +853,14 @@ fn StreamImpl(comptime Hs: type, comptime role: Role, comptime config: Config) t
             closed,
         };
 
-        // The client alone receives NewSessionTicket. Normalize that difference
-        // at the engine boundary so the record loop has one event switch.
+        // The roles share one ReceiveEvent shape, so one switch covers both.
+        // Only a client can be handed a NewSessionTicket (RFC 8446 §4.6.1);
+        // this wrapper does not surface tickets, so it drops them.
         fn normalizeReaderEvent(event: Hs.ReceiveEvent) ReaderEvent {
-            return if (role == .client) switch (event) {
+            return switch (event) {
                 .application_data => |data| .{ .application_data = data },
                 .key_update => |request| .{ .key_update = request },
                 .new_session_ticket, .none => .none,
-                .closed => .closed,
-            } else switch (event) {
-                .application_data => |data| .{ .application_data = data },
-                .key_update => |request| .{ .key_update = request },
-                .none => .none,
                 .closed => .closed,
             };
         }
@@ -888,14 +895,14 @@ fn StreamImpl(comptime Hs: type, comptime role: Role, comptime config: Config) t
         /// Set by `finishInit` to catch a moved or copied Stream. `rb`, the
         /// reassembly buffer, and both `Io` interfaces point into this struct,
         /// so relocating the value silently corrupts memory. Checked with
-        /// `assert`, so it costs nothing in ReleaseFast.
+        /// `assert`, so it costs nothing in fast mode.
         pinned: *const Self = undefined,
         fn assertPinned(s: *const Self) void {
             assert(s.pinned == s);
         }
 
         fn flagMask(flag: Flag) u8 {
-            return @as(u8, 1) << compat.enumToInt(flag);
+            return @as(u8, 1) << @backingInt(flag);
         }
 
         fn hasFlag(s: *const Self, flag: Flag) bool {
@@ -1031,7 +1038,7 @@ fn StreamImpl(comptime Hs: type, comptime role: Role, comptime config: Config) t
                 var idle: usize = 0;
                 while (true) {
                     while (true) {
-                        const record = (s.rb.next() catch |err|
+                        const record = (nextRecord(&s.rb) catch |err|
                             return s.failRead(mapReadError(err))) orelse break;
                         if (idle == max_idle_records_per_refill)
                             return s.failRead(error.IdleRecordFlood);
@@ -1157,6 +1164,7 @@ fn StreamImpl(comptime Hs: type, comptime role: Role, comptime config: Config) t
             s.assertPinned();
             return .{
                 .cipher_suite = s.hs.cipherSuite(),
+                .group = s.hs.negotiatedGroup().?,
                 .alpn = s.hs.selectedAlpnProtocol(),
                 .peer_chain = if (retain_peer_chain) s.hs.peerCertificateChain() else &.{},
                 // The core only retains the leaf after the authenticated
@@ -1241,7 +1249,7 @@ fn StreamImpl(comptime Hs: type, comptime role: Role, comptime config: Config) t
         /// Flush, send `close_notify`, and close the underlying socket.
         /// Idempotent. Does not drain application data the peer may still be
         /// sending. The caller must join both halves before this call. This
-        /// ownership check is an assertion and is absent in ReleaseFast.
+        /// ownership check is an assertion and is absent in fast mode.
         pub fn close(s: *Self) void {
             s.assertPinned();
             if (s.hasFlag(.closed)) return;
@@ -1254,7 +1262,7 @@ fn StreamImpl(comptime Hs: type, comptime role: Role, comptime config: Config) t
         /// Always-callable teardown after both halves join. It closes the
         /// socket and clears every wrapper-owned buffer. It is idempotent after
         /// a failed `connect` or `accept`. The join precondition is checked by
-        /// assertions outside ReleaseFast.
+        /// assertions outside fast mode.
         pub fn deinit(s: *Self) void {
             if (s.hasFlag(.closed)) return;
             s.assertPinned();
@@ -1389,7 +1397,7 @@ fn StreamImpl(comptime Hs: type, comptime role: Role, comptime config: Config) t
                     // Stop once connected — remaining records (app data,
                     // session tickets) belong to the Reader.
                     if (s.hs.isConnected()) break;
-                    const record = s.rb.next() catch |err| return s.handshakeFailure(err);
+                    const record = nextRecord(&s.rb) catch |err| return s.handshakeFailure(err);
                     const ev = s.hs.handleRecord(record orelse break, &s.out.buffer) catch |err|
                         return s.handshakeFailure(err);
                     switch (ev) {
@@ -1422,7 +1430,7 @@ fn StreamImpl(comptime Hs: type, comptime role: Role, comptime config: Config) t
                     // Stop once connected — app data sent right after Finished
                     // belongs to the Reader.
                     if (s.hs.isConnected()) break;
-                    const record = s.rb.next() catch |err| return s.handshakeFailure(err);
+                    const record = nextRecord(&s.rb) catch |err| return s.handshakeFailure(err);
                     const ev = s.hs.handleRecord(record orelse break, &s.out.buffer) catch |err| {
                         // A failed handshake cannot expose connected APIs. In
                         // particular, local client-identity retention failure
@@ -1436,7 +1444,10 @@ fn StreamImpl(comptime Hs: type, comptime role: Role, comptime config: Config) t
                             s.hs.completeWrite();
                             // ServerHello went out in the clear; the rest of
                             // the flight is encrypted under handshake keys.
-                            const flight = s.hs.sendServerFlightBuffered(&s.out) catch |err|
+                            // Worst-case fragmentation storage is transient,
+                            // not part of every established connection slot.
+                            var flight_buffer: tls.ServerHandshake.FlightBuffer = .empty;
+                            const flight = s.hs.sendServerFlightBuffered(&flight_buffer) catch |err|
                                 return s.handshakeFailure(err);
                             if (flight) |bytes| {
                                 try transportWriteAll(io, handle, bytes);
@@ -1447,6 +1458,8 @@ fn StreamImpl(comptime Hs: type, comptime role: Role, comptime config: Config) t
                         .application_data,
                         .closed,
                         .key_update,
+                        // Tickets are server-issued (RFC 8446 §4.6.1).
+                        .new_session_ticket,
                         => return s.handshakeFailure(error.UnexpectedRecord),
                     }
                 }
@@ -1496,10 +1509,9 @@ fn StreamImpl(comptime Hs: type, comptime role: Role, comptime config: Config) t
             return io_w.consume(total);
         }
 
-        /// Send one plaintext chunk (must be <= max_plaintext_len) as one
-        /// TLS record. RFC 8446 §5.2.
+        /// Send one plaintext chunk within the negotiated RFC 8449 TX limit.
         fn sendPlaintext(s: *Self, plaintext: []const u8) WriterError!void {
-            assert(plaintext.len <= frame.max_plaintext_len);
+            assert(plaintext.len <= s.hs.maxOutboundPlaintext());
             s.flushRequestedKeyUpdateLocked() catch |err| return s.failWrite(err);
             const record = s.hs.sendApplicationData(
                 plaintext,
@@ -1512,7 +1524,7 @@ fn StreamImpl(comptime Hs: type, comptime role: Role, comptime config: Config) t
         fn sendPlaintextChunked(s: *Self, plaintext: []const u8) WriterError!void {
             var rest = plaintext;
             while (rest.len > 0) {
-                const chunk_len = @min(rest.len, frame.max_plaintext_len);
+                const chunk_len = @min(rest.len, s.hs.maxOutboundPlaintext());
                 try sendPlaintext(s, rest[0..chunk_len]);
                 rest = rest[chunk_len..];
             }
@@ -1520,17 +1532,27 @@ fn StreamImpl(comptime Hs: type, comptime role: Role, comptime config: Config) t
 
         // ── Init helpers ──────────────
 
-        /// Apply one client-auth mode's core wiring: the policy tag, the
-        /// trust anchors, and the wall clock client-certificate validity is
-        /// checked against. RFC 8446 §4.4.2. Server role only (accept is the
-        /// only caller, so a client instantiation never analyzes this).
-        fn wireClientAuth(
-            s: *Self,
-            mode: tls.ServerHandshake.ClientAuthPolicy,
-            trust: ClientTrust,
+        fn serverConfig(
+            options: Options,
             io: Io,
-        ) void {
-            s.hs.setClientAuth(mode, trust, Io.Timestamp.now(io, .real).toSeconds());
+        ) tls.ServerHandshake.CredentialError!tls.ServerHandshake.ServerConfig {
+            var server_policy: tls.ServerHandshake.ServerConfig = .{
+                .alpn_protocols = options.alpn,
+                .hybrid_groups = options.hybrid_groups,
+                .credentials = .{ .single = try .init(.init(options.cert_chain), options.signer) },
+            };
+            switch (options.client_auth) {
+                .none => {},
+                inline .optional, .required => |trust, mode| {
+                    server_policy.client_auth = if (mode == .optional) .optional else .required;
+                    server_policy.client_auth_now_sec = Io.Timestamp.now(io, .real).toSeconds();
+                    switch (trust) {
+                        .bundle => |bundle| server_policy.client_auth_bundle = bundle,
+                        .insecure => server_policy.insecure_no_client_chain_anchor = true,
+                    }
+                },
+            }
+            return server_policy;
         }
 
         fn init(io: Io, sock: net.Stream, hs: Hs) Self {
@@ -1552,12 +1574,17 @@ fn StreamImpl(comptime Hs: type, comptime role: Role, comptime config: Config) t
             s.pinned = s;
             s.rb = .init(&s.storage.data);
             switch (role) {
-                .client => s.hs.useHandshakeBuffer(&s.reassembly.data),
+                .client => s.hs.bindStorage(.{
+                    .reassembly = &s.reassembly.data,
+                    .peer_certificate = if (retain_peer_chain)
+                        &s.peer_chain_storage.data
+                    else
+                        null,
+                }),
                 // The server's reassembly buffer belongs to the worker
                 // scratch; `accept` lends it before finishInit runs.
                 .server => {},
             }
-            if (retain_peer_chain) s.hs.usePeerCertificateBuffer(&s.peer_chain_storage.data);
             if (retain_client_identity)
                 s.hs.useClientCertificateBuffer(&s.client_identity_storage.data);
             s.reader_impl = .init(s);
@@ -1623,6 +1650,14 @@ fn StreamImpl(comptime Hs: type, comptime role: Role, comptime config: Config) t
                         };
                     }
 
+                    const client_credentials: ?tls.ClientHandshake.ClientCredentials =
+                        if (options.client_credentials) |creds|
+                            coreClientCredentials(creds) catch {
+                                s.abortBeforeInit(io, sock);
+                                return error.InvalidOptions;
+                            }
+                        else
+                            null;
                     const hs: tls.ClientHandshake = .init(.{
                         .keypairs = keypairs,
                         .host_name = options.host,
@@ -1630,6 +1665,7 @@ fn StreamImpl(comptime Hs: type, comptime role: Role, comptime config: Config) t
                         .random = random,
                         .alpn_protocols = options.alpn,
                         .hybrid = options.hybrid,
+                        .credentials = client_credentials,
                     });
 
                     // In-place init before the next fallible step, so no
@@ -1637,10 +1673,6 @@ fn StreamImpl(comptime Hs: type, comptime role: Role, comptime config: Config) t
                     s.* = .init(io, sock, hs);
                     s.finishInit();
                     errdefer s.deinit();
-
-                    // RFC 8446 §4.4.2, §4.4.3 — credentials before any wire I/O.
-                    if (options.client_credentials) |creds|
-                        s.hs.setCredentials(creds.cert_chain, creds.signer);
 
                     // Defers unwind in reverse: policy pointer cleared first,
                     // then the bundle memory it referenced.
@@ -1719,11 +1751,12 @@ fn StreamImpl(comptime Hs: type, comptime role: Role, comptime config: Config) t
                         };
                     }
 
+                    const server_config = serverConfig(options, io) catch {
+                        s.abortBeforeInit(io, sock);
+                        return error.MissingCredentials;
+                    };
                     scratch.hs = .init(
-                        .{
-                            .alpn_protocols = options.alpn,
-                            .hybrid_groups = options.hybrid_groups,
-                        },
+                        server_config,
                         .{
                             .keypairs = keypairs,
                             .random = random,
@@ -1738,23 +1771,12 @@ fn StreamImpl(comptime Hs: type, comptime role: Role, comptime config: Config) t
                     defer scratch.reassembly.secureZero();
                     defer scratch.hs.deinit();
 
-                    scratch.hs.useHandshakeBuffer(&scratch.reassembly.data);
+                    scratch.hs.bindStorage(.{ .reassembly = &scratch.reassembly.data });
                     s.* = .init(io, sock, .{ .handshaking = &scratch.hs });
                     s.finishInit();
                     errdefer s.deinit();
-
-                    s.hs.setCredentials(options.cert_chain, options.signer) catch
+                    scratch.hs.server_credentials.validate() catch
                         return error.InvalidOptions;
-
-                    // Client trust is borrowed only while accept drives the
-                    // handshake; `extractEstablished` drops the borrow, and the
-                    // established connection retains the verified leaf, not the
-                    // caller's trust bundle.
-                    switch (options.client_auth) {
-                        .none => {},
-                        .optional => |trust| s.wireClientAuth(.optional, trust, io),
-                        .required => |trust| s.wireClientAuth(.required, trust, io),
-                    }
 
                     try s.driveServerHandshake();
 
@@ -1787,7 +1809,7 @@ pub fn ServerWith(comptime config: Config) type {
 /// A TLS 1.3 client connection with default buffers (~148 KB). Self-referential
 /// and large: declare it `undefined`, initialize in place with `connect`, and
 /// never move or copy the value afterward (the `std.Thread.Pool` pattern). A
-/// moved Stream trips an assert in Debug/ReleaseSafe rather than corrupting
+/// moved Stream trips an assert in debug and safe builds rather than corrupting
 /// silently. Use `ClientWith` to resize the buffers.
 pub const Client = ClientWith(.{});
 
@@ -1949,8 +1971,15 @@ test "Config: buffer sizing is the whole story of the Stream footprint" {
     // The server includes bounded HRR identity metadata (#103) and declined
     // early-data state (#111). These ceilings are coarse backstops; the
     // exact-delta assertions below guard caller-configured buffer growth.
-    // Zig 0.17 aarch64 native measures Client 152_176 and Server 83_840.
-    try testing.expect(@sizeOf(Client) <= 152_192);
+    // Zig 0.17 aarch64 native measured Client 152_176 and Server 83_840.
+    // #245 raised the retained leaf-key capacity from 1,024 to 2,592 bytes,
+    // which adds 1,568 to both handshake structs and nothing to the compact
+    // session: Client is 153_744 and Server.Scratch grows by the same 1_568.
+    if (tls.capabilities.active_backend == .native) {
+        try testing.expectEqual(@as(usize, 153_776), @sizeOf(Client));
+    } else {
+        try testing.expect(@sizeOf(Client) <= 153_760);
+    }
     try testing.expect(@sizeOf(Server) <= 135_360);
 
     // #169 — a finished server connection carries the compact session, not the
@@ -1960,11 +1989,15 @@ test "Config: buffer sizing is the whole story of the Stream footprint" {
     //
     // OpenSSL is 83,768 and native is 83,840. Before #169 the slot was
     // 135,184, so the compact session still saves about 514 MB across 10k.
-    try testing.expect(@sizeOf(Server) <= 83_840);
+    // #258 leaves native Server at 83,840; the 83,904 ceiling reserves 64
+    // bytes of headroom instead of silently landing on the measurement.
+    try testing.expect(@sizeOf(Server) <= 83_904);
     // Slot plus scratch must not exceed what one slot used to cost, or the
-    // buffer did not move out so much as get duplicated. Native measures
-    // 136,256 bytes on aarch64.
-    try testing.expect(@sizeOf(Server) + @sizeOf(Server.Scratch) <= 136_256);
+    // buffer did not move out so much as get duplicated. #236's bounded SNI
+    // ownership adds 128 bytes; native measured 136,384 before #245's 1,568.
+    // #258 measures Server plus Scratch at 137,952 and deliberately leaves 64
+    // bytes of headroom.
+    try testing.expect(@sizeOf(Server) + @sizeOf(Server.Scratch) <= 138_016);
     // One scratch per worker, and it is the engine plus the reassembly.
     try testing.expect(@sizeOf(Server.Scratch) >= @sizeOf(tls.ServerHandshake));
     try testing.expect(@sizeOf(ServerEngine) < @sizeOf(tls.ServerHandshake) / 8);

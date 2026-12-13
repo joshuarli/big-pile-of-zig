@@ -270,6 +270,121 @@
         }
       ],
       "skipped": "flake.lock, flake.nix, wrangler.jsonc, .envrc, .github workflows and brand static assets in every repository"
+    },
+    {
+      "date": "2026-12-12",
+      "advanced": [
+        {
+          "name": "tls",
+          "from": "83f5630114cf624f12d26d3877720c7e4e02dda9",
+          "to": "c26558c28d0c9783430e270e1166f63175190898",
+          "commits_reviewed": 113
+        },
+        {
+          "name": "quic",
+          "from": "0aeedbe4691c89df84d0df4f880ff0a5f62de572",
+          "to": "1657d6e1052162cbbec046b562fbab63ea81bd7d",
+          "commits_reviewed": 25
+        },
+        {
+          "name": "http",
+          "from": "c2e70319cc6e77f53bfffa438cfef4ba6f3d99bc",
+          "to": "1ad7acbaf9d37f335b72b961b509a314344e2f5e",
+          "commits_reviewed": 41
+        },
+        {
+          "name": "ziglint",
+          "from": "4e6aa5f1a74151a4ecce8098f88bfa6b1cf40988",
+          "to": "d24901cf438641773e60496ad50210e4fc729252",
+          "commits_reviewed": 21
+        }
+      ],
+      "adopted": [
+        {
+          "name": "crypto",
+          "source_url": "https://github.com/baskingspot/crypto",
+          "commit_sha": "94a41333b13ce78bcc49638842ad987bdacf2ae9",
+          "destination": "libs/crypto",
+          "note": "Provider seam for TLS; MIT license and third-party notices retained. Production has no Zig dependencies. The monorepo uses local testingx for tests and benchmarks."
+        }
+      ],
+      "excluded": [
+        {
+          "name": "nix",
+          "reason": "The upstream toolchain packaging and flake changes are outside this resync."
+        },
+        {
+          "name": "site",
+          "reason": "Deployment and branding content are outside this resync."
+        },
+        {
+          "name": "bs",
+          "reason": "Brand exclusion; no clone."
+        }
+      ],
+      "local": {
+        "tls": "Keep the pinned compiler, offline build wiring, native production default, TLS 1.2 client and Rustls interop. Use the provider head's by-pointer KEM API and ML-KEM-1024 support.",
+        "http": "Keep the HTTP/1.1 and HTTP/2 pool and the optional HTTP/3 dependency.",
+        "ziglint": "Keep the monorepo scope-aware module resolver and lint profile. Z037 remains opt-in because it flags unused declarations in imported TLS code and tests. Z038 remains opt-in because it requires anonymous method calls in place of existing qualified HTTP and TLS constructor calls."
+      },
+      "verification": {
+        "tls_provider_matrix": {
+          "platform": "macos/arm64",
+          "libcrypto": "OpenSSL 4.1.1",
+          "native": { "passed": 1123, "failed": 0, "skipped": 16 },
+          "auto": { "passed": 1202, "failed": 0, "skipped": 9 },
+          "auto_approved_only": { "passed": 1127, "failed": 0, "skipped": 84 }
+        },
+        "native_crypto": {
+          "command": "../../zig build test -Dcrypto=native",
+          "cwd": "libs/crypto",
+          "macos_arm64": { "passed": 65, "skipped": 11, "exit_code": 0 },
+          "linux_arm64_alpine": { "passed": 72, "skipped": 4, "exit_code": 0 }
+        },
+        "zxsh_z4": {
+          "closing_ids_matched": 161,
+          "witness_ids_matched": 55,
+          "selection_cases_matched": 4,
+          "sweep_base_and_resync": { "files": 1569, "divergent": 0, "unmeasured": 6 },
+          "note": "Earlier witness runs reproduced intermittent SSH command status and HTTP/2 cancellation failures on the base as well as the resync."
+        },
+        "zxsh_full_native": {
+          "exit_code": 1,
+          "files": 1072,
+          "tests": 15877,
+          "passed_as_recorded": 6702,
+          "skipped_as_recorded": 595,
+          "unsupported": 8569,
+          "different": 4,
+          "tests_in_rejected_files": 7,
+          "baseline_ids": 7307,
+          "baseline_ids_lost": 10,
+          "z4_ids_lost": 0,
+          "dd_timeout": "core/tests/test-gnu-dd.xsh::test_gnu_dd_bytes_log hit the 20-second process limit. The direct 10,000-factor invocation also exceeded that limit on the base.",
+          "od_watchdogs": "core/tests/test-gnu-od.xsh reached the 120-second candidate and 900-second reference watchdogs in test_gnu_od_big_w_log.",
+          "tee_rerun": "core/tests/test-tee.xsh passed on both builds in a focused rerun after a FIFO exit assertion failed in the inventory run.",
+          "chmod_staging": "The deep-directory test in core/tests/test-uu-chmod.xsh hit the macOS path limit and passed with a shorter lane-local staging path.",
+          "stat_rerun": "The /dev/ptmx timestamp changed between reads in test_uu_stat_date. The test file passed on both builds in focused reruns."
+        },
+        "openssl_replay": {
+          "openssl": "3.5.10",
+          "fixture": "libs/tls/tests/fixtures/openssl_replay.txtar",
+          "sha256": "63751c7b6715b3056887bacb5dcd2c0a9b47937b74c27a5783e48db300a5dfe9",
+          "result": "AES-128-GCM, AES-256-GCM and ChaCha20-Poly1305 replayed"
+        },
+        "uring": {
+          "revision": "ff3222f4e29b23940f6899bfc1117ba5a2c9bba2",
+          "platform": "linux/arm64",
+          "image": "oci.17166969.xyz/fleet/alpine@sha256:2d75a80170d9754876d0afe00242df944d95f78d69098c39b1651fcb5aa789c4",
+          "alpine": "3.24.2",
+          "command": "./zig build test-unit -Dmodule=uring --summary all -j2",
+          "exit_code": 1,
+          "passed": 2,
+          "failed": 32,
+          "blocker": "io_uring_setup returned PermissionDenied with seccomp unconfined, including a privileged rerun."
+        }
+      },
+      "skipped": "Upstream deployment, CI, flake, site generator, and proprietary brand assets."
     }
   ],
   "method": {
@@ -682,6 +797,51 @@
           "disposition": "exclude proprietary brand assets; preserve factual attribution"
         }
       ]
+    },
+    {
+      "name": "crypto",
+      "status": "imported",
+      "source_url": "https://github.com/baskingspot/crypto",
+      "commit_sha": "94a41333b13ce78bcc49638842ad987bdacf2ae9",
+      "destination": "libs/crypto",
+      "license_files": [
+        {
+          "path": "LICENSE",
+          "spdx": "MIT"
+        }
+      ],
+      "third_party_notices": [
+        "THIRD_PARTY_NOTICES.md"
+      ],
+      "compiler_baseline": {
+        "zon_present": true,
+        "minimum_zig_version": "0.17.0"
+      },
+      "dependencies": {
+        "production": [],
+        "test": [
+          {
+            "name": "testingx",
+            "url": "https://baskingspot.dev/testingx/v0.6.0.tar.gz"
+          }
+        ],
+        "lazy": [],
+        "third_party": []
+      },
+      "build_roots": {
+        "root": "libs/crypto/build.zig",
+        "nested": []
+      },
+      "test_roots": [
+        "libs/crypto/src"
+      ],
+      "pkg_hash_guard": {
+        "exact_return_guard": [
+          "libs/crypto/build.zig"
+        ],
+        "variants": []
+      },
+      "brand_assets": []
     },
     {
       "name": "docgen",
@@ -1106,7 +1266,7 @@
       "name": "http",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/http.git",
-      "commit_sha": "c2e70319cc6e77f53bfffa438cfef4ba6f3d99bc",
+      "commit_sha": "1ad7acbaf9d37f335b72b961b509a314344e2f5e",
       "destination": "libs/http",
       "license_files": [
         {
@@ -1123,11 +1283,11 @@
         "production": [
           {
             "name": "tls",
-            "url": "git+https://github.com/baskingspot/tls#83f5630114cf624f12d26d3877720c7e4e02dda9"
+            "url": "https://baskingspot.dev/tls/v0.6.1.tar.gz"
           },
           {
             "name": "quic",
-            "url": "git+https://github.com/baskingspot/quic#0aeedbe4691c89df84d0df4f880ff0a5f62de572"
+            "url": "git+https://github.com/baskingspot/quic#fb7e808b53be831ba794806b7f0366352a7116cf"
           },
           {
             "name": "stdx",
@@ -1595,7 +1755,7 @@
       "name": "quic",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/quic.git",
-      "commit_sha": "0aeedbe4691c89df84d0df4f880ff0a5f62de572",
+      "commit_sha": "1657d6e1052162cbbec046b562fbab63ea81bd7d",
       "destination": "libs/quic",
       "license_files": [
         {
@@ -1611,8 +1771,12 @@
       "dependencies": {
         "production": [
           {
+            "name": "stdx",
+            "url": "https://baskingspot.dev/stdx/v0.6.0.tar.gz"
+          },
+          {
             "name": "tls",
-            "url": "git+https://github.com/baskingspot/tls#83f5630114cf624f12d26d3877720c7e4e02dda9"
+            "url": "https://baskingspot.dev/tls/v0.6.1.tar.gz"
           }
         ],
         "test": [],
@@ -1925,7 +2089,7 @@
       "name": "tls",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/tls.git",
-      "commit_sha": "83f5630114cf624f12d26d3877720c7e4e02dda9",
+      "commit_sha": "c26558c28d0c9783430e270e1166f63175190898",
       "destination": "libs/tls",
       "license_files": [
         {
@@ -1946,7 +2110,11 @@
         "production": [
           {
             "name": "stdx",
-            "url": "https://baskingspot.dev/stdx/v0.6.0.tar.gz"
+            "url": "https://baskingspot.dev/stdx/v0.7.0.tar.gz"
+          },
+          {
+            "name": "crypto",
+            "url": "git+https://github.com/baskingspot/crypto#af398b05ea88066e3463ecbe987b6efef3db3ebb"
           }
         ],
         "test": [
@@ -2412,7 +2580,7 @@
       "name": "ziglint",
       "status": "imported",
       "source_url": "git@github.com:baskingspot/ziglint.git",
-      "commit_sha": "4e6aa5f1a74151a4ecce8098f88bfa6b1cf40988",
+      "commit_sha": "d24901cf438641773e60496ad50210e4fc729252",
       "destination": "tools/ziglint",
       "license_files": [
         {
@@ -2423,11 +2591,25 @@
       "third_party_notices": [],
       "compiler_baseline": {
         "zon_present": true,
-        "minimum_zig_version": "0.16.0"
+        "minimum_zig_version": "0.17.0"
       },
       "dependencies": {
-        "production": [],
-        "test": [],
+        "production": [
+          {
+            "name": "cli",
+            "url": "https://baskingspot.dev/cli/v0.4.0.tar.gz"
+          },
+          {
+            "name": "stdx",
+            "url": "https://baskingspot.dev/stdx/v0.7.0.tar.gz"
+          }
+        ],
+        "test": [
+          {
+            "name": "testingx",
+            "url": "https://baskingspot.dev/testingx/v0.6.0.tar.gz"
+          }
+        ],
         "lazy": [],
         "third_party": []
       },

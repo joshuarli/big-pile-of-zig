@@ -22,6 +22,10 @@ allocate through the caller's allocator and release everything they allocate.
 instead of one stream with many blocks. `Writer.streamAll` and
 `Reader.streamAll` are the `std.Io` forms: they pump bytes through a reader
 and writer and report short reads, read failures and output failures.
+`Reader.Decoder` pulls decoded bytes into caller-provided slices and retains
+only block workspace between reads. Call `read` with a nonempty slice until
+it returns zero to verify the final block and stream checksums, then call
+`deinit` to release the workspace.
 
 Each level sets the block size to 100 KB × level, 100 KB at level 1 through
 900 KB at level 9. Compression returns `error.InvalidBlockSize` for a level

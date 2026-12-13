@@ -116,6 +116,7 @@ test "a strict observation read refuses a symlink in any component" {
     }
     try std.testing.expectEqual(rootfs.confine.ObservationOpen{ .errno = .LOOP }, rootfs.confine.openObservation(inside.root.fd, "via/file", .read_no_symlinks));
     try std.testing.expectEqual(rootfs.confine.ObservationOpen{ .errno = .LOOP }, rootfs.confine.openObservation(inside.root.fd, "leaf", .read_no_symlinks));
+    try std.testing.expectEqual(rootfs.confine.ObservationOpen{ .errno = .LOOP }, rootfs.confine.openObservation(inside.root.fd, "via", .directory_no_symlinks));
     switch (rootfs.confine.openObservation(inside.root.fd, "via/file", .read)) {
         .fd => |fd| _ = std.posix.system.close(fd),
         else => return error.TestUnexpectedResult,

@@ -49,16 +49,19 @@ pub const mldsa65_leaf_ec_der = decodeSection("mldsa65_leaf_ec_der");
 pub const mldsa65_leaf_mldsa_der = decodeSection("mldsa65_leaf_mldsa_der");
 pub const mldsa87_root_der = decodeSection("mldsa87_root_der");
 pub const mldsa65_leaf_ec_scalar = decodeSection("mldsa65_leaf_ec_scalar");
-// FIPS 204 raw public keys and signatures over `mldsa_message`, one pair per
-// parameter set, from OpenSSL 3.6.5 seed-only private keys. Provenance:
-// tests/fixtures/mldsa/README.md.
-pub const mldsa_message = "baskingspot/crypto ML-DSA verify fixture";
-pub const mldsa44_public_key = decodeSection("mldsa44_public_key");
-pub const mldsa44_signature = decodeSection("mldsa44_signature");
-pub const mldsa65_public_key = decodeSection("mldsa65_public_key");
-pub const mldsa65_signature = decodeSection("mldsa65_signature");
-pub const mldsa87_public_key = decodeSection("mldsa87_public_key");
-pub const mldsa87_signature = decodeSection("mldsa87_signature");
+/// CertificateVerify fixture (#245): SHA-256 of
+/// "baskingspot/tls ML-DSA CertificateVerify fixture", and the ML-DSA-65
+/// signature over the 64-space server context, its 33-byte label, and that
+/// hash, produced by `openssl pkeyutl -sign -rawin` with the key inside
+/// `mldsa65_leaf_mldsa_der`.
+pub const mldsa65_cv_transcript_hash = decodeSection("mldsa65_cv_transcript_hash");
+pub const mldsa65_cv_sig = decodeSection("mldsa65_cv_sig");
+/// Test-only PEM private key for `mldsa65_leaf_mldsa_der`. The key protects
+/// nothing; it exists so the OpenSSL interop test can run an ML-DSA server.
+pub const mldsa65_leaf_key_pem: []const u8 = rawSection("mldsa65_leaf_key_pem");
+/// Self-signed ML-DSA-65 client certificate (EKU clientAuth) using the same
+/// test key, for the required-client-auth path (#245).
+pub const mldsa65_client_der = decodeSection("mldsa65_client_der");
 /// RSA-2048 certificate signed with RSASSA-PSS (SHA-256, MGF1-SHA-256, salt 32)
 /// paired with `rsa_pss_key_pem` (#209).
 pub const rsa_pss_signed_cert_der = decodeSection("rsa_pss_signed_cert_der");
@@ -76,6 +79,17 @@ pub const ed25519_cert_der = decodeSection("ed25519_cert_der");
 pub const ed25519_cv_cert_der = decodeSection("ed25519_cv_cert_der");
 pub const chain_leaf_der = decodeSection("chain_leaf_der");
 pub const chain_intermediate_der = decodeSection("chain_intermediate_der");
+pub const chain_root_der = decodeSection("chain_root_der");
+pub const crosssigned_root_der = decodeSection("crosssigned_root_der");
+pub const nc_root_der = decodeSection("nc_root_der");
+pub const eku_root_der = decodeSection("eku_root_der");
+pub const eku_root_email_only_der = decodeSection("eku_root_email_only_der");
+pub const audit_s5_root_der = decodeSection("audit_s5_root_der");
+pub const critical_root_der = decodeSection("critical_root_der");
+pub const pathlen_root_der = decodeSection("pathlen_root_der");
+pub const pathlen_root_plc1_der = decodeSection("pathlen_root_plc1_der");
+pub const pathlen_crosssign_root_der = decodeSection("pathlen_crosssign_root_der");
+pub const pathlen_crosssign_untrusted_der = decodeSection("pathlen_crosssign_untrusted_der");
 pub const audit_s5_leaf_der = decodeSection("audit_s5_leaf_der");
 pub const audit_s5_issuer_der = decodeSection("audit_s5_issuer_der");
 pub const name_constraints_der = decodeSection("name_constraints_der");
@@ -84,6 +98,10 @@ pub const nc_intermediate_der = decodeSection("nc_intermediate_der");
 pub const nc_leaf_allowed_der = decodeSection("nc_leaf_allowed_der");
 pub const nc_leaf_excluded_der = decodeSection("nc_leaf_excluded_der");
 pub const nc_leaf_outside_der = decodeSection("nc_leaf_outside_der");
+pub const nc_empty_excluded_intermediate_der = decodeSection("nc_empty_excluded_intermediate_der");
+pub const nc_empty_excluded_leaf_der = decodeSection("nc_empty_excluded_leaf_der");
+pub const nc_empty_permitted_intermediate_der = decodeSection("nc_empty_permitted_intermediate_der");
+pub const nc_empty_permitted_leaf_der = decodeSection("nc_empty_permitted_leaf_der");
 // --- issuer ExtendedKeyUsage family (#155) ----------------------------------
 // Chain shape and per-case OpenSSL 3.6.5 ground truth are documented in
 // tests/fixtures/eku/README.md. The anchor lives there as a loose PEM; every
@@ -226,6 +244,12 @@ pub const wycheproof_rsa_pss_2048_sha384: []const u8 =
     @embedFile("wycheproof/rsa_pss_2048_sha384_mgf1_48_test.json");
 pub const wycheproof_rsa_pss_4096_sha512: []const u8 =
     @embedFile("wycheproof/rsa_pss_4096_sha512_mgf1_64_test.json");
+pub const wycheproof_mldsa44_verify: []const u8 =
+    @embedFile("wycheproof/mldsa_44_verify_test.json");
+pub const wycheproof_mldsa65_verify: []const u8 =
+    @embedFile("wycheproof/mldsa_65_verify_test.json");
+pub const wycheproof_mldsa87_verify: []const u8 =
+    @embedFile("wycheproof/mldsa_87_verify_test.json");
 
 // --- PEM key fixtures (raw, not base64-decoded) ------------------------------
 
@@ -255,12 +279,15 @@ pub const rsa_pss_key_encrypted_legacy_pem: []const u8 =
 pub const ec_p256_key_pem: []const u8 = rawSection("ec_p256_key_pem");
 /// P-384 PKCS#8 key — infers ecdsa_secp384r1_sha384 (#112).
 pub const ec_p384_key_pem: []const u8 = rawSection("ec_p384_key_pem");
-/// P-521 PKCS#8 key — loads everywhere; rejected by the CertificateVerify
-/// capability gate until a backend advertises ecdsa_secp521r1_sha512 (#112).
+/// P-521 PKCS#8 key — libcrypto loads it, but native rejects the curve and no
+/// profile advertises ecdsa_secp521r1_sha512 without in-tree P-521 arithmetic.
 pub const ec_p521_key_pem: []const u8 = rawSection("ec_p521_key_pem");
-/// Ed25519 PKCS#8 key — loads everywhere; rejected by the CertificateVerify
-/// capability gate until the sign seam grows a one-shot Ed25519 flow (#112).
+/// Ed25519 PKCS#8 key and its RFC 8410 seed — pairs with `ed25519_cert_der`.
+/// OpenSSL 3.6.5 generated the self-signed serverAuth credential on 2026-12-02;
+/// its SHA-256 certificate fingerprint starts 9D:2A:E3:44:9E:37:0D:9A.
 pub const ed25519_key_pem: []const u8 = rawSection("ed25519_key_pem");
+pub const ed25519_cv_key_pem = rawSection("ed25519_cv_key_pem");
+pub const ed25519_seed = decodeSection("ed25519_seed");
 /// secp224r1 PKCS#8 key — loads everywhere but has no TLS 1.3 ECDSA scheme
 /// (RFC 8446 §4.2.3): the deterministic loads-then-rejects inference vector.
 pub const ec_secp224r1_key_pem: []const u8 = rawSection("ec_secp224r1_key_pem");

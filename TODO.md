@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 312
+Next: 313
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -7,7 +7,7 @@ Next: 312
 
 - **Area:** Campaign tooling
 - **Where:** zig launcher, build.zig, apps/zxsh/build.zig, scripts/zxsh-parity.py
-- **Problem:** Measured 2026-12-05 on a 10-core Mac with a dozen lanes: a fresh worktree at the commit the integration checkout had built, sharing ZIG_LOCAL_CACHE_DIR, took 147 s for its first zxsh build against 5 s for an in-place rebuild, so identical sources in another worktree miss the Zig cache. Every edit recompiles zxsh as one unit. Load average reached 80 and the full gate took over 25 minutes instead of 14. The owner asks whether `kache` can cache Zig compilation and whether the worktree optimizations of the custom git build apply.
+- **Problem:** Blocked: the owner deferred all performance work on 2026-12-12; unblock when the owner resumes performance work. Measured 2026-12-05 on a 10-core Mac with a dozen lanes: a fresh worktree at the commit the integration checkout had built, sharing ZIG_LOCAL_CACHE_DIR, took 147 s for its first zxsh build against 5 s for an in-place rebuild, so identical sources in another worktree miss the Zig cache. Every edit recompiles zxsh as one unit. Load average reached 80 and the full gate took over 25 minutes instead of 14. The owner asks whether `kache` can cache Zig compilation and whether the worktree optimizations of the custom git build apply.
 - **Recommendation:** Measure the loop (first build, rebuild after one edit, test binary, app tests, paired selection, progress gate), find why a second worktree misses and make it hit, evaluate the self-hosted backend and incremental compilation for the development loop, evaluate kache for Zig, and parallelize or reuse runner work where that is safe. Gates keep building and checking exactly what they do now.
 - **Fix with:** make-it-fast
 - **Effort:** L
@@ -57,29 +57,11 @@ Next: 312
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-184 · P2 · A typed error constructor is refused as the failure of an [error] proc
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/check.zig; dev/source_metrics.xsh:63
-- **Problem:** Found by BPOZ-177 at 2c92eebef: `proc invalid(...) [error] { Err(MetricError.Invalid(...)) }` gets check.type-mismatch "expected Error, found MetricError" in zxsh; Rust accepts it. It became visible in dev/source_metrics.xsh once `when`/`unless` modifiers stopped ending the check early, and reproduces on a minimal script.
-- **Recommendation:** Pair the minimal script and its variants (typed error enum, error family, nested Result) and match Rust.
-- **Fix with:** reference-parity
-- **Effort:** S
-
-### BPOZ-193 · P2 · An if-let value with a null else arm is refused against an optional Bytes annotation
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/check.zig; core/lib/checksums.xsh:411
-- **Problem:** Found while fixing the native refusal marker at 2c92eebef: `pure missing(input: Str?) -> Bool { let value: Bytes? = if let s = input { bytes.from_text(s) } else { null }; value == null }` exits 0 in Rust and gets check.type-mismatch "expected Bytes, found Null" at the `null` in zxsh. It is one of the diagnostics that refuse core/lib/checksums.xsh, behind the six checksum applet test files.
-- **Recommendation:** Pair the reproduction and its variants (other optional types, if/else, match arms) and make the expected optional type reach both arms as Rust does.
-- **Fix with:** reference-parity
-- **Effort:** S
-
 ### BPOZ-194 · P2 · A 262143-element comprehension into bytes.concat times out in zxsht
 
 - **Area:** XSH campaign Z5
 - **Where:** apps/zxsh/src/eval.zig list comprehension and bytes.concat; core/tests/test-gnu-cut.xsh
-- **Problem:** Found by the native-runner lane at 2c92eebef: `let boundary = bytes.concat([b"a" for _ in range(262143)])` inside a test passes in Rust xsht and exceeds a 5 s limit in the debug zxsht, so the first case of core/tests/test-gnu-cut.xsh hits the 120 s file watchdog and the file is rejected. The cost is not yet attributed between the comprehension, the list growth and bytes.concat.
+- **Problem:** Blocked: the owner deferred all performance work on 2026-12-12; unblock when the owner resumes performance work. Found by the native-runner lane at 2c92eebef: `let boundary = bytes.concat([b"a" for _ in range(262143)])` inside a test passes in Rust xsht and exceeds a 5 s limit in the debug zxsht, so the first case of core/tests/test-gnu-cut.xsh hits the 120 s file watchdog and the file is rejected. The cost is not yet attributed between the comprehension, the list growth and bytes.concat.
 - **Recommendation:** Measure each of the three steps at 1e4, 1e5 and 262143 elements in debug and release builds, find the superlinear one, fix it, and pin a bounded-time app test.
 - **Fix with:** make-it-fast
 - **Effort:** S
@@ -102,24 +84,6 @@ Next: 312
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-264 · P2 · A stream read failure inside try ends zxsh where Rust returns an Err
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src eval.zig, lower.zig
-- **Problem:** Found by BPOZ-105. Inside a `try` block a failure while reading a stream stops zxsh; Rust returns an Err to the block. Collecting a stored stream inside `try` is refused for that reason, but a `for` loop over a failing stream inside `try` runs and differs.
-- **Recommendation:** Route stream read failures through the try recovery frame; paired cases for collect, for and take inside try. Until then the for form must be refused rather than differ.
-- **Fix with:** reference-parity
-- **Effort:** M
-
-### BPOZ-271 · P2 · zxsh accepts three programs Rust refuses: walk entries without stat, an oversized nested constant, reused built-in constructor names
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/check.zig, apps/zxsh/src/eval.zig
-- **Problem:** Recorded by Z4 lanes and left; each accepts what Rust XSH 2c92eebef refuses, which the roadmap treats as a difference that must be removed. (1) Entries from `fs.walk(..., stat: false)` are accepted as `List[FsEntry]` where Rust fails at run time. (2) Rust bounds constant data in preparation (`check.const`, "constant data exceeds the preparation limit", constants.rs constant_size_within_limit) and zxsh does not: a 20-level nest of record constants prints check.const and check.field-access in Rust. BPOZ-279 ported the type-size part, so zxsh now rejects the same program with check.local-inference only. (3) An error family or enum whose constructor reuses a built-in name is accepted where Rust rejects the declaration.
-- **Recommendation:** Reduce each to a script, record Rust's exit status and diagnostic, pair it with `--diagnostics exact`, then add the rule.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-275 · P2 · Compressed archives and archive.decompress are decoded whole into memory, without cancellation, and leave a temporary file on allocation failure
 
 - **Area:** XSH campaign Z5
@@ -136,15 +100,6 @@ Next: 312
 - **Problem:** Z4 gate review finding 3, a supported risk that was not reproduced (report .work/tmp/codex/z4-review-runtime.last). The h2 request's header names and authority live in an arena that pool.zig frees when submit or stream.response() fails. Stream.abort only marks the stream; it stays in mux.streams, and processWorkLocked still calls conn.open(stream.request, ...) for a pending stream without checking user_done. If response() returns before the owner opens the stream (a head or total deadline already passed, or a progress hook such as NetJob.cancel stopping the first wait), the owner encodes freed bytes.
 - **Recommendation:** Prove it with a unit test: hold the mux owner, make response() fail by an expired deadline, release the owner under a poisoning allocator. Then either skip pending streams whose user is done or let the mux own a copy of the request fields.
 - **Fix with:** root-cause
-- **Effort:** M
-
-### BPOZ-283 · P2 · After `assert e is .Variant {..}` Rust narrows the error to that variant and rejects a later test for another; zxsh accepts it
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/check.zig (pattern tests on a typed error value)
-- **Problem:** Left open by BPOZ-273 (report .work/tmp/codex/bpoz-273.last, "Left open"). Rust XSH 2c92eebef treats the value as the tested variant after an assert or a guard with `is .Variant {..}`, and rejects a later `is` test for a different variant at check time; zxsh keeps the family type and accepts the program. Accepting what Rust refuses is a difference that must be removed.
-- **Recommendation:** Read the narrowing rule in Rust's src/sema/check (pattern tests and flow facts), pair the witness from the lane report with --diagnostics exact, then narrow after assert, in the then-branch of if, and after a guard that exits.
-- **Fix with:** reference-parity
 - **Effort:** M
 
 ### BPOZ-286 · P2 · Stage pipelines are refused in the forms the corpus uses
@@ -268,7 +223,7 @@ Next: 312
 
 - **Area:** XSH campaign Z5
 - **Where:** apps/zxsh/src/lower.zig place assignment (list_place_get, list_concat, list_set)
-- **Problem:** `buckets[slot] += [item]` lowers to list_place_get into a temporary, list_concat into a new temporary and list_set back, so the inner list is shared with its parent during the concat and every append copies it. core/split.xsh round_robin appends every input line that way: `split -n r/1` over 10,240 lines of 32 bytes takes 2.3 s in a Debug zxsh and 1.2 s in ReleaseSafe, against 0.16 s for Rust XSH (the sample is dominated by Machine.newList, memset and release). core/tests/test-uu-split-1.xsh::test_uu_split_filter_broken_pipe runs that command with a 5 s process timeout; under the native runner's 12 workers on macOS it timed out in 2 of about 10 runs (err: timeout: process timed out at core/tests/support/uu.xsh:189), so the full native run intermittently reports 1 differ. Present at least since 6d2abc90; not caused by the BPOZ-307 fixes.
+- **Problem:** Blocked: the owner deferred all performance work on 2026-12-12; unblock when the owner resumes performance work. `buckets[slot] += [item]` lowers to list_place_get into a temporary, list_concat into a new temporary and list_set back, so the inner list is shared with its parent during the concat and every append copies it. core/split.xsh round_robin appends every input line that way: `split -n r/1` over 10,240 lines of 32 bytes takes 2.3 s in a Debug zxsh and 1.2 s in ReleaseSafe, against 0.16 s for Rust XSH (the sample is dominated by Machine.newList, memset and release). core/tests/test-uu-split-1.xsh::test_uu_split_filter_broken_pipe runs that command with a 5 s process timeout; under the native runner's 12 workers on macOS it timed out in 2 of about 10 runs (err: timeout: process timed out at core/tests/support/uu.xsh:189), so the full native run intermittently reports 1 differ. Present at least since 6d2abc90; not caused by the BPOZ-307 fixes.
 - **Recommendation:** Move the element out of its parent for the duration of the compound update (a take that leaves the slot empty, then list_set), so list_concat can append in place when the element is uniquely owned; add a paired case and a timing-insensitive app test that counts element copies.
 - **Fix with:** make-it-fast
 - **Effort:** M
@@ -277,10 +232,11 @@ Next: 312
 
 - **Area:** XSH campaign Z5
 - **Where:** scripts/zxsh-parity.py --frontier; core/tests/test-cat.xsh under zxsht
-- **Problem:** On macOS with a ReleaseSafe zxsht at the BPOZ-307 merge, one `--frontier --update-baseline` run recorded `core/tests/test-cat.xsh\t1\ttest: FAIL without a diagnostic`; the next frontier run inside `./zig build zxsh-parity` and a later standalone frontier run recorded 0 gaps, so the gate failed on a baseline mismatch (1,907 vs 1,906 gaps). Six isolated `zxsht test core/tests/test-cat.xsh` runs passed 11 with 2 skipped. The native comparison of the same file matched in every run. Which test failed is not recorded: the frontier keeps only the label.
-- **Recommendation:** Make the frontier keep the failing test id and its output under the receipt evidence, reproduce under load (for example with the frontier's concurrency), and fix the timing dependence in zxsh or report it upstream if Rust XSH shares it.
+- **Problem:** On macOS under concurrent load, `stat("/dev/fd/1")` intermittently fails with EBADF while `fstat(1)` succeeds in the same process. Rust XSH's shared `core/lib/operand_io.xsh` `standard_file` stats `/dev/fd/N`, so `core/tests/test-cat.xsh::test_cat_keeps_carriage_returns_unless_shown` fails with `fs-stat: /dev/fd/1: Bad file descriptor (os error 9)` under both interpreters: 16 of 500 loaded zxsht runs and 8 of 800 loaded pinned xsht runs (z5-reliab lane, 2026-12-13). A frontier run that hits it records one extra gap and fails the gate's baseline comparison. Evidence retention landed in 98cba685.
+- **Recommendation:** Fixed upstream in the shared core library (laputa-systems/xsh#175: decide regular-file standard descriptors without a /dev/fd path lookup), then take it with the next XSH pin. Until then, rerun a frontier gap in core/tests/test-cat.xsh alone before treating it as a regression; do not mask it in the runner.
 - **Fix with:** root-cause
 - **Effort:** M
+- **Blocked by:** laputa-systems/xsh#175
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
@@ -421,7 +377,7 @@ Next: 312
 
 - **Area:** XSH campaign Z7
 - **Where:** apps/zxsh/src/eval.zig, apps/zxsh/src/lower.zig
-- **Problem:** Measured 2026-12-06 with the debug-profile zxsh the campaign builds against the verification-profile Rust xsh: `bytes.concat([b"a" for _ in range(262143)])` takes 0.49 s against 0.09 s; core/cut.xsh on one 256 KiB line takes 3.7 s against 2.0 s with `-d é -f2` and 7.8 s against 3.7 s with `-c4`. core/tests/test-gnu-cut.xsh needed concurrent tests (BPOZ-183) to fit the 120 s native limit and still takes 34.7 s against 20.8 s.
+- **Problem:** Blocked: the owner deferred all performance work on 2026-12-12; unblock when the owner resumes performance work. Measured 2026-12-06 with the debug-profile zxsh the campaign builds against the verification-profile Rust xsh: `bytes.concat([b"a" for _ in range(262143)])` takes 0.49 s against 0.09 s; core/cut.xsh on one 256 KiB line takes 3.7 s against 2.0 s with `-d é -f2` and 7.8 s against 3.7 s with `-c4`. core/tests/test-gnu-cut.xsh needed concurrent tests (BPOZ-183) to fit the 120 s native limit and still takes 34.7 s against 20.8 s.
 - **Recommendation:** First measure a release-mode zxsh on the same three inputs: the campaign binaries are Debug builds, and that alone may explain the gap. If a gap remains, profile the comprehension loop (list_extend of a one-item list per element in lower.zig) and the byte-indexing path.
 - **Fix with:** make-it-fast
 - **Effort:** M
@@ -433,5 +389,14 @@ Next: 312
 - **Problem:** Rust XSH at 2c92eebef ends a `$name.method(...)` shorthand before a trailing `?`, and the `?` applies to the whole print or run statement. `print $p.read_text()?` is rejected by Rust with check.display-conversion and check.try-result; `run echo $p.read_text()?` with check.argv-conversion; `print $p.read_text()? "x"` with parse.expected-terminator. zxsh now ends the shorthand at the `?` too, but then refuses the statement with zxsh.unsupported (`?` after a command is not supported by zxsh yet), so it no longer runs these programs but does not report Rust's diagnostics.
 - **Recommendation:** Support `?` after a print or run statement and check the statement as Rust does, then add paired cases for the three forms with --diagnostics exact.
 - **Fix with:** reference-parity
+- **Effort:** S
+
+### BPOZ-312 · P3 · A TERM hook racing a running plan can leak the plan's captured output to stdout
+
+- **Area:** zxsh process plans
+- **Where:** apps/zxsh/parity/cases/bpoz192/plan-hook.xsh; shutdown relay from 41e6216b
+- **Problem:** In the 2026-12-12 integration gate on campaign/integrate (2e0ff0b5 plus progress), local/bpoz192-plan-hook differed once: XSH 2c92eebef printed "hook" and "cleanup", and zxsh printed "plan-after-hook" before them. The case runs a child plan whose shell traps TERM, sends TERM to the parent, then waits. The child's trap output, which process.run captures, reached zxsh's stdout. The case passed 16 of 16 repeats on both the merged build and base d260fb91 on a quiet host, so the divergence depends on timing; the gate host was running two light Python jobs.
+- **Recommendation:** Reproduce under load (for example, run the case in a loop beside a CPU-bound job) and find where the shutdown relay lets a captured child's output reach the parent's stdout when the hook runs before or after the child receives TERM. Make the capture boundary hold on every ordering and keep plan-hook as the regression.
+- **Fix with:** root-cause
 - **Effort:** S
 

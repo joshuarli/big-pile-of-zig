@@ -3,7 +3,7 @@
 //! Composes record framing, nonce construction, and AEAD to implement
 //! TLSCiphertext encrypt/decrypt. RFC 8446 §5.2
 const std = @import("std");
-const compat = @import("compat.zig");
+const assert = std.debug.assert;
 const stdx = @import("stdx");
 const mem = std.mem;
 const testing = std.testing;
@@ -19,7 +19,6 @@ const Iv = aead_mod.Iv;
 const Tag = aead_mod.Tag;
 const tag_len = aead_mod.tag_len;
 const construct = aead_mod.construct;
-const backend = @import("crypto/backend.zig");
 const frame = @import("frame.zig");
 const ContentType = frame.ContentType;
 const Header = frame.Header;
@@ -93,14 +92,23 @@ aead: Aead,
 iv: Iv,
 seq: u64,
 key_limit: u64,
+/// RFC 8449 §4 — the TLSInnerPlaintext cap, including its content-type byte.
+inner_limit: u16,
 ctx: AeadContext,
 
 pub fn init(aead_: Aead, iv_: Iv) AeadError!RecordLayer {
+    return .initLimited(aead_, iv_, frame.max_plaintext_len + 1);
+}
+
+pub fn initLimited(aead_: Aead, iv_: Iv, inner_limit: u16) AeadError!RecordLayer {
+    assert(inner_limit >= 64);
+    assert(inner_limit <= frame.max_plaintext_len + 1);
     return .{
         .aead = aead_,
         .iv = iv_,
         .seq = 0,
         .key_limit = aead_.keyUsageLimit(),
+        .inner_limit = inner_limit,
         .ctx = try .init(aead_),
     };
 }
@@ -124,7 +132,7 @@ pub fn secureZeroMovedFrom(self: *RecordLayer) void {
 }
 
 pub fn clone(self: *const RecordLayer) AeadError!RecordLayer {
-    var copy: RecordLayer = try .init(self.aead, self.iv);
+    var copy: RecordLayer = try .initLimited(self.aead, self.iv, self.inner_limit);
     copy.seq = self.seq;
     return copy;
 }
@@ -200,10 +208,8 @@ pub const EncryptError = AeadError || error{
 ///
 /// Sequence number increments only on successful authentication.
 ///
-/// On `error.AuthenticationFailed`, the ciphertext region of `buf` is
-/// backend-owned failure output. Some backends leave unauthenticated plaintext;
-/// others zero it. Callers must treat `buf` as poisoned after this error and
-/// must not inspect, log, or reuse its contents.
+/// On `error.AuthenticationFailed`, the whole ciphertext region of `buf` is
+/// zeroed. Callers must not inspect, log, or reuse its contents after this error.
 ///
 /// RFC 8446 §5.2
 pub fn decrypt(self: *RecordLayer, buf: []u8) DecryptError!DecryptedRecord {
@@ -230,18 +236,13 @@ pub fn decrypt(self: *RecordLayer, buf: []u8) DecryptError!DecryptedRecord {
     }
 
     const ct_len = payload_len - tag_len;
-    // RFC 8446 §5.2 — the TLSCiphertext length cap covers AEAD expansion, but
-    // the decrypted TLSInnerPlaintext (content || type || padding) MUST NOT
-    // exceed 2^14 + 1 octets. The length is public, so reject before the AEAD
-    // call: a connected peer otherwise delivers oversized application data.
-    if (ct_len > frame.max_plaintext_len + 1) {
+    // RFC 8446 §5.2 and RFC 8449 §4 — the public ciphertext length bounds the
+    // TLSInnerPlaintext before authentication, so an oversized peer record gets
+    // record_overflow without spending an AEAD operation on it.
+    if (ct_len > self.inner_limit) {
         @branchHint(.cold);
         return error.RecordTooLarge;
     }
-    // RFC 8446 §5.2 — the TLSCiphertext length cap covers AEAD expansion, but
-    // the decrypted TLSInnerPlaintext (content || type || padding) MUST NOT
-    // exceed 2^14 + 1 octets. The length is public, so reject before the AEAD
-    // call: a connected peer otherwise delivers oversized application data.
     const payload = buf[frame.header_len..][0..payload_len];
     const inner = payload[0..ct_len];
     const tag: Tag = .init(payload[ct_len..][0..tag_len].*);
@@ -255,7 +256,7 @@ pub fn decrypt(self: *RecordLayer, buf: []u8) DecryptError!DecryptedRecord {
     // RFC 8446 §5.2: last non-zero byte is the real ContentType.
     const i = stdx.mem.lastIndexOfNonZero(inner) orelse return error.InvalidInnerPlaintext;
     return .{
-        .content_type = compat.enumFromInt(ContentType, inner[i]),
+        .content_type = @fromBackingInt(inner[i]),
         .content = inner[0..i],
     };
 }
@@ -276,7 +277,7 @@ pub fn encrypt(
     out: []u8,
 ) EncryptError![]u8 {
     try self.checkSequenceLimit();
-    if (content.len > frame.max_plaintext_len) return error.PlaintextTooLarge;
+    if (content.len > @as(usize, self.inner_limit) - 1) return error.PlaintextTooLarge;
 
     const inner_len = content.len + 1; // content + type byte
     const total = frame.header_len + inner_len + tag_len;
@@ -299,7 +300,7 @@ pub fn encryptPrepared(
     out: []u8,
 ) EncryptError![]u8 {
     try self.checkSequenceLimit();
-    if (content_len > frame.max_plaintext_len) return error.PlaintextTooLarge;
+    if (content_len > @as(usize, self.inner_limit) - 1) return error.PlaintextTooLarge;
 
     const inner_len = content_len + 1;
     const total = frame.header_len + inner_len + tag_len;
@@ -311,7 +312,7 @@ pub fn encryptPrepared(
     const header: Header = .init(.application_data, @intCast(inner_len + tag_len));
     const hdr = out[0..frame.header_len];
     hdr.* = mem.toBytes(header);
-    inner[content_len] = compat.enumToInt(content_type);
+    inner[content_len] = @backingInt(content_type);
 
     const npub = construct(&self.iv, self.seq);
     try self.aead.encrypt(&self.ctx, inner, &tag, inner, hdr, &npub);
@@ -366,6 +367,7 @@ test "deinit: clears caller-visible traffic key material" {
     try testing.expectEqualSlices(u8, &Iv.zero.data, &rl.iv.data);
     try testing.expectEqual(@as(u64, 0), rl.seq);
     try testing.expectEqual(@as(u64, 0), rl.key_limit);
+    try testing.expectEqual(@as(u16, 0), rl.inner_limit);
 }
 
 // RFC 8446 §5.3 — Linux kTLS AES-GCM salt/IV split reconstructs the TLS 1.3 nonce.
@@ -416,9 +418,9 @@ test "ktlsInfo: cipher type uses Linux UAPI values" {
     var chacha_info = chacha.ktlsInfo();
     defer chacha_info.secureZero();
     try testing.expectEqual(KtlsCipherType.aes_gcm_256, aes_info.cipher_type);
-    try testing.expectEqual(@as(u16, 52), compat.enumToInt(aes_info.cipher_type));
+    try testing.expectEqual(@as(u16, 52), @backingInt(aes_info.cipher_type));
     try testing.expectEqual(KtlsCipherType.chacha20_poly1305, chacha_info.cipher_type);
-    try testing.expectEqual(@as(u16, 54), compat.enumToInt(chacha_info.cipher_type));
+    try testing.expectEqual(@as(u16, 54), @backingInt(chacha_info.cipher_type));
     try testing.expectEqual(@as(u8, 0), chacha_info.salt_len);
     try testing.expectEqual(@as(u8, 12), chacha_info.iv_len);
 }
@@ -510,14 +512,8 @@ test "encrypt/decrypt: sequence numbers advance" {
     try testing.expectEqual(@as(u64, 3), rx.seq);
 }
 
-// RFC 8446 §5.2 — on AEAD authentication failure the caller buffer contents are
-// backend-owned. OpenSSL EVP writes unauthenticated plaintext before tag
-// verification; AWS-LC EVP_AEAD zeroes the output on failure. This is not a tls
-// correctness assertion, but the test pins the per-backend behavior explicitly.
-test "decrypt: failed auth exposes backend failure buffer behavior" {
-    // std.crypto marks failed plaintext undefined rather than exposing or
-    // zeroing it, so there are no defined bytes for this pin to inspect.
-    if (comptime backend.native_selected) return error.SkipZigTest;
+// RFC 8446 §5.2 — AEAD authentication failure zeroes the whole inner plaintext.
+test "decrypt: failed auth zeros the whole inner plaintext" {
     const key: Aes128GcmKey = .init(@splat(0xab));
     const iv: Iv = .init(@splat(0xcd));
     var tx: RecordLayer = try .init(.{ .aes_128_gcm_sha256 = key }, iv);
@@ -543,24 +539,9 @@ test "decrypt: failed auth exposes backend failure buffer behavior" {
     try testing.expectEqual(@as(u64, 0), rx.seq);
 
     const inner = tampered[frame.header_len..][0..inner_len];
-    switch (backend.active) {
-        .openssl, .@"openssl-approved" => {
-            // OpenSSL EVP decrypt-before-verify writes real plaintext into the
-            // caller buffer before the tag check fails.
-            try testing.expectEqualSlices(u8, plaintext, inner[0..plaintext.len]);
-            try testing.expectEqual(
-                @as(u8, compat.enumToInt(ContentType.application_data)),
-                inner[plaintext.len],
-            );
-        },
-        .@"aws-lc", .@"aws-lc-approved", .boringssl => {
-            // AWS-LC and BoringSSL EVP_AEAD promise to zero output on authentication failure.
-            for (inner) |byte| try testing.expectEqual(@as(u8, 0), byte);
-        },
-        .native => unreachable,
-    }
+    for (inner) |byte| try testing.expectEqual(@as(u8, 0), byte);
 
-    // Prove only the tampered record's buffer is poisoned, not context state:
+    // Prove only the tampered record's buffer is affected, not context state:
     // a subsequent valid record (same sequence, fresh buffer) still decrypts.
     var fresh: [record_len]u8 = undefined;
     @memcpy(&fresh, record);
@@ -638,6 +619,48 @@ test "decrypt: rejects all-zero inner plaintext" {
     try testing.expectError(error.InvalidInnerPlaintext, rx.decrypt(&buf));
 }
 
+// RFC 8449 §4 — the negotiated limit counts the complete TLSInnerPlaintext,
+// including its content-type byte, in both directions.
+test "record_size_limit: inbound and outbound limits include the content type" {
+    const key: Aes128GcmKey = .init(@splat(0xab));
+    const iv: Iv = .init(@splat(0xcd));
+    var limited_tx: RecordLayer = try .initLimited(.{ .aes_128_gcm_sha256 = key }, iv, 64);
+    defer limited_tx.deinit();
+    var limited_rx: RecordLayer = try .initLimited(.{ .aes_128_gcm_sha256 = key }, iv, 64);
+    defer limited_rx.deinit();
+    var peer_tx: RecordLayer = try .init(.{ .aes_128_gcm_sha256 = key }, iv);
+    defer peer_tx.deinit();
+
+    var out: [128]u8 = undefined;
+    try testing.expectError(
+        error.PlaintextTooLarge,
+        limited_tx.encrypt(.application_data, &@as([64]u8, @splat(0x42)), &out),
+    );
+    const accepted = try limited_tx.encrypt(
+        .application_data,
+        &@as([63]u8, @splat(0x42)),
+        &out,
+    );
+    const decoded = try limited_rx.decrypt(accepted);
+    try testing.expectEqual(@as(usize, 63), decoded.content.len);
+
+    const oversized = try peer_tx.encrypt(
+        .application_data,
+        &@as([64]u8, @splat(0x42)),
+        &out,
+    );
+    try testing.expectError(error.RecordTooLarge, limited_rx.decrypt(oversized));
+}
+
+// RFC 8449 §4 — cloning a live epoch preserves its negotiated record limit.
+test "record_size_limit: clone preserves the inner plaintext limit" {
+    var layer: RecordLayer = try .initLimited(.{ .aes_128_gcm_sha256 = .zero }, .zero, 512);
+    defer layer.deinit();
+    var copy = try layer.clone();
+    defer copy.deinit();
+    try testing.expectEqual(@as(u16, 512), copy.inner_limit);
+}
+
 // RFC 8446 §5.2 — TLSInnerPlaintext length is the application fragment plus
 // the inner content type, and the encrypted record carries the AEAD tag.
 test "encrypt/decrypt: maximum plaintext fragment length" {
@@ -668,7 +691,7 @@ test "decrypt: rejects inner plaintext above 2^14 + 1" {
     const header: Header = .init(.application_data, inner_len + tag_len);
     buf[0..frame.header_len].* = mem.toBytes(header);
     @memset(buf[frame.header_len..][0 .. inner_len - 1], 0xaa);
-    buf[frame.header_len + inner_len - 1] = compat.enumToInt(ContentType.application_data);
+    buf[frame.header_len + inner_len - 1] = @backingInt(ContentType.application_data);
 
     var tag: Tag = undefined;
     const npub = construct(&tx.iv, tx.seq);

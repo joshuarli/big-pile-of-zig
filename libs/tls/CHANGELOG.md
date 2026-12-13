@@ -5,17 +5,369 @@ All notable changes to tls are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- C ABI: `baskingspot_tls_client_send_alert` encodes an alert, and
+  `baskingspot_tls_event.reply_alert` carries the description a failed
+  `handle_record` wants sent (RFC 8446 §6.2), or `BASKINGSPOT_TLS_ALERT_NONE`
+  when the peer's own alert forbids a reply. `baskingspot_tls_alert` names
+  every description the engine can emit. The C ABI's first conformance
+  harness, `conformance/src/anvil_client_c.c`, grades the library through the
+  TLS-Anvil client parent report (#256).
+- `ServerHandshake.peerOfferedGroup`: report whether the last ClientHello that
+  parsed advertised a group, so a server can name the groups a peer offered
+  after `error.KeyExchangePolicyRejected` rolled the handshake back to
+  `wait_ch`. A later ClientHello replaces the retained offer (#261).
+
 ### Changed
 
+- **Breaking:** `baskingspot_tls_client_init_insecure` takes a trailing
+  `now_sec`, so a C caller recompiles against the new header. The engine never
+  reads the clock, and the old hard-coded zero made every certificate issued
+  after 1970 "not yet valid". The leaf purpose checks are unchanged: "insecure"
+  means no chain anchor, not no policy (#256).
+- TLS-Anvil harness: the Zig client harness no longer clears the client leaf
+  policy under `TLS_INSECURE_NO_CHAIN_ANCHOR`, so it grades under
+  `.server_auth` like the C harness. TLS-Anvil's leaves carry no EKU or
+  KeyUsage, so the cleared checks were no-ops and the report counts do not
+  move (#263).
+
+## [0.8.0] - 2026-12-10
+
+### Added
+
+- `ClientHandshake.Config.kem_groups`, `client_hello.EncodeParams.kem_groups`,
+  and `ServerConfig.kem_groups`: opt in to standalone ML-KEM-768 (`0x0201`)
+  and ML-KEM-1024 (`0x0202`), with server selection ahead of hybrid groups.
+  Native supports ML-KEM-768 only. `0x0200` is deliberately absent because
+  `crypto.ParameterSet` has no ML-KEM-512 variant (#258).
+
+### Changed
+
+- **Breaking:** `kex.NamedGroup` gained `mlkem768` and `mlkem1024`. A
+  consumer that enumerates the group set, or whose switch over it treats an
+  unhandled member as an error, stops compiling until it adds both. The
+  existing members are unchanged (#258).
+- Approved-only builds now advertise ML-KEM-768 and ML-KEM-1024. The
+  `crypto` dependency's parameter-set predicate reports the primitive
+  rather than the RFC 10024 composition, and FIPS 203 approves ML-KEM, so
+  the standalone groups belong in the approved rows (#258).
+- The raw `kem_kex` module is engine-internal and is not exported as
+  `tls.kem_kex`; standalone ML-KEM remains available through the handshake
+  configuration APIs (#258).
+- A server now recognizes standalone ML-KEM codepoints while parsing. An
+  ML-KEM-only offer to a server whose `kem_groups` is empty fails with
+  `KeyExchangePolicyRejected` (`handshake_failure`) rather than the older
+  unknown-group `UnsupportedKeyShare` path (#258).
+
+## [0.7.0] - 2026-12-10
+
+### Added
+
+- `ServerHandshake.ServerConfig.classical_groups`: set the classical groups a
+  server accepts and their preference order. Null keeps the existing default,
+  `&.{}` refuses classical key exchange, and a policy-excluded ClientHello
+  fails with `KeyExchangePolicyRejected` (`handshake_failure`) (#257).
+
+### Changed
+
+- **Breaking:** A ClientHello whose implemented groups all fall outside the
+  configured `hybrid_groups` and `classical_groups` now fails with
+  `KeyExchangePolicyRejected` instead of `UnsupportedKeyShare`.
+  `ServerHandshake.AcceptError` gains that member, so an exhaustive caller
+  switch stops compiling. Matching by error name is unaffected. The alert
+  remains `handshake_failure` (#257).
+- **Breaking:** `ClientHandshake.Config.key_share_groups` now replaces only the
+  first flight's `key_share` entries. `advertised_groups` separately replaces
+  `supported_groups`; null advertises the hybrid policy's groups and every
+  present keypair, and null shares one entry per advertised group the client
+  can key. A share group must appear in the advertised set, and a hybrid group
+  may be advertised without being shared, so a HelloRetryRequest can ask for
+  it. Set `advertised_groups = null` with a `key_share_groups` list to
+  advertise everything the configuration can offer while sharing only the
+  listed groups. To reproduce 0.6.1's behavior, set both fields to the same
+  list (#252).
+
+### Fixed
+
+- The `tls_std` and `tls_ktls` modules exported by the package no longer add a
+  libc dependency on Linux, so a `-Dcrypto=native` consumer of either module
+  links statically. macOS keeps libc for `tls_std`, where
+  `trust_store.loadSystem` calls `Certificate.Bundle.rescan` (#254).
+
+## [0.6.1] - 2026-12-08
+
+### Added
+
+- `ClientHandshake.Config.cipher_suites` and `key_share_groups`: pin the first
+  flight's cipher suites, and replace its `supported_groups` and `key_share`
+  entries with an explicit list. Null keeps the capability table and the
+  hybrid policy's groups plus one share per present keypair; a pinned list is
+  validated at `Config.validate`, so a group without a keypair is a
+  configuration error. Both the shipped benchmark harness and a consumer that
+  pins a comparable hello can use these instead of editing ClientHello bytes.
+
+### Fixed
+
+- An explicit `-Dcrypto=aws-lc` build in a devshell that also carries OpenSSL
+  now resolves aws-lc's pkg-config modules (`libcrypto-awslc`) instead of
+  translating OpenSSL's headers and failing the backend check.
+
+## [0.6.0] - 2026-12-07
+
+### Added
+
+- `HybridPolicy.classical_fallback`: `.allow` (the default) keeps a hybrid
+  offer usable against a server that answers classically; `.reject` fails the
+  handshake with `ClassicalKeyExchangeRejected` (alert `handshake_failure`)
+  before key derivation when the selected group is not a hybrid. A resumed
+  handshake reports the group it used through `negotiatedGroup()` (#246).
+- ML-DSA authentication (#245): `SignatureScheme.mldsa44/65/87`
+  (0x0904/0x0905/0x0906) and the `id-ML-DSA-44/65/87` certificate
+  AlgorithmIdentifiers (2.16.840.1.101.3.4.3.17/18/19) parse, chain
+  signatures and CertificateVerify verify, and `PrivateKey` signs with an
+  ML-DSA credential through `crypto.mldsa` on native, OpenSSL, AWS-LC, and
+  BoringSSL. ML-DSA private keys load from a seed-only PKCS#8
+  (`-provparam ml-dsa.output_formats=seed-only`); an expanded or both-form key
+  is refused. Every backend hedges, so `nonce_mode = .deterministic` returns
+  `DeterministicNonceUnsupported` for ML-DSA instead of silently producing
+  different bytes per call. `signature_algorithms` and `signature_algorithms_cert` include
+  the sets the selected backend supports. The retained leaf-key capacity grows
+  from 1,024 to 2,592 bytes and the CertificateVerify signing buffer from 512
+  to 4,627 bytes, so a server with an ML-DSA certificate needs a flight buffer
+  large enough for the 4,627-byte signature and, for client auth, a leaf
+  storage large enough for the certificate.
+- The C ABI gains `BASKINGSPOT_TLS_MAX_RECORD_LEN` (16,645) and
+  `baskingspot_tls_max_record_len()`, the largest record a caller must be able
+  to receive after the post-quantum default. `examples/c_client.c` asserts the
+  header and the engine agree, so the two cannot drift.
+- `ClientHandshake.negotiatedGroup()`, `ServerHandshake.negotiatedGroup()`,
+  and `EstablishedSession.negotiatedGroup()`: the key-exchange group the
+  connection settled on. Both roles can read it while connected and after
+  extraction, so an application that must not use classical key exchange can
+  check it and close the connection. `tls-std` reports it as
+  `ServerEngine.negotiatedGroup()` and `Info.group`.
+- `KeyPairs.initDeferredWithP384()`: a server-only constructor that defers the
+  P-384 public key like the X25519 and P-256 halves. A server that offers
+  SecP384r1MLKEM1024 now computes the P-384 public key only when a connection
+  selects a group that uses it (#247).
+- `tls.capabilities.HybridPolicy.recommended` and
+  `capabilities.recommended_server_groups`: the shipped RFC 10024 policy —
+  X25519MLKEM768 on a client, both ML-KEM-768 hybrids on a server. Both resolve
+  to the classical behaviour on an approved-only build, which has no hybrid
+  group.
+- `tls.ticket` (`src/ticket.zig`): allocation-free stateless session ticket
+  sealing, opening, and rotating `KeyRing` over `std.crypto` AES-256-GCM. Binds
+  SNI and ALPN in AAD, enforces expiry and optional age-window policy, clamps
+  re-issued tickets to the original `auth_not_after_ms`, and keeps 0-RTT
+  disabled (`max_early_data_size = null`) (#244).
+- `ClientHandshake.isResumed()`, `SessionTicket.isExpired()`,
+  `SessionTicket.matchesServerName()`, and `ServerHandshake.canIssueTicket()`.
+  `SessionTicket` records `server_name` and raises `max_identity_len` to 512
+  bytes for interop with foreign servers (#244).
+- `tls_nonblocking.Client`: `Options.resumption` (`ticket` + `age_ms`) and
+  `isResumed()`. Expired or mismatched-host tickets fall back silently to a
+  full handshake (#244).
+- `tls_nonblocking.Server`: opt-in `Options.issue_tickets` yielding
+  `Event.issue_ticket` before extraction, `sendSessionTicket()`,
+  `skipSessionTicket()`, and `isResumed()`. Unanswered ticket events discard
+  and wipe the prepared `TicketPsk` on the next `next()`, and small RFC 8449
+  record limits skip oversized tickets without failing the handshake (#244).
+
+### Changed
+
+- **Breaking:** post-quantum key exchange is on by default. `ClientHandshake`
+  advertises and shares X25519MLKEM768, and `ServerConfig.hybrid_groups`
+  defaults to both ML-KEM-768 hybrids. SecP384r1MLKEM1024 stays opt-in: it
+  requires a configured P-384 keypair, which `initDeferredWithP384` derives
+  only when a group needs it. Buffers grow on both roles: the client hello
+  carries a 1216-byte key_exchange (1184-byte ML-KEM key plus a 32-byte X25519
+  share), 1222 bytes more record than a classical hello, and a server answering
+  it emits a ServerHello with an 1120-byte share, 1088 bytes more. An out
+  buffer sized for the classical flight fails with `error.BufferTooShort`. Set `hybrid = .empty` or
+  `hybrid_groups = &.{}` for classical key exchange only. `tls-std` client and
+  server options follow the same defaults.
+- Hybrid groups lead `supported_groups` and `key_share` in the client hello, so
+  a server that breaks ties by client order reaches the post-quantum group
+  first. A classical hello is byte-identical to before.
+- The client hello grows by about 20 bytes on every backend that verifies
+  ML-DSA: `signature_algorithms` and `signature_algorithms_cert` name the
+  ML-DSA sets, which adds four schemes to the first list and six to the
+  second. A captured 0.5 hello or an exact-size fixture no longer matches.
+- **Breaking:** `handshake_core.Client.acceptHelloRetryRequest` now rejects an
+  HRR that names a group the ClientHello did not advertise
+  (`error.UnsupportedKeyShareGroup`) or one it already shared
+  (`error.IllegalParameter`), per RFC 8446 §4.1.4. The record adapter always
+  enforced both; a caller driving the core directly now gets them there.
+- **Breaking:** `EstablishedSession.init` takes the negotiated group as a
+  fourth argument, `KeyPairs.Public` gains `.p384` (exhaustive switches over it
+  must add the arm), and `KeyPairs.useP384()` replaces assigning `p384`
+  directly so `derived` keeps meaning "every present key is derived". The
+  client refuses a deferred P-384 keypair like the other two.
+- **Breaking:** `ServerHandshake.PskLookup.lookup` now takes
+  `(context, *const PskQuery, *PskEntry) bool` with `PskQuery` carrying
+  `identity`, `obfuscated_ticket_age`, `server_name`, and `selected_alpn`.
+  `PskEntry` owns its PSK bytes inline, wipes them after ServerHello key
+  derivation, and drops them from post-ServerHello phases. Non-HRR ClientHellos
+  call `PskLookup` once per matching identity instead of twice (#244).
+- **Breaking:** `ClientHandshake.PskStart.Resumption` now requires `age_ms: u32`
+  (encoded as `age_ms +% ticket.ticket_age_add`, RFC 8446 §4.2.11.1) and
+  rejects cross-host ticket offers with `error.TicketServerNameMismatch` (#244).
+- `ServerHandshake.isResumed()` and `ClientHandshake.isResumed()` return false
+  for external PSK handshakes (`kind == .external`). `extractEstablished()`
+  zeroes the unusable `resumption_master_secret` on the extracted session (#244).
+
+## [0.5.0] - 2026-12-03
+
+### Added
+
+- Client and server `record_size_limit` configuration negotiates and enforces
+  RFC 8449 inbound and outbound record limits, including fragmented server
+  flights and KeyUpdate epochs. Connected engines expose
+  `maxOutboundPlaintext()` and `maxInboundPlaintext()` for wrapper fragmentation
+  and receive-side policy. `ServerHandshake.max_fragmented_flight_out_len`
+  bounds worst-case flight output at the minimum legal limit (#238).
+- `RecordBuffer.initLimited` detects legal records that exceed sub-16 KiB
+  caller storage. `tls_nonblocking.Server` supports 8 KiB RX/TX buffers,
+  per-write `writeWithScratch`, idle `detachBuffers`/`attachBuffers`, and a
+  caller-owned `OverflowPool` for legal records larger than the receive ring.
+  Handshake flight output moved into pooled `HandshakeScratch` (#238).
+- `signature.PrivateKey` loads Ed25519 PKCS#8 PEM/DER and RFC 8410 seeds with
+  `fromPemAuto`, `fromDerAuto`, and `fromEd25519Seed`. Ed25519 CertificateVerify
+  signing and verification work on native, OpenSSL, AWS-LC, and BoringSSL in
+  non-approved profiles (#237).
+- `ServerHandshake.TicketParams.max_early_data_size` advertises an optional
+  RFC 8446 §4.2.10 early-data limit in NewSessionTicket; its default remains
+  disabled (#243).
+- `ServerHandshake.Credentials.init` validates a certificate chain once and
+  retains its required-signature bitset. `ConfiguredCredentials.by_server_name`
+  selects pre-validated credentials by SNI with a fallback, and
+  `setServerCredentials` supports imperative selection before the server flight
+  (#236).
+
+### Fixed
+
+- `Certificate.parse` now enforces constructed DER `SEQUENCE` tags on the outer
+  Certificate, `tbsCertificate`, `signatureAlgorithm`, and `SubjectAltName`
+  (`GeneralNames`) wrappers unconditionally, closing false-accepts when
+  `host_name` is null (such as mTLS client certificates) (RFC 5280 §4.1,
+  §4.2.1.6; #239).
+- ClientHello2 preserves the configured SNI when the caller reuses the
+  ClientHello1 output buffer for a HelloRetryRequest response (#243). Servers
+  retain SNI independently of reused ClientHello record storage and match DNS
+  hostnames without ASCII case sensitivity (#236).
+- `handshake_core.Client` derives application secrets through the server
+  Finished, excluding EndOfEarlyData, and wipes handshake-scoped secrets after
+  application-key derivation. The record adapter's RFC and OpenSSL early-data
+  handshakes pin both behaviors (#242).
+- A P-384 keypair draw zeroes the CSPRNG scalar before returning, as the
+  P-256 draw already did. Both NIST curves are now one implementation in
+  `src/ec_kex.zig`, so a fix to one curve cannot miss the other (#125).
+- Builds on aarch64 Linux target the host CPU again instead of pinning
+  `apple_m1`. The pin dropped host features such as SVE2 and could emit
+  instructions an older core does not implement. A default build now fails if
+  its target is not native; pass `-Dtarget` or `-Dcpu` to cross-compile (#229).
+- Servers reject a known PSK identity with an invalid binder using
+  `error.InvalidPskBinder`, which maps to `decrypt_error`. Unknown identities
+  still fall through to certificate authentication (#227).
+- External PSK encoding rejects a ClientHello over 2^14 bytes with
+  `error.ClientHelloTooLarge` and an oversized extension vector with
+  `error.ExtensionTooLong` (#227).
+
+### Changed
+
+- **Breaking:** `tls_nonblocking.Server.init` now takes a caller-owned
+  `Server.HandshakeScratch` and pre-validated `options.handshake.credentials`
+  instead of `Options.cert_chain` and `Options.signer`. At `handshake_complete`
+  the server releases the scratch and continues with `EstablishedSession`, so
+  retired credential DER and private keys can be destroyed while application
+  traffic and KeyUpdates continue (#236).
+- **Breaking:** `ServerHandshake.ServerConfig` now carries `credentials`,
+  including single and candidate-chain configurations, and `Config` plus one
+  post-placement `bindStorage` call replace the suite, ALPN, credential, and
+  buffer setters. `sendServerFlight` and `sendServerFlightBuffered` replace the
+  seven previous flight entry points. The record adapter delegates negotiation,
+  transcript, PSK, early-data, client-authentication, and key-schedule state to
+  `handshake_core.Server`; failed records and flight emission roll back the
+  whole attempted transition so a valid retry starts from the prior epoch (#242).
+- **Breaking:** `ClientHandshake.Config` now carries `credentials`,
+  `peer_cert_buffer`, ALPN, reassembly, and traffic-secret storage directly.
+  The post-init `offerAlpn`, `useHandshakeBuffer`, `useTrafficSecretStorage`,
+  `usePeerCertificateBuffer`, `setCredentials`, and `setCertificateChain`
+  methods are gone. Pinned wrappers that cannot address their storage during
+  `init` call `bindStorage` once after placement. `startWithPsk(out, offer)`
+  takes `PskStart.resumption` or `PskStart.external`; resumption early data uses
+  `EarlyDataOffer` instead of a boolean, and `startWithExternalPsk` is gone.
+  The record engine now delegates protocol, transcript, and key-schedule state
+  to `handshake_core.Client`, whose phase union also backs the record adapter
+  (#242).
+- **Breaking:** Client handshake error aliases include the core protocol error
+  set. `errors.classify` and `alert.alertForHandshakeError` cover the added
+  level, queue, key-retention, and ticket-encoding failures explicitly.
+- Client `processServerHello`, `processHelloRetryRequest`, `processFlight`, and
+  `handleRecord` are transactional. In particular, a client Finished encoding
+  failure rolls back the entire inbound server flight so the caller can retry
+  with a larger output buffer (#242).
+
+- **Breaking:** `ClientHandshake.Event`, `ReceiveEvent`, `KeyUpdateEvent`, and
+  `AlertError` are aliases of the shared definitions in `tls.handshake`, so the
+  client, the server, and `EstablishedSession` publish one event shape. A
+  switch over `ServerHandshake.Event` or `ServerHandshake.ReceiveEvent` must
+  now carry a `.new_session_ticket` arm — tickets are server-issued, so a
+  server never produces one — and `ClientHandshake.AlertError` gained
+  `error.BufferTooShort`.
+- **Breaking:** `tls.client_hello` exposes four encoders and one parser instead
+  of a telescopic ladder. `encode(out, params)`, `encodedLen(params)`,
+  `encodeWithPsk(out, params, psk)`, `encodeRetry(out, retry_params)`, and
+  `parse(msg, opts)` replace `encodeWithP256`, `encodeWithP256P384`,
+  `encodeWithKem`, `encodeWithHybridGroups`,
+  `encodeWithHybridGroupsAndExtensions`, `encodeWithPskAndHybridGroups`,
+  `encodeRetryAfterHrr`, `encodeRetryAfterHrrWithHybrid`,
+  `encodeRetryAfterHrrWithHybridAndPsk`, `encodedLenWithP256`,
+  `encodedLenWithP256P384`, and `parseWithExtensions`. Capabilities travel in
+  `EncodeParams`, `PskParams`, and `RetryParams`, so a new knob no longer adds a
+  function. `parse` now takes `ParseOptions`, which was already available as
+  `parseWithExtensions`; callers pass `.{}` for the previous `parse`.
+  `encodeWithPsk` takes `EarlyDataOffer` (`none`/`offer`) instead of an
+  `offer_early_data: bool`, and `encodeRetry` returns `PskEncodeResult` so a
+  retry binder can be patched.
+- **Breaking:** `tls.certificate` has one Certificate encoder and one
+  CertificateVerify verifier. `encode(out, request_context, certs_der)` and
+  `encodedLen(request_context, certs_der)` replace `encode`,
+  `encodeWithRequestContext`, `encodedLen`, and
+  `encodedLenWithRequestContext`; a server Certificate passes `&.{}` because
+  its request_context is empty. `verifyCertificateVerify(role, msg, pub_key,
+  transcript_hash, offered_schemes)` replaces `verifyServerSignature`,
+  `verifyServerSignatureWithSchemes`, `verifyClientSignature`, and
+  `verifyClientSignatureWithSchemes`; `role` is `tls.certificate.Role`
+  (`.client` or `.server`) and selects the RFC 8446 §4.4.3 context string,
+  while a null `offered_schemes` skips the offered-scheme filter. The
+  `tls.certificate_chain` encoder takes the same `request_context` and no
+  longer has a separate `encodeWithRequestContext`.
+- **Breaking:** `tls.capabilities` now publishes one `Profile` row per backend
+  instead of a dozen named `bool` constants. `supportsServerX25519`,
+  `supportsServerP256`, `supportsServerP384`, `supportsClientP384`,
+  `supportsServerX25519Mlkem768`, `supportsClientHybridGroup`, and
+  `supportsServerHybridGroup` are gone; call `supportsGroup(role, group)` and
+  `supportsHybridGroup(role, group)` instead.
+- The crypto provider backends moved to `baskingspot/crypto`, which `tls`
+  depends on. `zig fetch --save` resolves it automatically; an existing
+  `pkg-config` setup needs no change.
+- **Breaking:** A known PSK identity whose binder does not verify now aborts
+  the handshake with `error.InvalidPskBinder` (`decrypt_error`) instead of
+  falling through to certificates, and `ServerHandshake.selectPsk` returns
+  that error instead of `null`. RFC 8446 §4.2.11.2 requires the abort, and
+  it applies to resumption tickets as well as external PSKs. A bad first
+  known binder also aborts rather than trying a later identity (#227).
 - **Breaking:** The default `-Dcrypto` value is `native`. Default builds need no
   libcrypto headers or library. Native is for development and iteration, not
   production. No performance measurement against libcrypto or independent
   security review exists for native. Production builds must select
   `-Dcrypto=openssl` or `-Dcrypto=aws-lc`. `-Dcrypto=auto` remains available for
   libcrypto header detection. Native does not support RSA signing, encrypted
-  PEM, or ML-KEM-1024. A native server needs an ECDSA P-256 or P-384 credential.
-  Native loads Ed25519 keys and verifies Ed25519 chain signatures, but it does not support
-  Ed25519 CertificateVerify (#199).
+  PEM, or ML-KEM-1024. A native server needs an ECDSA P-256/P-384 or Ed25519
+  credential. Native loads Ed25519 keys, verifies Ed25519 chain signatures, and
+  signs and verifies Ed25519 CertificateVerify (#199, #237).
 - Certificates issued by an RSASSA-PSS SubjectPublicKeyInfo key now fail with
   `error.CertificateSignatureAlgorithmUnsupported`. The `rsa_pss_pss_*` schemes
   and RFC 4055 §3.3 parameter validation remain unsupported instead of using
@@ -36,11 +388,31 @@ All notable changes to tls are recorded here. The format follows
   (`src/crypto/backend.zig`): FIPS 204 pure-mode verification with the empty
   context for ML-DSA-44/65/87 from raw public-key bytes on every backend,
   ported from baskingspot/crypto `b718b53`. Signing is not included.
+- `tls.handshake` is exported: the event types, error sets, and connected
+  record-path helpers the client, the server, and `EstablishedSession` share.
+  `tls.handshake.NewSessionTicket` names the type the `new_session_ticket`
+  event arm carries; `ClientHandshake.NewSessionTicket` stays as an alias.
+- `tls.p384.KeyPair.fromSecret` builds a P-384 keypair from a caller-supplied
+  scalar, matching `tls.p256.KeyPair.fromSecret` (#125).
+- Native builds register `zig build bench`, including AES-256-GCM seal/open rows
+  at 4 KiB and 16 KiB, without linking libcrypto.
 - Clients advertise and accept `rsa_pss_rsae_sha256/384/512` in
   `signature_algorithms_cert` on libcrypto and native backends. PSS-signed
   certificate chains can now complete handshakes (#219).
 - Servers that request client certificates now accept PSS-signed chains through
   the default certificate policy (#219).
+
+### Removed
+
+- `tls.x25519.toProvider`, `tls.p256.toProvider`, and `tls.p384.toProvider`.
+  Nothing in the tree called them; a negotiated group is already an `EcCurve`
+  value, and a keypair is built from the curve type.
+
+### Fixed
+
+- AEAD decryption securely zeroes the whole output slice on authentication failure
+  on every backend. Exact in-place decryption remains supported. Partial input/output
+  overlap returns `error.InputAliasesOutput` without modifying either slice.
 
 ## [0.4.6] - 2026-11-23
 

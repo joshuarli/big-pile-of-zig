@@ -489,7 +489,7 @@ fn drain(io_w: *Io.Writer, data: []const []const u8, splat: usize) Io.Writer.Err
 }
 
 test "blank_devices leaves the device fields NUL except on a device" {
-    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    var out: Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
     var w: Writer = .init(&out.writer, &.{}, .{ .format = .gnu, .blocking_factor = 1, .checksum = .nul, .blank_devices = true });
     const long: [101]u8 = @splat('d');
@@ -511,7 +511,7 @@ test "blank_devices leaves the device fields NUL except on a device" {
 }
 
 test "the device fields are octal zeros by default" {
-    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    var out: Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
     var w: Writer = .init(&out.writer, &.{}, .{ .format = .gnu });
     try w.add(.{ .entry = .{ .name = "a" } }, "");

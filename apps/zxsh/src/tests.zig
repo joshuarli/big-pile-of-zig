@@ -2879,6 +2879,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "let xs = [b\"\"\"abc\"\"\"]\n",
         "match 1 {\n}\n",
         "run printf @g\"*.txt\"\n",
+        "let args = [\"printf\", \"ready\"]\nlet rows = run.stream @args\n",
         "type Plugin = module {\n  proc run()\n}\n",
         "run.stream --text ls\n",
         "let x = fp\"\"\"abc\"\"\"\n",
@@ -3177,7 +3178,7 @@ test "an assignment retains its refusal when its root type was refused" {
 test "generic schema arguments are named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "let value: Any = 1\nlet _ = value.require(Union[Str, Int])?\n", .run)) {
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "let value: Any = 1\nlet _ = value.require(Result[Int])?\n", .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
@@ -3682,6 +3683,7 @@ test "run.bytes and run --timeout= prepare, and a refused part of run.bytes name
         .rejected => return error.TestUnexpectedResult,
     };
     const cases = [_]struct { source: []const u8, message: []const u8, code: []const u8 = "zxsh.unsupported" }{
+        .{ .source = "let direct = [[7]].get(0)\nprint direct?[0]\n", .message = "`?` after a command is not supported by zxsh yet" },
         .{ .source = "let out = run.bytes cat 2>&1\n", .message = "`run` is not supported by zxsh yet" },
         .{ .source = "let out = run.bytes --timeout=$limit true\n", .message = "`run` is not supported by zxsh yet" },
         .{ .source = "let out = run.bytes\n", .message = "expected command argument", .code = "parse.expected-command-arg" },
@@ -6864,6 +6866,17 @@ test "the verifier rejects unsigned list checks on other item types" {
     const check = m.find(0, .require_uint_list);
     m.code[check].b = m.code[m.find(0, .list_new)].a;
     try expectRejected(arena, m.program(), "bad require_uint_list");
+}
+
+test "the verifier rejects filesystem entry checks on other item types" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let text = [\"x\"]\nlet entries: List[FsEntry] = []\n");
+    var m = try Mutable.init(arena, p);
+    const check = m.find(0, .require_fs_entry_list);
+    m.code[check].a = m.code[m.find(0, .list_new)].a;
+    try expectRejected(arena, m.program(), "bad require_fs_entry_list");
 }
 
 test "the verifier rejects unsigned schema propagation outside Result functions" {
@@ -11457,16 +11470,16 @@ test "explicit-file nested xsht tests prepare while unsupported tooling forms ar
     };
 }
 
-test "a CodecError variant pattern is refused while codec failures still match by message" {
+test "list patterns around codec error variants remain unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const refused = "if let Err(CodecError.Encoding {input_path: actual, ..}) = csv.read(p\"x.csv\") {\n  print \"no\"\n}\n";
+    const refused = "if let [Err(CodecError.Encoding {input_path: actual, ..})] = [csv.read(p\"x.csv\")] {\n  print \"no\"\n}\n";
     switch (try zxsh.prepare(arena, "t.xsh", refused, .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
-            try testing.expectEqualStrings("a `CodecError` variant pattern is not supported by zxsh yet", r.diagnostics[0].message);
+            try testing.expectEqualStrings("this list pattern binding is not supported by zxsh yet", r.diagnostics[0].message);
         },
     }
     switch (try zxsh.prepare(arena, "t.xsh", "if let Err(e) = csv.read(p\"x.csv\") {\n  print $e.message\n}\n", .run)) {

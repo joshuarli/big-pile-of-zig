@@ -12,7 +12,7 @@ const stdx = @import("stdx");
 const assert = std.debug.assert;
 const testing = std.testing;
 
-const backend = @import("crypto/backend.zig");
+const backend = @import("crypto");
 const CipherSuite = @import("cipher_suite.zig").CipherSuite;
 const memx = @import("memx.zig");
 
@@ -53,6 +53,7 @@ pub const Error = error{
     AuthenticationFailed,
     AeadSetupFailed,
     AeadEncryptFailed,
+    InputAliasesOutput,
     SliceLengthMismatch,
 };
 
@@ -108,10 +109,9 @@ pub const Aead = union(CipherSuite) {
     /// `plaintext` must be the same length as `ciphertext`.
     ///
     /// Returns `error.AuthenticationFailed` if the tag does not verify.
-    /// On failure the `plaintext` buffer contains backend-owned failure output:
-    /// some backends leave unauthenticated plaintext, while others zero the
-    /// buffer. Callers at the RecordLayer level treat the buffer as poisoned and
-    /// must not inspect it after this error.
+    /// Exact in-place decryption is supported. Any other input/output overlap
+    /// returns `error.InputAliasesOutput`. On authentication failure, the whole
+    /// `plaintext` output slice is securely zeroed. Argument errors leave it unchanged.
     pub fn decrypt(
         self: Aead,
         ctx: *Context,
@@ -127,6 +127,14 @@ pub const Aead = union(CipherSuite) {
     }
 };
 
+fn toProvider(suite: CipherSuite) backend.AeadAlgorithm {
+    return switch (suite) {
+        .aes_128_gcm_sha256 => .aes_128_gcm,
+        .aes_256_gcm_sha384 => .aes_256_gcm,
+        .chacha20_poly1305_sha256 => .chacha20_poly1305,
+    };
+}
+
 pub const Context = struct {
     suite: CipherSuite,
     inner: backend.aead.Context,
@@ -134,7 +142,7 @@ pub const Context = struct {
     pub fn init(aead: Aead) Error!Context {
         return .{
             .suite = aead.suite(),
-            .inner = try backend.aead.init(aead.suite(), aead.keyBytes()),
+            .inner = try backend.aead.init(toProvider(aead.suite()), aead.keyBytes()),
         };
     }
 
@@ -173,7 +181,8 @@ test "decrypt: rejects mismatched plaintext and ciphertext lengths" {
     const plaintext: [16]u8 = @splat(0x42);
 
     var ciphertext: [plaintext.len]u8 = undefined;
-    var backing: [64]u8 = @splat(0);
+    const initial: [64]u8 = @splat(0xa5);
+    var backing = initial;
     var tag: Tag = undefined;
     const aead: Aead = .{ .aes_128_gcm_sha256 = key };
     var ctx: Context = try .init(aead);
@@ -184,6 +193,7 @@ test "decrypt: rejects mismatched plaintext and ciphertext lengths" {
         error.SliceLengthMismatch,
         aead.decrypt(&ctx, backing[0..1], &ciphertext, &tag, "", &npub),
     );
+    try testing.expectEqualSlices(u8, &initial, &backing);
 }
 
 test "Aes128Gcm: encrypt/decrypt round-trip" {

@@ -325,7 +325,8 @@ pub fn objectField(self: *Stringify, key: []const u8) Error!void {
 /// See also `objectField`.
 pub fn objectFieldRaw(self: *Stringify, quoted_key: []const u8) Error!void {
     if (build_mode_has_safety) assert(self.raw_streaming_mode == .none);
-    assert(quoted_key.len >= 2 and quoted_key[0] == '"' and quoted_key[quoted_key.len - 1] == '"'); // quoted_key should be "quoted".
+    assert(quoted_key.len >= 2);
+    assert(quoted_key[0] == '"' and quoted_key[quoted_key.len - 1] == '"'); // quoted_key should be "quoted".
     try self.objectFieldStart();
     try self.writer.writeAll(quoted_key);
     self.next_punctuation = .colon;

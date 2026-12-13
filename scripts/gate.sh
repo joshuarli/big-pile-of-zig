@@ -21,7 +21,7 @@ packages=
 case "$milestone" in
     M0)
         consumers="h2-tls"
-        packages="http stdx tls zio"
+        packages="http stdx tls crypto zio"
         ;;
     M1)
         consumers="fs-tool supervisor transformer"
@@ -33,7 +33,7 @@ case "$milestone" in
         ;;
     M3)
         consumers="downloader"
-        packages="archive compress digest extract fastmem http net rootfs stdx tls trust zio"
+        packages="archive compress digest extract fastmem http net rootfs stdx tls crypto trust zio"
         TLS_INTEROP_PYTHON=$(command -v "${TLS_INTEROP_PYTHON:-python3.15}") || {
             echo 'gate M3: Rustls Python 3.15 is required' >&2
             exit 2
@@ -47,7 +47,7 @@ case "$milestone" in
     Z0)
         # The product is zxsh itself, built from its exported closure.
         consumers="zxsh"
-        packages="archive compress cpio datetime digest fastmem http ini json net patch posix-regex process regex rootfs sqlite sqlite3 ssh stdx text tls trust walk zio zxsh"
+        packages="archive compress cpio datetime digest fastmem http ini json net patch posix-regex process regex rootfs sqlite sqlite3 ssh stdx sys text tls crypto trust walk zio zxsh"
         ;;
 esac
 

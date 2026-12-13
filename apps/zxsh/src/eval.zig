@@ -41,9 +41,14 @@ const linux_net_constants = @import("linux_net_constants.zig");
 const host_scalar = @import("host_scalar.zig");
 const host_shlex = @import("host_shlex.zig");
 const host_mime = @import("host_mime.zig");
+const host_elf = @import("host_elf.zig");
 const patch_lib = @import("patch");
 const ini_lib = @import("ini");
+const yaml_lib = @import("yaml").xsh;
+const toml_lib = @import("toml");
 const host_csv = @import("host_csv.zig");
+const codec_sequence = @import("host_codec_sequence.zig");
+const BoundedWriter = @import("stdx").BoundedWriter;
 const digest_lib = @import("digest");
 const host_dns = @import("host_dns.zig");
 const test_mock = @import("test_mock.zig");
@@ -62,6 +67,7 @@ const diag = @import("diag.zig");
 const textdiff = @import("textdiff.zig");
 const table = @import("table.zig");
 const ir = @import("ir.zig");
+const BinaryOp = @import("ast.zig").BinaryOp;
 const loader = @import("loader.zig");
 const cli = @import("cli.zig");
 const cli_schema = @import("cli_schema.zig");
@@ -476,6 +482,10 @@ pub const shutdown = struct {
     fn requested() bool {
         return primary.load(.acquire) != 0;
     }
+
+    fn escalated() bool {
+        return escalation.load(.acquire) != 0;
+    }
 };
 
 /// Relays a shutdown signal to a waited child's process group as XSH does:
@@ -707,14 +717,21 @@ const SshSession = struct {
     refs: std.atomic.Value(u32),
     connection: ?*ssh_client.Connection,
     owner: *const Machine,
-    busy: std.atomic.Value(bool) = .init(false),
+    busy: std.Io.Mutex = .init,
 
     fn acquire(session: *SshSession) bool {
-        return session.busy.cmpxchgStrong(false, true, .acquire, .monotonic) == null;
+        return session.busy.tryLock();
     }
 
-    fn releaseUse(session: *SshSession) void {
-        session.busy.store(false, .release);
+    fn releaseUse(session: *SshSession, io: std.Io) void {
+        session.busy.unlock(io);
+    }
+
+    fn closeAcquired(session: *SshSession) bool {
+        const connection = session.connection orelse return false;
+        session.connection = null;
+        connection.destroy();
+        return true;
     }
 };
 
@@ -1115,10 +1132,32 @@ const StreamCursor = struct {
         directory: *DirectoryEntries,
         directory_snapshot: struct { entries: *ListObj, next: usize = 0 },
         archive: *ArchiveEntries,
+        codec_sequence: *CodecSequence,
         /// A stream that crossed into a multi-worker par-map stage; pulling
         /// it fails, as the stream belongs to another evaluator.
         foreign,
     },
+};
+
+const CodecSequence = struct {
+    operand: Slot,
+    format: codec_sequence.Format,
+    family: ir.Type,
+    input: union(enum) { memory: std.Io.Reader, file: std.Io.File.Reader } = undefined,
+    buffer: [8192]u8 = undefined,
+    yaml: ?yaml_lib.Stream = null,
+    frames: codec_sequence.Frames = .{},
+    columns: ?[][]const u8 = null,
+    items: usize = 0,
+    used: usize = 0,
+    reserve: usize = 0,
+
+    fn reader(sequence: *CodecSequence) *std.Io.Reader {
+        return switch (sequence.input) {
+            .memory => |*input| input,
+            .file => |*input| &input.interface,
+        };
+    }
 };
 
 const ArchiveEntries = struct {
@@ -2131,6 +2170,7 @@ const Machine = struct {
     shutdown_exit: ?u8 = null,
     hook_in_cleanup: bool = false,
     sleep_resume: ?struct { frame: usize, pc: u32, wake: std.Io.Clock.Timestamp } = null,
+    signal_capture: ?*SignalCapture = null,
     signal_hooks: [2]?struct { target: u32, span: u32, captures: []Slot } = @splat(null),
     hook_frame: ?usize = null,
     running_hook: ir.HookSignal = .interrupt,
@@ -2157,6 +2197,7 @@ const Machine = struct {
     }
 
     fn deinit(self: *Machine) void {
+        if (self.signal_capture) |capture| capture.restore();
         while (self.frames.items.len != 0) self.popFrame();
         for (self.cleanups.items) |cleanup| self.releaseCleanup(cleanup);
         if (self.interrupted_command) |*command| self.stopHandle(command, @intFromEnum(std.posix.SIG.TERM), handle_release_grace_ms);
@@ -2455,6 +2496,10 @@ const Machine = struct {
                     self.heap.destroy(entries);
                 },
                 .directory_snapshot => |snapshot| self.release(.{ .list = snapshot.entries }),
+                .codec_sequence => |sequence| {
+                    self.closeCodecSequence(stream);
+                    self.heap.destroy(sequence);
+                },
                 .archive => |entries| {
                     entries.listing.deinit();
                     self.heap.destroy(entries);
@@ -2690,7 +2735,10 @@ const Machine = struct {
         const failure = try self.heap.create(ResultFailure);
         errdefer self.heap.destroy(failure);
         failure.* = .{ .detail = .{ .text = owned_message.str }, .kind_label = kind, .payload_span = payload_span, .refs = 1 };
-        if (kind) |name| if (std.mem.eql(u8, name, "not-found")) failure.facets.insert(.not_found);
+        if (kind) |name| {
+            if (std.mem.eql(u8, name, "not-found")) failure.facets.insert(.not_found);
+            if (std.mem.eql(u8, name, "timeout")) failure.facets.insert(.timeout);
+        }
         return .{ .result_fail = failure };
     }
 
@@ -2719,9 +2767,14 @@ const Machine = struct {
 
     fn namedFailureLabel(self: *Machine, value: *const TypedError) Error![]const u8 {
         const identity: ErrorVariantIdentity = .{ .family = value.family, .variant = value.variant };
-        if (self.named_failure_labels.get(identity)) |label| return label;
         const family = self.p.types[@intFromEnum(value.family)].error_family;
         const variant = family.variants[value.variant];
+        for (variant.fields, value.fields) |field, payload| {
+            if (field.ty == .str and std.mem.eql(u8, field.name, "kind")) {
+                return self.arena.dupe(u8, payload.str.bytes);
+            }
+        }
+        if (self.named_failure_labels.get(identity)) |label| return label;
         const label = try std.fmt.allocPrint(self.arena, "{s}.{s}", .{ family.name, variant.name });
         try self.named_failure_labels.put(self.arena, identity, label);
         return label;
@@ -3125,8 +3178,9 @@ const Machine = struct {
             },
             .ssh_session => |session| blk: {
                 if (!self.shares_resources and !self.inherits(session.owner)) {
-                    if (session.connection) |connection| connection.destroy();
-                    session.connection = null;
+                    session.busy.lockUncancelable(self.host.io);
+                    defer session.releaseUse(self.host.io);
+                    _ = session.closeAcquired();
                 }
                 break :blk share(value);
             },
@@ -3464,6 +3518,54 @@ const Machine = struct {
         return self.successValue(try self.ownStr(try output.toOwnedSlice()));
     }
 
+    fn elfTextList(self: *Machine, texts: []const []const u8) Error!Slot {
+        const list = try self.newList(&.{}, texts.len);
+        errdefer self.release(.{ .list = list });
+        for (texts) |text| list.items.appendAssumeCapacity(try self.ownStr(try self.heap.dupe(u8, text)));
+        return .{ .list = list };
+    }
+
+    fn elfInspect(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const host = try self.scopedPath(args.path(0));
+        defer host.deinit(self.heap);
+        const bytes = std.Io.Dir.cwd().readFileAlloc(self.host.io, host.bytes, scratch, .unlimited) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return self.stdinFailureAs(err, "elf-read", span),
+        };
+        const info = switch (try host_elf.inspect(scratch, bytes)) {
+            .info => |info| info,
+            .malformed => |message| return self.failureValue(message, "elf-malformed", span),
+        };
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(result_type).result).record;
+        const tag_fields = view.desc(view.desc(fields[1].ty).list).record;
+        const tags = try self.newList(&.{}, info.dynamic_tags.items.len);
+        defer self.release(.{ .list = tags });
+        for (info.dynamic_tags.items) |tag| {
+            const name = try self.ownStr(try self.heap.dupe(u8, tag.tag));
+            defer self.release(name);
+            const values = [_]Slot{ name, .{ .int = tag.value } };
+            tags.items.appendAssumeCapacity(.{ .record = try self.newRecord(tag_fields, &values) });
+        }
+        var values: [13]Slot = undefined;
+        var count: usize = 0;
+        defer for (values[0..count]) |value| self.release(value);
+        values[count] = try self.ownStr(try self.heap.dupe(u8, info.class)); count += 1;
+        values[count] = share(.{ .list = tags }); count += 1;
+        values[count] = try self.ownStr(try self.heap.dupe(u8, info.endian)); count += 1;
+        values[count] = try self.elfTextList(info.flags.items); count += 1;
+        values[count] = try self.ownStr(try self.heap.dupe(u8, info.interpreter)); count += 1;
+        values[count] = try self.ownStr(try self.heap.dupe(u8, info.machine)); count += 1;
+        values[count] = try self.elfTextList(info.needed.items); count += 1;
+        values[count] = try self.ownStr(try self.heap.dupe(u8, info.os_abi)); count += 1;
+        values[count] = share(args.get(0).?); count += 1;
+        values[count] = try self.ownStr(try self.heap.dupe(u8, info.rpath)); count += 1;
+        values[count] = try self.ownStr(try self.heap.dupe(u8, info.runpath)); count += 1;
+        values[count] = try self.ownStr(try self.heap.dupe(u8, info.soname)); count += 1;
+        values[count] = try self.ownStr(try self.heap.dupe(u8, info.kind)); count += 1;
+        return self.successValue(.{ .record = try self.newRecord(fields, &values) });
+    }
+
     fn diffUnified(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
         const context = args.optionalInt(2) orelse 3;
         if (context < 0) return self.failureValue("context cannot be negative", "diff", span);
@@ -3556,6 +3658,318 @@ const Machine = struct {
         return .{ .record = try self.newRecord(view.desc(view.present(result_type)).record, &values) };
     }
 
+    fn tomlCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        switch (call) {
+            .toml_decode => return self.tomlDecode(scratch, args.get(0).?.str.bytes, span),
+            .toml_encode => return self.tomlEncode(scratch, args.get(0).?, span),
+            .toml_declared_keys => return self.tomlKeys(scratch, args.get(0).?.str.bytes, args.get(1), span),
+            .toml_read => {
+                const text = switch (try self.readCodecText(scratch, args.path(0), span)) {
+                    .text => |text| text,
+                    .failed => |failed| return failed,
+                };
+                return self.tomlDecode(scratch, text, span);
+            },
+            .toml_write => {
+                const encoded = try self.tomlEncode(scratch, args.get(1).?, span);
+                if (encoded != .result_ok) return encoded;
+                defer self.release(encoded);
+                if (!args.flag(2, false)) switch (hostStat(-1, try self.hostPath(scratch, args.path(0)), false)) {
+                    .stat => return self.pathFailure("fs-write", error.PathAlreadyExists, args.path(0), span),
+                    .errno => {},
+                };
+                return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, false, span);
+            },
+            else => unreachable,
+        }
+    }
+
+    fn tomlFailure(self: *Machine, diagnostic: *const toml_lib.Diagnostics, span: u32) Error!Slot {
+        const kind: []const u8 = switch (diagnostic.kind) {
+            .syntax => "CodecError.Syntax",
+            .duplicate_key => "CodecError.DuplicateKey",
+            .overflow => "CodecError.Overflow",
+            .limit => "CodecError.Limit",
+            .unsupported_value => "CodecError.UnsupportedValue",
+        };
+        return self.failureValue(diagnostic.message(), kind, span);
+    }
+
+    const TomlDocument = union(enum) { document: toml_lib.Document, failed: Slot };
+
+    fn tomlDocument(self: *Machine, scratch: std.mem.Allocator, text: []const u8, span: u32) Error!TomlDocument {
+        var diagnostic: toml_lib.Diagnostics = .empty;
+        var events = toml_lib.parseToEvents(scratch, text, .{}, &diagnostic) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            return .{ .failed = try self.tomlFailure(&diagnostic, span) };
+        };
+        defer events.deinit();
+        toml_lib.checkXshPolicy(text, events.items.items, &diagnostic) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            return .{ .failed = try self.tomlFailure(&diagnostic, span) };
+        };
+        const document = toml_lib.parseFromSliceLeaky(scratch, text, .{ .diagnostics = &diagnostic }) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            return .{ .failed = try self.tomlFailure(&diagnostic, span) };
+        };
+        return .{ .document = document };
+    }
+
+    fn tomlSlot(self: *Machine, value: toml_lib.Value) Error!Slot {
+        return switch (value) {
+            .string => |v| self.ownStr(try self.heap.dupe(u8, v)),
+            .integer => |v| .{ .int = v },
+            .float => |v| .{ .float = v },
+            .boolean => |v| .{ .boolean = v },
+            .datetime => unreachable,
+            .array => |array| blk: {
+                const list = try self.newList(&.{}, array.items.items.len);
+                errdefer self.release(.{ .list = list });
+                for (array.items.items) |item| list.items.appendAssumeCapacity(try self.tomlSlot(item));
+                break :blk .{ .list = list };
+            },
+            .table => |toml_table| blk: {
+                var entries: std.ArrayList(JsonEntry) = .empty;
+                defer entries.deinit(self.heap);
+                defer for (entries.items) |entry| self.release(entry.value);
+                var it = toml_table.iterator();
+                while (it.next()) |entry| {
+                    const item = try self.tomlSlot(entry.value_ptr.*);
+                    errdefer self.release(item);
+                    try entries.append(self.heap, .{ .name = entry.key_ptr.*, .value = item });
+                }
+                break :blk .{ .record = try self.newJsonRecord(entries.items) };
+            },
+        };
+    }
+
+    fn tomlDecode(self: *Machine, scratch: std.mem.Allocator, text: []const u8, span: u32) Error!Slot {
+        const document = switch (try self.tomlDocument(scratch, text, span)) {
+            .document => |document| document,
+            .failed => |failed| return failed,
+        };
+        return self.successValue(try self.tomlSlot(document.root));
+    }
+
+    fn tomlKeys(self: *Machine, scratch: std.mem.Allocator, text: []const u8, path: ?Slot, span: u32) Error!Slot {
+        const document = switch (try self.tomlDocument(scratch, text, span)) {
+            .document => |document| document,
+            .failed => |failed| return failed,
+        };
+        var toml_table = document.root.table;
+        if (path) |segments| for (segments.list.items.items, 0..) |segment, index| {
+            const name = segment.str.bytes;
+            const child = toml_table.get(name);
+            if (child) |value| if (value == .table) {
+                toml_table = value.table;
+                continue;
+            };
+            const prefix = try scratch.alloc([]const u8, index + 1);
+            for (prefix, segments.list.items.items[0..prefix.len]) |*part, key| part.* = key.str.bytes;
+            const value_path = try std.mem.join(scratch, ".", prefix);
+            const message = if (child == null)
+                try std.fmt.allocPrint(scratch, "TOML table has no key `{s}`", .{name})
+            else
+                try std.fmt.allocPrint(scratch, "TOML key `{s}` is not a table", .{name});
+            return self.contextualCodecError(.Schema, .{ .format = "toml" }, .{ .value_path = value_path }, message, span);
+        };
+        const list = try self.newList(&.{}, toml_table.count());
+        errdefer self.release(.{ .list = list });
+        var it = toml_table.iterator();
+        while (it.next()) |entry| list.items.appendAssumeCapacity(try self.ownStr(try self.heap.dupe(u8, entry.key_ptr.*)));
+        return self.successValue(.{ .list = list });
+    }
+
+    fn tomlValue(scratch: std.mem.Allocator, value: Slot, depth: usize, unsupported: *?[]const u8) error{ OutOfMemory, Limit, NonStringKey, UnsupportedSlot, Null }!toml_lib.Value {
+        if (depth > 127) return error.Limit;
+        return switch (value) {
+            .none => error.Null,
+            .boolean => |v| .{ .boolean = v },
+            .int => |v| .{ .integer = v },
+            .float => |v| .{ .float = v },
+            .str => |v| .{ .string = v.bytes },
+            .list => |v| blk: {
+                const array = try scratch.create(toml_lib.Array);
+                array.* = .init(.list);
+                for (v.items.items) |item| try array.append(scratch, try tomlValue(scratch, item, depth + 1, unsupported));
+                if (array.items.items.len != 0) {
+                    var tables = true;
+                    for (array.items.items) |item| if (item != .table) { tables = false; break; };
+                    if (tables) array.kind = .tables;
+                }
+                break :blk .{ .array = array };
+            },
+            .record, .map => blk: {
+                if (value == .map) for (value.map.items.items, 0..) |item, index| {
+                    if (index % 2 == 0 and item != .str) return error.NonStringKey;
+                };
+                var entries: std.ArrayList(JsonEntry) = .empty;
+                var fields = RecordFields.of(value);
+                while (fields.next()) |entry| try entries.append(scratch, .{ .name = entry.name, .value = entry.value });
+                std.mem.sort(JsonEntry, entries.items, {}, JsonEntry.less);
+                const toml_table = try scratch.create(toml_lib.Table);
+                toml_table.* = .empty;
+                for (entries.items) |entry| try toml_table.entries.put(scratch, entry.name, try tomlValue(scratch, entry.value, depth + 1, unsupported));
+                break :blk .{ .table = toml_table };
+            },
+            else => {
+                unsupported.* = slotTypeName(value);
+                return error.UnsupportedSlot;
+            },
+        };
+    }
+
+    fn tomlEncode(self: *Machine, scratch: std.mem.Allocator, value: Slot, span: u32) Error!Slot {
+        var unsupported: ?[]const u8 = null;
+        const input = tomlValue(scratch, value, 0, &unsupported) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Limit => return self.failureValue("codec nesting exceeds 127", "CodecError.Limit", span),
+            error.Null => return self.failureValue("TOML cannot represent Null or Bytes", "CodecError.UnsupportedValue", span),
+            error.NonStringKey => return self.failureValue("JSON objects require Str map keys", "CodecError.UnsupportedValue", span),
+            error.UnsupportedSlot => return self.failureValue(try std.fmt.allocPrint(scratch, "{s} is not representable in toml", .{unsupported.?}), "CodecError.UnsupportedValue", span),
+        };
+        var output: std.Io.Writer.Allocating = .init(scratch);
+        toml_lib.stringifyXsh(input, &output.writer) catch |err| switch (err) {
+            error.WriteFailed => return error.OutOfMemory,
+            error.NotATable => return self.failureValue("TOML documents must be tables", "CodecError.UnsupportedValue", span),
+            error.NestingTooDeep => return self.failureValue("codec nesting exceeds 127", "CodecError.Limit", span),
+        };
+        return self.successValue(try self.ownStr(try self.heap.dupe(u8, output.written())));
+    }
+
+    fn yamlCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        switch (call) {
+            .yaml_decode => return self.yamlDecode(scratch, args.get(0).?.str.bytes, span),
+            .yaml_encode => return self.yamlEncode(scratch, args.get(0).?, span),
+            .yaml_read => {
+                const text = switch (try self.readCodecText(scratch, args.path(0), span)) {
+                    .text => |text| text,
+                    .failed => |failed| return failed,
+                };
+                return self.yamlDecode(scratch, text, span);
+            },
+            .yaml_write => {
+                const encoded = try self.yamlEncode(scratch, args.get(1).?, span);
+                if (encoded != .result_ok) return encoded;
+                defer self.release(encoded);
+                if (!args.flag(2, false)) switch (hostStat(-1, try self.hostPath(scratch, args.path(0)), false)) {
+                    .stat => return self.pathFailure("fs-write", error.PathAlreadyExists, args.path(0), span),
+                    .errno => {},
+                };
+                return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, false, span);
+            },
+            else => unreachable,
+        }
+    }
+
+    fn yamlDecode(self: *Machine, scratch: std.mem.Allocator, text: []const u8, span: u32) Error!Slot {
+        var diagnostic: yaml_lib.Diagnostics = .{};
+        const value = yaml_lib.decode(scratch, text, .{}, &diagnostic) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            const kind: []const u8 = switch (diagnostic.kind) {
+                .syntax => "CodecError.Syntax",
+                .encoding => "CodecError.Encoding",
+                .duplicate_key => "CodecError.DuplicateKey",
+                .unsupported_value => "CodecError.UnsupportedValue",
+                .overflow => "CodecError.Overflow",
+                .limit => "CodecError.Limit",
+                .io => "CodecError.Io",
+            };
+            return self.failureValue(diagnostic.message, kind, span);
+        };
+        return self.successValue(try self.yamlSlot(value));
+    }
+
+    fn yamlSlot(self: *Machine, value: yaml_lib.Value) Error!Slot {
+        return switch (value) {
+            .null => .none,
+            .bool => |v| .{ .boolean = v },
+            .integer => |v| .{ .int = v },
+            .float => |v| .{ .float = v },
+            .string => |v| self.ownStr(try self.heap.dupe(u8, v)),
+            .bytes => |v| .{ .bytes = (try self.ownStr(try self.heap.dupe(u8, v))).str },
+            .sequence => |items| blk: {
+                const list = try self.newList(&.{}, items.len);
+                errdefer self.release(.{ .list = list });
+                for (items) |item| list.items.appendAssumeCapacity(try self.yamlSlot(item));
+                break :blk .{ .list = list };
+            },
+            .mapping => |pairs| blk: {
+                var entries: std.ArrayList(JsonEntry) = .empty;
+                defer entries.deinit(self.heap);
+                defer for (entries.items) |entry| self.release(entry.value);
+                for (pairs) |pair| {
+                    const item = try self.yamlSlot(pair.value);
+                    errdefer self.release(item);
+                    try entries.append(self.heap, .{ .name = pair.key, .value = item });
+                }
+                break :blk .{ .record = try self.newJsonRecord(entries.items) };
+            },
+            .unsupported => unreachable,
+        };
+    }
+
+    fn yamlValue(scratch: std.mem.Allocator, value: Slot, depth: usize, unsupported: *?[]const u8) error{ OutOfMemory, Limit, NonStringKey, UnsupportedSlot }!yaml_lib.Value {
+        if (depth > 128) return error.Limit;
+        return switch (value) {
+            .none => .null,
+            .boolean => |v| .{ .bool = v },
+            .int => |v| .{ .integer = v },
+            .float => |v| .{ .float = v },
+            .str => |v| .{ .string = v.bytes },
+            .bytes => |v| .{ .bytes = v.bytes },
+            .list => |v| blk: {
+                const items = try scratch.alloc(yaml_lib.Value, v.items.items.len);
+                for (v.items.items, items) |item, *out| out.* = try yamlValue(scratch, item, depth + 1, unsupported);
+                break :blk .{ .sequence = items };
+            },
+            .record, .map => blk: {
+                if (value == .map) {
+                    for (value.map.items.items, 0..) |item, index| {
+                        if (index % 2 == 0 and item != .str) return error.NonStringKey;
+                    }
+                }
+                var pairs: std.ArrayList(yaml_lib.Value.Pair) = .empty;
+                var fields = RecordFields.of(value);
+                while (fields.next()) |entry| try pairs.append(scratch, .{ .key = entry.name, .value = try yamlValue(scratch, entry.value, depth + 1, unsupported) });
+                break :blk .{ .mapping = try pairs.toOwnedSlice(scratch) };
+            },
+            else => {
+                unsupported.* = slotTypeName(value);
+                return error.UnsupportedSlot;
+            },
+        };
+    }
+
+    fn yamlEncode(self: *Machine, scratch: std.mem.Allocator, value: Slot, span: u32) Error!Slot {
+        var output: BoundedWriter = .init(self.heap, std.math.maxInt(usize));
+        defer output.deinit();
+        if (try self.writeYamlDocument(scratch, value, &output, span)) |failure| return failure;
+        return self.successValue(try self.ownStr(try output.toOwnedSlice()));
+    }
+
+    fn yamlOutputError(self: *Machine, output: *const BoundedWriter, span: u32) Error!Slot {
+        if (output.allocation_failed) return error.OutOfMemory;
+        return self.failureValue("codec output exceeds 128 MiB", "CodecError.Limit", span);
+    }
+
+    fn writeYamlDocument(self: *Machine, scratch: std.mem.Allocator, value: Slot, output: *BoundedWriter, span: u32) Error!?Slot {
+        var unsupported: ?[]const u8 = null;
+        const input = yamlValue(scratch, value, 0, &unsupported) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Limit => return try self.failureValue("codec nesting exceeds 128", "CodecError.Limit", span),
+            error.NonStringKey => return try self.failureValue("JSON objects require Str map keys", "CodecError.UnsupportedValue", span),
+            error.UnsupportedSlot => return try self.failureValue(try std.fmt.allocPrint(scratch, "{s} is not representable in yaml", .{unsupported.?}), "CodecError.UnsupportedValue", span),
+        };
+        yaml_lib.encode(scratch, input, &output.writer) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.WriteFailed => return try self.yamlOutputError(output, span),
+            error.Limit => return try self.failureValue("codec output exceeds limit", "CodecError.Limit", span),
+            else => return try self.failureValue("value is not representable in yaml", "CodecError.UnsupportedValue", span),
+        };
+        return null;
+    }
+
     fn iniCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         switch (call) {
             .ini_decode => return self.iniDecode(scratch, args.get(0).?.str.bytes, span),
@@ -3590,17 +4004,20 @@ const Machine = struct {
             .csv_decode, .csv_read, .csv_encode => 1,
             else => 2,
         };
-        const delimiter = if (args.get(offset + 1)) |text| host_csv.parseDelimiter(text.str.bytes) orelse
-            return self.failureValue(host_csv.delimiter_message, "CodecError.Options", span) else ',';
+        const context: CodecContext = .{ .format = "csv", .path = if (call == .csv_read) args.get(0).? else .none };
+        const delimiter = if (args.get(offset + 1)) |text| host_csv.parseDelimiter(text.str.bytes) orelse {
+            if (call == .csv_read) return self.contextualCodecError(.Options, context, .{}, host_csv.delimiter_message, span);
+            return self.failureValue(host_csv.delimiter_message, "CodecError.Options", span);
+        } else ',';
         const headers = args.flag(offset, true);
         switch (call) {
             .csv_decode => return self.tableDecode(scratch, args.get(0).?.str.bytes, .csv, delimiter, headers, span),
             .csv_read => {
-                const text = switch (try self.readCodecText(scratch, args.path(0), span)) {
+                const text = switch (try self.readCodecTextWithContext(scratch, args.path(0), context, span)) {
                     .text => |text| text,
                     .failed => |failed| return failed,
                 };
-                return self.tableDecode(scratch, text, .csv, delimiter, headers, span);
+                return self.contextualCodecResult(try self.tableDecode(scratch, text, .csv, delimiter, headers, span), context, span);
             },
             .csv_encode, .csv_write => {
                 const columns: ?[]const []const u8 = if (args.get(offset + 2)) |list| blk: {
@@ -3627,41 +4044,379 @@ const Machine = struct {
         }
     }
 
-    const CodecFormat = enum { json, yaml, toml, ini, csv, tsv };
+    const CodecFormat = codec_sequence.Format;
+
+    const CodecContext = struct { format: []const u8, path: Slot = .none };
+
+    fn codecFamily(self: *const Machine) ir.Type {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        for (self.p.types, 0..) |_, index| {
+            const ty: ir.Type = @enumFromInt(index);
+            if (codec_sequence.isErrorFamily(view, ty)) return ty;
+        }
+        unreachable;
+    }
+
+    fn contextualCodecError(self: *Machine, kind: codec_sequence.Kind, context: CodecContext, location: codec_sequence.Location, message: []const u8, span: u32) Error!Slot {
+        return self.codecError(self.codecFamily(), kind, context.format, context.path, location, message, span);
+    }
+
+    fn contextualCodecResult(self: *Machine, value: Slot, context: CodecContext, span: u32) Error!Slot {
+        if (value != .result_fail or value.result_fail.typed != null) return value;
+        const name = value.result_fail.kindName();
+        if (!std.mem.startsWith(u8, name, "CodecError.")) return value;
+        const kind = std.meta.stringToEnum(codec_sequence.Kind, name["CodecError.".len..]) orelse return value;
+        defer self.release(value);
+        return self.contextualCodecError(kind, context, .{}, (try value.result_fail.detail.display(self.arena)).bytes, span);
+    }
+
+    fn codecError(self: *Machine, family: ir.Type, kind: codec_sequence.Kind, format: []const u8, path: Slot, place: codec_sequence.Location, message: []const u8, span: u32) Error!Slot {
+        const payload = try self.heap.alloc(Slot, 7);
+        @memset(payload, .none);
+        errdefer {
+            for (payload) |value| self.release(value);
+            self.heap.free(payload);
+        }
+        payload[0] = try self.ownStr(try self.heap.dupe(u8, message));
+        payload[1] = try self.ownStr(try self.heap.dupe(u8, format));
+        payload[2] = share(path);
+        for ([_]?usize{ place.line, place.column, place.offset }, payload[3..6]) |coordinate, *value| {
+            if (coordinate) |n| value.* = .{ .int = @intCast(n) };
+        }
+        if (place.item) |index| {
+            payload[6] = try self.ownStr(try std.fmt.allocPrint(self.heap, "[{d}]", .{index}));
+        } else if (place.value_path) |value_path| {
+            payload[6] = try self.ownStr(try self.heap.dupe(u8, value_path));
+        }
+        const typed = try self.heap.create(TypedError);
+        errdefer self.heap.destroy(typed);
+        typed.* = .{ .refs = 1, .family = family, .variant = @intFromEnum(kind), .fields = payload };
+        const failed = try self.heap.create(ResultFailure);
+        errdefer self.heap.destroy(failed);
+        failed.* = try self.typedErrorFailure(typed);
+        failed.payload_span = span;
+        self.release(.{ .typed_error = typed });
+        return .{ .result_fail = failed };
+    }
+
+    fn openCodecSequence(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const stream_type = switch (view.desc(result_type)) {
+            .result => |stream| stream,
+            .typed_result => |result| result.item,
+            else => unreachable,
+        };
+        const inner = view.desc(view.desc(stream_type).stream).typed_result.failure;
+        const name = args.get(0).?.str.bytes;
+        const input = args.get(1).?;
+        const path = if (call == .codec_read_all) input else .none;
+        const format = std.meta.stringToEnum(CodecFormat, name) orelse
+            return self.codecError(inner, .UnsupportedFormat, name, path, .{}, try std.fmt.allocPrint(scratch, "unsupported codec format `{s}`", .{name}), span);
+        if (!format.sequences()) return self.codecError(inner, .UnsupportedFormat, name, path, .{}, "format does not support this sequence operation", span);
+        const text = switch (input) {
+            .str => |str| str.bytes,
+            .bytes => |bytes| bytes.bytes,
+            .path => null,
+            else => unreachable,
+        };
+        if (text) |bytes| if (bytes.len > codec_sequence.input_limit)
+            return self.codecError(inner, .Limit, name, path, .{}, "codec input exceeds 64 MiB", span);
+        const opened = if (text == null) file: {
+            const host = try self.scopedPath(input.path.bytes);
+            defer host.deinit(self.heap);
+            break :file std.Io.Dir.cwd().openFile(self.host.io, host.bytes, .{}) catch |err|
+                return self.pathFailure("fs-read", err, input.path.bytes, span);
+        } else null;
+        const output: Slot = blk: {
+            errdefer if (opened) |file| file.close(self.host.io);
+            const state = try self.heap.create(CodecSequence);
+            errdefer self.heap.destroy(state);
+            const cursor = try self.heap.create(StreamCursor);
+            errdefer self.heap.destroy(cursor);
+            state.* = .{ .operand = share(input), .format = format, .family = inner };
+            errdefer self.release(state.operand);
+            state.input = if (opened) |file|
+                .{ .file = .initStreaming(file, self.host.io, &state.buffer) }
+            else
+                .{ .memory = .fixed(text.?) };
+            if (format == .yaml) state.yaml = .init(self.heap, state.reader(), .{});
+            errdefer if (state.yaml) |*yaml| yaml.deinit();
+            cursor.* = .{ .refs = 1, .origin = span, .source = .{ .codec_sequence = state } };
+            const limit_error = try self.codecStreamError(cursor, .Limit, .{ .item = codec_sequence.item_limit + 1 }, "codec stream resource limit exceeded", span);
+            defer self.release(limit_error);
+            state.reserve = codecItemCost(limit_error);
+            break :blk .{ .stream = cursor };
+        };
+        return self.successValue(output);
+    }
+
+    fn closeCodecSequence(self: *Machine, cursor: *StreamCursor) void {
+        if (cursor.finished) return;
+        const state = cursor.source.codec_sequence;
+        if (state.yaml) |*parser| parser.deinit();
+        if (state.input == .file) state.input.file.file.close(self.host.io);
+        if (state.columns) |columns| {
+            for (columns) |key| self.heap.free(key);
+            self.heap.free(columns);
+        }
+        self.release(state.operand);
+        cursor.finished = true;
+    }
+
+    fn codecStreamReadFailure(self: *Machine, cursor: *StreamCursor, span: u32) (Error || error{Failed})!Slot {
+        const state = cursor.source.codec_sequence;
+        const err = state.input.file.err.?;
+        defer self.closeCodecSequence(cursor);
+        if (err == error.Canceled) return error.Canceled;
+        var scratch = std.heap.ArenaAllocator.init(self.heap);
+        defer scratch.deinit();
+        const arena = scratch.allocator();
+        const path = try lossyUtf8(arena, state.operand.path.bytes);
+        const detail = try fileErrorDetail(arena, err);
+        const message = try std.fmt.allocPrint(arena, "{s}: {s}", .{ path, detail.message });
+        const failure = try self.failureValue(message, "fs-read", span);
+        defer self.release(failure);
+        failure.result_fail.errno = detail.errno;
+        return self.fail(.{ .result_failure = try self.propagatedFailure(failure.result_fail, span, null) });
+    }
+
+    fn codecStreamError(self: *Machine, cursor: *StreamCursor, kind: codec_sequence.Kind, location: codec_sequence.Location, message: []const u8, span: u32) Error!Slot {
+        const state = cursor.source.codec_sequence;
+        const path = if (state.operand == .path) state.operand else .none;
+        return self.codecError(state.family, kind, @tagName(state.format), path, location, message, span);
+    }
+
+    fn codecStreamLimit(self: *Machine, cursor: *StreamCursor, span: u32) Error!Slot {
+        defer self.closeCodecSequence(cursor);
+        return self.codecStreamError(cursor, .Limit, .{ .item = cursor.source.codec_sequence.items }, "codec stream resource limit exceeded", span);
+    }
+
+    fn nextCodecSequence(self: *Machine, cursor: *StreamCursor, span: u32) (Error || error{Failed})!Slot {
+        if (cursor.finished) return .none;
+        const state = cursor.source.codec_sequence;
+        var frame_arena = std.heap.ArenaAllocator.init(self.heap);
+        defer frame_arena.deinit();
+        const scratch = frame_arena.allocator();
+        if (state.yaml) |*parser| {
+            const item = (parser.nextAlloc(scratch) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                error.Io => return self.codecStreamReadFailure(cursor, span),
+                error.Limit => {
+                    state.items += 1;
+                    return self.codecStreamLimit(cursor, span);
+                },
+                else => unreachable,
+            }) orelse {
+                self.closeCodecSequence(cursor);
+                return .none;
+            };
+            state.items = item.index;
+            if (item.value) |value| return self.accountCodecItem(cursor, try self.successValue(try self.yamlSlot(value)), span);
+            const diagnostic = parser.diagnostic;
+            if (item.kind == .limit) return self.codecStreamLimit(cursor, span);
+            defer self.closeCodecSequence(cursor);
+            const kind: codec_sequence.Kind = switch (item.kind.?) {
+                .syntax => .Syntax,
+                .encoding => .Encoding,
+                .duplicate_key => .DuplicateKey,
+                .overflow => .Overflow,
+                .unsupported_value, .io => .UnsupportedValue,
+                .limit => unreachable,
+            };
+            const place: codec_sequence.Location = .{
+                .item = item.index,
+                .line = if (diagnostic.line == 0) null else diagnostic.line,
+                .column = if (diagnostic.column == 0) null else diagnostic.column,
+                .offset = diagnostic.offset,
+            };
+            return self.codecStreamError(cursor, kind, place, diagnostic.message, span);
+        }
+
+        while (true) {
+            const frame = (state.frames.next(state.reader(), scratch, state.format) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                error.ReadFailed => return self.codecStreamReadFailure(cursor, span),
+                error.Limit => {
+                    state.items += 1;
+                    return self.codecStreamLimit(cursor, span);
+                },
+            }) orelse {
+                self.closeCodecSequence(cursor);
+                return .none;
+            };
+            const header = state.format != .json and state.columns == null;
+            if (!header) state.items += 1;
+            const item_index = @max(1, state.items);
+            if (item_index > codec_sequence.item_limit) return self.codecStreamLimit(cursor, span);
+            const value = selected: {
+                if (!std.unicode.utf8ValidateSlice(frame.bytes)) {
+                    defer if (header) self.closeCodecSequence(cursor);
+                    const offset = frame.offset + source_mod.invalidUtf8Offset(frame.bytes);
+                    break :selected try self.codecStreamError(cursor, .Encoding, .{ .offset = offset, .item = item_index }, "invalid UTF-8", span);
+                }
+                if (state.format == .json) break :selected try self.jsonSequenceItem(cursor, frame, span);
+                const format: host_csv.Format = if (state.format == .csv) .csv else .tsv;
+                var rows = host_csv.Rows.init(frame.bytes, format, host_csv.defaultDelimiter(format));
+                const row = (try rows.next(scratch)).?;
+                if (row == .malformed) {
+                    defer if (header) self.closeCodecSequence(cursor);
+                    break :selected try self.codecStreamError(cursor, .Syntax, frame.location(row.malformed.offset orelse 0, item_index), row.malformed.message, span);
+                }
+                const fields = row.fields;
+                if (header) {
+                    const names = try scratch.alloc([]const u8, fields.len);
+                    for (names, fields, 0..) |*name, field, index| {
+                        name.* = field orelse "\\N";
+                        for (names[0..index]) |prior| {
+                            if (!std.mem.eql(u8, prior, name.*)) continue;
+                            defer self.closeCodecSequence(cursor);
+                            const message = try std.fmt.allocPrint(scratch, "duplicate header `{s}`", .{name.*});
+                            break :selected try self.codecStreamError(cursor, .DuplicateKey, frame.location(0, item_index), message, span);
+                        }
+                    }
+                    const columns = try self.heap.alloc([]const u8, names.len);
+                    errdefer self.heap.free(columns);
+                    var count: usize = 0;
+                    errdefer for (columns[0..count]) |key| self.heap.free(key);
+                    for (columns, names) |*column, name| {
+                        column.* = try self.heap.dupe(u8, name);
+                        count += 1;
+                    }
+                    state.columns = columns;
+                    _ = frame_arena.reset(.retain_capacity);
+                    continue;
+                }
+                const names = state.columns.?;
+                if (fields.len != names.len) {
+                    const message = try std.fmt.allocPrint(scratch, "record has {d} field{s}, expected {d}", .{ fields.len, if (fields.len == 1) "" else "s", names.len });
+                    break :selected try self.codecStreamError(cursor, .Syntax, frame.location(0, item_index), message, span);
+                }
+                const entries = try scratch.alloc(JsonEntry, names.len);
+                var filled: usize = 0;
+                defer for (entries[0..filled]) |entry| self.release(entry.value);
+                for (entries, names, fields) |*entry, name, field| {
+                    entry.* = .{ .name = name, .value = try self.tableField(field) };
+                    filled += 1;
+                }
+                break :selected try self.successValue(.{ .record = try self.newJsonRecord(entries) });
+            };
+            if (cursor.finished) return value;
+            return self.accountCodecItem(cursor, value, span);
+        }
+    }
+
+    fn jsonSequenceItem(self: *Machine, cursor: *StreamCursor, frame: codec_sequence.Frame, span: u32) Error!Slot {
+        var diagnostic: json_codec.Diagnostics = .{};
+        var document = json_codec.parseToEvents(self.heap, frame.bytes, .{ .xsh_stream_diagnostics = true }, &diagnostic) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            const state = cursor.source.codec_sequence;
+            defer if (diagnostic.kind == .limit) self.closeCodecSequence(cursor);
+            const kind = jsonErrorKind(diagnostic.kind);
+            return self.codecStreamError(cursor, kind, frame.location(diagnostic.offset, state.items), diagnostic.message, span);
+        };
+        defer document.deinit();
+        var events: []const json_codec.Event = document.items.items;
+        return self.successValue(try self.jsonEventValue(&events));
+    }
+
+    fn codecItemCost(value: Slot) usize {
+        return switch (value) {
+            .none, .unit => 1,
+            .boolean => 2,
+            .int, .float => 9,
+            .str, .bytes, .path => |text| 9 + text.bytes.len,
+            .list => |list| blk: {
+                var size: usize = 9;
+                for (list.items.items) |item| size +|= codecItemCost(item);
+                break :blk size;
+            },
+            .record, .map => blk: {
+                var size: usize = 9;
+                var fields = RecordFields.of(value);
+                while (fields.next()) |field| size +|= 9 +| field.name.len +| codecItemCost(field.value);
+                break :blk size;
+            },
+            .result_ok => |ok| 1 +| codecItemCost(ok.?.value),
+            .result_fail => |err| blk: {
+                const typed = err.typed.?;
+                const name = err.kindName();
+                var size: usize = 1 + 1 + 9 + "CodecError".len + 9 + name.len - "CodecError.".len + 9 + name.len + 9 + typed.fields[0].str.bytes.len + 9 + 9;
+                for ([_][]const u8{ "message", "format", "input_path", "line", "column", "offset", "value_path" }, typed.fields) |field, item| {
+                    size +|= 9 +| field.len +| codecItemCost(item);
+                }
+                const kind: codec_sequence.Kind = @enumFromInt(typed.variant);
+                for (kind.facets()) |facet| size += 9 + facet.len;
+                break :blk size;
+            },
+            else => unreachable,
+        };
+    }
+
+    fn accountCodecItem(self: *Machine, cursor: *StreamCursor, value: Slot, span: u32) Error!Slot {
+        const state = cursor.source.codec_sequence;
+        const size = codecItemCost(value);
+        if (size <= codec_sequence.output_limit - state.used - state.reserve) {
+            state.used += size;
+            return value;
+        }
+        self.release(value);
+        return self.codecStreamLimit(cursor, span);
+    }
+
+    fn encodeYamlSequence(self: *Machine, items: []const Slot, span: u32) Error!Slot {
+        var document_arena = std.heap.ArenaAllocator.init(self.heap);
+        defer document_arena.deinit();
+        var output: BoundedWriter = .init(self.heap, codec_sequence.output_limit);
+        defer output.deinit();
+        for (items, 0..) |item, index| {
+            if (index == codec_sequence.item_limit) return self.failureValue("codec sequence exceeds 1000000 items", "CodecError.Limit", span);
+            if (index != 0) output.writer.writeAll("---\n") catch return self.yamlOutputError(&output, span);
+            if (try self.writeYamlDocument(document_arena.allocator(), item, &output, span)) |failure| return failure;
+            output.writer.writeAll("...\n") catch return self.yamlOutputError(&output, span);
+            _ = document_arena.reset(.retain_capacity);
+        }
+        return self.successValue(try self.ownStr(try output.toOwnedSlice()));
+    }
 
     fn codecCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         if (call == .codec_formats) {
             const view: ir.types.View = .{ .descs = self.p.types };
             const fields = view.desc(view.desc(result_type).list).record;
-            const names = [_][]const u8{ "json", "yaml", "toml", "ini", "csv", "tsv" };
-            const list = try self.newList(&.{}, names.len);
+            const formats = std.enums.values(CodecFormat);
+            const list = try self.newList(&.{}, formats.len);
             errdefer self.release(.{ .list = list });
-            for (names) |name| {
-                const sequence = !std.mem.eql(u8, name, "toml") and !std.mem.eql(u8, name, "ini");
-                const lexical = std.mem.eql(u8, name, "ini") or std.mem.eql(u8, name, "csv") or std.mem.eql(u8, name, "tsv");
-                const identifier = try self.ownStr(try self.heap.dupe(u8, name));
+            for (formats) |format| {
+                const lexical = format == .ini or format == .csv or format == .tsv;
+                const identifier = try self.ownStr(try self.heap.dupe(u8, @tagName(format)));
                 defer self.release(identifier);
-                const values = [_]Slot{ identifier, .{ .boolean = lexical }, .{ .boolean = sequence }, .{ .boolean = true } };
+                const values = [_]Slot{ identifier, .{ .boolean = lexical }, .{ .boolean = format.sequences() }, .{ .boolean = true } };
                 list.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &values) });
             }
             return .{ .list = list };
         }
         const name = args.get(0).?.str.bytes;
+        const context: CodecContext = .{ .format = name, .path = if (call == .codec_read or call == .codec_write) args.get(1).? else .none };
+        const value = try self.codecValueCall(call, scratch, args, context, span);
+        return if (call == .codec_write) value else self.contextualCodecResult(value, context, span);
+    }
+
+    fn codecValueCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, context: CodecContext, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+        const name = context.format;
         const format = std.meta.stringToEnum(CodecFormat, name) orelse
             return self.failureValue(try std.fmt.allocPrint(scratch, "unsupported codec format `{s}`", .{name}), "CodecError.UnsupportedFormat", span);
         switch (call) {
-            .codec_decode => return self.codecDecode(scratch, format, args.get(1).?.str.bytes, span),
+            .codec_decode => return self.codecDecode(scratch, format, args.get(1).?.str.bytes, context, span),
             .codec_decode_bytes => {
                 const bytes = args.get(1).?.bytes.bytes;
-                if (!std.unicode.utf8ValidateSlice(bytes)) return self.failureValue("invalid UTF-8", "CodecError.Encoding", span);
-                return self.codecDecode(scratch, format, bytes, span);
+                if (!std.unicode.utf8ValidateSlice(bytes)) return self.contextualCodecError(.Encoding, context, .{ .offset = source_mod.invalidUtf8Offset(bytes) }, "invalid UTF-8", span);
+                return self.codecDecode(scratch, format, bytes, context, span);
             },
             .codec_read => {
-                const text = switch (try self.readCodecText(scratch, args.path(1), span)) {
+                const text = switch (try self.readCodecTextWithContext(scratch, args.path(1), context, span)) {
                     .text => |text| text,
                     .failed => |failed| return failed,
                 };
-                return self.codecDecode(scratch, format, text, span);
+                return self.codecDecode(scratch, format, text, context, span);
             },
             .codec_encode, .codec_encode_bytes => {
                 const encoded = try self.codecEncode(scratch, format, args.get(1).?, span);
@@ -3672,8 +4427,8 @@ const Machine = struct {
             .codec_encode_all, .codec_encode_all_bytes => {
                 const items = args.get(1).?.list.items.items;
                 const text: Slot = switch (format) {
-                    .toml, .ini => return self.failureValue("format does not support this sequence operation", "CodecError.UnsupportedValue", span),
-                    .yaml => return self.codecFormatRefusal(format, span),
+                    .toml, .ini => return self.failureValue("format does not support this sequence operation", "CodecError.UnsupportedFormat", span),
+                    .yaml => try self.encodeYamlSequence(items, span),
                     .csv, .tsv => try self.tableEncode(scratch, args.get(1).?, .{ .format = if (format == .csv) .csv else .tsv, .delimiter = host_csv.defaultDelimiter(if (format == .csv) .csv else .tsv) }, span),
                     .json => blk: {
                         var output: std.ArrayList(u8) = .empty;
@@ -3705,17 +4460,14 @@ const Machine = struct {
         }
     }
 
-    fn codecFormatRefusal(self: *Machine, format: CodecFormat, span: u32) (Error || error{Failed})!Slot {
-        return self.fail(.{ .dynamic_unsupported = .{ .message = try std.fmt.allocPrint(self.arena, "the `{s}` codec format is not supported by zxsh yet", .{@tagName(format)}), .span = span } });
-    }
-
-    fn codecDecode(self: *Machine, scratch: std.mem.Allocator, format: CodecFormat, text: []const u8, span: u32) (Error || error{Failed})!Slot {
+    fn codecDecode(self: *Machine, scratch: std.mem.Allocator, format: CodecFormat, text: []const u8, context: CodecContext, span: u32) (Error || error{Failed})!Slot {
         return switch (format) {
-            .json => self.decodeJson(text, span),
+            .json => self.decodeJson(text, context, span),
             .ini => self.iniDecode(scratch, text, span),
             .csv => self.tableDecode(scratch, text, .csv, ',', true, span),
             .tsv => self.tableDecode(scratch, text, .tsv, '\t', true, span),
-            .yaml, .toml => self.codecFormatRefusal(format, span),
+            .yaml => self.yamlDecode(scratch, text, span),
+            .toml => self.tomlDecode(scratch, text, span),
         };
     }
 
@@ -3730,13 +4482,18 @@ const Machine = struct {
             },
             .csv => self.tableEncode(scratch, value, .{ .format = .csv, .delimiter = ',' }, span),
             .tsv => self.tableEncode(scratch, value, .{ .format = .tsv, .delimiter = '\t' }, span),
-            .yaml, .toml => self.codecFormatRefusal(format, span),
+            .yaml => self.yamlEncode(scratch, value, span),
+            .toml => self.tomlEncode(scratch, value, span),
         };
     }
 
     const CodecText = union(enum) { text: []const u8, failed: Slot };
 
     fn readCodecText(self: *Machine, scratch: std.mem.Allocator, path: []const u8, span: u32) Error!CodecText {
+        return self.readCodecTextWithContext(scratch, path, null, span);
+    }
+
+    fn readCodecTextWithContext(self: *Machine, scratch: std.mem.Allocator, path: []const u8, context: ?CodecContext, span: u32) Error!CodecText {
         const host = try self.scopedPath(path);
         defer host.deinit(self.heap);
         const limit = (json_codec.Options{}).input_limit;
@@ -3745,7 +4502,10 @@ const Machine = struct {
             error.StreamTooLong => return .{ .failed = try self.failureValue("codec input exceeds 64 MiB", "CodecError.Limit", span) },
             else => return .{ .failed = try self.pathFailure("fs-read", err, path, span) },
         };
-        if (!std.unicode.utf8ValidateSlice(bytes)) return .{ .failed = try self.failureValue("invalid UTF-8", "CodecError.Encoding", span) };
+        if (!std.unicode.utf8ValidateSlice(bytes)) return .{ .failed = if (context) |source|
+            try self.contextualCodecError(.Encoding, source, .{ .offset = source_mod.invalidUtf8Offset(bytes) }, "invalid UTF-8", span)
+        else
+            try self.failureValue("invalid UTF-8", "CodecError.Encoding", span) };
         return .{ .text = bytes };
     }
 
@@ -3937,8 +4697,9 @@ const Machine = struct {
                     },
                 };
                 defer self.heap.free(bytes);
-                if (!std.unicode.utf8ValidateSlice(bytes)) return self.failureValue("invalid UTF-8", "CodecError.Encoding", span);
-                return self.decodeJson(bytes, span);
+                const context: CodecContext = .{ .format = "json", .path = args.get(0).? };
+                if (!std.unicode.utf8ValidateSlice(bytes)) return self.contextualCodecError(.Encoding, context, .{ .offset = source_mod.invalidUtf8Offset(bytes) }, "invalid UTF-8", span);
+                return self.decodeJson(bytes, context, span);
             },
             .json_write => {
                 const encoded = try self.encodeJson(args.get(1).?, args.flag(2, false), span);
@@ -3946,20 +4707,28 @@ const Machine = struct {
                 defer self.release(encoded);
                 return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, false, span);
             },
-            .json_encode_lines => {
-                var output: std.ArrayList(u8) = .empty;
-                defer output.deinit(self.heap);
-                for (args.get(0).?.list.items.items) |item| {
-                    const encoded = try self.encodeJson(item, false, span);
-                    if (encoded != .result_ok) return encoded;
-                    defer self.release(encoded);
-                    try output.appendSlice(self.heap, encoded.result_ok.?.value.str.bytes);
-                    try output.append(self.heap, '\n');
-                }
-                return self.successValue(try self.ownStr(try output.toOwnedSlice(self.heap)));
+            .json_encode_lines => return self.encodeJsonLines(args.get(0).?.list.items.items, span),
+            .json_write_lines => {
+                const encoded = try self.encodeJsonLines(args.get(1).?.list.items.items, span);
+                if (encoded != .result_ok) return encoded;
+                defer self.release(encoded);
+                return self.writePath(args.path(0), encoded.result_ok.?.value.str.bytes, null, false, span);
             },
             else => unreachable,
         }
+    }
+
+    fn encodeJsonLines(self: *Machine, items: []const Slot, span: u32) Error!Slot {
+        var output: std.ArrayList(u8) = .empty;
+        defer output.deinit(self.heap);
+        for (items) |item| {
+            const encoded = try self.encodeJson(item, false, span);
+            if (encoded != .result_ok) return encoded;
+            defer self.release(encoded);
+            try output.appendSlice(self.heap, encoded.result_ok.?.value.str.bytes);
+            try output.append(self.heap, '\n');
+        }
+        return self.successValue(try self.ownStr(try output.toOwnedSlice(self.heap)));
     }
 
     fn jsonEncodeFailure(self: *Machine, message: []const u8, kind: ResultFailureKind, span: u32) Error!Slot {
@@ -4134,6 +4903,16 @@ const Machine = struct {
         return self.successValue(.{ .list = list });
     }
 
+    fn jsonErrorKind(problem: json_codec.Kind) codec_sequence.Kind {
+        return switch (problem) {
+            .syntax => .Syntax,
+            .duplicate_key => .DuplicateKey,
+            .overflow => .Overflow,
+            .limit => .Limit,
+            .io => .UnsupportedValue,
+        };
+    }
+
     fn jsonFailureKind(problem: json_codec.Kind) []const u8 {
         return switch (problem) {
             .syntax => "CodecError.Syntax",
@@ -4144,18 +4923,18 @@ const Machine = struct {
         };
     }
 
-    fn decodeJson(self: *Machine, input: []const u8, span: u32) Error!Slot {
+    fn decodeJson(self: *Machine, input: []const u8, context: CodecContext, span: u32) Error!Slot {
         const options: json_codec.Options = .{};
-        if (input.len > options.input_limit) return self.jsonDecodeFailure("codec input exceeds 64 MiB", .limit, span);
+        if (input.len > options.input_limit) return self.contextualCodecError(.Limit, context, .{}, "codec input exceeds 64 MiB", span);
         var diagnostic: json_codec.Diagnostics = .{};
         var document = json_codec.parseToEvents(self.heap, input, options, &diagnostic) catch |err| {
             if (err == error.OutOfMemory) return error.OutOfMemory;
             const message = if (std.mem.eql(u8, diagnostic.message, "unexpected end of input")) "unexpected end of file" else diagnostic.message;
-            return self.jsonDecodeFailure(message, diagnostic.kind, span);
+            return self.contextualCodecError(jsonErrorKind(diagnostic.kind), context, .{ .line = diagnostic.line, .column = diagnostic.column, .offset = diagnostic.offset }, message, span);
         };
         defer document.deinit();
         var events: []const json_codec.Event = document.items.items;
-        if (events.len == 0) return self.jsonDecodeFailure("unexpected end of file", .syntax, span);
+        if (events.len == 0) return self.contextualCodecError(.Syntax, context, .{}, "unexpected end of file", span);
         return self.successValue(try self.jsonEventValue(&events));
     }
 
@@ -4582,8 +5361,9 @@ const Machine = struct {
                 break :blk .{ .result_ok = null };
             },
             .ssh_session => |session| blk: {
-                if (session.connection) |connection| connection.destroy();
-                session.connection = null;
+                if (!session.acquire()) break :blk self.sshFailure(.{ .variant = .Busy, .message = "session is already in use" }, span);
+                defer session.releaseUse(self.host.io);
+                _ = session.closeAcquired();
                 break :blk .{ .result_ok = null };
             },
             .fs_root => |root| self.closeFsRoot(root, true, span),
@@ -6766,12 +7546,12 @@ const Machine = struct {
     }
 
     fn netClosePool(self: *Machine, args: HostOperands) Error!Slot {
-        if (self.net_runtime) |transport| try transport.client.retire(if (args.get(0)) |value| value.str.bytes else "default");
+        if (self.net_runtime) |transport| transport.client.retire(if (args.get(0)) |value| value.str.bytes else "default");
         return self.successValue(.unit);
     }
 
     fn netCloseAllPools(self: *Machine) Error!Slot {
-        if (self.net_runtime) |transport| try transport.client.retire(null);
+        if (self.net_runtime) |transport| transport.client.retire(null);
         return self.successValue(.unit);
     }
 
@@ -8595,6 +9375,370 @@ const Machine = struct {
         return @intCast(code);
     }
 
+    fn startDaemon(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
+        const kind = "unix-daemon";
+        for (self.signal_hooks) |hook| if (hook != null)
+            return self.failureValue("signal capture conflicts with entry-script signal hooks", "unix-signal", span);
+        const plan = args.get(0).?.command.items.items;
+        for ([_]usize{ 10, 11, 12, 15 }) |index| if (plan[index] == .boolean and plan[index].boolean)
+            return self.failureValue("daemon command requires default lifecycle options", kind, span);
+        for ([_]usize{ 4, 5, 6, 9, 13, 14 }) |index| if (plan[index] != .none)
+            return self.failureValue("daemon command requires inherited stdio and no timeout, CPU limit, namespace, or exit-code policy", kind, span);
+        try self.host.out.flush();
+        try self.host.err.flush();
+        if (childStatusDiscarded()) return self.hostFailure(kind, null, .CHILD, span);
+        var options = switch (try self.unixOptions(scratch, plan, span)) {
+            .failure => |failure| return failure,
+            .options => |value| value,
+        };
+        options.process_group = .inherited;
+        options.stdin = .inherit;
+        options.stdout = .inherit;
+        options.stderr = .inherit;
+        options.default_signals = &.{};
+        options.ignored_signals = &.{};
+        var capture: SignalCapture = .{};
+        if (try self.installCapture(&capture, args.get(1).?, span)) |failure| return failure;
+        defer capture.restore();
+        var pipe: UnixPipe = .{};
+        defer pipe.deinit();
+        const opened = pipe.open();
+        if (opened != .SUCCESS) return self.hostFailure(kind, null, opened, span);
+        try notifyWriter(scratch, &options, pipe);
+        capture.changeMask(std.posix.SIG.BLOCK);
+        const io = self.host.io;
+        var child = process.Child.spawn(self.heap, io, options) catch |err| return self.unixSpawnFailure(err, kind, span);
+        capture.restoreMask();
+        pipe.closeWriter();
+        var owned = true;
+        defer if (owned) child.deinit(io);
+        var reader: std.posix.pollfd = .{ .fd = pipe.reader, .events = std.posix.POLL.IN, .revents = 0 };
+        while (true) {
+            try self.checkInputWait();
+            const bits = SignalCapture.pending.swap(0, .acq_rel);
+            for (capture.signals[0..capture.count]) |signal| {
+                if (bits & SignalCapture.bit(signal.number) == 0) continue;
+                const code = std.c.errno(std.c.kill(child.status.pid, @enumFromInt(signal.number)));
+                if (code != .SUCCESS and code != .SRCH) return self.hostFailure(kind, null, code, span);
+            }
+            const rc = std.c.poll(@ptrCast(&reader), 1, 10);
+            const code = std.c.errno(rc);
+            if (code == .INTR) continue;
+            if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+            if (rc > 0) {
+                var byte: [1]u8 = undefined;
+                const n = std.c.read(reader.fd, &byte, 1);
+                if (n == 1) {
+                    const result = try self.successValue(.none);
+                    _ = child.releasePid(io);
+                    owned = false;
+                    return result;
+                }
+                if (n < 0) {
+                    const failure = std.c.errno(n);
+                    if (failure == .INTR) continue;
+                    return self.hostFailure(kind, null, failure, span);
+                }
+                reader.fd = -1;
+            }
+            if (child.tryWait()) |term| {
+                _ = child.releasePid(io);
+                owned = false;
+                return self.successValue(.{ .process_status = switch (term) {
+                    .exited => |value| .{ .exited = @intCast(value) },
+                    .signal => |value| .{ .signal = value },
+                    .stopped => unreachable,
+                } });
+            }
+        }
+    }
+
+    const UnixPipe = struct {
+        reader: std.posix.fd_t = -1,
+        writer: std.posix.fd_t = -1,
+
+        fn open(pipe: *UnixPipe) std.posix.E {
+            var ends: [2]std.posix.fd_t = undefined;
+            const code = std.c.errno(std.c.pipe(&ends));
+            if (code != .SUCCESS) return code;
+            pipe.* = .{ .reader = ends[0], .writer = ends[1] };
+            for (ends) |fd| {
+                const flags = std.c.errno(std.c.fcntl(fd, std.c.F.SETFD, @as(c_int, std.c.FD_CLOEXEC)));
+                if (flags != .SUCCESS) return flags;
+            }
+            return .SUCCESS;
+        }
+
+        fn closeWriter(pipe: *UnixPipe) void {
+            if (pipe.writer >= 0) _ = std.c.close(pipe.writer);
+            pipe.writer = -1;
+        }
+
+        fn deinit(pipe: *UnixPipe) void {
+            pipe.closeWriter();
+            if (pipe.reader >= 0) _ = std.c.close(pipe.reader);
+            pipe.* = undefined;
+        }
+    };
+
+    fn unixOptions(self: *Machine, scratch: std.mem.Allocator, plan: []const Slot, span: u32) (Error || error{Failed})!union(enum) { options: process.SpawnOptions, failure: Slot } {
+        const env = try scratch.create(std.process.Environ.Map);
+        env.* = try self.commandEnvironment(scratch, plan, span);
+        const cwd = if (plan[2] == .path) try self.hostPath(scratch, plan[2].path.bytes) else self.cwd;
+        const target = commandWord(plan[0]);
+        const resolution = try self.resolveExec(scratch, cwd, target, env.get("PATH"));
+        if (resolution != .path) return .{ .failure = try self.execResolutionFailure(scratch, resolution, target, span) };
+        const words = plan[1].list.items.items;
+        const argv = try scratch.alloc([]const u8, words.len);
+        argv[0] = resolution.path;
+        for (words[1..], argv[1..]) |word, *arg| arg.* = commandWord(word);
+        return .{ .options = .{
+            .argv = argv,
+            .cwd = cwd,
+            .environ_map = env,
+            .stdin = .ignore,
+            .stdout = .ignore,
+            .stderr = .ignore,
+            .default_signals = &.{ @intFromEnum(std.posix.SIG.INT), @intFromEnum(std.posix.SIG.TERM), @intFromEnum(std.posix.SIG.USR1), @intFromEnum(std.posix.SIG.USR2) },
+            .ignored_signals = &.{@intFromEnum(std.posix.SIG.HUP)},
+        } };
+    }
+
+    fn notifyWriter(scratch: std.mem.Allocator, options: *process.SpawnOptions, pipe: UnixPipe) Error!void {
+        try @constCast(options.environ_map.?).put("NOTIFY_FD", try std.fmt.allocPrint(scratch, "{d}", .{pipe.writer}));
+        options.inherited_file = .{ .handle = pipe.writer, .flags = .{ .nonblocking = false } };
+    }
+
+    fn childStatusDiscarded() bool {
+        var action: std.posix.Sigaction = undefined;
+        std.posix.sigaction(.CHLD, null, &action);
+        return action.handler.handler == std.posix.SIG.IGN;
+    }
+
+    fn spawnUnixGroup(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
+        const io = self.host.io;
+        const logged = call == .unix_spawn_logged_process_group;
+        const notify = !logged and args.flag(if (call == .unix_spawn_process_group) 1 else 2, false);
+        const session = call == .unix_spawn_process_group and args.flag(2, false);
+        const plan = args.get(0).?.command.items.items;
+        var log_fd: std.posix.fd_t = -1;
+        defer if (log_fd >= 0) {
+            _ = std.c.close(log_fd);
+        };
+        if (call == .unix_spawn_process_group_log) {
+            const path = try self.hostPath(scratch, args.path(1));
+            if (std.fs.path.dirname(path)) |parent| std.Io.Dir.cwd().createDirPath(io, parent) catch |err|
+                return self.propagate("unix-spawn-log", (try fileErrorDetail(self.arena, err)).message, span);
+            log_fd = switch (hostOpen(path, redirectionFlags(true), 0o600)) {
+                .fd => |fd| fd,
+                .errno => |code| return self.propagate("unix-spawn-log", try osErrorMessage(self.arena, code), span),
+            };
+        }
+        if (logged and childStatusDiscarded()) return self.hostFailure("unix-spawn", null, .CHILD, span);
+        var options = switch (try self.unixOptions(scratch, plan, span)) {
+            .failure => |failure| return failure,
+            .options => |options| options,
+        };
+        options.new_session = session;
+        var pipe: UnixPipe = .{};
+        defer pipe.deinit();
+        var logger: ?process.SpawnOptions = null;
+        if (logged) logger = switch (try self.unixOptions(scratch, args.get(1).?.command.items.items, span)) {
+            .failure => |failure| return failure,
+            .options => |value| value,
+        };
+        if (notify or logged) {
+            const code = pipe.open();
+            if (code != .SUCCESS) return self.hostFailure(if (logged) "unix-spawn-log-pipe" else "unix-notify", null, code, span);
+        }
+        if (notify) {
+            try notifyWriter(scratch, &options, pipe);
+            if (prepareSpawnPipe(.{ .handle = pipe.reader, .flags = .{ .nonblocking = false } })) |code| return self.hostFailure("unix-notify", null, code, span);
+        }
+        if (logged or log_fd >= 0) {
+            options.stdout = .{ .file = .{ .handle = if (logged) pipe.writer else log_fd, .flags = .{ .nonblocking = false } } };
+            options.stderr = options.stdout;
+        }
+        const argv = try self.newList(&.{}, options.argv.len);
+        defer self.release(.{ .list = argv });
+        const target = try lossyUtf8(scratch, commandWord(plan[0]));
+        try self.appendString(argv, target);
+        for (options.argv[1..]) |word| try self.appendString(argv, try lossyUtf8(scratch, word));
+        const command = argv.items.items[0];
+        var child = process.Child.spawn(self.heap, io, options) catch |err| return self.unixSpawnFailure(err, "unix-spawn", span);
+        errdefer child.deinit(io);
+        pipe.closeWriter();
+        var log_child: ?process.Child = null;
+        errdefer if (log_child) |*worker| worker.deinit(io);
+        if (logger) |*worker| {
+            worker.process_group = .{ .join = child.status.pid };
+            worker.stdin = .{ .file = .{ .handle = pipe.reader, .flags = .{ .nonblocking = false } } };
+            log_child = process.Child.spawn(self.heap, io, worker.*) catch |err| {
+                const failure = try self.unixSpawnFailure(err, "unix-spawn-logger", span);
+                child.deinit(io);
+                return failure;
+            };
+        }
+        const result = try self.rootObservationRecord(result_type, &.{
+            .{ .list = argv }, command, .{ .boolean = true }, .{ .boolean = true },
+            if (log_child) |worker| .{ .int = worker.status.pid } else .{ .boolean = session },
+            if (logged) .{ .boolean = false } else .{ .int = pipe.reader }, .{ .int = child.status.pid },
+        });
+        if (notify) pipe.reader = -1;
+        if (log_child) |*worker| _ = worker.releasePid(io);
+        _ = child.releasePid(io);
+        return result;
+    }
+
+    fn unixSpawnFailure(self: *Machine, err: process.SpawnError, kind: []const u8, span: u32) Error!Slot {
+        return self.hostFailure(kind, null, switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.FileNotFound, error.BadWorkingDirectory => .NOENT,
+            error.AccessDenied => .ACCES,
+            error.InvalidExe => .NOEXEC,
+            error.ProcessFdQuotaExceeded => .MFILE,
+            error.SystemFdQuotaExceeded => .NFILE,
+            error.NameTooLong => .NAMETOOLONG,
+            error.SymLinkLoop => .LOOP,
+            error.ResourceLimitReached => .AGAIN,
+            error.SystemResources => .NOMEM,
+            error.DetachFailed, error.ControllingTerminalFailed, error.CredentialsFailed => .PERM,
+            error.EmptyArgv, error.Unsupported, error.ContainsNul => .INVAL,
+        }, span);
+    }
+
+    const SignalCapture = struct {
+        var active = std.atomic.Value(bool).init(false);
+        var pending = std.atomic.Value(u64).init(0);
+        signals: [63]host_process.Signal = undefined,
+        previous: [63]std.posix.Sigaction = undefined,
+        count: usize = 0,
+        mask: std.posix.sigset_t = undefined,
+        saved: ?std.posix.sigset_t = null,
+
+        fn bit(number: u8) u64 {
+            return @as(u64, 1) << @intCast(number);
+        }
+
+        fn receive(signal: std.posix.SIG) callconv(.c) void {
+            _ = pending.fetchOr(bit(@intCast(@intFromEnum(signal))), .monotonic);
+        }
+
+        fn changeMask(capture: *SignalCapture, how: u32) void {
+            var old: std.posix.sigset_t = undefined;
+            std.posix.sigprocmask(how, &capture.mask, &old);
+            capture.saved = old;
+        }
+
+        fn restoreMask(capture: *SignalCapture) void {
+            if (capture.saved) |old| std.posix.sigprocmask(std.posix.SIG.SETMASK, &old, null);
+            capture.saved = null;
+        }
+
+        fn restore(capture: *SignalCapture) void {
+            capture.restoreMask();
+            for (capture.signals[0..capture.count], 0..) |signal, i| {
+                std.posix.sigaction(@enumFromInt(signal.number), &capture.previous[i], null);
+            }
+            active.store(false, .release);
+        }
+    };
+
+    fn installCapture(self: *Machine, capture: *SignalCapture, names: Slot, span: u32) Error!?Slot {
+        for (self.signal_hooks) |hook| if (hook != null)
+            return @as(?Slot, try self.failureValue("signal capture conflicts with entry-script signal hooks", "unix-signal", span));
+        capture.* = .{ .mask = std.posix.sigemptyset() };
+        var seen: u64 = 0;
+        var count: usize = 0;
+        for (names.list.items.items) |name| {
+            const signal = host_process.parseSignal(trimWhitespace(name.str.bytes)) catch |err|
+                return @as(?Slot, try self.failureValue(host_process.signalMessage(err), "invalid-signal", span));
+            if (!@import("sys").unix.daemon.capturable(signal.number))
+                return @as(?Slot, try self.failureValue("signal cannot be captured", "invalid-signal", span));
+            const flag = SignalCapture.bit(signal.number);
+            if (seen & flag != 0) continue;
+            seen |= flag;
+            capture.signals[count] = .{ .name = try self.arena.dupe(u8, signal.name), .number = signal.number };
+            count += 1;
+        }
+        if (SignalCapture.active.swap(true, .acq_rel)) return @as(?Slot, try self.failureValue("signal capture is already active", "unix-signal", span));
+        SignalCapture.pending.store(0, .monotonic);
+        const action: std.posix.Sigaction = .{ .handler = .{ .handler = SignalCapture.receive }, .mask = std.posix.sigemptyset(), .flags = 0 };
+        for (capture.signals[0..count]) |signal| {
+            const number: std.posix.SIG = @enumFromInt(signal.number);
+            const code = std.c.errno(std.c.sigaction(number, &action, &capture.previous[capture.count]));
+            if (code != .SUCCESS) {
+                capture.restore();
+                return @as(?Slot, try self.hostFailure("unix-daemon", null, code, span));
+            }
+            capture.count += 1;
+            _ = std.c.sigaddset(&capture.mask, number);
+        }
+        return null;
+    }
+
+    fn pollDescriptors(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
+        const poll = @import("sys").unix.poll;
+        const kind = "unix-poll-fds";
+        const records = args.get(0).?.list.items.items;
+        if (records.len > poll.limit) return self.failureValue("at most 64 descriptors may be polled", kind, span);
+        var descriptors: [poll.limit]std.posix.pollfd = undefined;
+        var fifos: [poll.limit]bool = @splat(false);
+        var invalid: [poll.limit]bool = @splat(false);
+        const fds = descriptors[0..records.len];
+        for (records, fds, 0..) |record, *fd, i| {
+            const values = record.record.values;
+            const raw = values[1].int;
+            if (raw < 0 or raw > std.math.maxInt(i32)) return self.failureValue("fd must be between 0 and 2147483647", kind, span);
+            for (fds[0..i]) |previous| if (previous.fd == raw)
+                return self.failureValue(try std.fmt.allocPrint(scratch, "descriptor {d} appears more than once", .{raw}), kind, span);
+            fd.* = .{ .fd = @intCast(raw), .events = 0, .revents = 0 };
+            for (values[0].list.items.items) |event| {
+                const name = event.str.bytes;
+                fd.events |= poll.requestFlag(name) orelse return self.failureValue(try std.fmt.allocPrint(scratch, "unknown requested event {s}; expected readable or writable", .{name}), kind, span);
+            }
+            invalid[i] = std.c.errno(std.c.fcntl(fd.fd, std.c.F.GETFD)) == .BADF;
+            if (builtin.os.tag == .macos) fifos[i] = switch (hostStat(fd.fd, null, false)) {
+                .stat => |stat| stat.mode & std.posix.S.IFMT == std.posix.S.IFIFO,
+                .errno => false,
+            };
+        }
+        const timeout: Slot = args.get(1) orelse .none;
+        const started = std.Io.Clock.Timestamp.now(self.host.io, .awake);
+        const duration: i96 = if (timeout == .duration) @as(i96, timeout.duration) * std.time.ns_per_ms else std.math.maxInt(i96);
+        while (true) {
+            try self.checkInputWait();
+            const elapsed = started.durationTo(.now(self.host.io, .awake)).raw.nanoseconds;
+            const left = @min(10 * std.time.ns_per_ms, @max(0, duration - elapsed));
+            const slice: c_int = @intCast(@divTrunc(left + std.time.ns_per_ms - 1, std.time.ns_per_ms));
+            const code = std.c.errno(std.c.poll(fds.ptr, @intCast(fds.len), slice));
+            if (code == .INTR) continue;
+            if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+            var ready = false;
+            for (fds, 0..) |*fd, i| {
+                if (invalid[i]) fd.revents |= poll.invalid_fd;
+                if (fifos[i] and fd.events & poll.readable == 0 and std.c.errno(std.c.write(fd.fd, "", 0)) == .PIPE) fd.revents |= poll.error_flag;
+                if (fifos[i] and fd.events & poll.readable != 0 and fd.revents == 0) fd.revents = host_process.darwinFifoReadiness(fd.fd);
+                ready = ready or fd.revents != 0;
+            }
+            if (ready or elapsed >= duration) break;
+        }
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(view.desc(result_type).result).list).record;
+        const result = try self.newList(&.{}, fds.len);
+        defer self.release(.{ .list = result });
+        for (fds) |fd| {
+            if (fd.revents == 0) continue;
+            const events = try self.newList(&.{}, 5);
+            defer self.release(.{ .list = events });
+            for ([_]i16{ poll.readable, poll.writable, poll.error_flag, poll.hangup, poll.invalid_fd }) |flag| {
+                if (fd.revents & flag != 0) events.items.appendAssumeCapacity(staticText(poll.eventName(flag).?));
+            }
+            result.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &.{ .{ .list = events }, .{ .int = fd.fd } }) });
+        }
+        return self.successValue(share(.{ .list = result }));
+    }
+
     fn pollDescriptor(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
         const kind = "unix-poll-fd";
         const fd = switch (try self.hostDescriptor(args.int(0), kind, "fd must be non-negative", kind, span)) {
@@ -8703,28 +9847,61 @@ const Machine = struct {
                 const targets = for (batch.names, batch.values) |field, value| {
                     if (std.mem.eql(u8, field.name, "targets") and value == .list) break value.list;
                 } else return self.sshFailure(.{ .variant = .Options, .message = "targets must be List[Record]" }, span);
+                var concurrency: usize = 4;
                 for (batch.names, batch.values) |field, value| if (std.mem.eql(u8, field.name, "jobs")) switch (value) {
                     .none => {},
-                    .int => |jobs| if (jobs < 1 or jobs > 16) return self.sshFailure(.{ .variant = .Options, .message = "jobs must be 1..=16" }, span),
+                    .int => |jobs| {
+                        if (jobs < 1 or jobs > 16) return self.sshFailure(.{ .variant = .Options, .message = "jobs must be 1..=16" }, span);
+                        concurrency = @intCast(jobs);
+                    },
                     else => return self.sshFailure(.{ .variant = .Options, .message = "jobs must be Int" }, span),
                 };
                 const list = try self.newList(&.{}, targets.items.items.len);
-                errdefer self.release(.{ .list = list });
-                for (targets.items.items) |target| {
-                    const opened = if (target == .record)
-                        try self.sshConnect(scratch, target.record, span)
+                defer self.release(.{ .list = list });
+                const dials = try scratch.alloc(SshDial, targets.items.items.len);
+                var prepared: usize = 0;
+                defer for (dials[0..prepared]) |*dial| {
+                    if (dial.connection) |connection| connection.destroy();
+                    dial.arena.deinit();
+                };
+                for (targets.items.items, dials) |target, *dial| {
+                    dial.* = .{ .admission = if (target == .record)
+                        try sshAdmission(scratch, target.record)
                     else
-                        try self.sshFailure(.{ .variant = .Options, .message = "targets must be List[Record]" }, span);
-                    list.items.appendAssumeCapacity(opened);
+                        .{ .failure = .{ .variant = .Options, .message = "targets must be List[Record]" } } };
+                    prepared += 1;
                 }
-                return self.successValue(.{ .list = list });
+                {
+                    var batch_dial: SshBatch = .{ .dials = dials, .io = self.host.io };
+                    var workers: [15]std.Thread = undefined;
+                    var spawned: usize = 0;
+                    defer for (workers[0..spawned]) |worker| worker.join();
+                    for (workers[0 .. @min(concurrency, dials.len) -| 1]) |*worker| {
+                        worker.* = std.Thread.spawn(.{}, SshBatch.run, .{&batch_dial}) catch break;
+                        spawned += 1;
+                    }
+                    batch_dial.run();
+                }
+                for (dials) |*dial| {
+                    if (dial.out_of_memory) return error.OutOfMemory;
+                    const result = switch (dial.admission) {
+                        .failure => |failure| try self.sshFailure(failure, span),
+                        .config => register: {
+                            const connection = dial.connection.?;
+                            dial.connection = null;
+                            break :register try self.sshRegister(connection);
+                        },
+                    };
+                    list.items.appendAssumeCapacity(result);
+                }
+                return self.successValue(share(.{ .list = list }));
             },
             .ssh_info => {
                 const session = args.get(0).?.ssh_session;
+                if (!session.acquire()) return self.sshFailure(.{ .variant = .Busy, .message = "session is already in use" }, span);
+                defer session.releaseUse(self.host.io);
                 const connection = session.connection orelse
                     return self.sshFailure(.{ .variant = .Session, .message = "session is closed or unknown" }, span);
-                if (!session.acquire()) return self.sshFailure(.{ .variant = .Busy, .message = "session is already in use" }, span);
-                defer session.releaseUse();
                 const item = view.desc(result_type).typed_result.item;
                 var values: [host_api.ssh_info_fields.len]Slot = undefined;
                 var made: usize = 0;
@@ -8748,12 +9925,9 @@ const Machine = struct {
             .ssh_exec => return self.sshExec(scratch, args, result_type, span),
             .ssh_close => {
                 const session = args.get(0).?.ssh_session;
-                const connection = session.connection orelse
-                    return self.sshFailure(.{ .variant = .Session, .message = "session is already closed" }, span);
                 if (!session.acquire()) return self.sshFailure(.{ .variant = .Busy, .message = "session is already in use" }, span);
-                defer session.releaseUse();
-                connection.destroy();
-                session.connection = null;
+                defer session.releaseUse(self.host.io);
+                if (!session.closeAcquired()) return self.sshFailure(.{ .variant = .Session, .message = "session is already closed" }, span);
                 return .{ .result_ok = null };
             },
             else => unreachable,
@@ -8775,10 +9949,10 @@ const Machine = struct {
         const command = args.get(1).?.str.bytes;
         if (std.mem.indexOfScalar(u8, command, 0) != null) return self.sshFailure(.{ .variant = .Options, .message = "command must not contain NUL" }, span);
         const session = args.get(0).?.ssh_session;
+        if (!session.acquire()) return self.sshFailure(.{ .variant = .Busy, .message = "session is already in use" }, span);
+        defer session.releaseUse(self.host.io);
         const connection = session.connection orelse
             return self.sshFailure(.{ .variant = .Session, .message = "session is closed or unknown" }, span);
-        if (!session.acquire()) return self.sshFailure(.{ .variant = .Busy, .message = "session is already in use" }, span);
-        defer session.releaseUse();
         const record = args.get(2).?.record;
         const options = try scratch.alloc(ssh_exec.Option, record.values.len);
         for (record.names, record.values, options) |field, value, *option| option.* = .{ .name = field.name, .value = switch (value) {
@@ -8829,7 +10003,40 @@ const Machine = struct {
         return self.successValue(.{ .record = try self.newRecord(view.desc(item).record, &values) });
     }
 
-    fn sshConnect(self: *Machine, scratch: std.mem.Allocator, record: *const RecordObj, span: u32) Error!Slot {
+    const SshDial = struct {
+        admission: host_ssh.Admission,
+        arena: std.heap.ArenaAllocator = .init(std.heap.smp_allocator),
+        connection: ?*ssh_client.Connection = null,
+        out_of_memory: bool = false,
+    };
+
+    const SshBatch = struct {
+        dials: []SshDial,
+        io: std.Io,
+        next: std.atomic.Value(usize) = .init(0),
+
+        fn run(self: *SshBatch) void {
+            while (true) {
+                const index = self.next.fetchAdd(1, .monotonic);
+                if (index >= self.dials.len) return;
+                const dial = &self.dials[index];
+                const config = switch (dial.admission) {
+                    .failure => continue,
+                    .config => |config| config,
+                };
+                const outcome = ssh_client.connect(std.heap.smp_allocator, dial.arena.allocator(), self.io, config) catch {
+                    dial.out_of_memory = true;
+                    continue;
+                };
+                switch (outcome) {
+                    .connection => |connection| dial.connection = connection,
+                    .failure => |failure| dial.admission = .{ .failure = failure },
+                }
+            }
+        }
+    };
+
+    fn sshAdmission(scratch: std.mem.Allocator, record: *const RecordObj) Error!host_ssh.Admission {
         const options = try scratch.alloc(host_ssh.Option, record.values.len);
         for (record.names, record.values, options) |field, value, *option| option.* = .{ .name = field.name, .value = switch (value) {
             .none => .null,
@@ -8838,7 +10045,11 @@ const Machine = struct {
             .int => |number| .{ .int = number },
             else => .other,
         } };
-        const config = switch (try host_ssh.admit(scratch, options)) {
+        return host_ssh.admit(scratch, options);
+    }
+
+    fn sshConnect(self: *Machine, scratch: std.mem.Allocator, record: *const RecordObj, span: u32) Error!Slot {
+        const config = switch (try sshAdmission(scratch, record)) {
             .config => |config| config,
             .failure => |failure| return self.sshFailure(failure, span),
         };
@@ -8846,6 +10057,10 @@ const Machine = struct {
             .connection => |connection| connection,
             .failure => |failure| return self.sshFailure(failure, span),
         };
+        return self.sshRegister(connection);
+    }
+
+    fn sshRegister(self: *Machine, connection: *ssh_client.Connection) Error!Slot {
         const session = self.heap.create(SshSession) catch |err| {
             connection.destroy();
             return err;
@@ -9192,12 +10407,17 @@ const Machine = struct {
                 return self.ownStr(try self.heap.dupe(u8, text));
             },
             .archive_create => return self.archiveCreate(scratch, args, span),
-            .json_read, .json_write, .json_encode_lines => return self.jsonHostCall(call, args, span),
+            .json_read, .json_write, .json_encode_lines, .json_write_lines => return self.jsonHostCall(call, args, span),
+            .elf_inspect => return self.elfInspect(scratch, args, result_type, span),
             .diff_unified => return self.diffUnified(scratch, args, result_type, span),
             .patch_apply => return self.patchApply(scratch, args, result_type, span),
             .mime_lookup_ext, .mime_lookup_path, .mime_parse => return self.mimeCall(call, scratch, args, result_type, span),
+            .toml_declared_keys => return self.contextualCodecResult(try self.tomlCall(call, scratch, args, span), .{ .format = "toml" }, span),
+            .toml_decode, .toml_encode, .toml_read, .toml_write => return self.tomlCall(call, scratch, args, span),
+            .yaml_decode, .yaml_encode, .yaml_read, .yaml_write => return self.yamlCall(call, scratch, args, span),
             .ini_decode, .ini_encode, .ini_read, .ini_write => return self.iniCall(call, scratch, args, span),
             .csv_decode, .csv_encode, .csv_read, .csv_write => return self.csvCall(call, scratch, args, span),
+            .codec_decode_all, .codec_decode_all_bytes, .codec_read_all => return self.openCodecSequence(scratch, call, args, result_type, span),
             .codec_decode, .codec_decode_bytes, .codec_encode, .codec_encode_bytes, .codec_encode_all, .codec_encode_all_bytes, .codec_read, .codec_write, .codec_formats => return self.codecCall(call, scratch, args, result_type, span),
             .shlex_quote => return self.ownStr(try host_shlex.quote(self.heap, args.get(0).?.str.bytes)),
             .shlex_join => {
@@ -9772,6 +10992,30 @@ const Machine = struct {
                 self.replacedDescriptor(target);
                 return self.successValue(.unit);
             },
+            .unix_daemon_start => return self.startDaemon(scratch, args, span),
+            .unix_notify_close => {
+                if (args.int(0) >= 0) _ = std.c.close(@truncate(args.int(0)));
+                return self.successValue(.unit);
+            },
+            .unix_spawn_process_group, .unix_spawn_process_group_log, .unix_spawn_logged_process_group => return self.spawnUnixGroup(scratch, call, args, result_type, span),
+            .unix_signal_setup => {
+                const capture = try self.arena.create(SignalCapture);
+                if (try self.installCapture(capture, args.get(0).?, span)) |failure| return failure;
+                capture.changeMask(std.posix.SIG.UNBLOCK);
+                self.signal_capture = capture;
+                return self.successValue(.unit);
+            },
+            .unix_take_signals => {
+                const capture = self.signal_capture orelse return self.failureValue("signal capture is not installed", "unix-signal", span);
+                const list = try self.newList(&.{}, capture.count);
+                defer self.release(.{ .list = list });
+                const bits = SignalCapture.pending.swap(0, .acq_rel);
+                for (capture.signals[0..capture.count]) |signal| {
+                    if (bits & SignalCapture.bit(signal.number) != 0) try self.appendString(list, signal.name);
+                }
+                return self.successValue(share(.{ .list = list }));
+            },
+            .unix_poll_fds => return self.pollDescriptors(scratch, args, result_type, span),
             .unix_poll_fd => return self.pollDescriptor(scratch, args, span),
             .unix_open_pty, .unix_window_size, .unix_set_window_size, .unix_ttyname, .unix_controlling_tty, .unix_foreground_group, .unix_set_foreground_group, .unix_tty_session, .unix_tty_table, .unix_tty_mode, .unix_set_tty_attrs => return self.unixTerminal(scratch, call, args, result_type, span),
             .unix_cpu_features, .unix_fadvise, .unix_load_average, .unix_uptime_seconds, .unix_read_utmp, .unix_set_hostname, .unix_set_uid, .unix_set_gid, .unix_set_groups, .unix_set_resuid, .unix_set_resgid, .unix_set_credentials, .unix_duplicate_fd, .unix_set_fd_flags => return self.unixHostState(scratch, call, args, result_type, span),
@@ -10094,8 +11338,8 @@ const Machine = struct {
                 }
                 return self.successValue(.{ .list = entries });
             },
-            .unix_exec_env => {
-                const result = try self.execEnv(scratch, args, span);
+            .unix_exec, .unix_exec_env => {
+                const result = try self.execCommand(scratch, call, args, span);
                 result.result_fail.origin = null;
                 return result;
             },
@@ -10672,8 +11916,20 @@ const Machine = struct {
         return self.successValue(share(list));
     }
 
-    fn execEnv(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{Failed})!Slot {
-        const kind = "unix-exec-env";
+    fn commandEnvironment(self: *Machine, scratch: std.mem.Allocator, plan: []const Slot, span: u32) (Error || error{Failed})!std.process.Environ.Map {
+        var env = try self.activeEnv().clone(scratch);
+        if (plan[3] == .record) for (plan[3].record.names, plan[3].record.values) |field, value| {
+            if (field.name.len == 0 or std.mem.indexOfAny(u8, field.name, "=\x00") != null) return self.propagate("env-name", "environment names cannot be empty or contain NUL or `=`", span);
+            var joined: std.ArrayList(u8) = .empty;
+            defer joined.deinit(self.heap);
+            try env.put(field.name, try self.environmentBytes(value, &joined, span, .overlay));
+        };
+        return env;
+    }
+
+    fn execCommand(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, span: u32) (Error || error{Failed})!Slot {
+        const inherited = call == .unix_exec;
+        const kind: []const u8 = if (inherited) "unix-exec" else "unix-exec-env";
         const plan = args.get(0).?.command.items.items;
         if (plan[3] == .record) for (plan[3].record.names, plan[3].record.values) |field, value| {
             if (field.name.len == 0 or std.mem.indexOfAny(u8, field.name, "=\x00") != null)
@@ -10686,7 +11942,15 @@ const Machine = struct {
             if (contains_nul) return self.propagate("env-value", "environment values cannot contain NUL", span);
         };
 
-        const entries = args.get(1).?.map.items.items;
+        const entries = if (inherited) entries: {
+            const env = try self.commandEnvironment(scratch, plan, span);
+            const pairs = try scratch.alloc(Slot, env.keys().len * 2);
+            for (env.keys(), env.values(), 0..) |key, value, i| {
+                pairs[i * 2] = staticText(key);
+                pairs[i * 2 + 1] = staticText(value);
+            }
+            break :entries pairs;
+        } else args.get(1).?.map.items.items;
         const sorted = try sortedMapIndices(scratch, entries);
         const envp = try scratch.allocSentinel(?[*:0]const u8, sorted.len + 1, null);
         envp[sorted.len] = null;
@@ -10709,12 +11973,12 @@ const Machine = struct {
                 observation_value = value;
             }
         }
-        const argv0 = if (args.get(2)) |value| if (value == .str) value.str.bytes else null else null;
+        const argv0 = if (inherited) commandWord(plan[0]) else if (args.get(2)) |value| if (value == .str) value.str.bytes else null else null;
         if (argv0) |word| if (std.mem.indexOfScalar(u8, word, 0) != null)
             return self.failureValue("argv0 contains NUL", kind, span);
 
         var blocked = std.posix.sigemptyset();
-        if (args.get(3)) |signals| for (signals.list.items.items) |value| {
+        if (if (inherited) null else args.get(3)) |signals| for (signals.list.items.items) |value| {
             const number = execSignalNumber(value.str.bytes) catch |err| {
                 const message = switch (err) {
                     error.Empty => "signal cannot be empty",
@@ -10811,9 +12075,12 @@ const Machine = struct {
         }
         std.posix.sigprocmask(std.posix.SIG.SETMASK, &blocked, null);
         var code = if (observation) |file| attempt: {
-            const fd = std.c.fcntl(file.handle, std.c.F.DUPFD, @as(c_int, 3));
-            if (fd < 0) break :attempt std.c.errno(fd);
-            defer _ = std.c.close(fd);
+            const fd = file.handle;
+            const flags = std.c.fcntl(fd, std.c.F.GETFD);
+            if (flags < 0) break :attempt std.c.errno(flags);
+            const cleared = std.c.errno(std.c.fcntl(fd, std.c.F.SETFD, flags & ~@as(c_int, std.c.FD_CLOEXEC)));
+            if (cleared != .SUCCESS) break :attempt cleared;
+            defer _ = std.c.fcntl(fd, std.c.F.SETFD, flags);
             const original_entry = envp[observation_index];
             defer envp[observation_index] = original_entry;
             const format = preparation_observation_env ++ "=fd:{d}";
@@ -11172,7 +12439,9 @@ const Machine = struct {
             else => {
                 const owned_detail = if (connection.diagnostic.code != sqlite.c.OK) try self.sqliteErrorDetail(connection.diagnostic.code) else null;
                 defer if (owned_detail) |message| self.heap.free(message);
-                return self.sqliteCodedFailure(operation, kind, owned_detail orelse @errorName(err), if (connection.diagnostic.code != sqlite.c.OK) connection.diagnostic.code else null);
+                const failure = try self.sqliteCodedFailure(operation, kind, owned_detail orelse @errorName(err), if (connection.diagnostic.code != sqlite.c.OK) connection.diagnostic.code else null);
+                failure.result_fail.plan_shutdown = err == error.Canceled and self.shutdownRequested() and self.pendingHook() == null and self.live_handles.first == null and self.live_process_lines.first == null;
+                return failure;
             },
         };
         return self.sqliteFailure(operation, kind, detail);
@@ -11395,9 +12664,9 @@ const Machine = struct {
             self.store(&slots[inst.a], try self.successValue(.{ .boolean = connection.inTransaction() }));
             return;
         }
-        var watch: sqlite.Watch = .{ .io = self.host.io, .deadline = self.sqliteDeadline() };
-        if (watch.deadline != null) connection.setWatch(&watch);
-        defer if (watch.deadline != null) connection.unwatch();
+        var watch = self.sqliteWatch();
+        connection.setWatch(&watch);
+        defer connection.unwatch();
         const result = switch (inst.op) {
             .sqlite_begin => connection.begin(if (inst.c == ir.none) .deferred else switch (slots[inst.c].tag.ordinal) { 0 => .deferred, 1 => .immediate, 2 => .exclusive, else => unreachable }),
             .sqlite_commit => connection.commit(),
@@ -11423,9 +12692,9 @@ const Machine = struct {
             self.store(&slots[inst.a], try self.sqliteFailure(operation, .sqlite_invalid_argument, "SQL or path contains NUL"));
             return;
         }
-        var watch: sqlite.Watch = .{ .io = self.host.io, .deadline = self.sqliteDeadline() };
-        if (watch.deadline != null) connection.setWatch(&watch);
-        defer if (watch.deadline != null) connection.unwatch();
+        var watch = self.sqliteWatch();
+        connection.setWatch(&watch);
+        defer connection.unwatch();
         var statement = connection.prepare(slots[args[0]].str.bytes) catch |err| {
             self.store(&slots[inst.a], try self.databaseEngineFailure(operation, err, connection));
             return;
@@ -11478,6 +12747,10 @@ const Machine = struct {
         const fields = view.desc(sqlite_adapter.resultItem(view, result_type).?).record;
         const value = try self.sqliteRows(&statement, connection, operation, fields);
         self.store(&slots[inst.a], value);
+    }
+
+    fn sqliteWatch(self: *Machine) sqlite.Watch {
+        return .{ .io = self.host.io, .deadline = self.sqliteDeadline(), .cancel_requested = if (shutdown.requested()) shutdown.escalated else shutdown.requested };
     }
 
     fn sqliteRows(self: *Machine, statement: *sqlite.Statement, connection: *sqlite.Connection, operation: []const u8, fields: []const ir.types.Field) (Error || error{WithinExpired})!Slot {
@@ -12190,6 +13463,7 @@ const Machine = struct {
                 break :blk summary;
             },
             .assertion => try self.captureOrdinary(.assertion_failed, std.mem.trimEnd(u8, fault.assertion_body, "\n"), base),
+            .expectation => |failure| try self.captureOrdinary(.assertion_failed, failure.message, base),
             else => null,
         };
     }
@@ -12267,6 +13541,7 @@ const Machine = struct {
             .shape_capacity => |capacity| .{ .detail = .fromText(try self.contextMessage(try osErrorMessage(self.arena, .NOMEM), base)), .label = @tagName(capacity.kind), .errno = @intFromEnum(std.posix.E.NOMEM) },
             .command, .process => try self.captureProcessFailure(primary, base),
             .assertion => |failure| try self.captureAssertion(failure.info, base),
+            .expectation => |failure| try self.captureOrdinary(.assertion_failed, failure.message, base),
             .stream_producer => |failure| .{
                 .detail = .fromText(try self.contextMessage(failure.message orelse failure.kind, base)), .label = failure.kind, .origin = failure.span + 1,
                 .error_variant = failure.variant,
@@ -12289,6 +13564,7 @@ const Machine = struct {
             else
                 null,
             .assertion => |failure| try self.captureAssertion(failure.info, base),
+            .expectation => |failure| try self.captureOrdinary(.assertion_failed, failure.message, base),
             .propagated => |failure| if (failure.kind == .ordinary)
                 try self.captureOrdinary(failure.kind.ordinary, failure.message, base)
             else
@@ -13566,26 +14842,71 @@ const Machine = struct {
         }
     }
 
-    /// A path, bytes, or a process's byte stream read to its end in scratch.
-    fn archiveSource(self: *Machine, scratch: std.mem.Allocator, operand: Slot) (Error || error{ Failed, WithinExpired, ShutdownPending })!union(enum) { source: archive_list.Source, failure: Slot } {
+    const ArchiveProcessInput = struct {
+        const ReadFailure = Error || error{ Failed, WithinExpired, ShutdownPending };
+
+        reader: std.Io.Reader,
+        buffer: [8192]u8 = undefined,
+        machine: *Machine,
+        cursor: *StreamCursor,
+        chunk: ?Str = null,
+        offset: usize = 0,
+        failure: ?Slot = null,
+        cause: ?ReadFailure = null,
+
+        fn stream(reader: *std.Io.Reader, writer: *std.Io.Writer, limit: std.Io.Limit) std.Io.Reader.StreamError!usize {
+            const self: *ArchiveProcessInput = @fieldParentPtr("reader", reader);
+            if (limit == .nothing) return 0;
+            if (self.chunk == null) {
+                const item = self.machine.nextProcessLine(self.cursor) catch |err| {
+                    self.cause = err;
+                    return error.ReadFailed;
+                };
+                switch (item) {
+                    .none => return error.EndOfStream,
+                    .bytes => |chunk| self.chunk = chunk,
+                    else => {
+                        self.failure = item;
+                        return error.ReadFailed;
+                    },
+                }
+                self.offset = 0;
+            }
+            const chunk = self.chunk.?;
+            const bytes = limit.sliceConst(chunk.bytes[self.offset..]);
+            try writer.writeAll(bytes);
+            self.offset += bytes.len;
+            if (self.offset == chunk.bytes.len) {
+                self.machine.release(.{ .bytes = chunk });
+                self.chunk = null;
+            }
+            return bytes.len;
+        }
+
+        fn takeFailure(input: *ArchiveProcessInput) ReadFailure!?Slot {
+            if (input.cause) |cause| return cause;
+            const failure = input.failure;
+            input.failure = null;
+            return failure;
+        }
+
+        fn deinit(input: *ArchiveProcessInput) void {
+            if (input.chunk) |chunk| input.machine.release(.{ .bytes = chunk });
+            if (input.failure) |failure| input.machine.release(failure);
+            input.* = undefined;
+        }
+    };
+
+    fn archiveSource(self: *Machine, scratch: std.mem.Allocator, operand: Slot, input: *?ArchiveProcessInput) (Error || error{Failed})!archive_list.Source {
         switch (operand) {
-            .path => |path| return .{ .source = .{ .path = try self.hostPath(scratch, path.bytes) } },
-            .bytes => |bytes| return .{ .source = .{ .bytes = bytes.bytes } },
+            .path => |path| return .{ .path = try self.hostPath(scratch, path.bytes) },
+            .bytes => |bytes| return .{ .bytes = bytes.bytes },
             .stream => |cursor| {
                 if (cursor.source != .process_lines) return self.fail(.{ .dynamic_unsupported = .{ .message = "an archive read from a byte stream other than a process's is not supported by zxsh yet", .span = cursor.origin } });
-                var contents: std.ArrayList(u8) = .empty;
-                while (true) {
-                    const item = try self.nextProcessLine(cursor);
-                    switch (item) {
-                        .none => break,
-                        .bytes => |chunk| {
-                            defer self.release(item);
-                            try contents.appendSlice(scratch, chunk.bytes);
-                        },
-                        else => return .{ .failure = item },
-                    }
-                }
-                return .{ .source = .{ .stream = contents.items } };
+                input.* = .{ .reader = undefined, .machine = self, .cursor = cursor };
+                const state = &input.*.?;
+                state.reader = .{ .vtable = &.{ .stream = ArchiveProcessInput.stream }, .buffer = &state.buffer, .seek = 0, .end = 0 };
+                return .{ .stream = &state.reader };
             },
             else => unreachable,
         }
@@ -13594,10 +14915,9 @@ const Machine = struct {
     fn archiveList(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         const view: ir.types.View = .{ .descs = self.p.types };
         const typed = view.desc(result_type).typed_result;
-        const source: archive_list.Source = switch (try self.archiveSource(scratch, args.get(0).?)) {
-            .source => |found| found,
-            .failure => |failure| return failure,
-        };
+        var process_input: ?ArchiveProcessInput = null;
+        defer if (process_input) |*input| input.deinit();
+        const source = try self.archiveSource(scratch, args.get(0).?, &process_input);
         const format: archive_list.Format = @enumFromInt(args.get(1).?.tag.ordinal);
         const codec: archive_list.Compression = if (args.get(2)) |value| @enumFromInt(value.tag.ordinal) else .auto;
         const members: []const []const u8 = if (args.get(3)) |list| members: {
@@ -13610,28 +14930,31 @@ const Machine = struct {
             if (try self.archiveCount(args.get(index), "archive.list", span)) |count| @field(limits, field) = count;
         }
         const entries = try self.heap.create(ArchiveEntries);
-        errdefer self.heap.destroy(entries);
         const record = view.desc(typed.item).stream;
         entries.* = .{ .listing = undefined, .fields = view.desc(record).record, .kind = view.desc(record).record[3].ty, .failure = typed.failure, .format = format };
-        entries.listing.open(self.heap, source, format, codec, members, limits) catch |err| switch (err) {
+        var own_entries = true;
+        defer if (own_entries) {
+            entries.listing.deinit();
+            self.heap.destroy(entries);
+        };
+        entries.listing.open(self.heap, self.host.io, source, format, codec, members, limits) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.Failed => {
-                defer self.heap.destroy(entries);
-                defer entries.listing.deinit();
+                if (process_input) |*input| if (try input.takeFailure()) |failure| return failure;
                 return self.archiveFailure(entries);
             },
         };
-        errdefer entries.listing.deinit();
         if (source == .stream) {
-            defer self.heap.destroy(entries);
-            defer entries.listing.deinit();
             const records = try self.newList(&.{}, 0);
             var own_records = true;
             defer if (own_records) self.release(.{ .list = records });
             while (true) {
                 const meta = entries.listing.next() catch |err| switch (err) {
                     error.OutOfMemory => return error.OutOfMemory,
-                    error.Failed => return self.archiveFailure(entries),
+                    error.Failed => {
+                        if (try process_input.?.takeFailure()) |failure| return failure;
+                        return self.archiveFailure(entries);
+                    },
                 } orelse break;
                 const entry = try self.archiveRecord(entries, meta);
                 errdefer self.release(entry);
@@ -13644,6 +14967,7 @@ const Machine = struct {
         }
         const cursor = try self.heap.create(StreamCursor);
         cursor.* = .{ .refs = 1, .origin = span, .source = .{ .archive = entries } };
+        own_entries = false;
         return self.successValue(.{ .stream = cursor });
     }
 
@@ -13652,11 +14976,10 @@ const Machine = struct {
         const view: ir.types.View = .{ .descs = self.p.types };
         const o: usize = @intFromBool(beneath != null);
         const format: archive_list.Format = @enumFromInt(args.get(o + 2).?.tag.ordinal);
+        var process_input: ?ArchiveProcessInput = null;
+        defer if (process_input) |*input| input.deinit();
         var request: archive_extract.Request = .{
-            .source = switch (try self.archiveSource(scratch, args.get(o).?)) {
-                .source => |found| found,
-                .failure => |failure| return failure,
-            },
+            .source = try self.archiveSource(scratch, args.get(o).?, &process_input),
             .dest = if (beneath == null) try self.hostPath(scratch, args.path(o + 1)) else args.path(o + 1),
             .beneath = if (beneath) |root| root.fd else null,
             .format = format,
@@ -13677,7 +15000,9 @@ const Machine = struct {
         inline for (.{ "total_output", "entry_output", "entries" }, 11..) |field, index| {
             if (try self.archiveCount(args.get(o + index), operation, span)) |count| @field(request.limits, field) = count;
         }
-        const failure = try archive_extract.extract(self.heap, scratch, request) orelse return self.successValue(.unit);
+        const extracted = try archive_extract.extract(self.heap, scratch, self.host.io, request);
+        if (process_input) |*input| if (try input.takeFailure()) |failure| return failure;
+        const failure = extracted orelse return self.successValue(.unit);
         return self.archiveError(.{ .kind = failure.kind, .message = failure.message, .errno = failure.errno, .entry = failure.entry, .offset = failure.offset }, view.desc(result_type).typed_result.failure, format);
     }
 
@@ -14245,6 +15570,7 @@ const Machine = struct {
                             var owned = true;
                             errdefer if (owned) self.release(.{ .stream = stream });
                             if (stream.source == .file_lines) self.closeFileLines(stream);
+                            if (stream.source == .codec_sequence) self.closeCodecSequence(stream);
                             if (stream.source == .process_lines) self.closeProcessLines(stream);
                             if (stream.source == .directory) self.closeDirectory(stream);
                             if (stream.source == .directory_snapshot or stream.source == .archive or stream.source == .foreign) stream.finished = true;
@@ -14827,6 +16153,7 @@ const Machine = struct {
             const s = self.slotsOf(frame.*);
             switch (inst.op) {
                 .register_hook => {
+                    if (self.signal_capture != null) return self.propagate("unix-signal", "entry-script signal hooks conflict with signal capture", inst.span);
                     const captures = self.p.functions[inst.b].captures;
                     const saved = try self.arena.alloc(Slot, captures.len);
                     for (self.p.captures[captures.start..captures.end()], saved) |index, *slot| slot.* = share(self.globals[index]);
@@ -14923,6 +16250,11 @@ const Machine = struct {
                 .require_uint_list => {
                     for (s[inst.b].list.items.items) |value| if (value != .none and value.int < 0) return self.fail(.{ .uint_list = .{ .span = inst.span, .optional = inst.c == 1 } });
                     self.store(&s[inst.a], share(s[inst.b]));
+                },
+                .require_fs_entry_list => {
+                    for (s[inst.a].list.items.items) |value| {
+                        if (value == .record and value.record.without_metadata) return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = self.p.strings[inst.b], .span = if (inst.d == ir.constraint_caller_span and frame.call_span != ir.none) frame.call_span else inst.span } });
+                    }
                 },
                 .require_uint_record => {
                     const wanted = self.p.slot_types[f.slots.start + inst.a];
@@ -15031,7 +16363,7 @@ const Machine = struct {
                     const wanted = self.p.slot_types[f.slots.start + inst.a];
                     const view: ir.types.View = .{ .descs = self.p.types };
                     const destination_desc = view.desc(wanted);
-                    const returns_result = inst.c == 0 and destination_desc == .result;
+                    const returns_result = inst.d == ir.none and destination_desc == .result;
                     const schema_type = if (returns_result) destination_desc.result else wanted;
                     if (schema_type == .pure_handle and s[inst.b] == .function_ref and s[inst.b].function_ref == 0) {
                         return self.fail(.{ .dynamic_unsupported = .{ .message = "a Pure handle without a concrete signature is not supported by zxsh yet", .span = inst.span } });
@@ -15039,7 +16371,8 @@ const Machine = struct {
                     var path: SchemaPath = .{};
                     var replacement: ?Slot = null;
                     defer if (replacement) |value| self.release(value);
-                    if (try self.checkSchema(s[inst.b], schema_type, &path, 0, &replacement)) |failure| {
+                    const mode: ir.SchemaCheck = @enumFromInt(inst.c);
+                    if (try self.checkSchema(s[inst.b], schema_type, &path, 0, mode, &replacement)) |failure| {
                         const message = try failure.render(self.arena, view);
                         if (!returns_result) return self.propagateOrdinary(.schema, message, inst.span);
                         self.store(&s[inst.a], try self.failureValue(message, "schema", inst.span));
@@ -15081,7 +16414,7 @@ const Machine = struct {
                 },
                 .json_lines => self.store(&s[inst.a], try self.parseJsonLines(s[inst.b].str.bytes, inst.span)),
                 .json_encode => self.store(&s[inst.a], try self.encodeJson(s[inst.b], s[inst.c].boolean, inst.span)),
-                .json_decode => self.store(&s[inst.a], try self.decodeJson(s[inst.b].str.bytes, inst.span)),
+                .json_decode => self.store(&s[inst.a], try self.decodeJson(s[inst.b].str.bytes, .{ .format = "json" }, inst.span)),
                 .json_get => self.store(&s[inst.a], try self.jsonPathGet(s[inst.b], s[inst.c].list.items.items, if (inst.d == ir.none) null else s[inst.d])),
                 .json_edit => self.store(&s[inst.a], try self.editJson(s[inst.b], s[inst.c].list.items.items, if (inst.d == ir.none) null else s[inst.d], inst.span)),
                 .bytes_chunks => self.store(&s[inst.a], try self.bytesChunks(textBytes(s[inst.b]), s[inst.c].int, inst.span)),
@@ -16331,6 +17664,10 @@ const Machine = struct {
                         }
                         remaining.* -= 1;
                     };
+                    if (cursor.source == .codec_sequence) {
+                        self.store(&s[inst.a], try self.nextCodecSequence(cursor, inst.span));
+                        continue;
+                    }
                     if (cursor.source == .file_lines) {
                         self.store(&s[inst.a], try self.nextFileLine(cursor, inst.span));
                         continue;
@@ -16399,7 +17736,9 @@ const Machine = struct {
                         // propagate at this site or attach its context labels.
                         return .{ .returned = .{ .result_fail = try self.propagatedFailure(s[inst.a].result_fail, inst.span, call) } };
                     }
-                    if (inst.a != ir.none and s[inst.a] == .record and self.frames.items.len >= 2 and self.frames.items[self.frames.items.len - 2].func == 0) s[inst.a].record.lowered_stats = false;
+                    if (inst.a != ir.none and self.frames.items.len >= 2 and self.frames.items[self.frames.items.len - 2].func == 0) {
+                        try self.clearReturnedStats(s[inst.a]);
+                    }
                     return .{ .returned = if (inst.a != ir.none) share(s[inst.a]) else if (frame.boxes_unit) .unit else .none };
                 },
                 .print => {
@@ -16477,6 +17816,25 @@ const Machine = struct {
                     const captured_at = if (scope.retry) null else if (frame.call_span != ir.none) frame.call_span else if (scope.span != ir.none) scope.span else null;
                     try self.beginUnwind(.{ .captured_result = captured_at }, scope.cleanup_base);
                     return .next;
+                },
+                .assert_compare_detail => {
+                    const op: BinaryOp = @enumFromInt(inst.d);
+                    const label = if (op.isMembership()) "membership comparison" else if (op.isOrdering()) "ordering comparison" else "comparison";
+                    var scratch: std.heap.ArenaAllocator = .init(self.heap);
+                    defer scratch.deinit();
+                    const arena = scratch.allocator();
+                    const left = try assertionComparisonValue(arena, s[inst.b], op);
+                    const right = try assertionComparisonValue(arena, s[inst.c], op);
+                    self.store(&s[inst.a], try self.ownStr(try std.fmt.allocPrint(self.heap, "{s} failed: {s} {s} {s}", .{ label, left, op.text(), right })));
+                },
+                .assert_skip_detail => {
+                    const detail = s[inst.b].str.bytes;
+                    try self.storeAssertionDetail(&s[inst.a], &.{ if (detail.len == 0) "boolean assertion failed" else detail, " (right operand skipped)" });
+                },
+                .assert_join_detail => {
+                    const left = s[inst.b].str.bytes;
+                    const right = s[inst.c].str.bytes;
+                    if (left.len != 0) try self.storeAssertionDetail(&s[inst.a], &.{ left, "; ", if (right.len == 0) "boolean assertion failed" else right });
                 },
                 .list_join => {
                     const items = s[inst.b].list.items.items;
@@ -17151,7 +18509,7 @@ const Machine = struct {
                     try self.transferToGlobal(s[inst.b]);
                     try self.extend(&self.globals[inst.a], other, other.items.items.len);
                 },
-                .env_int => s[inst.a] = .{ .int = try self.envInt(s[inst.b].str.bytes, s[inst.c].int, inst.span) },
+                .env_int => try self.envInt(s, inst),
                 .time_now => s[inst.a] = .{ .int = epochMillis(std.Io.Timestamp.now(self.host.io, .real).toNanoseconds()) },
                 .time_millis => s[inst.a] = .{ .duration = @intCast(@max(0, s[inst.b].int)) },
                 .retry_sleep => try self.sleepDuration(s[inst.a].duration, inst.span),
@@ -17168,16 +18526,31 @@ const Machine = struct {
         }
     }
 
-    /// `env.int(name, fallback)`, as XSH reads it: an unset name gives the
-    /// fallback; a set value is trimmed of Unicode whitespace and must be a
-    /// decimal `Int` with an optional sign.
-    fn envInt(self: *Machine, name: []const u8, fallback: i64, span: u32) error{Failed}!i64 {
+    fn isResultDestination(self: *const Machine, destination: u32) bool {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        return view.desc(self.slotType(destination)) == .result;
+    }
+
+    fn storeFallibleValue(self: *Machine, s: []Slot, destination: u32, value: Slot) Error!void {
+        self.store(&s[destination], if (self.isResultDestination(destination)) try self.successValue(value) else value);
+    }
+
+    fn storeFallibleError(self: *Machine, s: []Slot, inst: ir.Inst, kind: []const u8, message: []const u8) (Error || error{Failed})!void {
+        if (!self.isResultDestination(inst.a)) return self.propagate(kind, message, inst.span);
+        self.store(&s[inst.a], try self.failureValue(message, kind, inst.span));
+    }
+
+    fn envInt(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
+        const name = s[inst.b].str.bytes;
         if (name.len == 0 or std.mem.indexOfAny(u8, name, "\x00=") != null) {
-            return self.propagate("env-name", "environment names cannot be empty or contain NUL or `=`", span);
+            return self.storeFallibleError(s, inst, "env-name", "environment names cannot be empty or contain NUL or `=`");
         }
-        const value = self.activeEnv().get(name) orelse return fallback;
-        if (!std.unicode.utf8ValidateSlice(value)) return self.propagate("invalid-utf8", "environment value is not valid UTF-8", span);
-        return parseDecimal(trimWhitespace(value)) orelse self.propagate("env-int", "environment value is not an integer", span);
+        const value = self.activeEnv().get(name) orelse {
+            return self.storeFallibleValue(s, inst.a, s[inst.c]);
+        };
+        if (!std.unicode.utf8ValidateSlice(value)) return self.storeFallibleError(s, inst, "invalid-utf8", "environment value is not valid UTF-8");
+        const number = parseDecimal(trimWhitespace(value)) orelse return self.storeFallibleError(s, inst, "env-int", "environment value is not an integer");
+        try self.storeFallibleValue(s, inst.a, .{ .int = number });
     }
 
     fn mainArgument(self: *Machine, value: Slot, ty: ir.Type, span: u32, implicit_decl: u32) (Error || error{Failed})!Slot {
@@ -17335,7 +18708,7 @@ const Machine = struct {
         });
         for (arguments, owner.p.slot_types[function.slots.start..][0..arguments.len]) |argument, ty| {
             var path: SchemaPath = .{};
-            if (try owner.checkSchema(argument, ty, &path, 0, null) != null) return self.fail(.{ .call_argument_type = .{
+            if (try owner.checkSchema(argument, ty, &path, 0, .require, null) != null) return self.fail(.{ .call_argument_type = .{
                 .span = inst.span, .found = slotTypeName(argument), .expected = if (foreign == null) ty else null,
             } });
         }
@@ -17400,7 +18773,7 @@ const Machine = struct {
         }
         for (args, self.p.slot_types[function.slots.start..][0..args.len]) |arg, ty| {
             var path: SchemaPath = .{};
-            if (try self.checkSchema(source[arg], ty, &path, 0, null) != null) {
+            if (try self.checkSchema(source[arg], ty, &path, 0, .require, null) != null) {
                 return self.fail(.{ .call_argument_type = .{ .span = inst.span, .found = slotTypeName(source[arg]), .expected = ty } });
             }
         }
@@ -17423,7 +18796,7 @@ const Machine = struct {
         if (args.len != function.params) return self.fail(.{ .call_arity = .{ .span = inst.span, .required = function.params, .fixed = function.params, .rest = false, .found = args.len } });
         for (args, self.p.slot_types[function.slots.start..][0..args.len]) |arg, ty| {
             var path: SchemaPath = .{};
-            if (try self.checkSchema(source[arg], ty, &path, 0, null) != null) return self.fail(.{ .call_argument_type = .{ .span = inst.span, .found = slotTypeName(source[arg]), .expected = ty } });
+            if (try self.checkSchema(source[arg], ty, &path, 0, .require, null) != null) return self.fail(.{ .call_argument_type = .{ .span = inst.span, .found = slotTypeName(source[arg]), .expected = ty } });
         }
         if (self.parallel_worker != null and !try @import("verify.zig").workerCode(self.heap, self.p, target)) {
             return self.fail(.{ .dynamic_unsupported = .{ .message = "external effects or nested workers in a multi-worker par-map callback are not supported by zxsh yet", .span = inst.span } });
@@ -17454,6 +18827,31 @@ const Machine = struct {
 
     fn erasedStats(self: *const Machine, v: Slot) bool {
         return v == .record and v.record.lowered_stats and self.inFunction();
+    }
+
+    fn clearReturnedStats(self: *Machine, value: Slot) Error!void {
+        switch (value) {
+            .record => |record| record.lowered_stats = false,
+            .list => |list| {
+                var visited: std.AutoHashMapUnmanaged(*ListObj, void) = .empty;
+                defer visited.deinit(self.heap);
+                var pending: std.ArrayList(*ListObj) = .empty;
+                defer pending.deinit(self.heap);
+                var current = list;
+                while (true) {
+                    for (current.items.items) |item| switch (item) {
+                        .record => |record| record.lowered_stats = false,
+                        .list => |nested| {
+                            const known = try visited.getOrPut(self.heap, nested);
+                            if (!known.found_existing) try pending.append(self.heap, nested);
+                        },
+                        else => {},
+                    };
+                    current = pending.pop() orelse break;
+                }
+            },
+            else => {},
+        }
     }
 
     fn holds(self: *Machine, v: Slot, t: ir.Type) bool {
@@ -17601,12 +18999,12 @@ const Machine = struct {
 
     // A replacement is owned by the caller even on failure. Passing null only
     // validates, so checked call boundaries never implicitly decode wire values.
-    fn checkSchema(self: *Machine, value: Slot, wanted: ir.Type, path: *SchemaPath, depth: usize, replacement: ?*?Slot) Error!?SchemaFailure {
+    fn checkSchema(self: *Machine, value: Slot, wanted: ir.Type, path: *SchemaPath, depth: usize, mode: ir.SchemaCheck, replacement: ?*?Slot) Error!?SchemaFailure {
         if (depth > @import("types.zig").max_type_depth) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
         std.debug.assert(path.len <= depth and depth <= @import("types.zig").max_type_depth);
         const view: ir.types.View = .{ .descs = self.p.types };
         if (wanted == .env_path_list) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
-        if (wanted == .pure_handle and value == .function_ref and value.function_ref != 0 and self.p.functions[value.function_ref].kind == .pure) if (replacement) |output| {
+        if (mode == .require and wanted == .pure_handle and value == .function_ref and value.function_ref != 0 and self.p.functions[value.function_ref].kind == .pure) if (replacement) |output| {
             output.* = .{ .pure_handle = value.function_ref };
             return null;
         };
@@ -17622,7 +19020,7 @@ const Machine = struct {
                     defer path.len = previous_len;
                     var child: ?Slot = null;
                     errdefer if (child) |slot| self.release(slot);
-                    if (try self.checkSchema(value.record.values[index], field.ty, path, depth + 1, if (replacement != null) &child else null)) |failure| {
+                    if (try self.checkSchema(value.record.values[index], field.ty, path, depth + 1, mode, if (replacement != null) &child else null)) |failure| {
                         if (child) |slot| self.release(slot);
                         return failure;
                     }
@@ -17638,7 +19036,7 @@ const Machine = struct {
             },
             .enumeration => |enumeration| {
                 if (self.holds(value, wanted)) return null;
-                if (replacement != null and value == .str) if (enumeration.wire_values) |values| {
+                if (mode == .require and replacement != null and value == .str) if (enumeration.wire_values) |values| {
                     for (values, 0..) |wire, ordinal| {
                         if (!std.mem.eql(u8, wire, value.str.bytes)) continue;
                         replacement.?.* = .{ .tag = .{ .declaration = wanted, .ordinal = @intCast(ordinal) } };
@@ -17659,7 +19057,7 @@ const Machine = struct {
                     defer path.len = previous_len;
                     var child: ?Slot = null;
                     errdefer if (child) |slot| self.release(slot);
-                    if (try self.checkSchema(item, item_ty, path, depth + 1, if (replacement != null) &child else null)) |failure| {
+                    if (try self.checkSchema(item, item_ty, path, depth + 1, mode, if (replacement != null) &child else null)) |failure| {
                         if (child) |slot| self.release(slot);
                         return failure;
                     }
@@ -17720,7 +19118,7 @@ const Machine = struct {
                     defer path.len = previous_len;
                     var child: ?Slot = null;
                     errdefer if (child) |slot| self.release(slot);
-                    if (try self.checkSchema(entries[i + 1], map.value, path, depth + 1, if (replacement != null) &child else null)) |failure| {
+                    if (try self.checkSchema(entries[i + 1], map.value, path, depth + 1, mode, if (replacement != null) &child else null)) |failure| {
                         if (child) |slot| self.release(slot);
                         return failure;
                     }
@@ -17739,16 +19137,16 @@ const Machine = struct {
                 if (value == .result_ok) {
                     const success = if (value.result_ok) |payload| payload.value else Slot.unit;
                     const item = switch (view.desc(wanted)) { .result => |ty| ty, .typed_result => |result| result.item, else => unreachable };
-                    if (try self.checkSchema(success, item, path, depth + 1, null) == null) return null;
+                    if (try self.checkSchema(success, item, path, depth + 1, mode, null) == null) return null;
                 } else if (self.holds(value, wanted)) return null;
                 return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
             },
-            .optional => |inner| if (value != .none) return self.checkSchema(value, inner, path, depth + 1, replacement),
+            .optional => |inner| if (value != .none) return self.checkSchema(value, inner, path, depth + 1, mode, replacement),
             .set => |item_ty| {
-                if (value == .list and replacement != null) return self.checkSetSchema(value.list.items.items, item_ty, path, depth, replacement.?);
+                if (mode == .require and value == .list and replacement != null) return self.checkSetSchema(value.list.items.items, item_ty, path, depth, replacement.?);
                 if (value != .set) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
                 for (value.set.items.items) |item| {
-                    if (try self.checkSchema(item, item_ty, path, depth + 1, null)) |failure| return failure;
+                    if (try self.checkSchema(item, item_ty, path, depth + 1, mode, null)) |failure| return failure;
                 }
             },
             else => if (!self.holds(value, wanted)) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value },
@@ -17763,7 +19161,7 @@ const Machine = struct {
             const previous_len = path.len;
             path.push(.{ .index = typed });
             defer path.len = previous_len;
-            mistyped = try self.checkSchema(items[typed], item_ty, path, depth + 1, null);
+            mistyped = try self.checkSchema(items[typed], item_ty, path, depth + 1, .require, null);
             if (mistyped != null) break;
         }
         const sorted = try self.heap.alloc(usize, typed);
@@ -17816,13 +19214,13 @@ const Machine = struct {
         const name = if (ops[1] == ir.none) "" else s[ops[1]].str.bytes;
         const path = try self.scriptPath(root, name);
         if (inst.c == 1) {
-            std.Io.Dir.cwd().createDirPath(self.host.io, path) catch |err| return self.propagate("test-temp", @errorName(err), inst.span);
+            std.Io.Dir.cwd().createDirPath(self.host.io, path) catch |err| return self.storeFallibleError(s, inst, "test-temp", @errorName(err));
         } else if (inst.c == 2) {
-            std.Io.Dir.cwd().createDirPath(self.host.io, root) catch |err| return self.propagate("test-temp", @errorName(err), inst.span);
+            std.Io.Dir.cwd().createDirPath(self.host.io, root) catch |err| return self.storeFallibleError(s, inst, "test-temp", @errorName(err));
             const contents = if (ops[2] == ir.none) "" else s[ops[2]].bytes.bytes;
-            std.Io.Dir.cwd().writeFile(self.host.io, .{ .sub_path = path, .data = contents }) catch |err| return self.propagate("test-temp", @errorName(err), inst.span);
+            std.Io.Dir.cwd().writeFile(self.host.io, .{ .sub_path = path, .data = contents }) catch |err| return self.storeFallibleError(s, inst, "test-temp", @errorName(err));
         }
-        self.store(&s[inst.a], try self.ownPath(try self.heap.dupe(u8, path)));
+        try self.storeFallibleValue(s, inst.a, try self.ownPath(try self.heap.dupe(u8, path)));
     }
 
     fn childCwd(self: *const Machine) ?[]const u8 {
@@ -18764,7 +20162,7 @@ const Machine = struct {
 
     fn testScript(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
         const ops = self.operands(inst.b);
-        const host = self.host.scripts orelse return self.propagate("test-run-xsh", "native test host is not installed", inst.span);
+        const host = self.host.scripts orelse return self.storeFallibleError(s, inst, "test-run-xsh", "native test host is not installed");
         const serialized = self.parallel_worker != null;
         if (serialized) worker_records_lock.lockUncancelable(ParallelAllocator.sync_io);
         defer if (serialized) worker_records_lock.unlock(ParallelAllocator.sync_io);
@@ -18798,7 +20196,7 @@ const Machine = struct {
         const written = if (ops[6] != ir.none) s[ops[6]].str.bytes else "";
         const path = try self.scriptPath(host.temp_root, if (written.len == 0) "script.xsh" else written);
         std.Io.Dir.cwd().writeFile(self.host.io, .{ .sub_path = path, .data = s[ops[1]].str.bytes }) catch
-            return self.propagate("test-run-xsh", "failed to write the script", inst.span);
+            return self.storeFallibleError(s, inst, "test-run-xsh", "failed to write the script");
         var argv: std.ArrayList([]const u8) = .empty;
         defer argv.deinit(self.heap);
         if (self.linuxFake()) |fake| {
@@ -18831,7 +20229,7 @@ const Machine = struct {
             .process_group = .new,
         }) catch {
             if (clock) |active| if (shared_launch) active.finishWorkerLaunch(null) else active.cancelChildLaunch();
-            return self.propagate("test-run-xsh", "failed to start the script", inst.span);
+            return self.storeFallibleError(s, inst, "test-run-xsh", "failed to start the script");
         };
         var tracked = TestClock.WorkerGroup{ .pid = child.status.pid, .group = true, .next = null };
         if (clock) |active| if (shared_launch) active.finishWorkerLaunch(&tracked) else active.publishChild(child.status.pid);
@@ -18842,12 +20240,12 @@ const Machine = struct {
         const input = if (inst.op == .test_script_io and ops[8] != ir.none) s[ops[8]].bytes.bytes else null;
         const deadline = if (clock) |active| active.deadline() else host.deadline;
         var output = (if (input) |bytes| child.exchange(self.host.gpa, self.host.io, bytes, .{ .max_bytes = capture_limit, .timeout = deadline }) else child.output(self.host.gpa, self.host.io, .{ .max_bytes = capture_limit, .timeout = deadline })) catch
-            return self.propagate("test-run-xsh", "failed to collect the script's output", inst.span);
+            return self.storeFallibleError(s, inst, "test-run-xsh", "failed to collect the script's output");
         defer output.deinit(self.host.gpa);
         if (output.timed_out) {
             if (clock) |active| active.expired.store(true, .release);
             if (child.cancelGroup(self.host.io, .fromSeconds(1)) catch
-                if (clock) |active| return self.failTestDeadline(active) else return self.propagate("test-run-xsh", "the script outlived the test's time limit and could not be stopped", inst.span)) |term| output.term = term;
+                if (clock) |active| return self.failTestDeadline(active) else return self.storeFallibleError(s, inst, "test-run-xsh", "the script outlived the test's time limit and could not be stopped")) |term| output.term = term;
         }
         const status: i64 = switch (output.term) {
             .exited => |code| code,
@@ -18880,53 +20278,64 @@ const Machine = struct {
         }
         if (output.timed_out) {
             if (clock) |active| return self.failTestDeadline(active);
-            return self.propagate("test-run-xsh", "the script did not finish within the test's time limit", inst.span);
+            return self.storeFallibleError(s, inst, "test-run-xsh", "the script did not finish within the test's time limit");
         }
         if (status == 2 and output.stdout.len == 0 and nestedRefusal(output.stderr)) {
             return self.fail(.{ .nested_refusal = try self.arena.dupe(u8, output.stderr) });
         }
-        if (inst.c == 1) try self.checkExpectation(s, ops, status, output.stdout, output.stderr, inst.span);
-        const t = self.p.slot_types[self.p.functions[self.frames.items[self.frames.items.len - 1].func].slots.start + inst.a];
-        const view: ir.types.View = .{ .descs = self.p.types };
-        const values = try self.heap.alloc(Slot, 6);
-        @memset(values, .none);
-        errdefer {
-            for (values) |v| self.release(v);
-            self.heap.free(values);
+        if (inst.c == 1) {
+            if (try self.expectationFailure(s, ops, status, output.stdout, output.stderr)) |message| {
+                if (inst.d == ir.none) return self.fail(.{ .expectation = .{ .message = message, .span = inst.span + 1 } });
+                self.store(&s[inst.a], try self.comparisonFailure(@enumFromInt(inst.d), message));
+                return;
+            }
         }
-        values[0] = .{ .int = status };
-        values[1] = try self.ownStr(try self.heap.dupe(u8, output.stderr));
-        values[2] = .{ .bytes = (try self.ownStr(try self.heap.dupe(u8, output.stderr))).str };
-        values[3] = try self.ownStr(try self.heap.dupe(u8, output.stdout));
-        values[4] = .{ .bytes = (try self.ownStr(try self.heap.dupe(u8, output.stdout))).str };
-        values[5] = .{ .boolean = status == 0 };
-        const r = try self.heap.create(RecordObj);
-        r.* = .{ .refs = 1, .names = view.desc(t).record, .values = values };
-        self.store(&s[inst.a], .{ .record = r });
+        const result = self.slotType(inst.a);
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const t = view.fallbackPayload(result) orelse result;
+        const observed = record: {
+            const values = try self.heap.alloc(Slot, 6);
+            @memset(values, .none);
+            errdefer {
+                for (values) |v| self.release(v);
+                self.heap.free(values);
+            }
+            values[0] = .{ .int = status };
+            values[1] = try self.ownStr(try self.heap.dupe(u8, output.stderr));
+            values[2] = .{ .bytes = (try self.ownStr(try self.heap.dupe(u8, output.stderr))).str };
+            values[3] = try self.ownStr(try self.heap.dupe(u8, output.stdout));
+            values[4] = .{ .bytes = (try self.ownStr(try self.heap.dupe(u8, output.stdout))).str };
+            values[5] = .{ .boolean = status == 0 };
+            const r = try self.heap.create(RecordObj);
+            r.* = .{ .refs = 1, .names = view.desc(t).record, .values = values };
+            break :record Slot{ .record = r };
+        };
+        try self.storeFallibleValue(s, inst.a, observed);
     }
 
     /// `test.expect`'s requirements: the status, and each fragment within
     /// its stream. Every mismatch is named, then the whole output.
-    fn checkExpectation(self: *Machine, s: []Slot, ops: []const u32, status: i64, stdout: []const u8, stderr: []const u8, span: u32) (Error || error{Failed})!void {
+    fn expectationFailure(self: *Machine, s: []Slot, ops: []const u32, status: i64, stdout: []const u8, stderr: []const u8) Error!?[]const u8 {
         var message: std.Io.Writer.Allocating = .init(self.arena);
         const w = &message.writer;
-        var failed = false;
+        const prefix = "test.expect: the script did not behave as expected\n";
         const want = s[ops[2]].int;
         if (want != status) {
-            failed = true;
-            try w.print("expected status {d}, found {d}\n", .{ want, status });
+            try w.print("  expected status {d}\n", .{want});
         }
-        for ([_]struct { u32, []const u8, []const u8 }{ .{ ops[3], stdout, "stdout" }, .{ ops[4], stderr, "stderr" } }) |entry| {
+        for ([_]struct { u32, []const u8, []const u8 }{ .{ ops[4], stderr, "stderr" }, .{ ops[3], stdout, "stdout" } }) |entry| {
             if (entry[0] == ir.none) continue;
             for (s[entry[0]].list.items.items) |fragment| {
                 if (std.mem.indexOf(u8, entry[1], fragment.str.bytes) != null) continue;
-                failed = true;
-                try w.print("{s} lacks {s}\n", .{ entry[2], fragment.str.bytes });
+                try w.print("  {s} does not contain ", .{entry[2]});
+                try writeDebugString(w, fragment.str.bytes);
+                try w.writeByte('\n');
             }
         }
-        if (!failed) return;
+        if (message.written().len == 0) return null;
         try w.print("status: {d}\nstdout:\n{s}\nstderr:\n{s}", .{ status, stdout, stderr });
-        return self.fail(.{ .expectation = .{ .message = message.written(), .span = span + 1 } });
+        const detail = try std.mem.concat(self.arena, u8, &.{ prefix, message.written() });
+        return detail;
     }
 
     fn nestedRefusal(stderr: []const u8) bool {
@@ -19041,7 +20450,9 @@ const Machine = struct {
         const unchecked_status = form == .status and accept == null;
         const status_failure_slot = if (unchecked_status) &s[inst.a] else null;
         const launch_form = if (form == .status and !unchecked_status) null else form;
-        const stdin_path = if (flags.stdin != .none) s[takeOperand(&trailing)].str.bytes else null;
+        const stdin = if (flags.stdin != .none) s[takeOperand(&trailing)] else .none;
+        const stdin_path = if (flags.stdin == .file) stdin.str.bytes else null;
+        const stdin_bytes = if (flags.stdin == .bytes) stdin.bytes.bytes else null;
         const stdout_path = if (flags.stdout != .none) s[takeOperand(&trailing)].str.bytes else null;
         const stderr_path = if (flags.stderr != .none) s[takeOperand(&trailing)].str.bytes else null;
         var environment: ?std.process.Environ.Map = null;
@@ -19103,7 +20514,7 @@ const Machine = struct {
             .sigpipe_ignored = sigpipeIgnored(),
             .cwd = self.childCwd(),
             .environ_map = env,
-            .stdin = if (stdin_file) |file| .{ .file = file } else .inherit,
+            .stdin = if (stdin_file) |file| .{ .file = file } else if (stdin_bytes != null) .pipe else .inherit,
             .stdout = stdout,
             .stderr = stderr,
             .inherited_file = observation orelse relayed,
@@ -19135,14 +20546,15 @@ const Machine = struct {
         var relay: Relay = .{ .io = io, .hook_owner = self };
         var captured: ?process.Output = null;
         defer if (captured) |*output| output.deinit(self.heap);
-        const term: process.Term = if (capturing) term: {
-            captured = child.output(self.heap, io, .{
+        const term: process.Term = if (capturing or stdin_bytes != null) term: {
+            const collect_options: process.CollectOptions = .{
                 .max_bytes = capture_limit,
                 .timeout = deadline,
                 .enforcement = if (scope_first) .kill_on_overflow else .kill_group,
                 .end = .child_exit,
                 .checkpoint = relay.checkpoint(),
-            }) catch |err| {
+            };
+            captured = (if (stdin_bytes) |bytes| child.exchange(self.heap, io, bytes, collect_options) else child.output(self.heap, io, collect_options)) catch |err| {
                 if (err == error.Interrupted) {
                     try self.saveInterruptedCommand(child, launch_clock);
                     transferred = true;
@@ -19156,7 +20568,13 @@ const Machine = struct {
             if (output.stderr_truncated) return self.fail(.{ .process = .{ .kind = "capture-limit", .message = "captured stderr exceeded the capture limit", .span = inst.span } });
             if (output.timed_out) {
                 if (scope_first) return self.expireRun(&child, &relay, argv, inst.span);
-                if (deadlineReached(io, own)) return self.commandTimedOut(inst.span);
+                if (deadlineReached(io, own)) {
+                    if (!capturing) if (status_failure_slot) |slot| {
+                        self.store(slot, try self.failureValue("process timed out", "timeout", inst.span));
+                        return;
+                    };
+                    return self.commandTimedOut(inst.span);
+                }
                 if (clock) |active| return self.failTestDeadline(active);
                 return self.commandFailed(.{ .spawn = error.Canceled }, argv, inst.span);
             }
@@ -19964,7 +21382,7 @@ const Machine = struct {
                 return;
             },
             .expectation => |x| {
-                try w.print("err: AssertionError.Failed: test.expect: {s}\n", .{x.message});
+                try w.print("err: AssertionError.Failed: {s}\n", .{x.message});
                 span = x.span;
                 call_path = true;
             },
@@ -20212,36 +21630,16 @@ const Machine = struct {
         var body: std.Io.Writer.Allocating = .init(arena);
         const w = &body.writer;
         try w.print("assertion failed: {s}", .{text[0..scalarPrefix(text, 512)]});
+        const reached = if (info.detail == .reached) self.slotsOf(frame)[info.detail.reached].str.bytes else "";
         if (info.message != ir.none) {
-            try w.print(": {s}", .{self.slotsOf(frame)[info.message].str.bytes});
-        } else if (info.detail == .condition) {
+            try w.print(": {s}", .{try boundedAssertionText(arena, self.slotsOf(frame)[info.message].str.bytes, 1024)});
+        } else if (info.detail != .operands and reached.len == 0) {
             try w.writeAll(": evaluated to false");
         }
         try w.writeByte('\n');
         switch (info.detail) {
             .condition => {},
-            .comparison => |detail| {
-                try self.writeAssertionComparison(arena, w, frame, detail);
-                try w.writeByte('\n');
-            },
-            .short_circuit => |detail| {
-                var captured: std.Io.Writer.Allocating = .init(arena);
-                try self.writeAssertionComparison(arena, &captured.writer, frame, detail.comparison);
-                const suffix = " (right operand skipped)";
-                const max_scalars = 1024;
-                for (0..@min(detail.skipped, max_scalars / suffix.len + 1)) |_| try captured.writer.writeAll(suffix);
-                const observed = captured.written();
-                const end = scalarPrefix(observed, max_scalars);
-                try w.writeAll(observed[0..end]);
-                if (end != observed.len) try w.writeAll("…");
-                try w.writeByte('\n');
-            },
-            .alternatives => |detail| {
-                try self.writeAssertionComparison(arena, w, frame, detail.left);
-                try w.writeAll("; ");
-                try self.writeAssertionComparison(arena, w, frame, detail.right);
-                try w.writeByte('\n');
-            },
+            .reached => if (reached.len != 0) try w.print("{s}\n", .{reached}),
             .operands => |pair| {
                 try w.print("left: {s}\nright: {s}\n", .{ try self.debug(arena, frame, pair.left), try self.debug(arena, frame, pair.right) });
                 const slots = self.slotsOf(frame);
@@ -20260,18 +21658,37 @@ const Machine = struct {
         return body.written();
     }
 
-    fn writeAssertionComparison(self: *Machine, arena: std.mem.Allocator, w: *std.Io.Writer, frame: Frame, maybe: ?ir.AssertionComparison) Error!void {
-        const detail = maybe orelse return w.writeAll("boolean assertion failed");
-        const prefix = switch (detail.kind) {
-            .equality => "",
-            .ordering => "ordering ",
-            .membership => "membership ",
+    fn assertionComparisonValue(arena: std.mem.Allocator, value: Slot, op: BinaryOp) Error![]const u8 {
+        const text = if (op.isMembership()) text: {
+            var debug_value: std.Io.Writer.Allocating = .init(arena);
+            try writeDebug(&debug_value.writer, value);
+            break :text debug_value.written();
+        } else switch (value) {
+            .str => |text| text.bytes,
+            .path => |path| try lossyUtf8(arena, path.bytes[0..@min(path.bytes.len, 640)]),
+            .result_fail => |failure| (try failure.detail.display(arena)).bytes,
+            .int, .float, .duration, .boolean => text: {
+                var debug_value: std.Io.Writer.Allocating = .init(arena);
+                try writeDebug(&debug_value.writer, value);
+                break :text debug_value.written();
+            },
+            else => try std.fmt.allocPrint(arena, "<{s}>", .{slotTypeName(value)}),
         };
-        try w.print("{s}comparison failed: {s} {s} {s}", .{
-            prefix, try self.debug(arena, frame, detail.operands.left), self.p.strings[detail.operator],
-            try self.debug(arena, frame, detail.operands.right),
-        });
+        const bounded = try boundedAssertionText(arena, text, 160);
+        if (!op.isMembership() and value == .path and value.path.bytes.len > 640 and !std.mem.endsWith(u8, bounded, "…")) {
+            return std.mem.concat(arena, u8, &.{ bounded, "…" });
+        }
+        return bounded;
     }
+
+    fn storeAssertionDetail(self: *Machine, slot: *Slot, parts: []const []const u8) Error!void {
+        var scratch: std.heap.ArenaAllocator = .init(self.heap);
+        defer scratch.deinit();
+        const arena = scratch.allocator();
+        const text = try std.mem.concat(arena, u8, parts);
+        self.store(slot, try self.ownStr(try self.heap.dupe(u8, try boundedAssertionText(arena, text, 1024))));
+    }
+
 };
 
 /// A value as an assertion report shows it: strings quoted and escaped,
@@ -20822,6 +22239,11 @@ fn isWhiteSpace(c: u21) bool {
 }
 
 /// The byte length of the first `limit` Unicode scalars of `text`.
+fn boundedAssertionText(arena: std.mem.Allocator, text: []const u8, limit: usize) error{OutOfMemory}![]const u8 {
+    const end = scalarPrefix(text, limit);
+    return if (end == text.len) text else std.mem.concat(arena, u8, &.{ text[0..end], "…" });
+}
+
 fn scalarPrefix(text: []const u8, limit: usize) usize {
     var count: usize = 0;
     for (text, 0..) |byte, i| {
