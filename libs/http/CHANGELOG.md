@@ -7,6 +7,9 @@ All notable changes to http are recorded here. The format follows
 
 ### Added
 
+- `RequestOptions.handshake_timeout` gives TLS negotiation its own budget
+  after the TCP connection opens. The TLS connector reports
+  `error.HandshakeTimedOut` when that budget expires first.
 - `http.h2.client.tls_mux.Mux`: multiplexed h2 over one TLS connection. A
   single owner task drives `h2.client.Connection` and `h2.client.Driver` over
   the transport from `http.tls.client.Connector`; other tasks submit requests

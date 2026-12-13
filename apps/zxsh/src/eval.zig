@@ -6771,12 +6771,12 @@ const Machine = struct {
     }
 
     fn netClosePool(self: *Machine, args: HostOperands) Error!Slot {
-        if (self.net_runtime) |transport| try transport.client.retire(if (args.get(0)) |value| value.str.bytes else "default");
+        if (self.net_runtime) |transport| transport.client.retire(if (args.get(0)) |value| value.str.bytes else "default");
         return self.successValue(.unit);
     }
 
     fn netCloseAllPools(self: *Machine) Error!Slot {
-        if (self.net_runtime) |transport| try transport.client.retire(null);
+        if (self.net_runtime) |transport| transport.client.retire(null);
         return self.successValue(.unit);
     }
 
@@ -8530,21 +8530,54 @@ const Machine = struct {
                 const targets = for (batch.names, batch.values) |field, value| {
                     if (std.mem.eql(u8, field.name, "targets") and value == .list) break value.list;
                 } else return self.sshFailure(.{ .variant = .Options, .message = "targets must be List[Record]" }, span);
+                var concurrency: usize = 4;
                 for (batch.names, batch.values) |field, value| if (std.mem.eql(u8, field.name, "jobs")) switch (value) {
                     .none => {},
-                    .int => |jobs| if (jobs < 1 or jobs > 16) return self.sshFailure(.{ .variant = .Options, .message = "jobs must be 1..=16" }, span),
+                    .int => |jobs| {
+                        if (jobs < 1 or jobs > 16) return self.sshFailure(.{ .variant = .Options, .message = "jobs must be 1..=16" }, span);
+                        concurrency = @intCast(jobs);
+                    },
                     else => return self.sshFailure(.{ .variant = .Options, .message = "jobs must be Int" }, span),
                 };
                 const list = try self.newList(&.{}, targets.items.items.len);
-                errdefer self.release(.{ .list = list });
-                for (targets.items.items) |target| {
-                    const opened = if (target == .record)
-                        try self.sshConnect(scratch, target.record, span)
+                defer self.release(.{ .list = list });
+                const dials = try scratch.alloc(SshDial, targets.items.items.len);
+                var prepared: usize = 0;
+                defer for (dials[0..prepared]) |*dial| {
+                    if (dial.connection) |connection| connection.destroy();
+                    dial.arena.deinit();
+                };
+                for (targets.items.items, dials) |target, *dial| {
+                    dial.* = .{ .admission = if (target == .record)
+                        try sshAdmission(scratch, target.record)
                     else
-                        try self.sshFailure(.{ .variant = .Options, .message = "targets must be List[Record]" }, span);
-                    list.items.appendAssumeCapacity(opened);
+                        .{ .failure = .{ .variant = .Options, .message = "targets must be List[Record]" } } };
+                    prepared += 1;
                 }
-                return self.successValue(.{ .list = list });
+                {
+                    var batch_dial: SshBatch = .{ .dials = dials, .io = self.host.io };
+                    var workers: [15]std.Thread = undefined;
+                    var spawned: usize = 0;
+                    defer for (workers[0..spawned]) |worker| worker.join();
+                    for (workers[0 .. @min(concurrency, dials.len) -| 1]) |*worker| {
+                        worker.* = std.Thread.spawn(.{}, SshBatch.run, .{&batch_dial}) catch break;
+                        spawned += 1;
+                    }
+                    batch_dial.run();
+                }
+                for (dials) |*dial| {
+                    if (dial.out_of_memory) return error.OutOfMemory;
+                    const result = switch (dial.admission) {
+                        .failure => |failure| try self.sshFailure(failure, span),
+                        .config => register: {
+                            const connection = dial.connection.?;
+                            dial.connection = null;
+                            break :register try self.sshRegister(connection);
+                        },
+                    };
+                    list.items.appendAssumeCapacity(result);
+                }
+                return self.successValue(share(.{ .list = list }));
             },
             .ssh_info => {
                 const session = args.get(0).?.ssh_session;
@@ -8653,7 +8686,40 @@ const Machine = struct {
         return self.successValue(.{ .record = try self.newRecord(view.desc(item).record, &values) });
     }
 
-    fn sshConnect(self: *Machine, scratch: std.mem.Allocator, record: *const RecordObj, span: u32) Error!Slot {
+    const SshDial = struct {
+        admission: host_ssh.Admission,
+        arena: std.heap.ArenaAllocator = .init(std.heap.smp_allocator),
+        connection: ?*ssh_client.Connection = null,
+        out_of_memory: bool = false,
+    };
+
+    const SshBatch = struct {
+        dials: []SshDial,
+        io: std.Io,
+        next: std.atomic.Value(usize) = .init(0),
+
+        fn run(self: *SshBatch) void {
+            while (true) {
+                const index = self.next.fetchAdd(1, .monotonic);
+                if (index >= self.dials.len) return;
+                const dial = &self.dials[index];
+                const config = switch (dial.admission) {
+                    .failure => continue,
+                    .config => |config| config,
+                };
+                const outcome = ssh_client.connect(std.heap.smp_allocator, dial.arena.allocator(), self.io, config) catch {
+                    dial.out_of_memory = true;
+                    continue;
+                };
+                switch (outcome) {
+                    .connection => |connection| dial.connection = connection,
+                    .failure => |failure| dial.admission = .{ .failure = failure },
+                }
+            }
+        }
+    };
+
+    fn sshAdmission(scratch: std.mem.Allocator, record: *const RecordObj) Error!host_ssh.Admission {
         const options = try scratch.alloc(host_ssh.Option, record.values.len);
         for (record.names, record.values, options) |field, value, *option| option.* = .{ .name = field.name, .value = switch (value) {
             .none => .null,
@@ -8662,7 +8728,11 @@ const Machine = struct {
             .int => |number| .{ .int = number },
             else => .other,
         } };
-        const config = switch (try host_ssh.admit(scratch, options)) {
+        return host_ssh.admit(scratch, options);
+    }
+
+    fn sshConnect(self: *Machine, scratch: std.mem.Allocator, record: *const RecordObj, span: u32) Error!Slot {
+        const config = switch (try sshAdmission(scratch, record)) {
             .config => |config| config,
             .failure => |failure| return self.sshFailure(failure, span),
         };
@@ -8670,6 +8740,10 @@ const Machine = struct {
             .connection => |connection| connection,
             .failure => |failure| return self.sshFailure(failure, span),
         };
+        return self.sshRegister(connection);
+    }
+
+    fn sshRegister(self: *Machine, connection: *ssh_client.Connection) Error!Slot {
         const session = self.heap.create(SshSession) catch |err| {
             connection.destroy();
             return err;
