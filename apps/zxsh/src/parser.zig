@@ -587,6 +587,9 @@ const Parser = struct {
                 const what = try self.diags.fmt("`{s}`", .{word});
                 return self.unsupported(start, what);
             }
+            if (!isKeyword(word)) {
+                if (self.hyphenatedName()) |head| return self.parseHyphenatedStatement(head);
+            }
             var probe = self.lex;
             const next = probe.next();
             const separated = next.span.start > start.end;
@@ -601,11 +604,7 @@ const Parser = struct {
                 else => false,
             };
             if (command_word and separated and !isKeyword(word) and !(std.mem.eql(u8, word, "ctx") and self.startsErrorContext())) {
-                const scanned = try self.scanCommand(.print, start, start.end, .ordinary);
-                const name = try self.newExpr(start, .{ .name = word });
-                const statement = try self.newStmt(start.join(scanned.end), .{ .expr = name });
-                statement.command_head = start;
-                return self.parseStatementModifier(statement);
+                return self.parseProcCommand(start);
             }
         }
         const outer_head = self.statement_head;
@@ -659,6 +658,28 @@ const Parser = struct {
             else => return self.unsupported(value.span, "a module function called in command style"),
         };
         return self.parseStatementModifier(try self.newStmt(value.span, .{ .expr = value }));
+    }
+
+    fn parseHyphenatedStatement(self: *Parser, head: Span) Error!*ast.Stmt {
+        var probe = lexer.Lexer.init(self.source.text, head.end, self.lex.limit);
+        const next = probe.next();
+        const expression = switch (next.tag) {
+            .lparen, .lbracket, .dot, .question => next.span.start == head.end,
+            .minus => next.span.start == head.end or probe.next().span.start != next.span.end,
+            .plus, .star, .slash, .percent, .eqeq, .neq, .lt, .le, .gt, .ge, .qq, .pipe, .amp, .pipe_gt => true,
+            .ident => eqlAny(self.text(next.span), &.{ "and", "or", "not", "in", "is", "as" }),
+            else => false,
+        };
+        if (expression) return self.fail("parse.expected-expression", "expected expression", head, "expected expression");
+        return self.parseProcCommand(head);
+    }
+
+    fn parseProcCommand(self: *Parser, head: Span) Error!*ast.Stmt {
+        const scanned = try self.scanCommand(.print, head, head.end, .ordinary);
+        const name = try self.newExpr(head, .{ .name = self.text(head) });
+        const statement = try self.newStmt(head.join(scanned.end), .{ .expr = name });
+        statement.command_head = head;
+        return self.parseStatementModifier(statement);
     }
 
     fn assignmentOp(tag: Tag) ?ast.AssignOp {
