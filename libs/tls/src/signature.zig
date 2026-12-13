@@ -8,7 +8,7 @@ const Ed25519 = std.crypto.sign.Ed25519;
 
 const backend = @import("crypto");
 const mldsa = @import("crypto").mldsa;
-const CertificateParser = @import("certificate_parser.zig");
+const CertificateParser = @import("CertificateParser.zig");
 const der = CertificateParser.der;
 const capabilities = @import("capabilities.zig");
 const memx = @import("memx.zig");

@@ -424,43 +424,63 @@ test "a short destination is NoSpace and writes nothing" {
     try testing.expectError(error.NoSpace, writeHeader(&tiny, wide_type, 0));
 }
 
+fn checkFrameModel(input: []const u8) !void {
+    const frame = parse(input) catch |err| {
+        try testing.expect(err == error.Incomplete or
+            err == error.Reserved or
+            err == error.InvalidLength);
+        return;
+    };
+
+    const end = @as(u64, (try parseHeader(input)).consumed) + frame.header.length;
+    // A frame may end before the buffer does: the bytes after it belong to
+    // the next frame. What must hold is that the payload never ran past the
+    // bytes the caller gave.
+    try testing.expect(end <= input.len);
+
+    switch (frame.body) {
+        .data => |payload| try testing.expectEqual(
+            frame.header.length,
+            @as(u62, @intCast(payload.len)),
+        ),
+        .headers => |payload| try testing.expectEqual(
+            frame.header.length,
+            @as(u62, @intCast(payload.len)),
+        ),
+        .settings => |settings| try testing.expectEqual(
+            frame.header.length,
+            @as(u62, @intCast(settings.payload.len)),
+        ),
+        .push_promise => |promise| try testing.expect(
+            promise.block.len + 1 <= @as(usize, @intCast(frame.header.length)),
+        ),
+        else => {},
+    }
+}
+
+test "DATA ends at its declared length before trailing bytes" {
+    const input = "\x00\x03abc\x01\x00";
+    const frame = try parse(input);
+    try testing.expectEqualSlices(u8, "abc", frame.body.data);
+    try checkFrameModel(input);
+}
+
+test "frame model accepts trailing bytes after an extension frame" {
+    const input = [_]u8{
+        0x58, 0x7a, 0x08, 0x42, 0x5a, 0x82, 0x6c, 0x99, 0x94, 0xd0, 0x86, 0x7c,
+        0xbe, 0x1a, 0x55, 0x06, 0x7e, 0xc1, 0xa9, 0x79, 0x54, 0xeb, 0x3a, 0xf5,
+        0x3e, 0x04, 0x8e, 0x16, 0xe0, 0xf1, 0xeb, 0xa4, 0xb3, 0x4b, 0xd3, 0x18,
+    };
+    const frame = try parse(&input);
+    try testing.expectEqual(@as(u62, 8), frame.header.length);
+    try checkFrameModel(&input);
+}
+
 test "fuzz parse against a bounded model" {
     try testing.fuzz({}, struct {
         fn run(_: void, smith: *testing.Smith) anyerror!void {
             var buf: [64]u8 = undefined;
-            const input = buf[0..smith.slice(&buf)];
-
-            const frame = parse(input) catch |err| {
-                try testing.expect(err == error.Incomplete or
-                    err == error.Reserved or
-                    err == error.InvalidLength);
-                return;
-            };
-
-            const end = @as(u64, (try parseHeader(input)).consumed) + frame.header.length;
-            // A frame may end before the buffer does: the bytes after it
-            // belong to the next frame. What must hold is that the payload
-            // never ran past the bytes the caller gave.
-            try testing.expect(end <= input.len);
-
-            switch (frame.body) {
-                .data => |payload| try testing.expectEqual(
-                    frame.header.length,
-                    @as(u62, @intCast(payload.len)),
-                ),
-                .headers => |payload| try testing.expectEqual(
-                    frame.header.length,
-                    @as(u62, @intCast(payload.len)),
-                ),
-                .settings => |settings| try testing.expectEqual(
-                    frame.header.length,
-                    @as(u62, @intCast(settings.payload.len)),
-                ),
-                .push_promise => |promise| try testing.expect(
-                    promise.block.len + 1 <= @as(usize, @intCast(frame.header.length)),
-                ),
-                else => {},
-            }
+            try checkFrameModel(buf[0..smith.slice(&buf)]);
         }
     }.run, .{
         .corpus = &.{

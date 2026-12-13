@@ -3,7 +3,7 @@
 Self-signed Ed25519 server certificate for testing Ed25519 certificate-chain
 signature verification (RFC 8446 §4.4.2.2). The chain signature algorithm
 (Ed25519, OID 1.3.101.112) is verified via `std.crypto.sign.Ed25519` in
-`certificate_parser.zig`, independent of the CertificateVerify backend seam.
+`CertificateParser.zig`, independent of the CertificateVerify backend seam.
 
 Subject/SAN:
 

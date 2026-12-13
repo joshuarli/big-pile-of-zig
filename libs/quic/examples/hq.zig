@@ -646,12 +646,25 @@ const loss_body: [LossSizing.limits.stream_ring]u8 = bytes: {
 /// CONNECTION_CLOSE) are tens of bytes.
 const bulk = 1000;
 
+/// One datagram the relay saw, kept so a failed run can print what crossed
+/// and when.
+const Trace = struct {
+    index: u32,
+    len: u16,
+    first_byte: u8,
+    dropped: bool,
+    at_ms: u32,
+};
+
 /// What one direction of the relay passed on and dropped.
 const Tally = struct {
     forwarded: u32 = 0,
     dropped: u32 = 0,
     /// Dropped datagrams that were one 1-RTT packet of at least `bulk` bytes.
     dropped_bulk: u32 = 0,
+    /// Each direction's own task is the only writer of its trace.
+    trace: [512]Trace = undefined,
+    trace_len: usize = 0,
 };
 
 /// A UDP relay between the client and the server: the client talks to
@@ -664,6 +677,7 @@ const Relay = struct {
     upstream: Tally = .{},
     downstream: Tally = .{},
     group: Io.Group = .init,
+    started: Io.Timestamp,
 
     fn bind(io: Io, drop: []const bool) !Relay {
         // A pattern that drops everything is a partition, not loss.
@@ -672,7 +686,7 @@ const Relay = struct {
         const client_side = try any.bind(io, .{ .mode = .dgram });
         errdefer client_side.close(io);
         const server_side = try any.bind(io, .{ .mode = .dgram });
-        return .{ .client_side = client_side, .server_side = server_side, .drop = drop };
+        return .{ .client_side = client_side, .server_side = server_side, .drop = drop, .started = .now(io, .awake) };
     }
 
     /// Forward both directions between `client` and `server` until `stop`.
@@ -682,6 +696,20 @@ const Relay = struct {
         errdefer self.group.cancel(io);
         const down = .{ self, io, self.server_side, self.client_side, server, client, &self.downstream };
         try self.group.concurrent(io, forward, down);
+    }
+
+    fn printTrace(self: *const Relay) void {
+        inline for (.{ .{ "up", &self.upstream }, .{ "down", &self.downstream } }) |direction| {
+            const tally = direction[1];
+            for (tally.trace[0..tally.trace_len]) |seen| std.debug.print("relay {s} #{d} len={d} first=0x{x} {s} at {d} ms\n", .{
+                direction[0],
+                seen.index,
+                seen.len,
+                seen.first_byte,
+                if (seen.dropped) "DROP" else "pass",
+                seen.at_ms,
+            });
+        }
     }
 
     /// Stop both tasks, then close both sockets. The tallies stay readable.
@@ -711,7 +739,19 @@ const Relay = struct {
             // A stranger's datagram is not the pair's to count.
             if (!message.from.eql(&source)) continue;
             const index = tally.forwarded + tally.dropped;
-            if (self.drop[index % self.drop.len]) {
+            const dropped = self.drop[index % self.drop.len];
+            if (tally.trace_len < tally.trace.len) {
+                const elapsed = self.started.durationTo(Io.Timestamp.now(io, .awake));
+                tally.trace[tally.trace_len] = .{
+                    .index = index,
+                    .len = @intCast(message.data.len),
+                    .first_byte = message.data[0],
+                    .dropped = dropped,
+                    .at_ms = @intCast(@divTrunc(elapsed.toNanoseconds(), std.time.ns_per_ms)),
+                };
+                tally.trace_len += 1;
+            }
+            if (dropped) {
                 tally.dropped += 1;
                 // §17.3.1: the header form bit is outside header protection.
                 if (message.data.len >= bulk and message.data[0] & 0x80 == 0) tally.dropped_bulk += 1;
@@ -781,6 +821,7 @@ fn expectRecovery(drop: []const bool) !void {
     try pair.init();
     defer pair.deinit();
     var relay: Relay = try .bind(pair.io, drop);
+    errdefer relay.printTrace();
     {
         defer relay.stop(pair.io);
         try exchangeThrough(&pair, &relay);

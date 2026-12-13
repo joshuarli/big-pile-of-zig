@@ -270,7 +270,7 @@ pub fn build(b: *std.Build) void {
     while (lint_dependencies.next()) |dependency| {
         addLintImports(lint_run, dependency.*);
     }
-    for ([_][]const u8{ "Z007", "Z010", "Z014", "Z015", "Z017", "Z018", "Z022", "Z025", "Z026", "Z027", "Z030", "Z034" }) |rule| {
+    for ([_][]const u8{ "Z002", "Z005", "Z007", "Z010", "Z014", "Z015", "Z017", "Z018", "Z022", "Z025", "Z026", "Z027", "Z029", "Z030", "Z031", "Z034" }) |rule| {
         lint_run.addArgs(&.{ "--only", rule });
     }
     lint_run.addArg("build.zig");
@@ -290,14 +290,21 @@ pub fn build(b: *std.Build) void {
     const zigdoc_exe = b.dependency("zigdoc", tool_args).artifact("zigdoc");
     docs.dependOn(&zigdoc_exe.step);
 
-    for ([_][]const u8{ "stdx", "aho-corasick", "bencode", "http" }) |name| {
+    const DocSource = struct { name: []const u8, rev: []const u8 };
+    for ([_]DocSource{
+        .{ .name = "stdx", .rev = "1e0886d26e542bfa6f5ceb0493abe42851b8291c" },
+        .{ .name = "aho-corasick", .rev = "6ce6555115db9144eada2997ffec672b3228819a" },
+        .{ .name = "bencode", .rev = "25e2510b8ab00ba63905a3eee6eaee7c2f62ca39" },
+        .{ .name = "http", .rev = "1ad7acbaf9d37f335b72b961b509a314344e2f5e" },
+    }) |source| {
+        const name = source.name;
         const doc_run = b.addRunArtifact(docgen_exe);
         doc_run.setCwd(b.path("."));
         doc_run.addArgs(&.{
             "--root", b.fmt("libs/{s}/src/root.zig", .{name}),
             "--title", name,
-            "--repo-url", b.fmt("https://example.invalid/{s}", .{name}),
-            "--rev", "integration",
+            "--repo-url", b.fmt("https://github.com/baskingspot/{s}", .{name}),
+            "--rev", source.rev,
             "--format", "json",
             "--out",
         });

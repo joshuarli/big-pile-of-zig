@@ -14,7 +14,7 @@
 //! injection is applied at the adjacent `Io` sync and record-write sites.
 const std = @import("std");
 const builtin = @import("builtin");
-const Root = @import("rooted.zig").Root;
+const Root = @import("Rooted.zig").Root;
 const confine = @import("confine.zig");
 const metadata = @import("metadata.zig");
 const preservation = @import("preservation.zig");

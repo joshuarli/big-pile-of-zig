@@ -7,7 +7,7 @@
 const std = @import("std");
 const testing = std.testing;
 
-const Certificate = @import("../certificate_parser.zig");
+const Certificate = @import("../CertificateParser.zig");
 const backend = @import("crypto");
 const certificate = @import("../certificate.zig");
 const kex = @import("../kex.zig");
@@ -117,13 +117,13 @@ const State = enum {
 };
 
 const Transcript = union(suite_mod.Hash) {
-    sha256: suite_mod.hashType(.sha256),
-    sha384: suite_mod.hashType(.sha384),
+    sha256: suite_mod.HashType(.sha256),
+    sha384: suite_mod.HashType(.sha384),
 
     fn init(hash: suite_mod.Hash) Transcript {
         return switch (hash) {
-            .sha256 => .{ .sha256 = suite_mod.hashType(.sha256).init(.{}) },
-            .sha384 => .{ .sha384 = suite_mod.hashType(.sha384).init(.{}) },
+            .sha256 => .{ .sha256 = suite_mod.HashType(.sha256).init(.{}) },
+            .sha384 => .{ .sha384 = suite_mod.HashType(.sha384).init(.{}) },
         };
     }
 

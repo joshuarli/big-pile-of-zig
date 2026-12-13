@@ -458,17 +458,17 @@ fmt-rust:
 [group("check")]
 lint-zig:
     zig fmt --check src/ examples/ bench/ tests/distribution-consumer/ build.zig
-    ziglint-0-17 build.zig examples bench tests/distribution-consumer $(fd --extension zig --exclude certificate_parser.zig . src)
+    ziglint-0-17 build.zig examples bench tests/distribution-consumer $(fd --extension zig --exclude CertificateParser.zig . src)
     baskingspot-lint src
     # Every engine file under `src/`. Test-only and benchmark modules live in
     # `src/test/` and `src/bench/`, so the allocation rule needs no per-file
     # exception.
     ast-grep scan --rule rules/no-tls-owned-allocations.yml src --globs '*.zig' --globs '!src/test/**' --globs '!src/bench/**' --report-style short
     ast-grep scan --rule rules/no-c-pointer-types.yml src --globs '*.zig' --report-style short
-    # std-alias rules: enforce the aliases we always want. certificate_parser.zig
+    # std-alias rules: enforce the aliases we always want. CertificateParser.zig
     # is an upstream-derived std fork kept close to upstream, so it is excluded
     # like ziglint does.
-    rc=0; for rule in rules/std-alias-*.yml; do ast-grep scan --rule "$rule" src examples bench --globs '*.zig' --globs '!src/certificate_parser.zig' --report-style short || rc=1; done; exit $rc
+    rc=0; for rule in rules/std-alias-*.yml; do ast-grep scan --rule "$rule" src examples bench --globs '*.zig' --globs '!src/CertificateParser.zig' --report-style short || rc=1; done; exit $rc
 
 [doc("Lint shell scripts")]
 [group("check")]

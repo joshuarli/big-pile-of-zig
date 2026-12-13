@@ -72,7 +72,7 @@ pub fn finish(w: *Writer) WriteError!void {
 }
 
 test "an archive written is read back member by member" {
-    const reader_mod = @import("reader.zig");
+    const reader_mod = @import("Reader.zig");
     var buffer: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer buffer.deinit();
     var w: Writer = .{ .out = &buffer.writer };

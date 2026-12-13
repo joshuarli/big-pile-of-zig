@@ -5,7 +5,7 @@
 //! the rename leaves the old destination; one after it leaves the new one.
 //! The three publish policies decide what happens when the name is taken.
 const std = @import("std");
-const Root = @import("rooted.zig").Root;
+const Root = @import("Rooted.zig").Root;
 const Io = std.Io;
 
 pub const Policy = enum {

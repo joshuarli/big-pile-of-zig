@@ -1,7 +1,7 @@
 //! The 512-byte tar header: its fields' places in every dialect, numbers
 //! in octal and base-256, and the checksum.
 const std = @import("std");
-
+const time = @import("../time.zig");
 
 pub const block_len = 512;
 pub const Block = [block_len]u8;
@@ -142,8 +142,9 @@ pub fn putBase256(field: []u8, value: i64) void {
 
 /// A time's whole seconds, in octal where they fit and base-256 where
 /// they do not (GNU's atime and ctime).
-pub fn putTime(field: []u8, t: @import("std").Io.Timestamp) void {
-    const secs: i64 = @intCast(std.math.clamp(@import("../time.zig").wholeSeconds(t), std.math.minInt(i64), std.math.maxInt(i64)));
+pub fn putTime(field: []u8, t: std.Io.Timestamp) void {
+    const seconds = time.wholeSeconds(t);
+    const secs: i64 = @intCast(std.math.clamp(seconds, std.math.minInt(i64), std.math.maxInt(i64)));
     if (secs >= 0 and fitsOctal(field.len, @intCast(secs))) putOctal(field, @intCast(secs)) else putBase256(field, secs);
 }
 

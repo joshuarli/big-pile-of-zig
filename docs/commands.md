@@ -476,6 +476,14 @@ macOS arm64 (Darwin 27.2.0), Zig 0.17.1 from the bundled `zig-aarch64-macos` arc
 | Corpus replay | `./zig build fuzz -Dmodule=http --summary all` | None | 600 tests passed |
 | Mutation | `./zig build fuzz -Dmodule=http -Doptimize=ReleaseSafe --fuzz=10K --summary all` | 10,000 iterations | Corpus passed. Mutation found an HTTP/3 frame model mismatch (expected 54, found 42). The build summary still printed success. |
 
+The mutation failure was the frame model, not the parser: `parse` permits
+bytes after one frame and the model required the frame to end the input. The
+model now accepts trailing input, and unit tests pin trailing bytes after DATA
+and after an extension frame. The pinned compiler can still report a successful
+build after a mutation failure (laputa-systems/zig-build#13): inspect the
+mutation output for failures as well as the exit status until its fuzz runner
+is fixed.
+
 ## XSH behavior oracle
 
 `./scripts/xsh-oracle.sh [record|check] [CASE_DIR ...]` builds Rust XSH at the

@@ -5,7 +5,7 @@ const std = @import("std");
 const mem = std.mem;
 const testing = std.testing;
 const capabilities = @import("capabilities.zig");
-const Certificate = @import("certificate_parser.zig");
+const Certificate = @import("CertificateParser.zig");
 const fuzz_compat = @import("fuzz_compat.zig");
 const SignatureScheme = @import("signature_scheme.zig").SignatureScheme;
 

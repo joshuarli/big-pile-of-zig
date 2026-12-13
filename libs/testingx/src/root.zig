@@ -29,9 +29,9 @@ pub const artifactDir = artifacts.artifactDir;
 pub const writeArtifact = artifacts.writeArtifact;
 pub const txtar = @import("txtar.zig");
 
-pub const exhaustigen = @import("exhaustigen.zig");
+pub const exhaustigen = @import("Exhaustigen.zig");
 pub const snaptest = @import("snaptest.zig");
-pub const prng = @import("prng.zig");
+pub const prng = @import("Prng.zig");
 
 pub const fixtures = @import("fixtures.zig").fixtures;
 pub const b64 = @import("fixtures.zig").b64;

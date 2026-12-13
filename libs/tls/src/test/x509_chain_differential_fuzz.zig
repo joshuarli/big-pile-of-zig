@@ -10,7 +10,7 @@ const print = std.debug.print;
 const assert = std.debug.assert;
 
 const certificate = @import("../certificate.zig");
-const Certificate = @import("../certificate_parser.zig");
+const Certificate = @import("../CertificateParser.zig");
 const DerElement = Certificate.der.Element;
 const fixtures = @import("fixtures");
 const fuzz_compat = @import("../fuzz_compat.zig");

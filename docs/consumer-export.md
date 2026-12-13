@@ -111,8 +111,56 @@ source tree, not monorepo development payload.
 The exported packages use relative path dependencies, which is the vendoring
 route for a public consumer of a private development repository. Publishing
 immutable archives for external consumers requires a public artifact host and a
-separate URL/hash manifest transformation; archiving one exported directory by
-itself does not preserve its sibling dependency paths.
+separate URL/hash manifest transformation, described under Archive route;
+archiving one exported directory by itself does not preserve its sibling
+dependency paths.
+
+## Archive route
+
+An exported package can be consumed by URL and hash instead of a relative path
+once its manifest is transformed. The check needs no public host: it archives
+the exports into a new directory, serves that directory from `127.0.0.1`, and
+builds a separate consumer with empty caches.
+
+1. `./zig build export`. Copy each package to a staging directory. In every
+   copy delete the lazy `.testingx = .{ .path = "../testingx", .lazy = true }`
+   entry, and in a package with a sibling dependency rewrite
+   `.stdx = .{ .path = "../stdx" }` to `.stdx = .{ .url =
+   "http://127.0.0.1:<port>/stdx.tar.gz", .hash = "<stdx hash>" }`. Zig refuses a
+   fetched package whose manifest has a path outside it, lazy or not
+   (`error: dependency path outside project`), so the `testingx` entry cannot
+   stay. A production consumer never resolves it.
+2. `COPYFILE_DISABLE=1 tar -C <stage> -czf <serve>/<name>.tar.gz <name>` for each
+   package. On macOS the variable is required: without it `tar` adds a
+   `._<name>` entry, the archive no longer has one top-level directory, Zig keeps
+   the directory as a level of the package, and the consumer panics with
+   `unable to find module`.
+3. `ZIG_GLOBAL_CACHE_DIR=<fresh> ./zig fetch <serve>/<name>.tar.gz` prints the hash.
+   Archive and hash `stdx` before `bencode`, whose manifest names its hash. `zig
+   fetch` and `zig build` take the global cache from `ZIG_GLOBAL_CACHE_DIR`, not
+   from a flag.
+4. The consumer's `build.zig.zon` names `.url` and `.hash` for each package, and
+   `./zig build --build-file <consumer>/build.zig` fetches them into the
+   consumer's `zig-pkg/<hash>`.
+
+Result on macOS arm64 with Zig 0.17.1, from `./zig build export` of this tree
+(archives served by `python3 -I -m http.server` on loopback):
+
+| Step | Outcome |
+|---|---|
+| Consumer of `aho-corasick` and `bencode` by URL and hash, `bencode` fetching `stdx` by URL and hash, fresh caches | exit 0, prints `archive consumer: Automaton Reader`; the server saw one request for each of the three archives |
+| The same consumer with the last character of the `aho-corasick` hash changed | exit 1, `hash mismatch: manifest declares ...27kB but the fetched package has ...27kG` |
+| The same consumer after one line is appended to `aho-corasick/src/root.zig` in the served archive | exit 1, `hash mismatch` against the recorded hash |
+| Archives made without `COPYFILE_DISABLE=1`, or with the `testingx` entry left in | exit 1, `unable to find module` or `dependency path outside project` |
+
+The archive of this check hashed to
+`aho_corasick-0.1.0-pONOkCtgAQD4ojtyskgPw0JX-z1XFO9b-H5g0qVv27kG`; the hash
+depends on the manifest and file contents, so it changes with the tree. A
+tampered archive is refused only when the consumer has no `zig-pkg` directory
+from an earlier build, because `zig-pkg/<hash>` is trusted once it exists.
+
+The transformation is not yet a script in this repository, and no public host
+has been used.
 
 ## Milestone gate
 
