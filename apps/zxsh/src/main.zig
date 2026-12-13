@@ -17,7 +17,7 @@ fn recordShutdown(signal: std.posix.SIG) callconv(.c) void {
 }
 
 /// XSH SPEC 12.1: inherited ignored `SIGINT` and `SIGTERM` stay ignored.
-fn installShutdownHandlers() void {
+pub fn installShutdownHandlers() void {
     zxsh.eval.shutdown.clear();
     const action: std.posix.Sigaction = .{ .handler = .{ .handler = recordShutdown }, .mask = std.posix.sigemptyset(), .flags = std.posix.SA.RESTART };
     for ([_]std.posix.SIG{ .INT, .TERM }) |signal| {
@@ -89,13 +89,51 @@ pub fn runScript(argv_source: std.process.Args, env: *std.process.Environ.Map, g
     const leading_separator = rest.len != 0 and std.mem.eql(u8, rest[0], "--");
     if (leading_separator) rest = rest[1..];
 
+    if (!leading_separator) {
+        const word = if (rest.len == 0) "" else rest[0];
+        const startup = std.mem.eql(u8, word, "--startup");
+        const help = rest.len == 0 or std.mem.eql(u8, word, "--help") or std.mem.eql(u8, word, "-h");
+        if (startup or help) {
+            for (rest, 1..) |argument, index| {
+                if (std.unicode.utf8ValidateSlice(argument)) continue;
+                try err.interface.print("xsh: argument {d} is not valid UTF-8\n", .{index});
+                try err.interface.flush();
+                return 2;
+            }
+            if (help) {
+                try out.interface.writeAll(@embedFile("xsht_reference/xsh-help.txt"));
+                try out.interface.flush();
+            }
+            return 0;
+        }
+        const message: ?[]const u8 = if (std.mem.eql(u8, word, "-i") or std.mem.eql(u8, word, "--interactive"))
+            "interactive mode moved to `xshi`; run `xshi` instead"
+        else if (std.mem.eql(u8, word, "--pid1"))
+            "PID 1 mode is not supported by `xsh`"
+        else if (traceOption(word))
+            "trace options moved to `xsht trace`; run `xsht trace SCRIPT [ARGS...]`"
+        else if (removedSubcommand(word))
+            "xsh does not take subcommands; use xsht for tools"
+        else
+            null;
+        if (message) |text| {
+            try err.interface.print("xsh: {s}\n", .{text});
+            try err.interface.flush();
+            return 2;
+        }
+        if (std.unicode.utf8ValidateSlice(word) and std.mem.startsWith(u8, word, "-")) {
+            try err.interface.print("xsh: unknown xsh option '{s}'\n", .{word});
+            try err.interface.flush();
+            return 2;
+        }
+    }
     if (rest.len == 0) {
-        try err.interface.writeAll("usage: zxsh SCRIPT [ARG...]\n");
+        try err.interface.writeAll("xsh: SCRIPT is required after `--`\n");
         try err.interface.flush();
         return 2;
     }
     if (!std.unicode.utf8ValidateSlice(rest[0])) {
-        try err.interface.writeAll("xsh: argument 1 is not valid UTF-8\n");
+        try err.interface.print("xsh: argument {d} is not valid UTF-8\n", .{@as(usize, if (leading_separator) 2 else 1)});
         try err.interface.flush();
         return 2;
     }
@@ -147,4 +185,18 @@ fn descriptorClosed(fd: std.posix.fd_t) !bool {
         .BADF => true,
         else => error.Unexpected,
     };
+}
+
+fn traceOption(word: []const u8) bool {
+    for ([_][]const u8{ "--trace", "--raw", "--trace-format", "--trace-file", "--syscalls", "--trace-top-syscalls" }) |option| {
+        if (std.mem.eql(u8, word, option)) return true;
+    }
+    return false;
+}
+
+fn removedSubcommand(word: []const u8) bool {
+    for ([_][]const u8{ "run", "check", "fmt", "lint", "ast", "trace" }) |command| {
+        if (std.mem.eql(u8, word, command)) return true;
+    }
+    return false;
 }

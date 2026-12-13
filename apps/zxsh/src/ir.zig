@@ -528,6 +528,8 @@ pub const SpawnOperandCheck = enum(u32) { accept, cpumax, word, argv_item, argv_
 
 /// What `run_capture` produces: a Status, stdout as Str or Bytes, or a
 /// record of the status and both streams.
+pub const TestScriptKind = enum(u32) { run_script, expect, run_xsh, run_xsht_trace };
+
 pub const RunForm = enum(u32) { status, text, bytes, capture_text, capture_bytes };
 
 

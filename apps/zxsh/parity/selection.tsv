@@ -5092,3 +5092,8 @@ local/bpoz291-fmt-grouped-run	local:cases/bpoz291-fmt/grouped-run.xsh	["fmt","{f
 local/bpoz291-fmt-match-parens	local:cases/bpoz291-fmt/match-parens.xsh	["fmt","{file}"]	{}	xsht-cli
 local/bpoz291-fmt-try-layout	local:cases/bpoz291-fmt/try-layout.xsh	["fmt","{file}"]	{}	xsht-cli
 local/bpoz291-fmt-run-propagation	local:cases/bpoz291-fmt/run-propagation.xsh	["fmt","{file}"]	{}	xsht-cli
+local/bpoz291-run-xsh-options	local:cases/bpoz291/run-xsh-options.xsh	["tests/run-xsh-options.xsh"]	{}	xsht-test
+local/bpoz291-run-xsht-trace	local:cases/bpoz291/run-xsht-trace.xsh	["tests/run-xsht-trace.xsh"]	{}	xsht-test
+local/bpoz291-run-xsht-trace-formats	local:cases/bpoz291/run-xsht-trace-formats.xsh	["tests/run-xsht-trace-formats.xsh"]	{}	xsht-test
+local/bpoz291-trace-zero-top	local:cases/bpoz291/tool.xsh	["trace","--syscalls","--trace-top-syscalls","0","{file}"]	{}	xsht-cli
+local/bpoz291-run-xsht-trace-sqlite	local:cases/bpoz291/run-xsht-trace-sqlite.xsh	["tests/run-xsht-trace-sqlite.xsh"]	{}	xsht-test

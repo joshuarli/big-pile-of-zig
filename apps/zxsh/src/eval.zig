@@ -216,6 +216,8 @@ const Environment = struct {
     }
 };
 
+const RuntimeTrace = @import("xsht_trace.zig").Trace;
+
 pub const Host = struct {
     gpa: std.mem.Allocator,
     io: std.Io,
@@ -236,6 +238,7 @@ pub const Host = struct {
     compile_module: ?ModuleCompiler = null,
     /// Receives the run's allocation accounting when set.
     stats: ?*Stats = null,
+    trace: ?*RuntimeTrace = null,
     /// Runs nested scripts for `test.run_script` and `test.expect`; only
     /// the test runner installs one.
     scripts: ?ScriptHost = null,
@@ -10850,6 +10853,38 @@ const Machine = struct {
         return cleared;
     }
 
+    fn sqliteOperation(self: *Machine, slots: []Slot, inst: ir.Inst) (Error || error{WithinExpired})!void {
+        const trace = self.host.trace;
+        const api: []const u8 = switch (inst.op) {
+            .sqlite_open => if (inst.b == ir.none) "module.sqlite.memory" else "module.sqlite.open",
+            .sqlite_close => "method.SqliteDb.close",
+            .sqlite_execute => "method.SqliteDb.execute",
+            .sqlite_query => "method.SqliteDb.query",
+            .sqlite_begin => "method.SqliteDb.begin",
+            .sqlite_commit => "method.SqliteDb.commit",
+            .sqlite_rollback => "method.SqliteDb.rollback",
+            .sqlite_in_transaction => "method.SqliteDb.in_transaction",
+            else => unreachable,
+        };
+        const name = api[7..];
+        const span = if (inst.span == ir.none) null else self.p.spans[inst.span];
+        const module = inst.op == .sqlite_open;
+        const started = if (trace) |events| if (span) |at|
+            try events.begin(if (module) "module.call" else "method.call", name, api, self.host.source, at, events.script.id, .none)
+        else
+            null else null;
+        switch (inst.op) {
+            .sqlite_open => try self.openDatabase(slots, inst),
+            .sqlite_close => try self.closeDatabase(slots, inst),
+            .sqlite_execute, .sqlite_query => try self.sqliteStatement(slots, inst),
+            .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction => try self.sqliteTransaction(slots, inst),
+            else => unreachable,
+        }
+        if (started) |start| {
+            try trace.?.finish(if (module) "module.result" else "method.result", name, api, self.host.source, span.?, start, .none, name);
+        }
+    }
+
     fn openDatabase(self: *Machine, slots: []Slot, inst: ir.Inst) (Error || error{WithinExpired})!void {
         const operation: []const u8 = if (inst.b == ir.none) "memory" else "open";
         var diagnostic: sqlite.Diagnostic = .{};
@@ -15514,10 +15549,8 @@ const Machine = struct {
                         try self.rootedReadlink(root, path.path.bytes, result_type, inst.span);
                     self.store(&s[inst.a], result);
                 },
-                .sqlite_open => try self.openDatabase(s, inst),
-                .sqlite_close => try self.closeDatabase(s, inst),
-                .sqlite_execute, .sqlite_query => try self.sqliteStatement(s, inst),
-                .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction => try self.sqliteTransaction(s, inst),
+                .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction =>
+                    try self.sqliteOperation(s, inst),
                 .within_begin => {
                     try self.cleanups.ensureUnusedCapacity(self.heap, 1);
                     const millis = s[inst.c].duration;
@@ -16095,12 +16128,25 @@ const Machine = struct {
                 },
                 .print => {
                     const w = if (inst.a == 0) self.host.out else self.host.err;
-                    for (self.operands(inst.b), 0..) |arg, i| {
+                    const args = self.operands(inst.b);
+                    const name: []const u8 = if (inst.a == 0) "print" else "eprint";
+                    const api: []const u8 = if (inst.a == 0) "core.print" else "core.eprint";
+                    const span = if (self.host.trace == null or inst.span == ir.none) null else self.host.source.statementExtent(self.p.spans[inst.span]);
+                    const started = if (self.host.trace) |trace| if (span) |at| start: {
+                        const words = try self.heap.alloc([]const u8, args.len);
+                        defer self.heap.free(words);
+                        for (words, args) |*word, arg| word.* = s[arg].str.bytes;
+                        break :start try trace.begin("core.call", name, api, self.host.source, at, trace.script.id, .{ .core = words });
+                    } else null else null;
+                    for (args, 0..) |arg, i| {
                         if (i != 0) try w.writeByte(' ');
                         try w.writeAll(s[arg].str.bytes);
                     }
                     try w.writeByte('\n');
                     if (inst.c == 1) try w.flush();
+                    if (started) |start| {
+                        try self.host.trace.?.finish("core.result", name, api, self.host.source, span.?, start, .none, name);
+                    }
                 },
                 .io_write_stderr => try self.host.err.writeAll(s[inst.a].str.bytes),
                 .io_write_stdout, .io_write_stdout_bytes => {
@@ -18246,7 +18292,10 @@ const Machine = struct {
 
     fn testScript(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
         const ops = self.operands(inst.b);
-        const host = self.host.scripts orelse return self.propagate("test-run-xsh", "native test host is not installed", inst.span);
+        const kind: ir.TestScriptKind = @enumFromInt(inst.c);
+        const trace = kind == .run_xsht_trace;
+        const error_kind = if (trace) "test-run-xsht-trace" else "test-run-xsh";
+        const host = self.host.scripts orelse return self.propagate(error_kind, "native test host is not installed", inst.span);
         const serialized = self.parallel_worker != null;
         if (serialized) worker_records_lock.lockUncancelable(ParallelAllocator.sync_io);
         defer if (serialized) worker_records_lock.unlock(ParallelAllocator.sync_io);
@@ -18271,7 +18320,7 @@ const Machine = struct {
                         }
                         break :blk try std.mem.join(self.arena, ":", entries.items);
                     },
-                    else => return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = try std.fmt.allocPrint(self.arena, "test.{s} env field `{s}` expected Str or Path, found {s}", .{ if (inst.c == 1) "expect" else if (inst.c == 2) "run_xsh" else "run_script", field.name, slotTypeName(value) }), .span = inst.span } }),
+                    else => return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = try std.fmt.allocPrint(self.arena, "test.{s} env field `{s}` expected Str or Path, found {s}", .{ @tagName(kind), field.name, slotTypeName(value) }), .span = inst.span } }),
                 };
                 try environment.?.put(field.name, text);
                 if (host.records != null) try overrides.append(record_arena, .{ .name = try record_arena.dupe(u8, field.name), .value = try record_arena.dupe(u8, text) });
@@ -18280,17 +18329,33 @@ const Machine = struct {
         const written = if (ops[6] != ir.none) s[ops[6]].str.bytes else "";
         const path = try self.scriptPath(host.temp_root, if (written.len == 0) "script.xsh" else written);
         std.Io.Dir.cwd().writeFile(self.host.io, .{ .sub_path = path, .data = s[ops[1]].str.bytes }) catch
-            return self.propagate("test-run-xsh", "failed to write the script", inst.span);
+            return self.propagate(error_kind, "failed to write the script", inst.span);
         var argv: std.ArrayList([]const u8) = .empty;
         defer argv.deinit(self.heap);
-        if (self.linuxFake()) |fake| {
+        const tool_args = if (inst.op == .test_script_io and ops[9] != ir.none) s[ops[9]].list.items.items else &.{};
+        var separated = false;
+        if (trace) {
+            if (self.linuxFake() != null) return self.propagate(error_kind, "test fakes do not cover `xsht trace` runs", inst.span);
+            try argv.appendSlice(self.heap, &.{ self.host.executable, "trace" });
+            for (tool_args) |arg| {
+                if (!std.mem.eql(u8, arg.str.bytes, "--trace")) try argv.append(self.heap, arg.str.bytes);
+            }
+        } else if (self.linuxFake()) |fake| {
+            for (tool_args) |arg| {
+                if (!std.mem.eql(u8, arg.str.bytes, "--")) return self.propagate(error_kind, "xsh options are not supported while a test fake is installed", inst.span);
+            }
             try argv.appendSlice(self.heap, &.{ self.host.executable, test_linux_fake.run_command, "--fake", "linux" });
             for (test_linux_fake.keys, fake.values) |key, setting| if (setting) |text| {
                 try argv.appendSlice(self.heap, &.{ "--fake", try std.fmt.allocPrint(self.arena, "linux.{s}={s}", .{ key, text }) });
             };
-        } else try argv.append(self.heap, host.xsh_bin);
+        } else {
+            try argv.append(self.heap, host.xsh_bin);
+            for (tool_args) |arg| try argv.append(self.heap, arg.str.bytes);
+            separated = tool_args.len != 0 and std.mem.eql(u8, tool_args[tool_args.len - 1].str.bytes, "--");
+        }
         const script_index = argv.items.len;
-        try argv.appendSlice(self.heap, &.{ path, "--" });
+        try argv.append(self.heap, path);
+        if (!separated) try argv.append(self.heap, "--");
         if (ops[5] != ir.none) for (s[ops[5]].list.items.items) |arg| {
             const word = switch (arg) {
                 .str => |text| text.bytes,
@@ -18313,7 +18378,7 @@ const Machine = struct {
             .process_group = .new,
         }) catch {
             if (clock) |active| if (shared_launch) active.finishWorkerLaunch(null) else active.cancelChildLaunch();
-            return self.propagate("test-run-xsh", "failed to start the script", inst.span);
+            return self.propagate(error_kind, "failed to start the script", inst.span);
         };
         var tracked = TestClock.WorkerGroup{ .pid = child.status.pid, .group = true, .next = null };
         if (clock) |active| if (shared_launch) active.finishWorkerLaunch(&tracked) else active.publishChild(child.status.pid);
@@ -18324,12 +18389,12 @@ const Machine = struct {
         const input = if (inst.op == .test_script_io and ops[8] != ir.none) s[ops[8]].bytes.bytes else null;
         const deadline = if (clock) |active| active.deadline() else host.deadline;
         var output = (if (input) |bytes| child.exchange(self.host.gpa, self.host.io, bytes, .{ .max_bytes = capture_limit, .timeout = deadline }) else child.output(self.host.gpa, self.host.io, .{ .max_bytes = capture_limit, .timeout = deadline })) catch
-            return self.propagate("test-run-xsh", "failed to collect the script's output", inst.span);
+            return self.propagate(error_kind, "failed to collect the script's output", inst.span);
         defer output.deinit(self.host.gpa);
         if (output.timed_out) {
             if (clock) |active| active.expired.store(true, .release);
             if (child.cancelGroup(self.host.io, .fromSeconds(1)) catch
-                if (clock) |active| return self.failTestDeadline(active) else return self.propagate("test-run-xsh", "the script outlived the test's time limit and could not be stopped", inst.span)) |term| output.term = term;
+                if (clock) |active| return self.failTestDeadline(active) else return self.propagate(error_kind, "the script outlived the test's time limit and could not be stopped", inst.span)) |term| output.term = term;
         }
         const status: i64 = switch (output.term) {
             .exited => |code| code,
@@ -18345,7 +18410,7 @@ const Machine = struct {
                 hex[i * 2 + 1] = digits[byte & 15];
             }
             var expected: std.ArrayList([]const u8) = .empty;
-            if (inst.c == 1 and ops[4] != ir.none) {
+            if (kind == .expect and ops[4] != ir.none) {
                 for (s[ops[4]].list.items.items) |fragment| try expected.append(record_arena, try record_arena.dupe(u8, fragment.str.bytes));
             }
             try records.append(record_arena, .{
@@ -18354,7 +18419,7 @@ const Machine = struct {
                 .termination = switch (output.term) { .exited => "exit", .signal => "signal", .stopped => "stopped" },
                 .status = switch (output.term) { .exited => |code| code, .signal, .stopped => |signal| signal },
                 .stderr_hex = hex,
-                .expected_status = if (inst.c == 1) s[ops[2]].int else null,
+                .expected_status = if (kind == .expect) s[ops[2]].int else null,
                 .expected_stderr = try expected.toOwnedSlice(record_arena),
                 .environment = try overrides.toOwnedSlice(record_arena),
                 .inherited_environment_changed = if (self.host.environment) |state| state.current != null else false,
@@ -18362,12 +18427,12 @@ const Machine = struct {
         }
         if (output.timed_out) {
             if (clock) |active| return self.failTestDeadline(active);
-            return self.propagate("test-run-xsh", "the script did not finish within the test's time limit", inst.span);
+            return self.propagate(error_kind, "the script did not finish within the test's time limit", inst.span);
         }
         if (status == 2 and output.stdout.len == 0 and nestedRefusal(output.stderr)) {
             return self.fail(.{ .nested_refusal = try self.arena.dupe(u8, output.stderr) });
         }
-        if (inst.c == 1) try self.checkExpectation(s, ops, status, output.stdout, output.stderr, inst.span);
+        if (kind == .expect) try self.checkExpectation(s, ops, status, output.stdout, output.stderr, inst.span);
         const t = self.p.slot_types[self.p.functions[self.frames.items[self.frames.items.len - 1].func].slots.start + inst.a];
         const view: ir.types.View = .{ .descs = self.p.types };
         const values = try self.heap.alloc(Slot, 6);
@@ -18530,17 +18595,27 @@ const Machine = struct {
         defer if (environment) |*map| map.deinit();
         const observing = if (self.host.scripts) |host| host.records != null else false;
         const relaying = !observing and self.host.preparation_observation != null;
+        var trace_env: std.ArrayList(RuntimeTrace.Environment) = .empty;
+        defer trace_env.deinit(self.heap);
         if (flags.overlays != 0 or observing or relaying) {
             environment = try self.activeEnv().clone(self.heap);
             for (0..flags.overlays) |_| {
                 const name = s[takeOperand(&trailing)].str.bytes;
-                try environment.?.put(name, s[takeOperand(&trailing)].str.bytes);
+                const value = s[takeOperand(&trailing)].str.bytes;
+                try environment.?.put(name, value);
+                if (self.host.trace != null) try trace_env.append(self.heap, .{ .name = name, .value = value });
             }
         }
         const env = if (environment) |*map| map else self.activeEnv();
         var scratch = std.heap.ArenaAllocator.init(self.heap);
         defer scratch.deinit();
         const target = argv[0];
+        const started = if (self.host.trace) |trace|
+            try trace.begin("run.start", target, "run", self.host.source, self.p.spans[inst.span], trace.script.id, .{
+                .run_start = .{ .target = target, .args = argv[1..], .cwd = self.cwd, .env = trace_env.items },
+            })
+        else
+            null;
         const executable = try self.resolveExec(scratch.allocator(), self.cwd, target, env.get("PATH"));
         if (executable != .path) {
             if (unchecked_status) {
@@ -18697,6 +18772,15 @@ const Machine = struct {
             .exited => |code| .{ .exited = code },
             .signal, .stopped => |signal| .{ .signal = signal },
         };
+        if (started) |start| {
+            const observed_status: RuntimeTrace.Status = switch (term) {
+                .exited => |code| .{ .kind = "exit", .code = code, .success = code == 0 },
+                .signal, .stopped => .{ .kind = "signal", .code = null, .success = false },
+            };
+            try self.host.trace.?.finish("run.end", null, "run", self.host.source, self.p.spans[inst.span], start, .{
+                .run_end = .{ .pid = child.status.pid, .status = observed_status },
+            }, target);
+        }
         if (observation) |file| try self.notePreparationRefusal(file, argv, inst.span);
         const accepted = switch (status) {
             .exited => |code| if (accept) |codes| code < 256 and codes.isSet(code) else code == 0,

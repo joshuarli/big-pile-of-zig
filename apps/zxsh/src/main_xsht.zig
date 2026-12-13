@@ -193,7 +193,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         return check(arena, io, env, &err.interface, argv[2..], .lint);
     }
     if (std.mem.eql(u8, command, "fmt")) return formatFiles(arena, io, env, &out.interface, &err.interface, args);
-    if (std.mem.eql(u8, command, "trace")) return trace(arena, io, env, &err.interface, args);
+    if (std.mem.eql(u8, command, "trace")) return trace(gpa, arena, io, env, &out.interface, &err.interface, argv[0], args);
     if (argv.len >= 2 and unsupportedCommand(argv[1])) {
         return refuse(io, env, &err.interface, try std.fmt.allocPrint(arena, "`xsht {s}` is not supported by zxsh yet", .{argv[1]}));
     }
@@ -1284,10 +1284,13 @@ const empty_trace_summary =
     \\
 ;
 
-fn trace(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, args: []const [:0]const u8) !u8 {
-    const Format = enum { text, jsonl, flamegraph };
+fn trace(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, out: *std.Io.Writer, err: *std.Io.Writer, executable: []const u8, args: []const [:0]const u8) !u8 {
+    const tracing = @import("xsht_trace.zig");
+    const Format = tracing.Format;
     var format: Format = .text;
     var raw = false;
+    var syscalls = false;
+    var limit: usize = 1_000_000;
     var trace_file: ?[]const u8 = null;
     var arg_index: usize = 0;
     while (arg_index < args.len) : (arg_index += 1) {
@@ -1297,22 +1300,23 @@ fn trace(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
             raw = true;
             continue;
         }
-        if (std.mem.eql(u8, arg, "--syscalls")) return refuse(io, env, err, "`xsht trace --syscalls` is not supported by zxsh yet");
-        const option = arg[0 .. std.mem.indexOfScalar(u8, arg, '=') orelse arg.len];
+        if (std.mem.eql(u8, arg, "--syscalls")) {
+            syscalls = true;
+            continue;
+        }
+        const option = arg;
         const value_name: []const u8 = if (std.mem.eql(u8, option, "--trace-format")) "FORMAT" else
             if (std.mem.eql(u8, option, "--trace-file")) "PATH" else
             if (std.mem.eql(u8, option, "--trace-limit") or std.mem.eql(u8, option, "--trace-top-syscalls")) "N" else {
                 try err.print("xsht: unknown `xsht trace` option '{s}'\n", .{arg});
                 return 2;
             };
-        const value = if (arg.len > option.len) arg[option.len + 1 ..] else next: {
-            arg_index += 1;
-            if (arg_index == args.len) {
-                try err.print("xsht: `xsht trace {s}` requires {s}\n", .{ option, value_name });
-                return 2;
-            }
-            break :next args[arg_index];
-        };
+        arg_index += 1;
+        if (arg_index == args.len) {
+            try err.print("xsht: `xsht trace {s}` requires {s}\n", .{ option, value_name });
+            return 2;
+        }
+        const value = args[arg_index];
         if (std.mem.eql(u8, option, "--trace-format")) {
             format = std.meta.stringToEnum(Format, value) orelse {
                 try err.writeAll("xsht: `--trace-format` must be `text`, `jsonl`, or `flamegraph`\n");
@@ -1320,13 +1324,21 @@ fn trace(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
             };
         } else if (std.mem.eql(u8, option, "--trace-file")) {
             trace_file = value;
-        } else if (positiveCount(value) == null) {
-            try err.print("xsht: `{s}` must be a positive integer\n", .{option});
-            return 2;
+        } else {
+            const count = positiveCount(value) orelse {
+                try err.print("xsht: `{s}` must be a positive integer\n", .{option});
+                return 2;
+            };
+            if (std.mem.eql(u8, option, "--trace-limit")) limit = count;
         }
     }
     if (arg_index == args.len) {
         try err.writeAll("xsht: `xsht trace` requires SCRIPT\n");
+        return 2;
+    }
+    if (syscalls) {
+        if (builtin.os.tag == .linux) return refuse(io, env, err, "`xsht trace --syscalls` is not supported by zxsh yet");
+        try err.writeAll("xsht trace: `--syscalls` is only supported on Linux\n");
         return 2;
     }
     const path = args[arg_index];
@@ -1334,7 +1346,8 @@ fn trace(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
         try writeReadFailure(err, "xsht trace", path, failure);
         return 2;
     };
-    const preparation = zxsh.prepareScript(arena, io, env, path, text, .run) catch |failure| switch (failure) {
+    var analysis: zxsh.Analysis = undefined;
+    const preparation = zxsh.prepareScriptAnalyzed(arena, io, env, path, text, .run, &analysis) catch |failure| switch (failure) {
         error.VerificationFailed => {
             try err.print("zxsht: internal error: {s} failed verification\n", .{path});
             return 2;
@@ -1349,7 +1362,78 @@ fn trace(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
         .prepared => |prepared| prepared,
     };
     switch (prepared) {
-        .program => return refuse(io, env, err, "`xsht trace` execution is not supported by zxsh yet"),
+        .program => |program| {
+            for (program.ir.code) |instruction| switch (instruction.op) {
+                .call, .closed_call, .proc_call, .pure_call, .cli_call => return refuse(io, env, err, "trace events for function calls are not supported by zxsh yet"),
+                .module_load, .module_call, .host_call, .json_lines, .json_get, .json_encode, .json_decode, .json_edit => return refuse(io, env, err, "trace events for module calls are not supported by zxsh yet"),
+                .run_stream, .stream_open, .stream_next, .spawn => return refuse(io, env, err, "trace events for streams and spawned processes are not supported by zxsh yet"),
+                .par_map => return refuse(io, env, err, "trace events for parallel jobs are not supported by zxsh yet"),
+                .typed_error_new, .result_cause, .context_register => return refuse(io, env, err, "trace events for typed errors and error contexts are not supported by zxsh yet"),
+                else => {},
+            };
+            const cwd = try std.process.currentPathAlloc(io, arena);
+            const entry = program.source.files[0];
+            var span: @import("source.zig").Span = .{ .start = entry.start, .end = entry.start };
+            if (analysis.entry.stmts.len != 0) {
+                const first = analysis.entry.stmts[0];
+                span = first.span;
+                if (first.kind == .command) {
+                    if (first.kind.command.propagation) |marker| span.end = marker.end;
+                }
+                switch (first.kind) {
+                    .command, .let, .use, .assert, .expr, .exit => span = program.source.statementExtent(span),
+                    else => {},
+                }
+            }
+            var events: tracing.Trace = .{
+                .io = io,
+                .cwd = cwd,
+                .output = .init(arena),
+                .limit = limit,
+                .format = format,
+                .raw = raw,
+            };
+            events.script = try events.begin("script.enter", "script", null, program.source, span, null, .none);
+            var script_args = args[arg_index + 1 ..];
+            if (script_args.len != 0 and std.mem.eql(u8, script_args[0], "--")) script_args = script_args[1..];
+            const operands = try arena.alloc([]const u8, script_args.len);
+            for (operands, script_args) |*operand, item| operand.* = item;
+            @import("main.zig").installShutdownHandlers();
+            const status = try zxsh.eval.run(arena, .{
+                .gpa = gpa,
+                .io = io,
+                .out = out,
+                .err = err,
+                .executable = executable,
+                .script_path = path,
+                .args = operands,
+                .env = env,
+                .source = program.source,
+                .stdout_file = std.Io.File.stdout(),
+                .stderr_file = std.Io.File.stderr(),
+                .compile_module = zxsh.prepareModule,
+                .trace = &events,
+            }, program.ir);
+            try events.finish("script.exit", "script", null, program.source, span, events.script, .none, null);
+            const rendered = try events.render();
+            if (events.count > limit and (trace_file != null or format == .flamegraph)) {
+                try err.print("xsht trace: trace incomplete: kept the first {d} events and dropped {d}; raise --trace-limit\n", .{ limit, events.count - limit });
+            }
+            if (trace_file) |file| {
+                std.Io.Dir.cwd().writeFile(io, .{ .sub_path = file, .data = rendered }) catch |failure| {
+                    const message = switch (failure) {
+                        error.FileNotFound => "No such file or directory (os error 2)",
+                        error.AccessDenied => "Permission denied (os error 13)",
+                        error.IsDir => "Is a directory (os error 21)",
+                        error.NotDir => "Not a directory (os error 20)",
+                        else => @errorName(failure),
+                    };
+                    try err.print("xsht trace: failed to write trace file '{s}': {s}\n", .{ file, message });
+                    return 4;
+                };
+            } else try err.writeAll(rendered);
+            return status;
+        },
         .rejected => |rejected| {
             try zxsh.diag.renderAll(err, rejected.source, rejected.diagnostics);
             if (rejected.hasUnsupported()) {

@@ -3416,8 +3416,8 @@ const Lowerer = struct {
     fn command(self: *Lowerer, s: *const ast.Stmt, cmd: ast.Command) Error!void {
         const operands = try self.commandOperands(cmd);
         switch (cmd.kind) {
-            .print => try self.emit(.{ .op = .print, .a = 0, .b = operands, .c = @intFromBool(cmd.flush) }),
-            .eprint => try self.emit(.{ .op = .print, .a = 1, .b = operands, .c = @intFromBool(cmd.flush) }),
+            .print => try self.emit(.{ .op = .print, .a = 0, .b = operands, .c = @intFromBool(cmd.flush), .span = try self.span(s.span) }),
+            .eprint => try self.emit(.{ .op = .print, .a = 1, .b = operands, .c = @intFromBool(cmd.flush), .span = try self.span(s.span) }),
             .run => try self.emit(.{ .op = .run, .a = operands, .b = @bitCast(runFlags(cmd)), .span = try self.span(s.span) }),
         }
     }
@@ -4950,7 +4950,7 @@ const Lowerer = struct {
                     const args = try self.arguments(m.args, m.named, self.facts.call_plans.get(e.id).?);
                     const dst = try self.temp(self.typeOf(e));
                     const open = self.facts.builtins[e.id] == .sqlite_open;
-                    try self.emit(.{ .op = .sqlite_open, .a = dst, .b = if (open) args[0] else ir.none, .c = if (open) args[1] else ir.none, .d = args[args.len - 1] });
+                    try self.emit(.{ .op = .sqlite_open, .a = dst, .b = if (open) args[0] else ir.none, .c = if (open) args[1] else ir.none, .d = args[args.len - 1], .span = try self.span(e.span) });
                     return dst;
                 }
                 const record_get = self.facts.record_gets.get(e.id);
@@ -5203,21 +5203,21 @@ const Lowerer = struct {
                 }
                 if (self.facts.builtins[e.id] == .sqlite_close) {
                     const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .sqlite_close, .a = dst, .b = receiver });
+                    try self.emit(.{ .op = .sqlite_close, .a = dst, .b = receiver, .span = try self.span(e.span) });
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .sqlite_execute or self.facts.builtins[e.id] == .sqlite_query) {
                     const sql = try self.expr(m.args[0]);
                     const params = if (m.args.len == 2) try self.expr(m.args[1]) else ir.none;
                     const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = if (self.facts.builtins[e.id] == .sqlite_query) .sqlite_query else .sqlite_execute, .a = dst, .b = receiver, .c = try self.list(&.{ sql, params }) });
+                    try self.emit(.{ .op = if (self.facts.builtins[e.id] == .sqlite_query) .sqlite_query else .sqlite_execute, .a = dst, .b = receiver, .c = try self.list(&.{ sql, params }), .span = try self.span(e.span) });
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .sqlite_begin or self.facts.builtins[e.id] == .sqlite_commit or self.facts.builtins[e.id] == .sqlite_rollback or self.facts.builtins[e.id] == .sqlite_in_transaction) {
                     const mode = if (m.named.len == 0) ir.none else try self.expr(m.named[0].value);
                     const dst = try self.temp(self.typeOf(e));
                     const op: ir.Op = switch (self.facts.builtins[e.id]) { .sqlite_begin => .sqlite_begin, .sqlite_commit => .sqlite_commit, .sqlite_rollback => .sqlite_rollback, .sqlite_in_transaction => .sqlite_in_transaction, else => unreachable };
-                    try self.emit(.{ .op = op, .a = dst, .b = receiver, .c = mode });
+                    try self.emit(.{ .op = op, .a = dst, .b = receiver, .c = mode, .span = try self.span(e.span) });
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .path_mkdir) {
@@ -5489,8 +5489,8 @@ const Lowerer = struct {
                     .test_timeout => unreachable,
                     .test_script => {
                         const plan = self.facts.test_scripts.get(inner.id).?;
-                        var operands: [9]u32 = @splat(ir.none);
-                        var remaining = [_]?*const ast.Expr{ plan.ctx, plan.source, plan.status, plan.stdout, plan.stderr, plan.args, plan.name, plan.env, plan.stdin };
+                        var operands: [10]u32 = @splat(ir.none);
+                        var remaining = [_]?*const ast.Expr{ plan.ctx, plan.source, plan.status, plan.stdout, plan.stderr, plan.args, plan.name, plan.env, plan.stdin, plan.tool_args };
                         for (0..remaining.len) |_| {
                             var next: ?usize = null;
                             for (remaining, 0..) |arg, i| {
@@ -5502,9 +5502,9 @@ const Lowerer = struct {
                             operands[i] = try self.expr(remaining[i].?);
                             remaining[i] = null;
                         }
-                        const extended = plan.env != null or plan.stdin != null;
-                        const kind: u32 = if (plan.expect) 1 else if (extended and plan.xsh) 2 else 0;
-                        try self.emit(.{ .op = if (extended) .test_script_io else .test_script, .a = dst, .b = try self.list(if (extended) &operands else operands[0..7]), .c = kind, .span = spans });
+                        const extended = plan.kind == .run_xsht_trace or plan.env != null or plan.stdin != null or plan.tool_args != null;
+                        const kind: ir.TestScriptKind = if (!extended and plan.kind == .run_xsh) .run_script else plan.kind;
+                        try self.emit(.{ .op = if (extended) .test_script_io else .test_script, .a = dst, .b = try self.list(if (extended) &operands else operands[0..7]), .c = @intFromEnum(kind), .span = spans });
                     },
                     .test_temp => try self.testTemp(inner, dst, spans),
                     .none, .cli_call, .pure_call, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .env_path_value, .env_typed_read, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .test_error_kind, .test_eq, .test_ne, .test_ok, .test_fail, .str_replace, .str_split, .str_fields, .str_wrap, .str_reverse, .str_count_words, .str_translate, .str_delete, .str_squeeze, .float_atan2, .float_format_number, .str_find, .regex_matches, .regex_captures, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_ints, .bytes_unpack_be, .bytes_from_text, .bytes_utf8, .process_command, .process_run, .process_exit_code, .status_ok, .status_kind, .status_exited, .status_signaled, .status_exited_with, .bytes_concat, .set_from, .set_empty, .set_add, .set_remove, .set_to_list, .time_now, .time_millis, .time_sleep, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .map_get, .map_set, .map_remove, .map_push, .map_len, .map_keys, .map_values, .nonempty_first, .nonempty_last, .record_get, .json_get, .json_encode, .json_decode, .json_edit, .error_fail, .test_skip_result, .list_len, .list_join, .list_push, .list_extend, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_starts_with, .path_touch_from, .path_stream_lines, .path_stream_bytes, .path_parent, .path_normalize, .path_name, .path_basename, .path_write, .path_write_atomic, .path_mkdir, .host_call, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .result_context, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction, .int_float, .float_pow, .process_shell_code, .float_ceil, .str_parse_float, .process_handle_pid, .process_handle_cancel, .process_kill, .process_kill_group, .process_current_pid, .process_signal, .process_wait_timeout, .process_wait_any, .process_wait_ready, .process_list => unreachable,

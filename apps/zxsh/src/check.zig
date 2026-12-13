@@ -343,8 +343,7 @@ pub const Builtin = enum {
 /// The arguments of `test.run_script` or `test.expect`, each optional one
 /// null when omitted.
 pub const TestScript = struct {
-    expect: bool,
-    xsh: bool,
+    kind: ir.TestScriptKind,
     ctx: *const ast.Expr,
     source: *const ast.Expr,
     status: ?*const ast.Expr = null,
@@ -354,6 +353,7 @@ pub const TestScript = struct {
     name: ?*const ast.Expr = null,
     env: ?*const ast.Expr = null,
     stdin: ?*const ast.Expr = null,
+    tool_args: ?*const ast.Expr = null,
 };
 
 pub const TestTemp = struct {
@@ -10012,8 +10012,6 @@ const Checker = struct {
         try self.recordEffect(.{ .effect = .@"error", .span = span, .message = message, .needs_result = needs_result, .note = note });
     }
 
-    /// Nested tests can name one source file directly. Other test selection
-    /// forms, tracing and profiling need tooling behavior zxsht lacks.
     fn nestedToolCommand(words: []const ast.Word) ?[]const u8 {
         if (words.len < 2) return null;
         const tool = literalWord(words[0]) orelse return null;
@@ -10026,7 +10024,6 @@ const Checker = struct {
         }
         const labels = [_][2][]const u8{
             .{ "test", "a nested `xsht test` command" },
-            .{ "trace", "a nested `xsht trace` command" },
             .{ "profile", "a nested `xsht profile` command" },
         };
         for (labels) |entry| if (std.mem.eql(u8, command, entry[0])) return entry[1];
@@ -18209,7 +18206,7 @@ const Checker = struct {
             try self.facts.test_timeouts.put(self.arena, e.id, args);
             return .unit;
         }
-        if (std.mem.eql(u8, module, "test") and (std.mem.eql(u8, m.name, "run_script") or std.mem.eql(u8, m.name, "run_xsh") or std.mem.eql(u8, m.name, "expect"))) {
+        if (std.mem.eql(u8, module, "test") and (std.mem.eql(u8, m.name, "run_script") or std.mem.eql(u8, m.name, "run_xsh") or std.mem.eql(u8, m.name, "run_xsht_trace") or std.mem.eql(u8, m.name, "expect"))) {
             return self.testScriptType(e, m, propagated);
         }
         if (std.mem.eql(u8, module, "test") and (std.mem.eql(u8, m.name, "temp_path") or std.mem.eql(u8, m.name, "temp_dir") or std.mem.eql(u8, m.name, "temp_file"))) {
@@ -18623,13 +18620,15 @@ const Checker = struct {
     /// `test.run_script(ctx, source[, args])`, `test.run_xsh(ctx, source)`
     /// and `test.expect(ctx, source, status:, stdout:, stderr:, args:,
     /// name:)`: a script run by the native test host in its own process.
-    /// `run_xsh`'s third argument is options for xsh itself, which zxsh has
-    /// none of yet.
+    /// `run_xsh`'s third argument is options for xsh itself.
     fn testScriptType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
         const expect = std.mem.eql(u8, m.name, "expect");
         const xsh = std.mem.eql(u8, m.name, "run_xsh");
+        const trace = std.mem.eql(u8, m.name, "run_xsht_trace");
         const names: []const []const u8 = if (expect)
             &.{ "ctx", "source", "status", "stderr", "stdout", "args", "env", "stdin", "name" }
+        else if (trace)
+            &.{ "ctx", "source", "trace_args", "script_args", "env", "stdin", "name" }
         else if (xsh)
             &.{ "ctx", "source", "xsh_args", "script_args", "env", "stdin", "name" }
         else
@@ -18676,10 +18675,8 @@ const Checker = struct {
                 } else if (std.mem.eql(u8, name, "script_args")) {
                     if (arg.kind == .list) self.list_expected = list_str;
                     try self.mismatch(span, list_str, try self.checkExpr(arg));
-                } else if (std.mem.eql(u8, name, "xsh_args")) {
-                    const before = self.diags.items.items.len;
+                } else if (std.mem.eql(u8, name, "xsh_args") or std.mem.eql(u8, name, "trace_args")) {
                     if (arg.kind == .list) try self.checkArgAs(arg, list_str) else try self.mismatch(span, list_str, try self.checkExpr(arg));
-                    if (self.diags.items.items.len == before and (arg.kind != .list or arg.kind.list.len != 0)) try self.unsupported(span, "`test.run_xsh` with `xsh_args:`");
                 } else if (std.mem.eql(u8, name, "stdout") or std.mem.eql(u8, name, "stderr")) {
                     if (arg.kind == .list) try self.checkArgAs(arg, list_str) else try self.mismatch(span, list_str, try self.checkExpr(arg));
                 } else {
@@ -18698,11 +18695,12 @@ const Checker = struct {
                 return .poison;
             }
         }
-        var plan: TestScript = .{ .expect = expect, .xsh = xsh, .ctx = values[0].?, .source = values[1].? };
+        var plan: TestScript = .{ .kind = if (expect) .expect else if (xsh) .run_xsh else if (trace) .run_xsht_trace else .run_script, .ctx = values[0].?, .source = values[1].? };
         if (expect) {
             plan.status = values[2]; plan.stderr = values[3]; plan.stdout = values[4];
             plan.args = values[5]; plan.env = values[6]; plan.stdin = values[7]; plan.name = values[8];
-        } else if (xsh) {
+        } else if (xsh or trace) {
+            plan.tool_args = values[2];
             plan.args = values[3]; plan.env = values[4]; plan.stdin = values[5]; plan.name = values[6];
         } else {
             plan.args = values[2]; plan.env = values[3]; plan.stdin = values[4]; plan.name = values[5];

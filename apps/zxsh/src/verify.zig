@@ -1862,7 +1862,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             }
         },
         .test_script_io => {
-            if (pure or !s.table().isRecord(s.typeOf(inst.a) orelse return "bad test script result") or inst.c > 2) return "bad test script with input";
+            const kind = std.enums.fromInt(ir.TestScriptKind, inst.c) orelse return "bad test script with input";
+            if (pure or !s.table().isRecord(s.typeOf(inst.a) orelse return "bad test script result")) return "bad test script with input";
             const fields = s.table().desc(s.typeOf(inst.a).?).record;
             const expected = [_]ir.types.Field{
                 .{ .name = "status", .ty = .int }, .{ .name = "stderr", .ty = .str }, .{ .name = "stderr_bytes", .ty = .bytes },
@@ -1873,9 +1874,11 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 if (!std.mem.eql(u8, field.name, want.name) or field.ty != want.ty) return "bad test script result fields";
             }
             const args = operands(p, inst.b) orelse return "test script operands out of bounds";
-            if (args.len != 9) return "test script takes nine operands";
-            if (inst.c == 1 and args[2] == ir.none) return "test expectation lacks status";
-            const wants = [_]?ir.Type{ null, .str, .int, null, null, null, .str, null, .bytes };
+            if (args.len != 10) return "test script with input takes ten operands";
+            if (kind == .expect and args[2] == ir.none) return "test expectation lacks status";
+            const tool_options = kind == .run_xsh or kind == .run_xsht_trace;
+            if (!tool_options and args[9] != ir.none) return "only test.run_xsh and test.run_xsht_trace take tool options";
+            const wants = [_]?ir.Type{ null, .str, .int, null, null, null, .str, null, .bytes, null };
             for (args, wants, 0..) |arg, want, i| {
                 if (arg == ir.none) {
                     if (i < 2) return "test script lacks its context or source";
@@ -1886,7 +1889,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                     if (t != w) return "test script operand of the wrong type";
                 } else if (i == 0 or i == 7) {
                     if (!(i == 7 and t == .erased_record) and !s.table().isRecord(t)) return "test script record operand has wrong type";
-                } else if (i == 5 and inst.c != 2) {
+                } else if (i == 5 and !tool_options) {
                     if (!s.table().isArgvWordList(t)) return "test script argv has invalid item type";
                 } else if (!s.list(arg) or s.item(arg) != .str) return "test script list operand is not List[Str]";
             }

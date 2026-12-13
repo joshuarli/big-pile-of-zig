@@ -8241,15 +8241,15 @@ test "test script helpers bind named and positional arguments" {
     try testing.expect(outcomes[1] == .passed);
 }
 
-test "test script helper rejects unsupported xsh options by name" {
+test "test script helper refuses unpropagated results with xsh options" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "test t { |ctx| let r = test.run_xsh(ctx, \"\", xsh_args: [\"--check\"])? }\n", .run)) {
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "test t { |ctx| let r = test.run_xsh(ctx, \"\", xsh_args: [\"--startup\"]) }\n", .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
             try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
-            try testing.expectEqualStrings("`test.run_xsh` with `xsh_args:` is not supported by zxsh yet", r.diagnostics[0].message);
+            try testing.expectEqualStrings("a `Result` value that is not propagated with `?` is not supported by zxsh yet", r.diagnostics[0].message);
         },
     }
 }
@@ -11438,7 +11438,7 @@ test "explicit-file nested xsht tests prepare while unsupported tooling forms ar
         .{ .source = "run xsht test \"--filter=f.xsh\"\n", .message = "a nested `xsht test` command is not supported by zxsh yet" },
         .{ .source = "run xsht test a.xsh b.xsh\n", .message = "a nested `xsht test` command is not supported by zxsh yet" },
         .{ .source = "let file = \"a.xsh\"\nrun xsht test $file\n", .message = "a nested `xsht test` command is not supported by zxsh yet" },
-        .{ .source = "run xsht trace --raw f.xsh\n", .message = "a nested `xsht trace` command is not supported by zxsh yet" },
+        .{ .source = "run xsht profile --json report.json f.xsh\n", .message = "a nested `xsht profile` command is not supported by zxsh yet" },
         .{ .source = "let out = run.text xsht profile f.xsh\n", .message = "a nested `xsht profile` command is not supported by zxsh yet" },
     };
     for (cases) |case| switch (try zxsh.prepare(arena, "t.xsh", case.source, .run)) {
@@ -11450,6 +11450,7 @@ test "explicit-file nested xsht tests prepare while unsupported tooling forms ar
     };
     for ([_][]const u8{
         "let out = run.capture --text xsht check f.xsh\n",
+        "run xsht trace --raw f.xsh\n",
         "let out = run.capture --text \"xsht\" test \"tests/example.xsh\"\n",
     }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
         .program => {},

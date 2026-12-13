@@ -88,9 +88,18 @@ pub fn prepare(arena: std.mem.Allocator, path: []const u8, text: []const u8, pur
 
 /// Finds the modules `text` imports on the host, then prepares them with it.
 pub fn prepareScript(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8, purpose: Purpose) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
+    return prepareScriptAnalyzed(arena, io, env, path, text, purpose, null);
+}
+
+pub const Analysis = struct {
+    entry: ast.Program,
+    facts: check.Facts,
+};
+
+pub fn prepareScriptAnalyzed(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8, purpose: Purpose, analysis: ?*Analysis) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
     const cwd = std.process.currentPathAlloc(io, arena) catch ".";
     return switch (try loader.load(arena, io, cwd, path, text, env.get("XSH_MODULE_PATH"))) {
-        .loaded => |loaded| .{ .prepared = try prepareLoaded(arena, loaded, purpose) },
+        .loaded => |loaded| .{ .prepared = try prepareLoadedAnalyzed(arena, loaded, purpose, analysis) },
         .project_error => |message| .{ .project_error = message },
     };
 }
@@ -105,6 +114,10 @@ pub fn prepareModule(arena: std.mem.Allocator, loaded: loader.Loaded) error{ Out
 /// Prepares a script and the modules `loader.load` found for it, as one
 /// program.
 pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: Purpose) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
+    return prepareLoadedAnalyzed(arena, loaded, purpose, null);
+}
+
+fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: Purpose, analysis: ?*Analysis) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
     const inputs = try arena.alloc(source_mod.Input, loaded.files.len);
     for (loaded.files, inputs) |file, *input| input.* = .{
         .path = file.display,
@@ -236,6 +249,7 @@ pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: P
         .span = span,
         .label = "this statement can never execute",
     };
+    if (analysis) |target| target.* = .{ .entry = modules[0].program, .facts = facts };
     return .{ .program = .{ .source = source, .ir = lowered, .notes = notes } };
 }
 
