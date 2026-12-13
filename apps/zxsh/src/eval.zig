@@ -1783,6 +1783,7 @@ const CleanupFailure = struct {
     /// `releaseCapturedPayload` drops.
     result: ?*ResultFailure = null,
     from_stream_close: bool = false,
+    entry_defer: bool = false,
 };
 
 const ScopeLeave = struct {
@@ -1822,6 +1823,7 @@ const Unwind = struct {
     saved_pc: u32 = 0,
     action_temps: ir.Range = .{ .start = 0, .len = 0 },
     action_base: usize = 0,
+    entry_defer_span: ?u32 = null,
     failure: ?CleanupFailure = null,
 };
 
@@ -1912,11 +1914,14 @@ pub fn runTest(arena: std.mem.Allocator, host: Host, p: ir.Program, test_fn: u32
             if (host.scripts) |scripts| if (scripts.clock) |clock| if (clock.expired.load(.acquire)) {
                 try host.out.flush();
                 if (host.test_failure) |report| {
-                    if (m.test_cancel_span != ir.none) {
-                        m.failure = .{ .runtime_error = .{ .kind = "canceled", .message = "the test harness canceled this test", .span = m.test_cancel_span } };
-                        m.failure_rendered = null;
-                    }
-                    try report.writeAll(try m.renderFailure());
+                    if (m.test_cancel) |cancellation| switch (cancellation) {
+                        .command => try report.writeAll("canceled: process work was canceled by signal 15\n"),
+                        .at => |span| {
+                            m.failure = .{ .runtime_error = .{ .kind = "canceled", .message = "the test harness canceled this test", .span = span } };
+                            m.failure_rendered = null;
+                            try report.writeAll(try m.renderFailure());
+                        },
+                    } else try report.writeAll(try m.renderFailure());
                 }
                 try host.err.flush();
                 return .{ .timed_out = clock.limit().? };
@@ -2190,7 +2195,7 @@ const Machine = struct {
     test_cancel_delivered: bool = false,
     /// Where the test runner's deadline stopped the test: the test body's
     /// call or instruction then running, as XSH reports a harness cancellation.
-    test_cancel_span: u32 = ir.none,
+    test_cancel: ?union(enum) { at: u32, command } = null,
     shutdown_handled: bool = false,
     shutdown_exit: ?u8 = null,
     hook_in_cleanup: bool = false,
@@ -12079,8 +12084,12 @@ const Machine = struct {
 
     fn captureFailure(self: *Machine) error{OutOfMemory}!CleanupFailure {
         const primary = self.failure.?;
+        const entry_defer_span = if (primary == .result_failure) self.entryDeferSpan() else null;
         const worker = if (primary == .dynamic_unsupported or primary == .null_unwrapped) null else self.parallel_worker;
-        const rendered = if (worker == null and primary != .worker_fault) try self.renderFailure() else null;
+        const rendered = if (worker == null and primary != .worker_fault)
+            if (entry_defer_span) |span| try self.renderEntryDeferFailure(primary.result_failure, span) else try self.renderFailure()
+        else
+            null;
         var frames = std.mem.reverseIterator(self.frames.items);
         const recovery: ?usize = recovery: {
             while (frames.next()) |frame| {
@@ -12148,6 +12157,7 @@ const Machine = struct {
             .identity = identity,
             .recoverable = recoverable,
             .observed_error = observed_error,
+            .entry_defer = entry_defer_span != null,
         };
         if (self.failure.? == .result_failure) if (self.failure.?.result_failure.typed) |typed| {
             if (captured.recoverable) |*error_value| error_value.typed = share(.{ .typed_error = typed }).typed_error;
@@ -12214,9 +12224,24 @@ const Machine = struct {
         return result;
     }
 
+    fn entryDeferSpan(self: *Machine) ?u32 {
+        const index = self.activeAction() orelse return null;
+        return self.unwinds.items[index].entry_defer_span;
+    }
+
+    fn renderEntryDeferFailure(self: *Machine, result: *const ResultFailure, span: u32) error{OutOfMemory}![]const u8 {
+        var buffer: std.Io.Writer.Allocating = .init(self.arena);
+        self.reportRuntimeError(&buffer.writer, null, result.kindName(), (try result.detail.display(self.arena)).bytes, span) catch return error.OutOfMemory;
+        buffer.writer.print("executable: {s}\nat ", .{self.host.executable}) catch return error.OutOfMemory;
+        diag.writeRange(&buffer.writer, self.host.source, self.p.spans[span]) catch return error.OutOfMemory;
+        buffer.writer.writeByte('\n') catch return error.OutOfMemory;
+        return buffer.written();
+    }
+
     fn capturedActionSpan(self: *Machine) ?u32 {
         const index = self.activeAction() orelse return null;
         const job = self.unwinds.items[index];
+        if (job.entry_defer_span) |span| return span;
         return switch (job.mode) {
             .captured_result => |span| span,
             .recovered => blk: {
@@ -12248,12 +12273,15 @@ const Machine = struct {
                 .identity = identity,
             };
         }
+        const entry_defer_span = self.entryDeferSpan();
+        const primary = if (entry_defer_span) |span| try self.renderEntryDeferFailure(result, span) else rendered;
         return .{
-            .failure = .{ .rendered = rendered },
-            .rendered = rendered,
+            .failure = .{ .rendered = primary },
+            .rendered = primary,
             .secondary = rendered,
             .identity = identity,
             .result = share(.{ .result_fail = result }).result_fail,
+            .entry_defer = entry_defer_span != null,
         };
     }
 
@@ -12266,6 +12294,7 @@ const Machine = struct {
         frame.pc = job.saved_pc;
         job.active = false;
         job.cleanup = false;
+        job.entry_defer_span = null;
     }
 
     fn inCleanup(self: *const Machine) bool {
@@ -14019,8 +14048,10 @@ const Machine = struct {
                             if (job.mode == .scope) done = true;
                         },
                         .action, .error_action => |pc| if (item == .action or self.exitsWithError(job)) {
-                            const code = self.p.functions[self.frames.items[job.owner].func].code.start;
+                            const function = self.p.functions[self.frames.items[job.owner].func];
+                            const code = function.code.start;
                             const registration = self.p.code[code + pc];
+                            if (function.kind == .entry) self.unwinds.items[index].entry_defer_span = self.p.code[code + registration.b].span;
                             if (registration.d != ir.none) self.unwinds.items[index].action_temps = .{ .start = registration.d, .len = self.p.code[code + registration.b].a - registration.d };
                             self.unwinds.items[index].active = true;
                             self.unwinds.items[index].cleanup = true;
@@ -14224,7 +14255,8 @@ const Machine = struct {
                     },
                     .halt, .exit => |status| {
                         if (job.failure) |secondary| {
-                            if (job.mode == .halt and secondary.from_stream_close and secondary.failure == .process and secondary.failure.process.show_detail) {
+                            const expired_stream = secondary.from_stream_close and secondary.failure == .process and secondary.failure.process.show_detail;
+                            if (job.mode == .halt and (secondary.entry_defer or expired_stream)) {
                                 try self.beginFailure(secondary);
                                 continue;
                             }
@@ -14443,10 +14475,20 @@ const Machine = struct {
         clock.expired.store(true, .release);
         if (self.parallel_worker) |worker| return self.fail(.{ .dynamic_unsupported = .{ .message = "test timed out", .span = worker.stage.span } });
         const frames = self.frames.items;
-        if (frames.len > 1) {
-            self.test_cancel_span = frames[1].call_span;
-        } else if (frames.len == 1 and frames[0].pc > 0) self.test_cancel_span = self.p.code[self.p.functions[frames[0].func].code.start + frames[0].pc - 1].span;
+        const span = if (frames.len > 1)
+            frames[1].call_span
+        else if (frames.len == 1 and frames[0].pc > 0)
+            self.p.code[self.p.functions[frames[0].func].code.start + frames[0].pc - 1].span
+        else
+            ir.none;
+        if (span != ir.none) self.test_cancel = .{ .at = span };
         return self.fail(.{ .test_stop = .{ .skip = false, .message = "test timed out" } });
+    }
+
+    fn failTestCommandDeadline(self: *Machine, clock: *TestClock) error{Failed} {
+        const failure = self.failTestDeadline(clock);
+        if (self.parallel_worker == null) self.test_cancel = .command;
+        return failure;
     }
 
     fn checkWorkerStop(self: *Machine) error{Failed}!void {
@@ -18759,7 +18801,7 @@ const Machine = struct {
             if (output.timed_out) {
                 if (scope_first) return self.expireRun(&child, &relay, argv, inst.span);
                 if (deadlineReached(io, own)) return self.commandTimedOut(inst.span);
-                if (clock) |active| return self.failTestDeadline(active);
+                if (clock) |active| return self.failTestCommandDeadline(active);
                 return self.commandFailed(.{ .spawn = error.Canceled }, argv, inst.span);
             }
             break :term output.term;
@@ -18806,7 +18848,7 @@ const Machine = struct {
                 if (clock) |active| return self.failTestDeadline(active);
                 return self.commandFailed(.{ .spawn = error.Canceled }, argv, inst.span);
             };
-            if (clock) |active| return self.failTestDeadline(active);
+            if (clock) |active| return self.failTestCommandDeadline(active);
             return self.commandFailed(.{ .spawn = error.Canceled }, argv, inst.span);
         };
         if (relay.signal != 0) {
