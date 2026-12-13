@@ -101,7 +101,9 @@ Each stage accepts the whole program before the next starts, so a program
 with an error anywhere has no effects at all.
 
 1. `parser.zig` builds the arena program. Command arguments (`print`,
-   `eprint`, `run`) are scanned as words, not tokens. Statement-level
+   `eprint`, `run`) are scanned as words, not tokens. A trailing `?` after
+   `$name.method()` applies to the command. Use `${name.method()?}` to
+   propagate failure within the argument. Statement-level
    recovery reports every syntax error.
 2. `check.zig` decides names, types, purity and grouping. It publishes
    facts keyed by expression id and does not mutate the tree.

@@ -1970,7 +1970,8 @@ def closing_report(recorded: dict[str, dict[str, str]], as_recorded: set[str], m
 
 
 def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_tool: Path | None = None,
-         test_timeout: float = TEST_TIMEOUT, reference_timeout: float = NATIVE_REFERENCE_TIMEOUT) -> tuple[list[str], list[str], bool]:
+         test_timeout: float = TEST_TIMEOUT, reference_timeout: float = NATIVE_REFERENCE_TIMEOUT,
+         receipt: Receipt | None = None) -> tuple[list[str], list[str], bool]:
     """Collect check labels and, for a check-clean file, failed test labels.
     A test run that outlives `test_timeout` is rerun under the native gate's
     rule when `reference_tool`, the reference's xsht, is itself slow on the
@@ -2030,6 +2031,26 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_too
             stage(workdir, tree.native_files(path))
             output, problems = run_tests(tool, limit, candidate_options, environment(tool, tool.with_name('zxsh')))
     status, stdout = output.status, output.stdout
+    if receipt is not None:
+        sections: dict[str, bytearray] = {}
+        current: bytearray | None = None
+        for raw_line in stdout.splitlines(keepends=True):
+            line = raw_line.decode('utf-8', 'replace').rstrip('\r\n')
+            if line.startswith(path + '::') and re.search(r' \.\.\. (?:FAILED|TIMEOUT .*|ok|skipped(?::.*)?)$', line):
+                current = None
+                if line.endswith(' ... FAILED') or ' ... TIMEOUT ' in line:
+                    test_id = line.rsplit(' ... ', 1)[0]
+                    sections[test_id] = bytearray(raw_line)
+            elif line.startswith('---- ') and line.endswith(' ----'):
+                current = sections.get(line[5:-5])
+            elif line.startswith('test result: '):
+                current = None
+            if current is not None:
+                current.extend(raw_line)
+        termination = None if status is None else Termination('signal' if status < 0 else 'exit', abs(status))
+        for test_id, section in sections.items():
+            observation = Observation(termination, bytes(section), output.stderr, {}, problems, output.wall_seconds, output.watchdog_only)
+            receipt.record(test_id, Outcome('differ', ['frontier test failed'], candidate=observation))
     if problems:
         return [], [f'CRASH {problems[0]}'], False
     if status is None:
@@ -2082,7 +2103,7 @@ def native_paths() -> list[str]:
 
 
 def frontier(tool: Path, target: str, run_dir: Path, update: bool, paths: list[str], baseline_path: Path = FRONTIER, allowed_clean_regressions: set[str] | None = None,
-             reference_tool: Path | None = None) -> int:
+             reference_tool: Path | None = None, receipt: Receipt | None = None) -> int:
     """The leading indicator: per native test file, the distinct constructs
     zxsh still refuses. Fails when the run differs from the committed
     baseline or check crashes. --update-baseline records the run, and is
@@ -2090,7 +2111,7 @@ def frontier(tool: Path, target: str, run_dir: Path, update: bool, paths: list[s
     gaps are printed so the commit can explain them."""
     tree = TargetTree.at(target)
     print_fixture_tools(fixture_tools())
-    results = {path: gaps(tool, tree, path, run_dir / 'check', reference_tool) for path in paths}
+    results = {path: gaps(tool, tree, path, run_dir / 'check', reference_tool, receipt=receipt) for path in paths}
     checks = {path: result[0] for path, result in results.items()}
     now = {path: sorted(set(result[0] + result[1])) for path, result in results.items()}
     before: dict[str, list[str]] = {}
@@ -2118,6 +2139,9 @@ def frontier(tool: Path, target: str, run_dir: Path, update: bool, paths: list[s
           f'{sum(len(k) for k in now.values())} gaps in total (baseline {sum(len(k) for k in before.values())}); '
           f'{len(shrank)} files fewer, {len(grew)} files more')
     print(f'zxsh-parity: frontier: {sum(result[2] for result in results.values())} files with all tests passed')
+    if receipt is not None:
+        receipt.write({'files': len(paths), 'gaps': sum(len(k) for k in now.values()),
+                       'failed_tests': len(receipt.data['cases'])})
     blocked = sorted(path for path in regressed_clean if not (update and allowed_clean_regressions and path in allowed_clean_regressions))
     waived = sorted(path for path in regressed_clean if update and allowed_clean_regressions and path in allowed_clean_regressions)
     for path in waived:
@@ -2553,6 +2577,42 @@ def frontier_watchdog_controls(directory: Path) -> tuple[int, int]:
     return len(cases), failures
 
 
+def frontier_evidence_controls(directory: Path, target: str) -> tuple[int, int]:
+    directory.mkdir()
+    path = 'control.xsh'
+
+    class Tree:
+        def native_files(self, _path: str) -> dict[str, bytes]:
+            return {path: b'fixture\n'}
+
+    candidate = fake(directory, 'zxsht',
+                     'if [ "$1" = check ]; then exit 0; fi\n'
+                     'echo "$2::broken ... FAILED"\n'
+                     'echo "$2::slow ... TIMEOUT 2s"\n'
+                     'echo "$2::other ... ok"\n'
+                     'echo "failures:"\n'
+                     'echo "---- $2::broken ----"\n'
+                     'echo "assertion detail"\n'
+                     'echo "---- $2::slow ----"\n'
+                     'echo "timeout detail"\n'
+                     'echo "test result: FAILED. 1 passed; 2 failed; 0 skipped"\n'
+                     'echo "stderr detail" >&2\nexit 1\n')
+    receipt = Receipt('frontier-control', target, candidate, None, candidate, 'control', 'supplied')
+    _, labels, _ = gaps(candidate, Tree(), path, directory / 'work', receipt=receipt)
+    entry = receipt.data['cases'][0]
+    evidence = Path(entry['evidence'])
+    timeout_entry = receipt.data['cases'][1]
+    ok = (labels == ['test: FAIL without a diagnostic']
+          and entry['id'] == f'{path}::broken'
+          and timeout_entry['id'] == f'{path}::slow'
+          and b'assertion detail' in (evidence / 'candidate.stdout').read_bytes()
+          and b'stderr detail' in (evidence / 'candidate.stderr').read_bytes()
+          and b'timeout detail' in (Path(timeout_entry['evidence']) / 'candidate.stdout').read_bytes())
+    print(f'{"ok  " if ok else "FAIL"} control frontier-failure-evidence')
+    discard(receipt.evidence)
+    return 1, int(not ok)
+
+
 def fixture_controls(target: str, directory: Path) -> tuple[int, int]:
     tree = TargetTree.at(target)
     cases = [
@@ -2922,6 +2982,8 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     failures += watchdog_failures
     frontier_watchdogs, frontier_watchdog_failures = frontier_watchdog_controls(run_dir / 'frontier-watchdog-controls')
     failures += frontier_watchdog_failures
+    frontier_evidence, frontier_evidence_failures = frontier_evidence_controls(run_dir / 'frontier-evidence-controls', target)
+    failures += frontier_evidence_failures
     selections, selection_failures = selection_controls(run_dir / 'selection-controls')
     failures += selection_failures
     witnesses, witness_failures = witness_controls(run_dir / 'witness-controls')
@@ -2938,7 +3000,7 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     failures += removal_failures
     recorded_failures, recorded_failure_failures = recorded_failure_controls()
     failures += recorded_failure_failures
-    count = (len(table) + ratchets + captures + watchdogs + frontier_watchdogs + selections + witnesses + provenances
+    count = (len(table) + ratchets + captures + watchdogs + frontier_watchdogs + frontier_evidence + selections + witnesses + provenances
              + fixtures + trace_tools + fixture_tool_count + removals + recorded_failures)
     if native_tool is not None:
         preparations, preparation_failures = check_preparation_controls(reference, native_tool, run_dir / 'check-preparation')
@@ -3193,10 +3255,15 @@ def main() -> int:
         SCRATCH.mkdir(parents=True, exist_ok=True)
         run_dir = Path(tempfile.mkdtemp(prefix='run.', dir=run_root()))
         try:
-            reference_tool = (options.reference if options.reference is not None
-                              else reference_binary(target, build_xsht=True)).resolve().with_name('xsht')
+            reference = (options.reference if options.reference is not None
+                         else reference_binary(target, build_xsht=True)).resolve()
+            reference_tool = reference.with_name('xsht')
+            provenance = None if options.reference_provenance is None else json.loads(options.reference_provenance.read_text(encoding='utf-8'))
+            if options.reference is None:
+                provenance = {'revision': target, 'built': 'by this runner in .work/tmp/xsh-oracle, verification profile'}
+            receipt = Receipt('frontier', target, reference, provenance, options.frontier.resolve(), digest(TESTS), 'supplied')
             return frontier(options.frontier.resolve(), target, run_dir, options.update_baseline, native_paths(), allowed_clean_regressions=set(options.allow_check_regression),
-                            reference_tool=reference_tool if reference_tool.is_file() else None)
+                            reference_tool=reference_tool if reference_tool.is_file() else None, receipt=receipt)
         finally:
             discard(run_dir)
     native_only = options.native is not None and not options.self_test
