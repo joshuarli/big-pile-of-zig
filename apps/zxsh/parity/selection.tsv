@@ -5114,3 +5114,4 @@ local/bpoz302-annotate-config-line-width	local:cases/bpoz302-width/main.xsh	["ch
 local/bpoz291-try-unit	local:cases/bpoz291/try-unit.xsh	[]
 local/bpoz291-try-error-data	local:cases/bpoz291/try-error-data.xsh	[]
 local/bpoz291-try-cleanup-primary	local:cases/bpoz291/try-cleanup-primary.xsh	[]
+local/bpoz291-try-annotated-error-data	local:cases/bpoz291/try-annotated-error-data.xsh	[]

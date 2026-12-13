@@ -12170,7 +12170,11 @@ const Checker = struct {
                 else
                     null;
                 const tail = if (tail_expression) |expression| unparen(expression) else null;
-                const tail_error = if (tail) |expression| expression.kind == .@"try" and isErrorConstructor(expression.kind.@"try") else false;
+                const tail_error = if (tail) |expression|
+                    (expression.kind == .@"try" and isErrorConstructor(expression.kind.@"try")) or
+                        (isErrorConstructor(expression) and self.resultItem(self.resultItem(expected)) != null)
+                else
+                    false;
                 const block_value = try self.blockValueExpected(body, .expression, if (tail_error) self.resultItem(expected) else null);
                 const value = if (!has_expected_result and block_value == .unit and body.stmts.len != 0 and body.stmts[body.stmts.len - 1].kind == .expr)
                     (try self.liftImplicitUnitResult(body.stmts[body.stmts.len - 1].kind.expr)) orelse block_value
