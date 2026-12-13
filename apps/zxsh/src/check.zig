@@ -20701,8 +20701,17 @@ const Checker = struct {
                     try self.facts.fallback_bindings.put(self.arena, b.rhs.id, ref);
                 }
                 const handler = b.rhs.kind.block;
-                const fallback_payload: ?Type = if (inferred or failure == null) null else self.facts.table.view().fallbackPayload(lhs);
-                const exits_payload: ?Type = if (!inferred and failure != null and diverges(handler)) fallback_payload else null;
+                const raw_payload: ?Type = if (inferred or failure == null) null else self.facts.table.view().fallbackPayload(lhs);
+                const fallback_payload: ?Type = if (raw_payload) |payload| blk: {
+                    if (self.facts.table.isOpen(self.solver.resolve(payload)) or payload == .unit) break :blk null;
+                    const unit_result = switch (self.facts.table.desc(payload)) {
+                        .result => |item| item == .unit,
+                        .typed_result => |result| result.item == .unit,
+                        else => false,
+                    };
+                    break :blk if (unit_result) null else payload;
+                } else null;
+                const exits_payload: ?Type = if (!inferred and failure != null and diverges(handler)) raw_payload else null;
                 const value = if (exits_payload) |payload| blk: {
                     _ = try self.divergingBlockValue(handler, .expression, payload);
                     try self.facts.exiting_fallbacks.put(self.arena, b.rhs.id, {});
