@@ -9524,7 +9524,8 @@ const Checker = struct {
         }
         if (success) |item| return self.checkResultCompletionArm(expression, expected.?, item, .branch_value);
         if (expected) |want| return self.checkArgType(expression, want, .branch_value);
-        return self.checkExpr(expression);
+        const actual = try self.checkExpr(expression);
+        return if (actual == .unit) (try self.liftImplicitUnitResult(expression)) orelse actual else actual;
     }
 
     fn bindVariantFields(self: *Checker, expression: *const ast.Expr, variant: types.ErrorVariant, patterns: []const ast.BindingField, fields: *std.ArrayList(BindingField)) error{OutOfMemory}!bool {
@@ -20197,7 +20198,8 @@ const Checker = struct {
             return .bool;
         }
         const declared_lhs = self.projectionDeclared(unparen(b.lhs));
-        const proven_fallback = b.op == .fallback and self.facts.table.view().isOptional(declared_lhs) and lhs == self.facts.table.view().present(declared_lhs);
+        const proven_fallback = b.op == .fallback and self.facts.table.view().isOptional(declared_lhs) and
+            self.solver.resolve(lhs) == self.solver.resolve(self.facts.table.view().present(declared_lhs));
         const before_fallback = if (proven_fallback) try self.saveProofState() else null;
         const fallback_effects = if (proven_fallback and self.ctx.kind == .proc) blk: {
             const info = self.facts.funcs[self.ctx.func.?];

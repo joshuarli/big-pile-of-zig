@@ -5041,3 +5041,6 @@ local/bpoz300-unix-fake-inferred-attrs	local:cases/bpoz300/unix-fake-inferred-at
 local/bpoz300-linux-network-effects-refusal	local:cases/bpoz300/linux-network-effects-refusal.xsh	[]
 local/bpoz300-linux-ping-nullable-record	local:cases/bpoz300/linux-ping-nullable-record.xsh	[]
 local/bpoz300-linux-iw-constant-help	local:cases/bpoz300/linux-iw-constant-help.xsh	[]
+local/bpoz300-ethtool-nullable	local:cases/bpoz300/ethtool-nullable.xsh	[]
+local/bpoz300-ethtool-completion	local:cases/bpoz300/ethtool-completion.xsh	[]
+local/bpoz300-ethtool-unit-refusal	local:cases/bpoz300/ethtool-unit-refusal.xsh	[]
