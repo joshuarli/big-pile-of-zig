@@ -21944,8 +21944,15 @@ const Checker = struct {
     }
 
     fn builtinRange(self: *Checker, callee: []const u8) bool {
-        return std.mem.eql(u8, callee, "range") and !self.moduleFuncs().contains(callee) and
-            !self.module_types[self.module].contains(callee) and self.lookup(callee) == null;
+        if (!std.mem.eql(u8, callee, "range") or self.moduleFuncs().contains(callee) or
+            self.module_types[self.module].contains(callee)) return false;
+        const binding = self.lookup(callee) orelse return true;
+        if (binding.ref == .callable or binding.poly != null) return false;
+        if (binding.ty == .pure_handle or self.facts.table.isOpen(binding.ty)) return false;
+        return switch (self.facts.table.desc(binding.ty)) {
+            .callable, .module_callable, .function_ref => false,
+            else => true,
+        };
     }
 
     fn checkForRange(self: *Checker, stmt: *const ast.Stmt, expression: *const ast.Expr, call: anytype) error{OutOfMemory}!void {

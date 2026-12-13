@@ -5043,6 +5043,8 @@ local/bpoz300-linux-network-effects-refusal	local:cases/bpoz300/linux-network-ef
 local/bpoz300-linux-ping-nullable-record	local:cases/bpoz300/linux-ping-nullable-record.xsh	[]
 local/bpoz300-nvme-result-record-match	local:cases/bpoz300/nvme-result-record-match.xsh	[]
 local/bpoz300-nvme-result-record-match-negative	local:cases/bpoz300/nvme-result-record-match-negative.xsh	[]
+local/bpoz300-range-local-shadow	local:cases/bpoz300/range-local-shadow.xsh	[]
+local/bpoz300-range-collect-shadow	local:cases/bpoz300/range-collect-shadow.xsh	[]
 local/bpoz300-linux-iw-constant-help	local:cases/bpoz300/linux-iw-constant-help.xsh	[]
 local/bpoz300-ethtool-nullable	local:cases/bpoz300/ethtool-nullable.xsh	[]
 local/bpoz300-ethtool-completion	local:cases/bpoz300/ethtool-completion.xsh	[]
