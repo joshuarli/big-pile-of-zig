@@ -1709,8 +1709,7 @@ const Parser = struct {
         if (try self.parseBlockListMatch(start, value, .statement)) |expression| {
             return self.newStmt(expression.span, .{ .expr = expression });
         }
-        if (self.tok.tag == .lbrace) {
-            const expression = try self.parseRecordMatch(start, value, .statement);
+        if (try self.parseBindingRecordMatch(start, value, .statement)) |expression| {
             return self.newStmt(expression.span, .{ .expr = expression });
         }
         if (self.startsScalarMatchArm()) {
@@ -1864,7 +1863,7 @@ const Parser = struct {
         const start = self.tok.span;
         const value = try self.parseMatchSubject();
         if (try self.parseBlockListMatch(start, value, .expression)) |expression| return expression;
-        if (self.tok.tag == .lbrace) return self.parseRecordMatch(start, value, .expression);
+        if (try self.parseBindingRecordMatch(start, value, .expression)) |expression| return expression;
         if (self.startsScalarMatchArm()) return self.parseScalarMatchArms(start, value, .expression);
         return self.parseResultValueArms(start, value, .expression);
     }
@@ -1887,11 +1886,21 @@ const Parser = struct {
         return self.parseDestructuringMatch(start, value, context, .{ .list = pattern }, pattern.span, null);
     }
 
-    fn parseRecordMatch(self: *Parser, start: Span, value: *ast.Expr, context: MatchArmContext) Error!*ast.Expr {
+    fn parseBindingRecordMatch(self: *Parser, start: Span, value: *ast.Expr, context: MatchArmContext) Error!?*ast.Expr {
+        if (self.tok.tag != .lbrace) return null;
+        const saved = self.snapshot();
         const open = self.tok.span;
-        const fields = try self.parseBindingFields(null);
+        const fields = self.parseBindingFields(null) catch |err| {
+            if (err == error.OutOfMemory) return err;
+            self.restore(saved);
+            return null;
+        };
         const pattern = open.join(fields.close);
-        return self.parseDestructuringMatch(start, value, context, .{ .present = pattern }, pattern, fields.fields);
+        return self.parseDestructuringMatch(start, value, context, .{ .present = pattern }, pattern, fields.fields) catch |err| {
+            if (err == error.OutOfMemory) return err;
+            self.restore(saved);
+            return null;
+        };
     }
 
     fn parseDestructuringMatch(
@@ -3871,7 +3880,7 @@ const Parser = struct {
                     .accept => "this `--accept` value",
                     .cpumax => "this `--cpumax` value",
                 };
-                const plain_accept = option_kind == .accept and mode == .ordinary and self.run_capture_head == null;
+                const plain_accept = option_kind == .accept and (mode == .ordinary or mode == .statement) and self.run_capture_head == null;
                 if (value_at < text_all.len and text_all[value_at] == '\\' and continuationEnd(text_all, value_at) != null) {
                     try self.reportCommandBackslash(value_at);
                     return error.Reported;

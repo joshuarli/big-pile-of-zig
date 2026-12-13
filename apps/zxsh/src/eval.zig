@@ -14270,8 +14270,7 @@ const Machine = struct {
     fn capturedActionSpan(self: *Machine) ?u32 {
         const index = self.activeAction() orelse return null;
         const job = self.unwinds.items[index];
-        if (job.entry_defer_span) |span| return span;
-        return switch (job.mode) {
+        const scoped: ?u32 = switch (job.mode) {
             .captured_result => |span| span,
             .recovered => blk: {
                 const frame = self.frames.items[job.owner];
@@ -14280,6 +14279,7 @@ const Machine = struct {
             },
             else => null,
         };
+        return scoped orelse job.entry_defer_span;
     }
 
     fn cleanupResultFailure(self: *Machine, result: *ResultFailure, call_span: u32) Error!CleanupFailure {
@@ -16175,7 +16175,7 @@ const Machine = struct {
                             const function = self.p.functions[self.frames.items[job.owner].func];
                             const code = function.code.start;
                             const registration = self.p.code[code + pc];
-                            if (function.kind == .entry) self.unwinds.items[index].entry_defer_span = self.p.code[code + registration.b].span;
+                            if (function.kind == .entry and job.mode != .captured_result) self.unwinds.items[index].entry_defer_span = self.p.code[code + registration.b].span;
                             if (registration.d != ir.none) self.unwinds.items[index].action_temps = .{ .start = registration.d, .len = self.p.code[code + registration.b].a - registration.d };
                             self.unwinds.items[index].active = true;
                             self.unwinds.items[index].cleanup = true;
