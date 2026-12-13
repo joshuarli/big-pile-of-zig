@@ -141,7 +141,7 @@ pub fn build(b: *std.Build) !void {
         .optimize = optimize,
     }) orelse return;
 
-    // The bench suite runs ReleaseFast, but an imported module keeps its own
+    // The bench suite runs fast, but an imported module keeps its own
     // optimize mode. Build bench-specific copies so the suite does not call
     // Debug parser code. `testingx.addBench` builds its own suite module at
     // ReleaseFast; these are the imports it reaches.
@@ -205,6 +205,31 @@ pub fn build(b: *std.Build) !void {
         });
         const run_h3_quic = b.addRunArtifact(h3_quic_tests);
         e2e_step.dependOn(&run_h3_quic.step);
+    }
+
+    if (quic_dep) |quic| {
+        const h3_client_mod = b.createModule(.{
+            .root_source_file = b.path("tests/h3_quic_client.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "http", .module = mod },
+                .{ .name = "quic-io", .module = quic.module("quic-io") },
+            },
+        });
+        h3_client_mod.addAnonymousImport("tls_server_crt", .{
+            .root_source_file = tls_dep.path("tests/fixtures/server.crt"),
+        });
+        h3_client_mod.addAnonymousImport("tls_server_key", .{
+            .root_source_file = tls_dep.path("tests/fixtures/server.key"),
+        });
+        const h3_client_tests = b.addTest(.{
+            .root_module = h3_client_mod,
+            .test_runner = test_runner,
+        });
+        const run_h3_client = b.addRunArtifact(h3_client_tests);
+        run_h3_client.addPassthruArgs();
+        e2e_step.dependOn(&run_h3_client.step);
     }
 
     {
@@ -322,6 +347,45 @@ pub fn build(b: *std.Build) !void {
         const run_interop = b.addRunArtifact(interop_tests);
         run_interop.addPassthruArgs();
         unit_step.dependOn(&run_interop.step);
+
+        // The QPACK fixture, same shape: a txtar archive read at comptime with
+        // testingx.
+        const qpack_interop_mod = b.addModule("http-qpack-interop-tests", .{
+            .root_source_file = b.path("tests/qpack_interop.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "http", .module = mod },
+                .{ .name = "testingx", .module = dep.module("testingx") },
+            },
+        });
+        const qpack_interop_tests = b.addTest(.{
+            .root_module = qpack_interop_mod,
+            .test_runner = test_runner,
+        });
+        const run_qpack_interop = b.addRunArtifact(qpack_interop_tests);
+        run_qpack_interop.addPassthruArgs();
+        unit_step.dependOn(&run_qpack_interop.step);
+    }
+
+    // The QPACK interop fixture's second half: our encoder's blocks for the
+    // cases tools/qpack-interop generates, so a foreign decoder can read them
+    // at generation time. A tool, not a test: the fixture is committed.
+    {
+        const cases_mod = b.createModule(.{
+            .root_source_file = b.path("tools/qpack-interop/cases.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "http", .module = mod }},
+        });
+        const cases = b.addExecutable(.{
+            .name = "qpack-fixture-cases",
+            .root_module = cases_mod,
+        });
+        const run_cases = b.addRunArtifact(cases);
+        run_cases.addPassthruArgs();
+        b.step("qpack-fixture-cases", "Encode the QPACK interop cases with our encoder")
+            .dependOn(&run_cases.step);
     }
 
     // The picohttpparser case table. It lives outside the package for the same
@@ -784,6 +848,15 @@ pub fn build(b: *std.Build) !void {
         }
     }
 
+    const sse_client_bin = b.step(
+        "example-sse-client-bin",
+        "Build the SSE streaming client example",
+    );
+    const sse_client_run = b.step(
+        "example-sse-client",
+        "Run the SSE streaming client: pass plain or tls, then any options",
+    );
+
     // The HTTP/1 TLS examples use the blocking tls_std integration from
     // baskingspot/tls. Both are Linux and macOS only.
     const h1_tls_example_bin = b.step(
@@ -844,6 +917,27 @@ pub fn build(b: *std.Build) !void {
             const run_h1_tls_client = b.addRunArtifact(h1_tls_client);
             run_h1_tls_client.addPassthruArgs();
             h1_tls_client_run.dependOn(&run_h1_tls_client.step);
+
+            // One binary reads the SSE route of either server. The mode is the
+            // first argument: `plain` for sse_poll, `tls` for http1_tls.
+            const sse_client_mod = b.createModule(.{
+                .root_source_file = b.path("examples/sse_client.zig"),
+                .target = target,
+                .optimize = optimize,
+                .imports = &.{
+                    .{ .name = "http", .module = mod },
+                },
+            });
+            sse_client_mod.link_libc = true;
+            const sse_client = b.addExecutable(.{
+                .name = "http-sse-client",
+                .root_module = sse_client_mod,
+            });
+            sse_client_bin.dependOn(&sse_client.step);
+
+            const run_sse_client = b.addRunArtifact(sse_client);
+            run_sse_client.addPassthruArgs();
+            sse_client_run.dependOn(&run_sse_client.step);
         }
     }
 

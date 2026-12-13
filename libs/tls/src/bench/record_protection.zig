@@ -15,6 +15,7 @@ const RecordLayer = tls.RecordLayer;
 const frame = tls.frame;
 const fixtures = @import("fixtures");
 const rfc8448 = @import("rfc8448.zig");
+const replay_fixture = @import("replay_fixture.zig");
 
 const all_suites = [_]Suite{
     .aes_128_gcm_sha256,
@@ -22,7 +23,6 @@ const all_suites = [_]Suite{
     .chacha20_poly1305_sha256,
 };
 const sizes = [_]usize{ 16, 128, 1350, 8192, frame.max_plaintext_len };
-const openssl_replay = fixtures.openssl_replay;
 const server_cert_der: []const u8 = &fixtures.server_ecdsa_cert_der;
 const server_scalar: []const u8 = &fixtures.server_ecdsa_scalar;
 
@@ -88,56 +88,37 @@ pub fn benchmarkRecordBufferNext(b: *testingx.B) !void {
     }
 }
 
-fn replayHandshake(records: []const u8, out: []u8) !void {
-    var hs: tls.ClientHandshake = .init(.{
-        .keypairs = try .init(rfc8448.client_keypair),
-        .host_name = rfc8448.replay_host_name,
-        .now_sec = 0,
-        .random = rfc8448.client_random,
-    });
-    defer hs.deinit();
-    _ = try hs.start(out);
-    hs.completeWrite();
-
-    var record_buf: [RecordBuffer.min_storage]u8 = undefined;
-    @memcpy(record_buf[0..records.len], records);
-    var rb: RecordBuffer = .init(&record_buf);
-    rb.advance(records.len);
-
-    while (try rb.next()) |record| {
-        switch (try hs.handleRecord(record, out)) {
-            .write => hs.completeWrite(),
-            .none => {},
-            .application_data,
-            .closed,
-            .key_update,
-            .new_session_ticket,
-            => return error.UnexpectedDuringHandshake,
-        }
-    }
-    if (!hs.isConnected()) return error.HandshakeIncomplete;
-}
-
 fn benchClientHandshakeReplay(comptime suite: Suite) testingx.Function {
     return struct {
         pub fn benchFn(b: *testingx.B) !void {
+            if (!replay_fixture.captureMatchesBackend()) return b.skip();
             var records_buf: [2048]u8 = undefined;
-            const records = fixture(comptime suite.fixtureName(), &records_buf);
+            const name = comptime suite.fixtureName();
+            const records = replay_fixture.section(name, &records_buf) catch |err| {
+                std.debug.panic("openssl replay fixture too large: {t}", .{err});
+            };
             var out: [1024]u8 = undefined;
 
-            replayHandshake(records, &out) catch unreachable;
+            const replay = struct {
+                fn run(captured: []const u8, dest: []u8) void {
+                    replay_fixture.replayHandshake(captured, dest) catch |err| {
+                        // The bench is fast, where `unreachable` is UB.
+                        // Name the reason instead: a regenerated capture this
+                        // replay cannot consume must fail readably, and
+                        // `openssl_replay_gate.zig` is the gate that should
+                        // have caught it first.
+                        std.debug.panic("openssl replay failed: {t}", .{err});
+                    };
+                }
+            }.run;
+
+            replay(records, &out);
 
             while (try b.loop()) {
-                replayHandshake(records, &out) catch unreachable;
+                replay(records, &out);
             }
         }
     }.benchFn;
-}
-
-fn fixture(comptime name: []const u8, out: []u8) []u8 {
-    const bytes = openssl_replay.b64(name);
-    @memcpy(out[0..bytes.len], bytes);
-    return out[0..bytes.len];
 }
 
 fn deterministicClientKeypair() !tls.x25519.KeyPair {
@@ -151,7 +132,7 @@ fn deterministicServerKeypair() !tls.x25519.KeyPair {
 fn deterministicClientHandshake() tls.ClientHandshake {
     // Bench-only setup on fixed seeds; the calls cannot fail for these inputs,
     // but they are fallible now (#88), so a failure must be a loud panic, not
-    // `unreachable` UB in ReleaseFast.
+    // `unreachable` UB in fast mode.
     return .init(.{
         .keypairs = KeyPairs.init(
             deterministicClientKeypair() catch @panic("x25519 keygen failed"),
@@ -161,6 +142,15 @@ fn deterministicClientHandshake() tls.ClientHandshake {
         .random = rfc8448.client_random,
         .insecure_no_chain_anchor = true,
     });
+}
+
+fn sendBenchServerFlight(
+    server: *tls.ServerHandshake,
+    out: []u8,
+    signer: tls.signature.Signer,
+) tls.ServerHandshake.FlightError![]const u8 {
+    server.server_credentials = .{ .single = try .init(.init(&.{server_cert_der}), signer) };
+    return (try server.sendServerFlight(out)).?;
 }
 
 fn deterministicServerHandshake() tls.ServerHandshake {
@@ -200,18 +190,14 @@ fn connectPair(comptime suite: Suite) !struct {
     );
     errdefer server.deinit();
     const suites = [_]tls.CipherSuite{suite.cipherSuite()};
-    server.supportSuites(&suites);
+    server.supported_suites = &suites;
     var server_out: [8192]u8 = undefined;
     const sh_record = try server.acceptClientHello(ch_record, &server_out);
     try client.processServerHello(sh_record[frame.header_len..]);
 
     var signer: tls.signature.PrivateKey = try .fromP256Scalar(server_scalar[0..32]);
     defer signer.deinit();
-    const flight_record = try server.sendPreparedAuthenticatedFlight(
-        &.{server_cert_der},
-        signer.signer(),
-        &server_out,
-    );
+    const flight_record = try sendBenchServerFlight(&server, &server_out, signer.signer());
     const ev = try client.handleRecord(server_out[0..flight_record.len], &client_out);
     const client_finished = switch (ev) {
         .write => |w| w,
@@ -284,7 +270,7 @@ fn benchHandshakeServerAccept(comptime suite: Suite) testingx.Function {
             while (try b.loop()) {
                 var server: tls.ServerHandshake = deterministicServerHandshake();
                 const suites = [_]tls.CipherSuite{suite.cipherSuite()};
-                server.supportSuites(&suites);
+                server.supported_suites = &suites;
                 var server_out: [8192]u8 = undefined;
                 _ = server.acceptClientHello(
                     ch_record,
@@ -314,7 +300,7 @@ fn benchHandshakeClientServerHello(comptime suite: Suite) testingx.Function {
 
             var server: tls.ServerHandshake = deterministicServerHandshake();
             const suites = [_]tls.CipherSuite{suite.cipherSuite()};
-            server.supportSuites(&suites);
+            server.supported_suites = &suites;
             var server_out: [8192]u8 = undefined;
             const sh_record = server.acceptClientHello(
                 ch_record,
@@ -349,7 +335,7 @@ fn benchHandshakeServerFlight(comptime suite: Suite) testingx.Function {
 
             var server: tls.ServerHandshake = deterministicServerHandshake();
             const suites = [_]tls.CipherSuite{suite.cipherSuite()};
-            server.supportSuites(&suites);
+            server.supported_suites = &suites;
             var server_out: [8192]u8 = undefined;
             const sh_record = server.acceptClientHello(
                 ch_record,
@@ -366,14 +352,10 @@ fn benchHandshakeServerFlight(comptime suite: Suite) testingx.Function {
 
             while (try b.loop()) {
                 var s: tls.ServerHandshake = deterministicServerHandshake();
-                s.supportSuites(&suites);
+                s.supported_suites = &suites;
                 var so: [8192]u8 = undefined;
                 _ = s.acceptClientHello(ch_record, &so) catch unreachable;
-                _ = s.sendPreparedAuthenticatedFlight(
-                    &.{server_cert_der},
-                    signer.signer(),
-                    &so,
-                ) catch unreachable;
+                _ = sendBenchServerFlight(&s, &so, signer.signer()) catch unreachable;
                 b.keepAlive(&s);
                 s.deinit();
             }
@@ -400,7 +382,7 @@ fn benchHandshakeClientFlight(comptime suite: Suite) testingx.Function {
 
             var server: tls.ServerHandshake = deterministicServerHandshake();
             const suites = [_]tls.CipherSuite{suite.cipherSuite()};
-            server.supportSuites(&suites);
+            server.supported_suites = &suites;
             var server_out: [8192]u8 = undefined;
             const sh_record = server.acceptClientHello(
                 ch_record,
@@ -414,10 +396,10 @@ fn benchHandshakeClientFlight(comptime suite: Suite) testingx.Function {
                 server_scalar[0..32],
             ) catch unreachable;
             defer signer.deinit();
-            const flight_record = server.sendPreparedAuthenticatedFlight(
-                &.{server_cert_der},
-                signer.signer(),
+            const flight_record = sendBenchServerFlight(
+                &server,
                 &server_out,
+                signer.signer(),
             ) catch unreachable;
 
             while (try b.loop()) {
@@ -464,18 +446,14 @@ fn serverFinishedInput(comptime suite: Suite) !ServerFinishedInput {
     var server: tls.ServerHandshake = deterministicServerHandshake();
     errdefer server.deinit();
     const suites = [_]tls.CipherSuite{suite.cipherSuite()};
-    server.supportSuites(&suites);
+    server.supported_suites = &suites;
     var server_out: [8192]u8 = undefined;
     const sh_record = try server.acceptClientHello(ch_record, &server_out);
     try client.processServerHello(sh_record[frame.header_len..]);
 
     var signer: tls.signature.PrivateKey = try .fromP256Scalar(server_scalar[0..32]);
     defer signer.deinit();
-    const flight_record = try server.sendPreparedAuthenticatedFlight(
-        &.{server_cert_der},
-        signer.signer(),
-        &server_out,
-    );
+    const flight_record = try sendBenchServerFlight(&server, &server_out, signer.signer());
     const ev = try client.handleRecord(server_out[0..flight_record.len], &client_out);
     const client_finished = switch (ev) {
         .write => |w| w,
@@ -488,7 +466,6 @@ fn serverFinishedInput(comptime suite: Suite) !ServerFinishedInput {
         .record_len = client_finished.len,
     };
     @memcpy(input.record_buf[0..client_finished.len], client_out[0..client_finished.len]);
-    input.server.client_server_name = null;
     return input;
 }
 

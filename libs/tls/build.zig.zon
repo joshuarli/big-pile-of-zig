@@ -1,9 +1,10 @@
 .{
     .name = .tls,
-    .version = "0.4.6",
+    .version = "0.8.0",
     .fingerprint = 0xacfd1db357db00db,
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
+        .crypto = .{ .path = "../crypto" },
         // Production: fixed-capacity containers and memory scans shared with
         // the rest of the baskingspot tree. Not lazy — the library imports it.
         .stdx = .{

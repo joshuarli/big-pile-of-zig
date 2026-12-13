@@ -22,12 +22,12 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: laputa-systems/buildlib/setup@33193d4e6de02cd035fd4f8aff99b87e2f82eb86 # v0.14.0
+      - uses: laputa-systems/buildlib/setup@v0.15.0
         with:
           tools: cpython jaq rg
           lock: .github/tools.lock.json
@@ -50,7 +50,7 @@ jobs:
 
       - name: Upload structured evidence
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: qualification-evidence
           path: zig-out/verify/

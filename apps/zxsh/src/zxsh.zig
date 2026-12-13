@@ -36,6 +36,7 @@ pub const Options = struct {
     preparation_observation: ?std.Io.File = null,
     brief_preparation_refusal: bool = false,
     linux_fake: ?@import("test_linux_fake.zig").Fake = null,
+    unix_fake: ?@import("test_unix_fake.zig").Fake = null,
 };
 
 pub const Prepared = union(enum) {
@@ -377,6 +378,7 @@ pub fn runScript(options: Options) !u8 {
                 .source = p.source,
                 .compile_module = prepareModule,
                 .linux_fake = options.linux_fake,
+                .unix_fake = options.unix_fake,
             }, p.ir);
         },
     }

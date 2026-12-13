@@ -1,5 +1,4 @@
 const std = @import("std");
-const compat = @import("compat.zig");
 const builtin = @import("builtin");
 const testing = std.testing;
 const assert = std.debug.assert;
@@ -21,9 +20,9 @@ pub fn hex(comptime len: usize, comptime encoded: []const u8) [len]u8 {
 /// this reaches the public ones only.
 fn refAllDeclsRecursive(comptime T: type) void {
     if (!builtin.is_test) return;
-    const decl_count = comptime compat.declCount(T);
+    const decl_count = comptime std.meta.declarations(T).len;
     inline for (0..decl_count) |i| {
-        const name = comptime compat.declName(T, i);
+        const name = comptime std.meta.declarations(T)[i];
         if (@TypeOf(@field(T, name)) == type) {
             switch (@typeInfo(@field(T, name))) {
                 .@"struct",
@@ -40,12 +39,23 @@ fn refAllDeclsRecursive(comptime T: type) void {
 
 test {
     refAllDeclsRecursive(tls);
-    _ = @import("wycheproof.zig");
-    _ = @import("rsa_wycheproof.zig");
-    _ = @import("interop.zig");
+    _ = @import("RecordBuffer.zig");
+    _ = @import("test/backend_native_hybrid_tests.zig");
+    _ = @import("test/certificate_differential_tests.zig");
+    _ = @import("test/x509_chain_differential_fuzz.zig");
+    _ = @import("test/hkdf_differential_tests.zig");
+    _ = @import("test/wycheproof.zig");
+    _ = @import("test/rsa_wycheproof.zig");
+    _ = @import("test/mldsa_wycheproof.zig");
+    _ = @import("test/interop.zig");
+    _ = @import("test/handshake_wire_goldens.zig");
+    _ = @import("test/handshake_client_scenarios.zig");
+    _ = @import("test/openssl_replay_gate.zig");
+    _ = @import("test/handshake_server_scenarios.zig");
+    _ = @import("test/handshake_core_phases.zig");
+    _ = @import("test/handshake_stateful_fuzz.zig");
     _ = @import("fuzz_compat.zig");
-    _ = @import("crypto/backend_primitive_tests.zig");
-    _ = @import("certificate_name_constraints_differential_test.zig");
+    _ = @import("test/certificate_name_constraints_differential_test.zig");
     _ = @import("capi.zig");
     _ = @import("tls12/interop_test.zig");
     _ = @import("tls12/policy_test.zig");

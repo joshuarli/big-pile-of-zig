@@ -303,6 +303,9 @@ pub const Op = enum(u16) {
     /// lowering reaches it only on the path where the condition was false.
     assert,
     assert_capture,
+    assert_compare_detail,
+    assert_join_detail,
+    assert_skip_detail,
     /// b = message string index. Always fails with a runtime `type-error`;
     /// XSH reports these operand combinations when the statement runs.
     /// a = status (Int)
@@ -538,6 +541,9 @@ pub const ProcessCall = enum(u32) { pid, cancel, kill, kill_group, current_pid, 
 pub const process_signal_given: u32 = 1;
 pub const process_grace_given: u32 = 2;
 
+pub const SchemaCheck = enum(u32) { require, type_pattern };
+pub const schema_unwrapped: u32 = 0;
+
 pub const Inst = struct {
     op: Op,
     checkpoint: bool = false,
@@ -579,7 +585,7 @@ pub const Function = struct {
     /// the caller by index. Only the par-map instruction invokes this function.
     worker_slots: ?Range = null,
     /// Into extra: call targets for the supported arities in ascending order.
-    pure_entrypoints: ?Range = null,
+    call_entrypoints: ?Range = null,
     callable_names: []const []const u8 = &.{},
     callable_effects: ?u8 = null,
     /// Return type of the enclosing function, for worker propagation.
@@ -638,36 +644,10 @@ pub const Assertion = struct {
 
 pub const AssertionOperands = struct { left: u32, right: u32 };
 
-pub const AssertionComparison = struct {
-    operands: AssertionOperands,
-    operator: u32,
-    kind: enum { equality, ordering, membership },
-};
-
 pub const AssertionDetail = union(enum) {
     condition,
     operands: AssertionOperands,
-    comparison: AssertionComparison,
-    short_circuit: struct { comparison: ?AssertionComparison, skipped: usize },
-    alternatives: struct { left: AssertionComparison, right: ?AssertionComparison },
-
-    pub fn comparisons(self: AssertionDetail) [2]?AssertionComparison {
-        return switch (self) {
-            .condition, .operands => .{ null, null },
-            .comparison => |detail| .{ detail, null },
-            .short_circuit => |detail| .{ detail.comparison, null },
-            .alternatives => |detail| .{ detail.left, detail.right },
-        };
-    }
-
-    pub fn operandPairs(self: AssertionDetail) [2]?AssertionOperands {
-        if (self == .operands) return .{ self.operands, null };
-        const entries = self.comparisons();
-        return .{
-            if (entries[0]) |entry| entry.operands else null,
-            if (entries[1]) |entry| entry.operands else null,
-        };
-    }
+    reached: u32,
 };
 
 pub const CliForm = union(enum) {

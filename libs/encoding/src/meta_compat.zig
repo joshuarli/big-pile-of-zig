@@ -1,5 +1,3 @@
-const std = @import("std");
-
 pub const EnumField = struct {
     name: [:0]const u8,
     value: comptime_int,

@@ -6,15 +6,20 @@
 //! ratchet discipline, the encrypted alert path, and the connected event
 //! shapes. RFC 8446 §4, §4.6.3, §5.1, §6.
 const std = @import("std");
-const compat = @import("compat.zig");
 const testing = std.testing;
 
+const fuzz_compat = @import("fuzz_compat.zig");
 const assert = std.debug.assert;
 
 const alert = @import("alert.zig");
 const frame = @import("frame.zig");
 const RecordLayer = @import("RecordLayer.zig");
 const wire = @import("wire.zig");
+
+/// One parsed NewSessionTicket post-handshake message. RFC 8446 §4.6.1. Named
+/// here because `Event.new_session_ticket` and `ReceiveEvent.new_session_ticket`
+/// carry it, and both shapes are defined here.
+pub const NewSessionTicket = @import("NewSessionTicket.zig");
 
 pub const max_post_handshake_key_updates = 16;
 pub const max_post_handshake_new_session_tickets = 32;
@@ -34,15 +39,29 @@ const handshake_header_len = 4;
 pub const key_update_body_len = 1;
 pub const key_update_total_len = handshake_header_len + key_update_body_len;
 
-/// Connected-state event for the record-entry APIs. `write` is handshake-time
-/// only; a connected engine never returns it.
+/// What a handled inbound record yielded. One shape covers both the handshake
+/// and connected phases, for both roles. `new_session_ticket` is client-role
+/// only, because tickets are server-issued. A connected engine returns neither
+/// `write` nor `new_session_ticket`.
 pub const Event = union(enum) {
+    /// Decrypted application data (a slice into the caller's record buffer).
     application_data: []const u8,
+    /// A record that MUST be written to the transport before the engine may be
+    /// called again — the server's ServerHello, the client's Finished, or a
+    /// KeyUpdate response from either role. Written into `out`.
     write: []const u8,
     /// The peer's KeyUpdate ratcheted one or both traffic keys. See
     /// `KeyUpdateEvent` for details. RFC 8446 §4.6.3, §7.2.
     key_update: KeyUpdateEvent,
+    /// Client role only: the server sent a NewSessionTicket post-handshake.
+    /// The caller may call `deriveSessionTicket` to obtain a storable
+    /// `SessionTicket` (identity + PSK + age/lifetime). The parsed fields
+    /// borrow the caller's record buffer; copy what you need before the next
+    /// `handleRecord`. RFC 8446 §4.6.1.
+    new_session_ticket: NewSessionTicket,
+    /// Handled internally; nothing for the caller to do.
     none,
+    /// The peer sent close_notify.
     closed,
 };
 
@@ -54,6 +73,9 @@ pub const ReceiveEvent = union(enum) {
     /// send `update_not_requested` before its next application-data record.
     /// RFC 8446 §4.6.3, §7.2.
     key_update: KeyUpdateRequest,
+    /// Client role only: see `Event.new_session_ticket`. A server never
+    /// receives one, because tickets are issued by the server.
+    new_session_ticket: NewSessionTicket,
     none,
     closed,
 };
@@ -89,7 +111,7 @@ pub const AlertError = RecordLayer.EncryptError || error{ BufferTooShort, Pendin
 fn requireEngineField(comptime T: type, comptime field: []const u8) bool {
     const Ptr = switch (@typeInfo(T)) {
         .pointer => |ptr| blk: {
-            if (ptr.size != .one or compat.pointerIsConst(ptr))
+            if (ptr.size != .one or ptr.attrs.@"const")
                 @compileError("engine helpers expect a mutable engine pointer");
             break :blk ptr;
         },
@@ -99,11 +121,9 @@ fn requireEngineField(comptime T: type, comptime field: []const u8) bool {
 }
 
 fn requireHandshakeShape(comptime T: type) void {
-    // `state` is deliberately not required: the handshake engines carry it and
-    // each helper asserts they are connected, while EstablishedSession has no
-    // state field — it is connected by construction. ClientHandshake stores
-    // suite state in `suite`; ServerHandshake stores it in `suite_state`;
-    // ratchetKtlsTx keeps that distinction local.
+    // `state` is deliberately not required: EstablishedSession has no state
+    // field because it is connected by construction. Handshake adapters assert
+    // their public connected precondition before entering these helpers.
     inline for (&.{ "pending_write", "key_update_obligation", "tx" }) |field| {
         if (!requireEngineField(T, field))
             @compileError("engine helpers expect a " ++ field ++ " field");
@@ -118,9 +138,8 @@ inline fn assertConnected(self: anytype) void {
 
 /// The field set every connected record path touches: traffic record layers,
 /// KeyUpdate reassembly, the post-handshake flood counter, the latest peer
-/// alert, the owed KeyUpdate response, and the TX latch. Suite state is named
-/// `suite_state` on ServerHandshake and `suite` on ClientHandshake and
-/// EstablishedSession.
+/// alert, the owed KeyUpdate response, and the TX latch. Handshake adapters
+/// keep suite state in `core.suite`; EstablishedSession keeps it in `suite`.
 fn requireEstablishedShape(comptime T: type) void {
     inline for (&.{
         "rx",                   "tx",              "ku_frag",
@@ -130,8 +149,9 @@ fn requireEstablishedShape(comptime T: type) void {
         if (!requireEngineField(T, field))
             @compileError("established helpers expect a " ++ field ++ " field");
     }
-    if (!requireEngineField(T, "suite_state") and !requireEngineField(T, "suite"))
-        @compileError("established helpers expect a suite_state or suite field");
+    if (!requireEngineField(T, "core") and !requireEngineField(T, "suite_state") and
+        !requireEngineField(T, "suite"))
+        @compileError("established helpers expect core.suite or a suite field");
 }
 
 pub fn validateChangeCipherSpec(fragment: []const u8) error{UnexpectedRecord}!void {
@@ -208,14 +228,18 @@ pub fn ratchetKtlsTx(
     comptime requireHandshakeShape(@TypeOf(self));
     assertConnected(self);
     if (self.pending_write.isPending()) return error.PendingWrite;
-    const suite = if (@hasField(@TypeOf(self.*), "suite_state"))
+    const suite = if (@hasField(@TypeOf(self.*), "core"))
+        &self.core.suite
+    else if (@hasField(@TypeOf(self.*), "suite_state"))
         &self.suite_state
     else
         &self.suite;
-    const next_tx = switch (sender) {
+    var next_tx = switch (sender) {
         .client => try suite.ratchetClientKey(),
         .server => try suite.ratchetServerKey(),
     };
+    // RFC 8449 §4 fixes the negotiated limit for every later traffic epoch.
+    next_tx.inner_limit = self.tx.inner_limit;
     self.tx.deinit();
     self.tx = next_tx;
     if (request == .update_not_requested) self.key_update_obligation = .none;
@@ -230,7 +254,7 @@ pub fn ratchetKtlsTx(
 fn reassembleServerKeyUpdate(self: anytype, content: []u8) ReceiveError!?KeyUpdateRequest {
     comptime requireEstablishedShape(@TypeOf(self));
     for (content, 0..) |byte, i| {
-        if (self.ku_frag.len == 0 and byte != compat.enumToInt(Type.key_update)) {
+        if (self.ku_frag.len == 0 and byte != @backingInt(Type.key_update)) {
             self.ku_frag.clear();
             return error.UnexpectedMessage;
         }
@@ -270,14 +294,18 @@ fn reassembleServerKeyUpdate(self: anytype, content: []u8) ReceiveError!?KeyUpda
             self.ku_frag.clear();
             return error.TooManyKeyUpdates;
         }
-        const suite = if (@hasField(@TypeOf(self.*), "suite_state"))
+        const suite = if (@hasField(@TypeOf(self.*), "core"))
+            &self.core.suite
+        else if (@hasField(@TypeOf(self.*), "suite_state"))
             &self.suite_state
         else
             &self.suite;
-        const next_rx = suite.ratchetClientKey() catch |err| {
+        var next_rx = suite.ratchetClientKey() catch |err| {
             self.ku_frag.clear();
             return err;
         };
+        // RFC 8449 §4 fixes the negotiated limit for every later traffic epoch.
+        next_rx.inner_limit = self.rx.inner_limit;
         self.rx.deinit();
         self.rx = next_rx;
         self.ku_frag.clear();
@@ -358,6 +386,9 @@ pub fn serverHandleConnected(
         } else .{ .key_update = .{ .response = null, .rx = true, .tx = false } },
         .none => .none,
         .closed => .closed,
+        // Tickets are server-issued (RFC 8446 §4.6.1), so the server receive
+        // path below never produces this arm.
+        .new_session_ticket => unreachable,
     };
 }
 
@@ -452,8 +483,8 @@ pub fn parseKeyUpdate(msg: []const u8) error{ UnexpectedEof, IllegalParameter }!
 // RFC 8446 §4 — handshake messages use a 1-byte type and 24-bit length.
 test "Reader iterates coalesced messages" {
     const buf = [_]u8{
-        compat.enumToInt(Type.encrypted_extensions), 0, 0, 1, 0xaa,
-        compat.enumToInt(Type.finished),             0, 0, 1, 0xbb,
+        @backingInt(Type.encrypted_extensions), 0, 0, 1, 0xaa,
+        @backingInt(Type.finished),             0, 0, 1, 0xbb,
     };
     var r: Reader = .init(&buf);
     try testing.expectEqual(Type.encrypted_extensions, (try r.next()).?.type);
@@ -463,6 +494,21 @@ test "Reader iterates coalesced messages" {
 
 // RFC 8446 §4.6.3 — KeyUpdate request byte is the only body byte.
 test "parseKeyUpdate" {
-    const msg = [_]u8{ compat.enumToInt(Type.key_update), 0, 0, 1, 1 };
+    const msg = [_]u8{ @backingInt(Type.key_update), 0, 0, 1, 1 };
     try testing.expectEqual(KeyUpdateRequest.update_requested, try parseKeyUpdate(&msg));
+}
+
+fn fuzzParseKeyUpdate(_: void, input: []const u8) !void {
+    _ = parseKeyUpdate(input) catch return;
+}
+
+// RFC 8446 §4.6.3 — arbitrary KeyUpdate bytes must yield one of the two
+// request values or an error, without a panic on truncation or invalid values.
+test "fuzz: parseKeyUpdate handles arbitrary input" {
+    const requested = [_]u8{ @backingInt(Type.key_update), 0, 0, 1, 1 };
+    const not_requested = [_]u8{ @backingInt(Type.key_update), 0, 0, 1, 0 };
+    const invalid_request = [_]u8{ @backingInt(Type.key_update), 0, 0, 1, 2 };
+    try fuzz_compat.fuzzBytes(fuzzParseKeyUpdate, {}, .{
+        .corpus = &.{ &requested, &not_requested, &invalid_request, &.{} },
+    });
 }

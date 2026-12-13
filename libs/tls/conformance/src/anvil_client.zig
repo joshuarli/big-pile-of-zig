@@ -70,6 +70,11 @@ pub fn main(init: std.process.Init) !void {
         std.meta.stringToEnum(tls.kex.NamedGroup, value) orelse return error.UnknownClientGroup
     else
         null;
+    if (selected_group) |group| {
+        // This harness has no standalone-KEM configuration path. Never let a
+        // recognized name silently fall through to the default hybrid offer.
+        if (group.kemParameterSet() != null) return error.UnknownClientGroup;
+    }
     const trust_path = env_map.get("TLS_CA_FILE");
     var bundle: std.crypto.Certificate.Bundle = .empty;
     defer bundle.deinit(init.gpa);
@@ -95,7 +100,7 @@ pub fn main(init: std.process.Init) !void {
     var keypairs: tls.ClientHandshake.KeyPairs = try .init(kp);
     defer keypairs.secureZero();
     if (selected_group == .secp384r1 or selected_group == .secp384r1_mlkem1024)
-        keypairs.p384 = try .generate();
+        keypairs.useP384(try .generate());
     const hybrid_groups = [_]tls.kex.NamedGroup{selected_group orelse .x25519_mlkem768};
     var config: tls.ClientHandshake.Config = .{
         .keypairs = keypairs,
@@ -113,7 +118,9 @@ pub fn main(init: std.process.Init) !void {
         };
     }
     var hs: tls.ClientHandshake = .init(config);
-    if (insecure_no_chain_anchor) hs.policy.leaf_usage = .none;
+    // `leaf_usage` stays at its `.server_auth` default, the same policy the C
+    // harness grades under (#263): TLS-Anvil's leaves carry no EKU or KeyUsage,
+    // so clearing the checks would only hide a difference between the lanes.
     defer hs.deinit();
 
     var out: [tls.ClientHandshake.max_out_len]u8 = undefined;

@@ -14,7 +14,10 @@ for index in range(12) {
   fp"zsrc/many/file-{index}.txt".write(f"payload-{index}\n")
 }
 p"zsrc/nested/note.txt".write("deflated payload\ndeflated payload\ndeflated payload\n")
-run sh -c "cd zsrc && /usr/bin/zip -q -0 -r ../stored.zip many && /usr/bin/zip -q -r ../deflated.zip nested && /usr/bin/zip -q ../escape.zip ../zsrc/nested/note.txt"
+# zip stores each member's mtime, and its default extra fields add atime and
+# owner ids; pinning the mtimes and passing -X keeps the archive bytes the same
+# in the Rust and zxsh runs.
+run sh -c "find zsrc -exec touch -t 202001010000.00 {} + && cd zsrc && /usr/bin/zip -q -X -0 -r ../stored.zip many && /usr/bin/zip -q -X -r ../deflated.zip nested && /usr/bin/zip -q -X ../escape.zip ../zsrc/nested/note.txt"
 show("stored", archive.extract(p"stored.zip", p"out", .Zip))
 show("deflated", archive.extract(p"deflated.zip", p"out", .Zip))
 print (p"out/nested/note.txt".read_text()?)

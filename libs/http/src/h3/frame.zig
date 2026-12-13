@@ -201,39 +201,35 @@ fn exactVarint(payload: []const u8) Error!u62 {
 /// returns a header once, then the payload in the chunks those bytes allow.
 ///
 /// The reader never consumes a partial header and never consumes a payload
-/// byte it cannot return. On `error.Incomplete`, the caller's cursor is where
-/// it was.
+/// byte it cannot return. A complete header is consumed as soon as it parses,
+/// even when none of its payload has arrived: a caller that feeds the reader
+/// what each read delivered, rather than the same buffer again, would otherwise
+/// have the header skipped from the wrong bytes. On `error.Incomplete`, only a
+/// complete header may have moved the cursor.
 pub const Reader = struct {
     header: ?Header,
-    /// Header bytes not yet consumed from the caller's cursor.
-    header_len: u32,
     remaining: u62,
 
     pub fn init() Reader {
-        return .{ .header = null, .header_len = 0, .remaining = 0 };
+        return .{ .header = null, .remaining = 0 };
     }
 
     pub fn next(self: *Reader, cursor: *Cursor) Error!Chunk {
         if (self.header == null) {
             const parsed = try parseHeader(cursor.rest());
             self.header = parsed.header;
-            self.header_len = parsed.consumed;
             self.remaining = parsed.header.length;
+            _ = cursor.skip(parsed.consumed);
 
             if (self.remaining == 0) {
-                _ = cursor.skip(self.header_len);
                 const header = self.header.?;
                 self.header = null;
-                self.header_len = 0;
                 return .{ .header = header, .payload = "", .end = true };
             }
         }
 
         const header = self.header.?;
-        if (cursor.remaining() <= self.header_len) return error.Incomplete;
-
-        _ = cursor.skip(self.header_len);
-        self.header_len = 0;
+        if (cursor.remaining() == 0) return error.Incomplete;
 
         const take: u32 = @intCast(@min(self.remaining, @as(u62, cursor.remaining())));
         const payload = cursor.take(take).?;
@@ -375,22 +371,22 @@ test "PUSH_PROMISE splits the push id from the field section" {
     try testing.expectEqualStrings(&.{ 0xaa, 0xbb, 0xcc }, frame.body.push_promise.block);
 }
 
-test "the reader returns a split frame in chunks and moves only on a chunk" {
+test "the reader consumes a header even when its payload has not arrived" {
     var reader = Reader.init();
     const bytes = [_]u8{ 0x00, 0x08, 1, 2, 3, 4, 5, 6, 7, 8, 0x01, 0x01, 0xee };
 
-    // The header alone is not enough for a payload byte.
+    // The header alone: it is consumed, and there is nothing to return yet.
     var cursor = Cursor.init(bytes[0..2]);
     try testing.expectError(error.Incomplete, reader.next(&cursor));
-    try testing.expectEqual(@as(u32, 0), cursor.pos);
+    try testing.expectEqual(@as(usize, 2), cursor.pos);
 
-    // Header plus four payload bytes.
-    cursor = Cursor.init(bytes[0..6]);
+    // Header plus four payload bytes, as a caller that feeds only new bytes.
+    cursor = Cursor.init(bytes[2..6]);
     const first = try reader.next(&cursor);
     try testing.expectEqual(FrameType.data, first.header.frame_type);
     try testing.expectEqualSlices(u8, &.{ 1, 2, 3, 4 }, first.payload);
     try testing.expect(!first.end);
-    try testing.expectEqual(@as(u32, 6), cursor.pos);
+    try testing.expectEqual(@as(usize, 4), cursor.pos);
 
     // The rest of the first frame and the whole second frame, one call each.
     cursor = Cursor.init(bytes[6..]);
@@ -428,40 +424,63 @@ test "a short destination is NoSpace and writes nothing" {
     try testing.expectError(error.NoSpace, writeHeader(&tiny, wide_type, 0));
 }
 
+fn checkFrameModel(input: []const u8) !void {
+    const frame = parse(input) catch |err| {
+        try testing.expect(err == error.Incomplete or
+            err == error.Reserved or
+            err == error.InvalidLength);
+        return;
+    };
+
+    const end = @as(u64, (try parseHeader(input)).consumed) + frame.header.length;
+    // A frame may end before the buffer does: the bytes after it belong to
+    // the next frame. What must hold is that the payload never ran past the
+    // bytes the caller gave.
+    try testing.expect(end <= input.len);
+
+    switch (frame.body) {
+        .data => |payload| try testing.expectEqual(
+            frame.header.length,
+            @as(u62, @intCast(payload.len)),
+        ),
+        .headers => |payload| try testing.expectEqual(
+            frame.header.length,
+            @as(u62, @intCast(payload.len)),
+        ),
+        .settings => |settings| try testing.expectEqual(
+            frame.header.length,
+            @as(u62, @intCast(settings.payload.len)),
+        ),
+        .push_promise => |promise| try testing.expect(
+            promise.block.len + 1 <= @as(usize, @intCast(frame.header.length)),
+        ),
+        else => {},
+    }
+}
+
+test "DATA ends at its declared length before trailing bytes" {
+    const input = "\x00\x03abc\x01\x00";
+    const frame = try parse(input);
+    try testing.expectEqualSlices(u8, "abc", frame.body.data);
+    try checkFrameModel(input);
+}
+
+test "frame model accepts trailing bytes after an extension frame" {
+    const input = [_]u8{
+        0x58, 0x7a, 0x08, 0x42, 0x5a, 0x82, 0x6c, 0x99, 0x94, 0xd0, 0x86, 0x7c,
+        0xbe, 0x1a, 0x55, 0x06, 0x7e, 0xc1, 0xa9, 0x79, 0x54, 0xeb, 0x3a, 0xf5,
+        0x3e, 0x04, 0x8e, 0x16, 0xe0, 0xf1, 0xeb, 0xa4, 0xb3, 0x4b, 0xd3, 0x18,
+    };
+    const frame = try parse(&input);
+    try testing.expectEqual(@as(u62, 8), frame.header.length);
+    try checkFrameModel(&input);
+}
+
 test "fuzz parse against a bounded model" {
     try testing.fuzz({}, struct {
         fn run(_: void, smith: *testing.Smith) anyerror!void {
             var buf: [64]u8 = undefined;
-            const input = buf[0..smith.slice(&buf)];
-
-            const frame = parse(input) catch |err| {
-                try testing.expect(err == error.Incomplete or
-                    err == error.Reserved or
-                    err == error.InvalidLength);
-                return;
-            };
-
-            const end = @as(u64, (try parseHeader(input)).consumed) + frame.header.length;
-            try testing.expectEqual(@as(u64, input.len), end);
-
-            switch (frame.body) {
-                .data => |payload| try testing.expectEqual(
-                    frame.header.length,
-                    @as(u62, @intCast(payload.len)),
-                ),
-                .headers => |payload| try testing.expectEqual(
-                    frame.header.length,
-                    @as(u62, @intCast(payload.len)),
-                ),
-                .settings => |settings| try testing.expectEqual(
-                    frame.header.length,
-                    @as(u62, @intCast(settings.payload.len)),
-                ),
-                .push_promise => |promise| try testing.expect(
-                    promise.block.len + 1 <= @as(usize, @intCast(frame.header.length)),
-                ),
-                else => {},
-            }
+            try checkFrameModel(buf[0..smith.slice(&buf)]);
         }
     }.run, .{
         .corpus = &.{

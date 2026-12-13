@@ -76,6 +76,9 @@ pub const Context = struct {
     /// dial even when `deadline` is `.none`, and the earlier of the two wins.
     /// Later reads and writes use `deadline`, never this.
     connect_deadline: time.OptionalTimestamp = .none,
+    /// When present, use this budget for TLS after TCP connects. An empty
+    /// duration uses only the exchange deadline. Null shares the dial budget.
+    handshake_timeout: ?time.OptionalDuration = null,
     /// Connect here instead of resolving `url.host`. For a test peer, a pinned
     /// endpoint, or a name this process resolves differently. The host in the
     /// URL still drives the `Host` field, SNI, and certificate names.

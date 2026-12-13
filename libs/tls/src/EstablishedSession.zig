@@ -26,7 +26,9 @@ const stdx = @import("stdx");
 const buffer = stdx.buffer;
 const PendingWrite = @import("pending_write.zig").PendingWrite;
 const RecordLayer = @import("RecordLayer.zig");
+const frame = @import("frame.zig");
 const Suite = @import("suite_state.zig").Suite;
+const NamedGroup = @import("kex.zig").NamedGroup;
 
 // Private on purpose: a pub self-alias is a self-referential declaration, and
 // test.zig's refAllDeclsRecursive follows it as an unbounded runtime
@@ -54,6 +56,9 @@ tx: RecordLayer,
 /// Application-traffic secrets — the KeyUpdate ratchet derives fresh
 /// RecordLayers from these (RFC 8446 §4.6.3, §7.2).
 suite: Suite,
+/// The group the handshake selected. Survives extraction so a caller can
+/// report whether the connection was post-quantum.
+group: NamedGroup,
 /// Reassembles a post-handshake KeyUpdate fragmented across records
 /// (RFC 8446 §5.1). KeyUpdate is a 4-byte header plus a 1-byte body.
 ku_frag: KeyUpdateFragmentBuffer,
@@ -73,11 +78,17 @@ pending_write: PendingWrite,
 /// A connected session over the given record layers and traffic-secret suite,
 /// with no KeyUpdate in flight and nothing pending. `ServerHandshake` calls
 /// this only from `extractEstablished`; construct one that way, not directly.
-pub fn init(rx: RecordLayer, tx: RecordLayer, suite: Suite) EstablishedSession {
+pub fn init(
+    rx: RecordLayer,
+    tx: RecordLayer,
+    suite: Suite,
+    group: NamedGroup,
+) EstablishedSession {
     return .{
         .rx = rx,
         .tx = tx,
         .suite = suite,
+        .group = group,
         .ku_frag = .empty,
         .post_handshake_count = 0,
         .last_peer_alert = null,
@@ -93,6 +104,12 @@ pub fn deinit(self: *EstablishedSession) void {
     self.suite.secureZero();
     self.ku_frag.secureZero();
     self.* = undefined;
+}
+
+/// The key-exchange group this session settled on. Always present: this
+/// engine never offers `psk_ke`, so every handshake carries a key exchange.
+pub fn negotiatedGroup(self: *const EstablishedSession) NamedGroup {
+    return self.group;
 }
 
 pub fn hasPendingWrite(self: *const EstablishedSession) bool {
@@ -129,6 +146,16 @@ pub fn handle(self: *EstablishedSession, record: []u8, out: []u8) HandleError!Ev
 /// response — the caller serializes it against its own TX.
 pub fn receive(self: *EstablishedSession, record: []u8) ReceiveError!ReceiveEvent {
     return handshake.serverReceiveRecord(self, record);
+}
+
+/// RFC 8449 §4 — largest application fragment the current TX epoch accepts.
+pub fn maxOutboundPlaintext(self: *const EstablishedSession) usize {
+    return @min(frame.max_plaintext_len, @as(usize, self.tx.inner_limit) - 1);
+}
+
+/// RFC 8449 §4 — largest application fragment the current RX epoch accepts.
+pub fn maxInboundPlaintext(self: *const EstablishedSession) usize {
+    return @min(frame.max_plaintext_len, @as(usize, self.rx.inner_limit) - 1);
 }
 
 /// Serialize and encrypt one application-data record under the current TX

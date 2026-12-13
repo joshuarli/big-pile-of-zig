@@ -10,7 +10,8 @@ const handler = @import("passlib/src/handler.zig");
 pub const Context = handler.Context;
 pub const Error = handler.Error;
 
-pub const md5_crypt = @import("passlib/src/schemes/md5_crypt.zig").md5_crypt;
+const md5 = @import("passlib/src/schemes/md5_crypt.zig");
+pub const md5_crypt = md5.md5_crypt;
 pub const sha256_crypt = @import("passlib/src/schemes/sha2_crypt.zig").sha256_crypt;
 pub const sha512_crypt = @import("passlib/src/schemes/sha2_crypt.zig").sha512_crypt;
 pub const des_crypt = @import("passlib/src/schemes/des_crypt.zig").des_crypt;
@@ -56,11 +57,60 @@ pub fn verify(ctx: Context, password: []const u8, hash: []const u8) bool {
 /// handles only `$1$`, `$5$` and `$6$`, so a DES hash answers false here
 /// even though `des_crypt.verify` can check it.
 pub fn verifyXsh(ctx: Context, password: []const u8, hash: []const u8) bool {
-    if (hash.len == 0 or hash[0] == '!' or hash[0] == '*') return false;
-    if (std.mem.startsWith(u8, hash, "$1$")) return md5_crypt.verify(ctx, password, hash) catch false;
-    if (std.mem.startsWith(u8, hash, "$5$")) return sha256_crypt.verify(ctx, password, hash) catch false;
-    if (std.mem.startsWith(u8, hash, "$6$")) return sha512_crypt.verify(ctx, password, hash) catch false;
-    return false;
+    return verifyXshHash(ctx.gpa, password, hash) catch false;
+}
+
+pub fn verifyXshHash(gpa: std.mem.Allocator, password: []const u8, hash: []const u8) error{OutOfMemory}!bool {
+    const scheme = identify(hash) orelse return false;
+    if (scheme == .des) return false;
+    var fields = std.mem.splitScalar(u8, hash[scheme.prefix().len..], '$');
+    var salt = fields.next() orelse return false;
+    var rounds: u32 = 5000;
+    if (scheme != .md5 and std.mem.startsWith(u8, salt, "rounds=")) {
+        const digits = salt["rounds=".len..];
+        if (digits.len == 0 or digits[0] == '0') return false;
+        for (digits) |digit| if (!std.ascii.isDigit(digit)) return false;
+        rounds = std.fmt.parseInt(u32, digits, 10) catch return false;
+        if (rounds == 5000 or rounds < 1000 or rounds > 999_999_999) return false;
+        salt = fields.next() orelse return false;
+    }
+    const checksum = fields.next() orelse return false;
+    const size: usize = switch (scheme) { .md5 => 22, .sha256 => 43, .sha512 => 86, .des => unreachable };
+    const max_salt: usize = if (scheme == .md5) 8 else 16;
+    if (salt.len == 0 or salt.len > max_salt or checksum.len != size or fields.next() != null) return false;
+    for (salt) |byte| if (!std.ascii.isAlphanumeric(byte) and byte != '.' and byte != '/') return false;
+    const actual = try renderXshHash(gpa, password, scheme, salt, rounds);
+    defer gpa.free(actual);
+    return handler.eql(actual, hash);
+}
+
+pub fn hashXsh(ctx: Context, password: []const u8, scheme: Scheme) (std.Io.RandomSecureError || error{OutOfMemory, UnsupportedAlgorithm})![]u8 {
+    if (scheme == .des) return error.UnsupportedAlgorithm;
+    var buffer: [16]u8 = undefined;
+    const salt = buffer[0..if (scheme == .md5) 8 else buffer.len];
+    try ctx.io.randomSecure(salt);
+    const alphabet = "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    for (salt) |*byte| byte.* = alphabet[byte.* & 63];
+    return renderXshHash(ctx.gpa, password, scheme, salt, 5000);
+}
+
+fn renderXshHash(gpa: std.mem.Allocator, password: []const u8, scheme: Scheme, salt: []const u8, rounds: u32) error{OutOfMemory}![]u8 {
+    var buffer: [86]u8 = undefined;
+    const size: usize = switch (scheme) {
+        .md5 => putChecksum(&buffer, md5.xshChecksum(password, salt)),
+        .sha256 => putChecksum(&buffer, try sha256_crypt.xshChecksum(gpa, password, salt, rounds)),
+        .sha512 => putChecksum(&buffer, try sha512_crypt.xshChecksum(gpa, password, salt, rounds)),
+        .des => unreachable,
+    };
+    return if (rounds == 5000)
+        std.fmt.allocPrint(gpa, "{s}{s}${s}", .{ scheme.prefix(), salt, buffer[0..size] })
+    else
+        std.fmt.allocPrint(gpa, "{s}rounds={d}${s}${s}", .{ scheme.prefix(), rounds, salt, buffer[0..size] });
+}
+
+fn putChecksum(buffer: []u8, checksum: anytype) usize {
+    @memcpy(buffer[0..checksum.len], &checksum);
+    return checksum.len;
 }
 
 /// Hash `password` with an explicit salt and return the whole hash string.

@@ -12,7 +12,9 @@ verification, evaluation, values and XSH diagnostics.
 ## Commands
 
 `zxsh [--] SCRIPT [ARG...]` runs a script. `ARG`s become the predeclared
-`args: List[Str]`.
+`args: List[Str]`. Use `zxsh --help` for the invocation reference and
+`zxsh --startup` to start the interpreter with an empty program. Use
+`zxsht` for commands such as `check`, `test` and `trace`.
 
 Debug builds of `zxsh` and `zxsht` detect leaks and writes after free.
 Allocator reports omit the stack frames recorded at allocation and free
@@ -101,7 +103,9 @@ Each stage accepts the whole program before the next starts, so a program
 with an error anywhere has no effects at all.
 
 1. `parser.zig` builds the arena program. Command arguments (`print`,
-   `eprint`, `run`) are scanned as words, not tokens. Statement-level
+   `eprint`, `run`) are scanned as words, not tokens. A trailing `?` after
+   `$name.method()` applies to the command. Use `${name.method()?}` to
+   propagate failure within the argument. Statement-level
    recovery reports every syntax error.
 2. `check.zig` decides names, types, purity and grouping. It publishes
    facts keyed by expression id and does not mutate the tree.
@@ -195,7 +199,8 @@ and 8,192 items) and nothing is live at the end.
 - Strings: `"""..."""`, `r"..."` and `r"""..."""`, with block layout.
   `Str.parse_int()` and `Str.parse_uint()` return `Result[Int]` values that
   can be stored, matched, forwarded or propagated. `parse_uint()` accepts
-  unsigned decimal text within the `Int` range. `Str.byte_slice(offset,
+  unsigned decimal text within the `Int` range. A string cast with `as UInt`
+  uses the same parser and produces a `UInt` value. `Str.byte_slice(offset,
   length:)` takes UTF-8 byte offsets and checks both boundaries. Omitting
   `length` takes the remainder of the string.
 - Paths support `p"..."`, interpolated `fp"..."`, `Path(text)`, bytewise equality
@@ -373,7 +378,9 @@ and 8,192 items) and nothing is live at the end.
   body, and `env (overlay) { ... }` applies environment overrides. Both
   contexts apply to children launched within the body and are restored on
   exit. Environment overrides accept strings, paths, path lists and scalar
-  values. `tempdir name { ... }` owns a temporary directory and removes it
+  values. `env.path_list(name)` reads a named variable as paths, preserving
+  empty entries and path bytes; an unset or invalid name returns an error.
+  `tempdir name { ... }` owns a temporary directory and removes it
   after the body defers run. In a value position, including a callable
   tail, `with`, `cd`, `env`, and `tempdir` produce a `Result` whose
   success value comes from the body. A trailing `?` unwraps that result.
@@ -424,9 +431,12 @@ and 8,192 items) and nothing is live at the end.
   parameter produce `Any` and raise `missing-field` for an absent field.
   Use `.require(Schema)` to check an erased record against the fields in a
   concrete schema. A scalar expectation can supply the target for
-  `value.require()?` in a typed binding or value branch. The Result from
-  `.require(Schema)` can be stored, matched or
-  propagated with `?`. Nested records, lists and optional fields are checked.
+  `value.require()?` in a typed binding or value branch. A `Result[T]` binding
+  can supply the schema for `value.require()`. An explicit schema can name a
+  union of scalar types. The Result from `.require(Schema)` can be stored,
+  matched or propagated with `?`. Nested records, lists and optional fields
+  are checked. Collection type patterns inspect the stored elements.
+  Wire-enum conversion is available through `.require(Schema)`.
   A string key with `in` or `not in` tests whether the record has that field.
   On a checked record, a constant string key for a known field preserves
   its declared type through indexing and `.get(key)`. The method returns
@@ -512,13 +522,15 @@ and 8,192 items) and nothing is live at the end.
   global `var`s, and a loop ends the facts its body could end.
   An immutable Boolean can carry a non-null field proof into a later
   top-level statement.
-- Process replacement: `unix.exec_env(command, environment, argv0:, block_signals:)`
+- Process replacement: `unix.exec(command)` inherits the scoped environment, applies command overrides and uses the target as argv[0].
+  `unix.exec_env(command, environment, argv0:, block_signals:)`
   uses a `Map[Str, Str]` or `Map[Str, Bytes]` to replace the entire environment.
   It resolves bare commands through the replacement `PATH`, applies the
   command's working directory and redirections, and replaces the process
   image. The optional `argv0` overrides the first argument and
   `block_signals` sets which signals are blocked in the new image.
   Validation, executable lookup and OS failures return an `Err`.
+- `unix.poll_fds` waits for up to 64 distinct descriptors and returns ready entries in request order. Omitting the timeout waits indefinitely.
 - Descriptor I/O: `unix.dup_fd` flushes buffered standard output or error
   before replacing the target descriptor. `unix.poll_fd` returns readiness,
   hangup, error and invalid-descriptor events and accepts a timeout in
@@ -526,6 +538,9 @@ and 8,192 items) and nothing is live at the end.
   next read or wait. `unix.isatty` reports false for invalid descriptors.
   Descriptor reads, writes and seeks report a bad descriptor for any standard
   descriptor that was absent at startup and has not been replaced.
+- `unix.signal_setup` installs one capture per process. `unix.take_signals` drains distinct pending names in registration order. Entry-script hooks and capture are mutually exclusive.
+- `unix.spawn_process_group` returns a detached child and an optional notification descriptor. Close it with `unix.notify_close`. The log variants append both output streams to a file or feed a logger in the same group. The caller owns child reaping.
+- `unix.daemon_start` forwards startup signals to the worker and waits for one byte on `NOTIFY_FD`. It returns null on readiness or the worker status on early exit.
 - Terminals: `unix.tty_attrs(fd)` returns the descriptor's termios flag
   words, speeds, control characters and the `echo`, `raw` and `crnl`
   summaries; `unix.tty()` names the terminal on standard input. A
@@ -616,6 +631,14 @@ and 8,192 items) and nothing is live at the end.
   matching arm. Literal patterns can be joined with `|`, including a `_`
   alternative. An integer match used as a value requires a catch-all arm.
   An incomplete statement match can finish without taking an arm.
+  List arms check the length before testing elements or binding captures,
+  including a trailing rest binding. A guard runs with the captures in scope.
+  A list match can cover every length with an unguarded catch-all or with
+  unguarded `[]` and `[head, ..]` arms. List patterns can also bind Result
+  payloads with `Ok(name)` and `Err(name)`. The rest of a `NonEmpty[T]` value
+  has type `List[T]` and can be empty.
+  Record arms and `is` can test literal fields of checked records.
+  A record pattern after `is` cannot bind names.
   A two-arm Result match expression evaluates its subject once and returns
   the value of its selected arm. Both arms can bind or discard the payload.
   A match expression can name a variant, bind its fields and test named
@@ -986,6 +1009,14 @@ returns a `Result[Str]`. It encodes compatible scalars, lists, sets and
 objects; object keys are sorted, and `pretty: true` adds two-space
 indentation. Unsupported dynamic values and non-finite floats return a
 codec error.
+The `codec.decode_all`, `codec.decode_all_bytes`, and `codec.read_all`
+calls deliver JSON Lines, YAML documents, and CSV or TSV rows as streams.
+Each item is a `Result[Any, CodecError]`. Invalid JSON lines and CSV or
+TSV rows can be followed by valid items. A malformed YAML document or
+table header ends the stream. `codec.read_all` opens a separate reader
+for each call and includes the input path in codec errors.
+`template.render(source, data)` parses the whole template before
+rendering. Syntax and render errors carry the source line and column.
 The `table.print` stage renders lists of records. It accepts an optional
 `columns` list, leaves missing fields blank, and wraps cells to fit
 the terminal width. It evaluates the source before its options.
@@ -1138,6 +1169,16 @@ generic callable values remain unsupported. A concrete call must bind
 every inferred type. Instantiation rejects nested optionals, `Null?`,
 and a `Unit` value used as data in a record, map, set or union.
 A proc exported from the entry module requires parameter annotations.
+
+On macOS, the `linux` module exposes the Linux call signatures. Calls that
+need the Linux kernel return the platform errors from XSH. The native test
+runner's `test.linux_fake` can serve the fixed network and device observations
+and replay SCSI, ATA, and NVMe replies from a JSON Lines storage fixture.
+With a netlink fixture installed, macOS calls still return their platform
+errors. Ordered network replay returns the Linux-only error. The fake
+settings also reach scripts started by `test.run_xsh`, `test.run_script`,
+and `test.expect`. The `test.unix_fake` settings reach those same scripts
+and can supply simulated terminal attributes.
 
 ## Differences from XSH
 

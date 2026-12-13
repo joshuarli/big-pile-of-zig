@@ -191,17 +191,28 @@ fn validateResolution(
 }
 
 test "resolution rejects executable glibc and libc builtins" {
+    if (builtin.abi.isMusl()) {
+        const glibc: Evidence = .{ .address = 0x2100, .dli_fname = "/lib/libc.so.6", .dli_fbase = 0x2000, .offset = 0x100 };
+        const executable: Evidence = .{ .address = 0x1100, .dli_fname = "/bin/bench", .dli_fbase = 0x1000, .offset = 0x100 };
+        try checkResolution(glibc, executable, executable, glibc.dli_fname, glibc.dli_fbase);
+        return;
+    }
     var symbols = try Symbols.init();
     defer symbols.deinit();
     const pair = symbols.resolution[0];
     const own = try Evidence.resolve(@ptrCast(&builtinCopy));
+    try checkResolution(pair.glibc, pair.builtin, own, symbols.libc_path, symbols.libc_base);
+}
+
+fn checkResolution(glibc: Evidence, executable: Evidence, own: Evidence, path: []const u8, base: u64) !void {
+    try validateResolution(glibc, executable, own, path, base);
     try testing.expectError(
         error.GlibcResolvedOutsideLibc,
-        validateResolution(pair.builtin, pair.builtin, own, symbols.libc_path, symbols.libc_base),
+        validateResolution(executable, executable, own, path, base),
     );
     try testing.expectError(
         error.BuiltinDidNotResolveToExecutable,
-        validateResolution(pair.glibc, pair.glibc, own, symbols.libc_path, symbols.libc_base),
+        validateResolution(glibc, glibc, own, path, base),
     );
 }
 

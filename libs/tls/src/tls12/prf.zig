@@ -18,8 +18,8 @@ pub fn derive(
     out: []u8,
 ) void {
     switch (hash) {
-        .sha256 => pHash(suite.hashType(.sha256), secret, label, seed1, seed2, out),
-        .sha384 => pHash(suite.hashType(.sha384), secret, label, seed1, seed2, out),
+        .sha256 => pHash(suite.HashType(.sha256), secret, label, seed1, seed2, out),
+        .sha384 => pHash(suite.HashType(.sha384), secret, label, seed1, seed2, out),
     }
 }
 

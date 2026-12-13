@@ -32,11 +32,11 @@ pub fn build(b: *std.Build) !void {
     // `-Dno-tls` is the escape hatch for a codec-only build, which fetches no
     // tls and needs no crypto library at all.
     //
-    // Unset uses the pinned native-default tls commit, so quic and a consumer
-    // that also depends on tls resolve one shared package. Setting a backend
-    // passes `crypto` to tls and deliberately forks the package; a consumer
-    // that also depends on tls must pin the same commit and pass the same
-    // value or the build has two tls packages. On the native backend a server
+    // Unset follows tls's own default, so quic and a consumer that also
+    // depends on tls resolve one shared package. Setting a backend passes
+    // `crypto` to tls and deliberately forks the package; a consumer that also
+    // depends on tls must pin the same version and pass the same value or the
+    // build has two tls packages. On the native backend a server
     // needs ECDSA P-256 or P-384 credentials; native has no RSA signing.
     // Ed25519 is a chain-signature scheme in tls, not a CertificateVerify
     // scheme, so it cannot sign the server's handshake.
@@ -48,9 +48,11 @@ pub fn build(b: *std.Build) !void {
     const crypto_backend = b.option(
         CryptoBackend,
         "crypto",
-        "TLS crypto backend: unset uses the pinned native default; auto, native, " ++
+        "TLS crypto backend: unset follows tls's default; auto, native, " ++
             "openssl, aws-lc, or boringssl forks the tls package",
     );
+    const stdx_dep = b.dependency("stdx", .{ .target = target, .optimize = optimize });
+
     const tls_dep: ?*std.Build.Dependency = if (no_tls)
         null
     else if (crypto_backend) |backend|
@@ -86,6 +88,7 @@ pub fn build(b: *std.Build) !void {
             .imports = &.{
                 .{ .name = "quic", .module = mod },
                 .{ .name = "quic-tls", .module = driver },
+                .{ .name = "stdx", .module = stdx_dep.module("stdx") },
             },
         });
         break :blk .{ .driver = driver, .io = io };
@@ -152,6 +155,7 @@ pub fn build(b: *std.Build) !void {
             .imports = &.{
                 .{ .name = "quic", .module = mod },
                 .{ .name = "quic-tls", .module = driver_mod },
+                .{ .name = "stdx", .module = stdx_dep.module("stdx") },
             },
         });
         io_test_mod.addAnonymousImport("tls_server_crt", .{
@@ -270,6 +274,11 @@ pub fn build(b: *std.Build) !void {
     // zig-out/bin, and a step that only compiles leaves nothing to run.
     const install_machine = b.addInstallArtifact(machine, .{});
     b.step("machine-bin", "Build the bare-machine example").dependOn(&install_machine.step);
+    // Compiled by the test step as well: it is the one caller in this repository
+    // that drives Conn itself, so a signature the socket shell can absorb breaks
+    // it first. It broke once and nothing but the machine recipe said so, so
+    // the test step builds it now.
+    test_step.dependOn(&machine.step);
 
     // The external interop tool: a real UDP socket against a foreign client.
     // Developer-only, like the fuzz step; `just interop` runs it.

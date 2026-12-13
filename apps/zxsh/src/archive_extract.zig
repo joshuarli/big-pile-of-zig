@@ -3,6 +3,7 @@
 //! directory beside or inside the destination and published only after the
 //! archive and its outer decoder have been read to their ends.
 const std = @import("std");
+const rootfs = @import("rootfs");
 const builtin = @import("builtin");
 const archive_list = @import("archive_list.zig");
 const archive_codec = @import("archive_codec.zig");
@@ -79,8 +80,8 @@ pub const Failure = struct {
 
 /// Extracts the archive request names, or returns why it did not. The
 /// failure's text is allocated in arena; nothing else outlives the call.
-pub fn extract(gpa: Allocator, arena: Allocator, request: Request) error{OutOfMemory}!?Failure {
-    var run: Run = .{ .gpa = gpa, .arena = arena, .request = request, .names = .init(gpa) };
+pub fn extract(gpa: Allocator, arena: Allocator, io: std.Io, request: Request) error{OutOfMemory}!?Failure {
+    var run: Run = .{ .gpa = gpa, .arena = arena, .io = io, .request = request, .names = .init(gpa) };
     defer run.deinit();
     run.execute() catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -103,6 +104,7 @@ const Target = enum { fresh, existing };
 const Run = struct {
     gpa: Allocator,
     arena: Allocator,
+    io: std.Io,
     request: Request,
     failure: Failure = .{ .kind = .Io, .message = "" },
     listing: archive_list.Listing = undefined,
@@ -179,7 +181,7 @@ const Run = struct {
     fn execute(self: *Run) Error!void {
         const request = self.request;
         self.listing_open = true;
-        self.listing.open(self.gpa, request.source, request.format, request.compression, &.{}, request.limits) catch |err| return self.fromListing(err, null);
+        self.listing.open(self.gpa, self.io, request.source, request.format, request.compression, &.{}, request.limits) catch |err| return self.fromListing(err, null);
         const filters = try self.state().alloc([]const []const u8, request.members.len);
         for (request.members, filters) |member, *filter| filter.* = try self.normalize(member);
         self.filters = filters;
@@ -838,8 +840,9 @@ const Run = struct {
 
     fn locate(self: *Run, base: posix.fd_t, components: []const []const u8, kind: archive_codec.ErrorKind) Error!At {
         std.debug.assert(components.len > 0);
+        const leaf = try self.state().dupeSentinel(u8, components[components.len - 1], 0);
         const parent = if (components.len == 1) base else try self.openStrict(base, components[0 .. components.len - 1], kind);
-        return .{ .dir = parent, .owned = components.len > 1, .leaf = try self.state().dupeSentinel(u8, components[components.len - 1], 0) };
+        return .{ .dir = parent, .owned = components.len > 1, .leaf = leaf };
     }
 
     fn atPath(self: *Run, base: posix.fd_t, path: []const u8) Error!At {
@@ -850,16 +853,12 @@ const Run = struct {
     }
 
     fn openStrict(self: *Run, base: posix.fd_t, components: []const []const u8, kind: archive_codec.ErrorKind) Error!posix.fd_t {
-        var fd = openRetry(base, ".", .{ .DIRECTORY = true, .CLOEXEC = true });
-        if (fd < 0) return self.failOs(kind, posix.errno(fd), null, null);
-        for (components) |part| {
-            const next = openRetry(fd, try self.state().dupeSentinel(u8, part, 0), .{ .DIRECTORY = true, .NOFOLLOW = true, .CLOEXEC = true });
-            const code = posix.errno(next);
-            _ = c.close(fd);
-            if (next < 0) return self.failOs(kind, code, null, null);
-            fd = next;
-        }
-        return fd;
+        const path = if (components.len == 0) "." else try joinPath(self.state(), components);
+        return switch (rootfs.confine.openObservation(base, path, .directory_no_symlinks)) {
+            .fd => |fd| fd,
+            .errno => |code| self.failOs(kind, code, null, null),
+            .invalid_path => self.failOs(kind, .INVAL, null, null),
+        };
     }
 
     fn metadata(self: *Run, base: posix.fd_t, components: []const []const u8) Error!Stat {
@@ -1006,7 +1005,7 @@ fn testExtract(tar: []const u8, dest: []const u8, request: Request) !?Failure {
     var full = request;
     full.source = .{ .bytes = tar };
     full.dest = dest;
-    const failure = try extract(std.testing.allocator, arena_state.allocator(), full) orelse return null;
+    const failure = try extract(std.testing.allocator, arena_state.allocator(), std.testing.io, full) orelse return null;
     return .{ .kind = failure.kind, .message = "", .entry = null };
 }
 

@@ -2,16 +2,21 @@
 //! Supports .ziglint.zon config files with rule-specific settings.
 
 const std = @import("std");
-const meta_compat = @import("meta_compat.zig");
+const testing = std.testing;
+const Io = std.Io;
+const Allocator = std.mem.Allocator;
+const print = std.debug.print;
 
 const Rule = @import("rules.zig").Rule;
 
 const Config = @This();
 
 /// Global settings
+// ast-grep-ignore: public-struct-field-default -- an empty config is the default one
 paths: []const []const u8 = &.{},
 
 /// Per-rule configuration
+// ast-grep-ignore: public-struct-field-default -- an empty config is the default one
 rules: Rule.Config = .{},
 
 /// Returns the effective line length limit for Z024.
@@ -21,9 +26,10 @@ pub fn getLineLength(self: *const Config) u32 {
 
 /// Check if a rule is enabled (considering config).
 pub fn isRuleEnabled(self: *const Config, rule: Rule) bool {
-    inline for (meta_compat.enumFields(Rule)) |field| {
-        if (field.value == @backingInt(rule)) {
-            return @field(self.rules, field.name).enabled;
+    const info = @typeInfo(Rule).@"enum";
+    inline for (info.field_names, info.field_values) |name, value| {
+        if (value == @backingInt(rule)) {
+            return @field(self.rules, name).enabled;
         }
     }
     return true;
@@ -31,32 +37,33 @@ pub fn isRuleEnabled(self: *const Config, rule: Rule) bool {
 
 /// Set whether a rule is enabled.
 pub fn setRuleEnabled(self: *Config, rule: Rule, enabled: bool) void {
-    inline for (meta_compat.enumFields(Rule)) |field| {
-        if (field.value == @backingInt(rule)) {
-            @field(self.rules, field.name).enabled = enabled;
+    const info = @typeInfo(Rule).@"enum";
+    inline for (info.field_names, info.field_values) |name, value| {
+        if (value == @backingInt(rule)) {
+            @field(self.rules, name).enabled = enabled;
             return;
         }
     }
 }
 
 /// Load config from .ziglint.zon file, searching from start_path up to root.
-pub fn load(allocator: std.mem.Allocator, io: std.Io, start_path: ?[]const u8) !Config {
+pub fn load(allocator: Allocator, io: Io, start_path: ?[]const u8) !Config {
     const config_path = try findConfigFile(allocator, io, start_path) orelse return .{};
     defer allocator.free(config_path);
 
     return parseConfigFile(allocator, io, config_path) catch |err| {
-        std.debug.print("warning: failed to parse {s}: {}\n", .{ config_path, err });
+        print("warning: failed to parse {s}: {}\n", .{ config_path, err });
         return .{};
     };
 }
 
 /// Find .ziglint.zon by walking up from start_path.
-fn findConfigFile(allocator: std.mem.Allocator, io: std.Io, start_path: ?[]const u8) !?[]const u8 {
+fn findConfigFile(allocator: Allocator, io: Io, start_path: ?[]const u8) !?[]const u8 {
     const path = start_path orelse {
         return findConfigInDir(allocator, io, ".");
     };
 
-    const abs_path = std.Io.Dir.cwd().realPathFileAlloc(io, path, allocator) catch path;
+    const abs_path = Io.Dir.cwd().realPathFileAlloc(io, path, allocator) catch path;
     defer if (abs_path.ptr != path.ptr) allocator.free(abs_path);
 
     var current = abs_path;
@@ -65,7 +72,7 @@ fn findConfigFile(allocator: std.mem.Allocator, io: std.Io, start_path: ?[]const
             return config_path;
         }
 
-        const parent = std.Io.Dir.path.dirname(current) orelse break;
+        const parent = Io.Dir.path.dirname(current) orelse break;
         if (std.mem.eql(u8, parent, current)) break;
         current = parent;
     }
@@ -73,11 +80,11 @@ fn findConfigFile(allocator: std.mem.Allocator, io: std.Io, start_path: ?[]const
     return null;
 }
 
-fn findConfigInDir(allocator: std.mem.Allocator, io: std.Io, dir_path: []const u8) !?[]const u8 {
-    const config_path = try std.Io.Dir.path.join(allocator, &.{ dir_path, ".ziglint.zon" });
+fn findConfigInDir(allocator: Allocator, io: Io, dir_path: []const u8) !?[]const u8 {
+    const config_path = try Io.Dir.path.join(allocator, &.{ dir_path, ".ziglint.zon" });
     errdefer allocator.free(config_path);
 
-    std.Io.Dir.cwd().access(io, config_path, .{}) catch {
+    Io.Dir.cwd().access(io, config_path, .{}) catch {
         allocator.free(config_path);
         return null;
     };
@@ -91,8 +98,8 @@ const ZonConfig = struct {
     rules: ?Rule.Config = null,
 };
 
-fn parseConfigFile(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !Config {
-    const source = try std.Io.Dir.cwd().readFileAllocOptions(
+fn parseConfigFile(allocator: Allocator, io: Io, path: []const u8) !Config {
+    const source = try Io.Dir.cwd().readFileAllocOptions(
         io,
         path,
         allocator,
@@ -105,31 +112,38 @@ fn parseConfigFile(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !
     return parseConfigSource(allocator, source);
 }
 
-fn parseConfigSource(allocator: std.mem.Allocator, source: [:0]const u8) !Config {
-    var arena = std.heap.ArenaAllocator.init(allocator);
-    defer arena.deinit();
-    var diagnostics: std.zon.parse.Diagnostics = .{ .errors = &.{} };
+fn parseConfigSource(allocator: Allocator, source: [:0]const u8) !Config {
+    // The parse results live in an arena the caller owns, and here that is a
+    // scratch arena: only the strings survive, copied into `allocator`.
+    var arena_state: std.heap.ArenaAllocator = .init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    var diagnostics: std.zon.parse.Diagnostics = undefined;
     const zon_config = std.zon.parse.fromSlice(ZonConfig, .{
-        .gpa = allocator,
-        .arena = arena.allocator(),
+        .gpa = arena,
+        .arena = arena,
         .source = source,
         .diagnostics = &diagnostics,
-    }) catch {
-        return error.ParseError;
+    }) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.ParseZon => return error.ParseError,
     };
 
     var config: Config = .{};
 
     if (zon_config.paths) |zon_paths| {
-        var paths_list: std.ArrayList([]const u8) = .empty;
+        const paths = try allocator.alloc([]const u8, zon_paths.len);
+        var filled: usize = 0;
         errdefer {
-            for (paths_list.items) |item| allocator.free(item);
-            paths_list.deinit(allocator);
+            for (paths[0..filled]) |p| allocator.free(p);
+            allocator.free(paths);
         }
-        for (zon_paths) |p| {
-            try paths_list.append(allocator, try allocator.dupe(u8, p));
+        for (zon_paths, 0..) |p, i| {
+            paths[i] = try allocator.dupe(u8, p);
+            filled = i + 1;
         }
-        config.paths = try paths_list.toOwnedSlice(allocator);
+        config.paths = paths;
     }
 
     if (zon_config.rules) |zon_rules| {
@@ -142,9 +156,9 @@ fn parseConfigSource(allocator: std.mem.Allocator, source: [:0]const u8) !Config
 // Tests
 test "default config" {
     const config: Config = .{};
-    try std.testing.expectEqual(120, config.getLineLength());
-    try std.testing.expect(config.isRuleEnabled(.Z001));
-    try std.testing.expect(config.isRuleEnabled(.Z024));
+    try testing.expectEqual(120, config.getLineLength());
+    try testing.expect(config.isRuleEnabled(.Z001));
+    try testing.expect(config.isRuleEnabled(.Z024));
 }
 
 test "parse simple config" {
@@ -155,8 +169,8 @@ test "parse simple config" {
         \\    },
         \\}
     ;
-    const config = try parseConfigSource(std.testing.allocator, source);
-    try std.testing.expectEqual(100, config.getLineLength());
+    const config = try parseConfigSource(testing.allocator, source);
+    try testing.expectEqual(100, config.getLineLength());
 }
 
 test "parse rules config" {
@@ -168,28 +182,28 @@ test "parse rules config" {
         \\    },
         \\}
     ;
-    const config = try parseConfigSource(std.testing.allocator, source);
-    try std.testing.expect(!config.isRuleEnabled(.Z001));
-    try std.testing.expect(config.isRuleEnabled(.Z024));
-    try std.testing.expectEqual(80, config.getLineLength());
+    const config = try parseConfigSource(testing.allocator, source);
+    try testing.expect(!config.isRuleEnabled(.Z001));
+    try testing.expect(config.isRuleEnabled(.Z024));
+    try testing.expectEqual(80, config.getLineLength());
 }
 
 test "runtime rule check" {
     const config: Config = .{};
     const rule: Rule = .Z001;
-    try std.testing.expect(config.isRuleEnabled(rule));
+    try testing.expect(config.isRuleEnabled(rule));
 }
 
 test "set rule enabled" {
     var config: Config = .{};
 
-    try std.testing.expect(!config.isRuleEnabled(.Z033));
+    try testing.expect(!config.isRuleEnabled(.Z033));
     config.setRuleEnabled(.Z033, true);
-    try std.testing.expect(config.isRuleEnabled(.Z033));
+    try testing.expect(config.isRuleEnabled(.Z033));
 
-    try std.testing.expect(config.isRuleEnabled(.Z001));
+    try testing.expect(config.isRuleEnabled(.Z001));
     config.setRuleEnabled(.Z001, false);
-    try std.testing.expect(!config.isRuleEnabled(.Z001));
+    try testing.expect(!config.isRuleEnabled(.Z001));
 }
 
 test "parse paths config" {
@@ -201,12 +215,12 @@ test "parse paths config" {
         \\    },
         \\}
     ;
-    const config = try parseConfigSource(std.testing.allocator, source);
+    const config = try parseConfigSource(testing.allocator, source);
     defer {
-        for (config.paths) |item| std.testing.allocator.free(item);
-        std.testing.allocator.free(config.paths);
+        for (config.paths) |item| testing.allocator.free(item);
+        testing.allocator.free(config.paths);
     }
-    try std.testing.expectEqual(2, config.paths.len);
-    try std.testing.expectEqualStrings("src", config.paths[0]);
-    try std.testing.expectEqualStrings("lib", config.paths[1]);
+    try testing.expectEqual(2, config.paths.len);
+    try testing.expectEqualStrings("src", config.paths[0]);
+    try testing.expectEqualStrings("lib", config.paths[1]);
 }

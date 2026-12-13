@@ -36,16 +36,17 @@ openssl ec -in leaf_ec.key -noout -text
 
 The DER is embedded with base64 sections because `just lint-fixtures` rejects
 tracked binary files.
-The provider fixtures (`mldsa44_public_key`, `mldsa44_signature` and the 65
-and 87 pairs) are the raw FIPS 204 public keys and pure-mode signatures over
-`mldsa_message` that baskingspot/crypto commit b718b53 carries as hex files,
-re-encoded here as base64 sections. Each pair was generated with OpenSSL 3.6.5
-from a seed-only private key:
 
-```sh
-openssl genpkey -algorithm ML-DSA-44 -provparam ml-dsa.output_formats=seed-only -out key.pem
-openssl pkey -in key.pem -pubout -outform DER
-openssl pkeyutl -sign -inkey key.pem -rawin -in msg -out signature
-```
+## Signing fixtures (2026-12-06)
 
-The public key is the BIT STRING contents of the SubjectPublicKeyInfo.
+- `mldsa65_leaf_key_pem`: the seed-only PKCS#8 private key for
+  `mldsa65_leaf_mldsa_der`, generated with
+  `-provparam ml-dsa.output_formats=seed-only`. Test key only.
+- `mldsa65_client_der`: a self-signed ML-DSA-65 client certificate using the
+  same key, `CN=ml-dsa client`, `keyUsage=critical,digitalSignature`,
+  `extendedKeyUsage=clientAuth`.
+- `mldsa65_cv_transcript_hash`: SHA-256 of
+  `baskingspot/tls ML-DSA CertificateVerify fixture`.
+- `mldsa65_cv_sig`: `openssl pkeyutl -sign -rawin` over the 64-space server
+  context, the `TLS 1.3, server CertificateVerify` label, and that hash, with
+  the key above. Used by the `verifyCertificateVerify` unit test.

@@ -245,7 +245,7 @@ test "zxsht still rejects a file zxsh refuses as unsupported" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
-    const output = try runFixture(arena, tmp.dir, "test refused { |ctx|\n  let plan = process.command_argv(\"true\", [\"true\"], detach: true)\n}\n", .{
+    const output = try runFixture(arena, tmp.dir, "test refused { |ctx|\n  let plan = process.command_argv(\"true\", [\"true\"], accept: [0])\n}\n", .{
         .watchdog = .fromSeconds(3),
         .status = 2,
     });
@@ -308,6 +308,10 @@ test "native parity ends a FIFO write when a spawned child refuses its script" {
         \\  let helper = fp"{ctx.xsh_bin.parent()}/xsh-test-helper"
         \\  let ran = process.run(process.command_argv(helper, [helper], ctx.temp_root, {}, b""))?
         \\}
+        \\test helper_resolve { |ctx|
+        \\  let helper = fp"{ctx.xsh_bin.parent()}/xsh-test-helper"
+        \\  let resolved = helper.resolve()?
+        \\}
         \\
     ;
     _ = try runFixture(arena, tmp.dir, source, .{ .watchdog = .fromSeconds(20), .stop_on_refusal = true });
@@ -318,6 +322,11 @@ test "native parity ends a FIFO write when a spawned child refuses its script" {
     try testing.expectEqualStrings("fixture.xsh::helper", helper.case_id);
     try testing.expectEqualStrings("failed", helper.outcome);
     try testing.expect(std.mem.startsWith(u8, helper.detail.?, "err[zxsh.unsupported]: the reference `xsh-test-helper` is not supported by zxsh yet\n"));
+    const resolved = try std.json.parseFromSliceLeaky(CaseOutcome, arena, rows.next().?, .{});
+    try testing.expectEqualStrings("fixture.xsh::helper_resolve", resolved.case_id);
+    try testing.expectEqualStrings("failed", resolved.outcome);
+    try testing.expect(std.mem.startsWith(u8, resolved.detail.?, "err[zxsh.unsupported]: the reference `xsh-test-helper` is not supported by zxsh yet\n"));
+    try testing.expect(std.mem.indexOf(u8, resolved.detail.?, "helper.resolve()") != null);
     const reader = try std.json.parseFromSliceLeaky(CaseOutcome, arena, rows.next().?, .{});
     try testing.expectEqualDeep(CaseOutcome{ .case_id = "fixture.xsh::refused_reader", .outcome = "failed", .detail = "err[zxsh.unsupported]: this regex pattern is not supported by zxsh yet\n" }, reader);
     try testing.expectEqualStrings("", rows.rest());

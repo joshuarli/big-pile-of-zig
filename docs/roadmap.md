@@ -2,43 +2,63 @@
 
 ## Status
 
-**macOS native parity (2026-12-12).** BPOZ-307 is closed. On macOS arm64 with the exact oracle `2c92eebef`, a ReleaseSafe `./zig build zxsh-parity` under the SSH and HTTP/2 fixtures passed: the native run matched every recorded outcome (6,712 passed and 595 skipped as recorded, 8,570 unsupported, 0 differ or rejected), the ratchet holds 7,307 IDs with none lost, Z2 867/867, Z3 304/304, Z4 161/161 and Z5 5,925/14,362 tests in 322/895 files; all 5,014 selected pairs matched; the sweep found 0 divergent files; the frontier has 788 check-clean files and 1,906 gaps. Debug builds sit near two time limits under the runner's load (BPOZ-310), and the frontier once recorded an unreproduced test-cat failure (BPOZ-311). The Baskingspot resync of the same day is recorded in `docs/provenance.md`; tls, quic, http and ziglint stay deferred behind the upstream tls 0.6 API.
+**Active 2026-12-13.** `campaign/z5-linux` is integrated on `main` at `719f8257`; BPOZ-300 is closed. On macOS arm64 with ReleaseSafe native tests, the SSH and HTTP/2 fixtures and oracle `2c92eebef`, the integration gate's native run matched 7,250 passed and 813 skipped as recorded with 0 differ, rejected, missing, extra or spurious (ratchet 8,063 ids, 213 new); all 191 controls passed; selection matched 5,264/5,264; the sweep of 1,569 files found 0 divergent and 0 invalid. Z2 867/867, Z3 304/304, Z4 161/161, Z5 6,681/14,362 tests in 386/895 files. Frontier is 850 check-clean files and 1,444 gaps (from 831 and 1,673); the one file that gained gaps (`core/tests/test-util-linux-storage-regressions.xsh`, 1 to 8) runs further and unmasks later constructs. During integration one native roll hit the BPOZ-311 `/dev/fd` race in `test-uu-cat.xsh` and one frontier roll a load-induced zxsht timeout in `test-gnu-printf.xsh` (0.1s isolated); `local/bpoz105-zip-extract` failed a gate because zip stored run-time mtimes, fixed in `08e0ae0a` by pinning them. Use a `-Dzxsh-native-tests=true` build for any manual parity run; without it the account-applet cases differ.
 
-**Linux parity (2026-12-11).** With the exact Rust XSH oracle `2c92eebef`, [PR 27](https://github.com/joshuarli/big-pile-of-zig/pull/27) records 161/161 Z4 closing IDs with the verified Rustls Python fixture and 55/55 current composed witnesses, the latter with exit 0. [PR 28](https://github.com/joshuarli/big-pile-of-zig/pull/28) admits one literal file in nested `xsht test` and raises Linux Z3 from 295/304 to 304/304. Its exact CI and lint passed, and the fix merged at `f87d8d3`. The Z4 replay documentation merged at `6645f428` (main CI and lint passed). The filtered closing runs still refused unrecorded gains; neither changes the ratchet, qualifies the native macOS gate, nor accepts a milestone. Standalone borrow checking starts with a real repository ownership contract and a separately gated Linux slice, not a rewrite of the ZXSH checker.
+**Next slice:** integrate the parked Z5 lanes one at a time. For each, merge `main` into the lane branch (no rebase), finish its tickets, run the lane checks in "Lanes and integration" (whole paired selection, full native run with nothing lost), then merge. Suggested order: `z5-small`, `z5-types`, `z5-check`, `z5-xsht`, `z5-tls`.
 
-**Priority:** Continue the XSH port and its parity gates. Standalone Zig borrow-checker
-work is resumed as a separate lane: use isolated paths and gates, and sequence any shared
-changes after the corresponding ZXSH work. Ownership behavior required for ZXSH parity
-continues in the port lane. Keep macOS-only work pending until the owner's laptop is available.
-The compiler-side work is owned by [zig-build O7](https://github.com/laputa-systems/zig-build/blob/master/docs/roadmap.md#status). BPOZ supplies consumer fixtures, starting with the existing `stdx.intern.Pool` growth/use-after-teardown pair. Keep its replay pinned to the recorded checker and BPOZ revisions; do not create a separate checker or treat the historical pair as O7 acceptance.
+**Parked lane branches** (local and on origin). Each tip is unverified because winddown stopped the lane mid-attempt; retry by running its lane checks:
+- `campaign/z5-check` `e047cfd8`: checker false rejections, BPOZ-287, 235, 263, 288. Two known false rejections in `inferred-require.xsh`: `check.named-spread` at l.120 and `check.removed-fs-function` at l.125.
+- `campaign/z5-types` `e684002b`: inferred and typed forms, BPOZ-288, 289.
+- `campaign/z5-small` `fb166381`: BPOZ-185, 186, 188, 191, 236, 237, 272.
+- `campaign/z5-xsht` `394c7dec`: BPOZ-291 and 302 partial, BPOZ-303 complete in `14610f66`. `323c68b7` left 25 native differences and 2 rejected files (`dynamic-boundaries.xsh`, `retry.xsh`); the tip is unverified work toward implementing or exactly refusing each one.
+- `campaign/z5-tls` `fa044482`: unverified work for BPOZ-266 (TLS 1.2, `/etc/laputa/trust-policy`) and BPOZ-277 (gzip length, non-CA anchor). Trust-sensitive: match Rust's exact acceptance rule and pair every acceptance with a rejection case.
+- `campaign/misc-verify` `1ceb791f`: its content is on `main` through misc-port cherry-picks; delete once a diff review confirms nothing is left.
 
-[PR 22](https://github.com/joshuarli/big-pile-of-zig/pull/22) integrated Z3–Z5 work on `main`. On Linux it recorded Z3 at 282/304 and Z4 at 150/161. [PR 23](https://github.com/joshuarli/big-pile-of-zig/pull/23) raised those results to **Z3 295/304** and **Z4 158/161** against the same pinned oracle (`2c92eebef`). These are integration results, not milestone acceptance.
+**Blocked:** BPOZ-311 on laputa-systems/xsh#175 (the macOS `/dev/fd` stat race that also fails Rust); rerun an affected cat-test frontier gap alone before treating it as a regression. Performance tickets (BPOZ-182, 194, 305, 310) stay deferred by the owner. BPOZ-11 needs owner sign-off. Rust defects found this batch: laputa-systems/xsh#171, #177, #178.
 
-- **Z3:** PR 28 resolved the nine nested-test refusals on Linux; the closing replay matches 304/304, but the recorded baseline still refuses 128 unrecorded gains. Do not change the baseline from a filtered receipt.
-- **Z4:** The pinned Rustls Python fixture resolved the three outstanding TLS cases on Linux. The closing replay matches 161/161 and the composed probe 55/55; the closing run still exits 1 on unrecorded gains. The filtered replay and composed probe do not replace full-inventory or native macOS qualification.
-- **macOS:** `gate-z0` passed natively on macOS 26.6.2 arm64 (Xcode 26.6) on 2026-12-09 at `54c69097` plus the fix below: the exported `zxsh` checked, verified and ran a script, and the fresh and relocated consumers each passed with egress denied and an independent empty cache. The first run failed: the fresh consumer could not open `../digest`, because the gate's export closure omitted `digest`, `ini` and `patch`, which `apps/zxsh/build.zig.zon` depends on; `scripts/gate.sh` now exports them. Close the remaining parity gaps before claiming acceptance. Z5 remains proposed; merged implementation does not qualify it.
+**Ownership lane:** zig-build `spike/ownership` is at `4bd1806` (B-tree range-write summaries; `keys_40` accepted at 50,046 visits, `keys_1000` unproven at key 114). `spike/o7a-baseline` adds `f7cda2a` (ArrayList growth) and `25be8ec` (intern loads), which the lane reported verified but the coordinator has not yet rechecked, and `3faefcc`, unverified parametric whole-call summary work toward `keys_1000`. Next: rerun the air and score suites and the Lisa controls on `25be8ec`, fast-forward `spike/ownership`, then continue from `3faefcc`. The independent client stays parked on `spike/o7-independent-client` `91b09bd` for a later inventory version.
 
-**Earlier gate evidence (2026-12-06):** The native run on `32ef6027` matched 2,843 IDs against a baseline of 1,206, with none lost, differing, rejected or spurious: all 867 Z2 IDs, all 304 Z3 IDs and all 161 Z4 IDs (`20261206T133230Z-native-40459.json`), and all 52 Z4 witness IDs under the SSH and HTTP/2 fixtures (`20261206T135727Z-native-61395.json`). The frontier has 556 check-clean files and 2,841 gaps, from 213 and 4,930. Both ratchets are committed on `campaign/gate` (`772fb48e`). The paired selection matched 4,582 of 4,583 cases on `9b8b2035`; the one differing case, an `ArchiveError` message field, is fixed in `32ef6027`. The qualifying gate run on `772fb48e` was invalid: a lane at the same source rebuilt `zxsh` into the shared `.zig-cache` and the gate's self-test lost its artifact mid-run, so the gate now runs with its own `ZIG_LOCAL_CACHE_DIR`. The independent Z4 gate review ran as two reviewers on native Claude Opus (runtime adapters; front end and gate honesty). It found no trust, host-key or path-traversal hole, and confirmed that pins and inventory are unchanged and that both closing-set changes follow the rules. Its findings are BPOZ-274 to BPOZ-282 in Z5, ahead of its other work: a negative archive count (BPOZ-274, merged), whole-archive decoding in memory (BPOZ-275), a possible HTTP/2 use after free (BPOZ-276), a panic on a `Proc` call of a Unit function (BPOZ-278), the type-size limit at inferred sites and for enum payloads (BPOZ-279), a run option without `=` (BPOZ-280), the `module.load` doc check (BPOZ-281), and low findings (BPOZ-277, BPOZ-282). The review also found that the gate's SSH submitted-transport-error witness was missing; BPOZ-273 added it with two host-key refusal IDs, so the witness file has 55 IDs, all matching. One Rust XSH defect is filed upstream, `laputa-systems/xsh#74` (a stats-shaped record built in a function fails `is Record`).
+**Older branches:** `archive/zxsh-dec03-*`, `campaign/dec03-*`, `campaign/dec3-*`, `campaign/bpoz-1*`, `campaign/resume-z2-*`, `campaign/z2-*`, `campaign/{binding-defects-target-variant,bpoz-operator-routing,bpoz-z2-followthrough,pure-error-return-domains,recoverable-typed-error-fields}`, `park/m1-max/*`, `devin/*`, `repomod/fix/{938a9ad7…,a854b0eb…}`, `bake/bake-{astra-med,terra-high}`, `docs/z4-linux-https-replay`, `draft/linux-cpumax-unqualified` and `fix/zxsh-{nested-xsht-test,result-match-block-completion}` preserve earlier prototypes and superseded lane tips. Compare against them before reimplementing a construct; delete each one once a review shows `main` supersedes it.
 
-Z2 (language and ownership) is done. Z3 (useful local commands) is open at the same compatibility target. The compatibility target advances from `389b6ab57` to `2c92eebef`, the upstream default-branch tip at the time of the update. The foundation oracle stays at `88c37ad65`. All 156 foundation cases reproduced at the new target. The regenerated macOS receipt records 15,877 IDs, including 14 reference failures outside the closing set.
+## Zig ownership consumer lane
 
-At the previous pin, `c4d581c8` matched 854/856 Z2 IDs and 128/130 closing-set files. Both unmatched tests also pass on Rust XSH `2c92eebef`: the guarded recovery in `full-inference-callables.xsh` and the required-field import in `typing-imported-pure.xsh`. The first paired run at the new target matched 840 of the 867 IDs and 123 of the 130 fixed files. Rust passed all 867 IDs. The default diagnostic repair subsequently matched all 25 unchanged IDs in `default-parameters.xsh`. The paired selection also verified direct indexed and collected list receivers and generic Result success completions, which no longer reproduce old Rust refusals (`61b65ec79`, `535e454ed`).
+The owner clarified the delivery scope and cadence on 2026-12-12. The product is
+an opt-in Zig compiler check for lifetime and allocation errors, with explicit
+contracts, conservative refusals and an audit of trusted boundaries. Its
+[delivery stages](https://github.com/laputa-systems/zig-build/blob/master/docs/roadmap.md#delivery-stages)
+are owned by `zig-build`; BPOZ supplies realistic consumers and later adopts the
+qualified toolchain. ZXSH's Z2 ownership semantics govern XSH programs. Checking
+the Zig implementation is a separate capability with separate acceptance.
 
-After the regex capture change, the paired selection matched 2,696 cases, including all focused regex comparisons. All 13 unchanged IDs in `stdlib/text.xsh` match. With `Path.resolve()`, the closing-set probe matched 862 of 867 IDs across 125 of 130 files, without a ratchet loss. The subsequent Int bitset and closed callable-list changes match all four unchanged IDs in `full-inference-callable-lists.xsh`; the closing-set probe then matched 863 of 867 IDs across 126 of 130 files. Checking captured script arguments at the dynamic-call boundary matches all eight unchanged IDs in `full-inference-ground-captures.xsh`, plus three paired controls for empty arguments, rejection after argument evaluation, and a branch that does not make the call. The closing-set probe now matches 864 of 867 IDs across 127 of 130 files, without a ratchet loss. Specializing an implicit `main` with text arguments matches all nine unchanged IDs in `main-callable-path.xsh` and the focused supplied, empty-rest, and missing-argument cases. The guarded-recovery projection change matches all 33 unchanged IDs in `full-inference-callables.xsh`. The full native run matched 866 of 867 closing IDs across 129 of 130 files, without a ratchet loss. The remaining closing-set gap at that checkpoint was the required-field import in `typing-imported-pure.xsh`. Keep all 130 closing-set files.
+**Pilot.** Fix the checker, exporter, BPOZ revision, target, roots and contract
+inventory before comparing results. The pilot covers `std.ArrayList`,
+`stdx.intern.Pool` and multi-leaf `stdx.btree`, retaining SQLite boundary pairs
+where they already exist in the ownership corpus. Each slice needs a valid
+consumer and its invalid counterpart, reported verdicts, source diagnostics and
+trusted boundaries. Existing captures remain evidence only for their recorded
+inputs. The first preview closes on this fixed pilot; broader library/tool
+adoption and checking `apps/zxsh` are separate later scopes, accepted one
+dependency closure at a time. The full compiler release retains the existing
+application checks as `zig-build` O12-ZXSH: checked tests and executable plus
+`zxsh-parity` at a fixed revision. This does not require finishing every later
+ZXSH feature milestone before ownership work can proceed.
 
-The explicit native Z2 gate passes: all 867 closing IDs across all 130 files match, with no native mismatches and no ratchet changes on the verification run (`20261205T081353Z-native-41618.json`). Staging working-directory-relative fixtures and correcting the record-schema diagnostic removed four mismatches outside the closing set. Recursive `.require` conversion for wire enums in records, lists, maps, and optional values removed the remaining three in `tests/xsh/wire-enums.xsh`. The app suite passes 456 tests, including allocation-failure coverage for partial conversion and input alias preservation. The runner regenerated both ratchets at that checkpoint.
-Parked lane branches, each pushed with a `wip(zxsh)` tip whose gate did not pass or did not finish; their earlier commits are already on `main` by cherry-pick:
-- `campaign/z2-imported` `640fd179`, `365b0648`: optional spread fields, record-valued `if` branches, and `require` of Str-backed enums are now in the working tree. Focused parity passes and the unchanged import reproduction no longer reports the 20 spread-field refusals or three enum-schema refusals. Result success widening now matches the paired ordinary and typed cases, including rejection when the failure type changes. The paired selection matched 2,716 cases after `json.decode` and positional three-argument `json.get`. Later focused comparisons match `json.set`, `json.remove`, and optional schemas such as `require(Int?)`; the import reproduction no longer reports errors in `system_report.xsh`. The native runner now stages imports at the start of embedded raw scripts, with a control for `core/lib/sys_source.xsh`. The full paired selection then matched 2,720 cases. The candidate now recognizes `FsRoot` and opens a reference-counted directory descriptor through `libs/rootfs`; the focused `fs.open_root` comparison matches success, aliasing, and an open failure. The bounded, confined `FsRoot.read_result` matches normal reads, truncation, missing files, and invalid limits. Contextual typing for same-shape record literals in `if let` fixes both type mismatches in `sys_source.xsh` without changing width projection. `FsRoot.metadata` and `FsRoot.readlink_result` now observe the opened object or link parent through confined descriptors. Contextual `RelPath` interpolation admits whole, slash-delimited `RelPath` components and refuses unchecked or joined fragments. The unchanged native `typing-imported-pure.xsh` now matches all eight tests. This was a single-file probe; the full Z2 gate is separate.
-- `campaign/z2-tooling` `6f7d7a6d`: the BPOZ-165 filesystem Result propagation patch is integrated in the working tree. All eight paired filesystem cases match at the current pin, including fatal propagation outside a Result-returning frame. The app suite passes 458 tests, including malformed mutation destinations, and the explicit native Z2 gate passes (`20261205T082614Z-native-8810.json`). The clean Z2 qualification supersedes the lane checkpoint.
-- `campaign/z2-streams` is fully on `main` by cherry-pick and can be deleted.
-BPOZ-113 closes on paired SQLite ownership and cleanup-order tests, including unchanged `examples/sqlite-settings.xsh`. The unchanged `tests/xsh/par-map-stop.xsh` remains outside Z2: it starts real children with `run`, stops them under `within`, and launches `xsht` within a `cd` scope. Keep this consumer for process-milestone verification; the paired language witnesses do not count as passes in that file.
+**Cadence.** Run ownership alongside ZXSH under the
+[coordination rules](https://github.com/laputa-systems/zig-build/blob/master/docs/roadmap.md#coordination-with-zxsh).
+It does not wait for the XSH port to finish. ZXSH keeps priority when lanes
+compete for shared files, compiler artifacts or native build capacity. Use
+separate worktrees, caches and gates; serialize shared library or build changes
+after the corresponding ZXSH work. Keep the ownership pilot on frozen pins
+while ZXSH advances, and coordinate a pin change with its replay and affected
+consumer gates. Ownership evidence does not advance ZXSH's ratchet or close a
+ZXSH milestone.
 
-BPOZ-136 is blocked by its closing-set trigger: Unit as data is still refused, but no fixed Z2 file needs it. BPOZ-139 closes as superseded at `2c92eebef`: Rust and zxsh both accept the original 119-layer materialization witness, even when the result is used. A separate 140-layer probe still diverges on Rust's generic argument nesting limit (`checked_argument_type`, depth greater than 128); review that difference separately from the old work bound.
-
-The clean reviewed tree `3aaee2bc` passed `./zig build zxsh-parity`. Qualifying receipts: `20261205T092639Z-native-46249.json`, `20261205T093010Z-selection-58528.json`, and `20261205T093623Z-sweep-76181.json`. The native gate matched all 867 IDs in 130 fixed files. The selection matched all 2,743 cases. The sweep reported no divergences or invalid cases, 1,096 unsupported files, and six unchanged unmeasured files. The check and lint gates, 459 app tests, and the fresh and relocated offline export also passed. BPOZ-107 closes on the collection and live-resource witnesses. The independent review confirmed the closing scope and filed BPOZ-168 through BPOZ-170 for Z3. The clean rerun addresses the review's Z2 receipt-provenance question.
-
-Keep `full-inference-membership.xsh` in Z2. The owner authorized its scoped PATH behavior. The four prior file moves to Z3 stand. Upstream XSH issues laputa-systems/xsh#54 and #59–#62 record the BPOZ-163 defects. zxsh matches the pin on each.
-The other unmerged local and remote `campaign/*` and `archive/zxsh-dec03-*` branches come from earlier sessions. `dec3-set-inference` (`ce37f763`), `dec3-generic-membership` (`4f11ba8e`) and `dec3-value-blocks-current` (`e5c78aa5`) hold overlapping prototypes; compare before reimplementing. The rest preserve earlier revisions only.
+Use cloud capacity for checker development, unit tests and replay of preserved,
+verified inputs. Exporter or consumer changes that alter the facts require new
+captures from a suitable native Linux executor. Missing captures or executors
+block the gates that need them; platform and release qualification wait for
+their specified native hosts. This lane follows `zig-build`'s sequence rather
+than the XSH sequence below.
 
 ## Repository and pins
 
@@ -204,22 +224,24 @@ runs of `verify`; BPOZ-98 records the first one for the `zxsh` campaign.
    picking more work.
 7. Repeat.
 
-Work outside the sequence is out of scope. Other `TODO.md` tickets are done only
-when they block a campaign ticket.
+Work outside the sequence is out of scope except for the separately sequenced
+[Zig ownership consumer lane](#zig-ownership-consumer-lane). Other `TODO.md`
+tickets are done only when they block a campaign ticket.
 
 ### Lanes and integration
 
 The owner set these on 2026-12-05. They hold until the owner changes them.
 
-- **Routing.** Lanes run in the Codex CLI: `gpt-6.2-astra` at high effort for
-  the hardest slices only, `gpt-6.2-sol` at high effort for expert slices, and
-  `gpt-6.1-terra` at high effort for worker slices (the newest Terra the CLI
-  lists; the owner named 6.2). Native Claude lanes are
-  used sparingly and become the default again only when Codex usage runs out.
-  Codex usage ran out on 2026-12-05 and resets on 2026-12-12: until then lanes
-  are native Claude subagents on Opus at medium effort, the owner's earlier
-  setting for native lanes.
+- **Routing.** Lanes run in the Codex CLI with the owner's tiers of 2026-12-12:
+  `gpt-6.2-sol` at medium effort for worker slices, `gpt-6.3-astra` at medium
+  effort for expert slices and at high effort for the hardest slices only.
+  `gpt-6.1-terra` and `gpt-6.2-astra` are banned: in that day's lanes Terra
+  stopped early with work left five times, and a same-task comparison on
+  BPOZ-184 and BPOZ-193 is recorded in `~/usr/docs/model-profiles.md`. Codex's
+  content filter refuses work that reads fuzzer crash output or network
+  protocol failures; such lanes run as native Claude subagents instead.
   The integrator is the only Fable session; no lane runs on Fable.
+
 - **Driving Codex.** `codex exec -C <worktree> -m <model> -c
   'model_reasoning_effort="<effort>"' --json -o <last-message file> - < <brief>`
   runs one lane to its final report, and `codex exec resume <thread id>`
@@ -228,15 +250,23 @@ The owner set these on 2026-12-05. They hold until the owner changes them.
 - **Capacity.** The integration host has 10 cores. Size the number of lanes so
   that builds and gates still finish: a gate that times out from load proves
   nothing.
-- **Lane checks.** A lane runs its own paired cases, the native files it owns
+- **Lane checks.** A lane runs its own paired cases, the whole paired selection
+  at the gate's default diagnostic level, the native files it owns
   (`--native-only`), the app tests and `./zig build check lint`. It also runs
   the sweep on its base and final builds, and may not add a divergent file,
   and the whole native inventory once on its final build: no test may differ,
-  no file may be rejected, and the run may not stop. The Z5 lanes that ran
-  only their own files left 20 divergent swept files and eight failing native
-  files for integration (BPOZ-306, BPOZ-307). A lane does not run
-  `./zig build zxsh-parity` and does not commit `passing.txt` or
-  `frontier.tsv`.
+  no file may be rejected, and the run may not stop. A file that a change makes
+  reachable counts: when it starts to differ, the lane fixes it or refuses the
+  construct again. The Z5 lanes that ran only their own files left 20
+  divergent swept files and eight failing native files for integration
+  (BPOZ-306, BPOZ-307). A lane does not run `./zig build zxsh-parity` and does
+  not commit `passing.txt` or `frontier.tsv`.
+- **Host load.** Lanes take builds and full native runs through the
+  integrator's slot wrappers, which hold four build and two native slots and
+  give each worktree its own `ZIG_GLOBAL_CACHE_DIR`: concurrent builds sharing
+  `~/.cache/zig` deadlocked for two hours on 2026-12-12. Full runs under a
+  load average above about 30 time out in `dd`, `od`, `tee`, `chmod` and
+  `stat`; the integrator pauses the slots before a gate.
 - **Integration.** The integrator merges finished lanes in batches,
   regenerates both ratchets, and runs `./zig build zxsh-parity` on the clean
   batch head. The batch head is what meets the `zxsh-progress` line of the

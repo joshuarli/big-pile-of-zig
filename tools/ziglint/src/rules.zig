@@ -1,7 +1,11 @@
 //! Lint rule definitions with unique identifiers.
 
 const std = @import("std");
-const meta_compat = @import("meta_compat.zig");
+const testing = std.testing;
+const Io = std.Io;
+const Allocator = std.mem.Allocator;
+const assert = std.debug.assert;
+const print = std.debug.print;
 const rule_docs = @import("rule_docs.zig");
 
 pub const Rule = enum(u16) {
@@ -40,6 +44,8 @@ pub const Rule = enum(u16) {
     Z034 = 34,
     Z035 = 35,
     Z036 = 36,
+    Z037 = 37,
+    Z038 = 38,
 
     /// Returns the config struct type for this rule.
     /// All config types have `enabled: bool` (default varies per rule).
@@ -55,22 +61,22 @@ pub const Rule = enum(u16) {
     }
 
     pub const Config = blk: {
-        const enum_fields = meta_compat.enumFields(Rule);
-        var field_names: [enum_fields.len][:0]const u8 = undefined;
-        var field_types: [enum_fields.len]type = undefined;
-        var field_attrs: [enum_fields.len]std.lang.Type.Struct.FieldAttributes = undefined;
+        const info = @typeInfo(Rule).@"enum";
+        var config_names: [info.field_names.len][:0]const u8 = undefined;
+        var config_types: [info.field_names.len]type = undefined;
+        var config_attrs: [info.field_names.len]std.lang.Type.Struct.FieldAttributes = undefined;
 
-        for (enum_fields, 0..) |field, i| {
-            const rule: Rule = @fromBackingInt(@intCast(field.value));
+        for (info.field_names, info.field_values, 0..) |name, value, i| {
+            const rule: Rule = @fromBackingInt(value);
             const ConfigT = rule.ConfigType();
             const default_value: ConfigT = .{};
-            field_names[i] = field.name;
-            field_types[i] = ConfigT;
-            field_attrs[i] = .{
+            config_names[i] = name;
+            config_types[i] = ConfigT;
+            config_attrs[i] = .{
                 .default_value_ptr = @ptrCast(&default_value),
             };
         }
-        break :blk @Struct(.auto, null, &field_names, &field_types, &field_attrs);
+        break :blk @Struct(.auto, null, &config_names, &config_types, &config_attrs);
     };
 
     pub fn code(self: Rule) []const u8 {
@@ -86,9 +92,10 @@ pub const Rule = enum(u16) {
 
     /// Whether the rule is enabled when the config file says nothing.
     pub fn defaultEnabled(self: Rule) bool {
-        inline for (meta_compat.enumFields(Rule)) |field| {
-            if (field.value == @backingInt(self)) {
-                return @field(Rule.Config{}, field.name).enabled;
+        const info = @typeInfo(Rule).@"enum";
+        inline for (info.field_names, info.field_values) |name, value| {
+            if (value == @backingInt(self)) {
+                return @field(Rule.Config{}, name).enabled;
             }
         }
         return true;
@@ -102,7 +109,7 @@ pub const Rule = enum(u16) {
     const dim = "\x1b[2m";
     const reset = "\x1b[0m";
 
-    pub fn writeMessage(self: Rule, writer: *std.Io.Writer, context: []const u8, use_color: bool) !void {
+    pub fn writeMessage(self: Rule, writer: *Io.Writer, context: []const u8, use_color: bool) !void {
         const b = if (use_color) blue else "";
         const y = if (use_color) yellow else "";
         const m = if (use_color) magenta else "";
@@ -282,10 +289,21 @@ pub const Rule = enum(u16) {
                 try writer.print("use alias {s}'{s}'{s} instead of {s}'{s}'{s}", .{ y, alias, r, y, path, r });
             },
             .Z036 => try writeTestingExpectMessage(writer, context, b, y, m, d, r),
+            .Z037 => try writer.print("unused container declaration {s}'{s}'{s}", .{ y, context, r }),
+            // context is "name\x00type" format
+            .Z038 => {
+                const sep = std.mem.findScalar(u8, context, 0) orelse context.len;
+                const name = context[0..sep];
+                const type_name = if (sep < context.len) context[sep + 1 ..] else "the receiver type";
+                try writer.print("prefer type annotation {s}'{s}'{s} with an anonymous method call for {s}'{s}'{s}", .{
+                    m, type_name, r, y, name, r,
+                });
+            },
         }
     }
 };
 
+// ast-grep-ignore: public-struct-field-default -- a comptime table; no caller constructs one
 pub const TestingExpectPattern = struct {
     id: []const u8,
     module: []const u8,
@@ -386,7 +404,7 @@ fn findTestingExpectPattern(id: []const u8) TestingExpectPattern {
 }
 
 fn writeTestingExpectMessage(
-    writer: *std.Io.Writer,
+    writer: *Io.Writer,
     context: []const u8,
     b: []const u8,
     y: []const u8,
@@ -411,7 +429,7 @@ fn writeTestingExpectMessage(
     try writer.print("{s}...)){s}", .{ d, r });
 }
 
-fn writeHighlightedStructInit(writer: *std.Io.Writer, code: []const u8, type_color: []const u8, dim: []const u8, reset: []const u8) !void {
+fn writeHighlightedStructInit(writer: *Io.Writer, code: []const u8, type_color: []const u8, dim: []const u8, reset: []const u8) !void {
     const yellow = "\x1b[33m";
     // Handle truncated case: "Type{" -> "Type{...}"
     const is_truncated = std.mem.endsWith(u8, code, "{");
@@ -474,153 +492,171 @@ fn writeHighlightedStructInit(writer: *std.Io.Writer, code: []const u8, type_col
 
 /// Generates a config struct with `enabled: bool` plus any extra fields.
 fn RuleConfig(comptime Extra: type, comptime enabled_by_default: bool) type {
-    const extra_fields = meta_compat.structFields(Extra);
+    const extra = @typeInfo(Extra).@"struct";
 
-    var field_names: [1 + extra_fields.len][:0]const u8 = undefined;
-    var field_types: [1 + extra_fields.len]type = undefined;
-    var field_attrs: [1 + extra_fields.len]std.lang.Type.Struct.FieldAttributes = undefined;
+    var config_names: [1 + extra.field_names.len][:0]const u8 = undefined;
+    var config_types: [1 + extra.field_names.len]type = undefined;
+    var config_attrs: [1 + extra.field_names.len]std.lang.Type.Struct.FieldAttributes = undefined;
 
     const default_enabled: bool = enabled_by_default;
-    field_names[0] = "enabled";
-    field_types[0] = bool;
-    field_attrs[0] = .{
+    config_names[0] = "enabled";
+    config_types[0] = bool;
+    config_attrs[0] = .{
         .default_value_ptr = @ptrCast(&default_enabled),
     };
 
-    for (extra_fields, 0..) |f, i| {
-        field_names[1 + i] = f.name;
-        field_types[1 + i] = f.type;
-        field_attrs[1 + i] = .{
-            .@"comptime" = f.is_comptime,
-            .@"align" = f.alignment,
-            .default_value_ptr = f.default_value_ptr,
+    for (
+        extra.field_names,
+        extra.field_types,
+        extra.field_attrs,
+        0..,
+    ) |name, FieldType, attrs, i| {
+        config_names[1 + i] = name;
+        config_types[1 + i] = FieldType;
+        config_attrs[1 + i] = .{
+            .@"comptime" = attrs.@"comptime",
+            .@"align" = attrs.@"align",
+            .default_value_ptr = attrs.default_value_ptr,
         };
     }
 
-    return @Struct(.auto, null, &field_names, &field_types, &field_attrs);
+    return @Struct(.auto, null, &config_names, &config_types, &config_attrs);
 }
 
 test "rule codes" {
-    try std.testing.expectEqualStrings("Z001", Rule.Z001.code());
+    try testing.expectEqualStrings("Z001", Rule.Z001.code());
 }
 
 test "Z017 recommends a coercion-preserving rewrite" {
-    var output: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    var output: Io.Writer.Allocating = .init(testing.allocator);
     defer output.deinit();
 
     try Rule.Z017.writeMessage(&output.writer, "allocThing()", false);
 
-    try std.testing.expectEqualStrings(
+    try testing.expectEqualStrings(
         "avoid try in return; hoist it to preserve payload coercion: `const value = try allocThing(); return value;`",
         output.written(),
     );
 }
 
 test "Z002 recommends valid fixes for named discards" {
-    var output: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    var output: Io.Writer.Allocating = .init(testing.allocator);
     defer output.deinit();
 
     try Rule.Z002.writeMessage(&output.writer, "_result", false);
 
-    try std.testing.expectEqualStrings(
+    try testing.expectEqualStrings(
         "initialized variable '_result' uses a named discard; rename it if used or write `_ = expression;` to discard the value",
         output.written(),
     );
 }
 
 test "Z003 includes the parser error" {
-    var output: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    var output: Io.Writer.Allocating = .init(testing.allocator);
     defer output.deinit();
 
     try Rule.Z003.writeMessage(&output.writer, "expected expression", false);
 
-    try std.testing.expectEqualStrings("parse error: expected expression", output.written());
+    try testing.expectEqualStrings("parse error: expected expression", output.written());
 }
 
 test "Z004 recommends preserving the declaration" {
-    var output: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    var output: Io.Writer.Allocating = .init(testing.allocator);
     defer output.deinit();
 
     try Rule.Z004.writeMessage(&output.writer, "point\x00Point", false);
 
-    try std.testing.expectEqualStrings(
+    try testing.expectEqualStrings(
         "prefer type annotation 'Point' with an anonymous initializer for 'point'; preserve the declaration kind, modifiers, and fields",
         output.written(),
     );
 }
 
 test "Z020 recommends the enclosing named struct" {
-    var output: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    var output: Io.Writer.Allocating = .init(testing.allocator);
     defer output.deinit();
 
     try Rule.Z020.writeMessage(&output.writer, "Widget", false);
 
-    try std.testing.expectEqualStrings("inline @This() in named struct; use 'Widget' instead", output.written());
+    try testing.expectEqualStrings("inline @This() in named struct; use 'Widget' instead", output.written());
 }
 
 test "Z020 recommends Self for an anonymous struct" {
-    var output: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    var output: Io.Writer.Allocating = .init(testing.allocator);
     defer output.deinit();
 
     try Rule.Z020.writeMessage(&output.writer, "", false);
 
-    try std.testing.expectEqualStrings("inline @This(); assign it to `const Self = @This();`", output.written());
+    try testing.expectEqualStrings("inline @This(); assign it to `const Self = @This();`", output.written());
 }
 
 test "Z021 includes both accepted aliases" {
-    var output: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    var output: Io.Writer.Allocating = .init(testing.allocator);
     defer output.deinit();
 
     try Rule.Z021.writeMessage(&output.writer, "Wrong\x00Config", false);
 
-    try std.testing.expectEqualStrings(
+    try testing.expectEqualStrings(
         "@This() alias 'Wrong' should match filename 'Config' or be 'Self'",
         output.written(),
     );
 }
 
 test "Z030 uses the receiver name" {
-    var output: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    var output: Io.Writer.Allocating = .init(testing.allocator);
     defer output.deinit();
 
     try Rule.Z030.writeMessage(&output.writer, "value\x00has early return before invalidation", false);
 
-    try std.testing.expectEqualStrings(
+    try testing.expectEqualStrings(
         "deinit should set value.* = undefined (has early return before invalidation)",
         output.written(),
     );
 }
 
 test "Z035 names the alias and the qualified path" {
-    var output: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    var output: Io.Writer.Allocating = .init(testing.allocator);
     defer output.deinit();
 
     try Rule.Z035.writeMessage(&output.writer, "testing\x00std.testing", false);
 
-    try std.testing.expectEqualStrings("use alias 'testing' instead of 'std.testing'", output.written());
+    try testing.expectEqualStrings("use alias 'testing' instead of 'std.testing'", output.written());
 }
 
 test "every rule documents itself" {
-    inline for (meta_compat.enumFields(Rule)) |field| {
-        const rule: Rule = @fromBackingInt(@intCast(field.value));
+    const info = @typeInfo(Rule).@"enum";
+    inline for (info.field_names, info.field_values) |name, value| {
+        const rule: Rule = @fromBackingInt(value);
         const meta = rule_docs.parseFrontmatter(rule.documentation());
 
-        try std.testing.expectEqualStrings(field.name, meta.rule orelse "");
-        try std.testing.expect(meta.title.len > 0);
+        try testing.expectEqualStrings(name, meta.rule orelse "");
+        try testing.expect(meta.title.len > 0);
 
         const enabled = meta.enabled orelse return error.MissingEnabledInFrontmatter;
-        try std.testing.expectEqual(rule.defaultEnabled(), enabled);
+        try testing.expectEqual(rule.defaultEnabled(), enabled);
     }
 }
 
 test "Z034 recommends writeAll for literal prints" {
-    var output: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    var output: Io.Writer.Allocating = .init(testing.allocator);
     defer output.deinit();
 
     try Rule.Z034.writeMessage(&output.writer, "", false);
 
-    try std.testing.expectEqualStrings(
+    try testing.expectEqualStrings(
         "print() has no format placeholders and empty args; use writeAll() instead",
+        output.written(),
+    );
+}
+
+test "Z038 recommends the explicit type" {
+    var output: Io.Writer.Allocating = .init(testing.allocator);
+    defer output.deinit();
+
+    try Rule.Z038.writeMessage(&output.writer, "foo\x00Foo", false);
+
+    try testing.expectEqualStrings(
+        "prefer type annotation 'Foo' with an anonymous method call for 'foo'",
         output.written(),
     );
 }
@@ -658,9 +694,9 @@ test "Z036 formats each specific testing assertion" {
     };
 
     for (cases) |tc| {
-        var output: std.Io.Writer.Allocating = .init(std.testing.allocator);
+        var output: Io.Writer.Allocating = .init(testing.allocator);
         defer output.deinit();
         try Rule.Z036.writeMessage(&output.writer, tc.context, false);
-        try std.testing.expectEqualStrings(tc.expected, output.written());
+        try testing.expectEqualStrings(tc.expected, output.written());
     }
 }
