@@ -6,9 +6,9 @@ const stdx = @import("stdx");
 const assert = std.debug.assert;
 const testing = std.testing;
 
-const backend = @import("crypto/backend.zig");
+const backend = @import("crypto");
 pub const Error = backend.x25519.Error;
-const entropy = @import("entropy.zig");
+const entropy = @import("crypto").entropy;
 
 pub const public_length = 32;
 pub const secret_length = 32;

@@ -8,8 +8,6 @@ fn developmentMode(b: *std.Build) !bool {
     return true;
 }
 const Build = std.Build;
-const Target = std.Target;
-const builtin = @import("builtin");
 const panic = std.debug.panic;
 
 const CryptoBackend = enum { auto, native, openssl, @"aws-lc", boringssl };
@@ -37,21 +35,36 @@ pub fn cryptoLibs(b: *Build) crypto_libs.Libraries {
     return crypto_libs.resolve(b);
 }
 
-fn nativeTarget() Target.Query {
-    var query: Target.Query = .{ .cpu_model = .native };
-    // Zig's native CPU detection reports generic under some Apple-Silicon Linux
-    // VMs despite /proc/cpuinfo exposing aes/pmull. For performance work that
-    // silently selects std.crypto's soft AES path, which is not a useful target.
-    if (builtin.cpu.arch == .aarch64 and builtin.os.tag == .linux) {
-        query.cpu_model = .{ .explicit = &Target.aarch64.cpu.apple_m1 };
+/// The same resolution pinned to one backend. A consumer whose C module links
+/// libcrypto itself uses this when its pkg-config path carries more than one
+/// family: an aws-lc build gets `libcrypto-awslc` even when OpenSSL's
+/// `libcrypto.pc` is also present.
+pub fn cryptoLibsFor(b: *Build, backend: crypto_libs.Backend) crypto_libs.Libraries {
+    return crypto_libs.resolveFor(b, backend);
+}
+
+/// The default target must be the host (#229). Zig's aarch64 Linux CPU
+/// detection uses the host's system registers; an explicit CPU model in
+/// `default_target` drops every feature the model lacks and can emit
+/// instructions the host does not implement. `-Dtarget` and `-Dcpu` stay the
+/// caller's choice.
+fn assertNativeTarget(b: *Build, target: Build.ResolvedTarget) void {
+    const user_selected = b.user_input_options.get("target") != null or
+        b.user_input_options.get("cpu") != null or
+        b.user_input_options.get("ofmt") != null or
+        b.user_input_options.get("dynamic-linker") != null;
+    if (!user_selected and !target.query.isNative()) {
+        panic(
+            "default build target is not native ({s}); pass -Dtarget/-Dcpu " ++
+                "explicitly to cross-compile",
+            .{target.result.cpu.model.name},
+        );
     }
-    return query;
 }
 
 pub fn build(b: *Build) !void {
-    const target = b.standardTargetOptions(.{
-        .default_target = nativeTarget(),
-    });
+    const target = b.standardTargetOptions(.{});
+    assertNativeTarget(b, target);
     const optimize = b.standardOptimizeOption(.{});
     const crypto_backend = b.option(
         CryptoBackend,
@@ -90,10 +103,17 @@ pub fn build(b: *Build) !void {
     // #223 — resolve the libcrypto family through pkg-config once: the aws-lc
     // packaging may name the modules `libcrypto-awslc`/`libssl-awslc`. The
     // native backend links no libcrypto, so it resolves nothing.
+    const libs_backend: crypto_libs.Backend = switch (crypto_backend) {
+        .auto => .auto,
+        .native => .auto, // unused: native links no libcrypto.
+        .openssl => .openssl,
+        .@"aws-lc" => .@"aws-lc",
+        .boringssl => .boringssl,
+    };
     const c_libs: ?crypto_libs.Libraries = if (native_crypto)
         null
     else
-        crypto_libs.resolve(b);
+        crypto_libs.resolveFor(b, libs_backend);
 
     // Fixed-capacity containers and memory scans. A production dependency:
     // the library imports it, so it is resolved before the consumer early
@@ -102,6 +122,13 @@ pub fn build(b: *Build) !void {
         .target = target,
         .optimize = optimize,
     });
+    const crypto_dep = b.dependency("crypto", .{
+        .target = target,
+        .optimize = optimize,
+        .crypto = crypto_backend,
+        .@"crypto-approved-only" = crypto_approved_only,
+    });
+    const crypto_mod = crypto_dep.module("crypto");
 
     const mod = b.addModule("tls", .{
         .root_source_file = b.path("src/root.zig"),
@@ -110,23 +137,11 @@ pub fn build(b: *Build) !void {
     });
     mod.addOptions("build_options", build_options);
     mod.addImport("stdx", stdx_dep.module("stdx"));
+    mod.addImport("crypto", crypto_mod);
     if (!native_crypto) {
         mod.link_libc = true;
         mod.linkSystemLibrary(c_libs.?.crypto, .{});
     }
-
-    // #145 — the deprecated @cImport blocks moved to translate-c wrapper
-    // headers. Auto and explicit libcrypto consumers still receive this
-    // module before the consumer early return. Native never creates it.
-    const c_modules: ?translate_c.Modules = if (native_crypto)
-        null
-    else
-        translate_c.addModules(b, .{
-            .target = target,
-            .optimize = optimize,
-            .libs = c_libs.?,
-        });
-    if (c_modules) |modules| mod.addImport("openssl_c", modules.openssl_c);
 
     // Library-only mirrors of the standalone integration build scripts. The
     // distribution smoke compiles each mirror from the fetched root package.
@@ -144,7 +159,14 @@ pub fn build(b: *Build) !void {
             .optimize = optimize,
         });
         std_mod.addImport("tls", mod);
-        std_mod.link_libc = true;
+        // One PEM-to-`Bundle` decoder for both transports: tls-std's trust-store
+        // walk delegates the decode to tls-nonblocking's `anchors`.
+        std_mod.addImport("tls_nonblocking", nonblocking_mod);
+        // `trust_store.zig` calls `Certificate.Bundle.rescan` only on macOS and
+        // Mac Catalyst; Linux reads PEM files itself, so only those targets
+        // need libc (#254).
+        std_mod.link_libc = target.result.os.tag == .macos or
+            target.result.os.tag == .maccatalyst;
 
         const ktls_mod = b.addModule("tls_ktls", .{
             .root_source_file = b.path("integrations/tls-ktls/src/root.zig"),
@@ -152,7 +174,86 @@ pub fn build(b: *Build) !void {
             .optimize = optimize,
         });
         ktls_mod.addImport("tls", mod);
-        ktls_mod.link_libc = true;
+        // tls-ktls is Linux-only and reaches the kernel through std.os.linux
+        // syscalls, so it needs no libc (#254).
+    }
+
+    // C ABI library (-Dcapi) (#30).
+    // Produces libbaskingspot_tls.a (static) from src/capi.zig. Consumers link a compatible
+    // libcrypto-family library. Installs include/baskingspot_tls.h alongside. Behind the
+    // option so default builds are unaffected.
+    //
+    // It sits before the dependency-consumer early return: a consumer that
+    // compiles C against the published header asks for this artifact through
+    // Dependency.artifact, so it must exist in a dependency build. Everything
+    // below this point is development graph a consumer never links.
+    if (capi) {
+        const capi_mod = b.createModule(.{
+            .root_source_file = b.path("src/capi.zig"),
+            .target = target,
+            .optimize = optimize,
+        });
+        capi_mod.addOptions("build_options", build_options);
+        capi_mod.addImport("stdx", stdx_dep.module("stdx"));
+        capi_mod.addImport("crypto", crypto_mod);
+        capi_mod.link_libc = true;
+
+        // Zig 0.17's system-library search is paths-first and stops at the
+        // module's own library paths, so the C ABI build must name libcrypto's
+        // directory. pkg-config is the source of truth in the shell.
+        const libdir_output = b.run(&.{ "pkg-config", "--variable=libdir", c_libs.?.crypto });
+        const libdir = std.mem.trim(u8, libdir_output, " \t\r\n");
+        if (libdir.len == 0) panic("libcrypto pkg-config libdir is empty", .{});
+        capi_mod.addLibraryPath(.{ .cwd_relative = libdir });
+
+        const crypto_cflags = b.run(&.{ "pkg-config", "--cflags-only-I", c_libs.?.crypto });
+        var include_flags = std.mem.tokenizeAny(u8, crypto_cflags, " \t\r\n");
+        var include_count: usize = 0;
+        while (include_flags.next()) |flag| {
+            const include_dir: []const u8 = if (std.mem.eql(u8, flag, "-I"))
+                include_flags.next() orelse panic("pkg-config returned -I without a path", .{})
+            else if (std.mem.startsWith(u8, flag, "-I"))
+                flag[2..]
+            else
+                panic("unexpected pkg-config --cflags-only-I output: {s}", .{flag});
+            if (include_dir.len == 0) panic("pkg-config returned an empty include path", .{});
+            capi_mod.addSystemIncludePath(.{ .cwd_relative = include_dir });
+            include_count += 1;
+        }
+        if (include_count == 0) {
+            const includedir_output = b.run(&.{
+                "pkg-config", "--variable=includedir", c_libs.?.crypto,
+            });
+            const include_dir = std.mem.trim(u8, includedir_output, " \t\r\n");
+            if (include_dir.len == 0) panic("libcrypto pkg-config includedir is empty", .{});
+            capi_mod.addSystemIncludePath(.{ .cwd_relative = include_dir });
+        }
+
+        const baskingspot_tls_lib = b.addLibrary(.{
+            .name = "baskingspot_tls",
+            .root_module = capi_mod,
+            .linkage = .static,
+        });
+        // The self-hosted ELF archiver (the default for Debug) can emit
+        // truncated/malformed archives in some CI environments even for a
+        // clean single-object .a (ziglang/zig#25129). Using the LLVM toolchain
+        // routes archiving through llvm-ar, which produces a well-formed
+        // archive. Local builds never reproduced the bug; this guards CI.
+        baskingspot_tls_lib.use_llvm = true;
+        const install_lib = b.addInstallArtifact(baskingspot_tls_lib, .{});
+        const install_header = b.addInstallFile(
+            b.path("include/baskingspot_tls.h"),
+            "include/baskingspot_tls.h",
+        );
+
+        const capi_step = b.step("capi", "Build the C ABI library (libbaskingspot_tls.a)");
+        capi_step.dependOn(&install_lib.step);
+        capi_step.dependOn(&install_header.step);
+
+        // Also wire into the default install step so `zig build -Dcapi` alone
+        // produces the artifacts without needing a named step.
+        b.getInstallStep().dependOn(&install_lib.step);
+        b.getInstallStep().dependOn(&install_header.step);
     }
 
     // Dependency consumers need only the exported modules. Keeping the
@@ -161,8 +262,21 @@ pub fn build(b: *Build) !void {
 
     if (!(try developmentMode(b))) return;
 
+    // tls's test and benchmark harnesses own their C imports separately from
+    // the provider package. Native never creates them.
+    const c_modules: ?translate_c.Modules = if (native_crypto)
+        null
+    else
+        translate_c.addModules(b, .{
+            .target = target,
+            .optimize = optimize,
+            .libs = c_libs.?,
+        });
+
     if (native_crypto) {
-        const testingx_dep = b.lazyDependency("testingx", .{ .target = target });
+        const testingx_dep: ?*Build.Dependency = b.dependencyLazy("testingx", .{
+            .target = target,
+        }) catch null;
         const native_test_mod = b.createModule(.{
             .root_source_file = b.path("src/test_native.zig"),
             .target = target,
@@ -170,6 +284,7 @@ pub fn build(b: *Build) !void {
         });
         native_test_mod.addOptions("build_options", build_options);
         native_test_mod.addImport("stdx", stdx_dep.module("stdx"));
+        native_test_mod.addImport("crypto", crypto_mod);
         const native_core_test_mod = b.createModule(.{
             .root_source_file = b.path("src/test_native_core.zig"),
             .target = target,
@@ -177,11 +292,21 @@ pub fn build(b: *Build) !void {
         });
         native_core_test_mod.addOptions("build_options", build_options);
         native_core_test_mod.addImport("stdx", stdx_dep.module("stdx"));
+        native_core_test_mod.addImport("crypto", crypto_mod);
+        const native_interop_test_mod = b.createModule(.{
+            .root_source_file = b.path("src/test_native_interop.zig"),
+            .target = target,
+            .optimize = optimize,
+        });
+        native_interop_test_mod.addOptions("build_options", build_options);
+        native_interop_test_mod.addImport("stdx", stdx_dep.module("stdx"));
+        native_interop_test_mod.addImport("crypto", crypto_mod);
         var fixtures_mod: ?*Build.Module = null;
         if (testingx_dep) |dep| {
             const testingx_mod = dep.module("testingx");
             native_test_mod.addImport("testingx", testingx_mod);
             native_core_test_mod.addImport("testingx", testingx_mod);
+            native_interop_test_mod.addImport("testingx", testingx_mod);
             const fixtures = b.createModule(.{
                 .root_source_file = b.path("tests/fixtures/fixtures.zig"),
                 .target = target,
@@ -190,11 +315,13 @@ pub fn build(b: *Build) !void {
             fixtures.addImport("testingx", testingx_mod);
             native_test_mod.addImport("fixtures", fixtures);
             native_core_test_mod.addImport("fixtures", fixtures);
+            native_interop_test_mod.addImport("fixtures", fixtures);
             fixtures_mod = fixtures;
         }
         tests.addNativeSteps(b, .{
             .test_mod = native_test_mod,
             .core_test_mod = native_core_test_mod,
+            .interop_test_mod = native_interop_test_mod,
             .fuzz = fuzz_mode,
             .testingx = testingx_dep,
         });
@@ -204,6 +331,14 @@ pub fn build(b: *Build) !void {
                 .optimize = optimize,
                 .tls_mod = mod,
                 .fixtures_mod = fixtures,
+            });
+            bench_mod.addNativeSteps(b, .{
+                .target = target,
+                .tls_mod = mod,
+                .crypto_mod = crypto_mod,
+                .build_options = build_options,
+                .fixtures_mod = fixtures,
+                .stdx_mod = stdx_dep.module("stdx"),
             });
         }
         return;
@@ -219,17 +354,18 @@ pub fn build(b: *Build) !void {
     test_mod.addOptions("build_options", build_options);
     test_mod.link_libc = true;
     test_mod.linkSystemLibrary(libs.crypto, .{});
-    test_mod.addImport("openssl_c", modules.openssl_c);
     test_mod.addImport("stdx", stdx_dep.module("stdx"));
+    test_mod.addImport("crypto", crypto_mod);
+    test_mod.addImport("openssl_c", modules.openssl_c);
 
     // testingx: plain-text test runner, benchmark harness, and comptime
     // fixtures. Lazy — only fetched when a development step is built, not
     // when consumers use tls as a library dependency.
-    const testingx_dep = b.lazyDependency("testingx", .{
+    const testingx_dep: ?*Build.Dependency = b.dependencyLazy("testingx", .{
         // testingx declares no `optimize` option; the module is compiled at
         // the optimize mode of whatever artifact imports it.
         .target = target,
-    });
+    }) catch null;
     const testingx_mod = if (testingx_dep) |dep| dep.module("testingx") else null;
     if (testingx_mod) |tm| test_mod.addImport("testingx", tm);
 
@@ -277,9 +413,11 @@ pub fn build(b: *Build) !void {
     bench_mod.addSteps(b, .{
         .target = target,
         .tls_mod = mod,
+        .crypto_mod = crypto_mod,
         .c_mod = c_mod,
         .c_ssl_mod = c_ssl_mod,
         .openssl_c = modules.openssl_c,
+        .openssl_ssl = modules.openssl_ssl,
         .build_options = build_options,
         .fixtures_mod = fixtures_mod,
         .stdx_mod = stdx_dep.module("stdx"),
@@ -292,79 +430,4 @@ pub fn build(b: *Build) !void {
         .tls_mod = mod,
         .fixtures_mod = fixtures_mod,
     });
-
-    // C ABI library (-Dcapi)
-    // Produces libbaskingspot_tls.a (static) from src/capi.zig. Consumers link a compatible
-    // libcrypto-family library. Installs include/baskingspot_tls.h alongside. Behind the
-    // option so default builds are unaffected. #30.
-    if (capi) {
-        const capi_mod = b.createModule(.{
-            .root_source_file = b.path("src/capi.zig"),
-            .target = target,
-            .optimize = optimize,
-        });
-        capi_mod.addOptions("build_options", build_options);
-        // capi.zig imports root.zig relatively, so it compiles the crypto
-        // tree (and c_openssl.zig) within itself (#145).
-        capi_mod.addImport("openssl_c", modules.openssl_c);
-        capi_mod.addImport("stdx", stdx_dep.module("stdx"));
-        capi_mod.link_libc = true;
-
-        // Zig 0.17's system-library search is paths-first and stops at the
-        // module's own library paths, so the C ABI build must name libcrypto's
-        // directory. pkg-config is the source of truth in the shell.
-        const libdir_output = b.run(&.{ "pkg-config", "--variable=libdir", libs.crypto });
-        const libdir = std.mem.trim(u8, libdir_output, " \t\r\n");
-        if (libdir.len == 0) panic("libcrypto pkg-config libdir is empty", .{});
-        capi_mod.addLibraryPath(.{ .cwd_relative = libdir });
-
-        const crypto_cflags = b.run(&.{ "pkg-config", "--cflags-only-I", libs.crypto });
-        var include_flags = std.mem.tokenizeAny(u8, crypto_cflags, " \t\r\n");
-        var include_count: usize = 0;
-        while (include_flags.next()) |flag| {
-            const include_dir: []const u8 = if (std.mem.eql(u8, flag, "-I"))
-                include_flags.next() orelse panic("pkg-config returned -I without a path", .{})
-            else if (std.mem.startsWith(u8, flag, "-I"))
-                flag[2..]
-            else
-                panic("unexpected pkg-config --cflags-only-I output: {s}", .{flag});
-            if (include_dir.len == 0) panic("pkg-config returned an empty include path", .{});
-            capi_mod.addSystemIncludePath(.{ .cwd_relative = include_dir });
-            include_count += 1;
-        }
-        if (include_count == 0) {
-            const includedir_output = b.run(&.{
-                "pkg-config", "--variable=includedir", libs.crypto,
-            });
-            const include_dir = std.mem.trim(u8, includedir_output, " \t\r\n");
-            if (include_dir.len == 0) panic("libcrypto pkg-config includedir is empty", .{});
-            capi_mod.addSystemIncludePath(.{ .cwd_relative = include_dir });
-        }
-
-        const baskingspot_tls_lib = b.addLibrary(.{
-            .name = "baskingspot_tls",
-            .root_module = capi_mod,
-            .linkage = .static,
-        });
-        // The self-hosted ELF archiver (the default for Debug) can emit
-        // truncated/malformed archives in some CI environments even for a
-        // clean single-object .a (ziglang/zig#25129). Using the LLVM toolchain
-        // routes archiving through llvm-ar, which produces a well-formed
-        // archive. Local builds never reproduced the bug; this guards CI.
-        baskingspot_tls_lib.use_llvm = true;
-        const install_lib = b.addInstallArtifact(baskingspot_tls_lib, .{});
-        const install_header = b.addInstallFile(
-            b.path("include/baskingspot_tls.h"),
-            "include/baskingspot_tls.h",
-        );
-
-        const capi_step = b.step("capi", "Build the C ABI library (libbaskingspot_tls.a)");
-        capi_step.dependOn(&install_lib.step);
-        capi_step.dependOn(&install_header.step);
-
-        // Also wire into the default install step so `zig build -Dcapi` alone
-        // produces the artifacts without needing a named step.
-        b.getInstallStep().dependOn(&install_lib.step);
-        b.getInstallStep().dependOn(&install_header.step);
-    }
 }

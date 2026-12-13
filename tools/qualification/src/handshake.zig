@@ -34,12 +34,14 @@ fn handshakeOnce(io: std.Io) !void {
         .alpn_protocols = &.{"h2"},
     });
     defer client.deinit();
-    var server: tls.ServerHandshake = .init(.{ .alpn_protocols = &.{"h2"} }, .{
+    var server: tls.ServerHandshake = .init(.{
+        .alpn_protocols = &.{"h2"},
+        .credentials = .{ .single = try .init(.init(&.{cert_der}), signer_api) },
+    }, .{
         .keypairs = try .init(server_keypair),
         .random = server_random,
     });
     defer server.deinit();
-    try server.setCredentials(&.{cert_der}, signer_api);
 
     var client_out: tls.ClientHandshake.OutBuffer = .empty;
     var server_out: tls.ServerHandshake.OutBuffer = .empty;

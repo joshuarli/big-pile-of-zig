@@ -559,14 +559,14 @@ pub const Role = enum {
     Server,
 };
 
-fn sessionType(role: Role) type {
+fn SessionType(role: Role) type {
     return switch (role) {
         .Client => ClientSession,
         .Server => ServerSession,
     };
 }
 
-fn eventCodeType(role: Role) type {
+fn EventCodeType(role: Role) type {
     return switch (role) {
         .Client => SshzClientEventCodes,
         .Server => SshzServerEventCodes,
@@ -877,7 +877,7 @@ pub const SshzServerEventCodes = union(enum) {
 
 pub fn SshzEvent(role: Role) type {
     return union(enum) {
-        Event: eventCodeType(role),
+        Event: EventCodeType(role),
         ReadyToConsume: usize,
         ReadyToProduce: usize,
         ReadyToConsumeAndProduce: struct { consume: usize, produce: usize },
@@ -889,7 +889,7 @@ pub fn IoAction(role: Role) type {
     return union(enum) {
         Producing: usize,
         Consuming: usize,
-        Eventing: eventCodeType(role),
+        Eventing: EventCodeType(role),
     };
 }
 
@@ -936,7 +936,7 @@ pub fn SshzImpl(role: Role) type {
 
         const ChannelRequestStatus = @import("client_session.zig").ExecRequestStatus;
 
-        session: sessionType(role),
+        session: SessionType(role),
         iostate_rd: IoState(role),
         iostate_wr: IoState(role),
 
@@ -974,7 +974,7 @@ pub fn SshzImpl(role: Role) type {
         ) !Self {
             try limits.validate();
             return Self{
-                .session = try sessionType(role).initWithLimits(rand, username, allocator, limits),
+                .session = try SessionType(role).initWithLimits(rand, username, allocator, limits),
                 .rd_nbytes = 0,
                 .rd_off = 0,
                 .wr_nbytes = 0,
@@ -1408,7 +1408,7 @@ pub fn SshzImpl(role: Role) type {
         }
 
         // for session use
-        pub fn requestEvent(self: *Self, code: eventCodeType(role), next_state: Protocol.IoSessionState) void {
+        pub fn requestEvent(self: *Self, code: EventCodeType(role), next_state: Protocol.IoSessionState) void {
             if (code == .EndSession) self.session.endSessionRequests();
             self.iostate_wr = .{ .Active = .{
                 .action = .{ .Eventing = code },
@@ -1452,7 +1452,7 @@ pub fn SshzImpl(role: Role) type {
             }
         }
 
-        pub fn clearEvent(self: *Self, clearEventCode: eventCodeType(role)) SshzError!void {
+        pub fn clearEvent(self: *Self, clearEventCode: EventCodeType(role)) SshzError!void {
             TRACE(.Debug, "clearEvent tag={s}", .{@tagName(clearEventCode)});
 
             switch (self.iostate_wr) {

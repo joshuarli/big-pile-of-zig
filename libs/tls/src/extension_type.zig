@@ -3,7 +3,6 @@
 //! RFC 8446 §4.2 and related extension RFCs.
 
 const std = @import("std");
-const compat = @import("compat.zig");
 const testing = std.testing;
 
 const memx = @import("memx.zig");
@@ -51,6 +50,7 @@ const reserved_types = [_]u16{
     0x000a, // supported_groups
     0x000d, // signature_algorithms
     0x0010, // alpn
+    0x001c, // record_size_limit
     0x0029, // pre_shared_key
     0x002b, // supported_versions
     0x002d, // psk_key_exchange_modes
@@ -194,7 +194,7 @@ pub const ExtensionType = enum(u16) {
     _,
 
     pub fn isGrease(self: ExtensionType) bool {
-        const value = compat.enumToInt(self);
+        const value = @backingInt(self);
         return (value & 0x0f0f) == 0x0a0a and (value >> 8) == (value & 0xff);
     }
 };
@@ -237,10 +237,10 @@ test "rejectDuplicateExtensions: accepts distinct extension types" {
 // RFC 8446 §4.2 — extension blocks are vectors of type/length/value entries.
 // RFC 8701 §2 — GREASE values reserve code points of the form 0x?a?a.
 test "ExtensionType.isGrease: detects reserved GREASE extension code points" {
-    const grease_0a: ExtensionType = compat.enumFromInt(ExtensionType, 0x0a0a);
-    const grease_1a: ExtensionType = compat.enumFromInt(ExtensionType, 0x1a1a);
-    const grease_fa: ExtensionType = compat.enumFromInt(ExtensionType, 0xfafa);
-    const unknown: ExtensionType = compat.enumFromInt(ExtensionType, 0x5a5b);
+    const grease_0a: ExtensionType = @fromBackingInt(0x0a0a);
+    const grease_1a: ExtensionType = @fromBackingInt(0x1a1a);
+    const grease_fa: ExtensionType = @fromBackingInt(0xfafa);
+    const unknown: ExtensionType = @fromBackingInt(0x5a5b);
     try testing.expect(grease_0a.isGrease());
     try testing.expect(grease_1a.isGrease());
     try testing.expect(grease_fa.isGrease());

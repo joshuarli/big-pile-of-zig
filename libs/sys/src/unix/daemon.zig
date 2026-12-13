@@ -7,27 +7,27 @@ const std = @import("std");
 pub const Signal = struct { name: []const u8, number: u8 };
 
 pub const signals = [_]Signal{
-    .{ .name = "HUP", .number = 1 },
-    .{ .name = "INT", .number = 2 },
-    .{ .name = "QUIT", .number = 3 },
-    .{ .name = "ILL", .number = 4 },
-    .{ .name = "TRAP", .number = 5 },
-    .{ .name = "ABRT", .number = 6 },
-    .{ .name = "BUS", .number = 7 },
-    .{ .name = "FPE", .number = 8 },
-    .{ .name = "KILL", .number = 9 },
-    .{ .name = "USR1", .number = 10 },
-    .{ .name = "SEGV", .number = 11 },
-    .{ .name = "USR2", .number = 12 },
-    .{ .name = "PIPE", .number = 13 },
-    .{ .name = "ALRM", .number = 14 },
-    .{ .name = "TERM", .number = 15 },
-    .{ .name = "CHLD", .number = 17 },
-    .{ .name = "CONT", .number = 18 },
-    .{ .name = "STOP", .number = 19 },
-    .{ .name = "TSTP", .number = 20 },
-    .{ .name = "TTIN", .number = 21 },
-    .{ .name = "TTOU", .number = 22 },
+    .{ .name = "HUP", .number = @intFromEnum(std.posix.SIG.HUP) },
+    .{ .name = "INT", .number = @intFromEnum(std.posix.SIG.INT) },
+    .{ .name = "QUIT", .number = @intFromEnum(std.posix.SIG.QUIT) },
+    .{ .name = "ILL", .number = @intFromEnum(std.posix.SIG.ILL) },
+    .{ .name = "TRAP", .number = @intFromEnum(std.posix.SIG.TRAP) },
+    .{ .name = "ABRT", .number = @intFromEnum(std.posix.SIG.ABRT) },
+    .{ .name = "BUS", .number = @intFromEnum(std.posix.SIG.BUS) },
+    .{ .name = "FPE", .number = @intFromEnum(std.posix.SIG.FPE) },
+    .{ .name = "KILL", .number = @intFromEnum(std.posix.SIG.KILL) },
+    .{ .name = "USR1", .number = @intFromEnum(std.posix.SIG.USR1) },
+    .{ .name = "SEGV", .number = @intFromEnum(std.posix.SIG.SEGV) },
+    .{ .name = "USR2", .number = @intFromEnum(std.posix.SIG.USR2) },
+    .{ .name = "PIPE", .number = @intFromEnum(std.posix.SIG.PIPE) },
+    .{ .name = "ALRM", .number = @intFromEnum(std.posix.SIG.ALRM) },
+    .{ .name = "TERM", .number = @intFromEnum(std.posix.SIG.TERM) },
+    .{ .name = "CHLD", .number = @intFromEnum(std.posix.SIG.CHLD) },
+    .{ .name = "CONT", .number = @intFromEnum(std.posix.SIG.CONT) },
+    .{ .name = "STOP", .number = @intFromEnum(std.posix.SIG.STOP) },
+    .{ .name = "TSTP", .number = @intFromEnum(std.posix.SIG.TSTP) },
+    .{ .name = "TTIN", .number = @intFromEnum(std.posix.SIG.TTIN) },
+    .{ .name = "TTOU", .number = @intFromEnum(std.posix.SIG.TTOU) },
 };
 
 pub const Error = error{ UnknownSignal, UncatchableSignal, DuplicateSignal, OutOfMemory };
@@ -46,12 +46,17 @@ pub fn signalName(name: []const u8) ?[]const u8 {
     return null;
 }
 
+pub fn capturable(number: u8) bool {
+    return number > 0 and number < 64 and number != @intFromEnum(std.posix.SIG.KILL) and
+        number != @intFromEnum(std.posix.SIG.STOP) and number != @intFromEnum(std.posix.SIG.CHLD);
+}
+
 pub fn setup(alloc: std.mem.Allocator, names: []const []const u8) Error![]u8 {
     const numbers = try alloc.alloc(u8, names.len);
     errdefer alloc.free(numbers);
     for (names, 0..) |name, index| {
         const number = signalNumber(name) orelse return error.UnknownSignal;
-        if (number == 9 or number == 19 or number == 17) return error.UncatchableSignal;
+        if (!capturable(number)) return error.UncatchableSignal;
         for (numbers[0..index]) |previous| {
             if (previous == number) return error.DuplicateSignal;
         }

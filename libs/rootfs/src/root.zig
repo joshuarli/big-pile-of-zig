@@ -8,7 +8,7 @@
 //! modules act on those same descriptors, so xattrs, ACLs and sparse extents
 //! address the inode the rooted layer checked.
 pub const confine = @import("confine.zig");
-pub const Root = @import("rooted.zig").Root;
+pub const Root = @import("Rooted.zig").Root;
 /// Collects inode metadata from a descriptor without another pathname lookup.
 pub const observeDescriptor = @import("sysstat.zig").observeDescriptor;
 pub const publication = @import("publication.zig");

@@ -103,7 +103,8 @@ pub const MaskedSuffix = struct {
 
     /// Create a masked suffix from a byte slice (1-4 bytes)
     pub fn init(suffix: []const u8) MaskedSuffix {
-        std.debug.assert(suffix.len >= 1 and suffix.len <= 4);
+        std.debug.assert(suffix.len >= 1);
+        std.debug.assert(suffix.len <= 4);
 
         // Shift suffix bytes to align with the end of the u32
         const shift: u5 = @intCast((4 - suffix.len) * 8);
@@ -127,7 +128,8 @@ pub const MaskedSuffix = struct {
     /// Create a masked suffix from a precomputed u32 value and length.
     /// The raw_value should have suffix bytes in the LOW positions (as stored in SingleSuffixMatcher).
     pub fn initFromU32(raw_value: u32, len: u8) MaskedSuffix {
-        std.debug.assert(len >= 1 and len <= 4);
+        std.debug.assert(len >= 1);
+        std.debug.assert(len <= 4);
 
         const shift: u5 = @intCast((4 - len) * 8);
         const base_mask: u32 = switch (len) {
@@ -286,7 +288,8 @@ pub const SingleSuffixMatcher = struct {
     suffix_byte: u8,
 
     pub fn init(ext: []const u8) SingleSuffixMatcher {
-        std.debug.assert(ext.len > 0 and ext.len <= 4);
+        std.debug.assert(ext.len > 0);
+        std.debug.assert(ext.len <= 4);
 
         var ext_u32: u32 = 0;
         const ext_len: u8 = @intCast(ext.len);

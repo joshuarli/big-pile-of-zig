@@ -74,9 +74,12 @@ fn serverRun(ctx: *ServerCtx) !void {
     var random: tls.Random = undefined;
     io.random(&random.data);
 
+    var signer: tls.signature.PrivateKey = try .fromP256Scalar(scalar[0..32]);
+    defer signer.deinit();
     var hs: tls.ServerHandshake = .init(
         .{
             .alpn_protocols = &.{alpn},
+            .credentials = .{ .single = try .init(.init(&.{cert_der}), signer.signer()) },
         },
         .{
             .keypairs = try .init(ctx.keypair),
@@ -84,10 +87,6 @@ fn serverRun(ctx: *ServerCtx) !void {
         },
     );
     defer hs.deinit();
-
-    var signer: tls.signature.PrivateKey = try .fromP256Scalar(scalar[0..32]);
-    defer signer.deinit();
-    try hs.setCredentials(&.{cert_der}, signer.signer());
 
     var storage: tls.RecordBuffer.Storage = .empty;
     var rb: tls.RecordBuffer = .init(&storage.buffer);
@@ -109,7 +108,10 @@ fn serverRun(ctx: *ServerCtx) !void {
                     }
                 },
                 .none => {},
+                // A ticket is server-issued (RFC 8446 §4.6.1); this is the
+                // server handshake loop.
                 .application_data, .closed, .key_update => return error.UnexpectedDuringHandshake,
+                .new_session_ticket => return error.UnexpectedDuringHandshake,
             }
         }
     }
@@ -148,6 +150,8 @@ fn serverRun(ctx: *ServerCtx) !void {
                         hs.completeWrite();
                     }
                 },
+                // A ticket is server-issued (RFC 8446 §4.6.1); this is not.
+                .new_session_ticket => return error.UnexpectedServerEvent,
                 .none => {},
             }
         }
@@ -182,7 +186,7 @@ fn clientRun(io: Io, client_keypair: tls.x25519.KeyPair, actual_port: u16) !void
 
     try sendAll(&ring, stream.socket.handle, try hs.start(&out.buffer));
     hs.completeWrite();
-    print("[client] ClientHello sent → state={s}\n", .{@tagName(hs.state)});
+    print("[client] ClientHello sent → state={s}\n", .{@tagName(hs.state())});
 
     while (!hs.isConnected()) {
         const n = try recvIntoRecordBuffer(&ring, stream.socket.handle, &rb);

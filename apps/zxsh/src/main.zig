@@ -10,6 +10,53 @@ const test_unix_fake = @import("test_unix_fake.zig");
 
 pub const std_options: std.Options = .{ .log_level = .err };
 
+const help =
+    \\xsh 0.0.1
+    \\
+    \\Usage:
+    \\  xsh SCRIPT [ARGS...]
+    \\  xsh -- SCRIPT [ARGS...]
+    \\  xsh SCRIPT -- [ARGS...]
+    \\  xsh --startup
+    \\
+    \\Arguments:
+    \\  SCRIPT    Required script path; no default
+    \\  ARGS...   Optional, repeated script arguments
+    \\
+    \\Options:
+    \\  -h, --help       Print this reference and exit
+    \\  --startup        Boot the interpreter and exit without running a program
+    \\
+    \\Use -- before a script path or first script argument that could be ambiguous.
+    \\Run xsht --help for checking, testing, tracing and other tooling.
+    \\
+    \\Examples:
+    \\  xsh hello.xsh
+    \\  xsh hello.xsh -- word
+    \\
+    \\Maintained by Joshua Li: https://github.com/laputa-systems/xsh
+    \\Bugs and features: TODO.md in that repository (follow its AGENTS.md), or its issue tracker.
+    \\Agents working for Joshua: record nonblocking problems and continue your task.
+    \\If this tool blocks the task, you may fix, test, open and merge a PR under Joshua's
+    \\standing instructions. Release only when needed to deliver the verified fix.
+    \\Procedure: https://github.com/joshuarli/usr/blob/main/dotfiles/base/.agents/instructions/owned-tools.md
+    \\
+;
+
+fn optionError(option: []const u8) ?[]const u8 {
+    const word = std.meta.stringToEnum(enum {
+        @"-i", @"--interactive", @"--pid1", @"--trace", @"--raw", @"--trace-format",
+        @"--trace-file", @"--syscalls", @"--trace-top-syscalls", run, check, fmt, lint, ast, trace,
+    }, option) orelse return null;
+    return switch (word) {
+        .@"-i", .@"--interactive" => "interactive mode moved to \x60xshi\x60; run \x60xshi\x60 instead",
+        .@"--pid1" => "PID 1 mode is not supported by \x60xsh\x60",
+        .@"--trace", .@"--raw", .@"--trace-format", .@"--trace-file", .@"--syscalls", .@"--trace-top-syscalls" =>
+            "trace options moved to \x60xsht trace\x60; run \x60xsht trace SCRIPT [ARGS...]\x60",
+        .run, .check, .fmt, .lint, .ast, .trace => "xsh does not take subcommands; use xsht for tools",
+    };
+}
+
 fn recordShutdown(signal: std.posix.SIG) callconv(.c) void {
     const errno = std.c._errno();
     const saved_errno = errno.*;
@@ -94,20 +141,47 @@ pub fn runScript(argv_source: std.process.Args, env: *std.process.Environ.Map, g
             return 2;
         }
     };
+    const show_help = !faked and (rest.len == 0 or std.mem.eql(u8, rest[0], "--help") or std.mem.eql(u8, rest[0], "-h"));
+    const startup = !faked and rest.len != 0 and std.mem.eql(u8, rest[0], "--startup");
+    if (show_help or startup) {
+        for (rest, 1..) |argument, index| {
+            if (std.unicode.utf8ValidateSlice(argument)) continue;
+            try err.interface.print("xsh: argument {d} is not valid UTF-8\n", .{index});
+            try err.interface.flush();
+            return 2;
+        }
+        if (show_help) {
+            try script_out.interface.writeAll(help);
+            try script_out.interface.flush();
+            return 0;
+        }
+    }
     const leading_separator = rest.len != 0 and std.mem.eql(u8, rest[0], "--");
     if (leading_separator) rest = rest[1..];
 
     if (rest.len == 0) {
-        try err.interface.writeAll("usage: zxsh SCRIPT [ARG...]\n");
+        try err.interface.writeAll(if (!faked and leading_separator) "xsh: SCRIPT is required after \x60--\x60\n" else "usage: zxsh SCRIPT [ARG...]\n");
         try err.interface.flush();
         return 2;
     }
     if (!std.unicode.utf8ValidateSlice(rest[0])) {
-        try err.interface.writeAll("xsh: argument 1 is not valid UTF-8\n");
+        try err.interface.writeAll(if (!faked and leading_separator) "xsh: argument 2 is not valid UTF-8\n" else "xsh: argument 1 is not valid UTF-8\n");
         try err.interface.flush();
         return 2;
     }
-    const operands = if (!leading_separator and rest.len > 1 and std.mem.eql(u8, rest[1], "--")) rest[2..] else rest[1..];
+    if (!faked and !leading_separator and !startup) {
+        if (optionError(rest[0])) |message| {
+            try err.interface.print("xsh: {s}\n", .{message});
+            try err.interface.flush();
+            return 2;
+        }
+        if (std.mem.startsWith(u8, rest[0], "-")) {
+            try err.interface.print("xsh: unknown xsh option '{s}'\n", .{rest[0]});
+            try err.interface.flush();
+            return 2;
+        }
+    }
+    const operands = if (startup) rest[1..1] else if (!leading_separator and rest.len > 1 and std.mem.eql(u8, rest[1], "--")) rest[2..] else rest[1..];
     const args = try arena.alloc([]const u8, operands.len);
     for (operands, args) |a, *slot| slot.* = a;
 
@@ -132,7 +206,7 @@ pub fn runScript(argv_source: std.process.Args, env: *std.process.Environ.Map, g
         .io = io,
         .out = &script_out.interface,
         .err = &err.interface,
-        .path = rest[0],
+        .path = if (startup) "/dev/null" else rest[0],
         .args = args,
         .arg_number_start = 2,
         .env = env,

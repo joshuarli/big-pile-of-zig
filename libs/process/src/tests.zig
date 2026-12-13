@@ -78,6 +78,22 @@ test "concurrent spawns leave each thread's signal mask as it was" {
     try testing.expect(!termBlocked());
 }
 
+test "released pid retains its exit status for the caller" {
+    var child = try process.Child.spawn(testing.allocator, testing.io, .{
+        .argv = &.{ "/bin/sh", "-c", "exit 23" },
+    });
+    const pid = child.releasePid(testing.io);
+    var raw: c_int = 0;
+    while (true) {
+        const rc = c.waitpid(pid, &raw, 0);
+        if (rc < 0 and c.errno(rc) == .INTR) continue;
+        try testing.expectEqual(pid, rc);
+        break;
+    }
+    try testing.expect(c.W.IFEXITED(@bitCast(raw)));
+    try testing.expectEqual(@as(u32, 23), c.W.EXITSTATUS(@bitCast(raw)));
+}
+
 test "spawn reports exit status and captured streams" {
     const io = testing.io;
     var child = try process.Child.spawn(testing.allocator, io, .{

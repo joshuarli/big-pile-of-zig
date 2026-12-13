@@ -216,7 +216,7 @@ pub const PipelineStage = enum {
         };
     }
 };
-pub const AggregateStage = enum { sum, min, max, first };
+pub const AggregateStage = enum { sum, min, max, first, last };
 pub const ReduceMode = enum { sum, min, max };
 
 /// A mode a `configured` reduce-by may run. A `literal` mode was written
@@ -247,6 +247,7 @@ pub const ReduceOptions = union(enum) {
         possible_modes: []const ReduceCandidate,
     },
     invalid_literal: ?*Expr,
+    spread: *Expr,
 };
 
 pub const ReduceArgument = struct { option: ReduceOption, value: *Expr };
@@ -264,7 +265,7 @@ pub const ShapeStage = union(enum) {
     batch: BatchStage,
     drop: *Expr,
     repeat: *Expr,
-    range: []const RangeBound,
+    range: union(enum) { bounds: [2]RangeBound, spread: *Expr },
     shuffle: ?*Expr,
     zip: *Expr,
     enumerate,
@@ -272,9 +273,11 @@ pub const ShapeStage = union(enum) {
 
 pub const BatchOption = enum { count, max_bytes, max_argv };
 pub const BatchArgument = struct { option: BatchOption, value: *Expr };
-pub const BatchStage = struct { arguments: []const BatchArgument, configured: bool };
+pub const BatchStage = union(enum) { arguments: []const BatchArgument, spread: *Expr };
 
-pub const RangeBound = struct { kind: enum { start, end }, value: *Expr };
+pub const RangeEndpoint = enum { start, end };
+pub const RangeBound = struct { kind: RangeEndpoint, value: *Expr };
+pub const StageParameter = enum { columns, count, desc, init, jobs, other, seed, size };
 
 pub const PipelineSuffix = union(enum) {
     none,
@@ -288,6 +291,7 @@ pub const Expr = struct {
     span: Span,
     kind: Kind,
     propagation_span: ?Span = null,
+    stage_spread_parameter: ?StageParameter = null,
 
     pub fn materializedSource(self: *const Expr) *const Expr {
         return if (self.kind == .collect_stream) self.kind.collect_stream else self;
@@ -467,6 +471,7 @@ pub const ResultConstructor = struct { side: enum { ok, err }, span: Span };
 pub const ScalarMatchArm = struct {
     constructor: ?ResultConstructor = null,
     pattern: ?*Expr,
+    structural_pattern: ?StructuralPattern = null,
     alternatives: []const *Expr = &.{},
     wildcard: bool = false,
     binding: ?ErrorBinding = null,
@@ -477,6 +482,11 @@ pub const ScalarMatchArm = struct {
     error_literals: []const ErrorFieldLiteral = &.{},
     guard: ?*Expr = null,
     value: *Expr,
+};
+
+pub const StructuralPattern = union(enum) {
+    list: ListPattern,
+    record: struct { span: Span, fields: []const ErrorFieldLiteral },
 };
 
 pub const BindingField = struct {
@@ -550,6 +560,7 @@ pub const Spawn = union(enum) {
 
 pub const Command = struct {
     kind: CommandKind,
+    try_operand: ?Span = null,
     words: []const Word,
     flush: bool = false,
     /// `run --timeout=EXPR`: evaluated before the words.
@@ -634,7 +645,12 @@ pub const ListPattern = struct {
     tail: ?struct { name: Span, pattern: Span },
     span: Span,
 
-    pub const Element = union(enum) { literal: *Expr, binding: Span, discard };
+    pub const Element = union(enum) {
+        literal: *Expr,
+        binding: Span,
+        result: struct { constructor: ResultConstructor, binding: ?Span },
+        discard,
+    };
 };
 
 pub const IfPattern = union(enum) {

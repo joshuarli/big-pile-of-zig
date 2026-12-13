@@ -1,5 +1,7 @@
 # process
 
+`Child.releasePid(io)` closes parent streams and transfers waiting to the caller without signalling the child. Finish concurrent operations first.
+
 XSH process, job and terminal semantics over `std.Io`, ported from
 `pedronaugusto/conduit` at `17c3270` and `rockorager/rush` at `1da97fb`.
 Byte-exact donor snapshots are in `donor/`; the maintained modules in `src/`

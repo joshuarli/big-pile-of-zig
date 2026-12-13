@@ -21,6 +21,7 @@ storage you own, and never allocate.
 - [HPACK](#hpack): `hpack.Decoder` and `hpack.Encoder` share the static and dynamic tables, and `prefix_int` and `huffman` are the primitives QPACK reuses.
 - [The client contract](#the-client-contract): `client.Request` and `client.Body` are protocol-neutral, and `client.Client` dispatches to an h1 or an h2 adapter.
 - [Running a server](#running-a-server): `engine.Handler(Exchange)` is the one vtable every engine calls, and `http.tls` adds TLS; the h1 and h2 engines import no TLS.
+- [HTTP/3](#http-3): `h3.Session` runs one connection over numbered QUIC streams, `qpack` reads the field sections, `h3.engine.quic` serves it on `quic-io`, and `h3.engine.quic_client` asks for one document.
 - [Performance](#performance): head-parser time on four heads, measured over the corpus in `bench/h1_bench.zig`, with the table as the only place the numbers live.
 - [Limits](#limits): no streaming request bodies on the h1 server, no connection pool, no multiplexing over TLS, and the rest of what is not here.
 
@@ -531,10 +532,9 @@ in the accept backlog instead of being accepted and closed. The listener sets
 `write_chunk_bytes` coalesces a head with the body prefix that fits it and caps
 each send at that size. Zero keeps separate head and body slices.
 `Limits.write_timeout` bounds every unsent part of a buffered response or
-stream. Each successful write restarts it. `Limits.total_timeout` now bounds
-streamed responses, matching the buffered path. Streams previously ignored
-this deadline. The default 30-second total also closes an active long download
-or SSE response.
+stream. Each successful write restarts it. `Limits.total_timeout` bounds
+streamed responses too, matching the buffered path, so the default 30-second
+total also closes an active long download or SSE response.
 
 For a response source, `Limits.stream_idle_timeout` starts at the first
 `Pending` result after every queued byte is sent. Later `Pending` results do not
@@ -1221,16 +1221,193 @@ the h1 engine and `h1.client.buffered.fetchIo`. `just conformance-run-tls` and
 `examples/` has one program per engine and protocol: `http1_server.zig`,
 `http1_poll.zig`, `http1_epoll.zig`, `http1_kqueue.zig`, `http1_uring.zig`,
 `http2_server.zig`, `http2_readiness.zig`, `http2_tls.zig`,
-`http2_tls_readiness.zig`, `http_unified_server.zig`, `curl.zig`, and the two
-clients. `just check-example` builds every one of them.
+`http2_tls_readiness.zig`, `http3_server.zig`, `http_unified_server.zig`,
+`curl.zig`, and the two clients. `just check-example` builds every one of them.
 
 `just example` serves HTTP/1.1 on 127.0.0.1:8080, `just example-h2` serves h2c
-on 8081, and `just example-unified` puts HTTP/1.1 and HTTP/2 on one TLS listener
+on 8081, `just example-h3` serves HTTP/3 on 8443 over UDP, and
+`just example-unified` puts HTTP/1.1 and HTTP/2 on one TLS listener
 with ALPN and on one cleartext listener that sniffs the preface.
+
+# HTTP/3
+
+HTTP/3 runs the same application model as h2 over QUIC's streams. `h3` holds
+the framing, the head validation, the control stream, and `h3.Session` over the
+numbered-stream seam. `qpack` replaces HPACK, and `h3.engine.quic` is the
+server. QUIC owns the handshake, flow control, retransmission, and timers, so
+the session never touches a socket or a crypto call; the engine is what puts it
+on one.
+
+## Read a QUIC integer
+
+`varint.decode(cursor)` reads one variable-length integer and advances the
+cursor, and `varint.encode(buf, value)` writes one. The range is 0 to
+`varint.max`, 2^62 - 1.
+
+`varint.decodeMinimal` also rejects a value written in more bytes than it
+needs. QUIC does not require the short form: §16 lets a value be encoded wider,
+with the sole exception of the QUIC frame type field. `varint.decode` accepts
+every width, which is what an HTTP/3 frame parser wants; a caller that must
+reject the long form calls `decodeMinimal`.
+
+## Walk a stream's frames
+
+`h3.frame.parse(bytes)` returns a whole frame: the `Header` with its type and
+length varints, and the typed `Body`, one of `.data`, `.headers`,
+`.cancel_push`, `.settings`, `.push_promise`, `.goaway`, `.max_push_id`, or
+`.unknown`. `error.Incomplete` means the buffer ended inside the frame.
+
+A stream arrives in pieces, so `h3.frame.Reader` keeps the partial state.
+`next(cursor)` returns a `Chunk` with the header and a run of payload, never
+consumes a partial header, and never consumes a payload byte it cannot return.
+The request stream and the control stream both carry frames, so both use it.
+
+`h3.frame.isReserved(type)` names the types a peer must not send. A frame this
+version does not define comes back as `.unknown` with its payload, and RFC 9114
+§9 asks you to ignore it rather than reject it.
+
+## Validate a head
+
+`h3.head.request(fields)` takes a decoded field list in wire order and returns a
+`RequestHead`, or an error naming the rule that broke: `PseudoAfterField`,
+`DuplicatePseudo`, `UnknownPseudo`, or a missing `:method`, `:scheme`, or
+`:path`. `h3.head.response` reads `:status`, which must be exactly three digits,
+and `h3.head.trailers` takes regular fields only. `h3.head.validateResponse`
+checks a response an engine is about to send: the status in range, the content
+type a legal field value, every extra field regular, and no duplicate
+`content-length`.
+
+A value rejects NUL, CR, LF, the other controls, DEL, and edge whitespace;
+HTAB is allowed inside a value. All
+three directions reject the connection-specific fields: `connection`,
+`keep-alive`, `proxy-connection`, `transfer-encoding`, `upgrade`, and `te`
+unless it is `trailers`. `Host` is an ordinary field and stays in `headers`;
+`:authority` is the pseudo-header HTTP/3 defines.
+
+## Run a connection
+
+`h3.Session.init(allocator, options)` takes the role and the unidirectional
+stream ids the caller opened. `receive` hands it the bytes one stream
+delivered, and `nextEvent` returns what those bytes produced: a request, a
+response, data, trailers, a reset, a GOAWAY, or a connection or stream error.
+`nextAction` returns what to write: bytes for a stream id, a reset, a
+STOP_SENDING, or a connection close.
+
+A field section that references dynamic entries the decoder has not seen is
+held until the required insert count arrives, bounded by `max_blocked_bytes`.
+The rest of the limits are `Options` fields: `max_streams`, `max_fields`,
+`max_in_header_block`, `max_field_section_size`, `max_data_event`,
+`max_control_frame`,
+`qpack_max_table_capacity`, and `qpack_blocked_streams`.
+
+## Serve it over QUIC
+
+`h3.engine.quic.Engine(limits)` builds an engine for one
+`quic_io.SizingLimits`. The limits are comptime because they size the
+connection's arrays. The engine sits on `baskingspot/quic`'s `quic-io`, which
+terminates TLS and QUIC:
+
+```zig
+const Engine = http.h3.engine.quic.Engine(limits);
+
+var endpoint: Engine.Endpoint = undefined;
+endpoint.listen(allocator, .{
+    .io = io,
+    .socket = socket,
+    .certificate = crt,
+    .key = key,
+    .alpn = &.{"h3"},
+}) catch |err| {
+    // The endpoint owns the socket once `listen` runs, so a failed `listen`
+    // still needs `deinit`.
+    endpoint.deinit(io);
+    return err;
+};
+defer endpoint.deinit(io);
+try Engine.serve(io, allocator, &endpoint, .{ .context = self, .handle = handle });
+
+fn handle(_: *anyopaque, exchange: *Engine.Exchange) anyerror!void {
+    try exchange.respond(.ok, "text/plain", "hello\n");
+}
+```
+
+`serve` accepts one connection, runs it until the client closes, and returns.
+`quic-io`'s endpoint holds storage for several connections, so a server that
+keeps serving calls `serve` again, and the endpoint queues the next connection
+while the current one is being served. `Engine(limits)` sizes that pool from
+`SizingLimits.connections`.
+
+`Exchange.respond` sends a whole body and splits it into DATA frames as the
+transport takes them, so a body larger than the send buffer is fine. For a body
+that is produced as it goes, call `respondStream`:
+
+```zig
+fn handle(_: *anyopaque, exchange: *Engine.Exchange) anyerror!void {
+    var sink = try exchange.respondStream(.ok, "text/plain", null);
+    try sink.writeAll("hello\n");
+    try sink.writeAll("goodbye\n");
+    try sink.end();
+}
+```
+
+The third argument is the content length, or null when the total is not known
+yet. `write` accepts one bounded DATA frame and returns 0 when earlier output
+has not drained; `writeAll` waits and retries; `end` drains the rest and sends
+the FIN. A handler that returns without `end` has its queued output discarded
+and the stream reset, so a client never mistakes a partial body for a complete
+one.
+
+## Ask for a document
+
+`h3.engine.quic_client.Client(limits)` is the mirror of that engine. The caller
+binds an endpoint and keeps it:
+
+```zig
+const Client = http.h3.engine.quic_client.Client(limits);
+
+var endpoint: Client.Endpoint = undefined;
+var connection = Client.connect(allocator, &endpoint, .{
+    .io = io,
+    .socket = socket,
+    .peer = address,
+    .server_name = "example.com",
+    .alpn = &.{"h3"},
+    .trust = .insecure,
+}) catch |err| {
+    // As with `listen`, the endpoint owns the socket once `connect` runs.
+    endpoint.deinit(io);
+    return err;
+};
+defer {
+    connection.deinit();
+    endpoint.deinit(io);
+}
+
+var body: [16 * 1024]u8 = undefined;
+var response = try connection.request(allocator, &.{
+    .{ .name = ":method", .value = "GET" },
+    .{ .name = ":scheme", .value = "https" },
+    .{ .name = ":authority", .value = "example.com" },
+    .{ .name = ":path", .value = "/" },
+}, &body);
+defer response.deinit();
+```
+
+`request` returns when the response is complete. The response owns its headers
+and body in an arena, so `body` and the request fields stay the caller's, and
+it has to be `var` because `deinit` takes a mutable pointer. A body larger than
+`body_buffer` is `error.ResponseTooLarge`, and a body shorter than the
+`Content-Length` the head declared is `error.ResponseTruncated`; neither
+returns a partial response.
+
+A connection runs one request at a time. A concurrent second call returns
+`error.RequestInProgress`, because `Connection.request` serializes on the
+connection it was given; overlap needs a second connection. There are no
+redirects and no cookie jar.
 
 # Performance
 
-Head-parser numbers, `ReleaseFast` on Linux aarch64, `neoverse_v3`, measured
+Head-parser numbers, `fast` on Linux aarch64, `neoverse_v3`, measured
 2026-11-18, over the corpus in `bench/h1_bench.zig`.
 
 | Input                     | http   |
@@ -1264,7 +1441,7 @@ against 11.1 ns for the 61-entry scan it replaced, and `find` is 5.7 ns against
 
 ## Run the numbers
 
-`just bench` builds the suite at `ReleaseFast` and runs every row.
+`just bench` builds the suite in fast mode and runs every row.
 `just bench-smoke` runs each one once to prove the suite builds. A number from
 another machine will differ, so compare rows against each other rather than
 against this table.
@@ -1282,7 +1459,8 @@ Not implemented:
 - Cookies. `Headers` never combines `Set-Cookie`, h2 `cookie` lines stay separate, and there is no jar.
 - Routing. `h1.targetForm` classifies the target and stops. There is no router, no path parameter, and no method dispatch.
 - Middleware. `engine.Handler` is one vtable with four entries, and there is no chain, interceptor, or deferral hook.
-- HTTP/3. `h3.frame`, `h3.head`, `h3.control`, and `h3.Session` cover framing, heads, the control stream, and one connection; `qpack` handles field sections and `varint` the QUIC integer. There is no QUIC driver yet.
-- Server push. A received `PUSH_PROMISE` is a connection error `PROTOCOL_ERROR`.
+- HTTP/3 connection reuse. `h3.engine.quic` serves one connection per call from a `quic-io` endpoint that holds several, and `h3.engine.quic_client` runs one request at a time on one connection; a concurrent second request is `error.RequestInProgress`.
+- Server push, priorities, datagrams, and 0-RTT on HTTP/3. A received push stream or `PUSH_PROMISE` is an error, `PRIORITY_UPDATE` is ignored, and RFC 9221 and 0-RTT have no code.
+- Server push on HTTP/2. A received `PUSH_PROMISE` is a connection error `PROTOCOL_ERROR`.
 - Priority scheduling. PRIORITY is parsed, checked for a self-dependency, and otherwise ignored.
 - io_uring. There is no engine for it. `examples/http1_uring.zig` drives the machine from a completion loop.

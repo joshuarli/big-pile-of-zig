@@ -33,6 +33,7 @@ pub const File = struct {
     absolute: []const u8,
     text: []const u8,
     invalid_utf8_offset: ?u32 = null,
+    embedded_template: bool = false,
     /// One per top-level `use`, in source order.
     imports: []Target,
 };
@@ -95,6 +96,24 @@ pub const Error = error{ OutOfMemory, SourceTooLarge };
 
 /// Standard module names at the compatibility target, one per line.
 const standard_names = @embedFile("xsh_modules.txt");
+const template_text = @embedFile("stdlib/template.xsh");
+
+fn appendTemplate(arena: std.mem.Allocator, files: *std.ArrayList(File)) Error!?u32 {
+    for (files.items) |file| {
+        if (file.invalid_utf8_offset != null or std.mem.indexOf(u8, file.text, "template") == null) continue;
+        const index: u32 = @intCast(files.items.len);
+        try files.append(arena, .{
+            .display = "<stdlib/template.xsh>",
+            .import_path = "<stdlib/template.xsh>",
+            .absolute = "<stdlib/template.xsh>",
+            .text = template_text,
+            .imports = &.{},
+            .embedded_template = true,
+        });
+        return index;
+    }
+    return null;
+}
 
 fn isStandard(name: []const u8) bool {
     var lines = std.mem.tokenizeScalar(u8, standard_names, '\n');
@@ -107,15 +126,17 @@ fn isStandard(name: []const u8) bool {
 /// `text` as a program of one file, without reading anything: each `use`
 /// names a standard module or is missing.
 pub fn alone(arena: std.mem.Allocator, path: []const u8, text: []const u8) Error!Loaded {
-    const files = try arena.alloc(File, 1);
-    files[0] = .{ .display = path, .import_path = path, .absolute = path, .text = text, .imports = &.{} };
-    const uses = try discoverUses(arena, &files[0]);
+    var files: std.ArrayList(File) = .empty;
+    try files.append(arena, .{ .display = path, .import_path = path, .absolute = path, .text = text, .imports = &.{} });
+    const uses = try discoverUses(arena, &files.items[0]);
     const imports = try arena.alloc(Target, uses.len);
     for (uses, imports) |segments, *target| {
         target.* = if (segments.len == 1 and isStandard(segments[0])) .standard else .{ .missing = &.{} };
     }
-    files[0].imports = imports;
-    return .{ .files = files, .order = &.{0} };
+    files.items[0].imports = imports;
+    const template = try appendTemplate(arena, &files);
+    const order: []const u32 = if (template) |index| try arena.dupe(u32, &.{ index, 0 }) else &.{0};
+    return .{ .files = files.items, .order = order };
 }
 
 /// Loads the closure of `entry`. `cwd` makes paths absolute; `module_path`
@@ -151,9 +172,11 @@ pub fn load(
         files.items[next].imports = imports;
     }
 
+    const template = try appendTemplate(arena, &files);
     var order: std.ArrayList(u32) = .empty;
     const state = try arena.alloc(enum { new, visiting, done }, files.items.len);
     @memset(state, .new);
+    if (template) |index| try visit(arena, files.items, state, &order, index);
     try visit(arena, files.items, state, &order, 0);
     return .{ .loaded = .{ .files = files.items, .order = order.items } };
 }

@@ -54,9 +54,11 @@ statement or watch refers to it.
 
 - Lock waits are bounded by `OpenOptions.busy_timeout_ms` (default 0: fail
   with `error.Busy` at once). No unbounded busy handler is installed.
-- `setWatch` installs a `Watch` with an absolute deadline and/or an atomic
-  cancellation flag, checked every 1000 VM instructions by a progress
-  handler. It ends preparation or a step with `error.DeadlineExceeded` or
+- `setWatch` installs a `Watch` with an optional absolute deadline, atomic
+  cancellation flag and host cancellation predicate. A progress handler checks
+  them every 1000 VM instructions on the connection's owning thread. The
+  predicate must return promptly and may read external shutdown state.
+  A watch ends preparation or a step with `error.DeadlineExceeded` or
   `error.Canceled`; an interrupted write inside an explicit transaction may
   already have been rolled back by SQLite. The flag is read only while the
   watch is installed, so a late cancellation cannot reach an operation

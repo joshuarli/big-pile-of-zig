@@ -6,6 +6,7 @@ const builtin = @import("builtin");
 extern "c" fn getpriority(which: c_int, who: c_uint) c_int;
 extern "c" fn nice(increment: c_int) c_int;
 extern "c" fn getpgid(pid: std.posix.pid_t) std.posix.pid_t;
+extern "c" fn getsid(pid: std.posix.pid_t) std.posix.pid_t;
 
 pub const Signal = struct { name: []const u8, number: i64 };
 
@@ -69,6 +70,18 @@ pub fn niceBy(increment: i32) Outcome {
 pub fn groupId(pid: std.posix.pid_t) Outcome {
     const value = getpgid(pid);
     if (value < 0) return .{ .errno = std.posix.errno(@as(c_int, -1)) };
+    return .{ .value = value };
+}
+
+pub fn sessionId(pid: std.posix.pid_t) Outcome {
+    const value = getsid(pid);
+    if (value < 0) return .{ .errno = std.posix.errno(value) };
+    return .{ .value = value };
+}
+
+pub fn newSession() Outcome {
+    const value = std.c.setsid();
+    if (value < 0) return .{ .errno = std.posix.errno(value) };
     return .{ .value = value };
 }
 

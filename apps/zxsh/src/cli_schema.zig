@@ -232,6 +232,7 @@ pub const Error = error{ OutOfMemory, Rejected, Unsupported };
 pub const Reader = struct {
     arena: std.mem.Allocator,
     problem: Problem = .{},
+    purpose: enum { parse, render_usage } = .parse,
 
     fn reject(self: *Reader, kind: Kind, comptime format: []const u8, args: anytype) Error {
         self.problem.kind = kind;
@@ -510,8 +511,15 @@ pub const Reader = struct {
         const exists = try self.flagField(name, fields, "exists", false);
         const file = try self.flagField(name, fields, "file", false);
         const dir = try self.flagField(name, fields, "dir", false);
-        if (exists or file or dir) return self.unsupported("cli path existence constraints");
+        if (self.purpose == .parse and (exists or file or dir)) return self.unsupported("cli path existence constraints");
         return spec;
+    }
+
+    pub fn renderUsage(self: *Reader, record: []const Pair, command_name: []const u8) Error![]const u8 {
+        self.purpose = .render_usage;
+        defer self.purpose = .parse;
+        const parsed = try self.schema(record, .strict);
+        return usage(self.arena, parsed.specs, command_name, .strict);
     }
 
     pub fn commands(self: *Reader, record: []const Pair, fallback: ?[]const Pair) Error!Commands {
