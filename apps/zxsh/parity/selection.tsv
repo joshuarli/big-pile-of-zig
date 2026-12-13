@@ -5048,4 +5048,5 @@ local/bpoz299-utils-cache-key-error	local:cases/bpoz299/utils-cache-key-error.xs
 local/bpoz299-utils-cache-defaults	local:cases/bpoz299/utils-cache-defaults.xsh	[]
 local/bpoz299-utils-cache-module	local:cases/bpoz299/utils-cache-module.xsh	[]
 local/bpoz299-record-conditional-tail	local:cases/bpoz299/record-conditional-tail.xsh	[]
+local/bpoz299-process-session-main	local:cases/bpoz299/process-session-main.xsh	["lane"]
 local/bpoz299-utils-cache-resource	local:cases/bpoz299/utils-cache-resource.xsh	[]

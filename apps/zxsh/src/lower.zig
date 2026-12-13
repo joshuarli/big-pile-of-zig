@@ -3104,12 +3104,14 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .jump });
                     return;
                 }
-                if (value != null and self.instance != null and self.facts.funcs[self.instance.?.func].decl.kind == .@"test" and switch (self.facts.table.desc(self.typeOf(value.?))) {
+                if (value != null and self.current_return == .unit and switch (self.facts.table.desc(self.typeOf(value.?))) {
                     .result => |item| item == .unit,
                     .typed_result => |result| result.item == .unit,
                     else => false,
                 }) {
-                    try self.emit(.{ .op = .result_propagate, .a = slot, .span = try self.spanPair(value.?.span, value.?.span) });
+                    const implicit_main = self.instance != null and self.facts.main != null and self.instance.?.func == self.facts.main.?.func;
+                    const origin: Span = if (implicit_main) .{ .start = 0, .end = 0 } else value.?.span;
+                    try self.emit(.{ .op = .result_propagate, .a = slot, .span = try self.spanPair(origin, origin) });
                     try self.emit(.{ .op = .ret, .a = ir.none });
                     return;
                 }
