@@ -2131,6 +2131,7 @@ const Machine = struct {
     shutdown_exit: ?u8 = null,
     hook_in_cleanup: bool = false,
     sleep_resume: ?struct { frame: usize, pc: u32, wake: std.Io.Clock.Timestamp } = null,
+    signal_capture: ?*SignalCapture = null,
     signal_hooks: [2]?struct { target: u32, span: u32, captures: []Slot } = @splat(null),
     hook_frame: ?usize = null,
     running_hook: ir.HookSignal = .interrupt,
@@ -2157,6 +2158,7 @@ const Machine = struct {
     }
 
     fn deinit(self: *Machine) void {
+        if (self.signal_capture) |capture| capture.restore();
         while (self.frames.items.len != 0) self.popFrame();
         for (self.cleanups.items) |cleanup| self.releaseCleanup(cleanup);
         if (self.interrupted_command) |*command| self.stopHandle(command, @intFromEnum(std.posix.SIG.TERM), handle_release_grace_ms);
@@ -8757,6 +8759,370 @@ const Machine = struct {
         return @intCast(code);
     }
 
+    fn startDaemon(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
+        const kind = "unix-daemon";
+        for (self.signal_hooks) |hook| if (hook != null)
+            return self.failureValue("signal capture conflicts with entry-script signal hooks", "unix-signal", span);
+        const plan = args.get(0).?.command.items.items;
+        for ([_]usize{ 10, 11, 12, 15 }) |index| if (plan[index] == .boolean and plan[index].boolean)
+            return self.failureValue("daemon command requires default lifecycle options", kind, span);
+        for ([_]usize{ 4, 5, 6, 9, 13, 14 }) |index| if (plan[index] != .none)
+            return self.failureValue("daemon command requires inherited stdio and no timeout, CPU limit, namespace, or exit-code policy", kind, span);
+        try self.host.out.flush();
+        try self.host.err.flush();
+        if (childStatusDiscarded()) return self.hostFailure(kind, null, .CHILD, span);
+        var options = switch (try self.unixOptions(scratch, plan, span)) {
+            .failure => |failure| return failure,
+            .options => |value| value,
+        };
+        options.process_group = .inherited;
+        options.stdin = .inherit;
+        options.stdout = .inherit;
+        options.stderr = .inherit;
+        options.default_signals = &.{};
+        options.ignored_signals = &.{};
+        var capture: SignalCapture = .{};
+        if (try self.installCapture(&capture, args.get(1).?, span)) |failure| return failure;
+        defer capture.restore();
+        var pipe: UnixPipe = .{};
+        defer pipe.deinit();
+        const opened = pipe.open();
+        if (opened != .SUCCESS) return self.hostFailure(kind, null, opened, span);
+        try notifyWriter(scratch, &options, pipe);
+        capture.changeMask(std.posix.SIG.BLOCK);
+        const io = self.host.io;
+        var child = process.Child.spawn(self.heap, io, options) catch |err| return self.unixSpawnFailure(err, kind, span);
+        capture.restoreMask();
+        pipe.closeWriter();
+        var owned = true;
+        defer if (owned) child.deinit(io);
+        var reader: std.posix.pollfd = .{ .fd = pipe.reader, .events = std.posix.POLL.IN, .revents = 0 };
+        while (true) {
+            try self.checkInputWait();
+            const bits = SignalCapture.pending.swap(0, .acq_rel);
+            for (capture.signals[0..capture.count]) |signal| {
+                if (bits & SignalCapture.bit(signal.number) == 0) continue;
+                const code = std.c.errno(std.c.kill(child.status.pid, @enumFromInt(signal.number)));
+                if (code != .SUCCESS and code != .SRCH) return self.hostFailure(kind, null, code, span);
+            }
+            const rc = std.c.poll(@ptrCast(&reader), 1, 10);
+            const code = std.c.errno(rc);
+            if (code == .INTR) continue;
+            if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+            if (rc > 0) {
+                var byte: [1]u8 = undefined;
+                const n = std.c.read(reader.fd, &byte, 1);
+                if (n == 1) {
+                    const result = try self.successValue(.none);
+                    _ = child.releasePid(io);
+                    owned = false;
+                    return result;
+                }
+                if (n < 0) {
+                    const failure = std.c.errno(n);
+                    if (failure == .INTR) continue;
+                    return self.hostFailure(kind, null, failure, span);
+                }
+                reader.fd = -1;
+            }
+            if (child.tryWait()) |term| {
+                _ = child.releasePid(io);
+                owned = false;
+                return self.successValue(.{ .process_status = switch (term) {
+                    .exited => |value| .{ .exited = @intCast(value) },
+                    .signal => |value| .{ .signal = value },
+                    .stopped => unreachable,
+                } });
+            }
+        }
+    }
+
+    const UnixPipe = struct {
+        reader: std.posix.fd_t = -1,
+        writer: std.posix.fd_t = -1,
+
+        fn open(pipe: *UnixPipe) std.posix.E {
+            var ends: [2]std.posix.fd_t = undefined;
+            const code = std.c.errno(std.c.pipe(&ends));
+            if (code != .SUCCESS) return code;
+            pipe.* = .{ .reader = ends[0], .writer = ends[1] };
+            for (ends) |fd| {
+                const flags = std.c.errno(std.c.fcntl(fd, std.c.F.SETFD, @as(c_int, std.c.FD_CLOEXEC)));
+                if (flags != .SUCCESS) return flags;
+            }
+            return .SUCCESS;
+        }
+
+        fn closeWriter(pipe: *UnixPipe) void {
+            if (pipe.writer >= 0) _ = std.c.close(pipe.writer);
+            pipe.writer = -1;
+        }
+
+        fn deinit(pipe: *UnixPipe) void {
+            pipe.closeWriter();
+            if (pipe.reader >= 0) _ = std.c.close(pipe.reader);
+            pipe.* = undefined;
+        }
+    };
+
+    fn unixOptions(self: *Machine, scratch: std.mem.Allocator, plan: []const Slot, span: u32) (Error || error{Failed})!union(enum) { options: process.SpawnOptions, failure: Slot } {
+        const env = try scratch.create(std.process.Environ.Map);
+        env.* = try self.commandEnvironment(scratch, plan, span);
+        const cwd = if (plan[2] == .path) try self.hostPath(scratch, plan[2].path.bytes) else self.cwd;
+        const target = commandWord(plan[0]);
+        const resolution = try self.resolveExec(scratch, cwd, target, env.get("PATH"));
+        if (resolution != .path) return .{ .failure = try self.execResolutionFailure(scratch, resolution, target, span) };
+        const words = plan[1].list.items.items;
+        const argv = try scratch.alloc([]const u8, words.len);
+        argv[0] = resolution.path;
+        for (words[1..], argv[1..]) |word, *arg| arg.* = commandWord(word);
+        return .{ .options = .{
+            .argv = argv,
+            .cwd = cwd,
+            .environ_map = env,
+            .stdin = .ignore,
+            .stdout = .ignore,
+            .stderr = .ignore,
+            .default_signals = &.{ @intFromEnum(std.posix.SIG.INT), @intFromEnum(std.posix.SIG.TERM), @intFromEnum(std.posix.SIG.USR1), @intFromEnum(std.posix.SIG.USR2) },
+            .ignored_signals = &.{@intFromEnum(std.posix.SIG.HUP)},
+        } };
+    }
+
+    fn notifyWriter(scratch: std.mem.Allocator, options: *process.SpawnOptions, pipe: UnixPipe) Error!void {
+        try @constCast(options.environ_map.?).put("NOTIFY_FD", try std.fmt.allocPrint(scratch, "{d}", .{pipe.writer}));
+        options.inherited_file = .{ .handle = pipe.writer, .flags = .{ .nonblocking = false } };
+    }
+
+    fn childStatusDiscarded() bool {
+        var action: std.posix.Sigaction = undefined;
+        std.posix.sigaction(.CHLD, null, &action);
+        return action.handler.handler == std.posix.SIG.IGN;
+    }
+
+    fn spawnUnixGroup(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
+        const io = self.host.io;
+        const logged = call == .unix_spawn_logged_process_group;
+        const notify = !logged and args.flag(if (call == .unix_spawn_process_group) 1 else 2, false);
+        const session = call == .unix_spawn_process_group and args.flag(2, false);
+        const plan = args.get(0).?.command.items.items;
+        var log_fd: std.posix.fd_t = -1;
+        defer if (log_fd >= 0) {
+            _ = std.c.close(log_fd);
+        };
+        if (call == .unix_spawn_process_group_log) {
+            const path = try self.hostPath(scratch, args.path(1));
+            if (std.fs.path.dirname(path)) |parent| std.Io.Dir.cwd().createDirPath(io, parent) catch |err|
+                return self.propagate("unix-spawn-log", (try fileErrorDetail(self.arena, err)).message, span);
+            log_fd = switch (hostOpen(path, redirectionFlags(true), 0o600)) {
+                .fd => |fd| fd,
+                .errno => |code| return self.propagate("unix-spawn-log", try osErrorMessage(self.arena, code), span),
+            };
+        }
+        if (logged and childStatusDiscarded()) return self.hostFailure("unix-spawn", null, .CHILD, span);
+        var options = switch (try self.unixOptions(scratch, plan, span)) {
+            .failure => |failure| return failure,
+            .options => |options| options,
+        };
+        options.new_session = session;
+        var pipe: UnixPipe = .{};
+        defer pipe.deinit();
+        var logger: ?process.SpawnOptions = null;
+        if (logged) logger = switch (try self.unixOptions(scratch, args.get(1).?.command.items.items, span)) {
+            .failure => |failure| return failure,
+            .options => |value| value,
+        };
+        if (notify or logged) {
+            const code = pipe.open();
+            if (code != .SUCCESS) return self.hostFailure(if (logged) "unix-spawn-log-pipe" else "unix-notify", null, code, span);
+        }
+        if (notify) {
+            try notifyWriter(scratch, &options, pipe);
+            if (prepareSpawnPipe(.{ .handle = pipe.reader, .flags = .{ .nonblocking = false } })) |code| return self.hostFailure("unix-notify", null, code, span);
+        }
+        if (logged or log_fd >= 0) {
+            options.stdout = .{ .file = .{ .handle = if (logged) pipe.writer else log_fd, .flags = .{ .nonblocking = false } } };
+            options.stderr = options.stdout;
+        }
+        const argv = try self.newList(&.{}, options.argv.len);
+        defer self.release(.{ .list = argv });
+        const target = try lossyUtf8(scratch, commandWord(plan[0]));
+        try self.appendString(argv, target);
+        for (options.argv[1..]) |word| try self.appendString(argv, try lossyUtf8(scratch, word));
+        const command = argv.items.items[0];
+        var child = process.Child.spawn(self.heap, io, options) catch |err| return self.unixSpawnFailure(err, "unix-spawn", span);
+        errdefer child.deinit(io);
+        pipe.closeWriter();
+        var log_child: ?process.Child = null;
+        errdefer if (log_child) |*worker| worker.deinit(io);
+        if (logger) |*worker| {
+            worker.process_group = .{ .join = child.status.pid };
+            worker.stdin = .{ .file = .{ .handle = pipe.reader, .flags = .{ .nonblocking = false } } };
+            log_child = process.Child.spawn(self.heap, io, worker.*) catch |err| {
+                const failure = try self.unixSpawnFailure(err, "unix-spawn-logger", span);
+                child.deinit(io);
+                return failure;
+            };
+        }
+        const result = try self.rootObservationRecord(result_type, &.{
+            .{ .list = argv }, command, .{ .boolean = true }, .{ .boolean = true },
+            if (log_child) |worker| .{ .int = worker.status.pid } else .{ .boolean = session },
+            if (logged) .{ .boolean = false } else .{ .int = pipe.reader }, .{ .int = child.status.pid },
+        });
+        if (notify) pipe.reader = -1;
+        if (log_child) |*worker| _ = worker.releasePid(io);
+        _ = child.releasePid(io);
+        return result;
+    }
+
+    fn unixSpawnFailure(self: *Machine, err: process.SpawnError, kind: []const u8, span: u32) Error!Slot {
+        return self.hostFailure(kind, null, switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.FileNotFound, error.BadWorkingDirectory => .NOENT,
+            error.AccessDenied => .ACCES,
+            error.InvalidExe => .NOEXEC,
+            error.ProcessFdQuotaExceeded => .MFILE,
+            error.SystemFdQuotaExceeded => .NFILE,
+            error.NameTooLong => .NAMETOOLONG,
+            error.SymLinkLoop => .LOOP,
+            error.ResourceLimitReached => .AGAIN,
+            error.SystemResources => .NOMEM,
+            error.DetachFailed, error.ControllingTerminalFailed, error.CredentialsFailed => .PERM,
+            error.EmptyArgv, error.Unsupported, error.ContainsNul => .INVAL,
+        }, span);
+    }
+
+    const SignalCapture = struct {
+        var active = std.atomic.Value(bool).init(false);
+        var pending = std.atomic.Value(u64).init(0);
+        signals: [63]host_process.Signal = undefined,
+        previous: [63]std.posix.Sigaction = undefined,
+        count: usize = 0,
+        mask: std.posix.sigset_t = undefined,
+        saved: ?std.posix.sigset_t = null,
+
+        fn bit(number: u8) u64 {
+            return @as(u64, 1) << @intCast(number);
+        }
+
+        fn receive(signal: std.posix.SIG) callconv(.c) void {
+            _ = pending.fetchOr(bit(@intCast(@intFromEnum(signal))), .monotonic);
+        }
+
+        fn changeMask(capture: *SignalCapture, how: u32) void {
+            var old: std.posix.sigset_t = undefined;
+            std.posix.sigprocmask(how, &capture.mask, &old);
+            capture.saved = old;
+        }
+
+        fn restoreMask(capture: *SignalCapture) void {
+            if (capture.saved) |old| std.posix.sigprocmask(std.posix.SIG.SETMASK, &old, null);
+            capture.saved = null;
+        }
+
+        fn restore(capture: *SignalCapture) void {
+            capture.restoreMask();
+            for (capture.signals[0..capture.count], 0..) |signal, i| {
+                std.posix.sigaction(@enumFromInt(signal.number), &capture.previous[i], null);
+            }
+            active.store(false, .release);
+        }
+    };
+
+    fn installCapture(self: *Machine, capture: *SignalCapture, names: Slot, span: u32) Error!?Slot {
+        for (self.signal_hooks) |hook| if (hook != null)
+            return @as(?Slot, try self.failureValue("signal capture conflicts with entry-script signal hooks", "unix-signal", span));
+        capture.* = .{ .mask = std.posix.sigemptyset() };
+        var seen: u64 = 0;
+        var count: usize = 0;
+        for (names.list.items.items) |name| {
+            const signal = host_process.parseSignal(trimWhitespace(name.str.bytes)) catch |err|
+                return @as(?Slot, try self.failureValue(host_process.signalMessage(err), "invalid-signal", span));
+            if (!@import("sys").unix.daemon.capturable(signal.number))
+                return @as(?Slot, try self.failureValue("signal cannot be captured", "invalid-signal", span));
+            const flag = SignalCapture.bit(signal.number);
+            if (seen & flag != 0) continue;
+            seen |= flag;
+            capture.signals[count] = .{ .name = try self.arena.dupe(u8, signal.name), .number = signal.number };
+            count += 1;
+        }
+        if (SignalCapture.active.swap(true, .acq_rel)) return @as(?Slot, try self.failureValue("signal capture is already active", "unix-signal", span));
+        SignalCapture.pending.store(0, .monotonic);
+        const action: std.posix.Sigaction = .{ .handler = .{ .handler = SignalCapture.receive }, .mask = std.posix.sigemptyset(), .flags = 0 };
+        for (capture.signals[0..count]) |signal| {
+            const number: std.posix.SIG = @enumFromInt(signal.number);
+            const code = std.c.errno(std.c.sigaction(number, &action, &capture.previous[capture.count]));
+            if (code != .SUCCESS) {
+                capture.restore();
+                return @as(?Slot, try self.hostFailure("unix-daemon", null, code, span));
+            }
+            capture.count += 1;
+            _ = std.c.sigaddset(&capture.mask, number);
+        }
+        return null;
+    }
+
+    fn pollDescriptors(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
+        const poll = @import("sys").unix.poll;
+        const kind = "unix-poll-fds";
+        const records = args.get(0).?.list.items.items;
+        if (records.len > poll.limit) return self.failureValue("at most 64 descriptors may be polled", kind, span);
+        var descriptors: [poll.limit]std.posix.pollfd = undefined;
+        var fifos: [poll.limit]bool = @splat(false);
+        var invalid: [poll.limit]bool = @splat(false);
+        const fds = descriptors[0..records.len];
+        for (records, fds, 0..) |record, *fd, i| {
+            const values = record.record.values;
+            const raw = values[1].int;
+            if (raw < 0 or raw > std.math.maxInt(i32)) return self.failureValue("fd must be between 0 and 2147483647", kind, span);
+            for (fds[0..i]) |previous| if (previous.fd == raw)
+                return self.failureValue(try std.fmt.allocPrint(scratch, "descriptor {d} appears more than once", .{raw}), kind, span);
+            fd.* = .{ .fd = @intCast(raw), .events = 0, .revents = 0 };
+            for (values[0].list.items.items) |event| {
+                const name = event.str.bytes;
+                fd.events |= poll.requestFlag(name) orelse return self.failureValue(try std.fmt.allocPrint(scratch, "unknown requested event {s}; expected readable or writable", .{name}), kind, span);
+            }
+            invalid[i] = std.c.errno(std.c.fcntl(fd.fd, std.c.F.GETFD)) == .BADF;
+            if (builtin.os.tag == .macos) fifos[i] = switch (hostStat(fd.fd, null, false)) {
+                .stat => |stat| stat.mode & std.posix.S.IFMT == std.posix.S.IFIFO,
+                .errno => false,
+            };
+        }
+        const timeout: Slot = args.get(1) orelse .none;
+        const started = std.Io.Clock.Timestamp.now(self.host.io, .awake);
+        const duration: i96 = if (timeout == .duration) @as(i96, timeout.duration) * std.time.ns_per_ms else std.math.maxInt(i96);
+        while (true) {
+            try self.checkInputWait();
+            const elapsed = started.durationTo(.now(self.host.io, .awake)).raw.nanoseconds;
+            const left = @min(10 * std.time.ns_per_ms, @max(0, duration - elapsed));
+            const slice: c_int = @intCast(@divTrunc(left + std.time.ns_per_ms - 1, std.time.ns_per_ms));
+            const code = std.c.errno(std.c.poll(fds.ptr, @intCast(fds.len), slice));
+            if (code == .INTR) continue;
+            if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+            var ready = false;
+            for (fds, 0..) |*fd, i| {
+                if (invalid[i]) fd.revents |= poll.invalid_fd;
+                if (fifos[i] and fd.events & poll.readable == 0 and std.c.errno(std.c.write(fd.fd, "", 0)) == .PIPE) fd.revents |= poll.error_flag;
+                if (fifos[i] and fd.events & poll.readable != 0 and fd.revents == 0) fd.revents = host_process.darwinFifoReadiness(fd.fd);
+                ready = ready or fd.revents != 0;
+            }
+            if (ready or elapsed >= duration) break;
+        }
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(view.desc(result_type).result).list).record;
+        const result = try self.newList(&.{}, fds.len);
+        defer self.release(.{ .list = result });
+        for (fds) |fd| {
+            if (fd.revents == 0) continue;
+            const events = try self.newList(&.{}, 5);
+            defer self.release(.{ .list = events });
+            for ([_]i16{ poll.readable, poll.writable, poll.error_flag, poll.hangup, poll.invalid_fd }) |flag| {
+                if (fd.revents & flag != 0) events.items.appendAssumeCapacity(staticText(poll.eventName(flag).?));
+            }
+            result.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &.{ .{ .list = events }, .{ .int = fd.fd } }) });
+        }
+        return self.successValue(share(.{ .list = result }));
+    }
+
     fn pollDescriptor(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
         const kind = "unix-poll-fd";
         const fd = switch (try self.hostDescriptor(args.int(0), kind, "fd must be non-negative", kind, span)) {
@@ -9936,6 +10302,30 @@ const Machine = struct {
                 self.replacedDescriptor(target);
                 return self.successValue(.unit);
             },
+            .unix_daemon_start => return self.startDaemon(scratch, args, span),
+            .unix_notify_close => {
+                if (args.int(0) >= 0) _ = std.c.close(@truncate(args.int(0)));
+                return self.successValue(.unit);
+            },
+            .unix_spawn_process_group, .unix_spawn_process_group_log, .unix_spawn_logged_process_group => return self.spawnUnixGroup(scratch, call, args, result_type, span),
+            .unix_signal_setup => {
+                const capture = try self.arena.create(SignalCapture);
+                if (try self.installCapture(capture, args.get(0).?, span)) |failure| return failure;
+                capture.changeMask(std.posix.SIG.UNBLOCK);
+                self.signal_capture = capture;
+                return self.successValue(.unit);
+            },
+            .unix_take_signals => {
+                const capture = self.signal_capture orelse return self.failureValue("signal capture is not installed", "unix-signal", span);
+                const list = try self.newList(&.{}, capture.count);
+                defer self.release(.{ .list = list });
+                const bits = SignalCapture.pending.swap(0, .acq_rel);
+                for (capture.signals[0..capture.count]) |signal| {
+                    if (bits & SignalCapture.bit(signal.number) != 0) try self.appendString(list, signal.name);
+                }
+                return self.successValue(share(.{ .list = list }));
+            },
+            .unix_poll_fds => return self.pollDescriptors(scratch, args, result_type, span),
             .unix_poll_fd => return self.pollDescriptor(scratch, args, span),
             .unix_open_pty, .unix_window_size, .unix_set_window_size, .unix_ttyname, .unix_controlling_tty, .unix_foreground_group, .unix_set_foreground_group, .unix_tty_session, .unix_tty_table, .unix_tty_mode, .unix_set_tty_attrs => return self.unixTerminal(scratch, call, args, result_type, span),
             .unix_cpu_features, .unix_fadvise, .unix_load_average, .unix_uptime_seconds, .unix_read_utmp, .unix_set_hostname, .unix_set_uid, .unix_set_gid, .unix_set_groups, .unix_set_resuid, .unix_set_resgid, .unix_set_credentials, .unix_duplicate_fd, .unix_set_fd_flags => return self.unixHostState(scratch, call, args, result_type, span),
@@ -10239,8 +10629,8 @@ const Machine = struct {
                 }
                 return self.successValue(.{ .list = entries });
             },
-            .unix_exec_env => {
-                const result = try self.execEnv(scratch, args, span);
+            .unix_exec, .unix_exec_env => {
+                const result = try self.execCommand(scratch, call, args, span);
                 result.result_fail.origin = null;
                 return result;
             },
@@ -10790,8 +11180,20 @@ const Machine = struct {
         return self.successValue(share(list));
     }
 
-    fn execEnv(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{Failed})!Slot {
-        const kind = "unix-exec-env";
+    fn commandEnvironment(self: *Machine, scratch: std.mem.Allocator, plan: []const Slot, span: u32) (Error || error{Failed})!std.process.Environ.Map {
+        var env = try self.activeEnv().clone(scratch);
+        if (plan[3] == .record) for (plan[3].record.names, plan[3].record.values) |field, value| {
+            if (field.name.len == 0 or std.mem.indexOfAny(u8, field.name, "=\x00") != null) return self.propagate("env-name", "environment names cannot be empty or contain NUL or `=`", span);
+            var joined: std.ArrayList(u8) = .empty;
+            defer joined.deinit(self.heap);
+            try env.put(field.name, try self.environmentBytes(value, &joined, span, .overlay));
+        };
+        return env;
+    }
+
+    fn execCommand(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, span: u32) (Error || error{Failed})!Slot {
+        const inherited = call == .unix_exec;
+        const kind: []const u8 = if (inherited) "unix-exec" else "unix-exec-env";
         const plan = args.get(0).?.command.items.items;
         if (plan[3] == .record) for (plan[3].record.names, plan[3].record.values) |field, value| {
             if (field.name.len == 0 or std.mem.indexOfAny(u8, field.name, "=\x00") != null)
@@ -10804,7 +11206,15 @@ const Machine = struct {
             if (contains_nul) return self.propagate("env-value", "environment values cannot contain NUL", span);
         };
 
-        const entries = args.get(1).?.map.items.items;
+        const entries = if (inherited) entries: {
+            const env = try self.commandEnvironment(scratch, plan, span);
+            const pairs = try scratch.alloc(Slot, env.keys().len * 2);
+            for (env.keys(), env.values(), 0..) |key, value, i| {
+                pairs[i * 2] = staticText(key);
+                pairs[i * 2 + 1] = staticText(value);
+            }
+            break :entries pairs;
+        } else args.get(1).?.map.items.items;
         const sorted = try sortedMapIndices(scratch, entries);
         const envp = try scratch.allocSentinel(?[*:0]const u8, sorted.len + 1, null);
         envp[sorted.len] = null;
@@ -10827,12 +11237,12 @@ const Machine = struct {
                 observation_value = value;
             }
         }
-        const argv0 = if (args.get(2)) |value| if (value == .str) value.str.bytes else null else null;
+        const argv0 = if (inherited) commandWord(plan[0]) else if (args.get(2)) |value| if (value == .str) value.str.bytes else null else null;
         if (argv0) |word| if (std.mem.indexOfScalar(u8, word, 0) != null)
             return self.failureValue("argv0 contains NUL", kind, span);
 
         var blocked = std.posix.sigemptyset();
-        if (args.get(3)) |signals| for (signals.list.items.items) |value| {
+        if (if (inherited) null else args.get(3)) |signals| for (signals.list.items.items) |value| {
             const number = execSignalNumber(value.str.bytes) catch |err| {
                 const message = switch (err) {
                     error.Empty => "signal cannot be empty",
@@ -10929,9 +11339,12 @@ const Machine = struct {
         }
         std.posix.sigprocmask(std.posix.SIG.SETMASK, &blocked, null);
         var code = if (observation) |file| attempt: {
-            const fd = std.c.fcntl(file.handle, std.c.F.DUPFD, @as(c_int, 3));
-            if (fd < 0) break :attempt std.c.errno(fd);
-            defer _ = std.c.close(fd);
+            const fd = file.handle;
+            const flags = std.c.fcntl(fd, std.c.F.GETFD);
+            if (flags < 0) break :attempt std.c.errno(flags);
+            const cleared = std.c.errno(std.c.fcntl(fd, std.c.F.SETFD, flags & ~@as(c_int, std.c.FD_CLOEXEC)));
+            if (cleared != .SUCCESS) break :attempt cleared;
+            defer _ = std.c.fcntl(fd, std.c.F.SETFD, flags);
             const original_entry = envp[observation_index];
             defer envp[observation_index] = original_entry;
             const format = preparation_observation_env ++ "=fd:{d}";
@@ -14887,6 +15300,7 @@ const Machine = struct {
             const s = self.slotsOf(frame.*);
             switch (inst.op) {
                 .register_hook => {
+                    if (self.signal_capture != null) return self.propagate("unix-signal", "entry-script signal hooks conflict with signal capture", inst.span);
                     const captures = self.p.functions[inst.b].captures;
                     const saved = try self.arena.alloc(Slot, captures.len);
                     for (self.p.captures[captures.start..captures.end()], saved) |index, *slot| slot.* = share(self.globals[index]);

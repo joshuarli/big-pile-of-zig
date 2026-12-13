@@ -20,6 +20,7 @@
         .rootfs = .{ .path = "../../libs/rootfs" },
         .sqlite = .{ .path = "../../libs/sqlite" },
         .ssh = .{ .path = "../../libs/ssh" },
+        .sys = .{ .path = "../../libs/sys" },
         .stdx = .{ .path = "../../libs/stdx" },
         .text = .{ .path = "../../libs/text" },
         .toml = .{ .path = "../../libs/toml" },

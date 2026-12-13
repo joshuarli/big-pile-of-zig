@@ -739,6 +739,7 @@ const OperatorRequirement = union(enum) {
     guarded_field: struct { field_type: Type, declared: Type, span: Span },
     fallback: FallbackRequirement,
     path_operand: struct { value: Type, span: Span },
+    exec_environment: struct { value: Type, span: Span },
     env_value: struct { value: Type, span: Span, guarded: bool },
     receiver_method: struct { receiver: Type, method: ReceiverMethod, span: Span, guarded: bool = false },
     byte_at: struct { receiver: Type, index: Type, span: Span },
@@ -796,6 +797,7 @@ const OperatorRequirement = union(enum) {
             else
                 .concrete,
             .path_operand => |value| if (table.isOpen(value.value)) .open else if (value.value == .poison) .poisoned else .concrete,
+            .exec_environment => |value| if (table.isOpen(value.value)) .open else if (value.value == .poison) .poisoned else .concrete,
             .env_value => |value| if (table.isOpen(value.value)) .open else if (value.value == .poison) .poisoned else .concrete,
             .receiver_method => |method| if (table.isOpen(method.receiver))
                 .open
@@ -6221,6 +6223,7 @@ const Checker = struct {
                 .guarded_field => |field| try self.checkGuardedFieldRequirement(field.field_type, field.declared, field.span),
                 .fallback => |fallback| try self.checkFallbackRequirement(fallback, .{ .declaration = fallback.span }),
                 .path_operand => |value| try self.checkPathOperand(value.value, value.span),
+                .exec_environment => |value| try self.checkExecEnvironment(value.value, value.span),
                 .env_value => |value| try self.checkEnvValue(value.value, value.guarded, .{ .declaration = value.span }),
                 .receiver_method => |method| try self.checkReceiverMethod(method.receiver, method.method, method.span, method.guarded),
                 .byte_at => |byte| try self.checkByteAtRequirement(byte.receiver, byte.index, byte.span),
@@ -8581,6 +8584,13 @@ const Checker = struct {
     }
 
     const EnvValueSite = union(enum) { declaration: Span, argument: Span, application: Span };
+
+    fn checkExecEnvironment(self: *Checker, item: Type, at: Span) error{OutOfMemory}!bool {
+        if (item == .str or item == .bytes) return true;
+        const message = try self.diags.fmt("callable application requirement failed: unix.exec_env has no unique overload for (Command, Map[{s}]); candidates: exec_env(command: Command, environment: Map[Str], argv0: Str?, block_signals: List[Str]), exec_env(command: Command, environment: Map[Bytes], argv0: Str?, block_signals: List[Str])", .{try self.typeName(item)});
+        try self.err("check.callable-mismatch", message, at, message);
+        return false;
+    }
 
     fn checkEnvValue(self: *Checker, ty: Type, guarded: bool, site: EnvValueSite) error{OutOfMemory}!bool {
         const at = switch (site) { .declaration, .argument, .application => |span| span };
@@ -17802,6 +17812,15 @@ const Checker = struct {
             if (actual == .poison) continue;
             if (actual == .any and want != .poison) {
                 try self.mismatch(if (source == .named) named[source.named].span else arg.span, want, actual);
+            } else if (param.arg == .exec_environment and self.facts.table.isOpen(actual)) {
+                const resolved = try self.solver.substitute(actual, &.{}, &.{});
+                if (self.facts.table.isOpen(resolved)) {
+                    const item = try self.solver.fresh(arg.span);
+                    try self.unifyTypes(try self.facts.table.map(self.arena, .str, item), resolved, arg.span);
+                    if (self.ctx.func) |function| try self.facts.funcs[function].operator_requirements.append(self.arena, .{
+                        .exec_environment = .{ .value = item, .span = arg.span },
+                    });
+                } else if (!param.arg.matches(self.facts.table.view(), resolved)) mismatch_found = true;
             } else if (self.facts.table.isOpen(actual) and want != .poison) {
                 try self.unifyTypes(want, actual, arg.span);
             } else if (!param.arg.matches(self.facts.table.view(), actual)) {
@@ -17852,14 +17871,18 @@ const Checker = struct {
         if (!arity_reported and (slots[0] == null or slots[1] == null)) try self.err("check.arity", "incorrect standard API arity", e.span, "incorrect standard API arity");
         if (slots[0]) |target| {
             const ty = try self.checkExpr(target.value);
-            if (ty != .path and ty != .str and ty != .poison) try self.err("check.type-mismatch", "expected Str or Path", target.span, "expected Str or Path");
+            if (self.facts.table.isOpen(ty)) {
+                try self.unifyTypes(try self.facts.table.@"union"(self.arena, &types.argv_word_types), ty, target.span);
+            } else if (ty != .poison and !self.facts.table.view().isArgvWord(ty)) try self.err("check.type-mismatch", "expected Str or Path", target.span, "expected Str or Path");
         }
         if (slots[1]) |argv| {
             const previous = self.command_words_literal;
             self.command_words_literal = argv.value.id;
             defer self.command_words_literal = previous;
             const ty = try self.checkArgvExpr(argv.value, try self.argvListType());
-            if (argv.value.kind != .list and ty != .poison and !self.facts.table.view().isArgvWordList(ty)) {
+            if (self.facts.table.isOpen(ty)) {
+                try self.unifyTypes(try self.argvListType(), ty, argv.span);
+            } else if (argv.value.kind != .list and ty != .poison and !self.facts.table.view().isArgvWordList(ty)) {
                 if (ty == .any) {
                     try self.dynamicArgv(argv.span, "list");
                 } else if (self.isList(ty) and self.itemOf(ty) == .any) {
@@ -25752,6 +25775,10 @@ const Checker = struct {
                 .value = try self.solver.substitute(value.value, variables, replacements),
                 .span = value.span,
             } },
+            .exec_environment => |value| .{ .exec_environment = .{
+                .value = try self.solver.substitute(value.value, variables, replacements),
+                .span = value.span,
+            } },
             .env_value => |value| .{ .env_value = .{
                 .value = try self.solver.substitute(value.value, variables, replacements),
                 .span = value.span,
@@ -25811,6 +25838,7 @@ const Checker = struct {
             .guarded_field => |field| self.checkGuardedFieldRequirement(field.field_type, field.declared, at),
             .fallback => |fallback| self.checkFallbackRequirement(fallback, .{ .application = at }),
             .path_operand => |value| self.checkPathOperand(value.value, at),
+            .exec_environment => |value| self.checkExecEnvironment(value.value, at),
             .env_value => |value| self.checkEnvValue(value.value, value.guarded, .{ .application = at }),
             .receiver_method => |method| self.checkReceiverMethod(method.receiver, method.method, at, method.guarded),
             .byte_at => |byte| self.checkByteAtRequirement(byte.receiver, byte.index, at),

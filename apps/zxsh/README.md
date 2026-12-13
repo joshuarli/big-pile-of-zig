@@ -509,18 +509,23 @@ and 8,192 items) and nothing is live at the end.
   global `var`s, and a loop ends the facts its body could end.
   An immutable Boolean can carry a non-null field proof into a later
   top-level statement.
-- Process replacement: `unix.exec_env(command, environment, argv0:, block_signals:)`
+- Process replacement: `unix.exec(command)` inherits the scoped environment, applies command overrides and uses the target as argv[0].
+  `unix.exec_env(command, environment, argv0:, block_signals:)`
   uses a `Map[Str, Str]` or `Map[Str, Bytes]` to replace the entire environment.
   It resolves bare commands through the replacement `PATH`, applies the
   command's working directory and redirections, and replaces the process
   image. The optional `argv0` overrides the first argument and
   `block_signals` sets which signals are blocked in the new image.
   Validation, executable lookup and OS failures return an `Err`.
+- `unix.poll_fds` waits for up to 64 distinct descriptors and returns ready entries in request order. Omitting the timeout waits indefinitely.
 - Descriptor I/O: `unix.dup_fd` flushes buffered standard output or error
   before replacing the target descriptor. `unix.poll_fd` returns readiness,
   hangup, error and invalid-descriptor events and accepts a timeout in
   milliseconds. `io.flush_stderr` makes buffered output visible before the
   next read or wait. `unix.isatty` reports false for invalid descriptors.
+- `unix.signal_setup` installs one capture per process. `unix.take_signals` drains distinct pending names in registration order. Entry-script hooks and capture are mutually exclusive.
+- `unix.spawn_process_group` returns a detached child and an optional notification descriptor. Close it with `unix.notify_close`. The log variants append both output streams to a file or feed a logger in the same group. The caller owns child reaping.
+- `unix.daemon_start` forwards startup signals to the worker and waits for one byte on `NOTIFY_FD`. It returns null on readiness or the worker status on early exit.
 - Terminals: `unix.tty_attrs(fd)` returns the descriptor's termios flag
   words, speeds, control characters and the `echo`, `raw` and `crnl`
   summaries; `unix.tty()` names the terminal on standard input. A
