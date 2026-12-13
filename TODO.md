@@ -156,12 +156,12 @@ Next: 314
 - **Fix with:** make-it-fast
 - **Effort:** M
 
-### BPOZ-311 · P2 · The frontier run intermittently records a test failure in core/tests/test-cat.xsh, failing the zxsh-parity gate
+### BPOZ-311 · P2 · The frontier run intermittently records cat-test failures, failing the zxsh-parity gate
 
 - **Area:** XSH campaign Z5
-- **Where:** scripts/zxsh-parity.py --frontier; core/tests/test-cat.xsh under zxsht
-- **Problem:** On macOS under concurrent load, `stat("/dev/fd/1")` intermittently fails with EBADF while `fstat(1)` succeeds in the same process. Rust XSH's shared `core/lib/operand_io.xsh` `standard_file` stats `/dev/fd/N`, so `core/tests/test-cat.xsh::test_cat_keeps_carriage_returns_unless_shown` fails with `fs-stat: /dev/fd/1: Bad file descriptor (os error 9)` under both interpreters: 16 of 500 loaded zxsht runs and 8 of 800 loaded pinned xsht runs (z5-reliab lane, 2026-12-13). A frontier run that hits it records one extra gap and fails the gate's baseline comparison. Evidence retention landed in 98cba685.
-- **Recommendation:** Fixed upstream in the shared core library (laputa-systems/xsh#175: decide regular-file standard descriptors without a /dev/fd path lookup), then take it with the next XSH pin. Until then, rerun a frontier gap in core/tests/test-cat.xsh alone before treating it as a regression; do not mask it in the runner.
+- **Where:** scripts/zxsh-parity.py --frontier; core/tests/test-cat.xsh and core/tests/test-uu-cat.xsh under zxsht
+- **Problem:** On macOS under concurrent load, `stat("/dev/fd/1")` intermittently fails with EBADF while `fstat(1)` succeeds in the same process. Rust XSH's shared `core/lib/operand_io.xsh` `standard_file` stats `/dev/fd/N`, so `core/tests/test-cat.xsh::test_cat_keeps_carriage_returns_unless_shown` fails with `fs-stat: /dev/fd/1: Bad file descriptor (os error 9)` under both interpreters: 16 of 500 loaded zxsht runs and 8 of 800 loaded pinned xsht runs (z5-reliab lane, 2026-12-13). The same diagnostic hit the 1a0b35a5 integration frontier in `core/tests/test-uu-cat.xsh::test_uu_cat_no_options_big_input`; that exact test then passed 20 of 20 isolated zxsht runs, while full-file repetitions failed 5 of 50 under zxsht and 2 of 50 under pinned xsht, each with the same `/dev/fd/1` error in `textio_a1.is_unsafe_overwrite`. A frontier run that hits it records one extra gap and fails the gate's baseline comparison. Evidence retention landed in 98cba685.
+- **Recommendation:** Fixed upstream in the shared core library (laputa-systems/xsh#175: decide regular-file standard descriptors without a /dev/fd path lookup), then take it with the next XSH pin. Until then, rerun an affected cat-test frontier gap alone before treating it as a regression; do not mask it in the runner.
 - **Fix with:** root-cause
 - **Effort:** M
 - **Blocked by:** laputa-systems/xsh#175
@@ -192,15 +192,6 @@ Next: 314
 - **Recommendation:** Implement the operations the zxsh target's Linux scenarios call, cross-compiled and fixture-tested from macOS, and close runtime evidence on a real Linux host with the named capability.
 - **Fix with:** reference-parity
 - **Effort:** L
-
-### BPOZ-180 · P3 · Match Rust diagnostics for bare name, parenthesized and word statements
-
-- **Area:** zxsh diagnostics
-- **Where:** apps/zxsh/src/check.zig statement checking; parser.zig
-- **Problem:** Found by BPOZ-136 at 2c92eebef: a bare non-Unit name statement gives check.ignored-result (or exit 1 as the last line) where Rust gives check.unresolved-proc-command; a `(name)` statement gives check.redundant-parens, which Rust does not report; `foo bar` is a parse error in zxsh but a check error in Rust. Each case is refused in both (or accepted by Rust); none produces a wrong result.
-- **Recommendation:** Add paired cases for each and match Rust codes and spans.
-- **Fix with:** reference-parity
-- **Effort:** S
 
 ### BPOZ-185 · P3 · Match Rust on typed-error propagation and enum pattern diagnostics left by BPOZ-179
 
@@ -291,15 +282,6 @@ Next: 314
 - **Recommendation:** First measure a release-mode zxsh on the same three inputs: the campaign binaries are Debug builds, and that alone may explain the gap. If a gap remains, profile the comprehension loop (list_extend of a one-item list per element in lower.zig) and the byte-indexing path.
 - **Fix with:** make-it-fast
 - **Effort:** M
-
-### BPOZ-312 · P3 · A TERM hook racing a running plan can leak the plan's captured output to stdout
-
-- **Area:** zxsh process plans
-- **Where:** apps/zxsh/parity/cases/bpoz192/plan-hook.xsh; shutdown relay from 41e6216b
-- **Problem:** In the 2026-12-12 integration gate on campaign/integrate (2e0ff0b5 plus progress), local/bpoz192-plan-hook differed once: XSH 2c92eebef printed "hook" and "cleanup", and zxsh printed "plan-after-hook" before them. The case runs a child plan whose shell traps TERM, sends TERM to the parent, then waits. The child's trap output, which process.run captures, reached zxsh's stdout. The case passed 16 of 16 repeats on both the merged build and base d260fb91 on a quiet host, so the divergence depends on timing; the gate host was running two light Python jobs.
-- **Recommendation:** Reproduce under load (for example, run the case in a loop beside a CPU-bound job) and find where the shutdown relay lets a captured child's output reach the parent's stdout when the hook runs before or after the child receives TERM. Make the capture boundary hold on every ordering and keep plan-hook as the regression.
-- **Fix with:** root-cause
-- **Effort:** S
 
 ### BPOZ-313 · P4 · The HTTP/2 fixture leaves an openssl serial file in the working directory
 
