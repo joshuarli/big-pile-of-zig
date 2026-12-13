@@ -71,7 +71,7 @@ pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
         if (f.worker_slots != null and !try workerCode(gpa, p, @intCast(i))) return fail(@intCast(i), ir.none, "worker has effects outside its evaluator");
     }
     for (p.functions, 0..) |f, i| {
-        if (verifyPureEntrypoints(p, type_view, f, @intCast(i))) |reason| return fail(@intCast(i), ir.none, reason);
+        if (verifyCallEntrypoints(p, type_view, f, @intCast(i))) |reason| return fail(@intCast(i), ir.none, reason);
     }
     const active = try gpa.alloc(bool, p.functions.len);
     defer gpa.free(active);
@@ -134,18 +134,20 @@ fn descriptorContainsNominal(descriptor: ir.types.Desc, earlier: []const bool) b
     };
 }
 
-fn verifyPureEntrypoints(p: ir.Program, view: ir.types.View, function: ir.Function, index: u32) ?[]const u8 {
-    const targets = function.pure_entrypoints orelse return null;
-    if (function.kind != .pure or function.worker_slots != null or targets.len == 0 or targets.len - 1 > function.params or !fits(targets, p.extra.len)) return "bad Pure target";
+fn verifyCallEntrypoints(p: ir.Program, view: ir.types.View, function: ir.Function, index: u32) ?[]const u8 {
+    const targets = function.call_entrypoints orelse return null;
+    if ((function.kind != .pure and function.kind != .proc) or function.worker_slots != null or targets.len == 0 or targets.len - 1 > function.params or !fits(targets, p.extra.len)) return "bad Pure target";
     if (p.extra[targets.end() - 1] != index) return "Pure target is missing its fully supplied call";
-    if (!view.assignable(function.ret, .any)) return "bad Pure result domain";
     const parameters = p.slot_types[function.slots.start..][0..function.params];
-    for (parameters) |parameter| if (!view.supportsPureHandleArgument(parameter)) return "bad Pure parameter domain";
+    if (function.kind == .pure) {
+        if (!view.assignable(function.ret, .any)) return "bad Pure result domain";
+        for (parameters) |parameter| if (!view.supportsPureHandleArgument(parameter)) return "bad Pure parameter domain";
+    }
     const required = function.params - (targets.len - 1);
     for (p.extra[targets.start..targets.end()], required..) |target, arity| {
         if (target == 0 or target >= p.functions.len) return "bad Pure entry point";
         const entrypoint = p.functions[target];
-        if (entrypoint.kind != .pure or entrypoint.worker_slots != null or entrypoint.params != arity or entrypoint.ret != function.ret) return "bad Pure entry signature";
+        if (entrypoint.kind != function.kind or entrypoint.worker_slots != null or entrypoint.params != arity or entrypoint.ret != function.ret) return "bad Pure entry signature";
         const arguments = p.slot_types[entrypoint.slots.start..][0..arity];
         if (!std.mem.eql(ir.Type, arguments, parameters[0..arity])) return "Pure default has incompatible argument types";
     }
@@ -1335,7 +1337,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const callee = p.functions[inst.b];
             const signature = desc.callable;
             if (callee.worker_slots != null or (signature.pure and callee.kind != .pure) or (!signature.pure and callee.kind != .proc)) return "bad callable kind";
-            if (s.table().supportsPureErasure(signature) and callee.pure_entrypoints == null) return "missing Pure entry points";
+            if (s.table().supportsPureErasure(signature) and callee.call_entrypoints == null) return "missing Pure entry points";
             const unit_completion = callee.kind == .proc and callee.ret == .unit and switch (s.table().desc(signature.ret)) { .result => |payload| payload == .unit, else => false };
             if (callee.params != signature.params.len or callee.callable_names.len != signature.params.len or (callee.ret != signature.ret and !unit_completion)) return "bad callable signature";
             if (signature.effects) |effects| if (callee.callable_effects == null or callee.callable_effects.? & ~effects != 0) return "bad callable effects";
@@ -1358,7 +1360,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             } else if (!s.is(inst.a, signature.ret)) return "bad callable result";
         },
         .const_pure_handle => {
-            if (!s.is(inst.a, .pure_handle) or inst.b == 0 or inst.b >= p.functions.len or p.functions[inst.b].pure_entrypoints == null) return "bad Pure handle";
+            if (!s.is(inst.a, .pure_handle) or inst.b == 0 or inst.b >= p.functions.len or (p.functions[inst.b].kind != .pure or p.functions[inst.b].call_entrypoints == null)) return "bad Pure handle";
         },
         .const_proc_handle => {
             if (!s.is(inst.a, .proc_handle) or inst.b == 0 or inst.b >= p.functions.len) return "bad Proc handle";
@@ -1390,7 +1392,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         .const_function_ref => {
             const result = s.typeOf(inst.a) orelse return "bad function reference";
             if (s.table().desc(result) != .function_ref) return "bad function reference";
-            if (inst.b != 0 and (inst.b >= p.functions.len or p.functions[inst.b].pure_entrypoints == null)) return "bad function reference";
+            if (inst.b != 0 and (inst.b >= p.functions.len or p.functions[inst.b].call_entrypoints == null)) return "bad function reference";
         },
         .set_empty => {
             const output = s.typeOf(inst.a) orelse return "bad set_empty output";
@@ -1452,7 +1454,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const desc = s.table().desc(dst);
             const source = s.typeOf(inst.b) orelse return "bad Any requirement";
             const mode = std.enums.fromInt(ir.SchemaCheck, inst.c) orelse return "bad Any requirement";
-            if (mode == .type_pattern and desc != .result) return "bad Any requirement";
+            if (mode == .type_pattern and (desc != .result or inst.d != ir.none)) return "bad Any requirement";
+            if (inst.d != ir.none and inst.d != ir.schema_unwrapped) return "bad Any requirement";
             const failure = s.table().desc(source) == .failure or s.table().desc(source) == .error_family;
             if ((!s.is(inst.b, .any) and !s.is(inst.b, .erased_record) and !failure) or dst == .unit or s.table().isOpaqueReference(dst) or module_references[@intFromEnum(dst)] or (desc == .result and desc.result == .unit) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad Any requirement";
             break :blk;
@@ -2008,9 +2011,9 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (!s.is(inst.a, .command) or args.len != ir.process_command_operands or inst.span == ir.none) return "bad process plan";
             if (!s.table().isArgvWord(s.typeOf(args[0]) orelse return "bad process plan arguments")) return "bad process plan arguments";
             if (args[4] != ir.none and !s.is(args[4], .bytes) and !s.is(args[4], .path)) return "bad process plan arguments";
-            const optional = [_]struct { usize, ir.Type }{ .{ 2, .path }, .{ 5, .path }, .{ 6, .path }, .{ 7, .bool }, .{ 8, .bool }, .{ 9, .duration }, .{ 15, .bool } };
+            const optional = [_]struct { usize, ir.Type }{ .{ 2, .path }, .{ 5, .path }, .{ 6, .path }, .{ 7, .bool }, .{ 8, .bool }, .{ 9, .duration }, .{ 10, .bool }, .{ 11, .bool }, .{ 12, .bool }, .{ 13, .int }, .{ 15, .bool } };
             for (optional) |entry| if (args[entry[0]] != ir.none and !s.is(args[entry[0]], entry[1])) return "bad process plan arguments";
-            for (args[10..15]) |option| if (option != ir.none) return "bad process plan option";
+            if (args[14] != ir.none or (@import("builtin").os.tag == .linux and args[13] != ir.none)) return "bad process plan option";
             const argv = s.typeOf(args[1]) orelse return "bad process argv";
             if (!s.table().isArgvWordList(argv)) return "bad process arguments";
             if (args[3] != ir.none) {

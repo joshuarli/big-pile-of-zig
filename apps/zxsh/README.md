@@ -372,7 +372,9 @@ and 8,192 items) and nothing is live at the end.
   body, and `env (overlay) { ... }` applies environment overrides. Both
   contexts apply to children launched within the body and are restored on
   exit. Environment overrides accept strings, paths, path lists and scalar
-  values. `tempdir name { ... }` owns a temporary directory and removes it
+  values. `env.path_list(name)` reads a named variable as paths, preserving
+  empty entries and path bytes; an unset or invalid name returns an error.
+  `tempdir name { ... }` owns a temporary directory and removes it
   after the body defers run. In a value position, including a callable
   tail, `with`, `cd`, `env`, and `tempdir` produce a `Result` whose
   success value comes from the body. A trailing `?` unwraps that result.

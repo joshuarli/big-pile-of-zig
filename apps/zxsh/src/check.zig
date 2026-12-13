@@ -2043,14 +2043,6 @@ const Checker = struct {
                 return null;
             };
         }
-        // The checked call can diagnose an unresolved map domain, but
-        // materializing map.empty() in a generic argument remains unsupported.
-        for (call.empty_literals) |empty| {
-            if (empty.expression.kind == .method) {
-                try self.unsupported(empty.expression.span, "`map.empty`");
-                return null;
-            }
-        }
         if (try self.refuseDepth(call.span)) return null;
         const forwarded = if (call.owner) |owner| self.facts.funcs[owner].scheme != null else false;
         const requirements = info.callOperators();
@@ -5146,7 +5138,7 @@ const Checker = struct {
     fn genericSchema(self: *Checker, args: []const *ast.Expr, present: Type) bool {
         if (args.len != 1 or args[0].kind != .schema_type) return false;
         return switch (self.facts.table.desc(present)) {
-            .map, .set, .nonempty, .@"union" => true,
+            .map, .set, .nonempty, .result, .typed_result, .@"union" => true,
             else => false,
         };
     }
@@ -6872,7 +6864,7 @@ const Checker = struct {
                 } else blk: {
                     const kind = unparen(stmt.kind.expr).kind;
                     if (stmt.kind.expr.kind == .paren and kind == .name) break :blk try self.checkOperand(stmt.kind.expr);
-                    const contextual = kind == .scalar_match or (kind == .record_spread and self.facts.table.view().isRecord(ret)) or (kind == .if_expr and (self.facts.table.view().isOptional(ret) or self.facts.table.view().isUnion(ret))) or
+                    const contextual = kind == .scalar_match or (kind == .record_spread and self.facts.table.view().isRecord(ret)) or (kind == .if_expr and (self.facts.table.view().isRecord(ret) or self.facts.table.view().isOptional(ret) or self.facts.table.view().isUnion(ret))) or
                         (kind == .if_expr and self.facts.table.desc(ret) == .enumeration) or
                         ((kind == .record or kind == .record_spread or kind == .block) and opaqueRecordLiteralMessage(ret) != null) or
                         (contextualResultConstructor(stmt.kind.expr) and (self.facts.table.desc(ret) == .result or self.facts.table.desc(ret) == .typed_result));
@@ -6936,7 +6928,8 @@ const Checker = struct {
                 const view = self.facts.table.view();
                 const contextual = contextual_completion or unit_tail.constructs_result or desc == .typed_result or ret.isScalar() or desc == .@"union" or self.isList(ret) or desc == .map or
                     (stmt.kind == .@"if" and desc == .enumeration) or
-                    (stmt.kind == .@"if" and view.isOptional(ret)) or (stmt.kind == .if_let and view.isRecord(ret));
+                    (stmt.kind == .@"if" and view.isOptional(ret)) or
+                    (view.isRecord(ret) and (stmt.kind == .if_let or recordConditionalMatches(stmt, view, ret)));
                 const ty = try self.ifValueExpected(stmt, position, if (contextual) ret else null);
                 const expected = if (desc == .result and (self.facts.table.isOpen(ty) or self.facts.table.assignable(ty, desc.result))) desc.result else ret;
                 if (self.facts.table.isOpen(ty)) try self.unifyTypes(expected, ty, stmt.span) else try self.mismatch(stmt.span, expected, ty);
@@ -8157,7 +8150,7 @@ const Checker = struct {
                             };
                             break :blk try self.checkExprExpected(v, context);
                         }
-                        const contextual_branch = (node.kind == .record_spread and self.facts.table.view().isRecord(self.ctx.ret)) or (node.kind == .if_expr and (self.isList(self.ctx.ret) or self.facts.table.view().isOptional(self.ctx.ret) or self.facts.table.view().isUnion(self.ctx.ret))) or
+                        const contextual_branch = (node.kind == .record_spread and self.facts.table.view().isRecord(self.ctx.ret)) or (node.kind == .if_expr and (self.isList(self.ctx.ret) or self.facts.table.view().isRecord(self.ctx.ret) or self.facts.table.view().isOptional(self.ctx.ret) or self.facts.table.view().isUnion(self.ctx.ret))) or
                             (node.kind == .if_expr and self.facts.table.desc(self.ctx.ret) == .enumeration) or
                             ((node.kind == .record or node.kind == .record_spread or node.kind == .block) and opaqueRecordLiteralMessage(self.ctx.ret) != null) or
                             (contextualResultConstructor(v) and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result));
@@ -11834,7 +11827,8 @@ const Checker = struct {
         while (values.next()) |entry| {
             const info = self.facts.funcs[entry.value_ptr.*];
             if (info.decl.cli or info.scheme != null or info.signature == .pending or info.signature == .active) continue;
-            if (!self.pureHandleParametersFit(entry.value_ptr.*) or !self.facts.table.assignable(info.ret, .any)) continue;
+            if (info.decl.kind == .pure and
+                (!self.pureHandleParametersFit(entry.value_ptr.*) or !self.facts.table.assignable(info.ret, .any))) continue;
             try kept.put(self.arena, entry.key_ptr.*, entry.value_ptr.*);
         }
         self.facts.function_handles = kept;
@@ -12801,6 +12795,9 @@ const Checker = struct {
                     }
                     if (self.lookup(f.target.kind.name)) |binding| {
                         if (self.dynamicContractOf(binding)) |contract| {
+                            if (self.declaration_value_sites.contains(e.id)) {
+                                if (try self.dynamicModuleProjection(e, binding, contract, f.name)) |ty| return ty;
+                            }
                             return self.dynamicValueRead(e, binding, contract, f.name, false);
                         }
                     }
@@ -13263,8 +13260,15 @@ const Checker = struct {
                 if (expected != null) self.list_expected = null;
                 try self.condition(i.cond, "check.if-condition");
                 const diagnostics_start = self.diags.items.items.len;
+                const view = self.facts.table.view();
                 const want = if (result_expected) |ty|
-                    if (ty == .any or ty.isScalar() or self.facts.table.view().isUnion(ty) or self.isList(ty) or (self.facts.table.view().isRecord(ty) and spreadBlockTail(i.then) and spreadBlockTail(i.otherwise)) or self.facts.table.view().nominal(self.facts.table.view().present(ty)) != null or self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result or self.facts.table.desc(ty) == .callable or self.facts.table.desc(ty) == .enumeration) ty else self.guardedOptionalExpectation(i.cond, ty)
+                    if (ty == .any or ty.isScalar() or view.isUnion(ty) or self.isList(ty) or
+                        (view.isRecord(ty) and (recordBlockMatches(i.then, view, ty) or recordBlockMatches(i.otherwise, view, ty) or
+                            (spreadBlockTail(i.then) and spreadBlockTail(i.otherwise)))) or
+                        view.nominal(view.present(ty)) != null or view.desc(ty) == .result or view.desc(ty) == .typed_result or view.desc(ty) == .callable or view.desc(ty) == .enumeration)
+                        ty
+                    else
+                        self.guardedOptionalExpectation(i.cond, ty)
                 else null;
                 if (expected) |ty| try self.expectEmptyMapTail(i.then, ty);
                 const then_expected = want orelse try self.reverseResultExpectation(i.then, i.otherwise);
@@ -15563,6 +15567,7 @@ const Checker = struct {
                     const key = try self.solver.fresh(e.span);
                     const value = try self.solver.fresh(e.span);
                     try scope.noteEmpty(self.arena, e);
+                    try self.facts.empty_map_calls.put(self.arena, e.id, {});
                     return self.facts.table.map(self.arena, key, value);
                 }
             }
@@ -17781,12 +17786,6 @@ const Checker = struct {
     }
 
     fn checkHostCall(self: *Checker, e: *const ast.Expr, call: host.Call, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
-        if (call == .system_format_long_double and named.len != 0) {
-            for (args) |arg| try self.checkUnsupportedApiArg(arg);
-            for (named) |arg| try self.checkUnsupportedApiArg(arg.value);
-            try self.unsupported(e.span, "`system.format_long_double` with named arguments");
-            return .poison;
-        }
         const signature = call.signature();
         const result = try host.resultType(signature, &self.facts.table, self.arena);
         const written = @min(args.len, signature.params.len);
@@ -17827,6 +17826,20 @@ const Checker = struct {
                 .socket_address, .optional_socket_address => .any,
                 else => try param.arg.wanted(&self.facts.table, self.arena),
             };
+        }
+        if (call == .utils_cache) {
+            const callback: ?*const ast.Expr = if (args.len != 0) args[0] else for (named) |arg| {
+                if (std.mem.eql(u8, arg.name, "fn")) break arg.value;
+            } else null;
+            if (callback) |value| {
+                try self.allowDeclarationValue(value);
+                if (self.callableAliasTarget(value)) |target| {
+                    if (self.facts.funcs[target].decl.kind == .proc) {
+                        try self.facts.function_handles.put(self.arena, unparen(value).id, target);
+                    }
+                }
+            }
+            wanted[0] = .poison;
         }
         const method = signature.owner.receiver() != null;
         const before = self.diags.items.items.len;
@@ -18052,11 +18065,15 @@ const Checker = struct {
             const ty = try self.checkExpr(input.value);
             if (ty != .bytes and ty != .path and ty != .poison) try self.err("check.type-mismatch", "expected Bytes or Path", input.span, "expected Bytes or Path");
         }
-        const expected = [_]struct { usize, Type }{ .{ 5, .path }, .{ 6, .path }, .{ 7, .bool }, .{ 8, .bool }, .{ 9, .duration }, .{ 15, .bool } };
+        const expected = [_]struct { usize, Type }{ .{ 5, .path }, .{ 6, .path }, .{ 7, .bool }, .{ 8, .bool }, .{ 9, .duration }, .{ 10, .bool }, .{ 11, .bool }, .{ 12, .bool }, .{ 13, .int }, .{ 15, .bool } };
         for (expected) |entry| if (slots[entry[0]]) |slot| try self.checkArgAsAt(slot.value, entry[1], slot.span);
-        for (slots[10..15], command_argv_slots[10..15]) |slot, name| if (slot) |option| {
-            try self.unsupported(option.span, try std.fmt.allocPrint(self.arena, "the `{s}` option of `process.command_argv`", .{name}));
-        };
+        if (slots[13]) |option| {
+            if (runIntLiteral(option.value)) |value| {
+                if (value <= 0) try self.err("check.named-arg", "cpu_max must be positive", option.value.span, "cpu_max must be positive");
+            }
+            if (@import("builtin").os.tag == .linux) try self.unsupported(option.span, "the `cpu_max` option of `process.command_argv` on Linux");
+        }
+        if (slots[14]) |option| try self.unsupported(option.span, "the `accept` option of `process.command_argv`");
         const plan = try self.arena.alloc(ArgSource, ir.process_command_operands);
         for (plan, slots) |*source, slot| source.* = if (slot) |bound| bound.source else .callee_default;
         try self.facts.call_plans.put(self.arena, e.id, plan);
@@ -18163,7 +18180,7 @@ const Checker = struct {
         if (std.mem.eql(u8, module, "hash")) if (host.fileDigest(m.name)) |file_call| return self.checkHashDigest(e, m, file_call);
         if (std.mem.eql(u8, module, "hash") and std.mem.eql(u8, m.name, "verify_file")) return self.checkHashVerify(e, m);
         if (host.find(if (std.mem.eql(u8, module, "Path")) .path_type else .module, module, m.name)) |call| {
-            if (call.signature().output == .any) try self.checkUncheckedJsonOutput(e.span, result_expected, if (propagated) .propagated else .result);
+            if (call.signature().output == .any and call != .utils_cache) try self.checkUncheckedJsonOutput(e.span, result_expected, if (propagated) .propagated else .result);
             return self.checkHostCall(e, call, m.args, m.named);
         }
         if (std.mem.eql(u8, module, "process") and std.mem.eql(u8, m.name, "command_argv")) return self.checkCommandArgv(e, m.args, m.named);
@@ -19503,6 +19520,10 @@ const Checker = struct {
         }
         const ty = try self.methodType(inner, inner.kind.method, true, expected);
         self.facts.types[inner.id] = ty;
+        if (self.facts.builtins[inner.id] == .any_require) {
+            try self.requirePropagation(e.span);
+            return ty;
+        }
         if (ty == .any and self.facts.builtins[inner.id] == .json_get) {
             const label = "unchecked Any used as a propagated value must be validated";
             try self.err("check.dynamic-boundary", label ++ "; validate with `.require(Type)` or use a checked type pattern", e.span, label);
@@ -27353,10 +27374,20 @@ fn mixedValueIf(stmt: *const ast.Stmt) bool {
     };
 }
 
+fn recordConditionalMatches(stmt: *const ast.Stmt, view: types.View, ty: Type) bool {
+    if (stmt.kind != .@"if") return false;
+    const branch = stmt.kind.@"if";
+    const otherwise = branch.otherwise orelse return false;
+    return recordBlockMatches(branch.then, view, ty) and switch (otherwise) {
+        .block => |block| recordBlockMatches(block, view, ty),
+        .@"if" => |nested| recordConditionalMatches(nested, view, ty),
+    };
+}
+
 fn recordBlockMatches(block: *const ast.Block, view: types.View, ty: Type) bool {
     if (block.stmts.len == 0) return false;
     const tail = block.stmts[block.stmts.len - 1];
-    if (tail.kind != .expr) return false;
+    if (tail.kind != .expr) return recordConditionalMatches(tail, view, ty);
     const literal = unparen(tail.kind.expr);
     if (literal.kind != .record or literal.kind.record.len != view.desc(ty).record.len) return false;
     // Only contextualize construction of the same shape, not width projection.

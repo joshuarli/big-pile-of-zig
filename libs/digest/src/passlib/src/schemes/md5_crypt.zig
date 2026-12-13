@@ -148,6 +148,12 @@ pub fn Md5Crypt(comptime scheme_name: []const u8, comptime ident: []const u8, co
 pub const md5_crypt = Md5Crypt("md5_crypt", "$1$", "$1$");
 pub const apr_md5_crypt = Md5Crypt("apr_md5_crypt", "$apr1$", "$apr1$");
 
+pub fn xshChecksum(password: []const u8, salt: []const u8) [checksum_len]u8 {
+    var checksum: [checksum_len]u8 = undefined;
+    compute(password, salt, "$1$", &checksum);
+    return checksum;
+}
+
 /// The schemes this module defines, in the order `registry.identify` tries
 /// them.
 pub const schemes = .{ md5_crypt, apr_md5_crypt };
