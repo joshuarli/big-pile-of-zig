@@ -21,6 +21,7 @@ const std = @import("std");
 const cli_schema = @import("cli_schema.zig");
 const cli_form = @import("cli_form.zig");
 const ir = @import("ir.zig");
+const BinaryOp = @import("ast.zig").BinaryOp;
 const host = @import("host.zig");
 const sqlite_adapter = @import("sqlite_adapter.zig");
 
@@ -750,6 +751,12 @@ fn checkRetryFailure(slots: Slots, source: ir.Type, destination: u32) ?[]const u
         .typed_result => |typed| if (target_desc == .typed_result and target_desc.typed_result.failure == typed.failure) null else if (target_desc == .result and slots.table().desc(typed.failure) == .error_family) null else "bad retry failure type",
         else => "bad retry failure type",
     };
+}
+
+fn isAssertionFamily(view: ir.types.View, id: u32) bool {
+    if (id >= view.descs.len) return false;
+    const family = view.desc(@enumFromInt(id));
+    return family == .error_family and @import("types.zig").isAssertionErrorFamily(family.error_family);
 }
 
 fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usize, typed_errors: []const bool, module_references: []const bool, nominal_references: []const bool) error{OutOfMemory}!?[]const u8 {
@@ -1777,14 +1784,20 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             }
             if (inst.b >= p.assertions.len) return "bad assert";
             const a = p.assertions[inst.b];
-            for (a.detail.operandPairs()) |maybe| if (maybe) |pair| {
-                if (!s.valid(pair.left) or !s.valid(pair.right)) return "bad assertion operands";
-            };
-            for (a.detail.comparisons()) |maybe| if (maybe) |detail| {
-                if (detail.operator >= p.strings.len) return "bad assertion detail";
-            };
+            switch (a.detail) {
+                .condition => {},
+                .operands => |pair| if (!s.valid(pair.left) or !s.valid(pair.right)) return "bad assertion operands",
+                .reached => |slot| if (!s.is(slot, .str)) return "bad assertion detail",
+            }
             if (a.message != ir.none and !s.is(a.message, .str)) return "assertion message is not Str";
         },
+        .assert_compare_detail => {
+            const op = std.enums.fromInt(BinaryOp, inst.d) orelse return "bad assertion comparison operator";
+            if (!(op.isEquality() or op.isOrdering() or op.isMembership())) return "bad assertion comparison operator";
+            if (!s.is(inst.a, .str) or !s.valid(inst.b) or !s.valid(inst.c)) return "bad assertion comparison slots";
+        },
+        .assert_skip_detail => if (!s.is(inst.a, .str) or !s.is(inst.b, .str)) return "bad skipped assertion detail",
+        .assert_join_detail => if (!s.is(inst.a, .str) or !s.is(inst.b, .str) or !s.is(inst.c, .str)) return "bad joined assertion detail",
         .exit => {
             if (pure) return "a pure function exits";
             if (!s.is(inst.a, .int)) return "exit status is not Int";
@@ -1869,9 +1882,16 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 if (inst.c != ir.unwrap_method_receiver or from == to or view.methodReceiver(from) != to) return "bad method receiver unwrap";
             }
         },
-        .test_script_io => {
-            if (pure or !s.table().isRecord(s.typeOf(inst.a) orelse return "bad test script result") or inst.c > 2) return "bad test script with input";
-            const fields = s.table().desc(s.typeOf(inst.a).?).record;
+        .test_script, .test_script_io => {
+            const extended = inst.op == .test_script_io;
+            const result = s.typeOf(inst.a) orelse return "bad test script result";
+            const desc = s.table().desc(result);
+            const record = if (desc == .result) desc.result else result;
+            const max_kind: u32 = if (extended) 2 else 1;
+            if (pure or !s.table().isRecord(record) or inst.c > max_kind) return "bad test script";
+            if ((desc == .result and inst.c == 1) != (inst.d != ir.none)) return "bad test script failure type";
+            if (inst.d != ir.none and !isAssertionFamily(s.table(), inst.d)) return "bad test expectation failure type";
+            const fields = s.table().desc(record).record;
             const expected = [_]ir.types.Field{
                 .{ .name = "status", .ty = .int }, .{ .name = "stderr", .ty = .str }, .{ .name = "stderr_bytes", .ty = .bytes },
                 .{ .name = "stdout", .ty = .str }, .{ .name = "stdout_bytes", .ty = .bytes }, .{ .name = "success", .ty = .bool },
@@ -1881,10 +1901,10 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 if (!std.mem.eql(u8, field.name, want.name) or field.ty != want.ty) return "bad test script result fields";
             }
             const args = operands(p, inst.b) orelse return "test script operands out of bounds";
-            if (args.len != 9) return "test script takes nine operands";
+            if (args.len != (if (extended) @as(usize, 9) else 7)) return "bad number of test script operands";
             if (inst.c == 1 and args[2] == ir.none) return "test expectation lacks status";
             const wants = [_]?ir.Type{ null, .str, .int, null, null, null, .str, null, .bytes };
-            for (args, wants, 0..) |arg, want, i| {
+            for (args, wants[0..args.len], 0..) |arg, want, i| {
                 if (arg == ir.none) {
                     if (i < 2) return "test script lacks its context or source";
                     continue;
@@ -1900,7 +1920,9 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             }
         },
         .test_temp => {
-            if (pure or !s.is(inst.a, .path) or inst.c > 2) return "bad test temporary operation";
+            const result = s.typeOf(inst.a) orelse return "bad test temporary operation";
+            const desc = s.table().desc(result);
+            if (pure or inst.c > 2 or (result != .path and (inst.c == 0 or desc != .result or desc.result != .path))) return "bad test temporary operation";
             const args = operands(p, inst.b) orelse return "test temporary operands out of bounds";
             if (args.len != 3) return "test temporary operation takes three operands";
             const context = s.typeOf(args[0]) orelse return "test temporary context out of bounds";
@@ -1910,27 +1932,6 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (view.desc(context).record[root].ty != .path) return "test temporary root is not a path";
             if (args[1] != ir.none and !s.is(args[1], .str)) return "test temporary name is not a string";
             if (args[2] != ir.none and (inst.c != 2 or !s.is(args[2], .bytes))) return "test temporary contents are not bytes";
-        },
-        .test_script => {
-            if (pure) return "a pure function runs a script";
-            if (!s.table().isRecord(s.typeOf(inst.a) orelse return "bad test_script") or inst.c > 1) return "bad test_script";
-            const args = operands(p, inst.b) orelse return "test_script operands out of bounds";
-            if (args.len != 7) return "test_script takes seven operands";
-            const wants = [_]?ir.Type{ null, .str, .int, null, null, null, .str };
-            for (args, wants, 0..) |arg, want, i| {
-                if (arg == ir.none) {
-                    if (i < 2) return "test_script lacks its context or source";
-                    continue;
-                }
-                const t = s.typeOf(arg) orelse return "test_script operand out of bounds";
-                if (want) |w| {
-                    if (t != w) return "test_script operand of the wrong type";
-                } else if (i == 0) {
-                    if (!s.table().isRecord(t)) return "test_script context is not a record";
-                } else if (i == 5) {
-                    if (!s.table().isArgvWordList(t)) return "test script argv has invalid item type";
-                } else if (!s.list(arg) or s.item(arg) != .str) return "test_script list operand is not List[Str]";
-            }
         },
         .test_eq, .test_ne => {
             const dst = s.typeOf(inst.a) orelse return "bad test comparison";
@@ -2350,7 +2351,9 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         },
         .env_int => {
             if (pure) return "a pure function reads the environment";
-            if (!s.is(inst.a, .int) or !s.is(inst.b, .str) or !s.is(inst.c, .int)) return "bad env_int";
+            const result = s.typeOf(inst.a) orelse return "bad env_int";
+            const desc = s.table().desc(result);
+            if ((result != .int and (desc != .result or desc.result != .int)) or !s.is(inst.b, .str) or !s.is(inst.c, .int)) return "bad env_int";
         },
         .retry_sleep => {
             if (pure or !s.is(inst.a, .duration) or inst.span >= p.spans.len) return "bad retry sleep";
@@ -2627,7 +2630,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
             buffer[2] = inst.d;
             break :blk buffer[0..3];
         },
-        .set_add, .set_remove, .set_union, .set_intersect, .set_difference, .extrema_choose, .add, .sub, .mul, .div, .rem, .range_bounds, .concat, .eq, .ne, .lt, .le, .gt, .ge, .list_concat, .list_get_try, .list_get_result, .record_get, .record_read, .map_get, .map_index, .env_int, .list_index, .list_place_get, .contains, .regex_matches, .regex_captures, .bytes_get, .str_scalar_at, .str_byte_at, .str_starts_with, .str_ends_with => blk: {
+        .assert_compare_detail, .assert_join_detail, .set_add, .set_remove, .set_union, .set_intersect, .set_difference, .extrema_choose, .add, .sub, .mul, .div, .rem, .range_bounds, .concat, .eq, .ne, .lt, .le, .gt, .ge, .list_concat, .list_get_try, .list_get_result, .record_get, .record_read, .map_get, .map_index, .env_int, .list_index, .list_place_get, .contains, .regex_matches, .regex_captures, .bytes_get, .str_scalar_at, .str_byte_at, .str_starts_with, .str_ends_with => blk: {
             buffer[0] = inst.b;
             buffer[1] = inst.c;
             break :blk buffer[0..2];
@@ -2743,14 +2746,25 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
             buffer[1] = inst.d;
             break :blk buffer[0..2];
         },
+        .assert_skip_detail => blk: {
+            buffer[0] = inst.b;
+            break :blk buffer[0..1];
+        },
         .assert, .assert_capture => blk: {
             const a = p.assertions[inst.b];
             var n: usize = 0;
-            for (a.detail.operandPairs()) |maybe| if (maybe) |pair| {
-                buffer[n] = pair.left;
-                buffer[n + 1] = pair.right;
-                n += 2;
-            };
+            switch (a.detail) {
+                .condition => {},
+                .operands => |pair| {
+                    buffer[0] = pair.left;
+                    buffer[1] = pair.right;
+                    n = 2;
+                },
+                .reached => |slot| {
+                    buffer[0] = slot;
+                    n = 1;
+                },
+            }
             if (a.message != ir.none) {
                 buffer[n] = a.message;
                 n += 1;
@@ -2764,7 +2778,7 @@ fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
         .const_proc_handle, .proc_call, .glob_literal => inst.a,
         .path_mkdir, .path_write, .path_write_atomic, .run_capture, .run_stream, .status_test, .status_kind, .spawn, .spawn_env_paths, .process_call => inst.a,
-        .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .test_eq, .test_ne, .test_ok, .test_error_kind, .cli_call, .par_map, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .json_encode, .json_decode, .json_edit, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet => inst.a,
+        .assert_compare_detail, .assert_join_detail, .assert_skip_detail, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .test_eq, .test_ne, .test_ok, .test_error_kind, .cli_call, .par_map, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .json_encode, .json_decode, .json_edit, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet => inst.a,
         .stream_open, .stream_next, .path_lines_open, .path_resolve, .int_bitset, .tempdir_enter, .scope_entered => inst.a,
         .stream_propagate => if (inst.b == ir.none) null else inst.b,
         .enum_field, .enum_is, .const_pure_handle, .const_closed_callable, .enum_new, .pure_call, .env_path_value, .env_path_change, .io_stdin_bytes, .random_bytes, .fs_cwd, .fs_open_root, .fs_lock_field, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .host_call, .process_script_path, .env_get, .record_read, .assert_capture, .time_now, .time_millis, .str_find, .str_byte_slice, .bytes_slice, .const_function_ref => inst.a,

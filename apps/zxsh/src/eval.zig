@@ -66,6 +66,7 @@ const diag = @import("diag.zig");
 const textdiff = @import("textdiff.zig");
 const table = @import("table.zig");
 const ir = @import("ir.zig");
+const BinaryOp = @import("ast.zig").BinaryOp;
 const loader = @import("loader.zig");
 const cli = @import("cli.zig");
 const cli_schema = @import("cli_schema.zig");
@@ -2715,7 +2716,10 @@ const Machine = struct {
         const failure = try self.heap.create(ResultFailure);
         errdefer self.heap.destroy(failure);
         failure.* = .{ .detail = .{ .text = owned_message.str }, .kind_label = kind, .payload_span = payload_span, .refs = 1 };
-        if (kind) |name| if (std.mem.eql(u8, name, "not-found")) failure.facets.insert(.not_found);
+        if (kind) |name| {
+            if (std.mem.eql(u8, name, "not-found")) failure.facets.insert(.not_found);
+            if (std.mem.eql(u8, name, "timeout")) failure.facets.insert(.timeout);
+        }
         return .{ .result_fail = failure };
     }
 
@@ -13124,6 +13128,7 @@ const Machine = struct {
                 break :blk summary;
             },
             .assertion => try self.captureOrdinary(.assertion_failed, std.mem.trimEnd(u8, fault.assertion_body, "\n"), base),
+            .expectation => |failure| try self.captureOrdinary(.assertion_failed, failure.message, base),
             else => null,
         };
     }
@@ -13201,6 +13206,7 @@ const Machine = struct {
             .shape_capacity => |capacity| .{ .detail = .fromText(try self.contextMessage(try osErrorMessage(self.arena, .NOMEM), base)), .label = @tagName(capacity.kind), .errno = @intFromEnum(std.posix.E.NOMEM) },
             .command, .process => try self.captureProcessFailure(primary, base),
             .assertion => |failure| try self.captureAssertion(failure.info, base),
+            .expectation => |failure| try self.captureOrdinary(.assertion_failed, failure.message, base),
             .stream_producer => |failure| .{
                 .detail = .fromText(try self.contextMessage(failure.message orelse failure.kind, base)), .label = failure.kind, .origin = failure.span + 1,
                 .error_variant = failure.variant,
@@ -13223,6 +13229,7 @@ const Machine = struct {
             else
                 null,
             .assertion => |failure| try self.captureAssertion(failure.info, base),
+            .expectation => |failure| try self.captureOrdinary(.assertion_failed, failure.message, base),
             .propagated => |failure| if (failure.kind == .ordinary)
                 try self.captureOrdinary(failure.kind.ordinary, failure.message, base)
             else
@@ -17371,6 +17378,25 @@ const Machine = struct {
                     try self.beginUnwind(.{ .captured_result = captured_at }, scope.cleanup_base);
                     return .next;
                 },
+                .assert_compare_detail => {
+                    const op: BinaryOp = @enumFromInt(inst.d);
+                    const label = if (op.isMembership()) "membership comparison" else if (op.isOrdering()) "ordering comparison" else "comparison";
+                    var scratch: std.heap.ArenaAllocator = .init(self.heap);
+                    defer scratch.deinit();
+                    const arena = scratch.allocator();
+                    const left = try assertionComparisonValue(arena, s[inst.b], op);
+                    const right = try assertionComparisonValue(arena, s[inst.c], op);
+                    self.store(&s[inst.a], try self.ownStr(try std.fmt.allocPrint(self.heap, "{s} failed: {s} {s} {s}", .{ label, left, op.text(), right })));
+                },
+                .assert_skip_detail => {
+                    const detail = s[inst.b].str.bytes;
+                    try self.storeAssertionDetail(&s[inst.a], &.{ if (detail.len == 0) "boolean assertion failed" else detail, " (right operand skipped)" });
+                },
+                .assert_join_detail => {
+                    const left = s[inst.b].str.bytes;
+                    const right = s[inst.c].str.bytes;
+                    if (left.len != 0) try self.storeAssertionDetail(&s[inst.a], &.{ left, "; ", if (right.len == 0) "boolean assertion failed" else right });
+                },
                 .list_join => {
                     const items = s[inst.b].list.items.items;
                     const parts = try self.heap.alloc([]const u8, items.len);
@@ -18043,7 +18069,7 @@ const Machine = struct {
                     try self.transferToGlobal(s[inst.b]);
                     try self.extend(&self.globals[inst.a], other, other.items.items.len);
                 },
-                .env_int => s[inst.a] = .{ .int = try self.envInt(s[inst.b].str.bytes, s[inst.c].int, inst.span) },
+                .env_int => try self.envInt(s, inst),
                 .time_now => s[inst.a] = .{ .int = epochMillis(std.Io.Timestamp.now(self.host.io, .real).toNanoseconds()) },
                 .time_millis => s[inst.a] = .{ .duration = @intCast(@max(0, s[inst.b].int)) },
                 .retry_sleep => try self.sleepDuration(s[inst.a].duration, inst.span),
@@ -18060,16 +18086,31 @@ const Machine = struct {
         }
     }
 
-    /// `env.int(name, fallback)`, as XSH reads it: an unset name gives the
-    /// fallback; a set value is trimmed of Unicode whitespace and must be a
-    /// decimal `Int` with an optional sign.
-    fn envInt(self: *Machine, name: []const u8, fallback: i64, span: u32) error{Failed}!i64 {
+    fn isResultDestination(self: *const Machine, destination: u32) bool {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        return view.desc(self.slotType(destination)) == .result;
+    }
+
+    fn storeFallibleValue(self: *Machine, s: []Slot, destination: u32, value: Slot) Error!void {
+        self.store(&s[destination], if (self.isResultDestination(destination)) try self.successValue(value) else value);
+    }
+
+    fn storeFallibleError(self: *Machine, s: []Slot, inst: ir.Inst, kind: []const u8, message: []const u8) (Error || error{Failed})!void {
+        if (!self.isResultDestination(inst.a)) return self.propagate(kind, message, inst.span);
+        self.store(&s[inst.a], try self.failureValue(message, kind, inst.span));
+    }
+
+    fn envInt(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
+        const name = s[inst.b].str.bytes;
         if (name.len == 0 or std.mem.indexOfAny(u8, name, "\x00=") != null) {
-            return self.propagate("env-name", "environment names cannot be empty or contain NUL or `=`", span);
+            return self.storeFallibleError(s, inst, "env-name", "environment names cannot be empty or contain NUL or `=`");
         }
-        const value = self.activeEnv().get(name) orelse return fallback;
-        if (!std.unicode.utf8ValidateSlice(value)) return self.propagate("invalid-utf8", "environment value is not valid UTF-8", span);
-        return parseDecimal(trimWhitespace(value)) orelse self.propagate("env-int", "environment value is not an integer", span);
+        const value = self.activeEnv().get(name) orelse {
+            return self.storeFallibleValue(s, inst.a, s[inst.c]);
+        };
+        if (!std.unicode.utf8ValidateSlice(value)) return self.storeFallibleError(s, inst, "invalid-utf8", "environment value is not valid UTF-8");
+        const number = parseDecimal(trimWhitespace(value)) orelse return self.storeFallibleError(s, inst, "env-int", "environment value is not an integer");
+        try self.storeFallibleValue(s, inst.a, .{ .int = number });
     }
 
     fn mainArgument(self: *Machine, value: Slot, ty: ir.Type, span: u32, implicit_decl: u32) (Error || error{Failed})!Slot {
@@ -18550,13 +18591,13 @@ const Machine = struct {
         const name = if (ops[1] == ir.none) "" else s[ops[1]].str.bytes;
         const path = try self.scriptPath(root, name);
         if (inst.c == 1) {
-            std.Io.Dir.cwd().createDirPath(self.host.io, path) catch |err| return self.propagate("test-temp", @errorName(err), inst.span);
+            std.Io.Dir.cwd().createDirPath(self.host.io, path) catch |err| return self.storeFallibleError(s, inst, "test-temp", @errorName(err));
         } else if (inst.c == 2) {
-            std.Io.Dir.cwd().createDirPath(self.host.io, root) catch |err| return self.propagate("test-temp", @errorName(err), inst.span);
+            std.Io.Dir.cwd().createDirPath(self.host.io, root) catch |err| return self.storeFallibleError(s, inst, "test-temp", @errorName(err));
             const contents = if (ops[2] == ir.none) "" else s[ops[2]].bytes.bytes;
-            std.Io.Dir.cwd().writeFile(self.host.io, .{ .sub_path = path, .data = contents }) catch |err| return self.propagate("test-temp", @errorName(err), inst.span);
+            std.Io.Dir.cwd().writeFile(self.host.io, .{ .sub_path = path, .data = contents }) catch |err| return self.storeFallibleError(s, inst, "test-temp", @errorName(err));
         }
-        self.store(&s[inst.a], try self.ownPath(try self.heap.dupe(u8, path)));
+        try self.storeFallibleValue(s, inst.a, try self.ownPath(try self.heap.dupe(u8, path)));
     }
 
     fn childCwd(self: *const Machine) ?[]const u8 {
@@ -19449,7 +19490,7 @@ const Machine = struct {
 
     fn testScript(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
         const ops = self.operands(inst.b);
-        const host = self.host.scripts orelse return self.propagate("test-run-xsh", "native test host is not installed", inst.span);
+        const host = self.host.scripts orelse return self.storeFallibleError(s, inst, "test-run-xsh", "native test host is not installed");
         const serialized = self.parallel_worker != null;
         if (serialized) worker_records_lock.lockUncancelable(ParallelAllocator.sync_io);
         defer if (serialized) worker_records_lock.unlock(ParallelAllocator.sync_io);
@@ -19483,7 +19524,7 @@ const Machine = struct {
         const written = if (ops[6] != ir.none) s[ops[6]].str.bytes else "";
         const path = try self.scriptPath(host.temp_root, if (written.len == 0) "script.xsh" else written);
         std.Io.Dir.cwd().writeFile(self.host.io, .{ .sub_path = path, .data = s[ops[1]].str.bytes }) catch
-            return self.propagate("test-run-xsh", "failed to write the script", inst.span);
+            return self.storeFallibleError(s, inst, "test-run-xsh", "failed to write the script");
         var argv: std.ArrayList([]const u8) = .empty;
         defer argv.deinit(self.heap);
         if (self.linuxFake()) |fake| {
@@ -19516,7 +19557,7 @@ const Machine = struct {
             .process_group = .new,
         }) catch {
             if (clock) |active| if (shared_launch) active.finishWorkerLaunch(null) else active.cancelChildLaunch();
-            return self.propagate("test-run-xsh", "failed to start the script", inst.span);
+            return self.storeFallibleError(s, inst, "test-run-xsh", "failed to start the script");
         };
         var tracked = TestClock.WorkerGroup{ .pid = child.status.pid, .group = true, .next = null };
         if (clock) |active| if (shared_launch) active.finishWorkerLaunch(&tracked) else active.publishChild(child.status.pid);
@@ -19527,12 +19568,12 @@ const Machine = struct {
         const input = if (inst.op == .test_script_io and ops[8] != ir.none) s[ops[8]].bytes.bytes else null;
         const deadline = if (clock) |active| active.deadline() else host.deadline;
         var output = (if (input) |bytes| child.exchange(self.host.gpa, self.host.io, bytes, .{ .max_bytes = capture_limit, .timeout = deadline }) else child.output(self.host.gpa, self.host.io, .{ .max_bytes = capture_limit, .timeout = deadline })) catch
-            return self.propagate("test-run-xsh", "failed to collect the script's output", inst.span);
+            return self.storeFallibleError(s, inst, "test-run-xsh", "failed to collect the script's output");
         defer output.deinit(self.host.gpa);
         if (output.timed_out) {
             if (clock) |active| active.expired.store(true, .release);
             if (child.cancelGroup(self.host.io, .fromSeconds(1)) catch
-                if (clock) |active| return self.failTestDeadline(active) else return self.propagate("test-run-xsh", "the script outlived the test's time limit and could not be stopped", inst.span)) |term| output.term = term;
+                if (clock) |active| return self.failTestDeadline(active) else return self.storeFallibleError(s, inst, "test-run-xsh", "the script outlived the test's time limit and could not be stopped")) |term| output.term = term;
         }
         const status: i64 = switch (output.term) {
             .exited => |code| code,
@@ -19565,53 +19606,64 @@ const Machine = struct {
         }
         if (output.timed_out) {
             if (clock) |active| return self.failTestDeadline(active);
-            return self.propagate("test-run-xsh", "the script did not finish within the test's time limit", inst.span);
+            return self.storeFallibleError(s, inst, "test-run-xsh", "the script did not finish within the test's time limit");
         }
         if (status == 2 and output.stdout.len == 0 and nestedRefusal(output.stderr)) {
             return self.fail(.{ .nested_refusal = try self.arena.dupe(u8, output.stderr) });
         }
-        if (inst.c == 1) try self.checkExpectation(s, ops, status, output.stdout, output.stderr, inst.span);
-        const t = self.p.slot_types[self.p.functions[self.frames.items[self.frames.items.len - 1].func].slots.start + inst.a];
-        const view: ir.types.View = .{ .descs = self.p.types };
-        const values = try self.heap.alloc(Slot, 6);
-        @memset(values, .none);
-        errdefer {
-            for (values) |v| self.release(v);
-            self.heap.free(values);
+        if (inst.c == 1) {
+            if (try self.expectationFailure(s, ops, status, output.stdout, output.stderr)) |message| {
+                if (inst.d == ir.none) return self.fail(.{ .expectation = .{ .message = message, .span = inst.span + 1 } });
+                self.store(&s[inst.a], try self.comparisonFailure(@enumFromInt(inst.d), message));
+                return;
+            }
         }
-        values[0] = .{ .int = status };
-        values[1] = try self.ownStr(try self.heap.dupe(u8, output.stderr));
-        values[2] = .{ .bytes = (try self.ownStr(try self.heap.dupe(u8, output.stderr))).str };
-        values[3] = try self.ownStr(try self.heap.dupe(u8, output.stdout));
-        values[4] = .{ .bytes = (try self.ownStr(try self.heap.dupe(u8, output.stdout))).str };
-        values[5] = .{ .boolean = status == 0 };
-        const r = try self.heap.create(RecordObj);
-        r.* = .{ .refs = 1, .names = view.desc(t).record, .values = values };
-        self.store(&s[inst.a], .{ .record = r });
+        const result = self.slotType(inst.a);
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const t = view.fallbackPayload(result) orelse result;
+        const observed = record: {
+            const values = try self.heap.alloc(Slot, 6);
+            @memset(values, .none);
+            errdefer {
+                for (values) |v| self.release(v);
+                self.heap.free(values);
+            }
+            values[0] = .{ .int = status };
+            values[1] = try self.ownStr(try self.heap.dupe(u8, output.stderr));
+            values[2] = .{ .bytes = (try self.ownStr(try self.heap.dupe(u8, output.stderr))).str };
+            values[3] = try self.ownStr(try self.heap.dupe(u8, output.stdout));
+            values[4] = .{ .bytes = (try self.ownStr(try self.heap.dupe(u8, output.stdout))).str };
+            values[5] = .{ .boolean = status == 0 };
+            const r = try self.heap.create(RecordObj);
+            r.* = .{ .refs = 1, .names = view.desc(t).record, .values = values };
+            break :record Slot{ .record = r };
+        };
+        try self.storeFallibleValue(s, inst.a, observed);
     }
 
     /// `test.expect`'s requirements: the status, and each fragment within
     /// its stream. Every mismatch is named, then the whole output.
-    fn checkExpectation(self: *Machine, s: []Slot, ops: []const u32, status: i64, stdout: []const u8, stderr: []const u8, span: u32) (Error || error{Failed})!void {
+    fn expectationFailure(self: *Machine, s: []Slot, ops: []const u32, status: i64, stdout: []const u8, stderr: []const u8) Error!?[]const u8 {
         var message: std.Io.Writer.Allocating = .init(self.arena);
         const w = &message.writer;
-        var failed = false;
+        const prefix = "test.expect: the script did not behave as expected\n";
         const want = s[ops[2]].int;
         if (want != status) {
-            failed = true;
-            try w.print("expected status {d}, found {d}\n", .{ want, status });
+            try w.print("  expected status {d}\n", .{want});
         }
-        for ([_]struct { u32, []const u8, []const u8 }{ .{ ops[3], stdout, "stdout" }, .{ ops[4], stderr, "stderr" } }) |entry| {
+        for ([_]struct { u32, []const u8, []const u8 }{ .{ ops[4], stderr, "stderr" }, .{ ops[3], stdout, "stdout" } }) |entry| {
             if (entry[0] == ir.none) continue;
             for (s[entry[0]].list.items.items) |fragment| {
                 if (std.mem.indexOf(u8, entry[1], fragment.str.bytes) != null) continue;
-                failed = true;
-                try w.print("{s} lacks {s}\n", .{ entry[2], fragment.str.bytes });
+                try w.print("  {s} does not contain ", .{entry[2]});
+                try writeDebugString(w, fragment.str.bytes);
+                try w.writeByte('\n');
             }
         }
-        if (!failed) return;
+        if (message.written().len == 0) return null;
         try w.print("status: {d}\nstdout:\n{s}\nstderr:\n{s}", .{ status, stdout, stderr });
-        return self.fail(.{ .expectation = .{ .message = message.written(), .span = span + 1 } });
+        const detail = try std.mem.concat(self.arena, u8, &.{ prefix, message.written() });
+        return detail;
     }
 
     fn nestedRefusal(stderr: []const u8) bool {
@@ -20649,7 +20701,7 @@ const Machine = struct {
                 return;
             },
             .expectation => |x| {
-                try w.print("err: AssertionError.Failed: test.expect: {s}\n", .{x.message});
+                try w.print("err: AssertionError.Failed: {s}\n", .{x.message});
                 span = x.span;
                 call_path = true;
             },
@@ -20895,36 +20947,16 @@ const Machine = struct {
         var body: std.Io.Writer.Allocating = .init(arena);
         const w = &body.writer;
         try w.print("assertion failed: {s}", .{text[0..scalarPrefix(text, 512)]});
+        const reached = if (info.detail == .reached) self.slotsOf(frame)[info.detail.reached].str.bytes else "";
         if (info.message != ir.none) {
-            try w.print(": {s}", .{self.slotsOf(frame)[info.message].str.bytes});
-        } else if (info.detail == .condition) {
+            try w.print(": {s}", .{try boundedAssertionText(arena, self.slotsOf(frame)[info.message].str.bytes, 1024)});
+        } else if (info.detail != .operands and reached.len == 0) {
             try w.writeAll(": evaluated to false");
         }
         try w.writeByte('\n');
         switch (info.detail) {
             .condition => {},
-            .comparison => |detail| {
-                try self.writeAssertionComparison(arena, w, frame, detail);
-                try w.writeByte('\n');
-            },
-            .short_circuit => |detail| {
-                var captured: std.Io.Writer.Allocating = .init(arena);
-                try self.writeAssertionComparison(arena, &captured.writer, frame, detail.comparison);
-                const suffix = " (right operand skipped)";
-                const max_scalars = 1024;
-                for (0..@min(detail.skipped, max_scalars / suffix.len + 1)) |_| try captured.writer.writeAll(suffix);
-                const observed = captured.written();
-                const end = scalarPrefix(observed, max_scalars);
-                try w.writeAll(observed[0..end]);
-                if (end != observed.len) try w.writeAll("…");
-                try w.writeByte('\n');
-            },
-            .alternatives => |detail| {
-                try self.writeAssertionComparison(arena, w, frame, detail.left);
-                try w.writeAll("; ");
-                try self.writeAssertionComparison(arena, w, frame, detail.right);
-                try w.writeByte('\n');
-            },
+            .reached => if (reached.len != 0) try w.print("{s}\n", .{reached}),
             .operands => |pair| {
                 try w.print("left: {s}\nright: {s}\n", .{ try self.debug(arena, frame, pair.left), try self.debug(arena, frame, pair.right) });
                 const slots = self.slotsOf(frame);
@@ -20943,18 +20975,37 @@ const Machine = struct {
         return body.written();
     }
 
-    fn writeAssertionComparison(self: *Machine, arena: std.mem.Allocator, w: *std.Io.Writer, frame: Frame, maybe: ?ir.AssertionComparison) Error!void {
-        const detail = maybe orelse return w.writeAll("boolean assertion failed");
-        const prefix = switch (detail.kind) {
-            .equality => "",
-            .ordering => "ordering ",
-            .membership => "membership ",
+    fn assertionComparisonValue(arena: std.mem.Allocator, value: Slot, op: BinaryOp) Error![]const u8 {
+        const text = if (op.isMembership()) text: {
+            var debug_value: std.Io.Writer.Allocating = .init(arena);
+            try writeDebug(&debug_value.writer, value);
+            break :text debug_value.written();
+        } else switch (value) {
+            .str => |text| text.bytes,
+            .path => |path| try lossyUtf8(arena, path.bytes[0..@min(path.bytes.len, 640)]),
+            .result_fail => |failure| (try failure.detail.display(arena)).bytes,
+            .int, .float, .duration, .boolean => text: {
+                var debug_value: std.Io.Writer.Allocating = .init(arena);
+                try writeDebug(&debug_value.writer, value);
+                break :text debug_value.written();
+            },
+            else => try std.fmt.allocPrint(arena, "<{s}>", .{slotTypeName(value)}),
         };
-        try w.print("{s}comparison failed: {s} {s} {s}", .{
-            prefix, try self.debug(arena, frame, detail.operands.left), self.p.strings[detail.operator],
-            try self.debug(arena, frame, detail.operands.right),
-        });
+        const bounded = try boundedAssertionText(arena, text, 160);
+        if (!op.isMembership() and value == .path and value.path.bytes.len > 640 and !std.mem.endsWith(u8, bounded, "…")) {
+            return std.mem.concat(arena, u8, &.{ bounded, "…" });
+        }
+        return bounded;
     }
+
+    fn storeAssertionDetail(self: *Machine, slot: *Slot, parts: []const []const u8) Error!void {
+        var scratch: std.heap.ArenaAllocator = .init(self.heap);
+        defer scratch.deinit();
+        const arena = scratch.allocator();
+        const text = try std.mem.concat(arena, u8, parts);
+        self.store(slot, try self.ownStr(try self.heap.dupe(u8, try boundedAssertionText(arena, text, 1024))));
+    }
+
 };
 
 /// A value as an assertion report shows it: strings quoted and escaped,
@@ -21505,6 +21556,11 @@ fn isWhiteSpace(c: u21) bool {
 }
 
 /// The byte length of the first `limit` Unicode scalars of `text`.
+fn boundedAssertionText(arena: std.mem.Allocator, text: []const u8, limit: usize) error{OutOfMemory}![]const u8 {
+    const end = scalarPrefix(text, limit);
+    return if (end == text.len) text else std.mem.concat(arena, u8, &.{ text[0..end], "…" });
+}
+
 fn scalarPrefix(text: []const u8, limit: usize) usize {
     var count: usize = 0;
     for (text, 0..) |byte, i| {

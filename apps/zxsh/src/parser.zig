@@ -163,6 +163,7 @@ const Parser = struct {
     index_recovery: bool = false,
     key_item: ?[]const u8 = null,
     explicit_item: ?[]const u8 = null,
+    failure_variant_start: ?u32 = null,
     item_used: ?*bool = null,
     fold_item: bool = false,
     shorthand_pipeline_depth: ?u32 = null,
@@ -535,7 +536,18 @@ const Parser = struct {
             }
             if (std.mem.eql(u8, word, "fail") and self.operandFollowsOnLine() and start.end < self.source.text.len and (self.source.text[start.end] == ' ' or self.source.text[start.end] == '\t')) {
                 self.advance();
-                const value = try self.parseExpr();
+                const value = blk: {
+                    const saved_variant = self.failure_variant_start;
+                    defer self.failure_variant_start = saved_variant;
+                    const dot = self.tok.span;
+                    if (self.explicit_item != null and self.tok.tag == .dot and dot.end < self.lex.limit and std.ascii.isUpper(self.source.text[dot.end])) {
+                        var probe = self.lex;
+                        const variant = probe.next();
+                        const open = probe.next();
+                        if (variant.tag == .ident and open.tag == .lparen and open.span.start == variant.span.end) self.failure_variant_start = dot.start;
+                    }
+                    break :blk try self.parseExpr();
+                };
                 const failed = try self.newStmt(start.join(value.span), .{ .@"fail" = value });
                 return self.parseStatementModifier(failed);
             }
@@ -560,6 +572,7 @@ const Parser = struct {
             if (std.mem.eql(u8, word, "error") and self.nextIsIdent()) return self.parseBoundedErrorDecl();
             if (std.mem.eql(u8, word, "env") and !self.nextIsDot()) {
                 if (self.nextIsParen()) return self.parseEnvScope(.env);
+                if (self.startsLegacyEnvScope()) return self.parseLegacyEnvScope();
                 if (self.scopeCommandHasBlock()) return self.removedScopeCommand(.env);
             }
             if (std.mem.eql(u8, word, "cd")) {
@@ -3075,6 +3088,50 @@ const Parser = struct {
         return error.Reported;
     }
 
+    fn startsLegacyEnvScope(self: *const Parser) bool {
+        var probe = self.lex;
+        if (probe.next().tag != .lbrace) return false;
+        return nextBraceToken(&probe).tag == .ident and probe.next().tag == .eq;
+    }
+
+    fn parseLegacyEnvScope(self: *Parser) Error!*ast.Stmt {
+        const start = self.tok.span;
+        self.advance();
+        const open = self.tok.span;
+        try self.enter(open);
+        defer self.leave();
+        self.advance();
+        self.skipNewlines();
+        var fields: std.ArrayList(ast.RecordField) = .empty;
+        var help: std.ArrayList([]const u8) = .empty;
+        while (self.tok.tag != .rbrace and self.tok.tag != .eof) {
+            const name = try self.expect(.ident, "environment name");
+            _ = try self.expect(.eq, "`=` in env assignment");
+            const value = try self.parseExpr();
+            try fields.append(self.arena, .{ .name = self.text(name.span), .name_span = name.span, .value = value, .span = name.span.join(value.span) });
+            try help.appendSlice(self.arena, &.{ "use a record field -> :", "separate overlay fields -> ," });
+            try self.expectTerminator(value.span, true);
+            while (self.tok.tag == .newline or self.tok.tag == .semicolon) self.advance();
+        }
+        const close = try self.expect(.rbrace, "`}` after env assignments");
+        try help.append(self.arena, "close explicit overlay -> })");
+        try self.diags.add(.{
+            .code = "parse.env-scope-migration",
+            .message = "expression environment assignments require an explicit overlay",
+            .span = start,
+            .label = "use `env ({NAME: value}) { body }`",
+            .help = "open explicit overlay -> env (",
+            .additional_help = try help.toOwnedSlice(self.arena),
+        });
+        self.skipNewlines();
+        const overlay = try self.newExpr(open.join(close.span), .{ .record = try fields.toOwnedSlice(self.arena) });
+        const body = try self.parseBlock();
+        const propagated = self.tok.tag == .question;
+        const end = if (propagated) self.tok.span else body.span;
+        if (propagated) self.advance();
+        return self.newStmt(start.join(end), .{ .env_scope = .{ .overlay = overlay, .body = body, .propagated = propagated, .kind = .env } });
+    }
+
     fn parseEnvScope(self: *Parser, kind: ast.ContextScope) Error!*ast.Stmt {
         const scope = try self.parseEnvScopeBody(kind);
         switch (self.tok.tag) {
@@ -4194,7 +4251,7 @@ const Parser = struct {
         } else return null;
         const next = probe.next();
         const operand = switch (next.tag) {
-            .dot, .bang, .string, .fstring, .int => true,
+            .dot, .bang, .minus, .string, .fstring, .int => true,
             .ident => operation == .where or probe.next().tag == .lparen,
             else => false,
         };
@@ -4365,6 +4422,19 @@ const Parser = struct {
         self.advance();
         if (self.tok.tag != .lparen) return self.unsupported(pipe, "the `|>` operator");
         const args = try self.parseArgs(stage);
+        const options = if (args.positional.len == 1 and args.named.len == 0 and args.positional[0].kind == .named_spread)
+            ast.ReduceOptions{ .spread = args.positional[0] }
+        else
+            try self.parseReduceOptions(args, pipe);
+        var end = stage;
+        const callback = try self.parseKeyCallback(null, stage, pipe, &end);
+        if (self.tok.tag == .dot) return self.unsupported(pipe, "the `|>` operator");
+        return self.newExpr(source.span.join(end), .{ .reduce_by = .{
+            .source = source, .stage = stage.join(end), .options = options, .binding = callback.binding, .binding_span = callback.binding_span, .body = callback.body,
+        } });
+    }
+
+    fn parseReduceOptions(self: *Parser, args: Args, pipe: Span) Error!ast.ReduceOptions {
         if (args.positional.len != 0 or args.named.len > 4) return self.unsupported(pipe, "the `|>` operator");
         var seen: std.EnumSet(ast.ReduceOption) = .empty;
         var configured: [4]ast.ReduceArgument = undefined;
@@ -4388,7 +4458,7 @@ const Parser = struct {
             modes[mode_count] = .{ .mode = mode, .selection = if (flag.kind == .boolean) .literal else .dynamic };
             mode_count += 1;
         }
-        const options: ast.ReduceOptions = if (dynamic_mode)
+        return if (dynamic_mode)
             .{ .configured = .{
                 .arguments = try self.arena.dupe(ast.ReduceArgument, configured[0..args.named.len]),
                 .possible_modes = try self.arena.dupe(ast.ReduceCandidate, modes[0..mode_count]),
@@ -4397,12 +4467,6 @@ const Parser = struct {
             .{ .fixed = .{ .mode = modes[0].mode, .jobs = jobs } }
         else
             .{ .invalid_literal = jobs };
-        var end = stage;
-        const callback = try self.parseKeyCallback(null, stage, pipe, &end);
-        if (self.tok.tag == .dot) return self.unsupported(pipe, "the `|>` operator");
-        return self.newExpr(source.span.join(end), .{ .reduce_by = .{
-            .source = source, .stage = stage.join(end), .options = options, .binding = callback.binding, .binding_span = callback.binding_span, .body = callback.body,
-        } });
     }
 
     fn parseShapeStage(self: *Parser, source: *ast.Expr, pipe: Span) Error!?*ast.Expr {
@@ -4442,10 +4506,10 @@ const Parser = struct {
             .batch => .{ .batch = try self.parseBatchOptions(args, pipe) },
             .enumerate => unreachable,
             .drop, .repeat, .shuffle, .zip => blk: {
-                const parameter = switch (kind) { .drop, .repeat => "count", .shuffle => "seed", .zip => "other", else => unreachable };
+                const parameter: ast.StageParameter = switch (kind) { .drop, .repeat => .count, .shuffle => .seed, .zip => .other, else => unreachable };
                 const value: ?*ast.Expr = if (args.positional.len == 1)
-                    args.positional[0]
-                else if (args.named.len == 1 and std.mem.eql(u8, args.named[0].name, parameter))
+                    markStageSpread(args.positional[0], parameter)
+                else if (args.named.len == 1 and std.mem.eql(u8, args.named[0].name, @tagName(parameter)))
                     args.named[0].value
                 else if (kind == .shuffle and args.positional.len == 0 and args.named.len == 0)
                     null
@@ -4460,6 +4524,8 @@ const Parser = struct {
                 };
             },
             .range => blk: {
+                if (args.positional.len == 1 and args.positional[0].kind == .named_spread)
+                    break :blk .{ .range = .{ .spread = args.positional[0] } };
                 var bounds: [2]ast.RangeBound = undefined;
                 if (args.positional.len == 2) {
                     bounds = .{ .{ .kind = .start, .value = args.positional[0] }, .{ .kind = .end, .value = args.positional[1] } };
@@ -4475,11 +4541,11 @@ const Parser = struct {
                     }
                     if (bounds[0].kind == bounds[1].kind) return self.unsupported(pipe, "the `|>` operator");
                 } else return self.unsupported(pipe, "the `|>` operator");
-                break :blk .{ .range = try self.arena.dupe(ast.RangeBound, &bounds) };
+                break :blk .{ .range = .{ .bounds = bounds } };
             },
         };
         const shaped = try self.newExpr(source.span.join(stage), .{ .shape_pipeline = .{ .source = source, .stage = stage, .operator = operator } });
-        return if (self.tok.tag == .dot) self.parsePostfixOn(shaped, .all) else shaped;
+        return if (self.tok.tag == .dot or self.tok.tag == .lbracket) self.parsePostfixOn(shaped, .all) else shaped;
     }
 
     fn parseBatchOptions(self: *Parser, args: Args, pipe: Span) Error!ast.BatchStage {
@@ -4498,7 +4564,8 @@ const Parser = struct {
             }
         } else if (args.positional.len == 1 and args.named.len == 0 and args.positional[0].kind == .named_spread) {
             const record = args.positional[0].kind.named_spread;
-            if (record.kind != .record or record.kind.record.len > values.len) return self.unsupported(pipe, refusal);
+            if (record.kind != .record) return .{ .spread = args.positional[0] };
+            if (record.kind.record.len > values.len) return self.unsupported(pipe, refusal);
             for (record.kind.record) |field| {
                 const option = std.meta.stringToEnum(ast.BatchOption, field.name) orelse return self.unsupported(pipe, refusal);
                 if (field.path_tail.len != 0) return self.unsupported(pipe, refusal);
@@ -4511,10 +4578,15 @@ const Parser = struct {
             if (seen.contains(arg.option)) return self.unsupported(pipe, refusal);
             seen.insert(arg.option);
         }
-        return .{ .arguments = try self.arena.dupe(ast.BatchArgument, values[0..count]), .configured = count != 1 or values[0].option == .max_argv };
+        return .{ .arguments = try self.arena.dupe(ast.BatchArgument, values[0..count]) };
     }
 
     const BufferAdapter = enum { bytes, json, text };
+
+    fn markStageSpread(argument: *ast.Expr, parameter: ast.StageParameter) *ast.Expr {
+        if (argument.kind == .named_spread) argument.stage_spread_parameter = parameter;
+        return argument;
+    }
 
     fn bufferAdapterKind(self: *Parser, namespace: Token, tail: lexer.Lexer) ?BufferAdapter {
         if (namespace.tag != .ident) return null;
@@ -4545,14 +4617,15 @@ const Parser = struct {
         const stage = start.join(args.close);
         if (kind == .bytes) {
             const size = if (args.positional.len == 1 and args.named.len == 0)
-                args.positional[0]
+                markStageSpread(args.positional[0], .size)
             else if (args.positional.len == 0 and args.named.len == 1 and std.mem.eql(u8, args.named[0].name, "size"))
                 args.named[0].value
             else
                 return self.unsupported(pipe, "the `|>` operator");
-            return self.newExpr(source.span.join(stage), .{ .buffer_adapter = .{
+            const chunks = try self.newExpr(source.span.join(stage), .{ .buffer_adapter = .{
                 .source = source, .stage = stage, .kind = .{ .bytes_chunks = size },
             } });
+            return if (self.tok.tag == .lbracket or self.memberFollows()) self.parsePostfixOn(chunks, .all) else chunks;
         }
         return self.newExpr(source.span.join(stage), .{ .buffer_adapter = .{
             .source = source,
@@ -4574,15 +4647,18 @@ const Parser = struct {
         self.advance();
         if (self.tok.tag != .lparen) return self.unsupported(operator, "the `|>` operator");
         const args = try self.parseArgs(start);
-        if (args.positional.len != 0 or args.named.len > 1 or
-            (args.named.len == 1 and !std.mem.eql(u8, args.named[0].name, "columns")))
-        {
+        const columns = if (args.positional.len == 1 and args.named.len == 0 and args.positional[0].kind == .named_spread)
+            markStageSpread(args.positional[0], .columns)
+        else if (args.positional.len == 0 and args.named.len == 1 and std.mem.eql(u8, args.named[0].name, "columns"))
+            args.named[0].value
+        else if (args.positional.len == 0 and args.named.len == 0)
+            null
+        else
             return self.unsupported(operator, "the `|>` operator");
-        }
         const stage = start.join(args.close);
         const expression = try self.newExpr(source.span.join(stage), .{ .table_print = .{
             .source = source,
-            .columns = if (args.named.len == 1) args.named[0].value else null,
+            .columns = columns,
             .stage = stage,
         } });
         return expression;
@@ -4594,14 +4670,9 @@ const Parser = struct {
         self.advance();
         if (self.tok.tag != .lparen) return self.unsupported(pipe, "the `|>` operator");
         const args = try self.parseArgs(stage);
-        const initial = if (args.positional.len == 1 and args.named.len == 0) blk: {
-            const argument = args.positional[0];
-            if (argument.kind != .named_spread) break :blk argument;
-            const record = argument.kind.named_spread;
-            if (record.kind != .record or record.kind.record.len != 1 or
-                !std.mem.eql(u8, record.kind.record[0].name, "init")) return self.unsupported(pipe, "the `|>` operator");
-            break :blk record.kind.record[0].value;
-        } else if (args.positional.len == 0 and args.named.len == 1 and std.mem.eql(u8, args.named[0].name, "init"))
+        const initial = if (args.positional.len == 1 and args.named.len == 0)
+            markStageSpread(args.positional[0], .init)
+        else if (args.positional.len == 0 and args.named.len == 1 and std.mem.eql(u8, args.named[0].name, "init"))
             args.named[0].value
         else
             return self.unsupported(pipe, "the `|>` operator");
@@ -4672,20 +4743,25 @@ const Parser = struct {
         var named_key: ?*ast.Expr = null;
         if (self.tok.tag == .lparen) {
             const args = try self.parseArgs(name);
-            if (args.positional.len > @as(usize, @intFromBool(by != null)) or args.named.len > 1 or
-                (args.named.len == 1 and !std.mem.eql(u8, args.named[0].name, "desc"))) return self.unsupported(pipe, "the `|>` operator");
-            if (args.named.len == 1) descending = args.named[0].value;
-            if (args.positional.len == 1) {
-                named_key = args.positional[0];
-                if (named_key.?.kind != .name) return self.unsupported(pipe, "the `|>` operator");
+            if (args.positional.len == 1 and args.named.len == 0 and args.positional[0].kind == .named_spread) {
+                descending = markStageSpread(args.positional[0], .desc);
+            } else {
+                if (args.positional.len > @as(usize, @intFromBool(by != null)) or args.named.len > 1 or
+                    (args.named.len == 1 and !std.mem.eql(u8, args.named[0].name, "desc"))) return self.unsupported(pipe, "the `|>` operator");
+                if (args.named.len == 1) descending = args.named[0].value;
+                if (args.positional.len == 1) {
+                    named_key = args.positional[0];
+                    if (named_key.?.kind != .name) return self.unsupported(pipe, "the `|>` operator");
+                }
             }
             end = args.close;
         }
         const key = if (by != null) try self.parseKeyCallback(named_key, name, pipe, &end) else null;
         if (self.tok.tag == .dot or self.tok.tag == .minus) return self.unsupported(pipe, "the `|>` operator");
-        return self.newExpr(source.span.join(end), .{ .sort_pipeline = .{
+        const sorted = try self.newExpr(source.span.join(end), .{ .sort_pipeline = .{
             .source = source, .stage = name.join(end), .descending = descending, .key = key,
         } });
+        return if (self.tok.tag == .lbracket) self.parsePostfixOn(sorted, .all) else sorted;
     }
 
     fn parseKeyCallback(self: *Parser, named: ?*ast.Expr, stage: Span, pipe: Span, end: *Span) Error!ast.KeyCallback {
@@ -4808,16 +4884,20 @@ const Parser = struct {
         var jobs: ?*ast.Expr = null;
         if (self.tok.tag == .lparen) {
             const args = try self.parseArgs(start);
-            if (args.positional.len != 0 or args.named.len != 1 or
-                !std.mem.eql(u8, args.named[0].name, "jobs")) return self.unsupported(pipe, "the `|>` operator");
-            jobs = args.named[0].value;
+            jobs = if (args.positional.len == 1 and args.named.len == 0 and args.positional[0].kind == .named_spread)
+                markStageSpread(args.positional[0], .jobs)
+            else if (args.positional.len == 0 and args.named.len == 1 and std.mem.eql(u8, args.named[0].name, "jobs"))
+                args.named[0].value
+            else
+                return self.unsupported(pipe, "the `|>` operator");
         }
         var end = start;
         const callback = try self.parseKeyCallback(null, start, pipe, &end);
         if (self.tok.tag == .dot) return self.unsupported(pipe, "the `|>` operator");
-        return self.newExpr(source.span.join(end), .{ .parallel_pipeline = .{
+        const mapped = try self.newExpr(source.span.join(end), .{ .parallel_pipeline = .{
             .source = source, .stage = start.join(end), .jobs = jobs, .callback = callback,
         } });
+        return if (self.tok.tag == .lbracket) self.parsePostfixOn(mapped, .all) else mapped;
     }
 
     fn isStreamStageName(namespace: []const u8, member: []const u8) bool {
@@ -4920,6 +5000,8 @@ const Parser = struct {
                     .max
                 else if (self.isIdent("first"))
                     .first
+                else if (self.isIdent("last"))
+                    .last
                 else
                     null;
                 if (self.isIdent("collect") or aggregate != null) {
@@ -4934,6 +5016,7 @@ const Parser = struct {
                                 .min => "arguments to pipeline min",
                                 .max => "arguments to pipeline max",
                                 .first => "arguments to pipeline first",
+                                .last => "arguments to pipeline last",
                             } else "arguments to pipeline collect";
                             return self.unsupported(name.join(args.close), description);
                         }
@@ -4999,8 +5082,13 @@ const Parser = struct {
                     self.advance();
                     if (self.tok.tag != .lparen) return self.unsupported(operator, "the `|>` operator");
                     const args = try self.parseArgs(name);
-                    if (args.positional.len != 1 or args.named.len != 0) return self.unsupported(operator, "the `|>` operator");
-                    lhs = try self.newExpr(lhs.span.join(args.close), .{ .take_stream = .{ .source = lhs, .limit = args.positional[0], .stage = name.join(args.close) } });
+                    const limit = if (args.positional.len == 1 and args.named.len == 0)
+                        markStageSpread(args.positional[0], .count)
+                    else if (args.positional.len == 0 and args.named.len == 1 and std.mem.eql(u8, args.named[0].name, "count"))
+                        args.named[0].value
+                    else
+                        return self.unsupported(operator, "the `|>` operator");
+                    lhs = try self.newExpr(lhs.span.join(args.close), .{ .take_stream = .{ .source = lhs, .limit = limit, .stage = name.join(args.close) } });
                     if ((self.tok.tag == .question and self.tok.span.start == args.close.end) or self.tok.tag == .lbracket or self.memberFollows()) {
                         lhs = try self.parsePostfixOn(lhs, .all);
                     }
@@ -5521,7 +5609,7 @@ const Parser = struct {
                 }
             }
             if (nextBraceToken(&probe).tag == .colon) return .record;
-        } else if (first.tag == .ident or first.tag == .string) {
+        } else if (first.tag == .ident or self.quotedRecordField(first)) {
             var next = nextBraceToken(&probe);
             var dotted = false;
             while (next.tag == .dot) {
@@ -5760,11 +5848,17 @@ const Parser = struct {
         return self.newExpr(open.join(close), .{ .record = try fields.toOwnedSlice(self.arena) });
     }
 
+    fn quotedRecordField(self: *const Parser, token: Token) bool {
+        return token.tag == .string or (token.tag == .string_other and std.mem.startsWith(u8, self.source.slice(token.span), "r\""));
+    }
+
     fn parseRecordField(self: *Parser) Error!ast.RecordField {
-        const quoted = self.tok.tag == .string;
+        const quoted = self.quotedRecordField(self.tok);
         if (!quoted and self.tok.tag != .ident) return self.unsupported(self.tok.span, "this record or map literal");
         const name_span = self.tok.span;
-        const name = if (quoted) blk: {
+        const name = if (self.tok.tag == .string_other)
+            try self.stringLiteralContent(name_span, true)
+        else if (quoted) blk: {
             var buffer: std.ArrayList(u8) = .empty;
             try self.decodeString(&buffer, .{ .start = name_span.start + 1, .end = name_span.end - 1 });
             break :blk try buffer.toOwnedSlice(self.arena);
@@ -6367,8 +6461,9 @@ const Parser = struct {
                     try self.diags.add(.{ .code = "parse.expected-ident", .message = message, .span = second, .label = message });
                     return error.RecoverFromToken;
                 }
+                const failure_variant = self.failure_variant_start == t.span.start;
                 if (t.tag == .dot and self.fold_item) return self.fail("check.stream-item", "`fold` and `reduce` blocks take `|acc, item|`; name the item instead of `.`", t.span, "`fold` and `reduce` blocks take `|acc, item|`; name the item instead of `.`");
-                if (t.tag == .dot) if (self.explicit_item) |binding| {
+                if (t.tag == .dot and !failure_variant) if (self.explicit_item) |binding| {
                     const message = if (std.mem.eql(u8, binding, "_"))
                         "this block discards its parameter with `_`; name it instead of using `.`"
                     else
