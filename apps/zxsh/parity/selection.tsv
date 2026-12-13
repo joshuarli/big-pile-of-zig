@@ -5111,3 +5111,6 @@ local/bpoz302-compare-type-drift	local:cases/bpoz302-compare-drift/entry.xsh	["c
 local/bpoz291-fmt-command-expr	local:cases/bpoz291-fmt/command-expr.xsh	["fmt","{file}"]	{}	xsht-cli
 local/bpoz302-annotate-leading-doc	local:cases/bpoz302-fixes/annotate-leading-doc.xsh	["check","--annotate","{file}"]	{}	xsht-cli
 local/bpoz302-annotate-config-line-width	local:cases/bpoz302-width/main.xsh	["check","--annotate","{file}"]	{}	xsht-cli
+local/bpoz291-try-unit	local:cases/bpoz291/try-unit.xsh	[]
+local/bpoz291-try-error-data	local:cases/bpoz291/try-error-data.xsh	[]
+local/bpoz291-try-cleanup-primary	local:cases/bpoz291/try-cleanup-primary.xsh	[]

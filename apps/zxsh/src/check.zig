@@ -12165,26 +12165,30 @@ const Checker = struct {
                     self.ctx.recovery_expected_failure = prior_expected_failure;
                     self.ctx.recovery_invalid_failure = prior_invalid_failure;
                 }
-                const block_value = try self.blockValue(body, .expression);
+                const tail_expression = if (body.stmts.len != 0 and body.stmts[body.stmts.len - 1].kind == .expr)
+                    body.stmts[body.stmts.len - 1].kind.expr
+                else
+                    null;
+                const tail = if (tail_expression) |expression| unparen(expression) else null;
+                const tail_error = if (tail) |expression| expression.kind == .@"try" and isErrorConstructor(expression.kind.@"try") else false;
+                const block_value = try self.blockValueExpected(body, .expression, if (tail_error) self.resultItem(expected) else null);
                 const value = if (!has_expected_result and block_value == .unit and body.stmts.len != 0 and body.stmts[body.stmts.len - 1].kind == .expr)
                     (try self.liftImplicitUnitResult(body.stmts[body.stmts.len - 1].kind.expr)) orelse block_value
                 else
                     block_value;
                 if (self.ctx.recovery_invalid_failure) return .poison;
                 if (value == .poison) {
-                    const tail = if (body.stmts.len != 0) body.stmts[body.stmts.len - 1] else null;
-                    const any_tail = if (tail) |stmt| stmt.kind == .expr and self.propagated_any != null and std.meta.eql(stmt.kind.expr.span, self.propagated_any.?) else false;
+                    const any_tail = if (tail_expression) |expression| self.propagated_any != null and std.meta.eql(expression.span, self.propagated_any.?) else false;
                     if (!has_expected_result and any_tail) {
                         const message = "cannot infer try success type; annotate Result success type";
                         try self.err("check.try-success-type", message, e.span, message);
                     }
                     return .poison;
                 }
-                if (!has_expected_result and body.stmts.len != 0) {
-                    const tail = body.stmts[body.stmts.len - 1];
-                    if (tail.kind == .expr) {
-                        const expression = unparen(tail.kind.expr);
-                        if (expression.kind == .@"try" and self.facts.builtins[unparen(expression.kind.@"try").id] == .result_error) {
+                if (!has_expected_result) {
+                    if (tail) |expression| {
+                        const operand = if (expression.kind == .@"try") unparen(expression.kind.@"try") else expression;
+                        if (self.facts.builtins[operand.id] == .result_error) {
                             const message = "cannot infer try success type; annotate Result success type";
                             try self.err("check.try-success-type", message, e.span, message);
                             return .poison;
@@ -12205,6 +12209,8 @@ const Checker = struct {
                     const destination = self.facts.table.desc(context);
                     const source = self.facts.table.desc(value);
                     if (destination == .result and destination.result == .unit and source == .result and source.result == .unit) return context;
+                    if (body.stmts.len == 1 and tail != null and tail.?.kind == .call and
+                        context == value and destination == .typed_result and destination.typed_result.item == .unit) return context;
                 }
                 const expected_result = if (expected) |context| self.facts.table.desc(context) == .result else false;
                 if (!expected_result and !self.ctx.recovery_broad) if (self.ctx.recovery_failure) |failure| {
@@ -12212,9 +12218,9 @@ const Checker = struct {
                     return try self.facts.table.typedResult(self.arena, value, failure);
                 };
                 if (value == .bool and expected != null and self.facts.table.desc(expected.?) == .result and self.facts.table.desc(expected.?).result == .unit) {
-                    const tail = body.stmts[body.stmts.len - 1];
-                    if (tail.kind == .expr) {
-                        try self.statementValue(tail.kind.expr, value, tail.spelling);
+                    const tail_statement = body.stmts[body.stmts.len - 1];
+                    if (tail_statement.kind == .expr) {
+                        try self.statementValue(tail_statement.kind.expr, value, tail_statement.spelling);
                         return .poison;
                     }
                 }
@@ -19045,8 +19051,12 @@ const Checker = struct {
         }
         if (self.ctx.in_recovery) {
             if (inner.kind == .spawn or inner.kind == .wait or inner.kind == .call or inner.kind == .name or inner.kind == .method or operand.kind == .@"try" or operand.kind == .recovery) {
+                const constructor_context = if (expected) |item| if (isErrorConstructor(inner)) construct: {
+                    if (self.ctx.recovery_expected_failure) |failure| break :construct try self.facts.table.typedResult(self.arena, item, failure);
+                    break :construct try self.facts.table.result(self.arena, item);
+                } else null else null;
                 const ty = switch (inner.kind) {
-                    .spawn, .wait, .call, .name => try self.checkExpr(inner),
+                    .spawn, .wait, .call, .name => try self.checkExprExpected(inner, constructor_context),
                     .method => try self.recoveryMethodOperand(inner, e.span),
                     else => try self.groupedPropagationOperand(inner),
                 };
@@ -27568,6 +27578,10 @@ fn resultConstructor(e: *const ast.Expr) bool {
     if (value.kind != .call) return false;
     const callee = value.kind.call.callee;
     return std.mem.eql(u8, callee, "Ok") or std.mem.eql(u8, callee, "Err");
+}
+
+fn isErrorConstructor(e: *const ast.Expr) bool {
+    return e.kind == .call and std.mem.eql(u8, e.kind.call.callee, "Err");
 }
 
 fn isBroadResult(t: *const ast.TypeExpr) bool {

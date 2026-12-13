@@ -5573,7 +5573,17 @@ const Lowerer = struct {
                     const item = if (result_type == .typed_result) result_type.typed_result.item else result_type.result;
                     break :value try self.guardedField(try self.expr(field.target), field.name, item, field.target.span, selection.span);
                 } else try self.blockValue(b);
-                if (result_type == .result and result_type.result == .unit and value != ir.none and self.slots.items[value] == self.typeOf(e)) {
+                var only_operand = if (b.stmts.len == 1 and b.stmts[0].kind == .expr) b.stmts[0].kind.expr else null;
+                while (only_operand) |operand| {
+                    if (operand.kind != .paren) break;
+                    only_operand = operand.kind.paren;
+                }
+                const unit_result = switch (result_type) {
+                    .result => |item| item == .unit,
+                    .typed_result => |typed| typed.item == .unit and only_operand != null and only_operand.?.kind == .call,
+                    else => false,
+                };
+                if (unit_result and value != ir.none and self.slots.items[value] == self.typeOf(e)) {
                     value = try self.propagateResult(value, .unit, try self.spanPair(b.span, b.span), b.span);
                 }
                 if (result_type == .result and result_type.result == .uint and value != ir.none and self.slots.items[value] == .int) {
