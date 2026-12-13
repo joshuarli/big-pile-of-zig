@@ -7531,6 +7531,11 @@ const Checker = struct {
                     }
                     ty = try self.pathLiteralAs(l.value, ty, declared);
                     const found_result = self.facts.table.desc(ty);
+                    if (declared_desc == .result and declared_desc.result == .any and found_result == .result and found_result.result == .int and
+                        self.facts.builtins[unparen(l.value).id] == .str_parse_int)
+                    {
+                        return self.unsupported(l.value.span, "widening the success type of a parsed Int Result to Result[Any]");
+                    }
                     if (declared_desc == .typed_result and found_result == .result and
                         declared_desc.typed_result.item == found_result.result and
                         try self.reportFreshCopiedResultAnnotation(l.value, declared_desc.typed_result.failure)) return;
@@ -15624,6 +15629,10 @@ const Checker = struct {
             self.facts.builtins[e.id] = .int_bitset;
             return .int;
         }
+        if (std.mem.eql(u8, m.name, "format")) legacy_format: {
+            if (try self.checkOperand(m.receiver) != .float) break :legacy_format;
+            return self.unsupportedTypeExpr(e, "`Float.format`");
+        }
         if (std.mem.eql(u8, m.name, "format_number") or (!propagated and (std.mem.eql(u8, m.name, "atan2") or std.mem.eql(u8, m.name, "pow")))) {
             const receiver = try self.checkOperand(m.receiver);
             if (receiver == .float) {
@@ -18807,6 +18816,16 @@ const Checker = struct {
             .typed_result => desc.typed_result.item,
             else => null,
         } else null;
+        if (item_expected) |ty| {
+            if (body.stmts.len != 0 and body.stmts[body.stmts.len - 1].kind == .expr) {
+                const tail = unparen(body.stmts[body.stmts.len - 1].kind.expr);
+                if ((tail.kind == .list and tail.kind.list.len == 0 and self.isList(ty)) or
+                    (tail.kind == .record and tail.kind.record.len == 0 and self.facts.table.desc(ty) == .map))
+                {
+                    return self.unsupportedTypeExpr(tail, "contextual empty collection literals at the tail of a retry attempt");
+                }
+            }
+        }
         const item = try self.blockValue(body, .expression);
         if (item == .poison or self.diags.items.items.len != before) return .poison;
         if (attempt.returning) |returning| try self.facts.retry_returns.put(self.arena, expr.id, returning);

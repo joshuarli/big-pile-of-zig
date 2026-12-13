@@ -722,6 +722,7 @@ pub const Program = struct {
     extra: []const u32,
     captures: []const u32,
     spans: []const Span,
+    map_bodies: []const Span = &.{},
     assertions: []const Assertion,
 };
 

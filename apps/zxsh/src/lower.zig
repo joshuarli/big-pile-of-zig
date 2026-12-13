@@ -165,6 +165,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         .extra = l.extra.items,
         .captures = captures.items,
         .spans = l.spans.items,
+        .map_bodies = l.map_bodies.items,
         .assertions = l.assertions.items,
         .cli = l.cli_params,
         .cli_entries = l.cli_entries.items,
@@ -308,6 +309,7 @@ const Lowerer = struct {
     strings: std.ArrayList([]const u8) = .empty,
     extra: std.ArrayList(u32) = .empty,
     spans: std.ArrayList(Span) = .empty,
+    map_bodies: std.ArrayList(Span) = .empty,
     assertions: std.ArrayList(ir.Assertion) = .empty,
     cli_params: ?[]const ir.CliParam = null,
     cli_entries: std.ArrayList(ir.CliEntry) = .empty,
@@ -1084,6 +1086,8 @@ const Lowerer = struct {
             const node = stages.items[index];
             const binding = self.facts.map_pipelines.get(node.id).?.item;
             if (binding != value) try self.copyInto(binding, value);
+            if (node.kind.pipeline.stage == .map or node.kind.pipeline.stage == .flat_map)
+                try self.map_bodies.append(self.arena, node.kind.pipeline.body.span);
             const mapped = try self.blockValue(node.kind.pipeline.body);
             switch (node.kind.pipeline.stage) {
                 .map => value = mapped,
@@ -3414,18 +3418,20 @@ const Lowerer = struct {
     }
 
     fn command(self: *Lowerer, s: *const ast.Stmt, cmd: ast.Command) Error!void {
-        const operands = try self.commandOperands(cmd);
+        const at = try self.span(s.span);
+        const operands = if (cmd.kind == .run) try self.runOperands(cmd, runFlags(cmd), at, false) else try self.commandOperands(cmd);
         switch (cmd.kind) {
-            .print => try self.emit(.{ .op = .print, .a = 0, .b = operands, .c = @intFromBool(cmd.flush), .span = try self.span(s.span) }),
-            .eprint => try self.emit(.{ .op = .print, .a = 1, .b = operands, .c = @intFromBool(cmd.flush), .span = try self.span(s.span) }),
-            .run => try self.emit(.{ .op = .run, .a = operands, .b = @bitCast(runFlags(cmd)), .span = try self.span(s.span) }),
+            .print => try self.emit(.{ .op = .print, .a = 0, .b = operands, .c = @intFromBool(cmd.flush), .span = at }),
+            .eprint => try self.emit(.{ .op = .print, .a = 1, .b = operands, .c = @intFromBool(cmd.flush), .span = at }),
+            .run => try self.emit(.{ .op = .run, .a = operands, .b = @bitCast(runFlags(cmd)), .span = at }),
         }
     }
 
     fn runCapture(self: *Lowerer, e: *const ast.Expr, capture: ast.RunCapture) Error!u32 {
-        const operands = try self.commandOperands(capture.command);
+        const at = try self.span(e.span);
+        const operands = try self.runOperands(capture.command, runFlags(capture.command), at, false);
         const dst = try self.temp(self.typeOf(e));
-        try self.emit(.{ .op = .run_capture, .a = dst, .b = operands, .c = @bitCast(runFlags(capture.command)), .d = @intFromEnum(runForm(capture.form)), .span = try self.span(e.span) });
+        try self.emit(.{ .op = .run_capture, .a = dst, .b = operands, .c = @bitCast(runFlags(capture.command)), .d = @intFromEnum(runForm(capture.form)), .span = at });
         return dst;
     }
 
@@ -3495,7 +3501,7 @@ const Lowerer = struct {
         }
     };
 
-    fn spawnRunOperands(self: *Lowerer, cmd: ast.Command, flags: ir.RunFlags, at: u32) Error!u32 {
+    fn runOperands(self: *Lowerer, cmd: ast.Command, flags: ir.RunFlags, at: u32, spawned: bool) Error!u32 {
         const option_exprs = [_]?*const ast.Expr{ cmd.timeout, cmd.accept, cmd.cpumax };
         var options: [option_exprs.len]SpawnOption = undefined;
         var option_count: usize = 0;
@@ -3520,7 +3526,7 @@ const Lowerer = struct {
         var overlays: std.ArrayList(u32) = .empty;
         for (cmd.overlays) |overlay| {
             try overlays.append(self.arena, try self.constStr(overlay.name));
-            try overlays.append(self.arena, try self.spawnOverlayValue(overlay.value));
+            try overlays.append(self.arena, try if (spawned) self.spawnOverlayValue(overlay.value) else self.wordText(overlay.value));
         }
         var args: std.ArrayList(u32) = .empty;
         var redirects = cmd.redirects;
@@ -3531,12 +3537,21 @@ const Lowerer = struct {
                 const redirect = redirects[0];
                 const slot = if (redirect.stream == .stdin and flags.stdin == .bytes)
                     try self.expr(redirect.target.parts[0].value)
+                else if (spawned)
+                    try self.spawnWord(redirect.target)
                 else
-                    try self.spawnWord(redirect.target);
+                    try self.wordText(redirect.target);
                 redirect_slots.set(redirect.stream, slot);
                 redirects = redirects[1..];
             } else {
-                try args.append(self.arena, try self.spawnWord(words[0]));
+                const word = words[0];
+                const slot = if (spawned) try self.spawnWord(word) else if (word.splice) splice: {
+                    const items = try self.expr(word.parts[0].value);
+                    const validation: ir.SpawnOperandCheck = if (args.items.len == 0) .command_splice else .argv_splice;
+                    try self.emit(.{ .op = .spawn_operand_check, .a = items, .b = @intFromEnum(validation), .span = try self.span(word.span) });
+                    break :splice items;
+                } else try self.wordText(word);
+                try args.append(self.arena, slot);
                 words = words[1..];
             }
         }
@@ -5352,7 +5367,7 @@ const Lowerer = struct {
                     .run => |segments| {
                         const cmd = segments[0].command;
                         const flags = self.spawnRunFlags(cmd);
-                        try self.emit(.{ .op = .spawn, .a = dst, .b = try self.spawnRunOperands(cmd, flags, at), .c = @bitCast(flags), .span = at });
+                        try self.emit(.{ .op = .spawn, .a = dst, .b = try self.runOperands(cmd, flags, at, true), .c = @bitCast(flags), .span = at });
                     },
                     .plan => |plan| try self.emit(.{ .op = .spawn, .a = dst, .b = try self.list(&.{try self.expr(plan)}), .c = ir.none, .span = at }),
                 }

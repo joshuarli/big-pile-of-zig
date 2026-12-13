@@ -1095,7 +1095,14 @@ const ResultFailure = struct {
     }
 };
 
-const TypedError = struct { refs: u32, family: ir.Type, variant: u32, fields: []Slot, contextual_message: ?Str = null };
+const TypedError = struct {
+    refs: u32,
+    family: ir.Type,
+    variant: u32,
+    fields: []Slot,
+    contextual_message: ?Str = null,
+    process_exit: ?u32 = null,
+};
 const StreamCursor = struct {
     refs: u32,
     origin: u32,
@@ -1562,7 +1569,7 @@ const Failure = union(enum) {
     /// `test.expect` found the script's status or output not as required.
     expectation: struct { message: []const u8, span: u32 },
     nested_refusal: []const u8,
-    dynamic_unsupported: struct { message: []const u8, span: u32 },
+    dynamic_unsupported: struct { message: []const u8, span: u32, report_to_parent: bool = false },
     main_dispatch: struct { span: u32 },
     call_argument_type: struct { span: u32, found: []const u8, expected: ?ir.Type },
     call_arity: struct { span: u32, required: u32, fixed: u32, rest: bool, found: usize },
@@ -1699,6 +1706,7 @@ const RecoverableError = struct {
     annotations: ?*FailureAnnotations = null,
     error_variant: ?ErrorVariantIdentity = null,
     typed: ?*TypedError = null,
+    process_exit: ?u32 = null,
     kind: ResultFailureKind = .validation,
     label: ?[]const u8 = null,
     errno: ?i64 = null,
@@ -1791,6 +1799,17 @@ pub fn run(arena: std.mem.Allocator, host: Host, p: ir.Program) Error!u8 {
     defer m.deinit();
     const status = m.execute() catch |err| switch (err) {
         error.Failed => {
+            if (m.mapAttributionRefusal(m.failure.?)) |span| {
+                m.failure = .{ .dynamic_unsupported = .{ .message = "item failure attribution in a map or flat-map stage is not supported by zxsh yet", .span = span, .report_to_parent = true } };
+                m.failure_rendered = null;
+            }
+            if (m.failure.? == .dynamic_unsupported and m.failure.?.dynamic_unsupported.report_to_parent) {
+                if (host.preparation_observation) |file| {
+                    markPreparationRefusal(host.io, file, m.failure.?.dynamic_unsupported.message) catch |failure| {
+                        return if (failure == error.Canceled) error.Canceled else error.WriteFailed;
+                    };
+                }
+            }
             const stopped: ?CliStop = switch (m.failure.?) {
                 .cli_stop => |stop| stop,
                 .result_failure => |failure| if (failure.cli_stop) |exit| try CliStop.of(arena, exit, failure, "") else null,
@@ -3069,7 +3088,7 @@ const Machine = struct {
                 errdefer self.heap.destroy(copy);
                 const message: ?Str = if (typed.contextual_message) |text| (try self.transferSlot(.{ .str = text }, span)).str else null;
                 errdefer if (message) |text| self.release(.{ .str = text });
-                copy.* = .{ .refs = 1, .family = typed.family, .variant = typed.variant, .fields = try self.transferSlots(typed.fields, span), .contextual_message = message };
+                copy.* = .{ .refs = 1, .family = typed.family, .variant = typed.variant, .fields = try self.transferSlots(typed.fields, span), .contextual_message = message, .process_exit = typed.process_exit };
                 break :blk .{ .typed_error = copy };
             },
             .result_fail => |failure| blk: {
@@ -4644,7 +4663,7 @@ const Machine = struct {
         for (value.fields, fields) |field, *copy| copy.* = share(field);
         errdefer for (fields) |field| self.release(field);
         const replacement = try self.heap.create(TypedError);
-        replacement.* = .{ .refs = 1, .family = value.family, .variant = value.variant, .fields = fields, .contextual_message = share(.{ .str = message }).str };
+        replacement.* = .{ .refs = 1, .family = value.family, .variant = value.variant, .fields = fields, .contextual_message = share(.{ .str = message }).str, .process_exit = value.process_exit };
         self.release(.{ .typed_error = value });
         failure.typed = replacement;
     }
@@ -4735,7 +4754,7 @@ const Machine = struct {
             if (i != 0) message.writer.writeByte(' ') catch return error.OutOfMemory;
             writeQuoted(&message.writer, arg) catch return error.OutOfMemory;
         }
-        return .{ .label = label, .detail = .fromText(message.written()) };
+        return .{ .label = label, .detail = .fromText(message.written()), .process_exit = if (kind == .exited) kind.exited else null };
     }
 
     fn renderCleanupFailureFor(self: *Machine, primary: Failure, worker: ?*const WorkerFault) Error![]const u8 {
@@ -11332,6 +11351,20 @@ const Machine = struct {
         return (failure == .command or failure == .process) and view.isProcessResult(ty);
     }
 
+    fn mapAttributionRefusal(self: *const Machine, failure: Failure) ?u32 {
+        const at = switch (failure) {
+            .arithmetic => |fault| if (fault.kind == .division_by_zero) fault.span else return null,
+            .runtime_error => |fault| if (std.mem.eql(u8, fault.kind, "metadata-unavailable")) fault.span else return null,
+            else => return null,
+        };
+        if (at >= self.p.spans.len) return null;
+        const origin = self.p.spans[at];
+        for (self.p.map_bodies) |body| {
+            if (body.start <= origin.start and origin.end <= body.end) return at;
+        }
+        return null;
+    }
+
     fn fail(self: *Machine, failure: Failure) error{Failed} {
         self.failure = failure;
         return error.Failed;
@@ -12014,6 +12047,7 @@ const Machine = struct {
             },
             .error_variant = failure.errorVariant(),
             .typed = null,
+            .process_exit = if (failure.typed) |typed| typed.process_exit else null,
             .facets = failure.facets,
             .cli_stop = failure.cli_stop,
             .kind = failure.kind,
@@ -12140,7 +12174,9 @@ const Machine = struct {
         } else if (captured.error_variant) |variant| process_error: {
             const family = self.p.types[@intFromEnum(variant.family)].error_family;
             if (!@import("types.zig").isProcessErrorFamily(family)) break :process_error null;
-            break :process_error try self.messageErrorPayload(variant.family, variant.variant, captured.detail.text.bytes);
+            const payload = try self.messageErrorPayload(variant.family, variant.variant, captured.detail.text.bytes);
+            payload.process_exit = captured.process_exit;
+            break :process_error payload;
         } else null;
         if (captured.annotations) |annotations| annotations.refs += 1;
         result.* = .{
@@ -15693,6 +15729,9 @@ const Machine = struct {
                     else blk: {
                         const typed = failure.typed orelse return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
                         if (typed.family != ty) return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
+                        if (failure.annotations) |annotations| {
+                            if (annotations.cause != null) return self.fail(.{ .dynamic_unsupported = .{ .message = "extracting a nominal error with an attached cause is not supported by zxsh yet", .span = inst.span, .report_to_parent = true } });
+                        }
                         break :blk .{ .typed_error = typed };
                     };
                     self.store(&s[inst.a], share(value));
@@ -16198,7 +16237,10 @@ const Machine = struct {
                     self.store(&s[inst.a], .{ .str = .{ .bytes = kind, .obj = null } });
                 },
                 .run_stream => try self.runStream(s, inst),
-                .assert => return self.fail(.{ .assertion = .{ .info = inst.b, .span = inst.span } }),
+                .assert => {
+                    try self.checkSpawnRefusals(inst.span);
+                    return self.fail(.{ .assertion = .{ .info = inst.b, .span = inst.span } });
+                },
                 .assert_capture => {
                     var temporary: std.heap.ArenaAllocator = .init(self.heap);
                     defer temporary.deinit();
@@ -17471,7 +17513,8 @@ const Machine = struct {
         });
         var environment: ?std.process.Environ.Map = null;
         defer if (environment) |*map| map.deinit();
-        if (flags.overlays != 0) {
+        const observing = if (self.host.scripts) |host| host.records != null and args.len >= 2 else false;
+        if (flags.overlays != 0 or observing) {
             environment = try self.activeEnv().clone(self.heap);
             for (0..flags.overlays) |_| {
                 const name = s[takeOperand(&trailing)].str.bytes;
@@ -17514,14 +17557,20 @@ const Machine = struct {
             const file = try self.openRunRedirection(path, if (stream == .stdin) .none else mode, inst.span, &s[inst.a]) orelse return;
             files.set(stream, file);
         }
+        const observation: ?SpawnObservation = if (observing and try self.startsZxsh(scratch.allocator(), resolution.path)) observe: {
+            const source = try self.arena.dupe(u8, argv[1]);
+            const file = (try self.runObservation(&environment.?, inst.span)) orelse break :observe null;
+            break :observe .{ .file = file, .source = source };
+        } else null;
         return self.launchHandle(s, inst, .{
             .argv = argv,
             .environ_map = env,
+            .inherited_file = if (observation) |observed| observed.file else null,
             .cwd = self.childCwd(),
             .stdin = if (files.get(.stdin)) |file| .{ .file = file } else if (flags.stdin == .bytes) .pipe else .inherit,
             .stdout = if (files.get(.stdout) orelse shared) |file| .{ .file = file } else .inherit,
             .stderr = if (files.get(.stderr) orelse shared) |file| .{ .file = file } else .inherit,
-        }, .{ .timeout = timeout, .accept = accept, .input = input });
+        }, .{ .timeout = timeout, .accept = accept, .input = input, .observation = observation });
     }
 
     fn sameRedirectionPath(left: []const u8, right: []const u8) bool {
@@ -17544,8 +17593,12 @@ const Machine = struct {
     fn launchHandle(self: *Machine, s: []Slot, inst: ir.Inst, options: process.SpawnOptions, policy: SpawnPolicy) (Error || error{Failed, WithinExpired})!void {
         const io = self.host.io;
         const clock = if (self.host.scripts) |scripts| scripts.clock else null;
-        const handle = try self.heap.create(ProcessHandle);
+        const handle = self.heap.create(ProcessHandle) catch |err| {
+            if (policy.observation) |observed| observed.file.close(io);
+            return err;
+        };
         if (clock) |active| if (!active.beginWorkerLaunch()) {
+            if (policy.observation) |observed| observed.file.close(io);
             self.heap.destroy(handle);
             return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
         };
@@ -18986,7 +19039,10 @@ const Machine = struct {
     fn startsZxsh(self: *const Machine, scratch: std.mem.Allocator, executable: [:0]const u8) Error!bool {
         if (try self.isSelfExecutable(scratch, executable)) return true;
         const directory = std.fs.path.dirname(self.host.executable) orelse return false;
-        return sameExecutable(scratch, try std.fs.path.join(scratch, &.{ directory, "zxsht" }), executable);
+        for ([_][]const u8{ "zxsh", "zxsht", "xsht" }) |name| {
+            if (try sameExecutable(scratch, try std.fs.path.join(scratch, &.{ directory, name }), executable)) return true;
+        }
+        return false;
     }
 
     fn notePreparationRefusal(self: *Machine, file: std.Io.File, argv: []const []const u8, span: u32) (Error || error{Failed})!void {
@@ -19681,10 +19737,15 @@ const Machine = struct {
                     if (e.typed == null and e.kind_label == null and e.kind == .validation) try w.writeAll("Error.");
                     try w.print("{s}: ", .{e.kindName()});
                     try writeDebugString(w, message);
+                    if (e.typed) |typed| if (typed.process_exit) |status| {
+                        try w.print(" [exit {d}]", .{status});
+                    };
                     try self.writeErrorAnnotations(w, annotations);
                     try w.print("\nexecutable: {s}\n", .{self.host.executable});
                     if (annotations.cause) |cause| try self.writeErrorCause(w, cause);
                     try w.writeAll("at ");
+                } else if (isUnacceptedExit(e.kindName())) {
+                    try w.print("err: {s}\nexecutable: {s}\nat ", .{ message, self.host.executable });
                 } else if (e.typed) |typed| {
                     const family = self.p.types[@intFromEnum(typed.family)].error_family;
                     const variant = family.variants[typed.variant];
@@ -19728,7 +19789,8 @@ const Machine = struct {
                         try w.print("err[runtime.error]: {s}\n", .{message});
                         try diag.excerpt(w, source, self.p.spans[header_span], "");
                     }
-                    try w.print("err: {s}: {s}\n", .{ e.kindName(), message });
+                    if (isUnacceptedExit(e.kindName())) try w.print("err: {s}\n", .{message}) else
+                        try w.print("err: {s}: {s}\n", .{ e.kindName(), message });
                     span = e.span + 1;
                     call_path = true;
                 }
@@ -19969,6 +20031,10 @@ fn writeDebugAt(w: *std.Io.Writer, v: Slot, depth: usize) std.Io.Writer.Error!vo
     }
 }
 
+fn isUnacceptedExit(kind: []const u8) bool {
+    return std.mem.eql(u8, kind, "unexpected-exit") or std.mem.eql(u8, kind, "ProcessError.UnexpectedExit");
+}
+
 fn writeDebugString(w: *std.Io.Writer, text: []const u8) std.Io.Writer.Error!void {
     try w.writeByte('"');
     for (text) |c| switch (c) {
@@ -19977,6 +20043,8 @@ fn writeDebugString(w: *std.Io.Writer, text: []const u8) std.Io.Writer.Error!voi
         '\n' => try w.writeAll("\\n"),
         '\r' => try w.writeAll("\\r"),
         '\t' => try w.writeAll("\\t"),
+        0 => try w.writeAll("\\0"),
+        1...8, 11...12, 14...31, 127 => try w.print("\\u{{{x}}}", .{c}),
         else => try w.writeByte(c),
     };
     try w.writeByte('"');

@@ -5115,3 +5115,14 @@ local/bpoz291-try-unit	local:cases/bpoz291/try-unit.xsh	[]
 local/bpoz291-try-error-data	local:cases/bpoz291/try-error-data.xsh	[]
 local/bpoz291-try-cleanup-primary	local:cases/bpoz291/try-cleanup-primary.xsh	[]
 local/bpoz291-try-annotated-error-data	local:cases/bpoz291/try-annotated-error-data.xsh	[]
+local/bpoz291-repair-nested-call-layout	local:cases/bpoz291-repair/nested-call-layout.xsh	["fmt","{file}"]	{}	xsht-cli
+local/bpoz291-repair-preserve-blank-lines	local:cases/bpoz291-repair/preserve-blank-lines.xsh	["fmt","{file}"]	{}	xsht-cli
+local/bpoz291-repair-long-call-chain	local:cases/bpoz291-repair/long-call-chain.xsh	["fmt","{file}"]	{}	xsht-cli
+local/bpoz291-repair-display-string-layout	local:cases/bpoz291-repair/display-string-layout.xsh	["fmt","{file}"]	{}	xsht-cli
+local/bpoz291-repair-accept-before-operands	local:cases/bpoz291-repair/accept-before-operands.xsh	[]
+local/bpoz291-repair-cpumax-before-operands	local:cases/bpoz291-repair/cpumax-before-operands.xsh	[]
+local/bpoz291-repair-run-frame-order	local:cases/bpoz291-repair/run-frame-order.xsh	[]
+local/bpoz291-repair-redirect-order	local:cases/bpoz291-repair/redirect-order.xsh	[]
+local/bpoz291-repair-spawn-and-status-order	local:cases/bpoz291-repair/spawn-and-status-order.xsh	[]
+local/bpoz291-repair-generic-command-order	local:cases/bpoz291-repair/generic-command-order.xsh	[]
+local/bpoz291-repair-nominal-error-text	local:cases/bpoz291-repair/nominal-error-text.xsh	[]
