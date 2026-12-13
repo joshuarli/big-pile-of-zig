@@ -14,7 +14,9 @@ pub fn format(arena: std.mem.Allocator, source: zxsh.Source, width: usize) !?[]c
     for (program.stmts) |statement| {
         if (statement.span.start < cursor) return null;
         const declaration = statement.kind == .func or (statement.kind == .let and statement.kind.let.exported);
-        const trivia = text[cursor..statement.span.start];
+        const raw_trivia = text[cursor..statement.span.start];
+        const leading = std.mem.trimStart(u8, raw_trivia, " \t\r\n");
+        const trivia = if (cursor == 0 and std.mem.startsWith(u8, leading, "##!")) leading else raw_trivia;
         const attached_blank = std.mem.indexOfScalar(u8, trivia, '#') != null and std.mem.startsWith(u8, trivia, "\n");
         if (cursor != 0 and (previous_declaration or declaration) and !attached_blank) try output.writer.writeByte('\n');
         if (!try writeTrivia(&output.writer, trivia)) return null;
@@ -75,17 +77,23 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
         .func => |function| {
             if (function.kind == .@"test" or function.cli or function.signal != null or containsComment(source.slice(function.span))) return false;
             if (function.exported) try out.writeAll("export ");
-            try out.print("{s} {s}(", .{ @tagName(function.kind), function.name });
+            const kind = @tagName(function.kind);
+            try out.print("{s} {s}(", .{ kind, function.name });
+            var parameters: std.Io.Writer.Allocating = .init(arena);
             for (function.params, 0..) |param, index| {
-                if (index != 0) try out.writeAll(", ");
-                if (param.rest) try out.writeAll("...");
-                try out.writeAll(param.name);
-                if (param.ty) |ty| try out.print(": {s}", .{source.slice(ty.span)});
-                if (param.default) |value| {
-                    try out.writeAll(" = ");
-                    if (!try writeExpr(arena, out, source, value, width, indent)) return false;
-                }
+                if (index != 0) try parameters.writer.writeAll(", ");
+                if (!try writeParameter(arena, &parameters.writer, source, param, width, indent)) return false;
             }
+            const prefix_len = indent + (if (function.exported) @as(usize, 7) else 0) + kind.len + 1 + function.name.len + 1;
+            if (function.params.len > 1 and prefix_len + parameters.written().len + 1 > width) {
+                try out.writeByte('\n');
+                for (function.params) |param| {
+                    try out.splatByteAll(' ', indent + 2);
+                    if (!try writeParameter(arena, out, source, param, width, indent + 2)) return false;
+                    try out.writeAll(",\n");
+                }
+                try out.splatByteAll(' ', indent);
+            } else try out.writeAll(parameters.written());
             try out.writeByte(')');
             if (function.effects) |effects| {
                 try out.writeAll(" [");
@@ -133,7 +141,7 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
                 const raw = source.slice(word.span);
                 if (std.mem.indexOfScalar(u8, raw, '\n') != null) return false;
                 if (command.grouped) try out.splatByteAll(' ', indent + 2) else try out.writeByte(' ');
-                try out.writeAll(raw);
+                if (!try writeCommandWord(arena, out, source, word, width, indent)) return false;
                 if (command.grouped) try out.writeByte('\n');
             }
             if (command.grouped) {
@@ -144,6 +152,56 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
         },
         else => return false,
     }
+    return true;
+}
+
+fn writeParameter(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, param: ast.Param, width: usize, indent: usize) std.Io.Writer.Error!bool {
+    if (param.rest) try out.writeAll("...");
+    try out.writeAll(param.name);
+    if (param.ty) |ty| try out.print(": {s}", .{source.slice(ty.span)});
+    if (param.default) |value| {
+        try out.writeAll(" = ");
+        return writeExpr(arena, out, source, value, width, indent);
+    }
+    return true;
+}
+
+fn writeCommandWord(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, word: ast.Word, width: usize, indent: usize) std.Io.Writer.Error!bool {
+    const raw = source.slice(word.span);
+    if (raw[0] == '(' and word.parts.len == 1 and word.parts[0] == .value) {
+        const value = word.parts[0].value;
+        switch (value.kind) {
+            .method => {
+                var formatted: std.Io.Writer.Allocating = .init(arena);
+                if (try writeExpr(arena, &formatted.writer, source, value, width, indent)) {
+                    try out.writeAll(formatted.written());
+                    return true;
+                }
+            },
+            .fstring => {
+                try out.writeAll(source.slice(value.span));
+                return true;
+            },
+            .string => {
+                const literal = source.slice(value.span);
+                if (literal[0] == '"') {
+                    try out.writeByte('(');
+                    var index: usize = 0;
+                    while (index < literal.len) : (index += 1) {
+                        if (literal[index] == '\\' and index + 1 < literal.len) {
+                            if (literal[index + 1] != '$') try out.writeByte('\\');
+                            index += 1;
+                        }
+                        try out.writeByte(literal[index]);
+                    }
+                    try out.writeByte(')');
+                    return true;
+                }
+            },
+            else => {},
+        }
+    }
+    try out.writeAll(raw);
     return true;
 }
 
