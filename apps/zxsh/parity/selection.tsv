@@ -5040,3 +5040,5 @@ local/bpoz266/run-stdin-bytes	local:cases/bpoz266/run-stdin-bytes.xsh	[]
 local/bpoz266/stats-return	local:cases/bpoz266/stats-return.xsh	[]
 local/bpoz266/sqlite-interrupt	local:cases/bpoz266/sqlite-interrupt.xsh	[]
 local/bpoz275/bzip-multiblock	local:cases/bpoz275/bzip-multiblock.xsh	[]
+local/bpoz266/native-cli-observations	xsh:tests/xsh/xsh-cli.xsh	["tests/xsh/xsh-cli.xsh"]	{}	xsht-test
+local/bpoz266/erased-record-match	local:cases/bpoz266/erased-record-match.xsh	[]

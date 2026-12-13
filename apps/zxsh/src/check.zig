@@ -8439,7 +8439,9 @@ const Checker = struct {
             const result = try self.facts.table.result(self.arena, item);
             return result;
         }
-        if (self.facts.table.desc(prior[0]) == .result and resultArmValue(arms[1].value, "Err") != null) return prior[0];
+        const arm = unparen(arms[1].value);
+        if (arm.kind == .@"try" and unparen(arm.kind.@"try").kind == .call and resultArmValue(arm.kind.@"try", "Err") != null) return prior[0];
+        if (self.facts.table.desc(prior[0]) == .result and resultArmValue(arm, "Err") != null) return prior[0];
         return null;
     }
 
@@ -19049,7 +19051,15 @@ const Checker = struct {
             defer self.ctx.callback_try = saved_callback_try;
             const operand_expected = if (expected) |payload| result: {
                 const descriptor = self.facts.table.desc(payload);
-                if (descriptor != .typed_result or descriptor.typed_result.failure != .str) break :result null;
+                const rethrows_error = rethrow: {
+                    const call = resultArmValue(inner, "Err") orelse break :rethrow false;
+                    if (call.kind.call.args.len != 1) break :rethrow false;
+                    const arg = unparen(call.kind.call.args[0]);
+                    if (arg.kind != .name) break :rethrow false;
+                    const binding = self.lookup(arg.kind.name) orelse break :rethrow false;
+                    break :rethrow self.facts.table.desc(binding.ty) == .failure;
+                };
+                if (!rethrows_error and (descriptor != .typed_result or descriptor.typed_result.failure != .str)) break :result null;
                 break :result try self.facts.table.result(self.arena, payload);
             } else null;
             const saved_stream_iterator = self.stream_result_iterator;
