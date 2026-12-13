@@ -9534,7 +9534,7 @@ const Machine = struct {
                 .errno => |code| return self.propagate("unix-spawn-log", try osErrorMessage(self.arena, code), span),
             };
         }
-        if (logged and childStatusDiscarded()) return self.hostFailure("unix-spawn", null, .CHILD, span);
+        if ((logged or plan[13] != .none) and childStatusDiscarded()) return self.hostFailure("unix-spawn", null, .CHILD, span);
         var options = switch (try self.unixOptions(scratch, plan, span)) {
             .failure => |failure| return failure,
             .options => |options| options,
