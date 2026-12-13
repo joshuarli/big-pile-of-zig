@@ -55,48 +55,62 @@ const options = std.StaticStringMap(enum { empty, none, default, signatures, all
     .{ "local-bindings", .locals },
 });
 
-pub fn rewrite(arena: std.mem.Allocator, source: zxsh.Source, ir: zxsh.ir.Program, policy: Policy, width: usize) !?[]const u8 {
+pub fn rewrite(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, policy: Policy, width: usize) !?[]const u8 {
     const text = source.text[0..source.files[0].end];
     if (!policy.locals and !policy.exports and !policy.params and !policy.returns) return text;
-    if (source.files.len != 1) return null;
-    var diagnostics: zxsh.diag.List = .{ .arena = arena };
-    const parsed = try zxsh.parser.parseFile(arena, source, source.files[0], 0, &diagnostics);
-    if (diagnostics.has()) return null;
-    const table: types.RuntimeView = .{ .descs = ir.types };
+    const facts = &analysis.facts;
+    const table = facts.table.view();
     var changes: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
-    for (parsed.stmts) |statement| {
-        const binding = switch (statement.kind) {
-            .let => |binding| binding,
-            .func => {
-                if (policy.params or policy.returns or policy.locals) return null;
+    for (analysis.entry.stmts) |statement| switch (statement.kind) {
+        .func => |function| {
+            const index = facts.func_index.get(function) orelse continue;
+            const info = &facts.funcs[index];
+            if (info.scheme != null) continue;
+            if (policy.params or (policy.exports and function.exported)) {
+                for (function.params, info.params) |param, ty| {
+                    if (param.ty != null or !nameable(table, ty, false)) continue;
+                    try changes.append(arena, .{
+                        .span = .{ .start = param.span.end, .end = param.span.end },
+                        .replacement = try std.fmt.allocPrint(arena, ": {s}", .{try facts.table.name(arena, ty)}),
+                    });
+                }
+            }
+            if (function.ret != null or !(policy.returns or (policy.exports and function.exported))) continue;
+            const inferred = table.desc(info.ret);
+            const unit_proc = info.ret == .unit or (inferred == .result and inferred.result == .unit);
+            const annotation = if (function.kind == .proc and function.exported and unit_proc)
+                "Result[Unit, Error]"
+            else if (function.kind == .pure and nameable(table, info.ret, false))
+                try facts.table.name(arena, info.ret)
+            else
                 continue;
-            },
-            .use, .type_decl => continue,
-            else => {
-                if (policy.locals) return null;
-                continue;
-            },
-        };
-        const name = binding.name orelse continue;
-        if (binding.ty != null or binding.fields != null or (if (binding.exported) !policy.exports else !policy.locals)) continue;
-        const index = for (ir.global_names, 0..) |global, i| {
-            if (std.mem.eql(u8, global, name)) break i;
-        } else continue;
-        const ty = ir.global_types[index];
-        if (!nameable(table, ty, !binding.exported)) continue;
-        const annotation = try table.name(arena, ty);
-        try changes.append(arena, .{
-            .span = .{ .start = binding.name_span.end, .end = binding.name_span.end },
-            .replacement = try std.fmt.allocPrint(arena, ": {s}", .{annotation}),
-        });
-    }
+            const before_body = std.mem.trimEnd(u8, text[0..function.body.span.start], " \t\r\n");
+            const offset: u32 = @intCast(before_body.len);
+            try changes.append(arena, .{
+                .span = .{ .start = offset, .end = offset },
+                .replacement = try std.fmt.allocPrint(arena, " -> {s}", .{annotation}),
+            });
+        },
+        .let => |binding| {
+            if (binding.name == null or binding.ty != null or binding.fields != null or (if (binding.exported) !policy.exports else !policy.locals)) continue;
+            const ref = facts.bindings.get(statement) orelse continue;
+            if (ref != .global) continue;
+            const ty = facts.globals.items[ref.global];
+            if (!nameable(table, ty, !binding.exported)) continue;
+            try changes.append(arena, .{
+                .span = .{ .start = binding.name_span.end, .end = binding.name_span.end },
+                .replacement = try std.fmt.allocPrint(arena, ": {s}", .{try facts.table.name(arena, ty)}),
+            });
+        },
+        else => {},
+    };
     if (changes.items.len == 0) return text;
     const changed = (try edits.applyEdits(arena, text, changes.items)) orelse return null;
     const rewritten = try zxsh.Source.init(arena, source.path, changed);
     return format.format(arena, rewritten, width);
 }
 
-fn nameable(table: types.RuntimeView, ty: types.Type, nontrivial_only: bool) bool {
+fn nameable(table: types.View, ty: types.Type, nontrivial_only: bool) bool {
     return switch (table.desc(ty)) {
         .scalar => switch (ty) {
             .command => true,

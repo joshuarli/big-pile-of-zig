@@ -70,6 +70,23 @@ pub fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
         .rejected => |r| legacy: {
             if (unportedMigrationOnly(r.diagnostics)) return .{ .unsupported = "lint fixes for removed `type` enum declarations and `record.require` calls are not supported by zxsh yet" };
             if (!migrationOnly(r.diagnostics)) {
+                var checker_edits: std.ArrayList(diag.SourceEdit) = .empty;
+                for (r.diagnostics) |finding| {
+                    const edit = finding.fix_edit orelse break;
+                    if (edit.span.end > r.source.files[0].end) break;
+                    try checker_edits.append(arena, edit);
+                } else if (checker_edits.items.len != 0) {
+                    const changed = (try applyEdits(arena, original, checker_edits.items)) orelse
+                        return .{ .unsupported = "overlapping checker fixes are not supported by zxsh yet" };
+                    const discovery = @import("xsht_discovery.zig").Discovery;
+                    var config = try discovery.init(arena, io, err);
+                    const width = try config.lineWidth(path);
+                    const patched = try zxsh.Source.init(arena, path, changed);
+                    const formatted = (try @import("xsht_format.zig").format(arena, patched, width)) orelse return unsupported_format;
+                    const checked = (try prepare(arena, io, env, err, path, formatted)) orelse return .{ .status = .rejected };
+                    if (checked == .rejected) return unsupported_format;
+                    return install(arena, io, cwd, err, path, original, formatted);
+                }
                 for (r.diagnostics) |finding| {
                     const help = finding.help orelse continue;
                     if (std.mem.indexOf(u8, help, " -> ") != null) return .{ .unsupported = "lint fixes beyond guard error-handler headers are not supported by zxsh yet" };
@@ -155,7 +172,7 @@ fn prepare(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
 pub fn applyEdits(arena: std.mem.Allocator, original: []const u8, edits: []diag.SourceEdit) !?[]const u8 {
     std.mem.sort(diag.SourceEdit, edits, {}, struct {
         fn lessThan(_: void, a: diag.SourceEdit, b: diag.SourceEdit) bool {
-            return a.span.start < b.span.start;
+            return a.span.start < b.span.start or (a.span.start == b.span.start and a.span.end < b.span.end);
         }
     }.lessThan);
     var rewritten: std.ArrayList(u8) = .empty;

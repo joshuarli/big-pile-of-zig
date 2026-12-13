@@ -18,6 +18,9 @@ pub fn format(arena: std.mem.Allocator, source: zxsh.Source, width: usize) !?[]c
         const attached_blank = std.mem.indexOfScalar(u8, trivia, '#') != null and std.mem.startsWith(u8, trivia, "\n");
         if (cursor != 0 and (previous_declaration or declaration) and !attached_blank) try output.writer.writeByte('\n');
         if (!try writeTrivia(&output.writer, trivia)) return null;
+        if (cursor == 0 and std.mem.startsWith(u8, trivia, "##!") and std.mem.endsWith(u8, trivia, "\n\n")) {
+            try output.writer.writeByte('\n');
+        }
         previous_declaration = declaration;
         if (!try writeStmt(arena, &output.writer, source, statement, width, 0)) return null;
         const statement_end = if (statement.kind == .command)

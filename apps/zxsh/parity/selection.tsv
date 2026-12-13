@@ -5101,3 +5101,10 @@ local/bpoz291-grep-loop	local:cases/bpoz291-fmt/grep-loop.xsh	["grep","for NAME 
 local/bpoz291-grep-loop-missing	local:cases/bpoz291-fmt/grep-loop.xsh	["grep","for absent in ITEMS","{file}"]	{}	xsht-cli
 local/bpoz291-ast-commands	local:cases/bpoz291/ast-commands.xsh	["ast","{file}"]	{}	xsht-cli
 local/bpoz291-ast-empty	local:cases/bpoz291/ast-empty.xsh	["ast","{file}"]	{}	xsht-cli
+local/bpoz302-compare-identical	local:cases/bpoz302-compare/entry.xsh	["check","--compare-with","original","--candidate-root","candidate","candidate/main.xsh","candidate/main.xsh"]	{}	xsht-cli
+local/bpoz302-compare-no-contract	local:cases/bpoz302-compare/entry.xsh	["check","--compare-with","original","--candidate-root","candidate","candidate/empty.xsh"]	{}	xsht-cli
+local/bpoz302-annotate-signature	local:cases/bpoz302-fixes/annotate-signature.xsh	["check","--annotate","{file}"]	{}	xsht-cli
+local/bpoz302-annotate-import	local:cases/bpoz302-annotate-import/entry.xsh	["check","--annotate=locals","{file}"]	{}	xsht-cli
+local/bpoz302-unscoped-check-fix	local:cases/bpoz302-fixes/unscoped-check-fix.xsh	["lint","--fix","{file}"]	{}	xsht-cli
+local/bpoz302-lint-prefer-const	local:cases/bpoz302-fixes/prefer-const.xsh	["lint","--only","lint.prefer-const","{file}"]	{}	xsht-cli
+local/bpoz302-compare-type-drift	local:cases/bpoz302-compare-drift/entry.xsh	["check","--compare-with","original","--candidate-root","candidate","candidate/main.xsh"]	{}	xsht-cli

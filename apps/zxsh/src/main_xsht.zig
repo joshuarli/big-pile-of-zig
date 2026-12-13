@@ -179,10 +179,10 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
     if (std.mem.eql(u8, command, "lint")) {
         if (try lintOptions(arena, io, env, &out.interface, &err.interface, args)) |status| return status;
     }
-    if (std.mem.eql(u8, command, "check")) return check(arena, io, env, &err.interface, args, .check);
+    if (std.mem.eql(u8, command, "check")) return check(arena, io, env, &out.interface, &err.interface, args, .check);
     if (argv.len >= 2 and std.mem.eql(u8, argv[1], "lint")) {
         if (argv.len >= 4 and std.mem.eql(u8, argv[2], "--only") and std.mem.eql(u8, argv[3], "lint.dead-code")) {
-            return check(arena, io, env, &err.interface, argv[4..], .lint_dead_code);
+            return check(arena, io, env, &out.interface, &err.interface, argv[4..], .lint_dead_code);
         }
         if (argv.len == 4 and std.mem.eql(u8, argv[2], "--fix") and !std.mem.startsWith(u8, argv[3], "-")) {
             return editHandlerHeaders(arena, io, env, &err.interface, .lint_fix, argv[3]);
@@ -190,7 +190,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         for (argv[2..]) |arg| {
             if (std.mem.startsWith(u8, arg, "-")) return refuse(io, env, &err.interface, "`xsht lint` options are not supported by zxsh yet");
         }
-        return check(arena, io, env, &err.interface, argv[2..], .lint);
+        return check(arena, io, env, &out.interface, &err.interface, argv[2..], .lint);
     }
     if (std.mem.eql(u8, command, "fmt")) return formatFiles(arena, io, env, &out.interface, &err.interface, args);
     if (std.mem.eql(u8, command, "trace")) return trace(gpa, arena, io, env, &out.interface, &err.interface, argv[0], args);
@@ -787,7 +787,7 @@ fn lintOptions(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
     }
     if (!unknown_option and only.items.len != 0) scoped: {
         for (only.items) |rule| {
-            if (!std.mem.eql(u8, rule, "check.bool-statement") and !std.mem.eql(u8, rule, "check.ignored-result")) break :scoped;
+            if (!std.mem.eql(u8, rule, "check.bool-statement") and !std.mem.eql(u8, rule, "check.ignored-result") and !std.mem.eql(u8, rule, "lint.prefer-const")) break :scoped;
         }
         const status = try lintCheckerFixes(arena, io, env, err, paths.items, only.items, fix);
         return status;
@@ -796,6 +796,9 @@ fn lintOptions(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
 }
 
 fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, paths: []const []const u8, only: []const []const u8, fix: bool) !u8 {
+    const prefer_const = for (only) |rule| {
+        if (std.mem.eql(u8, rule, "lint.prefer-const")) break true;
+    } else false;
     const started = std.Io.Clock.Timestamp.now(io, .awake);
     var discovery = try Discovery.init(arena, io, err);
     const discovered = discovery.scripts(paths, .scripts) catch |failure| switch (failure) {
@@ -823,7 +826,8 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
             continue;
         };
         const check_started = std.Io.Clock.Timestamp.now(io, .awake);
-        const preparation = try zxsh.prepareScript(arena, io, env, path, original, .check);
+        var analysis: zxsh.Analysis = undefined;
+        const preparation = try zxsh.prepareScriptAnalyzed(arena, io, env, path, original, .check, if (prefer_const) &analysis else null);
         check_time += elapsedNanos(io, check_started);
         switch (preparation) {
             .project_error => |message| {
@@ -833,26 +837,55 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
             },
             .prepared => {},
         }
-        if (preparation.prepared == .program) continue;
         const lint_started = std.Io.Clock.Timestamp.now(io, .awake);
-        const rejected = preparation.prepared.rejected;
-        if (rejected.hasUnsupported()) notePreparationRefusal(io, env, "child xsht preparation is not supported by zxsh yet");
         var edits: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
-        for (rejected.diagnostics) |diagnostic| {
-            const selected = for (only) |rule| {
-                if (std.mem.eql(u8, rule, diagnostic.code)) break true;
-            } else false;
-            if (!selected and std.mem.startsWith(u8, diagnostic.code, "check.")) continue;
-            if (fix and selected) {
-                if (diagnostic.fix_edit) |edit| {
-                    if (edit.span.end <= rejected.source.files[0].end) {
-                        try edits.append(arena, edit);
-                        continue;
+        if (preparation.prepared == .program) {
+            if (prefer_const) {
+                const source = preparation.prepared.program.source;
+                for (analysis.entry.stmts) |statement| {
+                    if (statement.kind != .let) continue;
+                    const binding = statement.kind.let;
+                    if (binding.constant or binding.mutable or binding.name == null or binding.pipeline_input or binding.ty != null) continue;
+                    if (!inertLiteral(binding.value)) continue;
+                    const keyword = if (binding.exported) std.mem.indexOf(u8, source.slice(statement.span), "let") orelse continue else 0;
+                    const start = statement.span.start + @as(u32, @intCast(keyword));
+                    const span: @import("source.zig").Span = .{ .start = start, .end = start + 3 };
+                    if (!std.mem.eql(u8, source.slice(span), "let")) continue;
+                    if (fix) {
+                        try edits.append(arena, .{ .span = span, .replacement = "const" });
+                    } else {
+                        try zxsh.diag.render(err, source, .{
+                            .severity = .warn,
+                            .code = "lint.prefer-const",
+                            .message = "module data can be declared as const",
+                            .span = span,
+                            .label = "this initializer is inert and can be prepared",
+                            .primary_marker = '-',
+                            .help = "declare prepared immutable data -> const",
+                        });
+                        status = @max(status, 1);
                     }
                 }
             }
-            try zxsh.diag.render(err, rejected.source, diagnostic);
-            status = @max(status, 2);
+        } else {
+            const rejected = preparation.prepared.rejected;
+            if (rejected.hasUnsupported()) notePreparationRefusal(io, env, "child xsht preparation is not supported by zxsh yet");
+            for (rejected.diagnostics) |diagnostic| {
+                const selected = for (only) |rule| {
+                    if (std.mem.eql(u8, rule, diagnostic.code)) break true;
+                } else false;
+                if (!selected and std.mem.startsWith(u8, diagnostic.code, "check.")) continue;
+                if (fix and selected) {
+                    if (diagnostic.fix_edit) |edit| {
+                        if (edit.span.end <= rejected.source.files[0].end) {
+                            try edits.append(arena, edit);
+                            continue;
+                        }
+                    }
+                }
+                try zxsh.diag.render(err, rejected.source, diagnostic);
+                status = @max(status, 2);
+            }
         }
         lint_time += elapsedNanos(io, lint_started);
         if (edits.items.len != 0) {
@@ -876,6 +909,17 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
     if (fix) try err.print(", fix {d:.2}s", .{inSeconds(fix_time)});
     try err.writeAll(")\n");
     return status;
+}
+
+fn inertLiteral(expr: *const zxsh.ast.Expr) bool {
+    return switch (expr.kind) {
+        .boolean, .int, .uint, .float, .duration, .string, .path, .bytes => true,
+        .paren => |inner| inertLiteral(inner),
+        .list => |items| for (items) |item| {
+            if (!inertLiteral(item)) break false;
+        } else items.len != 0,
+        else => false,
+    };
 }
 
 /// Checks the IDs as `xsht test --exact-id` does before anything runs, then
@@ -976,7 +1020,7 @@ const CheckStage = enum { discover, load, check, lower, lint };
 
 const SummaryEntry = struct { count: usize, first: []const u8 };
 
-fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, args: []const [:0]const u8, tool: CheckTool) !u8 {
+fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, out: *std.Io.Writer, err: *std.Io.Writer, args: []const [:0]const u8, tool: CheckTool) !u8 {
     const started = std.Io.Clock.Timestamp.now(io, .awake);
     const command = if (tool == .check) "check" else "lint";
     var summary = false;
@@ -1048,7 +1092,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
             try err.writeAll("xsht: `--compare-with` requires candidate entry paths\n");
             return 2;
         }
-        return refuse(io, env, err, "`xsht check --compare-with` is not supported by zxsh yet");
+        return compareQualification(arena, io, env, out, err, compare_with.?, candidate_root.?, paths.items);
     }
     var discovery = try Discovery.init(arena, io, err);
     const unsorted = discovery.scripts(paths.items, .scripts) catch |failure| switch (failure) {
@@ -1086,7 +1130,8 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
             continue;
         };
         const check_started = std.Io.Clock.Timestamp.now(io, .awake);
-        const preparation = zxsh.prepareScript(arena, io, env, path, text, purpose) catch |e| switch (e) {
+        var analysis: zxsh.Analysis = undefined;
+        const preparation = zxsh.prepareScriptAnalyzed(arena, io, env, path, text, purpose, if (annotate != null) &analysis else null) catch |e| switch (e) {
             error.VerificationFailed => {
                 try err.print("zxsht: internal error: {s} failed verification\n", .{path});
                 status = 2;
@@ -1116,7 +1161,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
             },
             .program => |p| blk: {
                 if (annotate) |selection| {
-                    const changed = annotationEdit(arena, &discovery, io, env, err, path, p.source, p.ir, selection) catch |failure| switch (failure) {
+                    const changed = annotationEdit(arena, &discovery, io, env, err, path, p.source, &analysis, selection) catch |failure| switch (failure) {
                         error.DiscoveryFailed => {
                             status = 2;
                             break :blk .{ .lower, p.source, p.notes };
@@ -1184,7 +1229,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
     return status;
 }
 
-fn annotationEdit(arena: std.mem.Allocator, discovery: *Discovery, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, source: zxsh.Source, program: zxsh.ir.Program, selection: AnnotationSelection) !?[]const u8 {
+fn annotationEdit(arena: std.mem.Allocator, discovery: *Discovery, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, source: zxsh.Source, analysis: *const zxsh.Analysis, selection: AnnotationSelection) !?[]const u8 {
     const policy = switch (selection) {
         .policy => |policy| policy,
         .configured => if (try discovery.annotationClasses(path)) |classes|
@@ -1199,7 +1244,7 @@ fn annotationEdit(arena: std.mem.Allocator, discovery: *Discovery, io: std.Io, e
             xsht_annotate.Policy.defaults,
     };
     const width = try discovery.lineWidth(path);
-    const rewritten = (try xsht_annotate.rewrite(arena, source, program, policy, width)) orelse return null;
+    const rewritten = (try xsht_annotate.rewrite(arena, source, analysis, policy, width)) orelse return null;
     if (std.mem.eql(u8, source.text[0..source.files[0].end], rewritten)) return rewritten;
     const checked = try zxsh.prepareScript(arena, io, env, path, rewritten, .check);
     if (checked != .prepared or checked.prepared != .program) return null;
@@ -2141,4 +2186,176 @@ fn event(sink: ?*std.Io.File.Writer, value: anytype) error{EventWriteFailed}!voi
     std.json.Stringify.value(value, .{}, w) catch return error.EventWriteFailed;
     w.writeByte('\n') catch return error.EventWriteFailed;
     w.flush() catch return error.EventWriteFailed;
+}
+
+fn comparisonFailure(err: *std.Io.Writer, message: []const u8) !u8 {
+    try err.print("xsht: interface qualification failed: {s}\n", .{message});
+    return 2;
+}
+
+fn comparisonPath(arena: std.mem.Allocator, io: std.Io, path: []const u8, err: *std.Io.Writer) !?[]const u8 {
+    return std.Io.Dir.cwd().realPathFileAlloc(io, path, arena) catch |failure| {
+        if (failure == error.FileNotFound or failure == error.NotDir) {
+            const reason = if (failure == error.FileNotFound) "No such file or directory (os error 2)" else "Not a directory (os error 20)";
+            _ = try comparisonFailure(err, try std.fmt.allocPrint(arena, "{s}: {s}", .{ path, reason }));
+            return null;
+        }
+        return failure;
+    };
+}
+
+fn insideRoot(root: []const u8, path: []const u8) ?[]const u8 {
+    if (std.mem.eql(u8, root, "/")) return if (path.len > 1 and path[0] == '/') path[1..] else null;
+    if (path.len <= root.len or path[root.len] != '/' or !std.mem.startsWith(u8, path, root)) return null;
+    return path[root.len + 1 ..];
+}
+
+fn compareQualification(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, out: *std.Io.Writer, err: *std.Io.Writer, original_arg: []const u8, candidate_arg: []const u8, paths: []const []const u8) !u8 {
+    const original = (try comparisonPath(arena, io, original_arg, err)) orelse return 2;
+    const candidate = (try comparisonPath(arena, io, candidate_arg, err)) orelse return 2;
+    const cwd = std.Io.Dir.cwd();
+    const original_stat = try cwd.statFile(io, original, .{});
+    const candidate_stat = try cwd.statFile(io, candidate, .{});
+    if (original_stat.kind != .directory or candidate_stat.kind != .directory) {
+        return comparisonFailure(err, "original and candidate roots must be directories");
+    }
+    const candidate_dir = try cwd.openDir(io, candidate, .{ .iterate = true });
+    defer candidate_dir.close(io);
+    var walker = try candidate_dir.walkSelectively(arena);
+    defer {
+        while (walker.stack.items.len != 0) walker.leave(io);
+        walker.deinit();
+    }
+    var candidate_files: std.ArrayList([]const u8) = .empty;
+    while (try walker.next(io)) |entry| {
+        const excluded = for ([_][]const u8{ ".git", ".work", "target", "node_modules" }) |component| {
+            if (std.mem.eql(u8, component, entry.basename)) break true;
+        } else false;
+        if (excluded) continue;
+        if (entry.kind == .directory) try walker.enter(io, entry);
+        if (entry.kind == .file and std.mem.eql(u8, std.fs.path.extension(entry.basename), ".xsh")) {
+            try candidate_files.append(arena, try arena.dupe(u8, entry.path));
+        }
+    }
+    std.mem.sort([]const u8, candidate_files.items, {}, pathLessThan);
+    var overlays: std.StringHashMapUnmanaged(void) = .empty;
+    var changed_sources: std.StringHashMapUnmanaged([]const u8) = .empty;
+    for (candidate_files.items) |relative| {
+        const mapped = try std.fs.path.join(arena, &.{ original, relative });
+        const resolved = (try comparisonPath(arena, io, mapped, err)) orelse return 2;
+        if (insideRoot(original, resolved) == null or (try cwd.statFile(io, resolved, .{})).kind != .file) {
+            return comparisonFailure(err, try std.fmt.allocPrint(arena, "{s} must be a file inside {s}", .{ resolved, original }));
+        }
+        if ((try overlays.getOrPut(arena, resolved)).found_existing) {
+            return comparisonFailure(err, try std.fmt.allocPrint(arena, "multiple candidate sources map to {s}", .{resolved}));
+        }
+        const new = try candidate_dir.readFileAlloc(io, relative, arena, .limited(zxsh.max_source_bytes));
+        const old = try cwd.readFileAlloc(io, resolved, arena, .limited(zxsh.max_source_bytes));
+        if (!std.mem.eql(u8, old, new)) try changed_sources.put(arena, resolved, new);
+    }
+    const changed_message = "qualification of changed checked bodies is not supported by zxsh yet";
+    if (changed_sources.count() != 0 and (changed_sources.count() != 1 or paths.len != 1)) return refuse(io, env, err, changed_message);
+    const working_dir = try std.process.currentPathAlloc(io, arena);
+    const spelling = try std.fs.path.resolveAlloc(arena, &.{ working_dir, candidate_arg });
+    var entries: std.StringHashMapUnmanaged(void) = .empty;
+    var files: std.StringHashMapUnmanaged(void) = .empty;
+    var callables: usize = 0;
+    var cli_entries: usize = 0;
+    for (paths) |path| {
+        const absolute = try std.fs.path.resolveAlloc(arena, &.{ working_dir, path });
+        const relative = insideRoot(spelling, absolute) orelse insideRoot(candidate, absolute) orelse
+            return comparisonFailure(err, try std.fmt.allocPrint(arena, "{s} must be an entry inside {s}", .{ absolute, candidate }));
+        const mapped = try std.fs.path.join(arena, &.{ original, relative });
+        const original_entry = (try comparisonPath(arena, io, mapped, err)) orelse return 2;
+        const candidate_entry = (try comparisonPath(arena, io, absolute, err)) orelse return 2;
+        const old_relative = insideRoot(original, original_entry) orelse
+            return comparisonFailure(err, try std.fmt.allocPrint(arena, "{s} must be a file inside {s}", .{ original_entry, original }));
+        const new_relative = insideRoot(candidate, candidate_entry) orelse
+            return comparisonFailure(err, try std.fmt.allocPrint(arena, "{s} must be a file inside {s}", .{ candidate_entry, candidate }));
+        if (!std.mem.eql(u8, old_relative, new_relative)) {
+            return comparisonFailure(err, try std.fmt.allocPrint(arena, "{s}: candidate entry resolution differs from the corresponding original entry", .{absolute}));
+        }
+        if ((try entries.getOrPut(arena, original_entry)).found_existing) continue;
+        const text = try cwd.readFileAlloc(io, original_entry, arena, .limited(zxsh.max_source_bytes));
+        const loaded = try zxsh.prepareScript(arena, io, env, original_entry, text, .check);
+        const source = switch (loaded) {
+            .project_error => |message| return comparisonFailure(err, message),
+            .prepared => |prepared| switch (prepared) {
+                .program => |program| program.source,
+                .rejected => return refuse(io, env, err, "qualification requires checked declarations supported by zxsh"),
+            },
+        };
+        if (changed_sources.count() != 0) {
+            const new = changed_sources.get(original_entry) orelse return refuse(io, env, err, changed_message);
+            if (source.files.len != 1) return refuse(io, env, err, changed_message);
+            if (try compareExportedTypeNames(arena, err, old_relative, source, new)) |status| return status;
+            return refuse(io, env, err, changed_message);
+        }
+        for (source.files) |file| {
+            const relative_file = insideRoot(original, file.path) orelse continue;
+            if ((try files.getOrPut(arena, relative_file)).found_existing) continue;
+            if (!overlays.contains(file.path)) return refuse(io, env, err, "qualification requires matching module sources in both roots");
+            var diagnostics: zxsh.diag.List = .{ .arena = arena };
+            const parsed = try zxsh.parser.parseFile(arena, source, file, 0, &diagnostics);
+            if (diagnostics.has()) return refuse(io, env, err, "qualification requires checked declarations supported by zxsh");
+            for (parsed.stmts) |statement| {
+                if (statement.kind != .func) continue;
+                const function = statement.kind.func;
+                if (function.cli) cli_entries += 1 else if (function.kind != .@"test" and function.signal == null) {
+                    callables += 1;
+                }
+            }
+        }
+    }
+    if (callables == 0 and cli_entries == 0) return comparisonFailure(err, "selected programs must contain callable declarations on both sides");
+    try out.print("xsht check interface qualification: {d} callable, {d} CLI\n", .{ callables, cli_entries });
+    return 0;
+}
+
+fn compareExportedTypeNames(arena: std.mem.Allocator, err: *std.Io.Writer, relative: []const u8, old: zxsh.Source, new_text: []const u8) !?u8 {
+    const checked = try zxsh.prepare(arena, old.path, new_text, .check);
+    if (checked != .program) return null;
+    const new = checked.program.source;
+    var diagnostics: zxsh.diag.List = .{ .arena = arena };
+    const lhs = try zxsh.parser.parseFile(arena, old, old.files[0], 0, &diagnostics);
+    const rhs = try zxsh.parser.parseFile(arena, new, new.files[0], 0, &diagnostics);
+    if (diagnostics.has() or lhs.stmts.len != rhs.stmts.len) return null;
+    var old_names: std.StringArrayHashMapUnmanaged(void) = .empty;
+    var new_names: std.StringArrayHashMapUnmanaged(void) = .empty;
+    var a_end: u32 = 0;
+    var b_end: u32 = 0;
+    var callable = false;
+    for (lhs.stmts, rhs.stmts) |a, b| {
+        if (a.kind != .type_decl or b.kind != .type_decl) {
+            if (a.kind == .func and a.kind.func.kind != .@"test") callable = true;
+            continue;
+        }
+        const before = a.kind.type_decl;
+        const after = b.kind.type_decl;
+        if (!before.exported or !after.exported or before.nominal or after.nominal) continue;
+        if (!std.mem.eql(u8, old.text[a_end..before.name_span.start], new.text[b_end..after.name_span.start])) return null;
+        a_end = before.name_span.end;
+        b_end = after.name_span.end;
+        try old_names.put(arena, before.name, {});
+        try new_names.put(arena, after.name, {});
+    }
+    if (!callable or !std.mem.eql(u8, old.text[a_end..old.files[0].end], new.text[b_end..new.files[0].end])) return null;
+    const original_names = try arena.dupe([]const u8, old_names.keys());
+    const candidate_names = try arena.dupe([]const u8, new_names.keys());
+    std.mem.sort([]const u8, original_names, {}, pathLessThan);
+    std.mem.sort([]const u8, candidate_names, {}, pathLessThan);
+    var failures: std.Io.Writer.Allocating = .init(arena);
+    for (original_names) |name| {
+        if (new_names.contains(name)) continue;
+        if (failures.written().len != 0) try failures.writer.writeByte('\n');
+        try failures.writer.print("entry {s}: {s}: public type name contract mismatch: missing candidate exported type {s}", .{ relative, relative, name });
+    }
+    for (candidate_names) |name| {
+        if (old_names.contains(name)) continue;
+        if (failures.written().len != 0) try failures.writer.writeByte('\n');
+        try failures.writer.print("entry {s}: {s}: public type name contract mismatch: extra candidate exported type {s}", .{ relative, relative, name });
+    }
+    if (failures.written().len == 0) return null;
+    const status = try comparisonFailure(err, failures.written());
+    return status;
 }

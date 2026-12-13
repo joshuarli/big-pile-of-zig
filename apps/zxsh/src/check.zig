@@ -16369,7 +16369,22 @@ const Checker = struct {
         }
         if (m.named.len == 0 and self.removedMembershipMethod(receiver, m.name)) {
             const message = "standard membership method was removed; use `in` or `not in`";
-            try self.err("check.removed-membership", message, e.span, message);
+            const fix: ?diag.SourceEdit = if (self.ctx.statement_root == e.id and m.args.len == 1 and
+                (m.receiver.kind == .name or m.receiver.kind == .field) and
+                std.mem.indexOfScalar(u8, self.source.slice(e.span), '#') == null) switch (m.args[0].kind) {
+                .name, .string, .bytes, .int, .uint, .float, .boolean, .path, .field, .paren => .{
+                    .span = e.span,
+                    .replacement = try self.diags.fmt("{s} in {s}", .{ self.source.slice(m.args[0].span), self.source.slice(m.receiver.span) }),
+                },
+                else => null,
+            } else null;
+            try self.diags.add(.{
+                .code = "check.removed-membership",
+                .message = message,
+                .span = e.span,
+                .label = message,
+                .fix_edit = fix,
+            });
             for (m.args, 0..) |arg, index| {
                 const descriptor = self.facts.table.desc(receiver);
                 if (index == 0 and descriptor == .map) try self.checkArgAs(arg, descriptor.map.key) else _ = try self.checkExpr(arg);
