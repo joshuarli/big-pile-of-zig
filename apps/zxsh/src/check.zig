@@ -27495,7 +27495,11 @@ fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
     if (inner.kind == .if_expr or inner.kind == .if_let_expr or inner.kind == .aggregate_pipeline or
         inner.kind == .sort_pipeline or inner.kind == .count_pipeline or inner.kind == .key_pipeline or
         inner.kind == .parallel_pipeline or inner.kind == .fold_pipeline or inner.kind == .buffer_adapter) return position != .none;
-    if (inner.kind == .shape_pipeline) return position != .none and position != .postfix;
+    if (inner.kind == .shape_pipeline) return position != .none and (position != .postfix or switch (inner.kind.shape_pipeline.operator) {
+        .batch => true,
+        .shuffle => |seed| seed == null,
+        else => false,
+    });
     if (inner.kind == .pipeline and inner.kind.pipeline.stage != .each) return position != .none;
     if (inner.kind == .take_stream) return position != .none and position != .postfix;
     if (inner.kind == .@"try" and inner.kind.@"try".kind == .aggregate_pipeline) return position != .none;
