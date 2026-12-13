@@ -6892,7 +6892,7 @@ const Checker = struct {
                     else => ret,
                 } else ret;
                 const actual = try self.pathLiteralAs(stmt.kind.expr, ty, candidate);
-                const expected = if (candidate != ret and !self.facts.table.isOpen(actual) and !self.facts.table.assignable(actual, candidate)) ret else candidate;
+                const expected = if (candidate != ret and !self.facts.table.isOpen(actual) and !self.facts.table.assignable(actual, candidate) and !self.facts.table.view().recordUintConvertible(actual, candidate)) ret else candidate;
                 if (self.facts.table.isOpen(actual)) {
                     if (self.facts.table.view().isOptional(expected)) {
                         try self.unsupported(stmt.kind.expr.span, "an inferred value in nullable storage");
@@ -8175,7 +8175,7 @@ const Checker = struct {
                     if (self.facts.table.desc(self.ctx.ret) == .result and self.facts.funcs[self.ctx.func.?].decl.ret == null and ty != .unit and ty != self.ctx.ret and ty != .poison) return self.unsupported(v.span, "an inferred non-Unit Result return type");
                     const candidate = if (self.facts.table.desc(self.ctx.ret) == .result and !self.isResultType(ty)) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
                     const actual = try self.pathLiteralAs(v, ty, candidate);
-                    const expected = if (candidate != self.ctx.ret and !self.facts.table.isOpen(actual) and !self.facts.table.assignable(actual, candidate)) self.ctx.ret else candidate;
+                    const expected = if (candidate != self.ctx.ret and !self.facts.table.isOpen(actual) and !self.facts.table.assignable(actual, candidate) and !self.facts.table.view().recordUintConvertible(actual, candidate)) self.ctx.ret else candidate;
                     if (self.facts.table.isOpen(actual)) {
                         if (self.facts.table.view().isOptional(expected)) {
                             try self.unsupported(v.span, "an inferred value in nullable storage");
@@ -8514,7 +8514,8 @@ const Checker = struct {
                 if (self.facts.table.isOpen(target) or self.facts.table.isOpen(actual)) {
                     try self.unifyTypes(target, actual, arm.value.span);
                 } else {
-                    try self.mismatch(arm.value.span, target, actual);
+                    const view = self.facts.table.view();
+                    if (!view.recordUintConvertible(actual, target)) try self.mismatch(arm.value.span, target, actual);
                 }
             }
             return ty;
@@ -8525,7 +8526,11 @@ const Checker = struct {
             try self.unifyTypes(first, second, second_span);
             return self.solver.substitute(first, &.{}, &.{});
         }
+        if (self.ctx.inferred_pure) return self.joinReturnTypes(first, second, second_span);
         if (self.facts.table.assignable(first, second)) return second;
+        const view = self.facts.table.view();
+        if (view.recordUintConvertible(second, first)) return first;
+        if (view.recordUintConvertible(first, second)) return second;
         try self.mismatch(second_span, first, second);
         return first;
     }
@@ -9174,7 +9179,9 @@ const Checker = struct {
                 joined = actual;
                 continue;
             };
-            if (actual == .null and prior != .unit and !self.facts.table.view().isOptional(prior)) {
+            if (self.ctx.inferred_pure) {
+                joined = try self.joinReturnTypes(prior, actual, arm.value.span);
+            } else if (actual == .null and prior != .unit and !self.facts.table.view().isOptional(prior)) {
                 joined = try self.facts.table.optional(self.arena, prior);
             } else if (prior == .null and actual != .unit and !self.facts.table.view().isOptional(actual)) {
                 joined = try self.facts.table.optional(self.arena, actual);
@@ -9184,7 +9191,12 @@ const Checker = struct {
             } else if (prior != .unit and actual != .unit and self.facts.table.assignable(prior, actual)) {
                 joined = actual;
             } else if (prior != actual) {
-                try self.mismatch(arm.value.span, prior, actual);
+                const view = self.facts.table.view();
+                if (view.recordUintConvertible(actual, prior)) {
+                    joined = prior;
+                } else if (prior != .unit and actual != .unit and view.recordUintConvertible(prior, actual)) {
+                    joined = actual;
+                } else try self.mismatch(arm.value.span, prior, actual);
             }
         }
         const value_type = expected orelse joined orelse .unit;
@@ -13319,6 +13331,8 @@ const Checker = struct {
                 if (self.facts.table.assignable(then, otherwise)) return otherwise;
                 if (self.facts.table.assignable(otherwise, then)) return then;
                 if (self.ctx.inferred_pure and want == null) return self.joinReturnTypes(then, otherwise, i.otherwise.span);
+                if (self.facts.table.view().recordUintConvertible(otherwise, then)) return then;
+                if (self.facts.table.view().recordUintConvertible(then, otherwise)) return otherwise;
                 if (i.otherwise.stmts.len != 0) {
                     const tail = i.otherwise.stmts[i.otherwise.stmts.len - 1];
                     try self.mismatch(tail.span, then, otherwise);
@@ -19840,7 +19854,7 @@ const Checker = struct {
                 try self.unifyTypes(item, converted, expression.span);
                 return result;
             }
-            if (view.assignable(converted, item)) return result;
+            if (view.assignable(converted, item) or view.recordUintConvertible(converted, item)) return result;
             if (item == .unit and result == self.ctx.ret) if (self.ctx.func) |function| if (self.facts.funcs[function].decl.ret == null) {
                 try self.unsupported(expression.span, "an inferred non-Unit Result return type");
                 return .poison;
@@ -20433,7 +20447,7 @@ const Checker = struct {
         const copied = if (inferred_branch) self.guardedCopiedBranch(then, otherwise) else null;
         const joined = if (copied) |ty| ty else if (then == .poison) otherwise else if (otherwise == .poison) then else if (declared_optional_join) self.ctx.ret else if (proc_completion and self.ctx.inferred_proc)
             try self.joinCompletions(then, otherwise, stmt.span)
-        else if (self.ctx.inferred_pure or self.ctx.inferred_proc or inferred_pattern or inferred_branch or nullable_branch) try self.joinReturnTypes(then, otherwise, stmt.span) else if (self.facts.table.assignable(then, otherwise)) otherwise else if (self.facts.table.assignable(otherwise, then)) then else blk: {
+        else if (self.ctx.inferred_pure or self.ctx.inferred_proc or inferred_pattern or inferred_branch or nullable_branch) try self.joinReturnTypes(then, otherwise, stmt.span) else if (self.facts.table.assignable(then, otherwise)) otherwise else if (self.facts.table.assignable(otherwise, then)) then else if (view.recordUintConvertible(otherwise, then)) then else if (view.recordUintConvertible(then, otherwise)) otherwise else blk: {
             try self.mismatch(else_span, then, otherwise);
             break :blk then;
         };
