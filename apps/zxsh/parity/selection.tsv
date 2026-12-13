@@ -5097,3 +5097,7 @@ local/bpoz291-run-xsht-trace	local:cases/bpoz291/run-xsht-trace.xsh	["tests/run-
 local/bpoz291-run-xsht-trace-formats	local:cases/bpoz291/run-xsht-trace-formats.xsh	["tests/run-xsht-trace-formats.xsh"]	{}	xsht-test
 local/bpoz291-trace-zero-top	local:cases/bpoz291/tool.xsh	["trace","--syscalls","--trace-top-syscalls","0","{file}"]	{}	xsht-cli
 local/bpoz291-run-xsht-trace-sqlite	local:cases/bpoz291/run-xsht-trace-sqlite.xsh	["tests/run-xsht-trace-sqlite.xsh"]	{}	xsht-test
+local/bpoz291-grep-loop	local:cases/bpoz291-fmt/grep-loop.xsh	["grep","for NAME in args","{file}"]	{}	xsht-cli
+local/bpoz291-grep-loop-missing	local:cases/bpoz291-fmt/grep-loop.xsh	["grep","for absent in ITEMS","{file}"]	{}	xsht-cli
+local/bpoz291-ast-commands	local:cases/bpoz291/ast-commands.xsh	["ast","{file}"]	{}	xsht-cli
+local/bpoz291-ast-empty	local:cases/bpoz291/ast-empty.xsh	["ast","{file}"]	{}	xsht-cli

@@ -174,7 +174,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
     }
     if (std.mem.eql(u8, command, "grammar")) return xsht_reference.grammar(arena, &out.interface, &err.interface, args);
     if (std.mem.eql(u8, command, "highlight")) return highlight(arena, io, &out.interface, &err.interface, args);
-    if (std.mem.eql(u8, command, "ast")) return astDump(arena, io, env, &err.interface, args);
+    if (std.mem.eql(u8, command, "ast")) return astDump(arena, io, env, &out.interface, &err.interface, args);
     if (std.mem.eql(u8, command, "grep")) return grep(arena, io, env, &out.interface, &err.interface, args);
     if (std.mem.eql(u8, command, "lint")) {
         if (try lintOptions(arena, io, env, &out.interface, &err.interface, args)) |status| return status;
@@ -543,7 +543,7 @@ fn highlight(arena: std.mem.Allocator, io: std.Io, out: *std.Io.Writer, err: *st
     return 0;
 }
 
-fn astDump(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, args: []const [:0]const u8) !u8 {
+fn astDump(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, out: *std.Io.Writer, err: *std.Io.Writer, args: []const [:0]const u8) !u8 {
     const script = (try scriptOperand(err, "ast", args)) orelse return 2;
     const text = std.Io.Dir.cwd().readFileAlloc(io, script, arena, .limited(zxsh.max_source_bytes)) catch |failure| {
         try writeReadFailure(err, "xsht", script, failure);
@@ -551,11 +551,12 @@ fn astDump(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
     };
     const source = try zxsh.Source.init(arena, script, text);
     var diagnostics: zxsh.diag.List = .{ .arena = arena };
-    _ = try zxsh.parser.parseFile(arena, source, source.files[0], 0, &diagnostics);
+    const program = try zxsh.parser.parseFile(arena, source, source.files[0], 0, &diagnostics);
     if (diagnostics.has()) {
         try zxsh.diag.renderAll(err, source, diagnostics.ordered());
         return 2;
     }
+    if (try @import("xsht_ast.zig").render(arena, out, source, program)) return 0;
     return refuse(io, env, err, "`xsht ast` arena output is not supported by zxsh yet");
 }
 
@@ -574,16 +575,15 @@ fn grep(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Ma
         try err.writeAll("xsht: `xsht grep` requires PATTERN\n");
         return 2;
     };
-    const trimmed = std.mem.trimStart(u8, pattern_text, " \t\n");
-    if (std.mem.startsWith(u8, trimmed, "for ")) return refuse(io, env, err, "`xsht grep` loop patterns are not supported by zxsh yet");
-    const pattern = switch (try search.parse(arena, pattern_text)) {
-        .expression => |expr| expr,
+    const pattern = try search.parse(arena, pattern_text);
+    switch (pattern) {
+        .expression, .loop => {},
         .invalid => |message| {
             try err.print("xsht grep: failed to parse pattern '{s}': {s}\n", .{ pattern_text, message });
             return 2;
         },
         .unsupported => return refuse(io, env, err, "this `xsht grep` pattern is not supported by zxsh yet"),
-    };
+    }
     var discovery = try Discovery.init(arena, io, err);
     const found = discovery.scripts(paths.items, .scripts) catch |failure| switch (failure) {
         error.DiscoveryFailed => return 2,
