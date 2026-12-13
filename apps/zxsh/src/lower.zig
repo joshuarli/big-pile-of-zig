@@ -131,9 +131,9 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         try exports.append(arena, try l.callableExport(info.name, @intCast(index), &captures));
     };
     var pure_values = facts.pure_values.valueIterator();
-    while (pure_values.next()) |value| try l.lowerPureEntrypoints(facts.function_instances[value.target], &captures);
+    while (pure_values.next()) |value| try l.lowerCallEntrypoints(facts.function_instances[value.target], &captures);
     var function_handles = facts.function_handles.valueIterator();
-    while (function_handles.next()) |target| try l.lowerPureEntrypoints(facts.function_instances[target.*], &captures);
+    while (function_handles.next()) |target| try l.lowerCallEntrypoints(facts.function_instances[target.*], &captures);
     var worker: usize = 0;
     var frame: usize = 0;
     var handle: usize = 0;
@@ -148,7 +148,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
             l.code.items[owner.code.start + pending.instruction].b = function;
             frame += 1;
         } else if (handle < l.closed_pure_instances.count()) {
-            try l.lowerPureEntrypoints(l.closed_pure_instances.keys()[handle], &captures);
+            try l.lowerCallEntrypoints(l.closed_pure_instances.keys()[handle], &captures);
             handle += 1;
         } else break;
     }
@@ -759,9 +759,9 @@ const Lowerer = struct {
         return index;
     }
 
-    fn lowerPureEntrypoints(self: *Lowerer, index: u32, captures: *std.ArrayList(u32)) Error!void {
+    fn lowerCallEntrypoints(self: *Lowerer, index: u32, captures: *std.ArrayList(u32)) Error!void {
         const function = index + 1;
-        if (self.functions.items[function].pure_entrypoints != null) return;
+        if (self.functions.items[function].call_entrypoints != null) return;
         const instance = &self.facts.instances.items[index];
         const info = self.facts.funcs[instance.func];
         var first_default = info.decl.params.len;
@@ -795,13 +795,13 @@ const Lowerer = struct {
             for (default_return.exits.items) |exit| self.patchTarget(exit, self.here());
             try self.emit(.{ .op = .ret, .a = destination });
             entrypoint.* = @intCast(self.functions.items.len);
-            try self.finish(info.name, .pure, @intCast(arity), irType(instance.ret));
+            try self.finish(info.name, if (info.decl.kind == .proc) .proc else .pure, @intCast(arity), irType(instance.ret));
             self.functions.items[entrypoint.*].captures = .{ .start = @intCast(captures.items.len), .len = @intCast(info.captures.items.len) };
             try captures.appendSlice(self.arena, info.captures.items);
         }
         entrypoints[entrypoints.len - 1] = function;
         const start = try self.list(entrypoints);
-        self.functions.items[function].pure_entrypoints = .{ .start = start + 1, .len = @intCast(entrypoints.len) };
+        self.functions.items[function].call_entrypoints = .{ .start = start + 1, .len = @intCast(entrypoints.len) };
     }
 
     fn lowerFunc(self: *Lowerer, info: check.FuncInfo, instance: *const check.Instance) Error!void {
@@ -3205,12 +3205,14 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .jump });
                     return;
                 }
-                if (value != null and self.instance != null and self.facts.funcs[self.instance.?.func].decl.kind == .@"test" and switch (self.facts.table.desc(self.typeOf(value.?))) {
+                if (value != null and self.current_return == .unit and switch (self.facts.table.desc(self.typeOf(value.?))) {
                     .result => |item| item == .unit,
                     .typed_result => |result| result.item == .unit,
                     else => false,
                 }) {
-                    try self.emit(.{ .op = .result_propagate, .a = slot, .span = try self.spanPair(value.?.span, value.?.span) });
+                    const implicit_main = self.instance != null and self.facts.main != null and self.instance.?.func == self.facts.main.?.func;
+                    const origin: Span = if (implicit_main) .{ .start = 0, .end = 0 } else value.?.span;
+                    try self.emit(.{ .op = .result_propagate, .a = slot, .span = try self.spanPair(origin, origin) });
                     try self.emit(.{ .op = .ret, .a = ir.none });
                     return;
                 }
@@ -3519,23 +3521,23 @@ const Lowerer = struct {
         switch (cmd.kind) {
             .print => try self.emit(.{ .op = .print, .a = 0, .b = operands, .c = @intFromBool(cmd.flush) }),
             .eprint => try self.emit(.{ .op = .print, .a = 1, .b = operands, .c = @intFromBool(cmd.flush) }),
-            .run => try self.emit(.{ .op = .run, .a = operands, .b = @bitCast(runFlags(cmd)), .span = try self.span(cmd.try_operand orelse s.span) }),
+            .run => try self.emit(.{ .op = .run, .a = operands, .b = @bitCast(self.runFlags(cmd)), .span = try self.span(cmd.try_operand orelse s.span) }),
         }
     }
 
     fn runCapture(self: *Lowerer, e: *const ast.Expr, capture: ast.RunCapture) Error!u32 {
         const operands = try self.commandOperands(capture.command);
         const dst = try self.temp(self.typeOf(e));
-        try self.emit(.{ .op = .run_capture, .a = dst, .b = operands, .c = @bitCast(runFlags(capture.command)), .d = @intFromEnum(runForm(capture.form)), .span = try self.span(e.span) });
+        try self.emit(.{ .op = .run_capture, .a = dst, .b = operands, .c = @bitCast(self.runFlags(capture.command)), .d = @intFromEnum(runForm(capture.form)), .span = try self.span(e.span) });
         return dst;
     }
 
-    fn runFlags(cmd: ast.Command) ir.RunFlags {
+    fn runFlags(self: *Lowerer, cmd: ast.Command) ir.RunFlags {
         var flags: ir.RunFlags = .{ .timeout = cmd.timeout != null, .accept = cmd.accept != null, .cpumax = cmd.cpumax != null, .overlays = @intCast(cmd.overlays.len) };
         for (cmd.redirects) |redirect| {
             const mode: ir.RunFlags.Redirect = if (redirect.append) .append else .file;
             switch (redirect.stream) {
-                .stdin => flags.stdin = mode,
+                .stdin => flags.stdin = if (self.isBytesInput(redirect)) .bytes else mode,
                 .stdout => flags.stdout = mode,
                 .stderr => flags.stderr = mode,
             }
@@ -3543,8 +3545,13 @@ const Lowerer = struct {
         return flags;
     }
 
+    fn isBytesInput(self: *Lowerer, redirect: ast.Redirect) bool {
+        const parts = redirect.target.parts;
+        return redirect.stream == .stdin and parts.len == 1 and parts[0] == .value and self.typeOf(parts[0].value) == .bytes;
+    }
+
     fn spawnRunFlags(self: *Lowerer, cmd: ast.Command) ir.RunFlags {
-        var flags = runFlags(cmd);
+        var flags = self.runFlags(cmd);
         for (cmd.redirects, 0..) |redirect, index| {
             const stream: ir.RunFlags.Stream = switch (redirect.stream) {
                 .stdin => .stdin,
@@ -3552,11 +3559,6 @@ const Lowerer = struct {
                 .stderr => .stderr,
             };
             flags.redirect_order |= @as(u6, @intFromEnum(stream)) << @as(u3, @intCast(index * 2));
-            if (stream == .stdin and redirect.target.parts.len == 1 and redirect.target.parts[0] == .value and
-                self.typeOf(redirect.target.parts[0].value) == .bytes)
-            {
-                flags.stdin = .bytes;
-            }
         }
         return flags;
     }
@@ -3578,7 +3580,11 @@ const Lowerer = struct {
         if (accept) |slot| try args.append(self.arena, slot);
         if (cpumax) |slot| try args.append(self.arena, slot);
         for ([_]ast.Redirect.Stream{ .stdin, .stdout, .stderr }) |stream| {
-            for (cmd.redirects) |redirect| if (redirect.stream == stream) try args.append(self.arena, try self.wordText(redirect.target));
+            for (cmd.redirects) |redirect| {
+                if (redirect.stream != stream) continue;
+                const slot = if (self.isBytesInput(redirect)) try self.expr(redirect.target.parts[0].value) else try self.wordText(redirect.target);
+                try args.append(self.arena, slot);
+            }
         }
         for (cmd.overlays) |overlay| {
             try args.append(self.arena, try self.constStr(overlay.name));
@@ -4455,7 +4461,7 @@ const Lowerer = struct {
                 const value = try self.expr(x.value);
                 const dst = try self.temp(.bool);
                 if (self.facts.schema_type_tests.get(e.id)) |checked_type| {
-                    const checked = try self.requireSchema(value, checked_type, x.ty.span, e.span);
+                    const checked = try self.requireSchema(value, checked_type, x.ty.span, e.span, true);
                     const failed = try self.temp(.bool);
                     try self.emit(.{ .op = .is_result_fail, .a = failed, .b = checked });
                     try self.emit(.{ .op = .not, .a = dst, .b = failed });
@@ -5080,7 +5086,7 @@ const Lowerer = struct {
                 const existing_slots = self.slots.items.len;
                 const receiver = try self.preserveRead(try self.expr(checked_receiver), existing_slots, !argumentsAssignmentFree(m.args, m.named));
                 if (self.facts.builtins[e.id] == .any_require) {
-                    return self.requireSchema(receiver, self.typeOf(e), e.span, e.span);
+                    return self.requireSchema(receiver, self.typeOf(e), e.span, e.span, true);
                 }
                 const erased_proc = self.facts.builtins[e.id] == .proc_call;
                 if (self.facts.builtins[e.id] == .pure_call or erased_proc) {
@@ -5523,7 +5529,7 @@ const Lowerer = struct {
                 }
                 if (inner.kind == .method and self.facts.builtins[inner.id] == .any_require) {
                     const source = try self.expr(inner.kind.method.receiver);
-                    return self.requireSchema(source, self.typeOf(e), inner.span, propagation_span);
+                    return self.requireSchema(source, self.typeOf(e), inner.span, propagation_span, false);
                 }
                 if (inner.kind == .method and self.facts.builtins[inner.id] == .bytes_utf8) {
                     const source = try self.expr(inner.kind.method.receiver);
@@ -5875,7 +5881,7 @@ const Lowerer = struct {
         }
     }
 
-    fn requireSchema(self: *Lowerer, receiver: u32, ty: ir.Type, method_span: Span, use_span: Span) Error!u32 {
+    fn requireSchema(self: *Lowerer, receiver: u32, ty: ir.Type, method_span: Span, use_span: Span, returns_result: bool) Error!u32 {
         const view = self.facts.table.view();
         const failure = view.desc(self.slots.items[receiver]) == .failure or view.desc(self.slots.items[receiver]) == .error_family;
         const input = switch (self.slots.items[receiver]) {
@@ -5887,7 +5893,7 @@ const Lowerer = struct {
             },
         };
         const dst = try self.temp(ty);
-        try self.emit(.{ .op = .any_require, .a = dst, .b = input, .span = try self.spanPair(method_span, use_span) });
+        try self.emit(.{ .op = .any_require, .a = dst, .b = input, .d = if (returns_result) ir.none else ir.schema_unwrapped, .span = try self.spanPair(method_span, use_span) });
         return dst;
     }
 

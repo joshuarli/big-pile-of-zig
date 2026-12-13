@@ -634,6 +634,7 @@ pub const Pool = struct {
             .url = url.*,
             .deadline = deadline,
             .connect_deadline = connect_deadline,
+            .handshake_timeout = options.handshake_timeout,
             .progress = options.progress,
             .address = options.address,
         });

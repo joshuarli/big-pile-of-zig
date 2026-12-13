@@ -303,8 +303,8 @@ def load_selection(path: Path) -> list[Case]:
             die(f'{path}:{number}: local source must be relative to apps/zxsh/parity: {source_path}')
         if len(fields) == 5:
             mode = fields[4]
-            if kind != 'local' or mode not in ('missing-module', *TOOL_MODES):
-                die(f'{path}:{number}: expected missing-module, xsht-trace, xsht-test, xsht-lint or xsht-check on an authored case')
+            if mode not in ('missing-module', *TOOL_MODES) or (kind == 'xsh' and mode != 'xsht-test'):
+                die(f'{path}:{number}: expected an authored case mode or xsht-test for a pinned test')
         else:
             mode = 'script'
         cases.append(Case(case_id, source, parsed, env, mode))
@@ -346,7 +346,8 @@ USE = re.compile(rb'(?:^[ \t]*|\br"""[ \t]*)(?:export[ \t]+)?use[ \t]+([A-Za-z_]
 # A relative `p"..."` or `fp"..."` literal; only those naming target files are staged.
 PATH_LITERAL = re.compile(rb'(?<![A-Za-z0-9_])f?p"([^"/\n][^"\n]*)"')
 XSH_OPERAND = re.compile(
-    rb'(?<![A-Za-z0-9_./-])"?xsh"?(?:[ \t]+|[ \t]*\r?\n[ \t]+)"?([A-Za-z0-9_][A-Za-z0-9_./-]*\.xsh)"?'
+    rb'(?<![A-Za-z0-9_./-])(?:"?xsh"?|\$\{ctx\.xsh_bin\})(?:[ \t]+|[ \t]*\r?\n[ \t]+)'
+    rb'(?:--[ \t]+)?"?([A-Za-z0-9_][A-Za-z0-9_./-]*\.xsh)"?'
 )
 XSHT_INVOCATION = re.compile(
     rb'(?<![A-Za-z0-9_./-])"?xsht"?[ \t]+(check|lint|fmt|test|trace|ast|highlight|desugar|profile)[ \t]+([^\n;|]*)'
@@ -1137,10 +1138,21 @@ def run_case(reference: Path, candidate: Path, case: Case, target: str, base: Pa
     if script is None:
         return Outcome('invalid', [f'missing: {case.source} does not exist at {target}'])
     operand, files = staging(case, target, script)
-    if case.mode == 'xsht-test':
-        # `xsht test` discovers native tests under tests/; ARGS name them.
-        operand = f'tests/{Path(operand).name}'
-        files = {operand: script}
+    if case.mode == 'xsht-test' and case.source.startswith('xsh:'):
+        operand = case.source.removeprefix('xsh:')
+        files = TargetTree.at(target).native_files(operand)
+    elif case.mode == 'xsht-test':
+        parts = Path(case.source.partition(':')[2]).parts
+        if 'tests' in parts[:-1]:
+            index = parts.index('tests')
+            operand = Path(*parts[index:]).as_posix()
+            files = {operand: script}
+            ignore_file = Path(*parts[:index + 1], '.fdignore').as_posix()
+            if (ignore := local_tree().read(ignore_file)) is not None:
+                files['tests/.fdignore'] = ignore
+        else:
+            operand = f'tests/{Path(operand).name}'
+            files = {operand: script}
     fixtures = fixture_tools() if fixtures is None else fixtures
     needed = fixture_tools_needed(files, fixtures)
     missing = missing_fixture_tools(needed, fixtures)
@@ -1251,16 +1263,19 @@ def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def run_root() -> Path:
+def new_run_dir(directory: Path | None) -> Path:
     """Where run directories go: under the main checkout, also from a linked
     worktree, so that a path a test builds below its root is as long wherever
     the runner starts. core/tests/test-uu-chmod.xsh builds one within eight
     bytes of the macOS path limit."""
+    if directory is not None:
+        directory.mkdir(parents=True, exist_ok=True)
+        return Path(tempfile.mkdtemp(prefix='', dir=directory.resolve()))
     common = Path(git(ROOT, 'rev-parse', '--path-format=absolute', '--git-common-dir'))
     main = common.parent if common.name == '.git' else ROOT
     root = main / '.work' / 'tmp' / 'zxsh-parity'
     root.mkdir(parents=True, exist_ok=True)
-    return root
+    return Path(tempfile.mkdtemp(prefix='run.', dir=root))
 
 
 def print_outcome(label: str, outcome: Outcome) -> None:
@@ -1579,7 +1594,7 @@ def native_file_verdicts(reference: Path, path: str, expected: dict[str, str], b
             elif item['event'] == 'file_rejected':
                 rejection = item['reason']
     # An exact selection that skipped a test exits 2 after reporting every case.
-    incomplete = exact and observation.exited(2) and bool(finished)
+    incomplete = exact and observation.exited(2) and any(item['outcome'] == 'skipped' for item in finished)
     if rejection is not None or not (observation.exited(0) or observation.exited(1) or incomplete):
         return dict.fromkeys(expected, 'unsupported' if rejection == 'unsupported' else 'rejected'), {}, 0.0
     captures = completed_captures(base / 'work' / 'tmp', finished)
@@ -2679,6 +2694,9 @@ def witness_controls(directory: Path) -> tuple[int, int]:
                               {case_id: 'reference-skipped'}),
         'reference-missing': (f'printf "%s\\n" {passed}> "$5"\n', None, (), {}, {case_id: 'reference-missing'}),
         'refused': (f'printf "%s\\n" {events(rejected)}> "$5"; exit 2\n', passed, (), {}, {case_id: 'unsupported'}),
+        'passed-then-refused': (f'printf "%s\\n" {passed}{events(rejected)}> "$5"; exit 2\n',
+                                passed, (), {}, {case_id: 'unsupported'}),
+        'passed-then-error': (f'printf "%s\\n" {passed}> "$5"; exit 2\n', passed, (), {}, {case_id: 'rejected'}),
         'missing': (f'echo "xsht: missing exact test ID: {case_id}" >&2; exit 2\n', passed, (), {}, {case_id: 'missing'}),
         'unselected-ran': (f'printf "%s\\n" {events(finished("a", "passed"), finished("b", "passed"))}> "$5"\n', passed, (), {},
                            {case_id: 'match', f'{path}::b': 'extra'}),
@@ -3160,6 +3178,8 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
         'fixture-raw-script-first-import': ('staged' if 'core/lib/sys_source.xsh' in nested_imports else 'missing', 'staged'),
         'fixture-cwd-expression': ('staged' if 'tools/llvm-lines-repeat-offenders.xsh' in tree.native_files('tests/xsh/llvm-lines-repeat-offenders.xsh') else 'missing', 'staged'),
         'fixture-cwd-binding': ('staged' if 'core/tests/data/btop/defaults.json' in tree.native_files('core/tests/test-btop-defaults.xsh') else 'missing', 'staged'),
+        'fixture-context-script': ({'tests/fixtures/runtime/assertion-failure.xsh', 'tests/fixtures/runtime/cli-args.xsh'}
+                                    <= tree.native_files('tests/xsh/xsh-cli.xsh').keys(), True),
         'frontier-holds': (run('one', {first: a, second: a}), 0),
         'frontier-progress-unrecorded': (run('clean-first', {first: a, second: a}), 1),
         'frontier-progress-recorded': (run('clean-first', {first: a, second: a}, update=True), 0),
@@ -3232,6 +3252,7 @@ def main() -> int:
     parser.add_argument('--witnesses', metavar='NAME',
                         help="with --native: run only NAME's witness ids and fail unless each matches")
     parser.add_argument('--timeout', type=float, default=DEFAULT_TIMEOUT)
+    parser.add_argument('--run-root', type=Path, metavar='DIR', help='stage executions below DIR')
     parser.add_argument('--diagnostics', choices=('structure', 'exact'), default='structure')
     options = parser.parse_args()
     global DIAGNOSTICS
@@ -3253,7 +3274,7 @@ def main() -> int:
         die('--candidate-from-build needs --candidate or --native')
     if options.frontier is not None:
         SCRATCH.mkdir(parents=True, exist_ok=True)
-        run_dir = Path(tempfile.mkdtemp(prefix='run.', dir=run_root()))
+        run_dir = new_run_dir(options.run_root)
         try:
             reference = (options.reference if options.reference is not None
                          else reference_binary(target, build_xsht=True)).resolve()
@@ -3294,7 +3315,7 @@ def main() -> int:
             case_set = digest(TESTS) + f' witnesses of {options.witnesses}'
         receipt = Receipt('native', target, reference, provenance, tool, case_set,
                           'build' if options.candidate_from_build else 'supplied')
-        run_dir = Path(tempfile.mkdtemp(prefix='run.', dir=run_root()))
+        run_dir = new_run_dir(options.run_root)
         try:
             if options.witnesses is not None:
                 return native_witnesses(tool, target, run_dir, receipt, options.witnesses)
@@ -3318,7 +3339,7 @@ def main() -> int:
     SCRATCH.mkdir(parents=True, exist_ok=True)
     origin: CandidateOrigin = 'none' if candidate is None else 'build' if options.candidate_from_build else 'supplied'
     receipt = Receipt(mode, target, reference, provenance, candidate, case_set, origin)
-    run_dir = Path(tempfile.mkdtemp(prefix='run.', dir=run_root()))
+    run_dir = new_run_dir(options.run_root)
     try:
         if options.self_test:
             return self_test(reference, target, run_dir, receipt, tool)

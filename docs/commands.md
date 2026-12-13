@@ -291,14 +291,21 @@ It builds that XSH in `.work/tmp/xsh-oracle/rev-TARGET` from `$XSH_REPO`
 (default `~/repos/laputa-systems/xsh`).
 
 For a lane install, run these commands from the repository root. The install
-and progress gate use the same compile steps for both executables. Keep the
-cache, target and optimization options the same across commands.
+enables the same account-file fixtures as the parity and progress gates.
+Keep the cache, target and optimization options the same across commands.
 
 ```sh
-./zig build zxsh-build --prefix .work/tmp/zxsh-build
+./zig build zxsh-build -Dzxsh-native-tests=true --prefix .work/tmp/zxsh-build
 python3 -I scripts/zxsh-parity.py --candidate .work/tmp/zxsh-build/bin/zxsh
 ./zig build zxsh-progress
 ```
+
+Ordinary installs default to production account paths. The lane flag enables
+`applet.test_host()` and permits `XSH_PASSWD_FILE`, `XSH_GROUP_FILE`, and
+`XSH_SHADOW_FILE` fixture paths for the account applets.
+
+For parity runs in an isolated worktree, pass `--run-root "$TMPDIR"` to
+stage test executions inside that worktree.
 
 Run the app suite with `(cd apps/zxsh && ../../zig build test --summary all)`.
 The macOS arm64 profile measured about one minute of test execution.
