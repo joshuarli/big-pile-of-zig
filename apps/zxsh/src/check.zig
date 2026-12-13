@@ -7690,6 +7690,7 @@ const Checker = struct {
                         self.list_expected = if ((a.op == .add or a.op == .set) and self.isList(ty)) try self.solver.substitute(ty, &.{}, &.{}) else ty;
                     }
                     const kind = unparen(a.value).kind;
+                    if (a.op == .set and self.resultItem(ty) != null and resultConstructor(unparen(a.value))) expected = ty;
                     if (a.op == .set and (kind == .scalar_match or (kind == .record_spread and self.facts.table.view().isRecord(ty)) or (kind == .if_expr and (self.isList(ty) or self.facts.table.view().isRecord(ty))) or self.facts.table.desc(self.facts.table.view().present(ty)) == .callable)) expected = ty;
                 }
                 const saved_accumulator_operand = self.integer_accumulator_operand;
