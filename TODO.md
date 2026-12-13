@@ -232,10 +232,11 @@ Next: 313
 
 - **Area:** XSH campaign Z5
 - **Where:** scripts/zxsh-parity.py --frontier; core/tests/test-cat.xsh under zxsht
-- **Problem:** On macOS with a ReleaseSafe zxsht at the BPOZ-307 merge, one `--frontier --update-baseline` run recorded `core/tests/test-cat.xsh\t1\ttest: FAIL without a diagnostic`; the next frontier run inside `./zig build zxsh-parity` and a later standalone frontier run recorded 0 gaps, so the gate failed on a baseline mismatch (1,907 vs 1,906 gaps). Six isolated `zxsht test core/tests/test-cat.xsh` runs passed 11 with 2 skipped. The native comparison of the same file matched in every run. Which test failed is not recorded: the frontier keeps only the label.
-- **Recommendation:** Make the frontier keep the failing test id and its output under the receipt evidence, reproduce under load (for example with the frontier's concurrency), and fix the timing dependence in zxsh or report it upstream if Rust XSH shares it.
+- **Problem:** On macOS under concurrent load, `stat("/dev/fd/1")` intermittently fails with EBADF while `fstat(1)` succeeds in the same process. Rust XSH's shared `core/lib/operand_io.xsh` `standard_file` stats `/dev/fd/N`, so `core/tests/test-cat.xsh::test_cat_keeps_carriage_returns_unless_shown` fails with `fs-stat: /dev/fd/1: Bad file descriptor (os error 9)` under both interpreters: 16 of 500 loaded zxsht runs and 8 of 800 loaded pinned xsht runs (z5-reliab lane, 2026-12-13). A frontier run that hits it records one extra gap and fails the gate's baseline comparison. Evidence retention landed in 98cba685.
+- **Recommendation:** Fixed upstream in the shared core library (laputa-systems/xsh#175: decide regular-file standard descriptors without a /dev/fd path lookup), then take it with the next XSH pin. Until then, rerun a frontier gap in core/tests/test-cat.xsh alone before treating it as a regression; do not mask it in the runner.
 - **Fix with:** root-cause
 - **Effort:** M
+- **Blocked by:** laputa-systems/xsh#175
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
