@@ -113,6 +113,39 @@ immutable archives for external consumers requires a public artifact host and a
 separate URL/hash manifest transformation; archiving one exported directory by
 itself does not preserve its sibling dependency paths.
 
+## Archive route
+
+BPOZ-15 asks whether an exported package can be consumed by URL and hash
+instead of a relative path. The check below needs no public host: it archives
+exports into a new directory, serves that directory from `127.0.0.1`, and
+builds a separate consumer with an empty global cache.
+
+1. `./zig build export`, then `COPYFILE_DISABLE=1 tar -C zig-out/export -czf
+   <serve>/aho-corasick.tar.gz aho-corasick`. On macOS, `COPYFILE_DISABLE=1`
+   is required: without it `tar` adds a `._aho-corasick` entry, the archive
+   no longer has one top-level directory, Zig keeps the directory as a level of
+   the package, and the consumer panics with `unable to find module`.
+2. `ZIG_GLOBAL_CACHE_DIR=<fresh> ./zig fetch <serve>/aho-corasick.tar.gz`
+   prints the hash (`N-V-__8AAEFrAQDu0P-HHypePFhKkjJcTw_MPj-0rObUmYdz` for the
+   archive of this check). `zig fetch` and `zig build` take the global cache
+   from `ZIG_GLOBAL_CACHE_DIR`, not from a flag.
+3. A leaf package archives as it is. Its lazy `../testingx` manifest entry is
+   not resolved by a consumer. A package with a sibling dependency needs its
+   manifest rewritten first: `bencode`'s `.stdx = .{ .path = "../stdx" }`
+   becomes `.stdx = .{ .url = "http://127.0.0.1:<port>/stdx.tar.gz", .hash =
+   "<stdx hash>" }`, and the rewritten package is archived and hashed in turn.
+4. The consumer's `build.zig.zon` names `.url` and `.hash` for each package,
+   and Zig fetches them into the consumer's `zig-pkg/<hash>`.
+
+Observed on macOS arm64 with Zig 0.17.1: the exported manifests, the hashes of
+the leaf, `stdx` and the rewritten `bencode` archives, and the consumer's
+requests for both archives (the server log shows `GET /bencode.tar.gz` and
+`GET /aho-corasick.tar.gz`) with each package unpacked under its hash. The
+final build of the consumer against archives made with `COPYFILE_DISABLE=1`,
+and the wrong-hash and tampered-archive refusals, were not completed: the shared
+build slots were paused for the rest of the session. BPOZ-15 stays open until
+they are.
+
 ## Milestone gate
 
 `./scripts/gate.sh M0` is the M0 acceptance proof. It reuses `export-check`'s
