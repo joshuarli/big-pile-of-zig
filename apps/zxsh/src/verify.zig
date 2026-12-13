@@ -1269,7 +1269,13 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (!s.table().recordUintConvertible(src, dst)) return "bad require_uint_record";
             if (inst.d != ir.none and (inst.d != ir.constraint_caller_span or !(pure or f.kind == .stream) or inst.c == ir.none)) return "bad unsigned argument span";
             if (inst.c == ir.none) {
-                if (f.ret != dst or f.kind == .entry or f.kind == .@"test") return "bad require_uint_record";
+                const returned = s.table().desc(f.ret);
+                const returned_item: ?ir.Type = switch (returned) {
+                    .result => |item| item,
+                    .typed_result => |result| result.item,
+                    else => null,
+                };
+                if ((f.ret != dst and returned_item != dst) or f.kind == .entry or f.kind == .@"test") return "bad require_uint_record";
             } else if (inst.c >= p.strings.len) return "bad require_uint_record";
         },
         .const_str => {

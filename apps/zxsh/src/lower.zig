@@ -849,6 +849,7 @@ const Lowerer = struct {
             const last = i + 1 == stmts.len;
             if (last and self.current_return != .unit) if (self.facts.result_match_value_forms.get(s)) |expression| {
                 var slot = try self.expr(expression);
+                slot = try self.returnedSuccess(slot, ret, s.span);
                 if (return_item != null and !self.canReturnAs(slot, ret)) {
                     const result = try self.temp(ret);
                     try self.emit(.{ .op = .result_ok, .a = result, .b = slot });
@@ -863,6 +864,7 @@ const Lowerer = struct {
             };
             if (last and self.current_return != .unit and s.kind == .expr) {
                 var slot, const completion_span = try self.functionTailExpression(s.kind.expr);
+                slot = try self.returnedSuccess(slot, ret, s.kind.expr.span);
                 if (return_item != null and !self.canReturnAs(slot, ret)) {
                     const result = try self.temp(ret);
                     try self.emit(.{ .op = .result_ok, .a = result, .b = slot });
@@ -885,6 +887,7 @@ const Lowerer = struct {
             }
             if (last and self.current_return != .unit and self.facts.value_env_scopes.contains(s)) {
                 var slot = try self.envScopeValue(s);
+                slot = try self.returnedSuccess(slot, ret, s.span);
                 if (return_item != null and !self.canReturnAs(slot, ret)) {
                     const result = try self.temp(ret);
                     try self.emit(.{ .op = .result_ok, .a = result, .b = slot });
@@ -899,6 +902,7 @@ const Lowerer = struct {
                     break;
                 }
                 var slot = try self.ifValue(s);
+                slot = try self.returnedSuccess(slot, ret, s.span);
                 if (return_item != null and !self.canReturnAs(slot, ret)) {
                     const result = try self.temp(ret);
                     try self.emit(.{ .op = .result_ok, .a = result, .b = slot });
@@ -1895,6 +1899,22 @@ const Lowerer = struct {
         return self.returnUintAs(slot, self.current_return, at, null);
     }
 
+    fn returnedSuccess(self: *Lowerer, slot: u32, ret: ir.Type, at: Span) Error!u32 {
+        const item: ir.Type = switch (self.facts.table.desc(ret)) {
+            .result => |result| result,
+            .typed_result => |result| result.item,
+            else => return slot,
+        };
+        return self.returnRecordUintAs(slot, item, at);
+    }
+
+    fn returnRecordUintAs(self: *Lowerer, slot: u32, wanted: ir.Type, at: Span) Error!u32 {
+        if (slot == ir.none or self.slots.items[slot] == wanted or !self.facts.table.view().recordUintConvertible(self.slots.items[slot], wanted)) return slot;
+        const converted = try self.temp(wanted);
+        try self.emit(.{ .op = .require_uint_record, .a = converted, .b = slot, .c = ir.none, .span = try self.span(at) });
+        return converted;
+    }
+
     fn returnUintAs(self: *Lowerer, slot: u32, ret: ir.Type, at: Span, call_span: ?Span) Error!u32 {
         if (slot != ir.none and self.slots.items[slot] != ret and self.facts.table.view().recordUintConvertible(self.slots.items[slot], ret)) {
             const converted = try self.temp(ret);
@@ -1909,10 +1929,10 @@ const Lowerer = struct {
         return converted;
     }
 
-    fn convertRecordUint(self: *Lowerer, slot: u32, wanted: ir.Type, at: Span) Error!u32 {
+    fn convertRecordUint(self: *Lowerer, slot: u32, wanted: ir.Type, at: Span, text: []const u8) Error!u32 {
         if (self.slots.items[slot] == wanted or !self.facts.table.view().recordUintConvertible(self.slots.items[slot], wanted)) return slot;
         const converted = try self.temp(wanted);
-        const message = try self.string("value violates UInt constraint in List[Record]");
+        const message = try self.string(text);
         try self.emit(.{ .op = .require_uint_record, .a = converted, .b = slot, .c = message, .span = try self.span(at) });
         return converted;
     }
@@ -3193,6 +3213,7 @@ const Lowerer = struct {
                 var slot, const completion_span = if (value) |v| try self.returnExpression(v) else .{ ir.none, ir.none };
                 if (self.active_default_return) |target| {
                     const descriptor = self.facts.table.desc(target.ret);
+                    if (value) |v| slot = try self.returnedSuccess(slot, target.ret, v.span);
                     if ((descriptor == .result or descriptor == .typed_result) and !self.canReturnAs(slot, target.ret)) {
                         const result = try self.temp(target.ret);
                         try self.emit(.{ .op = .result_ok, .a = result, .b = slot });
@@ -3216,6 +3237,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .ret, .a = ir.none });
                     return;
                 }
+                if (value) |v| slot = try self.returnedSuccess(slot, self.current_return, v.span);
                 if ((self.facts.table.desc(self.current_return) == .result or self.facts.table.desc(self.current_return) == .typed_result) and !self.canReturnAs(slot, self.current_return)) {
                     const result = try self.temp(self.current_return);
                     try self.emit(.{ .op = .result_ok, .a = result, .b = slot });
@@ -3308,7 +3330,7 @@ const Lowerer = struct {
                 if (item.splice) {
                     try self.emit(.{ .op = .list_extend, .a = list_slot, .b = value });
                 } else {
-                    const element = try self.convertRecordUint(value, self.facts.table.item(list_type), item.value.span);
+                    const element = try self.convertRecordUint(value, self.facts.table.item(list_type), item.value.span, "value violates UInt constraint in List[Record]");
                     const piece = try self.temp(list_type);
                     try self.emit(.{ .op = .list_new, .a = piece, .b = try self.list(&.{element}) });
                     try self.emit(.{ .op = .list_extend, .a = list_slot, .b = piece });
@@ -4052,11 +4074,11 @@ const Lowerer = struct {
                 const branch = self.here();
                 try self.emit(.{ .op = .branch, .a = failed });
                 const first = self.here();
-                try self.lowerResultValueArm(m.arms[0], bindings[0], value, dst);
+                try self.lowerResultValueArm(m.arms[0], bindings[0], value, dst, e.span);
                 const skip = self.here();
                 try self.emit(.{ .op = .jump });
                 const second = self.here();
-                try self.lowerResultValueArm(m.arms[1], bindings[1], value, dst);
+                try self.lowerResultValueArm(m.arms[1], bindings[1], value, dst, e.span);
                 self.body.items[branch].b = if (m.arms[0].pattern == .err) first else second;
                 self.body.items[branch].c = if (m.arms[0].pattern == .ok) first else second;
                 self.patchTarget(skip, self.here());
@@ -4268,7 +4290,7 @@ const Lowerer = struct {
                     const payload = switch (descriptor) { .typed_result => |result| result.item, .result => |result| result, else => .unit };
                     var item = if (call.args.len == 0) ir.none else if (payload == .unit) try self.expr(call.args[0]) else try self.dataExpr(call.args[0]);
                     if (item != ir.none and (descriptor == .result or (descriptor == .typed_result and descriptor.typed_result.failure == .str))) {
-                        item = try self.convertRecordUint(item, payload, call.args[0].span);
+                        item = try self.convertRecordUint(item, payload, call.args[0].span, "value violates UInt constraint in List[Record]");
                     }
                     const where = if (self.facts.table.desc(payload) == .stream) try self.span(e.span) else ir.none;
                     try self.emit(.{ .op = .result_ok, .a = dst, .b = item, .span = where });
@@ -4652,7 +4674,7 @@ const Lowerer = struct {
                     const proof = if (nonempty) self.facts.nonempty_list_proofs.get(e.id).? else null;
                     for (items, 0..) |item, index| {
                         const piece = if (item.kind == .spread) try self.expr(item.kind.spread) else blk: {
-                            const value = try self.convertRecordUint(try self.dataExpr(item), self.facts.table.item(source_type), e.span);
+                            const value = try self.convertRecordUint(try self.dataExpr(item), self.facts.table.item(source_type), e.span, "value violates UInt constraint in List[Record]");
                             const single = try self.temp(if (proof != null and proof.? == index) source_type else build_type);
                             try self.emit(.{ .op = .list_new, .a = single, .b = try self.list(&.{value}) });
                             break :blk single;
@@ -4672,7 +4694,7 @@ const Lowerer = struct {
                 }
                 var operands: std.ArrayList(u32) = .empty;
                 for (items) |item| try operands.append(self.arena, try self.dataExpr(item));
-                for (operands.items) |*value| value.* = try self.convertRecordUint(value.*, self.facts.table.item(source_type), e.span);
+                for (operands.items) |*value| value.* = try self.convertRecordUint(value.*, self.facts.table.item(source_type), e.span, "value violates UInt constraint in List[Record]");
                 const dst = try self.temp(source_type);
                 try self.emit(.{ .op = .list_new, .a = dst, .b = try self.list(operands.items) });
                 if (source_type == self.typeOf(e)) return dst;
@@ -5857,7 +5879,7 @@ const Lowerer = struct {
                 const dst = if (then_transfers and else_transfers) ir.none else try self.temp(self.typeOf(e));
                 if (self.foldedNullGuard(i.cond) orelse ast.literalBool(i.cond)) |value| {
                     const selected = if (value) i.then else i.otherwise;
-                    if (if (value) then_transfers else else_transfers) try self.block(selected) else try self.copyInto(dst, try self.blockValue(selected));
+                    if (if (value) then_transfers else else_transfers) try self.block(selected) else try self.copyIfValue(dst, try self.blockValue(selected), e.span);
                     return dst;
                 }
                 const cond = try self.controlCondition(i.cond, e.span);
@@ -5868,13 +5890,13 @@ const Lowerer = struct {
                     try self.block(i.then);
                     break :blk null;
                 } else blk: {
-                    try self.copyInto(dst, try self.blockValue(i.then));
+                    try self.copyIfValue(dst, try self.blockValue(i.then), e.span);
                     const at = self.here();
                     try self.emit(.{ .op = .jump });
                     break :blk at;
                 };
                 self.body.items[branch].c = self.here();
-                if (else_transfers) try self.block(i.otherwise) else try self.copyInto(dst, try self.blockValue(i.otherwise));
+                if (else_transfers) try self.block(i.otherwise) else try self.copyIfValue(dst, try self.blockValue(i.otherwise), e.span);
                 if (skip) |at| self.patchTarget(at, self.here());
                 return dst;
             },
@@ -6630,7 +6652,7 @@ const Lowerer = struct {
         return value;
     }
 
-    fn lowerResultValueArm(self: *Lowerer, arm: ast.ResultValueArm, binding: ?u32, subject: u32, dst: u32) Error!void {
+    fn lowerResultValueArm(self: *Lowerer, arm: ast.ResultValueArm, binding: ?u32, subject: u32, dst: u32, at: Span) Error!void {
         if (binding) |slot| {
             if (arm.pattern == .ok and self.slots.items[slot] == .unit) {
                 try self.emit(.{ .op = .const_unit, .a = slot });
@@ -6641,7 +6663,7 @@ const Lowerer = struct {
         }
         if (self.facts.diverging_match_arms.contains(arm.value.id)) return self.block(arm.value.kind.block);
         const value = try self.expr(arm.value);
-        try self.copyIfValue(dst, value, arm.value.span);
+        try self.copyIfValue(dst, value, at);
     }
 
     fn listPatternCondition(self: *Lowerer, value: u32, pattern: ast.ListPattern, condition: u32) Error!void {
@@ -7221,7 +7243,7 @@ const Lowerer = struct {
                         value = try self.temp(.any);
                         try self.emit(.{ .op = .const_unit, .a = value });
                     }
-                    try self.copyIfValue(dst, value, arm.value.span);
+                    try self.copyIfValue(dst, value, expression.span);
                 }
                 if (branch != null or guard_branch != null or constructed != null or (index + 1 < match.arms.len)) {
                     skips[emitted_skips] = self.here();
@@ -7336,8 +7358,8 @@ const Lowerer = struct {
     fn copyIfValue(self: *Lowerer, dst: u32, original: u32, at: Span) Error!void {
         if (dst == ir.none) return;
         const dest_type = self.slots.items[dst];
-        const source = if (original != ir.none and self.recordFieldsFlow(self.slots.items[original], dest_type))
-            try self.convertRecordUint(original, dest_type, at)
+        const source = if (original != ir.none and self.facts.table.view().recordUintConvertible(self.slots.items[original], dest_type))
+            try self.convertRecordUint(original, dest_type, at, "value violates UInt constraint in Record")
         else
             original;
         const view = self.facts.table.view();
@@ -7347,12 +7369,16 @@ const Lowerer = struct {
             else => null,
         };
         if (item) |payload| {
-            const source_type = if (source == ir.none) .unit else self.slots.items[source];
-            if (source_type != dest_type and view.assignable(source_type, payload)) {
-                var value = source;
+            var value = source;
+            const source_type = if (value == ir.none) .unit else self.slots.items[value];
+            if (value != ir.none and source_type != payload and view.recordUintConvertible(source_type, payload)) {
+                value = try self.convertRecordUint(value, payload, at, "value violates UInt constraint in Record");
+            }
+            const value_type = if (value == ir.none) .unit else self.slots.items[value];
+            if (value_type != dest_type and view.assignable(value_type, payload)) {
                 if (payload == .unit) {
                     value = ir.none;
-                } else if (source_type == .unit) {
+                } else if (value_type == .unit) {
                     value = try self.temp(.any);
                     try self.emit(.{ .op = .const_unit, .a = value });
                 }
@@ -7361,18 +7387,6 @@ const Lowerer = struct {
             }
         }
         try self.copyInto(dst, source);
-    }
-
-    fn recordFieldsFlow(self: *const Lowerer, source: ir.Type, target: ir.Type) bool {
-        const view = self.facts.table.view();
-        if (source == target or !view.isRecord(source) or !view.isRecord(target)) return false;
-        const from = view.desc(source).record;
-        const to = view.desc(target).record;
-        if (from.len != to.len) return false;
-        for (from, to) |a, b| {
-            if (!std.mem.eql(u8, a.name, b.name) or !view.assignable(a.ty, b.ty)) return false;
-        }
-        return true;
     }
 
     fn membershipNeedle(self: *Lowerer, needle: u32, container: *const ast.Expr, at: Span) Error!u32 {

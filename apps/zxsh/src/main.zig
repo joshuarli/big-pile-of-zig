@@ -6,6 +6,7 @@ const std = @import("std");
 const zio = @import("zio");
 const zxsh = @import("zxsh.zig");
 const test_linux_fake = @import("test_linux_fake.zig");
+const test_unix_fake = @import("test_unix_fake.zig");
 
 pub const std_options: std.Options = .{ .log_level = .err };
 
@@ -111,15 +112,19 @@ pub fn runScript(argv_source: std.process.Args, env: *std.process.Environ.Map, g
 
     var rest: []const [:0]const u8 = argv[@min(argv.len, @as(usize, if (faked) 2 else 1))..];
     var linux_fake: ?test_linux_fake.Fake = null;
+    var unix_fake: ?test_unix_fake.Fake = null;
     if (faked) while (rest.len >= 2 and std.mem.eql(u8, rest[0], "--fake")) : (rest = rest[2..]) {
         const setting = rest[1];
         const dot = std.mem.indexOfScalar(u8, setting, '.') orelse setting.len;
-        if (!std.mem.eql(u8, setting[0..dot], "linux")) {
+        const linux = std.mem.eql(u8, setting[0..dot], "linux");
+        const unix = std.mem.eql(u8, setting[0..dot], "unix");
+        if (!linux and !unix) {
             try err.interface.print("xsht: unknown fake module '{s}'\n", .{setting[0..dot]});
             try err.interface.flush();
             return 2;
         }
-        if (linux_fake == null) linux_fake = .{};
+        if (linux and linux_fake == null) linux_fake = .{};
+        if (unix and unix_fake == null) unix_fake = .{};
         if (dot == setting.len) continue;
         const assignment = setting[dot + 1 ..];
         const equals = std.mem.indexOfScalar(u8, assignment, '=') orelse {
@@ -127,7 +132,10 @@ pub fn runScript(argv_source: std.process.Args, env: *std.process.Environ.Map, g
             try err.interface.flush();
             return 2;
         };
-        if (try linux_fake.?.set(arena, assignment[0..equals], assignment[equals + 1 ..])) |message| {
+        const key = assignment[0..equals];
+        const value = assignment[equals + 1 ..];
+        const rejected = if (linux) try linux_fake.?.set(arena, key, value) else try unix_fake.?.set(arena, io, key, value);
+        if (rejected) |message| {
             try err.interface.print("xsht: {s}\n", .{message});
             try err.interface.flush();
             return 2;
@@ -192,7 +200,7 @@ pub fn runScript(argv_source: std.process.Args, env: *std.process.Environ.Map, g
         } else try env.put(zxsh.eval.preparation_observation_env, original[1..]);
         break :observation .{ .file = file, .brief = header.brief };
     } else null;
-    return zxsh.runScript(.{
+    const result = zxsh.runScript(.{
         .gpa = gpa,
         .arena = arena,
         .io = io,
@@ -209,10 +217,21 @@ pub fn runScript(argv_source: std.process.Args, env: *std.process.Environ.Map, g
         .preparation_observation = if (observation) |observed| observed.file else null,
         .brief_preparation_refusal = if (observation) |observed| observed.brief else false,
         .linux_fake = linux_fake,
+        .unix_fake = unix_fake,
     }) catch |failure| switch (failure) {
-        error.Canceled => 1,
+        error.Canceled => @as(u8, 1),
         else => return failure,
     };
+    if (unix_fake) |fake| {
+        if (fake.replay) |replay| {
+            if (try replay.finish(arena)) |message| {
+                try err.interface.print("xsh: unix-fake-replay: {s}\n", .{message});
+                try err.interface.flush();
+                return @max(result, 1);
+            }
+        }
+    }
+    return result;
 }
 
 fn descriptorClosed(fd: std.posix.fd_t) !bool {

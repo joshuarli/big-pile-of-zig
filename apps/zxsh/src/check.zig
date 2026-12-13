@@ -679,7 +679,7 @@ const StoreRequirement = struct {
     destination: Type,
     value: Type,
     span: Span,
-    kind: enum { field, record_copy, nullable_local, nullable_parameter, nullable_branch, unsigned_local },
+    kind: enum { field, record_copy, record_argument, nullable_local, nullable_parameter, nullable_branch, unsigned_local },
     when_present: ?Type = null,
 };
 
@@ -4956,10 +4956,6 @@ const Checker = struct {
         for (t.args) |arg| {
             const member = try self.resolveType(arg);
             if (member == .poison) return .poison;
-            if (!member.isScalar()) {
-                try self.unsupported(t.span, "a union of these types");
-                return .poison;
-            }
             if (std.mem.indexOfScalar(Type, members.items, member) != null) {
                 const message = try self.diags.fmt("`{s}` is listed twice", .{try self.typeName(member)});
                 try self.err("check.union-type", message, t.span, message);
@@ -4971,6 +4967,12 @@ const Checker = struct {
             const message = "a union lists at least two member types";
             try self.err("check.union-type", message, t.span, message);
             return .poison;
+        }
+        for (members.items) |member| {
+            if (!member.isScalar() and !types.isFilesystemAuthorityUnion(members.items)) {
+                try self.unsupported(t.span, "a union of these types");
+                return .poison;
+            }
         }
         return self.facts.table.@"union"(self.arena, members.items);
     }
@@ -6747,7 +6749,8 @@ const Checker = struct {
             .typed_result => |result| result.item,
             else => ret,
         };
-        return if (view.isRecord(item) or view.desc(item) == .map) item else null;
+        const context = view.present(item);
+        return if (view.isRecord(context) or view.desc(context) == .map) context else null;
     }
 
     fn checkBody(self: *Checker, body: *const ast.Block, ret: Type) error{OutOfMemory}!void {
@@ -6889,7 +6892,7 @@ const Checker = struct {
                     else => ret,
                 } else ret;
                 const actual = try self.pathLiteralAs(stmt.kind.expr, ty, candidate);
-                const expected = if (candidate != ret and !self.facts.table.isOpen(actual) and !self.facts.table.assignable(actual, candidate)) ret else candidate;
+                const expected = if (candidate != ret and !self.facts.table.isOpen(actual) and !self.facts.table.assignable(actual, candidate) and !self.facts.table.view().recordUintConvertible(actual, candidate)) ret else candidate;
                 if (self.facts.table.isOpen(actual)) {
                     if (self.facts.table.view().isOptional(expected)) {
                         try self.unsupported(stmt.kind.expr.span, "an inferred value in nullable storage");
@@ -8172,7 +8175,7 @@ const Checker = struct {
                     if (self.facts.table.desc(self.ctx.ret) == .result and self.facts.funcs[self.ctx.func.?].decl.ret == null and ty != .unit and ty != self.ctx.ret and ty != .poison) return self.unsupported(v.span, "an inferred non-Unit Result return type");
                     const candidate = if (self.facts.table.desc(self.ctx.ret) == .result and !self.isResultType(ty)) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
                     const actual = try self.pathLiteralAs(v, ty, candidate);
-                    const expected = if (candidate != self.ctx.ret and !self.facts.table.isOpen(actual) and !self.facts.table.assignable(actual, candidate)) self.ctx.ret else candidate;
+                    const expected = if (candidate != self.ctx.ret and !self.facts.table.isOpen(actual) and !self.facts.table.assignable(actual, candidate) and !self.facts.table.view().recordUintConvertible(actual, candidate)) self.ctx.ret else candidate;
                     if (self.facts.table.isOpen(actual)) {
                         if (self.facts.table.view().isOptional(expected)) {
                             try self.unsupported(v.span, "an inferred value in nullable storage");
@@ -8511,7 +8514,8 @@ const Checker = struct {
                 if (self.facts.table.isOpen(target) or self.facts.table.isOpen(actual)) {
                     try self.unifyTypes(target, actual, arm.value.span);
                 } else {
-                    try self.mismatch(arm.value.span, target, actual);
+                    const view = self.facts.table.view();
+                    if (!view.recordUintConvertible(actual, target)) try self.mismatch(arm.value.span, target, actual);
                 }
             }
             return ty;
@@ -8522,7 +8526,11 @@ const Checker = struct {
             try self.unifyTypes(first, second, second_span);
             return self.solver.substitute(first, &.{}, &.{});
         }
+        if (self.ctx.inferred_pure) return self.joinReturnTypes(first, second, second_span);
         if (self.facts.table.assignable(first, second)) return second;
+        const view = self.facts.table.view();
+        if (view.recordUintConvertible(second, first)) return first;
+        if (view.recordUintConvertible(first, second)) return second;
         try self.mismatch(second_span, first, second);
         return first;
     }
@@ -9171,7 +9179,9 @@ const Checker = struct {
                 joined = actual;
                 continue;
             };
-            if (actual == .null and prior != .unit and !self.facts.table.view().isOptional(prior)) {
+            if (self.ctx.inferred_pure) {
+                joined = try self.joinReturnTypes(prior, actual, arm.value.span);
+            } else if (actual == .null and prior != .unit and !self.facts.table.view().isOptional(prior)) {
                 joined = try self.facts.table.optional(self.arena, prior);
             } else if (prior == .null and actual != .unit and !self.facts.table.view().isOptional(actual)) {
                 joined = try self.facts.table.optional(self.arena, actual);
@@ -9181,7 +9191,12 @@ const Checker = struct {
             } else if (prior != .unit and actual != .unit and self.facts.table.assignable(prior, actual)) {
                 joined = actual;
             } else if (prior != actual) {
-                try self.mismatch(arm.value.span, prior, actual);
+                const view = self.facts.table.view();
+                if (view.recordUintConvertible(actual, prior)) {
+                    joined = prior;
+                } else if (prior != .unit and actual != .unit and view.recordUintConvertible(prior, actual)) {
+                    joined = actual;
+                } else try self.mismatch(arm.value.span, prior, actual);
             }
         }
         const value_type = expected orelse joined orelse .unit;
@@ -9715,7 +9730,8 @@ const Checker = struct {
         }
         if (success) |item| return self.checkResultCompletionArm(expression, expected.?, item, .branch_value);
         if (expected) |want| return self.checkArgType(expression, want, .branch_value);
-        return self.checkExpr(expression);
+        const actual = try self.checkExpr(expression);
+        return if (actual == .unit) (try self.liftImplicitUnitResult(expression)) orelse actual else actual;
     }
 
     fn bindVariantFields(self: *Checker, expression: *const ast.Expr, variant: types.ErrorVariant, patterns: []const ast.BindingField, fields: *std.ArrayList(BindingField)) error{OutOfMemory}!bool {
@@ -10561,6 +10577,17 @@ const Checker = struct {
         if (e.kind == .list and self.isList(expected)) {
             if (e.kind.list.len == 0) return .{ .value = .{ .list = .{ .ty = expected, .values = &.{} } } };
             const item_type = self.itemOf(expected);
+            if (descriptor == .list and self.facts.table.view().isRecord(item_type)) {
+                const values = try self.arena.alloc(ConstValue, e.kind.list.len);
+                for (e.kind.list, values) |item, *slot| {
+                    const value = try self.constExprAs(item, item_type, depth + 1);
+                    if (value == .failed) return value;
+                    if (value.value.typeOf() != item_type)
+                        return .{ .failed = .{ .span = e.span, .message = "constant value does not match its expected type", .typecheck_reports = true } };
+                    slot.* = value.value;
+                }
+                return .{ .value = .{ .list = .{ .ty = expected, .values = values } } };
+            }
             var mixed = false;
             var first: ?Type = null;
             var mismatched = false;
@@ -13304,6 +13331,8 @@ const Checker = struct {
                 if (self.facts.table.assignable(then, otherwise)) return otherwise;
                 if (self.facts.table.assignable(otherwise, then)) return then;
                 if (self.ctx.inferred_pure and want == null) return self.joinReturnTypes(then, otherwise, i.otherwise.span);
+                if (self.facts.table.view().recordUintConvertible(otherwise, then)) return then;
+                if (self.facts.table.view().recordUintConvertible(then, otherwise)) return otherwise;
                 if (i.otherwise.stmts.len != 0) {
                     const tail = i.otherwise.stmts[i.otherwise.stmts.len - 1];
                     try self.mismatch(tail.span, then, otherwise);
@@ -15034,6 +15063,9 @@ const Checker = struct {
                     break :blk try self.checkExprExpected(item, want);
                 } else if (want_result and item.kind != .spread and resultConstructor(item)) blk: {
                     break :blk try self.checkExprExpected(item, want);
+                } else if (want == .any and (item.kind == .record or item.kind == .record_spread or item.kind == .list)) blk: {
+                    try self.checkArgAs(item, want);
+                    break :blk self.facts.types[item.id];
                 } else if ((item.kind == .record or item.kind == .record_spread) and self.facts.table.view().isRecord(want) or (item.kind == .record and self.facts.table.desc(want) == .map)) blk: {
                     try self.checkArgAs(item, want);
                     break :blk self.facts.types[item.id];
@@ -17818,7 +17850,7 @@ const Checker = struct {
                 .optional_str => try self.facts.table.optional(self.arena, .str),
                 .optional_path => try self.facts.table.optional(self.arena, .path),
                 .str_list => try self.facts.table.list(self.arena, .str),
-                .text_or_bytes => try self.facts.table.@"union"(self.arena, &.{ .str, .bytes }),
+                .text_or_bytes => .poison,
                 .archive_source => try self.byteStreamSource(args, named) orelse try self.facts.table.@"union"(self.arena, &.{ .path, .bytes }),
                 .path_list => try self.facts.table.list(self.arena, .path),
                 .record => .erased_record,
@@ -17826,6 +17858,28 @@ const Checker = struct {
                 .socket_address, .optional_socket_address => .any,
                 else => try param.arg.wanted(&self.facts.table, self.arena),
             };
+        }
+        for (signature.params, params, wanted) |param, *syntax, *want| {
+            if (param.arg != .storage_data) continue;
+            for (named) |argument| {
+                if (std.mem.eql(u8, argument.name, "data")) {
+                    syntax.name = "data";
+                    want.* = .bytes;
+                    break;
+                }
+                if (std.mem.eql(u8, argument.name, "data_len")) want.* = .uint;
+            }
+        }
+        for (signature.params, wanted, 0..) |param, *want, index| {
+            if (param.arg != .confinement_list) continue;
+            const operand = if (index < args.len) args[index] else blk: {
+                for (named) |entry| {
+                    if (std.mem.eql(u8, entry.name, param.name)) break :blk entry.value;
+                }
+                continue;
+            };
+            if (operand.kind == .list and operand.kind.list.len == 0)
+                want.* = try self.facts.table.list(self.arena, .path);
         }
         if (call == .utils_cache) {
             const callback: ?*const ast.Expr = if (args.len != 0) args[0] else for (named) |arg| {
@@ -17851,6 +17905,10 @@ const Checker = struct {
         } else {
             _ = try self.bindNamedArguments(e, params, wanted, .runtime, args, named);
             self.finishTextArguments(before, args, named, params);
+            if (call == .root_write and self.diags.items.items.len == before)
+                try self.checkRootWriteData(e, args, named);
+            if (call == .linux_run_confined and self.diags.items.items.len == before)
+                try self.checkConfinementLists(e, args, named);
             try self.checkSocketAddresses(e, signature.params, args, named);
             try self.checkJsonValues(e, signature.params, args, named);
             for (self.diags.items.items[before..]) |*diagnostic| {
@@ -17875,6 +17933,34 @@ const Checker = struct {
         self.facts.builtins[e.id] = .host_call;
         try self.facts.host_calls.put(self.arena, e.id, call);
         return result;
+    }
+
+    fn checkRootWriteData(self: *Checker, e: *const ast.Expr, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!void {
+        const plan = self.facts.call_plans.get(e.id) orelse return;
+        const operand = switch (plan[1]) {
+            .positional => |index| args[index],
+            .named => |index| named[index].value,
+            else => return,
+        };
+        const actual = self.facts.types[operand.id];
+        if (actual == .poison or host.Arg.text_or_bytes.matches(self.facts.table.view(), actual)) return;
+        const message = "no registered method matches this body contract";
+        try self.err("check.type-mismatch", message, e.span, message);
+    }
+
+    fn checkConfinementLists(self: *Checker, e: *const ast.Expr, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!void {
+        const plan = self.facts.call_plans.get(e.id) orelse return;
+        for (plan[1..3]) |source| {
+            const operand = switch (source) {
+                .positional => |index| args[index],
+                .named => |index| named[index].value,
+                else => continue,
+            };
+            const found = self.facts.types[operand.id];
+            if (found == .poison or host.Arg.confinement_list.matches(self.facts.table.view(), found)) continue;
+            const label = try self.diags.fmt("expected a list of Path or FsRoot, found {s}", .{try self.typeName(found)});
+            try self.err("check.type-mismatch", "type mismatch", operand.span, label);
+        }
     }
 
     /// A `linux` socket address is a `Union[Record, Bytes]`, which the type
@@ -19768,7 +19854,7 @@ const Checker = struct {
                 try self.unifyTypes(item, converted, expression.span);
                 return result;
             }
-            if (view.assignable(converted, item)) return result;
+            if (view.assignable(converted, item) or view.recordUintConvertible(converted, item)) return result;
             if (item == .unit and result == self.ctx.ret) if (self.ctx.func) |function| if (self.facts.funcs[function].decl.ret == null) {
                 try self.unsupported(expression.span, "an inferred non-Unit Result return type");
                 return .poison;
@@ -20361,7 +20447,7 @@ const Checker = struct {
         const copied = if (inferred_branch) self.guardedCopiedBranch(then, otherwise) else null;
         const joined = if (copied) |ty| ty else if (then == .poison) otherwise else if (otherwise == .poison) then else if (declared_optional_join) self.ctx.ret else if (proc_completion and self.ctx.inferred_proc)
             try self.joinCompletions(then, otherwise, stmt.span)
-        else if (self.ctx.inferred_pure or self.ctx.inferred_proc or inferred_pattern or inferred_branch or nullable_branch) try self.joinReturnTypes(then, otherwise, stmt.span) else if (self.facts.table.assignable(then, otherwise)) otherwise else if (self.facts.table.assignable(otherwise, then)) then else blk: {
+        else if (self.ctx.inferred_pure or self.ctx.inferred_proc or inferred_pattern or inferred_branch or nullable_branch) try self.joinReturnTypes(then, otherwise, stmt.span) else if (self.facts.table.assignable(then, otherwise)) otherwise else if (self.facts.table.assignable(otherwise, then)) then else if (view.recordUintConvertible(otherwise, then)) then else if (view.recordUintConvertible(then, otherwise)) otherwise else blk: {
             try self.mismatch(else_span, then, otherwise);
             break :blk then;
         };
@@ -20572,7 +20658,8 @@ const Checker = struct {
             return .bool;
         }
         const declared_lhs = self.projectionDeclared(unparen(b.lhs));
-        const proven_fallback = b.op == .fallback and self.facts.table.view().isOptional(declared_lhs) and lhs == self.facts.table.view().present(declared_lhs);
+        const proven_fallback = b.op == .fallback and self.facts.table.view().isOptional(declared_lhs) and
+            self.solver.resolve(lhs) == self.solver.resolve(self.facts.table.view().present(declared_lhs));
         const before_fallback = if (proven_fallback) try self.saveProofState() else null;
         const fallback_effects = if (proven_fallback and self.ctx.kind == .proc) blk: {
             const info = self.facts.funcs[self.ctx.func.?];
@@ -20614,12 +20701,22 @@ const Checker = struct {
                     try self.facts.fallback_bindings.put(self.arena, b.rhs.id, ref);
                 }
                 const handler = b.rhs.kind.block;
-                const exits_payload: ?Type = if (!inferred and failure != null and diverges(handler)) self.facts.table.view().fallbackPayload(lhs) else null;
+                const raw_payload: ?Type = if (inferred or failure == null) null else self.facts.table.view().fallbackPayload(lhs);
+                const fallback_payload: ?Type = if (raw_payload) |payload| blk: {
+                    if (self.facts.table.isOpen(self.solver.resolve(payload)) or payload == .unit) break :blk null;
+                    const unit_result = switch (self.facts.table.desc(payload)) {
+                        .result => |item| item == .unit,
+                        .typed_result => |result| result.item == .unit,
+                        else => false,
+                    };
+                    break :blk if (unit_result) null else payload;
+                } else null;
+                const exits_payload: ?Type = if (!inferred and failure != null and diverges(handler)) raw_payload else null;
                 const value = if (exits_payload) |payload| blk: {
                     _ = try self.divergingBlockValue(handler, .expression, payload);
                     try self.facts.exiting_fallbacks.put(self.arena, b.rhs.id, {});
                     break :blk payload;
-                } else if (diverges(handler)) try self.divergingBlockValue(handler, .expression, null) else try self.blockValue(handler, .expression);
+                } else if (diverges(handler)) try self.divergingBlockValue(handler, .expression, fallback_payload) else try self.blockValueExpected(handler, .expression, fallback_payload);
                 self.facts.types[b.rhs.id] = value;
                 if (inferred) {
                     if (value == .poison) return .poison;
@@ -21857,8 +21954,15 @@ const Checker = struct {
     }
 
     fn builtinRange(self: *Checker, callee: []const u8) bool {
-        return std.mem.eql(u8, callee, "range") and !self.moduleFuncs().contains(callee) and
-            !self.module_types[self.module].contains(callee) and self.lookup(callee) == null;
+        if (!std.mem.eql(u8, callee, "range") or self.moduleFuncs().contains(callee) or
+            self.module_types[self.module].contains(callee)) return false;
+        const binding = self.lookup(callee) orelse return true;
+        if (binding.ref == .callable or binding.poly != null) return false;
+        if (binding.ty == .pure_handle or self.facts.table.isOpen(binding.ty)) return false;
+        return switch (self.facts.table.desc(binding.ty)) {
+            .callable, .module_callable, .function_ref => false,
+            else => true,
+        };
     }
 
     fn checkForRange(self: *Checker, stmt: *const ast.Stmt, expression: *const ast.Expr, call: anytype) error{OutOfMemory}!void {
@@ -23242,6 +23346,7 @@ const Checker = struct {
         if (site == .parameter and view.desc(self.solver.resolve(want)) == .variable) try self.allowDeclarationValue(arg);
         const expected = if (context or call_result or checked_handle or closed_callable or want == .pure_handle) want else null;
         const actual = if (site == .grouped_block_tail) try self.checkOperandExpected(arg, expected) else try self.checkExprExpected(arg, expected);
+        if (try self.deferRecordArgument(want, actual, arg.span)) return actual;
         if (site == .parameter and self.facts.table.isOpen(want)) {
             const current = self.facts.table.view();
             if (current.isOptional(want)) {
@@ -25028,14 +25133,19 @@ const Checker = struct {
                 try self.rejectSlicePathOperand(.int, call.span);
                 return .poison;
             }
-            if (requirement.selection == .field and requirement.selection.field.access == .read and self.facts.table.view().isRecord(receiver) and
-                self.facts.table.view().field(receiver, requirement.selection.field.name) == null)
-            {
+            if (requirement.selection == .field and requirement.selection.field.access == .read and receiver != .erased_record) record_copy: {
+                const view = self.facts.table.view();
+                const record = view.isRecord(receiver);
+                if (record and view.field(receiver, requirement.selection.field.name) != null) break :record_copy;
                 // A record copy that adds a field is valid; only same-shape
                 // copies are modelled, so the application is refused.
                 for (info.callOperators()) |operator| {
                     if (operator != .store or operator.store.kind != .record_copy or
                         self.solver.resolve(operator.store.destination) != self.solver.resolve(requirement.types.field_type)) continue;
+                    if (!record) {
+                        try self.mismatch(call.span, .erased_record, receiver);
+                        return .poison;
+                    }
                     try self.unsupported(call.span, "an inferred record copy that adds a field");
                     return .poison;
                 }
@@ -26058,6 +26168,31 @@ const Checker = struct {
         return self.facts.funcs[function].signature != .active;
     }
 
+    fn deferRecordArgument(self: *Checker, want: Type, actual: Type, span: Span) error{OutOfMemory}!bool {
+        const function = self.ctx.func orelse return false;
+        const info = &self.facts.funcs[function];
+        if (info.signature != .active or !self.facts.table.isOpen(actual)) return false;
+        const view = self.facts.table.view();
+        const record = if (want == .erased_record)
+            actual
+        else if (view.isList(want) and view.item(want) == .erased_record and view.isList(actual))
+            view.item(actual)
+        else
+            return false;
+        for (info.projection_requirements.items) |requirement| {
+            if (requirement.selection != .field or self.solver.resolve(requirement.types.receiver) != self.solver.resolve(record)) continue;
+            for (info.operator_requirements.items) |operator| {
+                if (operator != .store or operator.store.kind != .record_copy or
+                    self.solver.resolve(operator.store.destination) != self.solver.resolve(requirement.types.field_type)) continue;
+                try info.operator_requirements.append(self.arena, .{ .store = .{
+                    .destination = want, .value = actual, .span = span, .kind = .record_argument,
+                } });
+                return true;
+            }
+        }
+        return false;
+    }
+
     fn recordNullableStore(self: *Checker, store: StoreRequirement) error{OutOfMemory}!bool {
         const function = self.ctx.func orelse return false;
         const info = &self.facts.funcs[function];
@@ -26103,6 +26238,7 @@ const Checker = struct {
         const view = self.facts.table.view();
         if (view.assignable(store.value, store.destination)) return true;
         switch (store.kind) {
+            .record_argument => try self.mismatch(at, store.destination, store.value),
             .unsigned_local => {
                 if (store.value == .int) return true;
                 const message = try self.diags.fmt("callable application requirement failed: operation requires Int, found {s}", .{try self.typeName(store.value)});

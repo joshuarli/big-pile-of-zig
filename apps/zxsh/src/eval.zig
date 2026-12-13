@@ -53,6 +53,9 @@ const digest_lib = @import("digest");
 const host_dns = @import("host_dns.zig");
 const test_mock = @import("test_mock.zig");
 const test_linux_fake = @import("test_linux_fake.zig");
+const linux_storage_candidates = @import("linux_storage_candidates.zig");
+const test_linux_storage = @import("test_linux_storage.zig");
+const test_unix_fake = @import("test_unix_fake.zig");
 const compression = @import("compression.zig");
 const host_ssh = @import("host_ssh.zig");
 const ssh_client = @import("ssh_client.zig");
@@ -250,6 +253,7 @@ pub const Host = struct {
     test_failure: ?*std.Io.Writer = null,
     /// The `linux` test fake a native test passed to this nested script.
     linux_fake: ?test_linux_fake.Fake = null,
+    unix_fake: ?test_unix_fake.Fake = null,
 };
 
 pub const preparation_observation_env = "ZXSH_TEST_PREPARATION_OBSERVATION";
@@ -2190,6 +2194,7 @@ const Machine = struct {
     test_mocks: test_mock.Registry(Slot) = .{},
     net_jobs: NetJobs = .{},
     linux_fake: ?test_linux_fake.Fake = null,
+    unix_fake: ?test_unix_fake.Fake = null,
 
     /// Releases every value still held, by any frame or global.
     fn activeEnv(self: *Machine) *const std.process.Environ.Map {
@@ -8843,11 +8848,12 @@ const Machine = struct {
         return null;
     }
 
-    /// `test.linux_fake`: settings in key order, as XSH reads them; a rejected
-    /// one leaves the installed fake unchanged.
-    fn installLinuxFake(self: *Machine, args: HostOperands, span: u32) Error!Slot {
-        const kind = "test-linux-fake";
-        var fake: test_linux_fake.Fake = .{};
+    fn installHostFake(self: *Machine, call: host_api.Call, args: HostOperands, span: u32) Error!Slot {
+        const linux = call == .test_linux_fake;
+        const module = if (linux) "linux" else "unix";
+        const kind = if (linux) "test-linux-fake" else "test-unix-fake";
+        var linux_fake: test_linux_fake.Fake = .{};
+        var unix_fake: test_unix_fake.Fake = .{};
         if (args.get(1)) |settings| {
             const record = settings.record;
             const sorted = try self.heap.alloc(usize, record.names.len);
@@ -8865,30 +8871,37 @@ const Machine = struct {
                     .str => |text| text.bytes,
                     .path => |path| path.bytes,
                     .int => |number| try std.fmt.allocPrint(self.arena, "{d}", .{number}),
-                    else => return self.failureValue(try std.fmt.allocPrint(self.arena, "linux fake setting `{s}` must be Str, Int, or Path, found {s}", .{ key, slotTypeName(value) }), kind, span),
+                    else => return self.failureValue(try std.fmt.allocPrint(self.arena, "{s} fake setting `{s}` must be Str, Int, or Path, found {s}", .{ module, key, slotTypeName(value) }), kind, span),
                 };
-                if (try fake.set(self.arena, key, text)) |message| return self.failureValue(message, kind, span);
+                const rejected = if (linux)
+                    try linux_fake.set(self.arena, key, text)
+                else
+                    try unix_fake.set(self.arena, self.host.io, key, text);
+                if (rejected) |message| return self.failureValue(message, kind, span);
             }
         }
-        self.linux_fake = fake;
+        if (linux) self.linux_fake = linux_fake else self.unix_fake = unix_fake;
         return self.successValue(.unit);
     }
 
     /// Appends one line to the fake's `log` file, creating its parent
     /// directories; a failure stops the script, as in XSH.
     fn linuxFakeLog(self: *Machine, fake: *const test_linux_fake.Fake, op: []const u8, fields: []const test_linux_fake.Field, span: u32) (Error || error{Failed})!void {
-        const path = fake.get("log") orelse return;
+        return self.appendFakeLog(fake.get("log") orelse return, "linux-fake-log", op, fields, span);
+    }
+
+    fn appendFakeLog(self: *Machine, path: []const u8, kind: []const u8, op: []const u8, fields: []const test_linux_fake.Field, span: u32) (Error || error{Failed})!void {
         const line = try test_linux_fake.logLine(self.heap, op, fields);
         defer self.heap.free(line);
         if (std.fs.path.dirname(path)) |parent| {
             const made = try makeDirectory(self.heap, parent, true);
-            if (made != .SUCCESS) return self.linuxFakeLogFailure(made, span);
+            if (made != .SUCCESS) return self.fakeLogFailure(kind, made, span);
         }
         const name = try self.heap.dupeSentinel(u8, path, 0);
         defer self.heap.free(name);
         const fd = switch (hostOpen(name, .{ .ACCMODE = .WRONLY, .CREAT = true, .APPEND = true, .CLOEXEC = true }, 0o666)) {
             .fd => |fd| fd,
-            .errno => |code| return self.linuxFakeLogFailure(code, span),
+            .errno => |code| return self.fakeLogFailure(kind, code, span),
         };
         defer _ = std.c.close(fd);
         var written: usize = 0;
@@ -8896,18 +8909,87 @@ const Machine = struct {
             const count = std.c.write(fd, line[written..].ptr, line.len - written);
             const code = std.posix.errno(count);
             if (code == .INTR) continue;
-            if (code != .SUCCESS) return self.linuxFakeLogFailure(code, span);
+            if (code != .SUCCESS) return self.fakeLogFailure(kind, code, span);
             written += @intCast(count);
         }
     }
 
-    fn linuxFakeLogFailure(self: *Machine, code: std.posix.E, span: u32) (Error || error{Failed}) {
-        return self.fail(.{ .runtime_error = .{ .kind = "linux-fake-log", .message = try osErrorMessage(self.arena, code), .span = span } });
+    fn fakeLogFailure(self: *Machine, kind: []const u8, code: std.posix.E, span: u32) (Error || error{Failed}) {
+        return self.fail(.{ .runtime_error = .{ .kind = kind, .message = try osErrorMessage(self.arena, code), .span = span } });
+    }
+
+    fn appendTestFakeArgs(self: *Machine, argv: *std.ArrayList([]const u8), module: []const u8, keys: []const []const u8, values: []const ?[]const u8) Error!void {
+        try argv.appendSlice(self.heap, &.{ "--fake", module });
+        for (keys, values) |key, setting| {
+            const text = setting orelse continue;
+            const word = try std.fmt.allocPrint(self.arena, "{s}.{s}={s}", .{ module, key, text });
+            try argv.appendSlice(self.heap, &.{ "--fake", word });
+        }
+    }
+
+    fn unixFake(self: *const Machine) ?*const test_unix_fake.Fake {
+        if (self.unix_fake) |*fake| return fake;
+        if (self.host.unix_fake) |*fake| return fake;
+        return null;
+    }
+
+    fn unixFakeCall(self: *Machine, fake: *const test_unix_fake.Fake, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!?Slot {
+        switch (call) {
+            .unix_id => {
+                try self.unixFakeLog(fake, "id", &.{}, span);
+                const view: ir.types.View = .{ .descs = self.p.types };
+                const fields = view.desc(view.desc(result_type).result).record;
+                const group_fields = view.desc(view.desc(fields[3].ty).list).record;
+                const zero: Slot = .{ .int = 0 };
+                const group: Slot = .{ .record = try self.newRecord(group_fields, &.{ zero, staticText("root") }) };
+                defer self.release(group);
+                const groups: Slot = .{ .list = try self.newList(&.{&.{group}}, 0) };
+                defer self.release(groups);
+                const supplementary: Slot = .{ .list = try self.newList(&.{&.{zero}}, 0) };
+                defer self.release(supplementary);
+                return try self.rootObservationRecord(result_type, &.{ zero, zero, zero, groups, supplementary, zero });
+            },
+            .unix_set_hostname => {
+                try self.unixFakeLog(fake, "set_hostname", &.{.{ .name = "hostname", .value = .{ .text = args.get(0).?.str.bytes } }}, span);
+                return try self.successValue(.unit);
+            },
+            .unix_uptime_seconds => {
+                if (fake.replay != null)
+                    return try self.failureValue("this unix entry is not covered by the replay and would reach the host", "unix-fake-replay", span);
+                return null;
+            },
+            .unix_tty => {
+                const tty = fake.get("tty") orelse "/dev/tty";
+                try self.unixFakeLog(fake, "tty", &.{.{ .name = "tty", .value = .{ .text = tty } }}, span);
+                return try self.successValue(try self.ownStr(try self.heap.dupe(u8, tty)));
+            },
+            .unix_tty_attrs, .unix_set_tty_attrs => {
+                const get = call == .unix_tty_attrs;
+                var number: [24]u8 = undefined;
+                const fd = std.fmt.bufPrint(&number, "{d}", .{args.optionalInt(if (get) 0 else 1) orelse 0}) catch unreachable;
+                try self.unixFakeLog(fake, call.signature().name, &.{.{ .name = "fd", .value = .{ .text = fd } }}, span);
+                if (!get) return try self.successValue(.unit);
+                const chars: Slot = .{ .list = try self.newList(&.{}, 0) };
+                defer self.release(chars);
+                const zero: Slot = .{ .int = 0 };
+                const off: Slot = .{ .boolean = false };
+                return try self.rootObservationRecord(result_type, &.{ zero, chars, off, off, zero, zero, zero, zero, zero, zero, .{ .boolean = true } });
+            },
+            else => return null,
+        }
+    }
+
+    fn unixFakeLog(self: *Machine, fake: *const test_unix_fake.Fake, op: []const u8, fields: []const test_linux_fake.Field, span: u32) (Error || error{Failed})!void {
+        if (fake.replay) |replay| {
+            if (try replay.step(self.arena, op, fields)) |message|
+                return self.fail(.{ .runtime_error = .{ .kind = "unix-fake-replay", .message = message, .span = span } });
+        }
+        if (fake.get("log")) |path| try self.appendFakeLog(path, "unix-fake-log", op, fields, span);
     }
 
     /// The answer of a `linux` call the installed fake serves, or null for a
     /// call that still reaches the host.
-    fn linuxFakeCall(self: *Machine, fake: *const test_linux_fake.Fake, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!?Slot {
+    fn linuxFakeCall(self: *Machine, scratch: std.mem.Allocator, fake: *const test_linux_fake.Fake, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!?Slot {
         const F = test_linux_fake;
         const literal = struct {
             fn str(text: []const u8) Slot {
@@ -8916,6 +8998,37 @@ const Machine = struct {
         }.str;
         var buffer: [24]u8 = undefined;
         switch (call) {
+            .linux_umount, .linux_blockdev_info, .linux_blockdev_set_read_only, .linux_blockdev_flush,
+            .linux_blockdev_reread_partition_table, .linux_fstrim, .linux_fsfreeze, .linux_block_signatures,
+            .linux_wipe_block_signatures,
+            => return self.fail(.{ .runtime_error = .{ .kind = "linux-fake-unsupported", .message = "this block operation has no Linux fake implementation", .span = span } }),
+            .linux_mount, .linux_mount_all, .linux_umount_all, .linux_swapon_all, .linux_swapoff_all,
+            .linux_write_device, .linux_read_device, .linux_sysctl_load_dirs,
+            .linux_rfkill_block, .linux_rfkill_unblock, .linux_loop_attach, .linux_loop_detach,
+            .linux_mkswap, .linux_swapon, .linux_swapoff, .linux_blkid, .linux_fsck,
+            => return try self.linuxFakeDevice(scratch, fake, call, args, result_type, span),
+            .linux_block_devices, .linux_rfkill_list, .linux_loop_list, .linux_uevent_stream =>
+                return try self.linuxFakeDeviceStream(fake, call, result_type, span),
+            .linux_netlink_open, .linux_netlink_request, .linux_netlink_route_request, .linux_genl_family_id, .linux_recvfrom, .linux_setsockopt_int, .linux_set_socket_timeout, .linux_network_dump => {
+                if (fake.get("network_replay") != null and builtin.os.tag != .linux)
+                    return try self.failureValue("network replay is Linux-only", "linux-netlink-replay", span);
+                if (call != .linux_network_dump or fake.get("network_replay") != null) return null;
+                try self.linuxFakeLog(fake, "network_dump", &.{}, span);
+                return try self.linuxFakeNetworkDump(result_type);
+            },
+            .linux_link_up, .linux_link_down, .linux_flush_ipv4_addresses, .linux_set_ipv4_address, .linux_add_default_ipv4_route, .linux_del_default_ipv4_route => {
+                const signature = call.signature();
+                var fields: [3]F.Field = undefined;
+                for (signature.params, fields[0..signature.params.len], 0..) |param, *field, index| {
+                    field.* = .{
+                        .name = if (call == .linux_link_down or call == .linux_flush_ipv4_addresses) "iface" else param.name,
+                        .value = .{ .text = if (args.get(index)) |entry| entry.str.bytes else "" },
+                    };
+                }
+                try self.linuxFakeLog(fake, signature.name, fields[0..signature.params.len], span);
+                return try self.successValue(.unit);
+            },
+            .linux_namespaces, .linux_run_in_namespaces, .linux_run_confined => return try self.failureValue("namespace and confinement operations have no Linux fake implementation", "linux-fake-unsupported", span),
             .linux_posix_semaphore_value, .linux_posix_message_queue_messages, .linux_system_v_semaphore_element => return try self.failureValue(F.ipc_observation.message, F.ipc_observation.kind, span),
             .linux_file_attrs => {
                 const flags = switch (F.fileAttrsFlags(fake)) {
@@ -9145,6 +9258,333 @@ const Machine = struct {
         const stream = try self.heap.create(StreamCursor);
         stream.* = .{ .refs = 1, .origin = span, .source = .{ .directory_snapshot = .{ .entries = records } } };
         return self.successValue(.{ .stream = stream });
+    }
+
+    fn linuxFakeDevice(self: *Machine, scratch: std.mem.Allocator, fake: *const test_linux_fake.Fake, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
+        const signature = call.signature();
+        var fields: [4]test_linux_fake.Field = undefined;
+        var loop_device: []const u8 = "/dev/loop0";
+        for (signature.params, fields[0..signature.params.len], 0..) |param, *field, index| {
+            const value = args.get(index);
+            const text: []const u8 = switch (param.arg) {
+                .path, .optional_path => if (value) |entry| entry.path.bytes else if (call == .linux_loop_attach) loop_device else "",
+                .str => if (value) |entry| entry.str.bytes else "",
+                .int => try std.fmt.allocPrint(scratch, "{d}", .{if (value) |entry| entry.int else @as(i64, -1)}),
+                .bool => if (value != null and value.?.boolean) "true" else "false",
+                .path_list, .str_list => blk: {
+                    const list = value orelse break :blk "";
+                    const items = try scratch.alloc([]const u8, list.list.items.items.len);
+                    for (list.list.items.items, items) |entry, *text_item|
+                        text_item.* = if (param.arg == .path_list) entry.path.bytes else entry.str.bytes;
+                    break :blk try std.mem.join(scratch, ",", items);
+                },
+                .bytes => {
+                    field.* = .{ .name = param.name, .value = .{ .bytes = value.?.bytes.bytes } };
+                    continue;
+                },
+                else => unreachable,
+            };
+            if (call == .linux_loop_attach and index == 1) loop_device = text;
+            field.* = .{ .name = param.name, .value = .{ .text = text } };
+        }
+        if ((call == .linux_rfkill_block or call == .linux_rfkill_unblock) and args.int(0) < 0)
+            return self.failureValue("id cannot be negative", "linux-rfkill", span);
+        if (call == .linux_read_device) {
+            const count = args.int(2);
+            if (count < 0 or count > 1024 * 1024)
+                return self.failureValue("bytes must be between 0 and 1048576 under the linux fake", "linux-read-device", span);
+            const data = try scratch.alloc(u8, @intCast(count));
+            @memset(data, 0);
+            const dest = try self.hostPath(scratch, args.path(1));
+            std.Io.Dir.cwd().writeFile(self.host.io, .{ .sub_path = dest, .data = data }) catch |err|
+                return self.stdinFailureAs(err, "linux-read-device", span);
+        }
+        try self.linuxFakeLog(fake, signature.name, fields[0..signature.params.len], span);
+        return switch (call) {
+            .linux_loop_attach => self.successValue(try self.ownPath(try self.heap.dupe(u8, loop_device))),
+            .linux_blkid => self.rootObservationRecord(result_type, &.{
+                staticText("rootfs"), staticText("00000000-0000-0000-0000-000000000002"), staticText("gpt"), staticText("ext4"), staticText("00000000-0000-0000-0000-000000000001"),
+            }),
+            .linux_fsck => blk: {
+                const empty: Slot = .{ .list = try self.newList(&.{}, 0) };
+                defer self.release(empty);
+                break :blk self.rootObservationRecord(result_type, &.{ empty, .{ .int = 0 } });
+            },
+            else => self.successValue(.unit),
+        };
+    }
+
+    fn linuxFakeDeviceStream(self: *Machine, fake: *const test_linux_fake.Fake, call: host_api.Call, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
+        try self.linuxFakeLog(fake, call.signature().name, &.{}, span);
+        const fields = self.streamRecordFields(result_type);
+        const zero: Slot = .{ .int = 0 };
+        const off: Slot = .{ .boolean = false };
+        switch (call) {
+            .linux_rfkill_list => {
+                const row: Slot = .{ .record = try self.newRecord(fields, &.{ off, zero, staticText("phy0"), off, staticText("wlan") }) };
+                defer self.release(row);
+                return self.linuxFakeStream(&.{row}, span);
+            },
+            .linux_loop_list => {
+                const row: Slot = .{ .record = try self.newRecord(fields, &.{ staticPath("/dev/loop0"), staticPath("/tmp/disk.img"), zero, zero }) };
+                defer self.release(row);
+                return self.linuxFakeStream(&.{row}, span);
+            },
+            .linux_block_devices => {
+                const empty: Slot = .{ .list = try self.newList(&.{}, 0) };
+                defer self.release(empty);
+                const partitions: Slot = .{ .list = try self.newList(&.{&.{staticPath("/dev/vdb1")}}, 0) };
+                defer self.release(partitions);
+                const sector_size: Slot = .{ .int = 512 };
+                const sectors: Slot = .{ .int = 262144 };
+                const size: Slot = .{ .int = 128 * 1024 * 1024 };
+                const a: Slot = .{ .record = try self.newRecord(fields, &.{ staticText("vda"), off, empty, staticPath("/dev/vda"), off, off, sector_size, sectors, size }) };
+                defer self.release(a);
+                const b: Slot = .{ .record = try self.newRecord(fields, &.{ staticText("vdb"), .{ .boolean = true }, partitions, staticPath("/dev/vdb"), off, off, sector_size, sectors, size }) };
+                defer self.release(b);
+                return self.linuxFakeStream(&.{ a, b }, span);
+            },
+            .linux_uevent_stream => {
+                const view: ir.types.View = .{ .descs = self.p.types };
+                const env_fields = view.desc(view.desc(fields[3].ty).list).record;
+                const values = [_][2][]const u8{ .{ "ACTION", "add" }, .{ "SUBSYSTEM", "block" }, .{ "DEVNAME", "sda" }, .{ "DEVPATH", "/devices/virtual/block/sda" } };
+                var entries: [values.len]Slot = @splat(.none);
+                defer for (entries) |entry| self.release(entry);
+                for (values, &entries) |pair, *entry|
+                    entry.* = .{ .record = try self.newRecord(env_fields, &.{ staticText(pair[0]), staticText(pair[1]) }) };
+                const env: Slot = .{ .list = try self.newList(&.{&entries}, 0) };
+                defer self.release(env);
+                const row: Slot = .{ .record = try self.newRecord(fields, &.{ staticText("add"), staticText("sda"), staticText("/devices/virtual/block/sda"), env, staticText("block") }) };
+                defer self.release(row);
+                return self.linuxFakeStream(&.{row}, span);
+            },
+            else => unreachable,
+        }
+    }
+
+    fn staticPath(path: []const u8) Slot {
+        return .{ .path = .{ .bytes = path, .obj = null } };
+    }
+
+    fn linuxFakeNetworkDump(self: *Machine, result_type: ir.Type) Error!Slot {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(result_type).result).record;
+        const empty: Slot = .{ .list = try self.newList(&.{}, 0) };
+        defer self.release(empty);
+        const address_fields = view.desc(view.desc(fields[0].ty).list).record;
+        const address: Slot = .{ .record = try self.newRecord(address_fields, &.{
+            staticText("192.0.2.10"),
+            empty,
+            staticText("192.0.2.255"),
+            staticText("inet"),
+            .{ .int = 0 },
+            .{ .int = 2 },
+            staticText("eth0"),
+            staticText("192.0.2.10"),
+            .{ .int = 4_294_967_295 },
+            .{ .int = 24 },
+            .{ .int = 0 },
+            .{ .int = 4_294_967_295 },
+        }) };
+        defer self.release(address);
+        const addresses: Slot = .{ .list = try self.newList(&.{&.{address}}, 0) };
+        defer self.release(addresses);
+        const link_fields = view.desc(view.desc(fields[3].ty).list).record;
+        const link: Slot = .{ .record = try self.newRecord(link_fields, &.{
+            .{ .bytes = .{ .bytes = "\x02\x00\x00\x00\x00\x01", .obj = null } },
+            empty,
+            .none,
+            .{ .int = 1 },
+            .{ .int = 1 },
+            .{ .int = 2 },
+            .none,
+            .none,
+            .none,
+            .{ .int = 1500 },
+            staticText("eth0"),
+            .{ .bytes = .{ .bytes = "eth0\x00", .obj = null } },
+            .{ .int = 6 },
+            .{ .int = 4096 },
+            .{ .int = 2048 },
+        }) };
+        defer self.release(link);
+        const links: Slot = .{ .list = try self.newList(&.{&.{link}}, 0) };
+        defer self.release(links);
+        const route_fields = view.desc(view.desc(fields[4].ty).list).record;
+        const route: Slot = .{ .record = try self.newRecord(route_fields, &.{
+            empty,
+            staticText("0.0.0.0"),
+            .{ .int = 0 },
+            staticText("inet"),
+            .{ .int = 0 },
+            staticText("192.0.2.1"),
+            .none,
+            empty,
+            .{ .int = 2 },
+            .none,
+            .{ .int = 100 },
+            .{ .int = 3 },
+            .{ .int = 1 },
+            .{ .int = 0 },
+            .none,
+            .{ .int = 0 },
+            .{ .int = 254 },
+            .{ .int = 0 },
+        }) };
+        defer self.release(route);
+        const routes: Slot = .{ .list = try self.newList(&.{&.{route}}, 0) };
+        defer self.release(routes);
+        const rule_fields = view.desc(view.desc(fields[5].ty).list).record;
+        const rule: Slot = .{ .record = try self.newRecord(rule_fields, &.{
+            .{ .int = 1 },
+            empty,
+            .none,
+            .{ .int = 0 },
+            staticText("inet"),
+            .{ .int = 0 },
+            .none,
+            .none,
+            .none,
+            .none,
+            .{ .int = 32766 },
+            .none,
+            .{ .int = 0 },
+            .{ .int = 254 },
+        }) };
+        defer self.release(rule);
+        const rules: Slot = .{ .list = try self.newList(&.{&.{rule}}, 0) };
+        defer self.release(rules);
+        return self.rootObservationRecord(result_type, &.{ addresses, .{ .boolean = true }, empty, links, routes, rules, staticText("complete") });
+    }
+
+    fn linuxStorageCandidates(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
+        if (self.linuxFake()) |fake|
+            try self.linuxFakeLog(fake, "storage_candidates", &.{.{ .name = "fd", .value = .{ .text = "" } }}, span);
+        const sys = optionalHostPath(args.get(0), "/sys");
+        const dev = optionalHostPath(args.get(1), "/dev");
+        const found = linux_storage_candidates.list(scratch, self.host.io, sys, dev) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Canceled => return error.Canceled,
+            else => return self.stdinFailureAs(err, "linux-storage-candidates", span),
+        };
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(view.desc(result_type).result).list).record;
+        const entries = try self.newList(&.{}, found.len);
+        defer self.release(.{ .list = entries });
+        for (found) |item| {
+            const scratch_fields: [11]Slot = .{
+                if (item.controller) |path| staticPath(path) else .none,
+                if (item.firmware) |text| staticText(text) else .none,
+                staticText(@tagName(item.kind)),
+                if (item.model) |text| staticText(text) else .none,
+                staticText(item.name),
+                staticPath(item.path),
+                staticText(item.protocol()),
+                if (item.removable) |flag| .{ .boolean = flag } else .none,
+                if (item.rotational) |flag| .{ .boolean = flag } else .none,
+                if (item.serial) |text| staticText(text) else .none,
+                if (item.size_bytes) |size| .{ .int = size } else .none,
+            };
+            var slots: [scratch_fields.len]Slot = @splat(.none);
+            defer for (slots) |slot| self.release(slot);
+            for (&slots, scratch_fields) |*slot, value| slot.* = switch (value) {
+                .str => try self.ownStr(try self.heap.dupe(u8, value.str.bytes)),
+                .path => try self.ownPath(try self.heap.dupe(u8, value.path.bytes)),
+                else => value,
+            };
+            entries.items.appendAssumeCapacity(.{ .record = try self.newRecord(fields, &slots) });
+        }
+        return self.successValue(share(.{ .list = entries }));
+    }
+
+    fn optionalHostPath(value: ?Slot, fallback: []const u8) []const u8 {
+        const slot = value orelse return fallback;
+        return if (slot == .path) slot.path.bytes else fallback;
+    }
+
+    fn linuxStorageCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
+        const fake = self.linuxFake();
+        if (fake) |active| {
+            var number: [24]u8 = undefined;
+            const fd = std.fmt.bufPrint(&number, "{d}", .{args.int(0)}) catch unreachable;
+            try self.linuxFakeLog(active, call.signature().name, &.{.{ .name = "fd", .value = .{ .text = fd } }}, span);
+        }
+        const storage_args = try scratch.alloc(?test_linux_storage.Operand, args.indexes.len);
+        for (storage_args, 0..) |*operand, index| {
+            operand.* = if (args.get(index)) |value| switch (value) {
+                .int => .{ .int = value.int },
+                .str => .{ .str = value.str.bytes },
+                .bytes => .{ .bytes = value.bytes.bytes },
+                .boolean => .{ .boolean = value.boolean },
+                else => unreachable,
+            } else null;
+        }
+        const request = switch (try test_linux_storage.prepare(scratch, call, storage_args)) {
+            .request => |request| request,
+            .failure => |failure| return self.failureValue(failure.message, failure.kind, span),
+        };
+        const active = fake orelse return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span);
+        const fixture = active.get("storage_fixture") orelse
+            return self.failureValue("the linux fake has no storage_fixture; storage commands never reach a descriptor under a fake", "linux-storage-fake", span);
+        const source = std.Io.Dir.cwd().readFileAlloc(self.host.io, fixture, scratch, .limited(64 * 1024 * 1024)) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Canceled => return error.Canceled,
+            else => {
+                const detail = try fileErrorDetail(scratch, err);
+                return self.failureValue(try std.fmt.allocPrint(scratch, "{s}: {s}", .{ fixture, detail.message }), "linux-storage-fake", span);
+            },
+        };
+        if (!std.unicode.utf8ValidateSlice(source))
+            return self.failureValue(try std.fmt.allocPrint(scratch, "{s}: stream did not contain valid UTF-8", .{fixture}), "linux-storage-fake", span);
+        const response = try test_linux_storage.replay(scratch, fixture, source, request);
+        return switch (response) {
+            .failure => |failure| self.failureValue(failure.message, failure.kind, span),
+            .host_error => |host_error| blk: {
+                const message = try std.fmt.allocPrint(scratch, "{s} (os error {d})", .{ std.mem.span(strerror(host_error.number)), host_error.number });
+                const failure = try self.failureValue(message, host_error.kind, span);
+                failure.result_fail.errno = host_error.number;
+                if (host_error.number == @intFromEnum(std.posix.E.NOENT)) failure.result_fail.facets.insert(.not_found);
+                if (host_error.number == @intFromEnum(std.posix.E.TIMEDOUT)) failure.result_fail.facets.insert(.timeout);
+                break :blk failure;
+            },
+            .nvme_namespace_id => |nsid| self.successValue(.{ .int = nsid }),
+            .nvme_admin => |entry| blk: {
+                const data = try self.storageBytes(entry.data);
+                defer self.release(data);
+                break :blk self.rootObservationRecord(result_type, &.{ data, .{ .int = entry.result }, .{ .int = entry.status } });
+            },
+            .sg_io => |entry| blk: {
+                const data = try self.storageBytes(entry.data);
+                defer self.release(data);
+                const sense = try self.storageBytes(entry.sense);
+                defer self.release(sense);
+                break :blk self.rootObservationRecord(result_type, &.{
+                    data, .{ .int = entry.driver_status }, .{ .int = entry.host_status }, .{ .int = entry.resid }, sense, .{ .int = entry.status },
+                });
+            },
+            .ata => |entry| blk: {
+                const data = try self.storageBytes(entry.data);
+                defer self.release(data);
+                const sense = try self.storageBytes(entry.sense);
+                defer self.release(sense);
+                const regs = entry.registers;
+                break :blk self.rootObservationRecord(result_type, &.{
+                    data, .{ .int = regs.device }, .{ .int = regs.@"error" }, .{ .int = regs.lba_high }, .{ .int = regs.lba_low },
+                    .{ .int = regs.lba_mid }, .{ .int = regs.sector_count }, sense, .{ .int = regs.status },
+                });
+            },
+            .smart_status => |entry| blk: {
+                const regs = entry.registers;
+                break :blk self.rootObservationRecord(result_type, &.{
+                    .{ .int = regs.@"error" }, .{ .int = regs.lba_high }, .{ .int = regs.lba_mid }, .{ .boolean = entry.passed }, .{ .int = regs.status },
+                });
+            },
+        };
+    }
+
+    fn storageBytes(self: *Machine, bytes: []const u8) Error!Slot {
+        const owned = try self.ownStr(try self.heap.dupe(u8, bytes));
+        return .{ .bytes = owned.str };
     }
 
     fn linuxUnavailable(self: *Machine, call: host_api.Call, message: []const u8, kind: []const u8, span: u32) (Error || error{Failed})!Slot {
@@ -10393,12 +10833,13 @@ const Machine = struct {
         var buffer = std.heap.ArenaAllocator.init(self.heap);
         defer buffer.deinit();
         const scratch = buffer.allocator();
-        if (self.linuxFake()) |fake| if (try self.linuxFakeCall(fake, call, args, result_type, span)) |value| return value;
+        if (self.linuxFake()) |fake| if (try self.linuxFakeCall(scratch, fake, call, args, result_type, span)) |value| return value;
+        if (self.unixFake()) |fake| if (try self.unixFakeCall(fake, call, args, result_type, span)) |value| return value;
         switch (call) {
             .process_argv_words => return self.argvWords(args.get(0).?.str.bytes, span),
             .test_mock => return self.installMock(args, span),
             .test_calls => return self.recordedCalls(if (args.get(1)) |op| op.str.bytes else "", result_type),
-            .test_linux_fake => return self.installLinuxFake(args, span),
+            .test_linux_fake, .test_unix_fake => return self.installHostFake(call, args, span),
             .archive_compress, .archive_decompress, .archive_decompress_bytes => return self.archiveCodecCall(call, args, result_type, scratch, span),
             .path_with_ext => return self.ownPath(try withExtension(self.heap, args.path(0), args.get(1).?.str.bytes)),
             .path_ext => {
@@ -11049,8 +11490,41 @@ const Machine = struct {
                 return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span);
             },
             .linux_posix_semaphore_value, .linux_posix_message_queue_messages, .linux_system_v_semaphore_element => return self.linuxUnavailable(call, "Linux IPC observation requires Linux", "unsupported-platform", span),
+            .linux_storage_candidates => return self.linuxStorageCandidates(scratch, args, result_type, span),
+            .linux_sg_io, .linux_sg_io_command, .linux_ata_identify, .linux_ata_smart_read_data,
+            .linux_ata_smart_read_thresholds, .linux_ata_smart_read_log, .linux_ata_smart_status,
+            .linux_ata_smart_enable, .linux_ata_smart_disable, .linux_ata_smart_start_self_test,
+            .linux_nvme_namespace_id, .linux_nvme_admin, .linux_nvme_admin_command,
+            .linux_nvme_identify_controller, .linux_nvme_identify_namespace, .linux_nvme_log_page,
+            .linux_nvme_get_feature, .linux_nvme_set_feature,
+            => return self.linuxStorageCall(scratch, call, args, result_type, span),
+            .linux_network_dump, .linux_link_up, .linux_link_down, .linux_flush_ipv4_addresses, .linux_set_ipv4_address, .linux_add_default_ipv4_route, .linux_del_default_ipv4_route, .linux_namespaces => return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span),
+            .linux_privileges, .linux_set_capabilities, .linux_drop_bounding_capability, .linux_set_ambient_capability,
+            .linux_set_securebits, .linux_set_no_new_privs, .linux_set_keep_capabilities, .linux_set_parent_death_signal, .linux_set_ptracer,
+            => {
+                if (comptime builtin.os.tag == .linux) return self.linuxUnavailable(call, "", "linux-privileges", span);
+                return self.hostFailure("linux-privileges", null, .NOSYS, span);
+            },
+            .linux_umount, .linux_blockdev_info, .linux_blockdev_set_read_only, .linux_blockdev_flush,
+            .linux_blockdev_reread_partition_table, .linux_fstrim, .linux_fsfreeze, .linux_block_signatures, .linux_wipe_block_signatures,
+            .linux_mount, .linux_mount_all, .linux_umount_all, .linux_swapon_all, .linux_swapoff_all,
+            .linux_write_device, .linux_read_device, .linux_sysctl_load_dirs, .linux_rfkill_block, .linux_rfkill_unblock,
+            .linux_loop_attach, .linux_loop_detach, .linux_mkswap, .linux_swapon, .linux_swapoff, .linux_blkid, .linux_fsck,
+            .linux_block_devices, .linux_rfkill_list, .linux_loop_list, .linux_uevent_stream,
+            => return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span),
             .linux_sample => return self.linuxUnavailable(call, "Linux sampling requires Linux", "linux-unsupported", span),
             .linux_run_in_namespaces => return self.runInNamespaces(scratch, args, span),
+            .linux_run_confined => {
+                for (1..3) |index| {
+                    const list = args.get(index) orelse continue;
+                    for (list.list.items.items) |item| {
+                        if (item == .fs_root and item.fs_root.root == null)
+                            return self.processErrorValue("root handle is not active", "confinement", span);
+                    }
+                }
+                if (comptime builtin.os.tag == .linux) return self.linuxUnavailable(call, "", "unsupported-platform", span);
+                return self.processErrorValue("confinement is only available on Linux", "unsupported-platform", span);
+            },
             .hash_md5, .hash_sha1, .hash_sha256, .hash_sha512, .bytes_md5, .bytes_sha1, .bytes_sha256, .bytes_sha512 => {
                 const algorithm: digest_lib.hash.Algorithm = switch (call) {
                     .hash_md5, .bytes_md5 => .md5,
@@ -11113,9 +11587,17 @@ const Machine = struct {
                 for (linux_net_constants.constants, &values) |constant, *value| value.* = .{ .int = constant.value };
                 return .{ .record = try self.newRecord(view.desc(result_type).record, &values) };
             },
-            .linux_socket, .linux_bind, .linux_listen, .linux_connect, .linux_sendto, .linux_shutdown, .linux_getsockname, .linux_accept => {
+            .linux_socket, .linux_bind, .linux_listen, .linux_connect, .linux_sendto, .linux_shutdown, .linux_getsockname, .linux_accept, .linux_recvfrom, .linux_getpeername, .linux_setsockopt_int, .linux_getsockopt_int, .linux_setsockopt_bytes, .linux_getsockopt_bytes, .linux_set_socket_timeout, .linux_netlink_open, .linux_netlink_request, .linux_netlink_route_request, .linux_genl_family_id, .linux_ioctl => {
                 const name = call.signature().name;
-                const message = try std.fmt.allocPrint(scratch, "linux-{s} requires Linux", .{name});
+                const operation = switch (call) {
+                    .linux_setsockopt_int, .linux_setsockopt_bytes => "setsockopt",
+                    .linux_getsockopt_int, .linux_getsockopt_bytes => "getsockopt",
+                    else => name,
+                };
+                var label: [32]u8 = undefined;
+                const canonical = label[0..operation.len];
+                for (canonical, operation) |*output, byte| output.* = if (byte == '_') '-' else byte;
+                const message = try std.fmt.allocPrint(scratch, "linux-{s} requires Linux", .{canonical});
                 return self.linuxUnavailable(call, message, "unsupported", span);
             },
             .unix_tty => {
@@ -11340,7 +11822,7 @@ const Machine = struct {
             },
             .unix_exec, .unix_exec_env => {
                 const result = try self.execCommand(scratch, call, args, span);
-                result.result_fail.origin = null;
+                if (result == .result_fail) result.result_fail.origin = null;
                 return result;
             },
             .process_which => {
@@ -11992,12 +12474,28 @@ const Machine = struct {
             _ = std.c.sigaddset(&blocked, @enumFromInt(number));
         };
 
-        const cwd = if (plan[2] == .path) try self.hostPath(scratch, plan[2].path.bytes) else try scratch.dupeSentinel(u8, self.cwd, 0);
         const target = commandWord(plan[0]);
+        const words = plan[1].list.items.items;
+        if (self.unixFake()) |fake| {
+            if (words.len == 0) return self.propagate("argv-empty", "argv must include argv[0], the child program name", span);
+            const command = try lossyUtf8(scratch, target);
+            var display: std.Io.Writer.Allocating = .init(scratch);
+            try display.writer.writeAll(command);
+            for (words[1..]) |word| {
+                try display.writer.writeByte(' ');
+                try display.writer.writeAll(try lossyUtf8(scratch, commandWord(word)));
+            }
+            try self.unixFakeLog(fake, "exec_env", &.{
+                .{ .name = "command", .value = .{ .text = command } },
+                .{ .name = "argv", .value = .{ .text = display.written() } },
+                .{ .name = "argv0", .value = .{ .text = argv0 orelse "" } },
+            }, span);
+            return self.successValue(.unit);
+        }
+        const cwd = if (plan[2] == .path) try self.hostPath(scratch, plan[2].path.bytes) else try scratch.dupeSentinel(u8, self.cwd, 0);
         const resolution = try self.resolveExec(scratch, cwd, target, path);
         const executable = if (resolution == .path) resolution.path else return self.execResolutionFailure(scratch, resolution, target, span);
 
-        const words = plan[1].list.items.items;
         if (words.len == 0) return self.propagate("argv-empty", "argv must include argv[0], the child program name", span);
         const argv = try scratch.allocSentinel(?[*:0]const u8, words.len + 1, null);
         argv[0] = "/bin/sh";
@@ -20199,11 +20697,12 @@ const Machine = struct {
             return self.storeFallibleError(s, inst, "test-run-xsh", "failed to write the script");
         var argv: std.ArrayList([]const u8) = .empty;
         defer argv.deinit(self.heap);
-        if (self.linuxFake()) |fake| {
-            try argv.appendSlice(self.heap, &.{ self.host.executable, test_linux_fake.run_command, "--fake", "linux" });
-            for (test_linux_fake.keys, fake.values) |key, setting| if (setting) |text| {
-                try argv.appendSlice(self.heap, &.{ "--fake", try std.fmt.allocPrint(self.arena, "linux.{s}={s}", .{ key, text }) });
-            };
+        const linux_fake = self.linuxFake();
+        const unix_fake = self.unixFake();
+        if (linux_fake != null or unix_fake != null) {
+            try argv.appendSlice(self.heap, &.{ self.host.executable, test_linux_fake.run_command });
+            if (linux_fake) |fake| try self.appendTestFakeArgs(&argv, "linux", &test_linux_fake.keys, &fake.values);
+            if (unix_fake) |fake| try self.appendTestFakeArgs(&argv, "unix", &test_unix_fake.keys, &fake.values);
         } else try argv.append(self.heap, host.xsh_bin);
         const script_index = argv.items.len;
         try argv.appendSlice(self.heap, &.{ path, "--" });

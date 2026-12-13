@@ -5027,6 +5027,30 @@ local/bpoz307/root-mkdir-modes	local:cases/bpoz307/root-mkdir-modes.xsh	[]
 local/bpoz307/require-rel-path-kind	local:cases/bpoz307/require-rel-path-kind.xsh	[]
 local/bpoz307/quoted-shorthand-call	local:cases/bpoz307/quoted-shorthand-call.xsh	[]
 local/bpoz307/path-unknown-field	local:cases/bpoz307/path-unknown-field.xsh	[]
+local/bpoz300-linux-namespaces	local:cases/bpoz300/linux-namespaces.xsh	["--jobs", "1"]	{}	xsht-test
+local/bpoz300-root-write-conditional	local:cases/bpoz300/root-write-conditional.xsh	[]
+local/bpoz300-linux-network	local:cases/bpoz300/linux-network.xsh	["--jobs", "1"]	{}	xsht-test
+local/bpoz300-linux-storage-transport	local:cases/bpoz300/linux-storage-transport.xsh	["--jobs", "1"]	{}	xsht-test
+local/bpoz300-unix-fake-tty	local:cases/bpoz300/unix-fake-tty.xsh	["--jobs", "1"]	{}	xsht-test
+local/bpoz300-linux-device-fake	local:cases/bpoz300/linux-device-fake.xsh	["--jobs", "1"]	{}	xsht-test
+local/bpoz300-linux-storage-candidates	local:cases/bpoz300/linux-storage-candidates.xsh	["--jobs", "1"]	{}	xsht-test
+local/bpoz300-linux-confinement	local:cases/bpoz300/linux-confinement.xsh	["--jobs", "1"]	{}	xsht-test
+local/bpoz300-linux-records	local:cases/bpoz300/linux-records.xsh	[]
+local/bpoz300-root-write-union-refusal	local:cases/bpoz300/root-write-union-refusal.xsh	[]
+local/bpoz300-linux-replay-inputs	local:cases/bpoz300/linux-replay-inputs.xsh	["--jobs", "1"]	{}	xsht-test
+local/bpoz300-unix-fake-inferred-attrs	local:cases/bpoz300/unix-fake-inferred-attrs.xsh	["--jobs", "1"]	{}	xsht-test
+local/bpoz300-linux-network-effects-refusal	local:cases/bpoz300/linux-network-effects-refusal.xsh	[]
+local/bpoz300-linux-ping-nullable-record	local:cases/bpoz300/linux-ping-nullable-record.xsh	[]
+local/bpoz300-nvme-result-record-match	local:cases/bpoz300/nvme-result-record-match.xsh	[]
+local/bpoz300-nvme-result-record-match-negative	local:cases/bpoz300/nvme-result-record-match-negative.xsh	[]
+local/bpoz300-range-local-shadow	local:cases/bpoz300/range-local-shadow.xsh	[]
+local/bpoz300-range-collect-shadow	local:cases/bpoz300/range-collect-shadow.xsh	[]
+local/bpoz300-fallback-block-empty-list	local:cases/bpoz300/fallback-block-empty-list.xsh	[]
+local/bpoz300-fallback-block-statements	local:cases/bpoz300/fallback-block-statements.xsh	[]
+local/bpoz300-linux-iw-constant-help	local:cases/bpoz300/linux-iw-constant-help.xsh	[]
+local/bpoz300-ethtool-nullable	local:cases/bpoz300/ethtool-nullable.xsh	[]
+local/bpoz300-ethtool-completion	local:cases/bpoz300/ethtool-completion.xsh	[]
+local/bpoz300-ethtool-unit-refusal	local:cases/bpoz300/ethtool-unit-refusal.xsh	[]
 local/bpoz299-env-path-list	local:cases/bpoz299/env-path-list.xsh	[]
 local/bpoz299-process-session-id	local:cases/bpoz299/process-session-id.xsh	[]
 local/bpoz299-process-new-session	local:cases/bpoz299/process-new-session.xsh	[]

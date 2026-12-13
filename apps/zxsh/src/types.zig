@@ -61,6 +61,12 @@ pub const Type = enum(u32) {
     }
 };
 
+pub fn isFilesystemAuthorityUnion(members: []const Type) bool {
+    if (members.len != 2) return false;
+    return std.mem.indexOfScalar(Type, members, .path) != null and
+        std.mem.indexOfScalar(Type, members, .fs_root) != null;
+}
+
 pub const RelativePathProblem = enum { empty, absolute, escapes_start };
 
 pub fn relativePathProblem(path: []const u8) ?RelativePathProblem {
@@ -781,7 +787,7 @@ fn ViewFor(comptime Descriptor: type) type {
                 .@"union" => |members| {
                     if (members.len < 2) return "a union of fewer than two members";
                     for (members, 0..) |m, mi| {
-                        if (!m.isScalar()) return "a union member that is not scalar";
+                        if (!m.isScalar() and !isFilesystemAuthorityUnion(members)) return "a union member that is not scalar";
                         if (std.mem.indexOfScalar(Type, members[0..mi], m) != null) return "a union lists a member twice";
                     }
                 },
@@ -1110,6 +1116,7 @@ fn ViewFor(comptime Descriptor: type) type {
         const wanted = if (target == .optional) self.desc(target.optional) else target;
         if (from == .null and target == .optional) return true;
         if (source == .result and target == .result) {
+            if (target.result == .any and self.assignable(source.result, .any)) return true;
             if (self.desc(target.result) == .optional and self.desc(target.result).optional == source.result) return true;
             if (target.result == .erased_record and self.isRecord(source.result) and !self.containsTypedError(source.result)) return true;
         }
