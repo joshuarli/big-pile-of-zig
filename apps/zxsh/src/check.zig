@@ -7126,7 +7126,7 @@ const Checker = struct {
         switch (ty) {
             .unit, .poison => {},
             .bool => try self.boolStatement(e.span, if (e != value) .{ .grouped_expression = value.span } else .expression),
-            else => try self.ignoredValue(value.span, ty, if (spelling == .postfix_guard) .postfix_guard else .discard_fix),
+            else => try self.ignoredValue(value.span, ty, if (spelling == .postfix_guard) .postfix_guard else if (e.kind == .name) .plain else .discard_fix),
         }
     }
 
@@ -26872,7 +26872,7 @@ const Checker = struct {
             .paren => |inner| inner,
             else => return self.ambiguousGrouping(e, position),
         };
-        if (position == .none and self.ctx.statement_root == e.id and (inner.kind == .name or inner.kind == .if_expr or inner.kind == .if_let_expr)) return;
+        if (position == .none and self.ctx.statement_root == e.id and (unparen(inner).kind == .name or inner.kind == .if_expr or inner.kind == .if_let_expr)) return;
         if (self.grouped_command_target == e.id) return;
         if (parensRequired(inner, position)) return;
         if (inner.kind == .take_stream and position == .postfix and self.followsOperator(e.span.start)) return;
