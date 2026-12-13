@@ -86,6 +86,9 @@ pub const Connection = struct {
         /// Hostname verification still runs. Ignored when `trust` is not
         /// `.none`.
         insecure_no_chain_anchor: bool = false,
+        explicit_anchors: bool = false,
+        admission: ?tls.certificate.Admission = null,
+        offer_tls12: bool = false,
         /// ASCII DNS name for SNI and the DNS-ID check. The caller owns the
         /// bytes and must keep them alive for the connection's lifetime.
         host_name: []const u8,
@@ -125,6 +128,9 @@ pub const Connection = struct {
         try self.inner.init(allocator, io, socket, .{
             .trust = options.trust,
             .insecure_no_chain_anchor = options.insecure_no_chain_anchor,
+            .explicit_anchors = options.explicit_anchors,
+            .admission = options.admission,
+            .offer_tls12 = options.offer_tls12,
             .host_name = options.host_name,
             .now_sec = options.now_sec,
             .alpn = self.alpn_protocols,
@@ -220,6 +226,9 @@ pub const Config = struct {
     /// Test/demo opt-out from chain verification. Hostname verification still
     /// runs. Ignored when `trust` is not `.none`.
     insecure_no_chain_anchor: bool = false,
+    explicit_anchors: bool = false,
+    admission: ?tls.certificate.Admission = null,
+    offer_tls12: bool = false,
     /// The protocols to offer, in preference order. The peer's selection
     /// picks the HTTP adapter. A peer that selects nothing did not use ALPN
     /// (RFC 7301 §3.1); if `http/1.1` was offered, the connector speaks it,
@@ -295,6 +304,9 @@ fn connectorConnect(ptr: *anyopaque, context: transport.Context) anyerror!transp
     wrapped.tls.init(context.gpa, context.io, stream, .{
         .trust = self.config.trust,
         .insecure_no_chain_anchor = self.config.insecure_no_chain_anchor,
+        .explicit_anchors = self.config.explicit_anchors,
+        .admission = self.config.admission,
+        .offer_tls12 = self.config.offer_tls12,
         .host_name = context.url.host,
         .now_sec = self.config.now_sec orelse realSeconds(),
         .alpn = self.config.alpn,

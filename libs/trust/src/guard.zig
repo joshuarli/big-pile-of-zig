@@ -20,6 +20,7 @@ pub const Error = error{
     DanglingPolicySymlink,
     RootUnreadable,
     RootsChanged,
+    CustomBundleChanged,
     NoRoots,
     BlockedSpki,
     VerificationDisabledWithPolicy,
@@ -60,6 +61,9 @@ pub const Environment = struct {
 pub const Options = struct {
     policy_file: []const u8 = "/etc/laputa/trust-policy",
     roots: RootSource = .disabled,
+    /// A caller using its own webpki-compatible verifier supplies the PEM
+    /// it loaded. Admissions must see the same bytes, including the first.
+    verifier_pem: ?[]const u8 = null,
     /// Zig 0.17 has no global environment accessor; the host passes the
     /// values it received from the OS through this field.
     environment: ?Environment = null,
@@ -117,6 +121,7 @@ fn readFile(io: std.Io, alloc: std.mem.Allocator, path: []const u8, limit: usize
     ) catch |err| switch (err) {
         error.OutOfMemory => error.OutOfMemory,
         error.FileNotFound => error.PolicyNotFound,
+        error.StreamTooLong => error.PolicyTooLarge,
         else => error.PolicyUnreadable,
     };
 }
@@ -216,6 +221,10 @@ pub const Guard = struct {
             .scratch = std.heap.ArenaAllocator.init(allocator),
         };
         errdefer guard.deinit();
+        if (options.verifier_pem) |pem| {
+            if (options.roots == .custom) guard.custom_expected = pem;
+            return guard;
+        }
         switch (options.roots) {
             .custom => |path| guard.custom_expected = try readRootFile(
                 io,
@@ -259,7 +268,8 @@ pub const Guard = struct {
             .disabled => {},
             .custom => |path| {
                 const bytes = try readRootFile(guard.io, alloc, path);
-                if (!std.mem.eql(u8, bytes, guard.custom_expected.?)) return error.RootsChanged;
+                if (!std.mem.eql(u8, bytes, guard.custom_expected.?))
+                    return if (guard.options.verifier_pem != null) error.CustomBundleChanged else error.RootsChanged;
                 try root_files.append(alloc, .{ .path = path, .bytes = bytes });
             },
             .system => |config| {
@@ -296,6 +306,30 @@ pub const Guard = struct {
             };
             guard.scratch.deinit();
             guard.scratch = std.heap.ArenaAllocator.init(guard.allocator);
+            if (guard.options.verifier_pem) |pem| {
+                var remaining = pem;
+                for (initial.roots) |file| {
+                    if (!std.mem.startsWith(u8, remaining, file.bytes)) {
+                        guard.failure = error.RootsChanged;
+                        return error.RootsChanged;
+                    }
+                    remaining = remaining[file.bytes.len..];
+                    const rejection = bundle.check(guard.scratch.allocator(), file.bytes) catch |err| {
+                        guard.failure = err;
+                        return err;
+                    };
+                    if (rejection != null) {
+                        guard.failure = error.InvalidCertificate;
+                        return error.InvalidCertificate;
+                    }
+                }
+                if (remaining.len != 0 or initial.roots.len == 0) {
+                    guard.failure = error.RootsChanged;
+                    return error.RootsChanged;
+                }
+                guard.baseline = initial;
+                return initial;
+            }
             for (initial.roots) |file| {
                 bundle.validate(guard.scratch.allocator(), file.bytes) catch |err| {
                     guard.failure = err;

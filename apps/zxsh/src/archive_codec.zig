@@ -485,7 +485,46 @@ pub const Encoder = struct {
         whole: *Whole,
     };
 
-    const Gzip = struct { writer: codecs.gzip.Writer, buffer: codecs.gzip.Writer.Buffer };
+    const Gzip = struct {
+        writer: codecs.gzip.Writer,
+        buffer: codecs.gzip.Writer.Buffer,
+        interface: std.Io.Writer,
+        streaming: bool,
+
+        fn drain(interface: *std.Io.Writer, data: []const []const u8, splat: usize) std.Io.Writer.Error!usize {
+            const self: *Gzip = @alignCast(@fieldParentPtr("interface", interface));
+            if (!self.streaming) {
+                self.streaming = true;
+                self.writer.writer.end = interface.end;
+                interface.end = 0;
+                interface.buffer = &.{};
+            }
+            return self.writer.writer.writeSplat(data, splat);
+        }
+
+        fn finish(self: *Gzip) std.Io.Writer.Error!void {
+            if (self.streaming) return self.writer.finish();
+            const input = self.interface.buffered();
+            if (input.len == 0 or self.writer.options.level != .@"6") {
+                self.writer.writer.end = input.len;
+                return self.writer.finish();
+            }
+
+            const flate = codecs.flate.encode;
+            var bits: flate.BitWriter = .init(&self.buffer.scratch);
+            const inner = &self.writer.inner;
+            inner.finder = .{ .lazy = undefined };
+            flate.lazy.compressMedium(input, &bits, &inner.finder.lazy, &self.buffer.tokens, &inner.emitter) catch return error.WriteFailed;
+            const framing = codecs.gzip.encode;
+            var header: [framing.header_len]u8 = undefined;
+            framing.writeHeader(&header, self.writer.options.level);
+            var trailer: [framing.trailer_len]u8 = undefined;
+            framing.writeTrailer(&trailer, std.hash.Crc32.hash(input), @intCast(input.len));
+            try self.writer.output.writeAll(&header);
+            try self.writer.output.writeAll(self.buffer.scratch[0..bits.pos]);
+            try self.writer.output.writeAll(&trailer);
+        }
+    };
     const Whole = struct { codec: Codec, level: i32, input: std.Io.Writer.Allocating };
 
     /// The message Rust XSH's Encode::new refuses a level with, before
@@ -507,6 +546,11 @@ pub const Encoder = struct {
             .gzip => gzip: {
                 const gzip = try gpa.create(Gzip);
                 gzip.writer.initInPlace(output, &gzip.buffer, .{ .level = @enumFromInt(wanted) });
+                gzip.streaming = false;
+                gzip.interface = .{
+                    .buffer = gzip.writer.writer.buffer,
+                    .vtable = &.{ .drain = Gzip.drain, .flush = std.Io.Writer.noopFlush },
+                };
                 break :gzip .{ .gzip = gzip };
             },
             .xz => .{ .xz = Resumable(codecs.xz.Compress).create(gpa, .{ .lzma = .preset(@intCast(wanted), false) }, output) catch |err| return encoderFailure(err) },
@@ -527,7 +571,7 @@ pub const Encoder = struct {
 
     pub fn writer(e: *Encoder) *std.Io.Writer {
         return switch (e.state) {
-            .gzip => |gzip| &gzip.writer.writer,
+            .gzip => |gzip| &gzip.interface,
             .xz => |xz| &xz.interface,
             .lzma => |lzma| &lzma.interface,
             .whole => |whole| &whole.input.writer,
@@ -537,7 +581,7 @@ pub const Encoder = struct {
     /// Ends the compressed stream and flushes output.
     pub fn finish(e: *Encoder) std.Io.Writer.Error!void {
         switch (e.state) {
-            .gzip => |gzip| try gzip.writer.finish(),
+            .gzip => |gzip| try gzip.finish(),
             .xz => |xz| try xz.finish(),
             .lzma => |lzma| try lzma.finish(),
             .whole => |whole| {
@@ -911,6 +955,32 @@ fn exerciseDecodeAllocation(gpa: Allocator, source: []const u8, dest: []const u8
     try std.testing.expect(result == .ok);
     try dir.deleteFile(io, "decoded");
     try expectNoPendingOutput(dir);
+}
+
+test "gzip preserves the last archive block across flush and streaming boundaries" {
+    const gpa = std.testing.allocator;
+    const limit = codecs.flate.encode.max_block_size;
+    const input = try gpa.alloc(u8, limit + 1);
+    defer gpa.free(input);
+    const decoded = try gpa.alloc(u8, input.len);
+    defer gpa.free(decoded);
+    var prng = std.Random.DefaultPrng.init(1);
+    prng.random().bytes(input);
+    for ([_]usize{ 0, 1, 261, 262, 263, 2048, limit, limit + 1 }) |len| {
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        var encoder = switch (try Encoder.open(gpa, .Gzip, null, &out.writer)) {
+            .ok => |value| value,
+            .failed => return error.TestUnexpectedResult,
+        };
+        defer encoder.deinit();
+        try encoder.writer().writeAll(input[0 .. len / 2]);
+        try encoder.writer().flush();
+        try encoder.writer().writeAll(input[len / 2 .. len]);
+        try encoder.finish();
+        const written = try codecs.gzip.decode.decompress(out.written(), decoded);
+        try std.testing.expectEqualSlices(u8, input[0..len], decoded[0..written]);
+    }
 }
 
 test "archive decompress bounds working memory and discards unpublished output" {

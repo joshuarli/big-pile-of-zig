@@ -297,6 +297,7 @@ pub const Client = struct {
     /// Cipher suites offered in ClientHello. The capability table unless the
     /// caller pins a subset; validated by the record adapter.
     cipher_suites: []const CipherSuite,
+    offer_tls12: bool = false,
     /// Replaces supported_groups. Null uses the hybrid policy's groups and
     /// the present keypairs.
     advertised_groups: ?[]const kex.NamedGroup,
@@ -1079,6 +1080,7 @@ pub const Client = struct {
         self.alpn = alpn;
         self.server_name = host;
         const encoded = try client_hello.encode(out, .{
+            .offer_tls12 = self.offer_tls12,
             .random = random,
             .cipher_suites = self.cipher_suites,
             .public_key = keypairs.x25519.public_key,
@@ -1461,6 +1463,7 @@ pub const Client = struct {
         const kem_share = try prepareRetryStandaloneKem(group, &share_buffer, new_standalone);
         const retry_psk = retryPskOffer(retry.psk);
         const result = try client_hello.encodeRetry(out, .{
+            .offer_tls12 = self.offer_tls12,
             .random = random,
             .cipher_suites = self.cipher_suites,
             .x25519_public_key = keypairs.x25519.public_key,

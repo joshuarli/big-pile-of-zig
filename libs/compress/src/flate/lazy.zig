@@ -144,6 +144,64 @@ pub fn compressBlock(
     return emitter.writeBlockFast(w, tokens, window.sourceSlice(block_start, block_end), sync);
 }
 
+/// Encode one nonempty block using the level-six medium parser of zlib-rs
+/// 0.6.8. The caller supplies fresh block storage and an empty bit writer.
+/// Unlike the streaming encoder, the data block itself terminates the stream.
+pub fn compressMedium(
+    input: []const u8,
+    bits: *encode.BitWriter,
+    finder: *Finder,
+    tokens: *dynamic.TokenList,
+    emitter: *dynamic.BlockWriter,
+) error{BufferTooSmall}!void {
+    assert(input.len > 0);
+    assert(input.len <= encode.max_block_size);
+    assert(bits.pos == 0);
+    assert(bits.bit_count == 0);
+    const window: encode.Window(false) = .{ .dict = &.{}, .source = input };
+    const params: Params = .{ .chain = 128, .lazy = 16, .nice = 128, .good = 8, .min_len = min_match };
+    const base = encode.finder_origin;
+    const lookahead = max_match_len + min_match;
+    finder.clear();
+    tokens.clear();
+    emitter.reset();
+    var at: usize = 0;
+    var restart = false;
+    var indexed: usize = 1;
+    var pending: ?Match = null;
+    while (at < input.len) {
+        const left = input.len - at;
+        var current = pending orelse if (restart or left < min_match) Match{} else
+            longest(false, true, window, finder, at, base, input.len, 0, params);
+        pending = null;
+        const end = at + @max(current.len, 1);
+        const start = if (current.len > 16 * params.lazy) end - 1 else @max(at, indexed);
+        prime(false, window, finder, start, end, base);
+        indexed = end;
+        restart = left > lookahead and input.len - end < lookahead;
+        if (current.len >= min_match and left > lookahead and input.len - end >= min_match) {
+            const next = longest(false, true, window, finder, end, base, input.len, 0, params);
+            const shift = current.len - 1;
+            if (next.len >= min_match and next.len + shift <= 256 and at > next.dist and
+                std.mem.eql(u8, input[at + 1 .. end], input[at + 1 - next.dist .. end - next.dist]))
+            {
+                pending = .{ .len = next.len + shift, .dist = next.dist };
+                current = .{};
+            }
+        }
+        if (current.len == 0) {
+            tokens.addLiteral(input[at]);
+            at += 1;
+        } else {
+            tokens.addMatchLong(current.len, current.dist);
+            at += current.len;
+        }
+    }
+    try emitter.writeBlockFast(bits, tokens, input, true);
+    try bits.finish();
+    bits.target[0] |= 1;
+}
+
 /// Links every position in `[start, end)` with four bytes ahead into the
 /// chains: a preset dictionary's, before the first block.
 pub fn prime(

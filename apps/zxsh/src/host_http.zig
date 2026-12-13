@@ -7,6 +7,7 @@ const std = @import("std");
 const http = @import("http");
 const stdx = @import("stdx");
 const tls = @import("tls");
+const trust = @import("trust");
 const types = @import("types.zig");
 const host_stat = @import("host_stat.zig");
 
@@ -517,6 +518,7 @@ pub const Client = struct {
         if (agent.refs.fetchSub(1, .acq_rel) != 1) return;
         agent.pool.deinit();
         agent.auto_pool.deinit();
+        agent.policy.guard.deinit();
         agent.roots.deinit(self.gpa);
         if (agent.pem) |pem| self.gpa.free(pem);
         if (agent.trust_failure) |message| self.gpa.free(message);
@@ -567,13 +569,20 @@ pub const Client = struct {
         };
         const agent = try self.gpa.create(Agent);
         errdefer self.gpa.destroy(agent);
-        agent.* = .{ .key = key, .pool = undefined, .connector = undefined, .auto_pool = undefined, .auto_connector = undefined };
+        agent.* = .{
+            .key = key,
+            .pool = undefined,
+            .connector = undefined,
+            .auto_pool = undefined,
+            .auto_connector = undefined,
+            .policy = undefined,
+        };
         errdefer {
             agent.roots.deinit(self.gpa);
             if (agent.pem) |pem| self.gpa.free(pem);
             if (agent.trust_failure) |message| self.gpa.free(message);
         }
-        var config: http.tls.client.Config = .{ .alpn = &.{"http/1.1"} };
+        var config: http.tls.client.Config = .{ .alpn = &.{"http/1.1"}, .offer_tls12 = true };
         if (!options.tls_verify) {
             config.insecure_no_chain_anchor = true;
         } else if (options.ca_certificate) |path| {
@@ -592,6 +601,28 @@ pub const Client = struct {
             };
             config.trust = .{ .bundle = &agent.roots };
         }
+        config.explicit_anchors = agent.pem != null;
+        var paths = std.mem.splitScalar(u8, key, 0);
+        _ = paths.next().?;
+        _ = paths.next().?;
+        const custom = paths.next().?;
+        const file = paths.next().?;
+        const dirs = paths.rest();
+        var settings: trust.Options = .{ .verifier_pem = agent.pem };
+        if (agent.pem != null) {
+            settings.roots = if (options.ca_certificate != null) .{ .custom = custom } else .{ .system = .{ .file = file } };
+            settings.environment = .{ .cert_dir = if (options.cert_dir != null) dirs else null };
+        }
+        agent.policy = .{
+            .guard = trust.Guard.init(self.gpa, self.threaded.io(), settings) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => unreachable,
+            },
+            .verify = options.tls_verify,
+            .portable = config.explicit_anchors or @import("builtin").os.tag != .macos,
+        };
+        errdefer agent.policy.guard.deinit();
+        config.admission = .{ .context = &agent.policy, .accepts = TrustPolicy.accepts };
         agent.connector = .init(config);
         config.alpn = &http.tls.client.automatic_alpn;
         agent.auto_connector = .init(config);
@@ -614,6 +645,92 @@ pub const PoolLimits = struct {
 
 const NamedPool = struct { name: []u8, limits: PoolLimits };
 
+const TrustPolicy = struct {
+    guard: trust.Guard,
+    mutex: Io.Mutex = .init,
+    verify: bool,
+    portable: bool = true,
+
+    fn check(self: *TrustPolicy) Error!?Failure {
+        self.mutex.lockUncancelable(self.guard.io);
+        defer self.mutex.unlock(self.guard.io);
+        self.guard.check() catch |err| return switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            error.PolicyTooLarge => trustStore("trust policy exceeds 1 MiB"),
+            error.DanglingPolicySymlink => trustStore("/etc/laputa/trust-policy: policy target does not exist"),
+            error.PolicyUnreadable => trustStore("/etc/laputa/trust-policy: unable to read policy"),
+            error.CustomBundleChanged => trustStore("custom CA bundle changed; recreate the network client"),
+            error.RootsChanged, error.RootUnreadable => trustStore("TLS trust policy or roots changed; recreate the network client"),
+            else => trustStore("malformed Laputa trust policy"),
+        };
+        return null;
+    }
+
+    fn accepts(context: *anyopaque, der: []const u8, anchor: bool) bool {
+        const self: *TrustPolicy = @ptrCast(@alignCast(context));
+        self.mutex.lockUncancelable(self.guard.io);
+        defer self.mutex.unlock(self.guard.io);
+        const admission = self.guard.admit() catch return false;
+        defer admission.complete();
+        if (!anchor or self.portable) {
+            admission.checkChain(der, &.{}, self.verify) catch return false;
+        }
+        admission.finishHandshake() catch return false;
+        return true;
+    }
+};
+
+test "HTTPS policy rejects blocked peer and portable anchor keys" {
+    const testing = std.testing;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const path = try tmp.dir.realPathFileAlloc(testing.io, ".", testing.allocator);
+    defer testing.allocator.free(path);
+    const file = try std.fs.path.join(testing.allocator, &.{ path, "policy" });
+    defer testing.allocator.free(file);
+    const cert = "\x30\x0f\x30\x0d\x02\x01\x01\x30\x00\x30\x00\x30\x00\x30\x00\x30\x00";
+    const blocked = try trust.spki.digest(cert);
+    const bytes = try std.fmt.allocPrint(testing.allocator, "laputa-trust-policy-v1\ngeneration 1\nblocked-spki-sha256 {s}\n", .{std.fmt.bytesToHex(blocked, .lower)});
+    defer testing.allocator.free(bytes);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "policy", .data = bytes });
+    var policy: TrustPolicy = .{
+        .guard = try trust.Guard.init(testing.allocator, testing.io, .{ .policy_file = file }),
+        .verify = true,
+    };
+    defer policy.guard.deinit();
+    try testing.expect(!TrustPolicy.accepts(&policy, cert, false));
+    try testing.expect(!TrustPolicy.accepts(&policy, cert, true));
+    policy.portable = false;
+    try testing.expect(TrustPolicy.accepts(&policy, cert, true));
+    try testing.expect(!TrustPolicy.accepts(&policy, cert, false));
+}
+
+test "HTTPS policy keeps the first snapshot and refuses disabled verification" {
+    const testing = std.testing;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const path = try std.fs.path.join(testing.allocator, &.{ ".zig-cache", "tmp", &tmp.sub_path, "policy" });
+    defer testing.allocator.free(path);
+    const installed = "laputa-trust-policy-v1\ngeneration 1\n";
+    var policy: TrustPolicy = .{
+        .guard = try trust.Guard.init(testing.allocator, testing.io, .{ .policy_file = path }),
+        .verify = false,
+    };
+    defer policy.guard.deinit();
+    try testing.expect(TrustPolicy.accepts(&policy, "", false));
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "policy", .data = installed });
+    try testing.expect(!TrustPolicy.accepts(&policy, "", false));
+    try testing.expectEqualStrings("TLS trust policy or roots changed; recreate the network client", (try policy.check()).?.message);
+    var fresh: TrustPolicy = .{
+        .guard = try trust.Guard.init(testing.allocator, testing.io, .{ .policy_file = path }),
+        .verify = false,
+    };
+    defer fresh.guard.deinit();
+    try testing.expect(!TrustPolicy.accepts(&fresh, "", false));
+    fresh.verify = true;
+    try testing.expect(TrustPolicy.accepts(&fresh, "", false));
+}
+
 /// One pool with the trust its key selects. The connector and the roots it
 /// borrows live as long as the pool.
 pub const Agent = struct {
@@ -624,6 +741,7 @@ pub const Agent = struct {
     /// The pool and connector of transfers that also offer h2.
     auto_pool: Pool,
     auto_connector: http.tls.client.Connector,
+    policy: TrustPolicy,
     roots: http.tls.Bundle = .empty,
     pem: ?[]u8 = null,
     /// Why system trust is unusable; an https request fails with it.
@@ -981,10 +1099,16 @@ pub fn transfer(client: *Client, agent: *Agent, arena: Allocator, request: Reque
     var method = request.method;
     var followed: u64 = 0;
     while (true) {
-        if (url.https) if (agent.trust_failure) |message| return .{ .failure = trustStore(try arena.dupe(u8, message)) };
+        if (url.https) {
+            if (try agent.policy.check()) |failure| return .{ .failure = failure };
+            if (agent.trust_failure) |message| return .{ .failure = trustStore(try arena.dupe(u8, message)) };
+        }
         var response = switch (try send(pool, &exchange, method, url, headers, body)) {
             .response => |value| value,
-            .failure => |refused| return .{ .failure = refused },
+            .failure => |refused| {
+                if (url.https) if (try agent.policy.check()) |failure| return .{ .failure = failure };
+                return .{ .failure = refused };
+            },
         };
         const status: u16 = @intFromEnum(response.head.status);
         var location: ?[]const u8 = null;
