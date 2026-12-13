@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 313
+Next: 314
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -299,5 +299,14 @@ Next: 313
 - **Problem:** In the 2026-12-12 integration gate on campaign/integrate (2e0ff0b5 plus progress), local/bpoz192-plan-hook differed once: XSH 2c92eebef printed "hook" and "cleanup", and zxsh printed "plan-after-hook" before them. The case runs a child plan whose shell traps TERM, sends TERM to the parent, then waits. The child's trap output, which process.run captures, reached zxsh's stdout. The case passed 16 of 16 repeats on both the merged build and base d260fb91 on a quiet host, so the divergence depends on timing; the gate host was running two light Python jobs.
 - **Recommendation:** Reproduce under load (for example, run the case in a loop beside a CPU-bound job) and find where the shutdown relay lets a captured child's output reach the parent's stdout when the hook runs before or after the child receives TERM. Make the capture boundary hold on every ordering and keep plan-hook as the regression.
 - **Fix with:** root-cause
+- **Effort:** S
+
+### BPOZ-313 · P4 · The HTTP/2 fixture leaves an openssl serial file in the working directory
+
+- **Area:** XSH campaign Z5
+- **Where:** scripts/zxsh-h2-fixture.sh:36
+- **Problem:** The fixture signs its server certificate with `openssl x509 -req ... -CAcreateserial` and no `-CAserial`, so openssl writes the serial file `.srl` into the current directory (the repository root for every gate run), leaving an untracked file in the main checkout.
+- **Recommendation:** Pass `-CAserial "$scratch/ca.srl"` (or `-set_serial`) so the serial file stays in the fixture scratch directory, and confirm a gate run leaves `git status` clean.
+- **Fix with:** none
 - **Effort:** S
 
