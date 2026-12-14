@@ -6,24 +6,31 @@
 to XSH `065c8f9889fd66af89a88f73cb46bd0fcc00a312`. The foundation pin and
 historical Darwin inventory and ratchets are unchanged. Linux qualification
 starts with a separate native reference record; do not count passes from
-the previous pin against this target. Rust `xsh` and `xsht` built at the
+the previous pin against this target. Rust `xsh`, `xsht` and `xsh-test-helper` built at the
 exact pin with `nightly-2026-11-09` in the fleet Alpine 3.24.2/musl 1.2.6
-builder. Both passed the fleet static ELF verifier; the native Rust
+builder. All three passed the fleet static ELF verifier; the native Rust
 `test-echo.xsh` smoke passed 10/10. ZXSH's `x86_64-linux-musl` verification
 build passed static ELF verification for both executables; app tests passed
 551/551, and the root check and lint passed. Two exact-pin Rust contract
 replays each reproduced 154 of 156 foundation observations. BPOZ-316 tracks
 the intentional TOML calendar-value change; BPOZ-317 tracks the sparse-copy
 filesystem requirement. See the [target-scoped classifications](../apps/zxsh/compat/inventory/linux-x86-64-musl/065c8f9889fd66af89a88f73cb46bd0fcc00a312/contract-deltas.md).
-The foundation observations are unchanged. The first Rust native run was
-interrupted without a closing event and is not an inventory baseline; the
-replacement uses a writable workspace and requires `xsh-test-helper` beside
-`xsh`. Platform-scoped tooling is on `main` (`ec663d91`). BPOZ-318 is fixed
+The foundation observations are unchanged. The complete Rust native run
+recorded 17,166 of 17,166 outcomes: 16,814 passed, 342 skipped, and 10 failed,
+with no timeouts or cancellations. See the [Linux reference receipt](../apps/zxsh/compat/inventory/linux-x86-64-musl/065c8f9889fd66af89a88f73cb46bd0fcc00a312/reference.json).
+The run used `xsht test --jobs 6 --events-jsonl` from the exact XSH worktree,
+with a writable ext4 `TMPDIR` under BPOZ's `.work`, Python 3.15.1, OpenSSL
+3.5.10, and the helper beside `xsh` (SHA-256
+`05bb40e6efe362a76ad57962bec369a1704b6c2e551e5780bc4e17274bd88740`).
+BPOZ-328 tracks the ten recorded failures; none was recast as a pass.
+Platform-scoped tooling is on `main` (`ec663d91`). BPOZ-318 is fixed
 in `925a253c`; both staged discovery witnesses now match. `1b94a1dd` matches
 the retargeted prefix-`not` diagnostic and preserves the removed widening
-snippet as a local witness. BPOZ-319 and BPOZ-320–325 track the remaining
-selection families. Full selection, sweep, Linux ratchets and Z5 integration
-are not yet qualified.
+snippet as a local witness. Paired selection matched 5,244 of 5,349 cases
+(104 differ, 1 invalid). The sweep of 2,074 files and 388 separate core
+checks reported 59 divergences and no invalid cases. BPOZ-319 and
+BPOZ-320–327 track the remaining differences. Neither gate is clean;
+the Linux passing ratchet and Z5 integration are not yet qualified.
 The Darwin-only kernel rejection witness is invalid on Linux: it assumes
 those calls are unsupported, but Linux can execute them. Its Darwin coverage
 is unchanged; Linux coverage needs a separately qualified fixture.

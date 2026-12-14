@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 326
+Next: 329
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -196,9 +196,9 @@ Next: 326
 ### BPOZ-319 · P2 · Triage Linux musl paired selection differences at the new XSH pin
 
 - **Area:** zxsh parity
-- **Where:** .work/zxsh-linux-selection.log and apps/zxsh/parity/selection.tsv
-- **Problem:** Interrupted pairing against XSH 065c8f9889fd66af89a88f73cb46bd0fcc00a312 recorded 73 failures and 1 invalid case before a final verdict. Examples include parse.not-prefix versus parse.expected-expression for 02-not-negation, and invalid 69-validated-widening. These are not yet attributed to the retarget.
-- **Recommendation:** Finish the paired selection after the native setup is corrected; separate genuine target changes, environment effects and existing candidate gaps. Keep the gate unchanged.
+- **Where:** apps/zxsh/parity/selection.tsv; Linux target receipt 20261214T093948Z-selection-95121
+- **Problem:** Complete exact-pin selection matched 5,244/5,349 with 104 differences and one invalid Darwin-only witness. The original not-prefix and missing widening snippet differences are fixed. Follow-on ownership is BPOZ-316, 320–328 and existing BPOZ-186 and BPOZ-236.
+- **Recommendation:** Use the family tickets and the paired receipt to clear the gate without admitting unexercised fixtures.
 - **Fix with:** Case-level tickets and a verified paired selection at the pin
 - **Effort:** M
 
@@ -254,6 +254,33 @@ Next: 326
 - **Problem:** The native Linux paired selection shows differences for inherited macOS unsupported witnesses for file attributes, partitions, IPC, sampling, open files, chroot and sockets, as well as the fake-children probe.
 - **Recommendation:** Use separate Linux fixture evidence: validate the emulated metadata test without claiming real mount, namespace or device exercise; classify the unsupported witnesses against their actual Linux reference outcomes.
 - **Fix with:** Per-platform fixture receipts and authorized Linux device coverage
+- **Effort:** M
+
+### BPOZ-326 · P2 · Reconcile Linux host utility and process selection behavior
+
+- **Area:** zxsh parity
+- **Where:** local/bpoz119-term-group, local/bpoz{266,277,282,292,293,299}-*
+- **Problem:** The complete Linux selection finds process and TTY differences, host observation and credential differences, symlink errno differences, and worker and native CLI differences.
+- **Recommendation:** Isolate sh and host-dependent cases and compare reference vs candidate at the target before porting.
+- **Fix with:** Paired exact-pin Linux witnesses
+- **Effort:** M
+
+### BPOZ-327 · P2 · Compare target sweep checker and rooted operand differences
+
+- **Area:** zxsh parity
+- **Where:** bench/codemode/contexts/checks, docs/snippets, tests/xsh and core/lib/operand_io.xsh
+- **Problem:** Linux sweep reports 59 divergences, including 17 core check cases; many core cases reject the stat kind field in operand_io.xsh, and other cases differ in result typing, module-name shadowing or diagnostics.
+- **Recommendation:** Batch the shared operand schema and checker causes, preserving all sweep witnesses. Route overlapping module/check work to BPOZ-321.
+- **Fix with:** Zero divergent Linux sweep at the pinned target
+- **Effort:** M
+
+### BPOZ-328 · P2 · Triage exact-pin Linux native reference failures
+
+- **Area:** zxsh parity
+- **Where:** Linux target inventory tests.tsv and the corresponding XSH tests
+- **Problem:** All 17,166 cases finished, with ten failures spanning sandbox namespaces, mountpoint, deep paths, unreadable du input, Unix datagram nc and cksum hardware diagnostics.
+- **Recommendation:** Run namespace and mount fixtures on an authorized environment; isolate path length, utility oracles and CPU feature expectations before attributing any remaining repro to XSH.
+- **Fix with:** Fixture-qualified reference results and minimal reproductions for confirmed XSH bugs
 - **Effort:** M
 
 ### BPOZ-17 · P3 · Curated lint-rule backlog for imported sources is unfinished
