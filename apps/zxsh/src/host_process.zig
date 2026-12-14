@@ -53,7 +53,34 @@ fn named(name: []const u8) ?Signal {
 
 fn numbered(number: u8) ?Signal {
     for (names) |entry| if (@intFromEnum(entry[1]) == number) return .{ .name = entry[0], .number = number };
+    if (builtin.os.tag == .linux) {
+        const min = std.c.sigrtmin();
+        const max = std.c.sigrtmax();
+        if (number == min) return .{ .name = "RTMIN", .number = number };
+        if (number == max) return .{ .name = "RTMAX", .number = number };
+        if (number > min and number < max) return .{ .name = realtime_names[number - min], .number = number };
+    }
     return null;
+}
+
+const realtime_names: [max_signal_number][]const u8 = names: {
+    @setEvalBranchQuota(50_000);
+    var result: [max_signal_number][]const u8 = undefined;
+    for (&result, 0..) |*name, offset| name.* = std.fmt.comptimePrint("RTMIN+{d}", .{offset});
+    break :names result;
+};
+
+pub fn realtimeSignalNumber(name: []const u8) ?u8 {
+    if (builtin.os.tag != .linux or name.len < 5) return null;
+    const from_min = std.ascii.eqlIgnoreCase(name[0..5], "RTMIN");
+    if (!from_min and !std.ascii.eqlIgnoreCase(name[0..5], "RTMAX")) return null;
+    const min = std.c.sigrtmin();
+    const max = std.c.sigrtmax();
+    if (name.len == 5) return if (from_min) min else max;
+    if (name.len < 7 or name[5] != @as(u8, if (from_min) '+' else '-') or !allDigits(name[6..])) return null;
+    const offset = std.fmt.parseInt(u8, name[6..], 10) catch return null;
+    if (offset > max - min) return null;
+    return if (from_min) min + offset else max - offset;
 }
 
 /// `text` is a name, with or without `SIG` and in any case, or a number;
@@ -67,11 +94,27 @@ pub fn parseSignal(text: []const u8) SignalError!Signal {
         if (number == 0) return .{ .name = "EXIT", .number = 0 };
         return numbered(@intCast(number)) orelse .{ .name = text, .number = @intCast(number) };
     }
+    const bare_text = if (text.len >= 3 and std.ascii.eqlIgnoreCase(text[0..3], "SIG")) text[3..] else text;
+    if (realtimeSignalNumber(bare_text)) |number| return numbered(number).?;
     var upper: [16]u8 = undefined;
     if (text.len > upper.len) return error.Unknown;
     const name = std.ascii.upperString(&upper, text);
     const bare = if (std.mem.startsWith(u8, name, "SIG")) name[3..] else name;
     return named(bare) orelse error.Unknown;
+}
+
+test "Linux real-time signals use their canonical names by number" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    const min = std.c.sigrtmin();
+    const max = std.c.sigrtmax();
+    try std.testing.expectEqualStrings("RTMAX", (try parseSignal("sigrtmax")).name);
+    try std.testing.expectEqual(min + 1, (try parseSignal("RTMIN+1")).number);
+    try std.testing.expectEqual(max - 1, (try parseSignal("RTMAX-1")).number);
+    const digits = try std.fmt.allocPrint(std.testing.allocator, "{d}", .{min + 1});
+    defer std.testing.allocator.free(digits);
+    try std.testing.expectEqualStrings("RTMIN+1", (try parseSignal(digits)).name);
+    try std.testing.expectError(error.Unknown, parseSignal("RTMIN-1"));
+    try std.testing.expectError(error.Unknown, parseSignal("RTMAX-100"));
 }
 
 fn allDigits(text: []const u8) bool {

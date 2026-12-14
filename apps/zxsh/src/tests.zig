@@ -8460,6 +8460,20 @@ test "contextual failure diagnostics show the cause and context" {
     try testing.expect(std.mem.indexOf(u8, err.written(), "caused by: Error.validation: \"inner\"") != null);
 }
 
+test "Bytes.split preserves empty fields and splits an empty separator by raw byte" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\assert b"::a::::b::".split(b"::") == [b"", b"a", b"", b"b", b""]
+        \\assert b"".split(b"x") == [b""]
+        \\assert b"".split(b"").len() == 0
+        \\assert b"\xc3\xa9".split(b"") == [b"\xc3", b"\xa9"]
+        \\let pieces = bytes.from_text("a:b").split(b":")
+        \\assert pieces == [b"a", b"b"]
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "bytes utf8 returns a checked result" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
