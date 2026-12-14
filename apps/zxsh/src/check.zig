@@ -8290,7 +8290,11 @@ const Checker = struct {
         const context_value = pure_context or context_call or result_context or arithmetic_context or record_literal_context or l.value.kind == .if_expr or l.value.kind == .block or unparen(l.value).kind == .if_let_expr or
             unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .scalar_match or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays or setExpression(l.value) or freshListPush(l.value) or freshMapSet(l.value) or emptyMapValue(l.value);
         var empty_set = false;
-        var early: ?Type = if (l.ty != null and (constructor or context_value or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .variant_payload or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) resolved_annotation orelse try self.resolveType(l.ty.?) else null;
+        const collection = switch (unparen(l.value).kind) {
+            .collect, .map_collect => true,
+            else => false,
+        };
+        var early: ?Type = if (l.ty != null and (constructor or context_value or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .variant_payload or l.value.kind == .record or collection or unparen(l.value).kind == .recovery)) resolved_annotation orelse try self.resolveType(l.ty.?) else null;
         if (self.ctx.sorted_initializer != null and self.ctx.sorted_initializer.?.binding == stmt) {
             early = self.ctx.sorted_initializer.?.list;
         } else if (l.ty == null and l.name == null and l.fields == null and l.value.kind == .list and l.value.kind.list.len == 0) {
@@ -12794,14 +12798,20 @@ const Checker = struct {
             .list => |items| return self.listType(e, items),
             .collect => |body| return self.collectType(e, body),
             .map_collect => |rows| {
+                const view = self.facts.table.view();
+                const expected = view.desc(view.present(self.list_expected orelse result_expected orelse .poison));
+                self.list_expected = if (expected == .map) try self.listOf((try self.facts.table.record(self.arena, &.{
+                    .{ .name = "key", .ty = expected.map.key },
+                    .{ .name = "value", .ty = expected.map.value },
+                })).?) else null;
                 const rows_type = try self.checkExpr(rows);
                 if (rows_type == .poison) return .poison;
-                const view = self.facts.table.view();
-                if (!view.isList(rows_type)) return .poison;
-                const item = view.item(rows_type);
-                const fields = view.desc(item).record;
-                const key = fields[view.field(item, "key").?].ty;
-                const value = fields[view.field(item, "value").?].ty;
+                const resolved_view = self.facts.table.view();
+                if (!resolved_view.isList(rows_type)) return .poison;
+                const item = resolved_view.item(rows_type);
+                const fields = resolved_view.desc(item).record;
+                const key = fields[resolved_view.field(item, "key").?].ty;
+                const value = fields[resolved_view.field(item, "value").?].ty;
                 if (!mapKeyType(key)) {
                     const message = "Map keys require Str, Int, UInt, Bool, Bytes, Path, or Duration";
                     try self.err("check.map-key-type", message, e.span, message);
@@ -16131,7 +16141,7 @@ const Checker = struct {
                 try self.err("check.local-inference", message, m.receiver.span, message);
                 return .poison;
             }
-            const needs_context = resultConstructor(m.receiver) or (nested.kind == .method and std.mem.eql(u8, nested.kind.method.name, "context"));
+            const needs_context = isErrorConstructor(nested) or (nested.kind == .method and std.mem.eql(u8, nested.kind.method.name, "context"));
             const target = if (needs_context) expected else null;
             const receiver = try self.checkExprExpected(m.receiver, target);
             const descriptor = self.facts.table.desc(receiver);
@@ -18561,7 +18571,7 @@ const Checker = struct {
         if (call == .unix_exec_env) {
             try self.checkHostOverload(e, signature.params, params, wanted, args, named);
         } else {
-            _ = try self.bindNamedArguments(e, params, wanted, .runtime, args, named);
+            _ = try self.bindNamedArguments(e, params, wanted, if (call == .json_write_lines) .runtime_json_lines else .runtime, args, named);
             self.finishTextArguments(before, args, named, params);
             if (call == .root_write and self.diags.items.items.len == before)
                 try self.checkRootWriteData(e, args, named);
@@ -18664,7 +18674,7 @@ const Checker = struct {
     fn checkJsonValues(self: *Checker, e: *const ast.Expr, signature: []const host.Param, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!void {
         const plan = self.facts.call_plans.get(e.id) orelse return;
         for (plan, signature) |source, param| {
-            if (param.arg != .json_value) continue;
+            if (param.arg != .json_value and param.arg != .json_list) continue;
             const arg = switch (source) {
                 .positional => |index| args[index],
                 .named => |index| named[index].value,
@@ -18675,6 +18685,15 @@ const Checker = struct {
             const message = "value is not JSON-compatible; convert Path, Bytes, Status, Result, and errors explicitly";
             try self.err("check.json-compatible", message, span, message);
         }
+    }
+
+    fn checkJsonLinesList(self: *Checker, arg: *const ast.Expr, want: Type) error{OutOfMemory}!void {
+        switch (unparen(arg).kind) {
+            .list, .collect => self.list_expected = want,
+            else => {},
+        }
+        const actual = try self.checkExpr(arg);
+        if (!self.isList(actual)) try self.mismatch(arg.span, want, actual);
     }
 
     fn hostEnumeration(self: *Checker, found: host.Enumeration) error{OutOfMemory}!Type {
@@ -24107,7 +24126,7 @@ const Checker = struct {
                 return actual;
             }
         }
-        if (arg.kind == .list and self.isList(view.present(want))) self.list_expected = view.present(want) else if (arg.kind == .list or arg.kind == .map or unparen(arg).kind == .collect or unparen(arg).kind == .recovery or (arg.kind == .if_expr and view.desc(want) == .map)) self.list_expected = want;
+        if (arg.kind == .list and self.isList(view.present(want))) self.list_expected = view.present(want) else if (arg.kind == .list or arg.kind == .map or unparen(arg).kind == .collect or unparen(arg).kind == .map_collect or unparen(arg).kind == .recovery or (arg.kind == .if_expr and view.desc(want) == .map)) self.list_expected = want;
         if (site == .parameter and arg.kind == .list and arg.kind.list.len == 0 and
             self.facts.table.desc(self.solver.resolve(want)) == .variable and
             self.ctx.func == null and self.statement_index < self.module_statements.len)
@@ -27588,7 +27607,7 @@ const Checker = struct {
         e: *const ast.Expr,
         params: []const ast.Param,
         types_wanted: []const Type,
-        defaults: union(enum) { caller: struct { params: []const ast.Param, inference: ?FuncInfo = null }, runtime, runtime_untyped, stream: FuncInfo },
+        defaults: union(enum) { caller: struct { params: []const ast.Param, inference: ?FuncInfo = null }, runtime, runtime_json_lines, runtime_untyped, stream: FuncInfo },
         args: []const *ast.Expr,
         named: []const ast.NamedArg,
     ) error{OutOfMemory}!enum { checked, invalid } {
@@ -27613,7 +27632,7 @@ const Checker = struct {
         while (pi < args.len or ni < named.len) {
             if (ni == named.len or (pi < args.len and args[pi].span.start < named[ni].span.start)) {
                 if (args[pi].kind == .named_spread) {
-                    if (defaults == .runtime) {
+                    if (defaults == .runtime or defaults == .runtime_json_lines) {
                         try self.unsupported(args[pi].span, "a named spread in this call");
                         return .checked;
                     }
@@ -27682,7 +27701,9 @@ const Checker = struct {
                     pi += 1;
                     continue;
                 }
-                if (defaults == .runtime) {
+                if (defaults == .runtime_json_lines and index == 1) {
+                    try self.checkJsonLinesList(args[pi], types_wanted[index]);
+                } else if (defaults == .runtime or defaults == .runtime_json_lines) {
                     try self.checkUintArgAs(args[pi], types_wanted[index]);
                 } else if (defaults != .runtime_untyped and !try self.checkBoundParameter(args[pi], types_wanted[index], inference, index, e.span)) {
                     return .invalid;
@@ -27722,7 +27743,9 @@ const Checker = struct {
                 continue;
             }
             const diagnostics_start = self.diags.items.items.len;
-            if (defaults == .runtime) {
+            if (defaults == .runtime_json_lines and index == 1) {
+                try self.checkJsonLinesList(arg.value, types_wanted[index]);
+            } else if (defaults == .runtime or defaults == .runtime_json_lines) {
                 try self.checkUintArgAs(arg.value, types_wanted[index]);
             } else if (defaults != .runtime_untyped) {
                 if (!try self.checkBoundParameter(arg.value, types_wanted[index], inference, index, e.span)) return .invalid;

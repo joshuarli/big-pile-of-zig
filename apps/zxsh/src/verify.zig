@@ -2293,8 +2293,13 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (!s.table().isRecord(t)) return "record_new into a non-record slot";
             const fields = s.table().desc(t).record;
             const values = operands(p, inst.b) orelse return "record_new operands out of bounds";
-            if (values.len != fields.len) return "record_new does not give every field";
-            for (values, fields) |v, field| if (!(if (s.table().desc(field.ty) == .stream) s.is(v, field.ty) else s.flows(v, field.ty))) return "record_new field of the wrong type";
+            if (values.len < fields.len or values.len - fields.len != inst.c) return "record_new does not give every field";
+            for (values[0..fields.len], fields) |v, field| if (!(if (s.table().desc(field.ty) == .stream) s.is(v, field.ty) else s.flows(v, field.ty))) return "record_new field of the wrong type";
+            for (values[fields.len..]) |slot| {
+                const source = s.typeOf(slot) orelse return "bad record_new spread";
+                if (!s.table().isRecord(source)) return "bad record_new spread";
+                for (s.table().desc(source).record) |field| if (s.table().field(t, field.name) == null) return "bad record_new spread field";
+            }
         },
         .record_get => {
             const input = s.typeOf(inst.b) orelse return "bad record_get";

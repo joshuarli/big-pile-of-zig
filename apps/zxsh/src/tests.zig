@@ -3917,6 +3917,23 @@ test "Linux tty modes use native flag and character indexes" {
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "record spreads preserve runtime fields outside the operand type" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\type Options = {flags: Str}
+        \\let left: Record = {flags: "left", keep: "old"}
+        \\let right: Record = {flags: "right", keep: "new"}
+        \\let result: Record = {...left.require(Options)?, ...right.require(Options)?, flags: "final"}
+        \\print result.keys().join(",")
+        \\print result.keep.require(Str)?
+        \\print result.flags.require(Str)?
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("flags,keep\nnew\nfinal\n", ran.stdout);
+}
+
 test "contextual record spreads accept nullable replacements in if let arms" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -5474,6 +5491,46 @@ test "scalar comprehension retains its collection contract" {
             try testing.expectEqualStrings("compact.indexed-build", result.diagnostics[0].code);
         },
     }
+}
+
+fn expectDiagnostic(arena: std.mem.Allocator, source: []const u8, code: []const u8) !void {
+    const result = try zxsh.prepare(arena, "rejected.xsh", source, .run);
+    try testing.expect(result == .rejected);
+    for (result.rejected.diagnostics) |diagnostic| {
+        if (std.mem.eql(u8, diagnostic.code, code)) return;
+    }
+    return error.TestUnexpectedResult;
+}
+
+test "map comprehensions use the contextual value type without widening bound maps" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\let values: Map[Any] = {row.name: row.count for row in [{name: "first", count: 3}]}
+        \\print values.get("first")?.require(Int)?
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("3\n", ran.stdout);
+    try expectDiagnostic(arena, "let values = {row.name: row.count for row in [{name: \"first\", count: 3}]}\nlet widened: Map[Any] = values\n", "check.type-mismatch");
+}
+
+test "Result.context does not retype a successful constructor" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    try expectDiagnostic(arena, "proc f() -> Result[List[Any]] { Ok([7]).context(\"stage\") }\n", "check.type-mismatch");
+    const ran = try runCounted(arena,
+        \\proc f() -> Result[List[Any]] {
+        \\  let items: List[Any] = [7]
+        \\  Ok(items).context("stage")
+        \\}
+        \\print f()?.len()
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("1\n", ran.stdout);
 }
 
 test "typed Result functions accept their success value as a tail" {
@@ -11193,6 +11250,27 @@ test "the verifier checks JSON encode operands and failure origin" {
         m.code[m.find(0, .json_encode)].span = ir.none;
         try expectRejected(arena, m.program(), "bad JSON encode");
     }
+}
+
+test "json.write_lines consumes concrete JSON lists without erasing their element types" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\type Row = {name: Str}
+        \\let root = fs.tempdir()?
+        \\defer root.close()?
+        \\let path = fp"{root.host_path()?}/rows.jsonl"
+        \\let rows: List[Row] = [{name: "demo"}]
+        \\json.write_lines(path, values: rows)?
+        \\print path.read_text()?
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("{\"name\":\"demo\"}\n\n", ran.stdout);
+    try expectDiagnostic(arena, "let values: Any = [1]\njson.write_lines(p\"out\", values)?\n", "check.dynamic-boundary");
+    try expectDiagnostic(arena, "let values = [b\"bytes\"]\njson.write_lines(p\"out\", values)?\n", "check.json-compatible");
+    try expectDiagnostic(arena, "let values = [1]\nlet encoded = json.encode_lines(values)\n", "check.type-mismatch");
 }
 
 test "FsRoot resolves link parents beneath the descriptor without following the leaf" {

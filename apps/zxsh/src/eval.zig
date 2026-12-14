@@ -5169,6 +5169,7 @@ const Machine = struct {
     const JsonEntry = struct {
         name: []const u8,
         value: Slot,
+        ty: ir.Type = .any,
 
         fn less(_: void, left: JsonEntry, right: JsonEntry) bool {
             return std.mem.order(u8, left.name, right.name) == .lt;
@@ -5206,12 +5207,39 @@ const Machine = struct {
             self.release(value);
         };
         for (entries, fields, values) |entry, *field, *value| {
-            field.* = .{ .name = try self.heap.dupe(u8, entry.name), .ty = .any };
+            field.* = .{ .name = try self.heap.dupe(u8, entry.name), .ty = entry.ty };
             value.* = share(entry.value);
             populated += 1;
         }
         names.* = .{ .fields = fields };
         record.* = .{ .refs = 1, .names = fields, .owned_names = names, .values = values };
+        return record;
+    }
+
+    fn recordWithSpreadFields(self: *Machine, fields: []const ir.types.Field, operands_: []const u32, slots: []const Slot) Error!?*RecordObj {
+        var extra: std.StringHashMapUnmanaged(Slot) = .empty;
+        defer extra.deinit(self.heap);
+        for (operands_[fields.len..]) |operand| {
+            const source = slots[operand].record;
+            for (source.names, source.values) |field, item| {
+                const known = for (fields) |named| {
+                    if (std.mem.eql(u8, field.name, named.name)) break true;
+                } else false;
+                if (!known) try extra.put(self.heap, field.name, item);
+            }
+        }
+        if (extra.count() == 0) return null;
+        const entries = try self.heap.alloc(JsonEntry, fields.len + extra.count());
+        defer self.heap.free(entries);
+        for (entries[0..fields.len], fields, operands_[0..fields.len]) |*entry, field, operand| {
+            entry.* = .{ .name = field.name, .value = slots[operand], .ty = field.ty };
+        }
+        var iterator = extra.iterator();
+        for (entries[fields.len..]) |*entry| {
+            const item = iterator.next().?;
+            entry.* = .{ .name = item.key_ptr.*, .value = item.value_ptr.* };
+        }
+        const record = try self.newJsonRecord(entries);
         return record;
     }
 
@@ -19885,10 +19913,16 @@ const Machine = struct {
                     const t = self.p.slot_types[f.slots.start + inst.a];
                     const fields: ir.types.View = .{ .descs = self.p.types };
                     const values = self.operands(inst.b);
+                    if (inst.c != 0) if (try self.recordWithSpreadFields(fields.desc(t).record, values, s)) |record| {
+                        record.lowered_stats = self.inFunction() and statsShaped(record);
+                        self.store(&s[inst.a], .{ .record = record });
+                        continue;
+                    };
                     const r = try self.heap.create(RecordObj);
                     errdefer self.heap.destroy(r);
-                    r.* = .{ .refs = 1, .names = fields.desc(t).record, .values = try self.heap.alloc(Slot, values.len) };
-                    for (values, r.values) |op, *v| v.* = share(s[op]);
+                    const names = fields.desc(t).record;
+                    r.* = .{ .refs = 1, .names = names, .values = try self.heap.alloc(Slot, names.len) };
+                    for (values[0..names.len], r.values) |op, *v| v.* = share(s[op]);
                     r.lowered_stats = self.inFunction() and statsShaped(r);
                     self.store(&s[inst.a], .{ .record = r });
                 },

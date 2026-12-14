@@ -345,7 +345,7 @@ pub const Op = enum(u16) {
     cli_selected,
     cli_validate,
     /// a = dst (record), b = extra index (count, one slot per field in the
-    /// record type's sorted field order)
+    /// record type's sorted field order, then c spread sources in source order)
     record_new,
     /// a = dst (field type), b = record, c = field position
     field_get,

@@ -557,6 +557,7 @@ pub const Arg = enum {
     int_list,
     uint_list,
     json_value,
+    json_list,
     any_list,
 
     pub fn enumeration(arg: Arg) ?Enumeration {
@@ -594,7 +595,7 @@ pub const Arg = enum {
             .uint => .uint,
             .digest => .digest,
             .json_value => .any,
-            .any_list => null,
+            .any_list, .json_list => null,
         };
     }
 
@@ -620,7 +621,7 @@ pub const Arg = enum {
             .group_record => shapeType(&group_record_fields, table, arena),
             .int_list => table.list(arena, .int),
             .uint_list => table.list(arena, .uint),
-            .any_list => table.list(arena, .any),
+            .any_list, .json_list => table.list(arena, .any),
             .record => .erased_record,
             else => arg.scalar().?,
         };
@@ -674,6 +675,7 @@ pub const Arg = enum {
             .int_list => view.isList(ty) and view.item(ty) == .int,
             .uint_list => view.isList(ty) and view.item(ty) == .uint,
             .any_list => view.isList(ty) and view.item(ty) == .any,
+            .json_list => view.isList(ty) and view.isJsonCompatible(ty),
             .json_value => view.isJsonCompatible(ty),
             .any => true,
             else => ty == arg.scalar().?,
@@ -2106,7 +2108,7 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .mime_lookup_path = .{ .owner = .module, .module = "mime", .name = "lookup_path", .output = .mime_info, .fallible = false, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
     .mime_parse = .{ .owner = .module, .module = "mime", .name = "parse", .output = .mime_parse, .effects = &.{}, .params = &.{.{ .name = "value", .arg = .str }} },
     .json_encode_lines = .{ .owner = .module, .module = "json", .name = "encode_lines", .output = .str, .effects = &.{}, .params = &.{.{ .name = "values", .arg = .any_list }} },
-    .json_write_lines = .{ .owner = .module, .module = "json", .name = "write_lines", .output = .unit, .effects = fs, .params = &.{ .{ .name = "path", .arg = .path }, .{ .name = "values", .arg = .any_list } } },
+    .json_write_lines = .{ .owner = .module, .module = "json", .name = "write_lines", .output = .unit, .effects = fs, .params = &.{ .{ .name = "path", .arg = .path }, .{ .name = "values", .arg = .json_list } } },
     .toml_declared_keys = .{ .owner = .module, .module = "toml", .name = "declared_keys", .output = .str_list, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "text", .arg = .str }, .{ .name = "path", .arg = .str_list, .optional = true } } },
     .toml_decode = .{ .owner = .module, .module = "toml", .name = "decode", .output = .any, .effects = &.{}, .params = &.{.{ .name = "text", .arg = .str }} },
     .toml_encode = .{ .owner = .module, .module = "toml", .name = "encode", .output = .str, .effects = &.{}, .params = &.{.{ .name = "value", .arg = .any }} },
