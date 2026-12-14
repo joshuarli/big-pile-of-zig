@@ -12453,7 +12453,14 @@ const Machine = struct {
             => return self.linuxStorageCall(scratch, call, args, result_type, span),
             .linux_network_dump, .linux_link_up, .linux_link_down, .linux_flush_ipv4_addresses, .linux_set_ipv4_address, .linux_add_default_ipv4_route, .linux_del_default_ipv4_route, .linux_namespaces => return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span),
             .linux_privileges => return self.linuxPrivileges(result_type, span),
-            .linux_set_capabilities, .linux_drop_bounding_capability, .linux_set_ambient_capability,
+            .linux_drop_bounding_capability => {
+                if (comptime builtin.os.tag != .linux) return self.hostFailure("linux-privileges", null, .NOSYS, span);
+                const capability = std.math.cast(u6, args.int(0)) orelse return self.failureValue("capability must be between 0 and 63", "invalid-argument", span);
+                const code = host_linux_privileges.dropBounding(capability);
+                if (code != .SUCCESS) return self.hostFailure("linux-drop-bounding-capability", null, code, span);
+                return self.successValue(.unit);
+            },
+            .linux_set_capabilities, .linux_set_ambient_capability,
             .linux_set_securebits, .linux_set_no_new_privs, .linux_set_keep_capabilities, .linux_set_parent_death_signal, .linux_set_ptracer,
             => {
                 if (comptime builtin.os.tag == .linux) return self.linuxUnavailable(call, "", "linux-privileges", span);

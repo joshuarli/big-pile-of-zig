@@ -1553,13 +1553,20 @@ def failure_detail(event: dict) -> str:
     return ' '.join(TEST_ROOT.sub('<test-dir>', str(detail)).split())
 
 
-LINUX_DEEP_RM_FIXTURES = {
+LINUX_ENVIRONMENT_FAILURES = {
     'core/tests/test-gnu-rm.xsh::test_gnu_rm_deep_2_log':
-        'expected success, status 36, stderr Filename too long at -e line 1.',
+        ('expected success, status 36, stderr Filename too long at -e line 1.',
+         'fixture creation returned ENAMETOOLONG before rm ran'),
     'core/tests/test-rm.xsh::test_rm_recursive_removes_hierarchy_deeper_than_path_max':
-        'fs-root-mkdir: Filename too long (os error 36)',
+        ('fs-root-mkdir: Filename too long (os error 36)',
+         'fixture creation returned ENAMETOOLONG before rm ran'),
+    'core/tests/test-uu-who.xsh::test_uu_who_login':
+        ('unexpected default utmp records of type login_process',
+         'host utmp contains login_process records; the fixture requires none'),
+    'core/tests/test-uu-who.xsh::test_uu_who_runlevel':
+        ('unexpected default utmp records of type run_level',
+         'host utmp contains run_level records; the fixture requires none'),
 }
-LINUX_DEEP_RM_REASON = 'fixture creation returned ENAMETOOLONG before rm ran'
 
 
 def live_failure_verdict(candidate: dict | None, reference: dict | None, fixture_failure: str | None = None) -> str:
@@ -1607,16 +1614,28 @@ def live_failure_verdicts(reference: Path, path: str, files: dict[str, Staged], 
     usable = not reference_invalid(observed) and (observed.exited(0) or observed.exited(1))
     live = finished_cases(events) if usable else {}
     candidate = finished_cases(base / 'events.jsonl')
-    fixture_failures = LINUX_DEEP_RM_FIXTURES if platform == 'linux-x86-64-musl' else {}
-    verdicts = {case_id: live_failure_verdict(candidate.get(case_id), live.get(case_id), fixture_failures.get(case_id))
+    fixtures = LINUX_ENVIRONMENT_FAILURES if platform == LINUX else {}
+    verdicts = {case_id: live_failure_verdict(candidate.get(case_id), live.get(case_id),
+                                             fixtures.get(case_id, (None, None))[0])
                 for case_id in case_ids}
     outcomes = {case_id: live[case_id]['outcome'] if case_id in live else 'missing' for case_id in case_ids}
     for case_id, verdict in verdicts.items():
-        print(f'zxsh-parity: {case_id}: recorded as failed; the reference run of the same staged file: '
+        print(f'zxsh-parity: {case_id}: the reference run of the same staged file: '
               f'{outcomes[case_id]}; scored {verdict}')
         if verdict == 'needs_environment':
-            print(f'zxsh-parity: {case_id}: Needs environment: {LINUX_DEEP_RM_REASON}')
+            print(f'zxsh-parity: {case_id}: Needs environment: {fixtures[case_id][1]}')
     return verdicts, outcomes
+
+
+def live_reference_needed(case_id: str, expected: str | None, verdict: str,
+                          candidate: dict | None, platform: str) -> bool:
+    if verdict not in ('differ', 'failed'):
+        return False
+    if expected == 'failed':
+        return True
+    fixture = LINUX_ENVIRONMENT_FAILURES.get(case_id) if platform == LINUX else None
+    return bool(fixture and candidate and candidate['outcome'] == 'failed'
+                and fixture[0] in failure_detail(candidate))
 
 
 def recorded_failure_controls() -> tuple[int, int]:
@@ -1641,15 +1660,24 @@ def recorded_failure_controls() -> tuple[int, int]:
         print(f'{"ok  " if verdict == expected else "FAIL"} control recorded-failure-{label}: {verdict}')
         failures += verdict != expected
     fixture_checks = 0
-    for label, detail in LINUX_DEEP_RM_FIXTURES.items():
+    for label, (detail, _) in LINUX_ENVIRONMENT_FAILURES.items():
         for suffix, reference, expected in (
             ('same-fixture-failure', reference_failed(detail), 'needs_environment'),
             ('reference-passed', passed, 'differ'),
-            ('reference-failed-elsewhere', reference_failed('rm failed after setup'), 'differ'),
+            ('reference-failed-elsewhere', reference_failed('assertion after fixture setup'), 'differ'),
         ):
             verdict = live_failure_verdict(failed(detail), reference, detail)
             print(f'{"ok  " if verdict == expected else "FAIL"} control {label}-{suffix}: {verdict}')
             failures += verdict != expected
+            fixture_checks += 1
+        for suffix, candidate, platform, expected in (
+            ('live-fixture', failed(detail), LINUX, True),
+            ('unrelated-failure', failed('assertion after fixture setup'), LINUX, False),
+            ('other-platform', failed(detail), 'macos-arm64', False),
+        ):
+            needed = live_reference_needed(label, 'passed', 'differ', candidate, platform)
+            print(f'{"ok  " if needed == expected else "FAIL"} control {label}-{suffix}: {needed}')
+            failures += needed != expected
             fixture_checks += 1
     return len(table) + fixture_checks, failures
 
@@ -1814,8 +1842,10 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
         run = observe_native_file(reference, path, files, base, tools, NATIVE_TIMEOUT)
         observation = run.candidate
         verdicts, spurious, spent = native_file_verdicts(reference, path, expected, base, observation)
+        candidate_events = finished_cases(base / 'events.jsonl')
         doubted = sorted(case_id for case_id, verdict in verdicts.items()
-                         if expected.get(case_id) == 'failed' and verdict in ('differ', 'failed'))
+                         if live_reference_needed(case_id, expected.get(case_id), verdict,
+                                                  candidate_events.get(case_id), scope.platform))
         live_outcomes: dict[str, str] = {}
         if doubted:
             live_verdicts, live_outcomes = live_failure_verdicts(reference, path, files, base, doubted, scope.platform)
@@ -1837,7 +1867,7 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
             print_outcome(path, outcome)
         entry = receipt.record(f'native/{path}', outcome)
         entry['tests'] = verdicts
-        needs_environment = {case_id: LINUX_DEEP_RM_REASON for case_id, verdict in verdicts.items()
+        needs_environment = {case_id: LINUX_ENVIRONMENT_FAILURES[case_id][1] for case_id, verdict in verdicts.items()
                              if verdict == 'needs_environment'}
         if needs_environment:
             entry['needs_environment'] = needs_environment

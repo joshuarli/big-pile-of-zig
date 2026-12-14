@@ -71,6 +71,11 @@ pub fn observe() Observation {
     return .{ .state = state };
 }
 
+pub fn dropBounding(capability: u6) std.posix.E {
+    if (@import("builtin").os.tag != .linux) return .NOSYS;
+    return linux.errno(prctl(.CAPBSET_DROP, capability, 0));
+}
+
 fn mask(low: u32, high: u32) u64 {
     return (@as(u64, high) << 32) | low;
 }
