@@ -2,6 +2,7 @@
 //! defines them: the signal table, process groups and niceness.
 const std = @import("std");
 const builtin = @import("builtin");
+const host_process = @import("host_process.zig");
 
 extern "c" fn getpriority(which: c_int, who: c_uint) c_int;
 extern "c" fn setpriority(which: c_int, who: c_uint, value: c_int) c_int;
@@ -38,6 +39,15 @@ pub fn signalTable(allocator: std.mem.Allocator) error{OutOfMemory}![]Signal {
         }
     }.lessThan);
     return table.items;
+}
+
+test "process signals can be used as named signal arguments" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    for (try signalTable(arena.allocator())) |signal| {
+        const parsed = try host_process.parseSignal(signal.name);
+        try std.testing.expectEqual(signal.number, @as(i64, parsed.number));
+    }
 }
 
 pub const Which = enum(c_int) { process = 0, group = 1, user = 2 };

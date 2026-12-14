@@ -39,6 +39,7 @@ const names = [_]struct { []const u8, std.posix.SIG }{
     .{ "VTALRM", .VTALRM }, .{ "PROF", .PROF },   .{ "WINCH", .WINCH }, .{ "USR1", .USR1 },
     .{ "USR2", .USR2 },
 } ++ switch (builtin.os.tag) {
+    .linux => [_]struct { []const u8, std.posix.SIG }{ .{ "STKFLT", .STKFLT }, .{ "PWR", .PWR } },
     .macos => [_]struct { []const u8, std.posix.SIG }{ .{ "EMT", .EMT }, .{ "INFO", .INFO } },
     else => [_]struct { []const u8, std.posix.SIG }{},
 };
