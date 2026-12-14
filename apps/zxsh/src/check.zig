@@ -14540,6 +14540,10 @@ const Checker = struct {
 
     fn runnableNamedStageCallback(self: *Checker, callback: ?*const ast.Expr) bool {
         const expression = callback orelse return true;
+        if (expression.kind == .field) {
+            const receiver = unparen(expression.kind.field.target);
+            if (receiver.kind == .name and self.bindingInScope(receiver.kind.name) == null and isStandardModule(receiver.kind.name)) return true;
+        }
         if (expression.kind == .name) {
             if (self.bindingInScope(expression.kind.name)) |binding| {
                 if (self.facts.table.desc(binding.ty) == .module_callable) return true;
@@ -20049,6 +20053,10 @@ const Checker = struct {
             }
             if (expected) |want| try self.mismatch(tail.span, want, .unit);
             return if (expected != null) .poison else .unit;
+        }
+        if (scope_body and expected == .unit) {
+            try self.checkListedStmt(tail, .unit_tail);
+            return .unit;
         }
         const expression = tail.kind.expr;
         const previous_root = self.ctx.statement_root;

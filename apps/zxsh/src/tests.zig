@@ -1317,6 +1317,32 @@ test "an operand is read before a right side that assigns its variable" {
     try testing.expectEqualStrings("6 3 10 ab 2 old\n", ran.stdout);
 }
 
+test "a Unit environment scope tail propagates a Result Unit expression" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc check_tail(ok: Bool) [error] -> Result[Unit] {
+        \\  assert ok, "tail failure"
+        \\}
+        \\proc scoped(ok: Bool) [env, error] -> Result[Unit] {
+        \\  env ({ZXSH_SCOPE_TEST: "inside"}) { check_tail(ok) }?
+        \\}
+        \\scoped(true)?
+        \\assert scoped(false) is Err(_)
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "a map stage can call a qualified module function" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let items = ["scratch", "other"] |> map(bytes.from_text) |> collect()
+        \\assert items == [b"scratch", b"other"]
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "env PATH scopes nest and restore on every exit" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
