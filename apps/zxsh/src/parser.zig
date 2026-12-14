@@ -5735,6 +5735,19 @@ const Parser = struct {
                 }
                 const ty = try self.parseType();
                 if (self.tok.tag == .lparen or self.tok.tag == .pipe) return self.unsupported(self.tok.span, "this `is` pattern");
+                if (self.isIdent("as")) {
+                    self.advance();
+                    const alias = try self.expect(.ident, "a pattern alias");
+                    const span = ty.span.join(alias.span);
+                    const message = "pattern tests cannot contain aliases";
+                    try self.diags.add(.{ .code = "check.pattern-test-binding", .message = message, .span = span, .label = message });
+                    if (std.mem.eql(u8, self.text(ty.span), ty.name) and std.ascii.isUpper(ty.name[0])) {
+                        const binding = try self.diags.fmt("`{s}` would bind a new name that matches anything; write `is {s}` for an error facet, `Family.{s}` for a variant, or a lowercase name to bind", .{ ty.name, ty.name, ty.name });
+                        try self.diags.add(.{ .code = "check.pattern-capitalized-binding", .message = binding, .span = ty.span, .label = binding });
+                    }
+                    lhs = try self.newExpr(lhs.span.join(span), .{ .boolean = false });
+                    continue;
+                }
                 lhs = try self.newExpr(lhs.span.join(ty.span), .{ .is_type = .{ .value = lhs, .ty = ty } });
                 continue;
             }
