@@ -37,6 +37,7 @@ const host_accounts = @import("host_accounts.zig");
 const host_system = @import("host_system.zig");
 const host_tui = @import("host_tui.zig");
 const host_process_control = @import("host_process_control.zig");
+const host_linux_privileges = @import("host_linux_privileges.zig");
 const linux_net_constants = @import("linux_net_constants.zig");
 const host_scalar = @import("host_scalar.zig");
 const host_shlex = @import("host_shlex.zig");
@@ -9673,6 +9674,32 @@ const Machine = struct {
         return self.failureValue(message, kind, span);
     }
 
+    fn linuxPrivileges(self: *Machine, result_type: ir.Type, span: u32) Error!Slot {
+        const state = switch (host_linux_privileges.observe()) {
+            .state => |state| state,
+            .failure => |failure| return self.hostFailure(failure.kind, null, failure.code, span),
+        };
+        var values: [9]Slot = @splat(.none);
+        defer for (values) |value| self.release(value);
+        for ([_]usize{ 0, 1, 2, 3, 7 }, [_]u64{ state.ambient, state.bounding, state.effective, state.inheritable, state.permitted }) |i, mask| {
+            const list = try self.newList(&.{}, @popCount(mask));
+            values[i] = .{ .list = list };
+            var rest = mask;
+            while (rest != 0) : (rest &= rest - 1)
+                list.items.appendAssumeCapacity(.{ .int = @ctz(rest) });
+        }
+        values[4] = .{ .int = state.last_capability };
+        values[5] = .{ .boolean = state.no_new_privs };
+        values[6] = .{ .int = state.parent_death_signal };
+        const securebits = try self.newList(&.{}, @popCount(state.securebits));
+        values[8] = .{ .list = securebits };
+        for (host_linux_privileges.securebit_names, 0..) |name, bit| {
+            if (state.securebits & (@as(u32, 1) << @intCast(bit)) != 0)
+                try self.appendString(securebits, name);
+        }
+        return self.rootObservationRecord(result_type, &values);
+    }
+
     fn runInNamespaces(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{Failed})!Slot {
         const invalid = "invalid-argument";
         var unshare_mnt = false;
@@ -11585,7 +11612,8 @@ const Machine = struct {
             .linux_nvme_get_feature, .linux_nvme_set_feature,
             => return self.linuxStorageCall(scratch, call, args, result_type, span),
             .linux_network_dump, .linux_link_up, .linux_link_down, .linux_flush_ipv4_addresses, .linux_set_ipv4_address, .linux_add_default_ipv4_route, .linux_del_default_ipv4_route, .linux_namespaces => return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span),
-            .linux_privileges, .linux_set_capabilities, .linux_drop_bounding_capability, .linux_set_ambient_capability,
+            .linux_privileges => return self.linuxPrivileges(result_type, span),
+            .linux_set_capabilities, .linux_drop_bounding_capability, .linux_set_ambient_capability,
             .linux_set_securebits, .linux_set_no_new_privs, .linux_set_keep_capabilities, .linux_set_parent_death_signal, .linux_set_ptracer,
             => {
                 if (comptime builtin.os.tag == .linux) return self.linuxUnavailable(call, "", "linux-privileges", span);

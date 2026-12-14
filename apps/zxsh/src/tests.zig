@@ -11742,3 +11742,26 @@ test "Linux process.list and linux.run_in_namespaces work" {
     try testing.expectEqualStrings("true 7\n", ran.stdout);
     try testing.expectEqualStrings("", ran.stderr);
 }
+
+test "Linux privileges reports ordered capability sets" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let state = linux.privileges()?
+        \\assert state.last_capability >= 0 and state.last_capability < 64
+        \\for numbers in [state.effective, state.permitted, state.inheritable, state.bounding, state.ambient] {
+        \\  var previous = -1
+        \\  for number in numbers {
+        \\    assert number > previous and number <= state.last_capability
+        \\    previous = number
+        \\  }
+        \\}
+        \\for number in state.effective { assert number in state.permitted }
+        \\for number in state.ambient { assert number in state.permitted and number in state.inheritable }
+        \\assert state.parent_death_signal >= 0
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
