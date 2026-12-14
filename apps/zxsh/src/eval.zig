@@ -5790,7 +5790,7 @@ const Machine = struct {
         };
     }
 
-    fn makeRootDirs(self: *Machine, root_fd: std.posix.fd_t, path: []const u8, mode: std.posix.mode_t, kind: []const u8, span: u32) Error!?Slot {
+    fn makeRootDirs(self: *Machine, root_fd: std.posix.fd_t, path: []const u8, mode: ?std.posix.mode_t, kind: []const u8, span: u32) Error!?Slot {
         var end: usize = 0;
         while (end < path.len) {
             end = if (std.mem.indexOfScalarPos(u8, path, end + 1, '/')) |slash| slash else path.len;
@@ -5818,9 +5818,10 @@ const Machine = struct {
     /// mkdirat applies the umask and drops the setgid and sticky bits on some
     /// systems, so the created directory gets the exact requested mode, as in
     /// Rust XSH.
-    fn makeDirWithMode(parent: std.posix.fd_t, name: [*:0]const u8, mode: std.posix.mode_t) std.posix.E {
-        const created = std.posix.errno(std.c.mkdirat(parent, name, mode));
+    fn makeDirWithMode(parent: std.posix.fd_t, name: [*:0]const u8, requested_mode: ?std.posix.mode_t) std.posix.E {
+        const created = std.posix.errno(std.c.mkdirat(parent, name, requested_mode orelse 0o777));
         if (created != .SUCCESS) return created;
+        const mode = requested_mode orelse return .SUCCESS;
         const fd = std.c.openat(parent, name, .{ .ACCMODE = .RDONLY, .DIRECTORY = true, .NOFOLLOW = true, .CLOEXEC = true });
         if (fd < 0) return std.posix.errno(fd);
         defer _ = std.c.close(fd);
@@ -5832,9 +5833,10 @@ const Machine = struct {
             .root_mkdir => {
                 const kind = "fs-root-mkdir";
                 const path = args.path(1);
-                const raw_mode = args.optionalInt(2) orelse 0o777;
-                if (raw_mode < 0 or raw_mode > 0o7777) return self.failureValue("mode is out of range", kind, span);
-                const mode: std.posix.mode_t = @intCast(raw_mode);
+                const mode: ?std.posix.mode_t = if (args.optionalInt(2)) |raw_mode| blk: {
+                    if (raw_mode < 0 or raw_mode > 0o7777) return self.failureValue("mode is out of range", kind, span);
+                    break :blk @intCast(raw_mode);
+                } else null;
                 if (args.flag(3, false)) {
                     if (try self.makeRootDirs(root_fd, path, mode, kind, span)) |failure| return failure;
                     return .{ .result_ok = null };
@@ -5851,7 +5853,7 @@ const Machine = struct {
                 const target = std.posix.toPosixPath(args.path(1)) catch return self.hostFailure(kind, null, .NAMETOOLONG, span);
                 const path = args.path(2);
                 if (args.flag(3, true)) if (rootLeaf(path)) |leaf| if (!std.mem.eql(u8, leaf.parent, ".")) {
-                    if (try self.makeRootDirs(root_fd, leaf.parent, 0o777, kind, span)) |failure| return failure;
+                    if (try self.makeRootDirs(root_fd, leaf.parent, null, kind, span)) |failure| return failure;
                 };
                 const entry = switch (try self.openRootEntry(root_fd, path, kind, span)) {
                     .failure => |failure| return failure,
