@@ -50,15 +50,9 @@ pub const Kind = enum {
             .options => "Options",
         };
     }
-
-    pub fn label(kind: Kind) []const u8 {
-        return switch (kind) {
-            inline else => |tag| "ArchiveError." ++ comptime tag.name(),
-        };
-    }
 };
 
-pub const Failure = struct { kind: Kind, message: []const u8 };
+pub const Failure = struct { kind: Kind, message: []const u8, errno: ?posix.E = null };
 
 pub const Request = struct {
     /// Absolute host paths.
@@ -378,7 +372,7 @@ const Walk = struct {
     }
 
     fn errnoFailure(w: *Walk, kind: Kind, code: posix.E) Allocator.Error!Failure {
-        return .{ .kind = kind, .message = try osMessage(w.arena, code) };
+        return .{ .kind = kind, .message = try osMessage(w.arena, code), .errno = code };
     }
 
     fn errnoOutcome(w: *Walk, kind: Kind, code: posix.E) Allocator.Error!Outcome {

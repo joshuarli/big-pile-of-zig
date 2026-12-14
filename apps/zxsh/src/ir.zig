@@ -403,6 +403,7 @@ pub const Op = enum(u16) {
     extrema_choose,
     empty_stream,
     failure_message,
+    failure_kind,
     stream_limit,
     stream_propagate,
     within_begin,
@@ -541,6 +542,7 @@ pub const process_signal_given: u32 = 1;
 pub const process_grace_given: u32 = 2;
 
 pub const SchemaCheck = enum(u32) { require, type_pattern };
+pub const schema_unwrapped: u32 = 0;
 
 pub const Inst = struct {
     op: Op,
@@ -583,7 +585,7 @@ pub const Function = struct {
     /// the caller by index. Only the par-map instruction invokes this function.
     worker_slots: ?Range = null,
     /// Into extra: call targets for the supported arities in ascending order.
-    pure_entrypoints: ?Range = null,
+    call_entrypoints: ?Range = null,
     callable_names: []const []const u8 = &.{},
     callable_effects: ?u8 = null,
     /// Return type of the enclosing function, for worker propagation.

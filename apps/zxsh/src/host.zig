@@ -180,14 +180,22 @@ pub const Call = enum(u32) {
     float_format,
     str_words,
     user_current,
+    user_add,
     user_lookup,
     user_by_uid,
     user_groups,
     group_current,
+    group_add,
     group_lookup,
     group_by_gid,
     unix_id,
     applet_current_euid,
+    applet_test_host,
+    applet_hash_password,
+    applet_verify_password,
+    applet_login_session,
+    applet_su_session,
+    applet_sulogin_session,
     fs_umask,
     linux_file_attrs,
     linux_set_file_attrs,
@@ -204,6 +212,85 @@ pub const Call = enum(u32) {
     linux_open_files,
     linux_chroot,
     linux_run_in_namespaces,
+    linux_run_confined,
+    linux_namespaces,
+    linux_privileges,
+    linux_storage_candidates,
+    linux_block_signatures,
+    linux_wipe_block_signatures,
+    linux_umount,
+    linux_blockdev_info,
+    linux_blockdev_set_read_only,
+    linux_blockdev_flush,
+    linux_blockdev_reread_partition_table,
+    linux_fstrim,
+    linux_fsfreeze,
+    linux_set_capabilities,
+    linux_drop_bounding_capability,
+    linux_set_ambient_capability,
+    linux_set_securebits,
+    linux_set_no_new_privs,
+    linux_set_keep_capabilities,
+    linux_set_parent_death_signal,
+    linux_set_ptracer,
+    linux_write_device,
+    linux_read_device,
+    linux_uevent_stream,
+    linux_mount,
+    linux_mount_all,
+    linux_umount_all,
+    linux_swapon_all,
+    linux_swapoff_all,
+    linux_block_devices,
+    linux_sysctl_load_dirs,
+    linux_rfkill_list,
+    linux_rfkill_block,
+    linux_rfkill_unblock,
+    linux_loop_attach,
+    linux_loop_detach,
+    linux_loop_list,
+    linux_mkswap,
+    linux_swapon,
+    linux_swapoff,
+    linux_blkid,
+    linux_fsck,
+    linux_sg_io,
+    linux_sg_io_command,
+    linux_ata_identify,
+    linux_ata_smart_read_data,
+    linux_ata_smart_read_thresholds,
+    linux_ata_smart_read_log,
+    linux_ata_smart_status,
+    linux_ata_smart_enable,
+    linux_ata_smart_disable,
+    linux_ata_smart_start_self_test,
+    linux_nvme_namespace_id,
+    linux_nvme_admin,
+    linux_nvme_admin_command,
+    linux_nvme_identify_controller,
+    linux_nvme_identify_namespace,
+    linux_nvme_log_page,
+    linux_nvme_get_feature,
+    linux_nvme_set_feature,
+    linux_recvfrom,
+    linux_getpeername,
+    linux_setsockopt_int,
+    linux_getsockopt_int,
+    linux_setsockopt_bytes,
+    linux_getsockopt_bytes,
+    linux_set_socket_timeout,
+    linux_netlink_open,
+    linux_netlink_request,
+    linux_netlink_route_request,
+    linux_genl_family_id,
+    linux_ioctl,
+    linux_link_up,
+    linux_link_down,
+    linux_set_ipv4_address,
+    linux_flush_ipv4_addresses,
+    linux_add_default_ipv4_route,
+    linux_del_default_ipv4_route,
+    linux_network_dump,
     linux_net_constants,
     linux_socket,
     linux_bind,
@@ -273,8 +360,18 @@ pub const Call = enum(u32) {
     tui_show_cursor,
     tui_left_pad,
     tui_right_pad,
+    tui_read_secret,
+    tui_safe_single_line,
+    tui_cell_width,
+    tui_cell_clip,
+    tui_cell_slice,
+    tui_cell_left_pad,
+    tui_cell_right_pad,
     process_signals,
     process_group_id,
+    process_session_id,
+    process_new_session,
+    process_spawn,
     process_priority,
     process_nice,
     io_write_stderr_bytes,
@@ -295,8 +392,12 @@ pub const Call = enum(u32) {
     env_list,
     env_path,
     env_path_entries,
+    env_path_list,
     cli_tokens,
+    cli_usage,
+    utils_cache,
     test_linux_fake,
+    test_unix_fake,
     linux_root_device,
     linux_meminfo,
     linux_modules,
@@ -413,6 +514,8 @@ pub const Arg = enum {
     fs_root,
     fs_lock,
     text_or_bytes,
+    storage_data,
+    confinement_list,
     duration,
     optional_path,
     optional_int,
@@ -439,6 +542,7 @@ pub const Arg = enum {
     group_record,
     digest,
     int_list,
+    uint_list,
     json_value,
     any_list,
 
@@ -473,7 +577,7 @@ pub const Arg = enum {
             .ssh_session => .ssh_session,
             .any => .any,
             .net_job => .net_job,
-            .poll_entries, .optional_duration, .str_list, .exec_environment, .optional_str, .text_or_bytes, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership, .socket_address, .optional_socket_address, .user_record, .group_record, .int_list => null,
+            .poll_entries, .optional_duration, .str_list, .exec_environment, .optional_str, .text_or_bytes, .storage_data, .confinement_list, .process_word, .optional_path, .optional_int, .optional_uint, .archive_compression, .archive_collision, .archive_source, .archive_format, .path_list, .record, .ssh_error, .test_context, .archive_links, .archive_special, .archive_modes, .archive_ownership, .socket_address, .optional_socket_address, .user_record, .group_record, .int_list, .uint_list => null,
             .uint => .uint,
             .digest => .digest,
             .json_value => .any,
@@ -484,6 +588,8 @@ pub const Arg = enum {
     /// The type the checker wants for an argument.
     pub fn wanted(arg: Arg, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!types.Type {
         return switch (arg) {
+            .storage_data => table.@"union"(arena, &.{ .int, .uint, .bytes }),
+            .confinement_list => .poison,
             .poll_entries => outputType(.poll_entries, table, arena),
             .optional_duration => table.optional(arena, .duration),
             .optional_int => table.optional(arena, .int),
@@ -500,6 +606,7 @@ pub const Arg = enum {
             .user_record => shapeType(&user_record_fields, table, arena),
             .group_record => shapeType(&group_record_fields, table, arena),
             .int_list => table.list(arena, .int),
+            .uint_list => table.list(arena, .uint),
             .any_list => table.list(arena, .any),
             .record => .erased_record,
             else => arg.scalar().?,
@@ -515,6 +622,15 @@ pub const Arg = enum {
             .optional_str => ty == .null or view.present(ty) == .str,
             .optional_path => ty == .null or view.present(ty) == .path,
             .text_or_bytes => ty == .str or ty == .bytes,
+            .storage_data => switch (desc) {
+                .@"union" => |members| blk: {
+                    for (members) |member| {
+                        if (member != .uint and member != .int and member != .bytes) break :blk false;
+                    }
+                    break :blk true;
+                },
+                else => ty == .uint or ty == .int or ty == .bytes,
+            },
             .poll_entries => desc == .list and matchesShape(&poll_fields, view, desc.list),
             .optional_duration => ty == .null or view.present(ty) == .duration,
             .optional_int => ty == .null or view.present(ty) == .int,
@@ -531,7 +647,19 @@ pub const Arg = enum {
             .optional_socket_address => ty == .any or ty == .null or ty == .bytes or ty == .erased_record or view.isRecord(ty) or (view.isOptional(ty) and (view.present(ty) == .bytes or view.present(ty) == .erased_record or view.isRecord(view.present(ty)))),
             .user_record => matchesShape(&user_record_fields, view, ty),
             .group_record => matchesShape(&group_record_fields, view, ty),
+            .confinement_list => blk: {
+                if (!view.isList(ty)) break :blk false;
+                const item = view.item(ty);
+                if (item == .path or item == .fs_root) break :blk true;
+                const item_desc = view.desc(item);
+                if (item_desc != .@"union") break :blk false;
+                for (item_desc.@"union") |member| {
+                    if (member != .path and member != .fs_root) break :blk false;
+                }
+                break :blk true;
+            },
             .int_list => view.isList(ty) and view.item(ty) == .int,
+            .uint_list => view.isList(ty) and view.item(ty) == .uint,
             .any_list => view.isList(ty) and view.item(ty) == .any,
             .json_value => view.isJsonCompatible(ty),
             .any => true,
@@ -571,7 +699,7 @@ pub const Param = struct {
 
 const codec_sequence = @import("host_codec_sequence.zig");
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, diff_result, patch_result, record, codec_formats, codec_sequence };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, diff_result, patch_result, record, codec_formats, codec_sequence };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -934,7 +1062,32 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .cpu_count = .{ .owner = .module, .module = "cpu", .name = "count", .output = .int, .fallible = false, .effects = &.{}, .params = &.{} },
     .applet_current_exe = .{ .owner = .module, .module = "applet", .name = "current_exe", .output = .path, .effects = process, .params = &.{} },
     .applet_current_euid = .{ .owner = .module, .module = "applet", .name = "current_euid", .output = .int, .fallible = false, .effects = process, .params = &.{} },
+    .applet_test_host = .{ .owner = .module, .module = "applet", .name = "test_host", .output = .bool, .fallible = false, .effects = &.{}, .params = &.{} },
+    .applet_hash_password = .{ .owner = .module, .module = "applet", .name = "hash_password", .output = .str, .effects = process, .params = &.{ .{ .name = "password", .arg = .str }, .{ .name = "algorithm", .arg = .str } } },
+    .applet_verify_password = .{ .owner = .module, .module = "applet", .name = "verify_password", .output = .bool, .fallible = false, .effects = process, .params = &.{ .{ .name = "password", .arg = .str }, .{ .name = "hash", .arg = .str } } },
+    .applet_login_session = .{ .owner = .module, .module = "applet", .name = "login_session", .output = .int, .effects = process, .params = &.{
+        .{ .name = "user", .arg = .user_record },
+        .{ .name = "preserve_env", .arg = .bool },
+        .{ .name = "host", .arg = .str },
+    } },
+    .applet_su_session = .{ .owner = .module, .module = "applet", .name = "su_session", .output = .int, .effects = process, .params = &.{
+        .{ .name = "user", .arg = .user_record },
+        .{ .name = "login", .arg = .bool },
+        .{ .name = "preserve_env", .arg = .bool },
+        .{ .name = "shell", .arg = .optional_path },
+        .{ .name = "command", .arg = .str },
+        .{ .name = "extra_args", .arg = .str_list },
+    } },
+    .applet_sulogin_session = .{ .owner = .module, .module = "applet", .name = "sulogin_session", .output = .int, .effects = process, .params = &.{.{ .name = "user", .arg = .user_record }} },
     .user_current = .{ .owner = .module, .module = "user", .name = "current", .output = .user_record, .effects = fs, .params = &.{} },
+    .user_add = .{ .owner = .module, .module = "user", .name = "add", .output = .user_record, .effects = fs, .params = &.{
+        .{ .name = "name", .arg = .str },
+        .{ .name = "uid", .arg = .int, .optional = true },
+        .{ .name = "gid", .arg = .int, .optional = true },
+        .{ .name = "home", .arg = .path, .optional = true },
+        .{ .name = "shell", .arg = .path, .optional = true },
+        .{ .name = "gecos", .arg = .str, .optional = true },
+    } },
     .user_lookup = .{ .owner = .module, .module = "user", .name = "lookup", .output = .user_record, .effects = fs, .params = &.{.{ .name = "name", .arg = .str }} },
     .user_by_uid = .{ .owner = .module, .module = "user", .name = "by_uid", .output = .user_record, .effects = fs, .params = &.{.{ .name = "uid", .arg = .int }} },
     .user_groups = .{ .owner = .module, .module = "user", .name = "groups", .output = .int_list, .effects = fs, .params = &.{
@@ -942,6 +1095,10 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "primary_gid", .arg = .optional_int, .optional = true },
     } },
     .group_current = .{ .owner = .module, .module = "group", .name = "current", .output = .group_record, .effects = fs, .params = &.{} },
+    .group_add = .{ .owner = .module, .module = "group", .name = "add", .output = .group_record, .effects = fs, .params = &.{
+        .{ .name = "name", .arg = .str },
+        .{ .name = "gid", .arg = .int, .optional = true },
+    } },
     .group_lookup = .{ .owner = .module, .module = "group", .name = "lookup", .output = .group_record, .effects = fs, .params = &.{.{ .name = "name", .arg = .str }} },
     .group_by_gid = .{ .owner = .module, .module = "group", .name = "by_gid", .output = .group_record, .effects = fs, .params = &.{.{ .name = "gid", .arg = .int }} },
     .unix_id = .{ .owner = .module, .module = "unix", .name = "id", .output = .unix_id, .effects = process, .params = &.{} },
@@ -959,6 +1116,255 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .linux_system_v_semaphore_element = .{ .owner = .module, .module = "linux", .name = "system_v_semaphore_element", .output = .linux_semaphore_element, .effects = process, .params = &.{ .{ .name = "id", .arg = .int }, .{ .name = "index", .arg = .int } } },
     .linux_sample = .{ .owner = .module, .module = "linux", .name = "sample", .output = .linux_sample, .effects = fs, .params = &.{.{ .name = "proc_root", .arg = .optional_path, .optional = true }} },
     .linux_open_files = .{ .owner = .module, .module = "linux", .name = "open_files", .output = .linux_open_files, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
+    .linux_namespaces = .{ .owner = .module, .module = "linux", .name = "namespaces", .output = .linux_namespaces, .effects = process, .params = &.{.{ .name = "pid", .arg = .optional_int, .optional = true }} },
+    .linux_privileges = .{ .owner = .module, .module = "linux", .name = "privileges", .output = .linux_privileges, .effects = process, .params = &.{} },
+    .linux_recvfrom = .{ .owner = .module, .module = "linux", .name = "recvfrom", .output = .linux_received_message, .effects = descriptor_io, .params = &.{ .{ .name = "fd", .arg = .int }, .{ .name = "max_bytes", .arg = .int }, .{ .name = "flags", .arg = .int, .optional = true }, .{ .name = "rights", .arg = .str, .optional = true } } },
+    .linux_getpeername = .{ .owner = .module, .module = "linux", .name = "getpeername", .output = .linux_socket_address, .effects = process, .params = &.{ .{ .name = "fd", .arg = .int } } },
+    .linux_setsockopt_int = .{ .owner = .module, .module = "linux", .name = "setsockopt_int", .output = .unit, .effects = process, .params = &.{ .{ .name = "fd", .arg = .int }, .{ .name = "level", .arg = .int }, .{ .name = "option", .arg = .int }, .{ .name = "value", .arg = .int } } },
+    .linux_getsockopt_int = .{ .owner = .module, .module = "linux", .name = "getsockopt_int", .output = .int, .effects = process, .params = &.{ .{ .name = "fd", .arg = .int }, .{ .name = "level", .arg = .int }, .{ .name = "option", .arg = .int } } },
+    .linux_setsockopt_bytes = .{ .owner = .module, .module = "linux", .name = "setsockopt_bytes", .output = .unit, .effects = process, .params = &.{ .{ .name = "fd", .arg = .int }, .{ .name = "level", .arg = .int }, .{ .name = "option", .arg = .int }, .{ .name = "value", .arg = .bytes } } },
+    .linux_getsockopt_bytes = .{ .owner = .module, .module = "linux", .name = "getsockopt_bytes", .output = .bytes, .effects = process, .params = &.{ .{ .name = "fd", .arg = .int }, .{ .name = "level", .arg = .int }, .{ .name = "option", .arg = .int }, .{ .name = "length", .arg = .int } } },
+    .linux_set_socket_timeout = .{ .owner = .module, .module = "linux", .name = "set_socket_timeout", .output = .unit, .effects = process, .params = &.{ .{ .name = "fd", .arg = .int }, .{ .name = "option", .arg = .int }, .{ .name = "timeout_ms", .arg = .int } } },
+    .linux_netlink_open = .{ .owner = .module, .module = "linux", .name = "netlink_open", .output = .int, .effects = process, .params = &.{ .{ .name = "protocol", .arg = .int }, .{ .name = "groups", .arg = .int, .optional = true } } },
+    .linux_netlink_request = .{ .owner = .module, .module = "linux", .name = "netlink_request", .output = .linux_netlink_messages, .effects = process, .params = &.{ .{ .name = "fd", .arg = .int }, .{ .name = "message_type", .arg = .int }, .{ .name = "flags", .arg = .int }, .{ .name = "payload", .arg = .bytes }, .{ .name = "seq", .arg = .int, .optional = true }, .{ .name = "timeout_ms", .arg = .int, .optional = true } } },
+    .linux_netlink_route_request = .{ .owner = .module, .module = "linux", .name = "netlink_route_request", .output = .linux_netlink_ack, .effects = process, .params = &.{ .{ .name = "message_type", .arg = .int }, .{ .name = "flags", .arg = .int }, .{ .name = "payload", .arg = .bytes }, .{ .name = "timeout_ms", .arg = .int } } },
+    .linux_genl_family_id = .{ .owner = .module, .module = "linux", .name = "genl_family_id", .output = .int, .effects = process, .params = &.{ .{ .name = "name", .arg = .str } } },
+    .linux_ioctl = .{ .owner = .module, .module = "linux", .name = "ioctl", .output = .bytes, .effects = process, .params = &.{ .{ .name = "fd", .arg = .int }, .{ .name = "request", .arg = .int }, .{ .name = "input", .arg = .bytes }, .{ .name = "out_len", .arg = .int } } },
+    .linux_link_up = .{ .owner = .module, .module = "linux", .name = "link_up", .output = .unit, .effects = descriptor_io, .params = &.{ .{ .name = "interface", .arg = .str } } },
+    .linux_link_down = .{ .owner = .module, .module = "linux", .name = "link_down", .output = .unit, .effects = descriptor_io, .params = &.{ .{ .name = "interface", .arg = .str } } },
+    .linux_set_ipv4_address = .{ .owner = .module, .module = "linux", .name = "set_ipv4_address", .output = .unit, .effects = descriptor_io, .params = &.{ .{ .name = "interface", .arg = .str }, .{ .name = "address", .arg = .str }, .{ .name = "netmask", .arg = .str } } },
+    .linux_flush_ipv4_addresses = .{ .owner = .module, .module = "linux", .name = "flush_ipv4_addresses", .output = .unit, .effects = descriptor_io, .params = &.{ .{ .name = "interface", .arg = .str } } },
+    .linux_add_default_ipv4_route = .{ .owner = .module, .module = "linux", .name = "add_default_ipv4_route", .output = .unit, .effects = descriptor_io, .params = &.{ .{ .name = "gateway", .arg = .str }, .{ .name = "interface", .arg = .str, .optional = true } } },
+    .linux_del_default_ipv4_route = .{ .owner = .module, .module = "linux", .name = "del_default_ipv4_route", .output = .unit, .effects = descriptor_io, .params = &.{ .{ .name = "gateway", .arg = .str }, .{ .name = "interface", .arg = .str } } },
+    .linux_network_dump = .{ .owner = .module, .module = "linux", .name = "network_dump", .output = .linux_network_dump, .effects = process, .params = &.{} },
+    .linux_sg_io = .{ .owner = .module, .module = "linux", .name = "sg_io", .output = .linux_sg_io, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+        .{ .name = "cdb", .arg = .bytes },
+        .{ .name = "data_len", .arg = .uint, .optional = true },
+        .{ .name = "timeout_ms", .arg = .uint, .optional = true },
+    } },
+    .linux_sg_io_command = .{ .owner = .module, .module = "linux", .name = "sg_io_command", .output = .linux_sg_io, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+        .{ .name = "cdb", .arg = .bytes },
+        .{ .name = "data_len", .arg = .storage_data },
+        .{ .name = "timeout_ms", .arg = .uint, .optional = true },
+    } },
+    .linux_ata_identify = .{ .owner = .module, .module = "linux", .name = "ata_identify", .output = .linux_ata_result, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+        .{ .name = "cdb_size", .arg = .uint, .optional = true },
+    } },
+    .linux_ata_smart_read_data = .{ .owner = .module, .module = "linux", .name = "ata_smart_read_data", .output = .linux_ata_result, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+        .{ .name = "cdb_size", .arg = .uint, .optional = true },
+    } },
+    .linux_ata_smart_read_thresholds = .{ .owner = .module, .module = "linux", .name = "ata_smart_read_thresholds", .output = .linux_ata_result, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+        .{ .name = "cdb_size", .arg = .uint, .optional = true },
+    } },
+    .linux_ata_smart_read_log = .{ .owner = .module, .module = "linux", .name = "ata_smart_read_log", .output = .linux_ata_result, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+        .{ .name = "log_address", .arg = .uint },
+        .{ .name = "sectors", .arg = .uint, .optional = true },
+        .{ .name = "cdb_size", .arg = .uint, .optional = true },
+    } },
+    .linux_ata_smart_status = .{ .owner = .module, .module = "linux", .name = "ata_smart_status", .output = .linux_ata_smart_status, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+        .{ .name = "cdb_size", .arg = .uint, .optional = true },
+    } },
+    .linux_ata_smart_enable = .{ .owner = .module, .module = "linux", .name = "ata_smart_enable", .output = .linux_ata_result, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+        .{ .name = "cdb_size", .arg = .uint, .optional = true },
+    } },
+    .linux_ata_smart_disable = .{ .owner = .module, .module = "linux", .name = "ata_smart_disable", .output = .linux_ata_result, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+        .{ .name = "cdb_size", .arg = .uint, .optional = true },
+    } },
+    .linux_ata_smart_start_self_test = .{ .owner = .module, .module = "linux", .name = "ata_smart_start_self_test", .output = .linux_ata_result, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+        .{ .name = "kind", .arg = .str },
+        .{ .name = "cdb_size", .arg = .uint, .optional = true },
+    } },
+    .linux_nvme_namespace_id = .{ .owner = .module, .module = "linux", .name = "nvme_namespace_id", .output = .uint, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+    } },
+    .linux_nvme_admin = .{ .owner = .module, .module = "linux", .name = "nvme_admin", .output = .linux_nvme_command, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+        .{ .name = "opcode", .arg = .uint },
+        .{ .name = "data_len", .arg = .uint, .optional = true },
+        .{ .name = "nsid", .arg = .uint, .optional = true },
+        .{ .name = "cdw10", .arg = .uint, .optional = true },
+        .{ .name = "cdw11", .arg = .uint, .optional = true },
+        .{ .name = "cdw12", .arg = .uint, .optional = true },
+        .{ .name = "cdw13", .arg = .uint, .optional = true },
+        .{ .name = "cdw14", .arg = .uint, .optional = true },
+        .{ .name = "cdw15", .arg = .uint, .optional = true },
+        .{ .name = "timeout_ms", .arg = .uint, .optional = true },
+    } },
+    .linux_nvme_admin_command = .{ .owner = .module, .module = "linux", .name = "nvme_admin_command", .output = .linux_nvme_command, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+        .{ .name = "opcode", .arg = .uint },
+        .{ .name = "data_len", .arg = .storage_data },
+        .{ .name = "nsid", .arg = .uint, .optional = true },
+        .{ .name = "cdw10", .arg = .uint, .optional = true },
+        .{ .name = "cdw11", .arg = .uint, .optional = true },
+        .{ .name = "cdw12", .arg = .uint, .optional = true },
+        .{ .name = "cdw13", .arg = .uint, .optional = true },
+        .{ .name = "cdw14", .arg = .uint, .optional = true },
+        .{ .name = "cdw15", .arg = .uint, .optional = true },
+        .{ .name = "timeout_ms", .arg = .uint, .optional = true },
+    } },
+    .linux_nvme_identify_controller = .{ .owner = .module, .module = "linux", .name = "nvme_identify_controller", .output = .linux_nvme_command, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+    } },
+    .linux_nvme_identify_namespace = .{ .owner = .module, .module = "linux", .name = "nvme_identify_namespace", .output = .linux_nvme_command, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+        .{ .name = "nsid", .arg = .uint },
+    } },
+    .linux_nvme_log_page = .{ .owner = .module, .module = "linux", .name = "nvme_log_page", .output = .linux_nvme_command, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+        .{ .name = "log_id", .arg = .uint },
+        .{ .name = "data_len", .arg = .uint, .optional = true },
+        .{ .name = "nsid", .arg = .uint, .optional = true },
+    } },
+    .linux_nvme_get_feature = .{ .owner = .module, .module = "linux", .name = "nvme_get_feature", .output = .linux_nvme_command, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+        .{ .name = "feature_id", .arg = .uint },
+        .{ .name = "nsid", .arg = .uint, .optional = true },
+        .{ .name = "select", .arg = .uint, .optional = true },
+        .{ .name = "cdw11", .arg = .uint, .optional = true },
+        .{ .name = "data_len", .arg = .uint, .optional = true },
+    } },
+    .linux_nvme_set_feature = .{ .owner = .module, .module = "linux", .name = "nvme_set_feature", .output = .linux_nvme_command, .effects = process, .params = &.{
+        .{ .name = "fd", .arg = .int },
+        .{ .name = "feature_id", .arg = .uint },
+        .{ .name = "value", .arg = .uint },
+        .{ .name = "nsid", .arg = .uint, .optional = true },
+        .{ .name = "save", .arg = .bool, .optional = true },
+    } },
+    .linux_block_signatures = .{ .owner = .module, .module = "linux", .name = "block_signatures", .output = .linux_block_signatures, .effects = process, .params = &.{
+        .{ .name = "path", .arg = .path },
+    } },
+    .linux_wipe_block_signatures = .{ .owner = .module, .module = "linux", .name = "wipe_block_signatures", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "offsets", .arg = .uint_list },
+    } },
+    .linux_umount = .{ .owner = .module, .module = "linux", .name = "umount", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "target", .arg = .path },
+        .{ .name = "lazy", .arg = .bool, .optional = true },
+        .{ .name = "force", .arg = .bool, .optional = true },
+    } },
+    .linux_blockdev_info = .{ .owner = .module, .module = "linux", .name = "blockdev_info", .output = .linux_blockdev_info, .effects = process, .params = &.{
+        .{ .name = "path", .arg = .path },
+    } },
+    .linux_blockdev_set_read_only = .{ .owner = .module, .module = "linux", .name = "blockdev_set_read_only", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "read_only", .arg = .bool },
+    } },
+    .linux_blockdev_flush = .{ .owner = .module, .module = "linux", .name = "blockdev_flush", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "path", .arg = .path },
+    } },
+    .linux_blockdev_reread_partition_table = .{ .owner = .module, .module = "linux", .name = "blockdev_reread_partition_table", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "path", .arg = .path },
+    } },
+    .linux_fstrim = .{ .owner = .module, .module = "linux", .name = "fstrim", .output = .uint, .effects = process, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "offset", .arg = .uint, .optional = true },
+        .{ .name = "length", .arg = .optional_uint, .optional = true },
+        .{ .name = "minlen", .arg = .uint, .optional = true },
+    } },
+    .linux_fsfreeze = .{ .owner = .module, .module = "linux", .name = "fsfreeze", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "path", .arg = .path },
+        .{ .name = "freeze", .arg = .bool },
+    } },
+    .linux_set_capabilities = .{ .owner = .module, .module = "linux", .name = "set_capabilities", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "effective", .arg = .int_list, .labeled = true },
+        .{ .name = "permitted", .arg = .int_list, .labeled = true },
+        .{ .name = "inheritable", .arg = .int_list, .labeled = true },
+    } },
+    .linux_drop_bounding_capability = .{ .owner = .module, .module = "linux", .name = "drop_bounding_capability", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "capability", .arg = .int },
+    } },
+    .linux_set_ambient_capability = .{ .owner = .module, .module = "linux", .name = "set_ambient_capability", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "capability", .arg = .int },
+        .{ .name = "enabled", .arg = .bool },
+    } },
+    .linux_set_securebits = .{ .owner = .module, .module = "linux", .name = "set_securebits", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "flags", .arg = .str_list },
+    } },
+    .linux_set_no_new_privs = .{ .owner = .module, .module = "linux", .name = "set_no_new_privs", .output = .unit, .effects = process, .params = &.{} },
+    .linux_set_keep_capabilities = .{ .owner = .module, .module = "linux", .name = "set_keep_capabilities", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "enabled", .arg = .bool },
+    } },
+    .linux_set_parent_death_signal = .{ .owner = .module, .module = "linux", .name = "set_parent_death_signal", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "signal", .arg = .int },
+    } },
+    .linux_set_ptracer = .{ .owner = .module, .module = "linux", .name = "set_ptracer", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "pid", .arg = .int },
+    } },
+    .linux_write_device = .{ .owner = .module, .module = "linux", .name = "write_device", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "device", .arg = .path },
+        .{ .name = "source", .arg = .path },
+    } },
+    .linux_read_device = .{ .owner = .module, .module = "linux", .name = "read_device", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "device", .arg = .path },
+        .{ .name = "dest", .arg = .path },
+        .{ .name = "bytes", .arg = .int },
+    } },
+    .linux_uevent_stream = .{ .owner = .module, .module = "linux", .name = "uevent_stream", .output = .linux_uevent_stream, .effects = process, .params = &.{} },
+    .linux_mount = .{ .owner = .module, .module = "linux", .name = "mount", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "source", .arg = .bytes },
+        .{ .name = "target", .arg = .path },
+        .{ .name = "fstype", .arg = .str, .optional = true },
+        .{ .name = "options", .arg = .str_list, .optional = true },
+    } },
+    .linux_mount_all = .{ .owner = .module, .module = "linux", .name = "mount_all", .output = .unit, .effects = process, .params = &.{} },
+    .linux_umount_all = .{ .owner = .module, .module = "linux", .name = "umount_all", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "types", .arg = .str_list, .optional = true },
+    } },
+    .linux_swapon_all = .{ .owner = .module, .module = "linux", .name = "swapon_all", .output = .unit, .effects = process, .params = &.{} },
+    .linux_swapoff_all = .{ .owner = .module, .module = "linux", .name = "swapoff_all", .output = .unit, .effects = process, .params = &.{} },
+    .linux_block_devices = .{ .owner = .module, .module = "linux", .name = "block_devices", .output = .linux_block_devices, .effects = process, .params = &.{} },
+    .linux_sysctl_load_dirs = .{ .owner = .module, .module = "linux", .name = "sysctl_load_dirs", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "dirs", .arg = .path_list },
+        .{ .name = "fallback", .arg = .path, .optional = true },
+    } },
+    .linux_rfkill_list = .{ .owner = .module, .module = "linux", .name = "rfkill_list", .output = .linux_rfkill_list, .effects = process, .params = &.{} },
+    .linux_rfkill_block = .{ .owner = .module, .module = "linux", .name = "rfkill_block", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "id", .arg = .int },
+    } },
+    .linux_rfkill_unblock = .{ .owner = .module, .module = "linux", .name = "rfkill_unblock", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "id", .arg = .int },
+    } },
+    .linux_loop_attach = .{ .owner = .module, .module = "linux", .name = "loop_attach", .output = .path, .effects = process, .params = &.{
+        .{ .name = "file", .arg = .path },
+        .{ .name = "device", .arg = .path, .optional = true },
+    } },
+    .linux_loop_detach = .{ .owner = .module, .module = "linux", .name = "loop_detach", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "device", .arg = .path },
+    } },
+    .linux_loop_list = .{ .owner = .module, .module = "linux", .name = "loop_list", .output = .linux_loop_list, .effects = process, .params = &.{} },
+    .linux_mkswap = .{ .owner = .module, .module = "linux", .name = "mkswap", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "device", .arg = .path },
+    } },
+    .linux_swapon = .{ .owner = .module, .module = "linux", .name = "swapon", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "device", .arg = .path },
+        .{ .name = "priority", .arg = .int, .optional = true },
+    } },
+    .linux_swapoff = .{ .owner = .module, .module = "linux", .name = "swapoff", .output = .unit, .effects = process, .params = &.{
+        .{ .name = "device", .arg = .path },
+    } },
+    .linux_blkid = .{ .owner = .module, .module = "linux", .name = "blkid", .output = .linux_blkid, .effects = process, .params = &.{
+        .{ .name = "device", .arg = .path },
+    } },
+    .linux_fsck = .{ .owner = .module, .module = "linux", .name = "fsck", .output = .linux_fsck, .effects = process, .params = &.{
+        .{ .name = "device", .arg = .path },
+        .{ .name = "fstype", .arg = .str, .optional = true },
+        .{ .name = "repair", .arg = .bool, .optional = true },
+    } },
+    .linux_storage_candidates = .{ .owner = .module, .module = "linux", .name = "storage_candidates", .output = .linux_storage_candidates, .effects = process, .params = &.{
+        .{ .name = "sys_root", .arg = .optional_path, .optional = true },
+        .{ .name = "dev_root", .arg = .optional_path, .optional = true },
+    } },
     .linux_chroot = .{ .owner = .module, .module = "linux", .name = "chroot", .output = .unit, .effects = process, .params = &.{.{ .name = "path", .arg = .path }} },
     .linux_net_constants = .{ .owner = .module, .module = "linux", .name = "net_constants", .output = .linux_net_constants, .fallible = false, .effects = &.{}, .params = &.{} },
     .linux_socket = .{ .owner = .module, .module = "linux", .name = "socket", .output = .int, .effects = descriptor_io, .params = &.{
@@ -978,6 +1384,12 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .linux_shutdown = .{ .owner = .module, .module = "linux", .name = "shutdown", .output = .unit, .effects = process, .params = &.{ .{ .name = "fd", .arg = .int }, .{ .name = "how", .arg = .int } } },
     .linux_getsockname = .{ .owner = .module, .module = "linux", .name = "getsockname", .output = .linux_socket_address, .effects = process, .params = &.{.{ .name = "fd", .arg = .int }} },
     .linux_accept = .{ .owner = .module, .module = "linux", .name = "accept", .output = .linux_accepted_socket, .effects = descriptor_io, .params = &.{ .{ .name = "fd", .arg = .int }, .{ .name = "nonblock", .arg = .bool, .optional = true } } },
+    .linux_run_confined = .{ .owner = .module, .module = "linux", .name = "run_confined", .output = .process_status, .failure = .process, .effects = process, .params = &.{
+        .{ .name = "command", .arg = .command },
+        .{ .name = "read", .arg = .confinement_list, .optional = true },
+        .{ .name = "write", .arg = .confinement_list, .optional = true },
+        .{ .name = "tcp", .arg = .bool, .optional = true },
+    } },
     .linux_run_in_namespaces = .{ .owner = .module, .module = "linux", .name = "run_in_namespaces", .output = .process_status, .failure = .process, .effects = process, .params = &.{
         .{ .name = "command", .arg = .command },
         .{ .name = "unshare", .arg = .str_list, .optional = true },
@@ -1188,8 +1600,18 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .tui_show_cursor = .{ .owner = .module, .module = "tui", .name = "show_cursor", .output = .str, .fallible = false, .effects = &.{}, .params = &.{} },
     .tui_left_pad = .{ .owner = .module, .module = "tui", .name = "left_pad", .output = .str, .fallible = false, .effects = &.{}, .params = &.{ .{ .name = "text", .arg = .str }, .{ .name = "width", .arg = .int } } },
     .tui_right_pad = .{ .owner = .module, .module = "tui", .name = "right_pad", .output = .str, .fallible = false, .effects = &.{}, .params = &.{ .{ .name = "text", .arg = .str }, .{ .name = "width", .arg = .int } } },
+    .tui_read_secret = .{ .owner = .module, .module = "tui", .name = "read_secret", .output = .str, .effects = &.{.io}, .params = &.{.{ .name = "prompt", .arg = .str }} },
+    .tui_safe_single_line = .{ .owner = .module, .module = "tui", .name = "safe_single_line", .output = .str, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "text", .arg = .str }} },
+    .tui_cell_width = .{ .owner = .module, .module = "tui", .name = "cell_width", .output = .int, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "text", .arg = .str }} },
+    .tui_cell_clip = .{ .owner = .module, .module = "tui", .name = "cell_clip", .output = .str, .fallible = false, .effects = &.{}, .params = &.{ .{ .name = "text", .arg = .str }, .{ .name = "width", .arg = .int } } },
+    .tui_cell_slice = .{ .owner = .module, .module = "tui", .name = "cell_slice", .output = .str, .fallible = false, .effects = &.{}, .params = &.{ .{ .name = "text", .arg = .str }, .{ .name = "start", .arg = .int }, .{ .name = "width", .arg = .int } } },
+    .tui_cell_left_pad = .{ .owner = .module, .module = "tui", .name = "cell_left_pad", .output = .str, .fallible = false, .effects = &.{}, .params = &.{ .{ .name = "text", .arg = .str }, .{ .name = "width", .arg = .int } } },
+    .tui_cell_right_pad = .{ .owner = .module, .module = "tui", .name = "cell_right_pad", .output = .str, .fallible = false, .effects = &.{}, .params = &.{ .{ .name = "text", .arg = .str }, .{ .name = "width", .arg = .int } } },
     .process_signals = .{ .owner = .module, .module = "process", .name = "signals", .output = .signals, .fallible = false, .effects = &.{}, .params = &.{} },
     .process_group_id = .{ .owner = .module, .module = "process", .name = "group_id", .output = .int, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
+    .process_session_id = .{ .owner = .module, .module = "process", .name = "session_id", .output = .int, .effects = process, .params = &.{.{ .name = "pid", .arg = .int, .optional = true }} },
+    .process_new_session = .{ .owner = .module, .module = "process", .name = "new_session", .output = .int, .effects = process, .params = &.{} },
+    .process_spawn = .{ .owner = .module, .module = "process", .name = "spawn", .output = .process_spawned, .effects = process, .params = &.{.{ .name = "command", .arg = .command }} },
     .process_priority = .{ .owner = .module, .module = "process", .name = "priority", .output = .int, .effects = process, .params = &.{ .{ .name = "pid", .arg = .int, .optional = true }, .{ .name = "which", .arg = .str, .optional = true } } },
     .process_nice = .{ .owner = .module, .module = "process", .name = "nice", .output = .int, .effects = process, .params = &.{.{ .name = "increment", .arg = .int }} },
     .io_write_stderr_bytes = .{ .owner = .module, .module = "io", .name = "write_stderr_bytes", .output = .unit, .effects = &.{.io}, .params = &.{.{ .name = "data", .arg = .bytes }} },
@@ -1233,7 +1655,10 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .env_list = .{ .owner = .module, .module = "env", .name = "list", .output = .env_list, .effects = &.{.env}, .params = &.{} },
     .env_path = .{ .owner = .module, .module = "env", .name = "path", .output = .path, .effects = &.{.env}, .params = &.{ .{ .name = "name", .arg = .str }, .{ .name = "fallback", .arg = .path, .optional = true } } },
     .env_path_entries = .{ .owner = .module, .module = "env", .name = "path_entries", .output = .env_path_entries, .effects = &.{.env}, .params = &.{.{ .name = "name", .arg = .str }} },
+    .env_path_list = .{ .owner = .module, .module = "env", .name = "path_list", .output = .path_list, .effects = &.{.env}, .params = &.{.{ .name = "name", .arg = .str }} },
     .cli_tokens = .{ .owner = .module, .module = "cli", .name = "tokens", .output = .cli_tokens, .effects = &.{}, .params = &.{ .{ .name = "argv", .arg = .str_list }, .{ .name = "value_flags", .arg = .str_list, .optional = true } } },
+    .utils_cache = .{ .owner = .module, .module = "utils", .name = "cache", .output = .any, .fallible = false, .impure = true, .effects = &.{}, .params = &.{ .{ .name = "fn", .arg = .any }, .{ .name = "args", .arg = .any_list, .optional = true } } },
+    .cli_usage = .{ .owner = .module, .module = "cli", .name = "usage", .output = .str, .fallible = false, .effects = &.{}, .params = &.{ .{ .name = "schema", .arg = .record }, .{ .name = "command", .arg = .str, .optional = true } } },
     .time_duration_compact = .{ .owner = .module, .module = "time", .name = "duration_compact", .output = .str, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "seconds", .arg = .int }} },
     .fs_children = .{ .owner = .module, .module = "fs", .name = "children", .output = .directory_entries, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
@@ -1339,7 +1764,7 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "max_entry", .arg = .optional_uint, .optional = true },
         .{ .name = "max_entries", .arg = .optional_uint, .optional = true },
     } },
-    .archive_create = .{ .owner = .module, .module = "archive", .name = "create", .output = .unit, .effects = fs, .params = &.{
+    .archive_create = .{ .owner = .module, .module = "archive", .name = "create", .output = .unit, .failure = .archive, .effects = fs, .params = &.{
         .{ .name = "dest", .arg = .path },
         .{ .name = "root", .arg = .path },
         .{ .name = "entries", .arg = .path_list },
@@ -1559,6 +1984,10 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "sha512", .arg = .str, .labeled = true },
     } },
     .test_linux_fake = .{ .owner = .module, .module = "test", .name = "linux_fake", .output = .unit, .effects = &.{}, .params = &.{
+        .{ .name = "ctx", .arg = .test_context },
+        .{ .name = "settings", .arg = .record, .optional = true },
+    } },
+    .test_unix_fake = .{ .owner = .module, .module = "test", .name = "unix_fake", .output = .unit, .effects = &.{}, .params = &.{
         .{ .name = "ctx", .arg = .test_context },
         .{ .name = "settings", .arg = .record, .optional = true },
     } },
@@ -1972,7 +2401,280 @@ const linux_sample_fields = [_]ShapeField{
     .{ .name = "uptime_ms", .item = .int },
 };
 
-/// `LinuxOpenFile`, with its fields in record order.
+const linux_control_message_fields = [_]ShapeField{
+    .{ .name = "data", .item = .bytes },
+    .{ .name = "level", .item = .int },
+    .{ .name = "type", .item = .int },
+};
+
+const linux_received_message_fields = [_]ShapeField{
+    .{ .name = "address", .shape = &linux_socket_address_fields },
+    .{ .name = "control", .shape = &linux_control_message_fields, .wrap = .list },
+    .{ .name = "data", .item = .bytes },
+    .{ .name = "flags", .item = .int },
+    .{ .name = "rights_closed", .item = .int },
+    .{ .name = "size", .item = .int },
+};
+
+const linux_netlink_message_fields = [_]ShapeField{
+    .{ .name = "flags", .item = .int },
+    .{ .name = "payload", .item = .bytes },
+    .{ .name = "pid", .item = .int },
+    .{ .name = "seq", .item = .int },
+    .{ .name = "type", .item = .int },
+};
+
+const linux_netlink_ack_fields = [_]ShapeField{
+    .{ .name = "errno", .item = .int },
+    .{ .name = "port_id", .item = .int },
+    .{ .name = "request_type", .item = .int },
+    .{ .name = "sequence", .item = .int },
+};
+
+const linux_netlink_attribute_fields = [_]ShapeField{
+    .{ .name = "data", .item = .bytes },
+    .{ .name = "kind", .item = .int },
+};
+
+const linux_network_link_fields = [_]ShapeField{
+    .{ .name = "address", .item = .bytes, .wrap = .optional },
+    .{ .name = "attributes", .shape = &linux_netlink_attribute_fields, .wrap = .list },
+    .{ .name = "broadcast", .item = .bytes, .wrap = .optional },
+    .{ .name = "flags", .item = .int },
+    .{ .name = "hardware_type", .item = .int },
+    .{ .name = "ifindex", .item = .int },
+    .{ .name = "kind", .item = .str, .wrap = .optional },
+    .{ .name = "lower_ifindex", .item = .int, .wrap = .optional },
+    .{ .name = "master_ifindex", .item = .int, .wrap = .optional },
+    .{ .name = "mtu", .item = .int, .wrap = .optional },
+    .{ .name = "name", .item = .str, .wrap = .optional },
+    .{ .name = "name_bytes", .item = .bytes, .wrap = .optional },
+    .{ .name = "operstate", .item = .int, .wrap = .optional },
+    .{ .name = "rx_bytes", .item = .int, .wrap = .optional },
+    .{ .name = "tx_bytes", .item = .int, .wrap = .optional },
+};
+
+const linux_network_address_fields = [_]ShapeField{
+    .{ .name = "address", .item = .str, .wrap = .optional },
+    .{ .name = "attributes", .shape = &linux_netlink_attribute_fields, .wrap = .list },
+    .{ .name = "broadcast", .item = .str, .wrap = .optional },
+    .{ .name = "family", .item = .str },
+    .{ .name = "flags", .item = .int },
+    .{ .name = "ifindex", .item = .int },
+    .{ .name = "label", .item = .str, .wrap = .optional },
+    .{ .name = "local", .item = .str, .wrap = .optional },
+    .{ .name = "preferred_lifetime_seconds", .item = .int, .wrap = .optional },
+    .{ .name = "prefix_length", .item = .int },
+    .{ .name = "scope", .item = .int },
+    .{ .name = "valid_lifetime_seconds", .item = .int, .wrap = .optional },
+};
+
+const linux_network_nexthop_fields = [_]ShapeField{
+    .{ .name = "flags", .item = .int },
+    .{ .name = "gateway", .item = .str, .wrap = .optional },
+    .{ .name = "hops", .item = .int },
+    .{ .name = "ifindex", .item = .int },
+};
+
+const linux_network_route_fields = [_]ShapeField{
+    .{ .name = "attributes", .shape = &linux_netlink_attribute_fields, .wrap = .list },
+    .{ .name = "destination", .item = .str, .wrap = .optional },
+    .{ .name = "destination_prefix_length", .item = .int },
+    .{ .name = "family", .item = .str },
+    .{ .name = "flags", .item = .int },
+    .{ .name = "gateway", .item = .str, .wrap = .optional },
+    .{ .name = "input_ifindex", .item = .int, .wrap = .optional },
+    .{ .name = "nexthops", .shape = &linux_network_nexthop_fields, .wrap = .list },
+    .{ .name = "output_ifindex", .item = .int, .wrap = .optional },
+    .{ .name = "preferred_source", .item = .str, .wrap = .optional },
+    .{ .name = "priority", .item = .int, .wrap = .optional },
+    .{ .name = "protocol", .item = .int },
+    .{ .name = "route_type", .item = .int },
+    .{ .name = "scope", .item = .int },
+    .{ .name = "source", .item = .str, .wrap = .optional },
+    .{ .name = "source_prefix_length", .item = .int },
+    .{ .name = "table", .item = .int },
+    .{ .name = "tos", .item = .int },
+};
+
+const linux_network_rule_fields = [_]ShapeField{
+    .{ .name = "action", .item = .int },
+    .{ .name = "attributes", .shape = &linux_netlink_attribute_fields, .wrap = .list },
+    .{ .name = "destination", .item = .str, .wrap = .optional },
+    .{ .name = "destination_prefix_length", .item = .int },
+    .{ .name = "family", .item = .str },
+    .{ .name = "flags", .item = .int },
+    .{ .name = "fwmark", .item = .int, .wrap = .optional },
+    .{ .name = "fwmask", .item = .int, .wrap = .optional },
+    .{ .name = "input_name", .item = .str, .wrap = .optional },
+    .{ .name = "output_name", .item = .str, .wrap = .optional },
+    .{ .name = "priority", .item = .int, .wrap = .optional },
+    .{ .name = "source", .item = .str, .wrap = .optional },
+    .{ .name = "source_prefix_length", .item = .int },
+    .{ .name = "table", .item = .int },
+};
+
+const linux_network_issue_fields = [_]ShapeField{
+    .{ .name = "errno", .item = .int, .wrap = .optional },
+    .{ .name = "error_kind", .item = .str },
+    .{ .name = "message", .item = .str },
+    .{ .name = "object", .item = .str },
+    .{ .name = "state", .item = .str },
+};
+
+const linux_network_dump_fields = [_]ShapeField{
+    .{ .name = "addresses", .shape = &linux_network_address_fields, .wrap = .list },
+    .{ .name = "enumeration_succeeded", .item = .bool },
+    .{ .name = "issues", .shape = &linux_network_issue_fields, .wrap = .list },
+    .{ .name = "links", .shape = &linux_network_link_fields, .wrap = .list },
+    .{ .name = "routes", .shape = &linux_network_route_fields, .wrap = .list },
+    .{ .name = "rules", .shape = &linux_network_rule_fields, .wrap = .list },
+    .{ .name = "state", .item = .str },
+};
+
+const linux_sg_io_fields = [_]ShapeField{
+    .{ .name = "data", .item = .bytes },
+    .{ .name = "driver_status", .item = .uint },
+    .{ .name = "host_status", .item = .uint },
+    .{ .name = "resid", .item = .uint },
+    .{ .name = "sense", .item = .bytes },
+    .{ .name = "status", .item = .uint },
+};
+
+const linux_ata_result_fields = [_]ShapeField{
+    .{ .name = "data", .item = .bytes },
+    .{ .name = "device", .item = .uint },
+    .{ .name = "error", .item = .uint },
+    .{ .name = "lba_high", .item = .uint },
+    .{ .name = "lba_low", .item = .uint },
+    .{ .name = "lba_mid", .item = .uint },
+    .{ .name = "sector_count", .item = .uint },
+    .{ .name = "sense", .item = .bytes },
+    .{ .name = "status", .item = .uint },
+};
+
+const linux_ata_smart_status_fields = [_]ShapeField{
+    .{ .name = "error", .item = .uint },
+    .{ .name = "lba_high", .item = .uint },
+    .{ .name = "lba_mid", .item = .uint },
+    .{ .name = "passed", .item = .bool },
+    .{ .name = "status", .item = .uint },
+};
+
+const linux_nvme_command_fields = [_]ShapeField{
+    .{ .name = "data", .item = .bytes },
+    .{ .name = "result", .item = .uint },
+    .{ .name = "status", .item = .uint },
+};
+
+const linux_block_signatures_fields = [_]ShapeField{
+    .{ .name = "kind", .item = .str },
+    .{ .name = "magic", .item = .bytes },
+    .{ .name = "offset", .item = .uint },
+    .{ .name = "type", .item = .str },
+};
+
+const linux_blockdev_info_fields = [_]ShapeField{
+    .{ .name = "logical_sector_bytes", .item = .uint },
+    .{ .name = "physical_sector_bytes", .item = .uint },
+    .{ .name = "read_only", .item = .bool },
+    .{ .name = "size_bytes", .item = .uint },
+};
+
+const linux_uevent_env_fields = [_]ShapeField{
+    .{ .name = "name", .item = .str },
+    .{ .name = "value", .item = .str },
+};
+
+const linux_uevent_stream_fields = [_]ShapeField{
+    .{ .name = "action", .item = .str },
+    .{ .name = "devname", .item = .str },
+    .{ .name = "devpath", .item = .str },
+    .{ .name = "env", .shape = &linux_uevent_env_fields, .wrap = .list },
+    .{ .name = "subsystem", .item = .str },
+};
+
+const linux_block_devices_fields = [_]ShapeField{
+    .{ .name = "name", .item = .str },
+    .{ .name = "partitioned", .item = .bool },
+    .{ .name = "partitions", .item = .path, .wrap = .list },
+    .{ .name = "path", .item = .path },
+    .{ .name = "removable", .item = .bool },
+    .{ .name = "rotational", .item = .bool },
+    .{ .name = "sector_size", .item = .int },
+    .{ .name = "sectors", .item = .int },
+    .{ .name = "size", .item = .int },
+};
+
+const linux_rfkill_list_fields = [_]ShapeField{
+    .{ .name = "hard_blocked", .item = .bool },
+    .{ .name = "id", .item = .int },
+    .{ .name = "name", .item = .str },
+    .{ .name = "soft_blocked", .item = .bool },
+    .{ .name = "type", .item = .str },
+};
+
+const linux_loop_list_fields = [_]ShapeField{
+    .{ .name = "device", .item = .path },
+    .{ .name = "file", .item = .path },
+    .{ .name = "offset", .item = .int },
+    .{ .name = "size", .item = .int },
+};
+
+const linux_blkid_fields = [_]ShapeField{
+    .{ .name = "label", .item = .str },
+    .{ .name = "part_entry_uuid", .item = .str },
+    .{ .name = "part_table_type", .item = .str },
+    .{ .name = "type", .item = .str },
+    .{ .name = "uuid", .item = .str },
+};
+
+const linux_fsck_fields = [_]ShapeField{
+    .{ .name = "errors", .item = .str, .wrap = .list },
+    .{ .name = "status", .item = .int },
+};
+
+const linux_storage_candidate_fields = [_]ShapeField{
+    .{ .name = "controller", .item = .path, .wrap = .optional },
+    .{ .name = "firmware", .item = .str, .wrap = .optional },
+    .{ .name = "kind", .item = .str },
+    .{ .name = "model", .item = .str, .wrap = .optional },
+    .{ .name = "name", .item = .str },
+    .{ .name = "path", .item = .path },
+    .{ .name = "protocol", .item = .str },
+    .{ .name = "removable", .item = .bool, .wrap = .optional },
+    .{ .name = "rotational", .item = .bool, .wrap = .optional },
+    .{ .name = "serial", .item = .str, .wrap = .optional },
+    .{ .name = "size_bytes", .item = .uint, .wrap = .optional },
+};
+
+const linux_namespace_fields = [_]ShapeField{
+    .{ .name = "command", .item = .str },
+    .{ .name = "netnsid", .item = .int, .wrap = .optional },
+    .{ .name = "nprocs", .item = .int },
+    .{ .name = "ns", .item = .int },
+    .{ .name = "nsfs", .item = .path, .wrap = .list },
+    .{ .name = "ons", .item = .int },
+    .{ .name = "path", .item = .path },
+    .{ .name = "pid", .item = .int },
+    .{ .name = "pns", .item = .int },
+    .{ .name = "ppid", .item = .int },
+    .{ .name = "type", .item = .str },
+    .{ .name = "uid", .item = .int },
+};
+
+const linux_privileges_fields = [_]ShapeField{
+    .{ .name = "ambient", .item = .int, .wrap = .list },
+    .{ .name = "bounding", .item = .int, .wrap = .list },
+    .{ .name = "effective", .item = .int, .wrap = .list },
+    .{ .name = "inheritable", .item = .int, .wrap = .list },
+    .{ .name = "last_capability", .item = .int },
+    .{ .name = "no_new_privs", .item = .bool },
+    .{ .name = "parent_death_signal", .item = .int },
+    .{ .name = "permitted", .item = .int, .wrap = .list },
+    .{ .name = "securebits", .item = .str, .wrap = .list },
+};
+
 const linux_open_file_fields = [_]ShapeField{
     .{ .name = "access", .item = .str },
     .{ .name = "command", .item = .str },
@@ -2112,6 +2814,15 @@ pub const long_double_formatted_fields = [_]ShapeField{
     .{ .name = "text", .item = .str },
 };
 
+const process_spawned_fields = [_]ShapeField{
+    .{ .name = "argv", .item = .str },
+    .{ .name = "command", .item = .str },
+    .{ .name = "detach", .item = .bool },
+    .{ .name = "ignore_hup", .item = .bool },
+    .{ .name = "new_session", .item = .bool },
+    .{ .name = "pid", .item = .int },
+};
+
 pub const process_scheduler_fields = [_]ShapeField{
     .{ .name = "deadline_ns", .item = .int },
     .{ .name = "period_ns", .item = .int },
@@ -2248,6 +2959,7 @@ pub const fd_status_fields = [_]ShapeField{
     .{ .name = "dev", .item = .int },
     .{ .name = "flags", .item = .str, .wrap = .list },
     .{ .name = "ino", .item = .int },
+    .{ .name = "kind", .item = .str },
 };
 
 /// `UnixTtyAttrs`, with its fields in record order.
@@ -2484,7 +3196,58 @@ const patch_result_fields = [_]ShapeField{
 };
 
 /// A standard record named in a type position, such as `NetResponse`.
+const linux_records = [_]struct { name: []const u8, fields: []const ShapeField }{
+    .{ .name = "LinuxAcceptedSocket", .fields = &linux_accepted_socket_fields },
+    .{ .name = "LinuxAtaResult", .fields = &linux_ata_result_fields },
+    .{ .name = "LinuxAtaSmartStatus", .fields = &linux_ata_smart_status_fields },
+    .{ .name = "LinuxBlkid", .fields = &linux_blkid_fields },
+    .{ .name = "LinuxBlockDevice", .fields = &linux_block_devices_fields },
+    .{ .name = "LinuxBlockdevInfo", .fields = &linux_blockdev_info_fields },
+    .{ .name = "LinuxControlMessage", .fields = &linux_control_message_fields },
+    .{ .name = "LinuxCpuSample", .fields = &linux_cpu_sample_fields },
+    .{ .name = "LinuxDiskSample", .fields = &linux_disk_sample_fields },
+    .{ .name = "LinuxDiskUsage", .fields = &linux_disk_usage_fields },
+    .{ .name = "LinuxFileAttrs", .fields = &linux_file_attrs_fields },
+    .{ .name = "LinuxFsck", .fields = &linux_fsck_fields },
+    .{ .name = "LinuxLoopDevice", .fields = &linux_loop_list_fields },
+    .{ .name = "LinuxMemInfo", .fields = &linux_memory_sample_fields },
+    .{ .name = "LinuxModinfo", .fields = &linux_modinfo_fields },
+    .{ .name = "LinuxModule", .fields = &linux_module_fields },
+    .{ .name = "LinuxModuleParam", .fields = &linux_module_param_fields },
+    .{ .name = "LinuxModulePlan", .fields = &linux_module_plan_fields },
+    .{ .name = "LinuxNamespace", .fields = &linux_namespace_fields },
+    .{ .name = "LinuxNetConstants", .fields = &linux_net_constant_fields },
+    .{ .name = "LinuxNetlinkAck", .fields = &linux_netlink_ack_fields },
+    .{ .name = "LinuxNetlinkAttribute", .fields = &linux_netlink_attribute_fields },
+    .{ .name = "LinuxNetlinkMessage", .fields = &linux_netlink_message_fields },
+    .{ .name = "LinuxNetworkAddress", .fields = &linux_network_address_fields },
+    .{ .name = "LinuxNetworkDump", .fields = &linux_network_dump_fields },
+    .{ .name = "LinuxNetworkIssue", .fields = &linux_network_issue_fields },
+    .{ .name = "LinuxNetworkLink", .fields = &linux_network_link_fields },
+    .{ .name = "LinuxNetworkNexthop", .fields = &linux_network_nexthop_fields },
+    .{ .name = "LinuxNetworkRoute", .fields = &linux_network_route_fields },
+    .{ .name = "LinuxNetworkRule", .fields = &linux_network_rule_fields },
+    .{ .name = "LinuxNvmeCommand", .fields = &linux_nvme_command_fields },
+    .{ .name = "LinuxOpenFile", .fields = &linux_open_file_fields },
+    .{ .name = "LinuxPartition", .fields = &linux_partition_fields },
+    .{ .name = "LinuxPartitionTable", .fields = &linux_partition_table_fields },
+    .{ .name = "LinuxPrivileges", .fields = &linux_privileges_fields },
+    .{ .name = "LinuxProcessSample", .fields = &linux_process_sample_fields },
+    .{ .name = "LinuxReceivedMessage", .fields = &linux_received_message_fields },
+    .{ .name = "LinuxRfkill", .fields = &linux_rfkill_list_fields },
+    .{ .name = "LinuxSample", .fields = &linux_sample_fields },
+    .{ .name = "LinuxSgIo", .fields = &linux_sg_io_fields },
+    .{ .name = "LinuxSocketAddress", .fields = &linux_socket_address_fields },
+    .{ .name = "LinuxStorageCandidate", .fields = &linux_storage_candidate_fields },
+    .{ .name = "LinuxSystemVSemaphoreElement", .fields = &linux_semaphore_element_fields },
+    .{ .name = "LinuxUevent", .fields = &linux_uevent_stream_fields },
+};
+
 pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!?types.Type {
+    if (std.mem.eql(u8, name, "UnixTtyAttrs")) {
+        const record = try shapeType(&tty_attrs_fields, table, arena);
+        return record;
+    }
     if (std.mem.eql(u8, name, "UnixSpawnedChild")) {
         const shape = try shapeType(&unix_child_fields, table, arena);
         return shape;
@@ -2540,6 +3303,12 @@ pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allo
     if (std.mem.eql(u8, name, "NetPool")) {
         const pool = try shapeType(&net_pool_fields, table, arena);
         return pool;
+    }
+    for (linux_records) |record| {
+        if (std.mem.eql(u8, name, record.name)) {
+            const shape = try shapeType(record.fields, table, arena);
+            return shape;
+        }
     }
     return null;
 }
@@ -2598,6 +3367,26 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .linux_partition_table => shapeType(&linux_partition_table_fields, table, arena),
         .linux_semaphore_element => shapeType(&linux_semaphore_element_fields, table, arena),
         .linux_sample => shapeType(&linux_sample_fields, table, arena),
+        .linux_namespaces => table.list(arena, try shapeType(&linux_namespace_fields, table, arena)),
+        .linux_received_message => shapeType(&linux_received_message_fields, table, arena),
+        .linux_netlink_messages => table.list(arena, try shapeType(&linux_netlink_message_fields, table, arena)),
+        .linux_netlink_ack => shapeType(&linux_netlink_ack_fields, table, arena),
+        .linux_network_dump => shapeType(&linux_network_dump_fields, table, arena),
+        .uint => .uint,
+        .linux_sg_io => shapeType(&linux_sg_io_fields, table, arena),
+        .linux_ata_result => shapeType(&linux_ata_result_fields, table, arena),
+        .linux_ata_smart_status => shapeType(&linux_ata_smart_status_fields, table, arena),
+        .linux_nvme_command => shapeType(&linux_nvme_command_fields, table, arena),
+        .linux_block_signatures => table.list(arena, try shapeType(&linux_block_signatures_fields, table, arena)),
+        .linux_blockdev_info => shapeType(&linux_blockdev_info_fields, table, arena),
+        .linux_uevent_stream => table.stream(arena, try shapeType(&linux_uevent_stream_fields, table, arena)),
+        .linux_block_devices => table.stream(arena, try shapeType(&linux_block_devices_fields, table, arena)),
+        .linux_rfkill_list => table.stream(arena, try shapeType(&linux_rfkill_list_fields, table, arena)),
+        .linux_loop_list => table.stream(arena, try shapeType(&linux_loop_list_fields, table, arena)),
+        .linux_blkid => shapeType(&linux_blkid_fields, table, arena),
+        .linux_fsck => shapeType(&linux_fsck_fields, table, arena),
+        .linux_storage_candidates => table.list(arena, try shapeType(&linux_storage_candidate_fields, table, arena)),
+        .linux_privileges => shapeType(&linux_privileges_fields, table, arena),
         .linux_open_files => table.stream(arena, try shapeType(&linux_open_file_fields, table, arena)),
         .linux_net_constants => shapeType(&linux_net_constant_fields, table, arena),
         .linux_socket_address => shapeType(&linux_socket_address_fields, table, arena),
@@ -2612,6 +3401,7 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .long_double_formatted => shapeType(&long_double_formatted_fields, table, arena),
         .rlimit => shapeType(&rlimit_fields, table, arena),
         .rlimits => table.list(arena, try shapeType(&rlimit_fields, table, arena)),
+        .process_spawned => shapeType(&process_spawned_fields, table, arena),
         .process_scheduler => shapeType(&process_scheduler_fields, table, arena),
         .process_scheduler_range => shapeType(&process_scheduler_range_fields, table, arena),
         .process_io_priority => shapeType(&process_io_priority_fields, table, arena),
@@ -2707,6 +3497,26 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .linux_partition_table => matchesShape(&linux_partition_table_fields, view, ty),
         .linux_semaphore_element => matchesShape(&linux_semaphore_element_fields, view, ty),
         .linux_sample => matchesShape(&linux_sample_fields, view, ty),
+        .linux_namespaces => view.desc(ty) == .list and matchesShape(&linux_namespace_fields, view, view.desc(ty).list),
+        .linux_received_message => matchesShape(&linux_received_message_fields, view, ty),
+        .linux_netlink_messages => view.desc(ty) == .list and matchesShape(&linux_netlink_message_fields, view, view.desc(ty).list),
+        .linux_netlink_ack => matchesShape(&linux_netlink_ack_fields, view, ty),
+        .linux_network_dump => matchesShape(&linux_network_dump_fields, view, ty),
+        .uint => ty == .uint,
+        .linux_sg_io => matchesShape(&linux_sg_io_fields, view, ty),
+        .linux_ata_result => matchesShape(&linux_ata_result_fields, view, ty),
+        .linux_ata_smart_status => matchesShape(&linux_ata_smart_status_fields, view, ty),
+        .linux_nvme_command => matchesShape(&linux_nvme_command_fields, view, ty),
+        .linux_block_signatures => view.desc(ty) == .list and matchesShape(&linux_block_signatures_fields, view, view.desc(ty).list),
+        .linux_blockdev_info => matchesShape(&linux_blockdev_info_fields, view, ty),
+        .linux_uevent_stream => view.desc(ty) == .stream and matchesShape(&linux_uevent_stream_fields, view, view.desc(ty).stream),
+        .linux_block_devices => view.desc(ty) == .stream and matchesShape(&linux_block_devices_fields, view, view.desc(ty).stream),
+        .linux_rfkill_list => view.desc(ty) == .stream and matchesShape(&linux_rfkill_list_fields, view, view.desc(ty).stream),
+        .linux_loop_list => view.desc(ty) == .stream and matchesShape(&linux_loop_list_fields, view, view.desc(ty).stream),
+        .linux_blkid => matchesShape(&linux_blkid_fields, view, ty),
+        .linux_fsck => matchesShape(&linux_fsck_fields, view, ty),
+        .linux_storage_candidates => view.desc(ty) == .list and matchesShape(&linux_storage_candidate_fields, view, view.desc(ty).list),
+        .linux_privileges => matchesShape(&linux_privileges_fields, view, ty),
         .linux_open_files => view.desc(ty) == .stream and matchesShape(&linux_open_file_fields, view, view.desc(ty).stream),
         .linux_net_constants => matchesShape(&linux_net_constant_fields, view, ty),
         .linux_socket_address => matchesShape(&linux_socket_address_fields, view, ty),
@@ -2721,6 +3531,7 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .long_double_formatted => matchesShape(&long_double_formatted_fields, view, ty),
         .rlimit => matchesShape(&rlimit_fields, view, ty),
         .rlimits => view.desc(ty) == .list and matchesShape(&rlimit_fields, view, view.desc(ty).list),
+        .process_spawned => matchesShape(&process_spawned_fields, view, ty),
         .process_scheduler => matchesShape(&process_scheduler_fields, view, ty),
         .process_scheduler_range => matchesShape(&process_scheduler_range_fields, view, ty),
         .process_io_priority => matchesShape(&process_io_priority_fields, view, ty),

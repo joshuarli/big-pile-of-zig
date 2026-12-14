@@ -150,9 +150,9 @@ pub const Walker = struct {
             .root_name = try alloc.dupe(u8, std.fs.path.basename(root_name)),
         };
         errdefer self.deinit(alloc, io);
-        self.extra = if (options.sources.extra_ignore) |text| try self.compile(text) else null;
-        self.global = if (options.sources.global_excludes) |text| try self.compile(text) else null;
-        self.exclude = if (options.sources.git_exclude) |text| try self.compile(text) else null;
+        self.extra = if (options.sources.extra_ignore) |text| try GitIgnore.parse(backing, text) else null;
+        self.global = if (options.sources.global_excludes) |text| try GitIgnore.parse(backing, text) else null;
+        self.exclude = if (options.sources.git_exclude) |text| try GitIgnore.parse(backing, text) else null;
         return self;
     }
 
@@ -185,10 +185,6 @@ pub const Walker = struct {
         if (self.exclude) |*matcher| matcher.deinit();
         self.arena.deinit();
         self.* = undefined;
-    }
-
-    fn compile(self: *Walker, text: []const u8) !GitIgnore {
-        return GitIgnore.parse(self.arena.allocator(), text);
     }
 
     fn addScope(self: *Walker, backing: Allocator, path: []const u8, file: []const u8, io: Io) !void {
@@ -309,7 +305,7 @@ pub const Walker = struct {
         defer backing.free(path);
         const text = try self.root.readAlloc(io, backing, path, 1024 * 1024);
         defer backing.free(text);
-        return self.compile(text);
+        return GitIgnore.parse(backing, text);
     }
 
     fn verdict(self: *const Walker, rel: []const u8, name: []const u8, kind: Kind) ?bool {

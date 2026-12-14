@@ -525,6 +525,7 @@ pub const Block = struct {
     exclusion_head: ?Span = null,
     deferred_call: enum { none, implicit, propagated } = .none,
     fallback_handler: bool = false,
+    atomic_replacement: bool = false,
     fallback_binding: ?struct { name: []const u8, span: Span, used: bool } = null,
 };
 
@@ -579,6 +580,7 @@ pub const Command = struct {
 pub const Overlay = struct { name: []const u8, value: Word };
 
 pub const Redirect = struct {
+    span: Span,
     stream: Stream,
     append: bool = false,
     target: Word,
@@ -717,6 +719,7 @@ pub const Stmt = struct {
             otherwise: ?*Block,
             continuation: bool = false,
             list_match: bool = false,
+            record_match: bool = false,
             ty: ?*TypeExpr = null,
         },
         @"while": While,

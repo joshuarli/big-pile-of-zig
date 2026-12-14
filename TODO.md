@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 313
+Next: 329
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -39,24 +39,6 @@ Next: 313
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-22 · P2 · Fastmem libc resolution test fails on Linux aarch64 with musl
-
-- **Area:** Native verification
-- **Where:** libs/fastmem/src/bench_fastmem.zig:193; docs/architecture.md
-- **Problem:** In an Alpine 3.23.8 aarch64 VM on an arm64 host, ./zig build test-unit -Dmodule=fastmem --summary all failed bench_fastmem.test.resolution rejects executable glibc and libc builtins. The affected artifact passed eight tests and skipped one. The same compiler bundle ran the uring unit lane successfully.
-- **Recommendation:** Reproduce on Linux aarch64 with the bundled Zig. Identify whether the resolver or its fixture depends on glibc, correct the contract and retain coverage for both musl and glibc.
-- **Fix with:** root-cause
-- **Effort:** M
-
-### BPOZ-24 · P2 · QUIC loss-recovery test failed during the fresh offline aggregate
-
-- **Area:** QUIC verification
-- **Where:** libs/quic/examples/hq.zig:626-658; libs/quic/src/io/Core.zig:1323-1344; scripts/offline-check.sh
-- **Problem:** A macOS arm64 offline aggregate using Zig 0.17.1 failed the hq loopback case that drops two datagrams out of every five in each direction, with build seed 0xd7be2da6. The failure was in exchangeThrough reading the response. Running the QUIC package alone with the same sandbox and caches passed all 18 hq tests. Timing or another shared input is suspected, but the cause is unproven. A second occurrence at dd0af823 (seed 0x6103e5ec): the offline aggregate failed libs/quic/src/io/Core.zig:1344, 'RFC 9002 §6.1.2, a loss timer's STREAM data leaves in the same turn', expected .loss, found .none, consistent with the time threshold already elapsing before the acknowledgement under load. The package alone passed 8 of 8 runs.
-- **Recommendation:** Reproduce the failure with the aggregate under a controlled load, retain the failing relay trace, and repair the test or protocol behavior without removing the packet-loss scenario.
-- **Fix with:** root-cause
-- **Effort:** M
-
 ### BPOZ-194 · P2 · A 262143-element comprehension into bytes.concat times out in zxsht
 
 - **Area:** XSH campaign Z5
@@ -82,24 +64,6 @@ Next: 313
 - **Problem:** Recorded by the BPOZ-224, 227 and 232 lanes as outside their tickets. (1) The line Rust reports when a signal cancels a child during a proc differs from zxsh. (2) A failing top-level `defer` is reported differently. (3) The xsht test-deadline paths follow the leader-aware kill rule from BPOZ-227 but have no paired case. (4) A refusal in a zxsh grandchild is not passed up to the native runner, so the test scores differ where it should score unsupported; a self-test control pins the current behaviour.
 - **Recommendation:** Pair (1) and (2) against Rust with ready files and fix them; add a paired case for (3); for (4) propagate the grandchild refusal through the nested run observation and flip the control.
 - **Fix with:** reference-parity
-- **Effort:** M
-
-### BPOZ-275 · P2 · Compressed archives and archive.decompress are decoded whole into memory, without cancellation, and leave a temporary file on allocation failure
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/archive_list.zig (Listing.decode, openZip), apps/zxsh/src/archive_codec.zig:220-239, 588
-- **Problem:** Z4 gate review finding 2 (report .work/tmp/codex/z4-review-runtime.last). zxsh reads the whole compressed input and decodes the whole output before listing, extracting or decompressing; the only bound is the 256 GiB default. A 254 KiB .tar.gz holding one 256 MiB zero file listed with 486 MB peak memory and 1.41 s in zxsh against 22 MB and 0.06 s in Rust, which streams through its decoders under a budget (crates/xsh-archive/src/extract.rs, file.rs). The decoder does not poll cancellation, so SIGINT waits for the whole decode. In decompressFile an OutOfMemory from decode returns without discarding the pending output, leaving `.xsh-archive-out-*` beside the destination.
-- **Recommendation:** Stream each codec through the reader under the budget, poll cancellation between blocks, and discard the pending file on every failure. Keep the paired corruption and limit cases matching and add a memory-bounded test for the bomb.
-- **Fix with:** make-it-fast
-- **Effort:** L
-
-### BPOZ-276 · P2 · HTTP/2 request fields may be freed while the mux owner can still open the stream
-
-- **Area:** XSH campaign Z5
-- **Where:** libs/http/src/client/pool.zig:513-539, libs/http/src/h2/client/tls_mux.zig:551
-- **Problem:** Z4 gate review finding 3, a supported risk that was not reproduced (report .work/tmp/codex/z4-review-runtime.last). The h2 request's header names and authority live in an arena that pool.zig frees when submit or stream.response() fails. Stream.abort only marks the stream; it stays in mux.streams, and processWorkLocked still calls conn.open(stream.request, ...) for a pending stream without checking user_done. If response() returns before the owner opens the stream (a head or total deadline already passed, or a progress hook such as NetJob.cancel stopping the first wait), the owner encodes freed bytes.
-- **Recommendation:** Prove it with a unit test: hold the mux owner, make response() fail by an expired deadline, release the owner under a poisoning allocator. Then either skip pending streams whose user is done or let the mux own a copy of the request fields.
-- **Fix with:** root-cause
 - **Effort:** M
 
 ### BPOZ-286 · P2 · Stage pipelines are refused in the forms the corpus uses
@@ -147,51 +111,6 @@ Next: 313
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-292 · P2 · zxsh lacks the terminal, session and process-group functions of the unix module
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/host.zig, eval.zig, libs/process, libs/posix
-- **Problem:** At the frontier of 32ef6027, 38 of the 895 Z5 closing files carry these labels. Calls: unix.open_pty (23 files), window_size, set_window_size, set_tty_attrs, tty_mode, controlling_tty, tty_session, tty_table, ttyname, foreground_group, set_foreground_group, spawn_process_group and its logged forms, daemon_start, signal_setup, take_signals, notify_close, exec. State after the BPOZ-293 lane (merged 2026-12-06 as 1fd5c348): open_pty, window_size, set_window_size, ttyname, controlling_tty, foreground_group, set_foreground_group, tty_session, tty_table, tty_mode and set_tty_attrs are bound. Still unbound: spawn_process_group and its logged forms, daemon_start, signal_setup, take_signals, notify_close, exec.
-- **Recommendation:** Bind each over libs/process and libs/posix with its record types and typed errors; the pty tests need an owned pseudo-terminal, never the controlling one. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
-- **Fix with:** reference-parity
-- **Effort:** L
-
-### BPOZ-293 · P2 · zxsh lacks the descriptor, credential and host-state functions of the unix module
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/host.zig, eval.zig
-- **Problem:** At the frontier of 32ef6027, 47 of the 895 Z5 closing files carry these labels. Calls: unix.cpu_features (23 files, with the checksum applets), duplicate_fd, set_fd_flags, poll_fds, fadvise, set_credentials, set_uid, set_gid, set_groups, set_resuid, set_resgid, load_average, uptime_seconds, read_utmp, set_hostname. Also owned here (found by the BPOZ-285 lane, no other ticket names it): `unix.exec` (core/chroot.xsh, test-uu-tail-2.xsh). State after the first lane (merged 2026-12-06 as 1fd5c348; covers BPOZ-292 too): bound are unix.cpu_features, duplicate_fd, set_fd_flags, fadvise, set_credentials, set_uid, set_gid, set_groups, set_resuid, set_resgid, load_average, uptime_seconds, read_utmp, set_hostname, and for BPOZ-292 open_pty, window_size, set_window_size, ttyname, controlling_tty, foreground_group, set_foreground_group, tty_session, tty_table, tty_mode, set_tty_attrs. Still unbound: unix.poll_fds, exec, spawn_process_group and its logged forms, daemon_start, signal_setup, take_signals, notify_close. Report: .work/tmp/codex/bpoz-293.last.
-- **Recommendation:** Bind each; credential changes are tested for their refusal without privilege, which must match Rust's error. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
-- **Fix with:** reference-parity
-- **Effort:** M
-
-### BPOZ-298 · P2 · zxsh lacks the data codecs: codec, csv, yaml, ini, toml, mime, template, shlex, diff, patch, elf and three json calls
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/host.zig, eval.zig, libs/json, libs/yaml, libs/text
-- **Problem:** At the frontier of 32ef6027, 41 of the 895 Z5 closing files carry these labels. Calls: json.read, json.write, json.encode_lines (21 files); codec decode and encode in all their forms, read, read_all, write (6); csv, yaml, ini, toml decode, encode, read, write; mime.lookup_ext, lookup_path, parse; template.render; shlex.join, quote; diff.unified; patch.apply; elf.inspect.
-- **Recommendation:** Bind each over the library that already implements the format, and add the format where none exists; byte-exact output is the requirement, so pair encode results on awkward values (escapes, floats, key order). Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
-- **Fix with:** reference-parity
-- **Effort:** L
-
-### BPOZ-299 · P2 · zxsh lacks the process, system, time, cpu and applet functions the corpus uses
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/host.zig, eval.zig, libs/process
-- **Problem:** At the frontier of 32ef6027, 124 of the 895 Z5 closing files carry these labels. Calls: process.affinity, group_id, io_priority, new_session, nice, priority, rlimit, rlimits, scheduler, scheduler_priorities, session_id, set_affinity, set_io_priority, set_rlimit, set_scheduler, signals, spawn, and the new_session, detach and cpu_max options of process.command_argv; system.execution_units, format_long_double, hostname, locale_numeric_info, locale_time_info, memory, os_release, parse_long_double; time.boottime, clock_resolution, duration_compact; cpu.count; applet.hash_password, login_session, su_session, sulogin_session, test_host, verify_password; user.add, group.add, group.current, group.lookup; env.list, path, path_entries, path_list; utils.cache; map.empty; io.write_stderr_bytes; cli.tokens, cli.usage; the tui module (colors, cells, cursor, read_secret). (The identity calls are BPOZ-285.) Also owned here (found by the BPOZ-284 and BPOZ-296 lanes, no other ticket names them): `process.signals` (test-uu-env-1.xsh, test-uu-kill.xsh), `tui.left_pad` (test-uu-wc.xsh), `tui.red` (tests/xsh/tooling-check.xsh), `io.write_stderr_bytes` (test-gnu-printf.xsh, test-uu-printf-2.xsh). `group.current` and `group.lookup` were bound by BPOZ-285 and are no longer part of this ticket. State after the first lane (merged 2026-12-06, nine commits ending d91f656b; consumer files passed 32 to 99, skipped 23 to 50): bound are system.hostname/memory/os_release/execution_units, cpu.count, time.boottime/clock_resolution/duration_compact, the tui escape and pad calls, process.signals/group_id/priority/nice/rlimit/rlimits/set_rlimit/affinity/set_affinity/scheduler/set_scheduler/scheduler_priorities/io_priority/set_io_priority, io.write_stderr_bytes, system.locale_numeric_info/locale_time_info/parse_long_double/format_long_double, env.list/path/path_entries and cli.tokens. Still refused: (a) process.spawn, process.new_session, process.session_id and the detach, new_session and cpu_max options of process.command_argv (needs the detached-spawn path of Rust spawn_command: SpawnOptions detach/new_session/ignore_hup/same_group and the reaper hand-off). (b) tui.cell_width/cell_clip/cell_slice/cell_left_pad/cell_right_pad/safe_single_line (needs the unicode-width 0.2 string-width rules and grapheme clustering; the xenoglyph table is a different algorithm). (c) tui.read_secret and applet.test_host/verify_password/hash_password/su_session/login_session/sulogin_session; applet.test_host is cfg!(feature = "native-tests") in Rust, true in the verification build, and zxsh has no such build switch: answering true always would enable account-file overrides in production, so it needs a build option. (d) cli.usage (cli_schema.Operation is a full enum(u2); needs Rust lenient schema read). (e) utils.cache. (f) map.empty in a generic argument (checker). (g) env.path_list (the EnvPathList snapshot type). (h) user.add and group.add. (i) system.format_long_double with named arguments: with it bound, core/printf.xsh is rejected by two checker gaps (a record literal in an if-expression branch is not checked against a declared record with optional fields; a record literal returned from a Result proc is not Ok-wrapped). Report: .work/tmp/codex/bpoz-299.last.
-- **Recommendation:** Several slices by module, one commit each; a call that Rust refuses on macOS must refuse the same way. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
-- **Fix with:** reference-parity
-- **Effort:** L
-
-### BPOZ-300 · P2 · zxsh lacks the linux module as Rust XSH presents it on macOS, and test.linux_fake
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/host.zig, check.zig, eval.zig, test_mock.zig
-- **Problem:** At the frontier of 32ef6027, 66 of the 895 Z5 closing files carry these labels. Labels on 46 files for about 130 linux functions (sockets, netlink, namespaces, mounts, block devices, modules, capabilities), and `test.linux_fake` on 29 files, the only label on 16. On macOS Rust checks every linux call and either skips the test, fails the call with its platform error, or serves it from the fake. Z5 owns that behaviour; Z6 owns the Linux run. Also owned here (found by the BPOZ-284 lane): `linux.run_in_namespaces` with named arguments (core/tests/test-nsenter.xsh). State after the first BPOZ-300 lane (merged; report .work/tmp/codex/bpoz-300.last): the linux file-attribute, IPC, partition, sampling, open_files, chroot, run_in_namespaces and socket calls and linux.net_constants are bound and fail on macOS as Rust does; on Linux they refuse by name (Z6). Still to do: `test.linux_fake` (34 files: a settings table, JSON call logs, netlink, network and storage replay fixtures, and propagation into test.run_xsh, test.run_script and test.expect; Rust runner.rs run_script_with_test_fakes and module_linux.rs) and `test.unix_fake` (3 files; modules/unix.rs UnixFake). State after the second lane (merged 2026-12-06 as 680d420f): test.linux_fake with its settings table, call log and propagation into child scripts is bound, with 24 linux kernel, module, clock and power calls. Still to do: the netlink, network and storage calls and the replay fixtures that serve them, linux.namespaces and linux.privileges (they block linux.xsh, linux_storage, the two linux_netlink files and linux_namespaces), and test.unix_fake. Report: .work/tmp/codex/bpoz-300b.last.
-- **Recommendation:** Generate the checker signatures from crates/xsh-registry so the surface cannot drift, give every call Rust's macOS failure, then implement test.linux_fake and test.unix_fake for the calls the fakes serve. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-301 · P2 · The sweep still refuses 1,096 inventory files outside the native tests
 
 - **Area:** XSH campaign Z5
@@ -228,23 +147,140 @@ Next: 313
 - **Fix with:** make-it-fast
 - **Effort:** M
 
-### BPOZ-311 · P2 · The frontier run intermittently records a test failure in core/tests/test-cat.xsh, failing the zxsh-parity gate
+### BPOZ-311 · P2 · The frontier run intermittently records cat-test failures, failing the zxsh-parity gate
 
 - **Area:** XSH campaign Z5
-- **Where:** scripts/zxsh-parity.py --frontier; core/tests/test-cat.xsh under zxsht
-- **Problem:** On macOS under concurrent load, `stat("/dev/fd/1")` intermittently fails with EBADF while `fstat(1)` succeeds in the same process. Rust XSH's shared `core/lib/operand_io.xsh` `standard_file` stats `/dev/fd/N`, so `core/tests/test-cat.xsh::test_cat_keeps_carriage_returns_unless_shown` fails with `fs-stat: /dev/fd/1: Bad file descriptor (os error 9)` under both interpreters: 16 of 500 loaded zxsht runs and 8 of 800 loaded pinned xsht runs (z5-reliab lane, 2026-12-13). A frontier run that hits it records one extra gap and fails the gate's baseline comparison. Evidence retention landed in 98cba685.
-- **Recommendation:** Fixed upstream in the shared core library (laputa-systems/xsh#175: decide regular-file standard descriptors without a /dev/fd path lookup), then take it with the next XSH pin. Until then, rerun a frontier gap in core/tests/test-cat.xsh alone before treating it as a regression; do not mask it in the runner.
+- **Where:** scripts/zxsh-parity.py --frontier; core/tests/test-cat.xsh and core/tests/test-uu-cat.xsh under zxsht
+- **Problem:** On macOS under concurrent load, `stat("/dev/fd/1")` intermittently fails with EBADF while `fstat(1)` succeeds in the same process. Rust XSH's shared `core/lib/operand_io.xsh` `standard_file` stats `/dev/fd/N`, so `core/tests/test-cat.xsh::test_cat_keeps_carriage_returns_unless_shown` fails with `fs-stat: /dev/fd/1: Bad file descriptor (os error 9)` under both interpreters: 16 of 500 loaded zxsht runs and 8 of 800 loaded pinned xsht runs (z5-reliab lane, 2026-12-13). The same diagnostic hit the 1a0b35a5 integration frontier in `core/tests/test-uu-cat.xsh::test_uu_cat_no_options_big_input`; that exact test then passed 20 of 20 isolated zxsht runs, while full-file repetitions failed 5 of 50 under zxsht and 2 of 50 under pinned xsht, each with the same `/dev/fd/1` error in `textio_a1.is_unsafe_overwrite`. A frontier run that hits it records one extra gap and fails the gate's baseline comparison. Evidence retention landed in 98cba685.
+- **Recommendation:** Fixed upstream in the shared core library (laputa-systems/xsh#175: decide regular-file standard descriptors without a /dev/fd path lookup), then take it with the next XSH pin. Until then, rerun an affected cat-test frontier gap alone before treating it as a regression; do not mask it in the runner.
 - **Fix with:** root-cause
 - **Effort:** M
 - **Blocked by:** laputa-systems/xsh#175
 
-### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
+### BPOZ-314 · P2 · test-uu-tee warn-nopipe test intermittently differs in the native run
 
-- **Area:** Consumer exports
-- **Where:** docs/consumer-export.md:39-44; TODO.md (previous open work)
-- **Problem:** Exports use relative path dependencies, which suits a vendored consumer of a private development repository. Fetching immutable archives with URL plus hash needs a public artifact host and has not been exercised.
-- **Recommendation:** Once a public artifact host exists, publish one exported package, fetch it by URL and hash from a separate consumer, and document the route in docs/consumer-export.md.
-- **Fix with:** none
+- **Area:** XSH campaign Z5
+- **Where:** core/tests/test-uu-tee.xsh::test_uu_tee_linux_only_pipe_error_warn_nopipe_3 under zxsht (pinned 2c92eebef)
+- **Problem:** During the z5-small batch gate on 218553f8, one native run recorded this test as differ (ratchet lost 1 id) and one frontier run recorded a new gap 'test: FAIL without a diagnostic' in the same file. The z5-small integrator measured 1 failure in 20 runs on both the pre-merge main binary and the merged one, so it predates the lane. The test pipes 100,000 numbered lines through tee into a FIFO whose reader has already closed, with a 10 s process timeout. Not yet reproduced; whether the reference also fails is unknown.
+- **Recommendation:** Reproduce with the loaded parity-runner loop (40 parallel runs beside 30 CPU hogs, as used for the bpoz192 cases in baffb583 and 19734d8e) on zxsht and on pinned xsht, capture the failing run's evidence, then fix the side that is wrong or report a timing-dependent test upstream. Do not mask it in the runner.
+- **Fix with:** root-cause
+- **Effort:** M
+
+### BPOZ-315 · P2 · zxsht check falsely rejects two constructs in as-conversion.xsh that Rust accepts
+
+- **Area:** XSH campaign Z5
+- **Where:** tests/xsh/as-conversion.xsh; zxsh checker
+- **Problem:** The z5-small lane's atomically support lets the checker reach `try { "-4" as UInt }` and `(7 | 8) as lucky` in tests/xsh/as-conversion.xsh, and zxsht check now rejects both; pinned Rust XSH accepts them.
+- **Recommendation:** Pair each construct with a check case against the pinned oracle, fix the checker, and confirm the file checks clean.
+- **Fix with:** reference-parity
+- **Effort:** S
+
+### BPOZ-316 · P2 · Qualify TOML calendar values at the new XSH target
+
+- **Area:** zxsh parity
+- **Where:** tests/xsh-contract/toml/input-forms and apps/zxsh TOML adapter
+- **Problem:** XSH 065c8f9889fd66af89a88f73cb46bd0fcc00a312 deliberately decodes TOML calendar values as strings after a49b767da; the foundation probe still asserts CodecError.UnsupportedValue and now exits 3 at its first date-time assertion.
+- **Recommendation:** Preserve the foundation observation; add and verify the compatibility target behavior before qualifying this case.
+- **Fix with:** A target-scoped TOML observation and calendar-value coverage in ZXSH.
+- **Effort:** M
+
+### BPOZ-317 · P2 · Qualify sparse-copy observation by filesystem
+
+- **Area:** zxsh parity
+- **Where:** tests/xsh-contract/rootfs/metadata-sparse-copy
+- **Problem:** The Linux musl replay reports source holes, retained holes and estimated hole bytes on the replay filesystem, unlike the committed foundation observation. Size and content are unchanged.
+- **Recommendation:** Verify range discovery on the target filesystem and distinguish the environment-sensitive expectations without counting an unexercised environment as a pass.
+- **Fix with:** Record a filesystem-qualified sparse copy observation without replacing the foundation evidence.
+- **Effort:** S
+
+### BPOZ-319 · P2 · Triage Linux musl paired selection differences at the new XSH pin
+
+- **Area:** zxsh parity
+- **Where:** apps/zxsh/parity/selection.tsv; Linux target receipt 20261214T093948Z-selection-95121
+- **Problem:** Complete exact-pin selection matched 5,244/5,349 with 104 differences and one invalid Darwin-only witness. The original not-prefix and missing widening snippet differences are fixed. Follow-on ownership is BPOZ-316, 320–328 and existing BPOZ-186 and BPOZ-236.
+- **Recommendation:** Use the family tickets and the paired receipt to clear the gate without admitting unexercised fixtures.
+- **Fix with:** Case-level tickets and a verified paired selection at the pin
+- **Effort:** M
+
+### BPOZ-320 · P2 · Port Linux cgroup CPU option validation and qualify enforcement
+
+- **Area:** zxsh parity
+- **Where:** local/bpoz171-cpumax-* and local/bpoz222-cpumax-*
+- **Problem:** On Linux, candidate refuses the CPU limit at prepare time. Rust validates zero, negative and invalid types, and reports Permission denied creating a cgroup for valid options on this VM.
+- **Recommendation:** Separate validation from enforcement and obtain a writable delegated cgroup for the latter; label enforcement Needs environment.
+- **Fix with:** Exact-pin paired Linux musl evidence at the listed cases
+- **Effort:** M
+
+### BPOZ-321 · P2 · Match target module callable compatibility and local shadowing
+
+- **Area:** zxsh parity
+- **Where:** local/module-callable-alias-success, local/bpoz147-s0-{param-name,default,required}, local/static-module-rebind-narrow, local/module-dynamic-byte-entry-call, module-names, local/validated-list-widening, local/cli-descriptor-test
+- **Problem:** Rust and ZXSH disagree on exported callable defaults/parameter names, rebound modules, byte argument calls or where a standard module name may be shadowed.
+- **Recommendation:** Compare each with the target check and correlate module work with z5-types and z5-check without resetting existing witnesses.
+- **Fix with:** Exact-pin paired Linux musl evidence at the listed cases
+- **Effort:** M
+
+### BPOZ-322 · P2 · Reconcile target process, deferred cleanup and diagnostic observations
+
+- **Area:** zxsh parity
+- **Where:** local/defer-exit-failure, local/bpoz-exit-primary-assert, local/{stream-delegated-body-error,typed-stream-late-failure,typed-stream-yield-error,parse-int-result-edges,stream-parse-unhandled,run-resolved-argv0}, local/bpoz{181,171,190,210,174,219,222,224}-*
+- **Problem:** Differences include explicit status completion effects, shell execution, process signals, deferred cleanup status, trace spans and error output. CPU budget cases are tracked separately.
+- **Recommendation:** Dispatch process, runtime and trace evidence to the existing owners; prove which are target changes and which are Linux environment effects before changing expectations.
+- **Fix with:** Exact-pin paired Linux musl evidence at the listed cases
+- **Effort:** M
+
+### BPOZ-323 · P2 · Triage Linux archive, CLI and typed stream selection differences
+
+- **Area:** zxsh parity
+- **Where:** local/cli-gnu-reset-*, local/bpoz{243,244,251,252,253,257,258}-*
+- **Problem:** Paired logs include unsupported lowered CLI methods, cpio effect digest mismatches, type/try diagnostics and typed stream or process ownership mismatches.
+- **Recommendation:** Separate stable archive bytes from host metadata; reproduce the CLI and typing deltas individually and route the typed cases to their existing lane.
+- **Fix with:** Exact-pin paired Linux musl evidence at the listed cases
+- **Effort:** M
+
+### BPOZ-324 · P2 · Qualify target Linux network transfer and job observations
+
+- **Area:** zxsh parity
+- **Where:** local/bpoz{246,247,248,249,259}-*
+- **Problem:** Network witnesses differ on Linux for request/redirect, file, mock, job, batch and HTTP/2 outcomes. No equivalent authorized fixture pass has been established for these rows.
+- **Recommendation:** Compare exact Rust and ZXSH fixture launches and transport outputs; keep unexercised fixture-dependent cases out of the pass count.
+- **Fix with:** Exact-pin paired Linux musl evidence at the listed cases
+- **Effort:** M
+
+### BPOZ-325 · P2 · Qualify Linux syscall and process fixtures on the target
+
+- **Area:** zxsh parity
+- **Where:** local/bpoz300-* selection cases
+- **Problem:** The native Linux paired selection shows differences for inherited macOS unsupported witnesses for file attributes, partitions, IPC, sampling, open files, chroot and sockets, as well as the fake-children probe.
+- **Recommendation:** Use separate Linux fixture evidence: validate the emulated metadata test without claiming real mount, namespace or device exercise; classify the unsupported witnesses against their actual Linux reference outcomes.
+- **Fix with:** Per-platform fixture receipts and authorized Linux device coverage
+- **Effort:** M
+
+### BPOZ-326 · P2 · Reconcile Linux host utility and process selection behavior
+
+- **Area:** zxsh parity
+- **Where:** local/bpoz119-term-group, local/bpoz{266,277,282,292,293,299}-*
+- **Problem:** The complete Linux selection finds process and TTY differences, host observation and credential differences, symlink errno differences, and worker and native CLI differences.
+- **Recommendation:** Isolate sh and host-dependent cases and compare reference vs candidate at the target before porting.
+- **Fix with:** Paired exact-pin Linux witnesses
+- **Effort:** M
+
+### BPOZ-327 · P2 · Compare remaining target sweep checker differences
+
+- **Area:** zxsh parity
+- **Where:** bench/codemode/contexts/checks, docs/snippets, tests/xsh and core/lib/sort_bulk.xsh
+- **Problem:** Adding the target unix.fd_info kind field fixed all 16 core check divergences rooted in operand_io.xsh. The exploratory follow-up sweep reports 43 remaining divergences, including redundant-parens in sort_bulk.xsh and differences in result typing, module-name shadowing and diagnostics.
+- **Recommendation:** Batch the remaining checker causes without dropping witnesses. Route overlapping module/check work to BPOZ-321.
+- **Fix with:** Zero divergent Linux sweep at the pinned target
+- **Effort:** M
+
+### BPOZ-328 · P2 · Triage exact-pin Linux native reference failures
+
+- **Area:** zxsh parity
+- **Where:** Linux target inventory tests.tsv and the corresponding XSH tests
+- **Problem:** All 17,166 cases finished, with ten failures spanning sandbox namespaces, mountpoint, deep paths, unreadable du input, Unix datagram nc and cksum hardware diagnostics.
+- **Recommendation:** Run namespace and mount fixtures on an authorized environment; isolate path length, utility oracles and CPU feature expectations before attributing any remaining repro to XSH.
+- **Fix with:** Fixture-qualified reference results and minimal reproductions for confirmed XSH bugs
 - **Effort:** M
 
 ### BPOZ-17 · P3 · Curated lint-rule backlog for imported sources is unfinished
@@ -273,15 +309,6 @@ Next: 313
 - **Recommendation:** Implement the operations the zxsh target's Linux scenarios call, cross-compiled and fixture-tested from macOS, and close runtime evidence on a real Linux host with the named capability.
 - **Fix with:** reference-parity
 - **Effort:** L
-
-### BPOZ-180 · P3 · Match Rust diagnostics for bare name, parenthesized and word statements
-
-- **Area:** zxsh diagnostics
-- **Where:** apps/zxsh/src/check.zig statement checking; parser.zig
-- **Problem:** Found by BPOZ-136 at 2c92eebef: a bare non-Unit name statement gives check.ignored-result (or exit 1 as the last line) where Rust gives check.unresolved-proc-command; a `(name)` statement gives check.redundant-parens, which Rust does not report; `foo bar` is a parse error in zxsh but a check error in Rust. Each case is refused in both (or accepted by Rust); none produces a wrong result.
-- **Recommendation:** Add paired cases for each and match Rust codes and spans.
-- **Fix with:** reference-parity
-- **Effort:** S
 
 ### BPOZ-185 · P3 · Match Rust on typed-error propagation and enum pattern diagnostics left by BPOZ-179
 
@@ -364,15 +391,6 @@ Next: 313
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-282 · P3 · Low findings and unproven risks of the Z4 front-end review: env read in a pure function, a dropped refusal example, worker thread safety
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/check.zig, apps/zxsh/src/tests.zig, apps/zxsh/src/verify.zig:169-189, scripts/zxsh-parity.py:1419
-- **Problem:** Z4 gate review findings 7 and 8 and its supported risks (report .work/tmp/codex/z4-review-frontend.last). (1) `pure f() -> Bool { let p = env.Path.HOME; p is Ok(_) }`: Rust adds check.pure-effect "environment lookup is not allowed in pure functions"; zxsh omits it. (2) After a closed FsRoot, zxsh prints check.use-after-release before check.display-conversion and Rust the reverse (probably BPOZ-235 item 7). (3) The refusal test "unsupported syntax is refused as unsupported, never reinterpreted" dropped `print @args` without a replacement of the same kind. (4) In witness mode the runner counts a candidate exit 2 as complete whenever a case_finished event exists; no path to a wrong pass was found, and the self-test covers only the skip variant. (5) par-map workers may now call ssh, net, test.mock, fs.tempdir, archive, spawn and sqlite operations; the thread safety of the mock registry, SSH sessions and the net pool with jobs above 1 was not reviewed.
-- **Recommendation:** Pair (1) and (2); add the replacement refusal for (3); add a self-test control for a rejected file in witness mode for (4); for (5) read each shared structure for a lock or per-machine ownership and add a jobs: 4 paired case per adapter.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-305 · P3 · zxsh spends two to five times Rust XSH's CPU on list comprehensions and byte loops
 
 - **Area:** XSH campaign Z7
@@ -382,21 +400,12 @@ Next: 313
 - **Fix with:** make-it-fast
 - **Effort:** M
 
-### BPOZ-308 · P3 · zxsh refuses `?` after a print or run statement whose last word is a `$name.method()` shorthand
+### BPOZ-313 · P4 · The HTTP/2 fixture leaves an openssl serial file in the working directory
 
 - **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/parser.zig (statement `?` after a command)
-- **Problem:** Rust XSH at 2c92eebef ends a `$name.method(...)` shorthand before a trailing `?`, and the `?` applies to the whole print or run statement. `print $p.read_text()?` is rejected by Rust with check.display-conversion and check.try-result; `run echo $p.read_text()?` with check.argv-conversion; `print $p.read_text()? "x"` with parse.expected-terminator. zxsh now ends the shorthand at the `?` too, but then refuses the statement with zxsh.unsupported (`?` after a command is not supported by zxsh yet), so it no longer runs these programs but does not report Rust's diagnostics.
-- **Recommendation:** Support `?` after a print or run statement and check the statement as Rust does, then add paired cases for the three forms with --diagnostics exact.
-- **Fix with:** reference-parity
-- **Effort:** S
-
-### BPOZ-312 · P3 · A TERM hook racing a running plan can leak the plan's captured output to stdout
-
-- **Area:** zxsh process plans
-- **Where:** apps/zxsh/parity/cases/bpoz192/plan-hook.xsh; shutdown relay from 41e6216b
-- **Problem:** In the 2026-12-12 integration gate on campaign/integrate (2e0ff0b5 plus progress), local/bpoz192-plan-hook differed once: XSH 2c92eebef printed "hook" and "cleanup", and zxsh printed "plan-after-hook" before them. The case runs a child plan whose shell traps TERM, sends TERM to the parent, then waits. The child's trap output, which process.run captures, reached zxsh's stdout. The case passed 16 of 16 repeats on both the merged build and base d260fb91 on a quiet host, so the divergence depends on timing; the gate host was running two light Python jobs.
-- **Recommendation:** Reproduce under load (for example, run the case in a loop beside a CPU-bound job) and find where the shutdown relay lets a captured child's output reach the parent's stdout when the hook runs before or after the child receives TERM. Make the capture boundary hold on every ordering and keep plan-hook as the regression.
-- **Fix with:** root-cause
+- **Where:** scripts/zxsh-h2-fixture.sh:36
+- **Problem:** The fixture signs its server certificate with `openssl x509 -req ... -CAcreateserial` and no `-CAserial`, so openssl writes the serial file `.srl` into the current directory (the repository root for every gate run), leaving an untracked file in the main checkout.
+- **Recommendation:** Pass `-CAserial "$scratch/ca.srl"` (or `-set_serial`) so the serial file stays in the fixture scratch directory, and confirm a gate run leaves `git status` clean.
+- **Fix with:** none
 - **Effort:** S
 
