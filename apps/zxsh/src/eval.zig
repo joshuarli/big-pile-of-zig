@@ -11441,6 +11441,7 @@ const Machine = struct {
                     .{ .int = stat.dev },
                     .{ .list = names },
                     .{ .int = stat.ino },
+                    staticText(hostKind(stat.mode, true)),
                 };
                 return self.rootObservationRecord(result_type, &values);
             },

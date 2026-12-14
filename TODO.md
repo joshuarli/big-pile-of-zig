@@ -265,12 +265,12 @@ Next: 329
 - **Fix with:** Paired exact-pin Linux witnesses
 - **Effort:** M
 
-### BPOZ-327 · P2 · Compare target sweep checker and rooted operand differences
+### BPOZ-327 · P2 · Compare remaining target sweep checker differences
 
 - **Area:** zxsh parity
-- **Where:** bench/codemode/contexts/checks, docs/snippets, tests/xsh and core/lib/operand_io.xsh
-- **Problem:** Linux sweep reports 59 divergences, including 17 core check cases; many core cases reject the stat kind field in operand_io.xsh, and other cases differ in result typing, module-name shadowing or diagnostics.
-- **Recommendation:** Batch the shared operand schema and checker causes, preserving all sweep witnesses. Route overlapping module/check work to BPOZ-321.
+- **Where:** bench/codemode/contexts/checks, docs/snippets, tests/xsh and core/lib/sort_bulk.xsh
+- **Problem:** Adding the target unix.fd_info kind field fixed all 16 core check divergences rooted in operand_io.xsh. The exploratory follow-up sweep reports 43 remaining divergences, including redundant-parens in sort_bulk.xsh and differences in result typing, module-name shadowing and diagnostics.
+- **Recommendation:** Batch the remaining checker causes without dropping witnesses. Route overlapping module/check work to BPOZ-321.
 - **Fix with:** Zero divergent Linux sweep at the pinned target
 - **Effort:** M
 

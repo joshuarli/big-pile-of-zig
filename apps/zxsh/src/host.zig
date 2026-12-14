@@ -2959,6 +2959,7 @@ pub const fd_status_fields = [_]ShapeField{
     .{ .name = "dev", .item = .int },
     .{ .name = "flags", .item = .str, .wrap = .list },
     .{ .name = "ino", .item = .int },
+    .{ .name = "kind", .item = .str },
 };
 
 /// `UnixTtyAttrs`, with its fields in record order.

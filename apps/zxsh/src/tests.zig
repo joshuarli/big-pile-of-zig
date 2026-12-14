@@ -8,6 +8,19 @@ const test_heap = @import("test_heap.zig");
 
 const testing = std.testing;
 
+test "unix descriptor status describes the opened file kind" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let fd = unix.open_fd(fp"/dev/null")?
+        \\defer unix.close_fd(fd)?
+        \\let info = unix.fd_info(fd)?
+        \\assert info.kind == "char"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "shape stages take methods, key stages take call keys, and text converts with as" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

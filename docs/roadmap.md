@@ -28,7 +28,9 @@ in `925a253c`; both staged discovery witnesses now match. `1b94a1dd` matches
 the retargeted prefix-`not` diagnostic and preserves the removed widening
 snippet as a local witness. Paired selection matched 5,244 of 5,349 cases
 (104 differ, 1 invalid). The sweep of 2,074 files and 388 separate core
-checks reported 59 divergences and no invalid cases. BPOZ-319 and
+checks reported 59 divergences and no invalid cases. Adding the target's
+`unix.fd_info(fd)?.kind` made 16 core checks match (197 of 388 total)
+in a follow-up sweep, leaving 43 divergences and no new ones. BPOZ-319 and
 BPOZ-320–327 track the remaining differences. Neither gate is clean;
 the Linux passing ratchet and Z5 integration are not yet qualified.
 The Darwin-only kernel rejection witness is invalid on Linux: it assumes
