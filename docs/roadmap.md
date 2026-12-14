@@ -63,9 +63,12 @@ are not native inventory IDs; the updater records native IDs that match
 their recorded Linux outcomes and refuses to update on native disagreement.
 The native runner now removes sealed fixtures beyond `PATH_MAX` without
 following symlinks. The Linux run reached and cleaned the deep `rm` fixture,
-but candidate test disagreements still block the ratchet. Several BusyBox
-checksum tests reach `linux.privileges()` through the pinned applet launcher
-and fail because ZXSH does not implement that call on Linux.
+but candidate test disagreements still block the ratchet. Linux privilege
+queries, CPU feature reporting, and aligned direct descriptor transfers are
+on main; two GNU dd log differences remain. At `772e0494`, native module
+metadata passed all four `modinfo` tests, and resolving a procfs pipe
+descriptor now matches the reference mountpoint behavior (receipt
+`20261214T123340Z-native-649645`).
 Root `test-unit` passed on Linux x86-64 musl at `edcece03` after provisioning
 the locked Rustls Python peer (599/599 build steps). Four ML-DSA interop
 tests reported labelled skips with the host OpenSSL and ran successfully
@@ -76,7 +79,11 @@ but Linux can execute them. Its Darwin coverage is unchanged; Linux coverage
 needs a separately qualified fixture.
 **Needs environment:** Rust native tests reported that this VM's container
 cannot create the required private mount, IPC, PID or network namespaces.
-Those skips do not qualify the corresponding fixtures.
+Those skips do not qualify the corresponding fixtures. Three remaining
+`mountpoint` comparisons reach the fixture's util-linux 2.42.4
+`mountpoint --show` path, where `statmount` returns `ENOSYS`. They are still
+scored as differences in the receipt; qualify them on a host with that
+facility rather than changing the pinned XSH mount lookup to fail.
 
 **Before the retarget (2026-12-13).** `campaign/z5-small` merged on `main` at `04927cca`. Its lane checks passed on `ff8f89fa`: selection 5,349/5,349, sweep 0 divergent, full native run 0 differ and 0 rejected with 71 new (ratchet 8,134 ids, 857 check-clean files, 1,413 gaps in `8930a753`). No single batch gate run on `main` was clean: four runs each failed on one load-dependent case that also fails the pre-merge binary. Two are fixed: `baffb583` (`bpoz192-stream-hook`; the pinned Rust reference relays TERM after an overrun hook) and `19734d8e` (`bpoz192-stream-idle`; an empty ready marker), each with 0 failures in at least 200 loaded runs. BPOZ-314 (`test-uu-tee` warn-nopipe) is open. Use a `-Dzxsh-native-tests=true` build for any manual parity run.
 

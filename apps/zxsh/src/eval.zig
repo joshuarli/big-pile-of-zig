@@ -38,6 +38,7 @@ const host_system = @import("host_system.zig");
 const host_tui = @import("host_tui.zig");
 const host_process_control = @import("host_process_control.zig");
 const host_linux_privileges = @import("host_linux_privileges.zig");
+const host_linux_modinfo = @import("host_linux_modinfo.zig");
 const host_cpu = @import("host_cpu.zig");
 const linux_net_constants = @import("linux_net_constants.zig");
 const host_scalar = @import("host_scalar.zig");
@@ -9946,6 +9947,67 @@ const Machine = struct {
         return self.rootObservationRecord(result_type, &values);
     }
 
+    fn linuxModinfo(self: *Machine, scratch: std.mem.Allocator, arg: Slot, result_type: ir.Type, span: u32) Error!Slot {
+        const kind = "linux-modinfo";
+        const outcome = switch (arg) {
+            .path => |path| try host_linux_modinfo.byPath(scratch, self.host.io, try self.hostPath(scratch, path.bytes)),
+            else => blk: {
+                const root = if (@import("zxsh_options").native_tests) self.host.env.get("XSH_MODULES_DIR") else null;
+                const path = if (root) |configured| try self.hostPath(scratch, configured) else module_dir: {
+                    const uts = std.posix.uname();
+                    break :module_dir try std.fs.path.join(scratch, &.{ "/lib/modules", std.mem.sliceTo(&uts.release, 0) });
+                };
+                break :blk try host_linux_modinfo.lookup(scratch, self.host.io, path, arg.str.bytes);
+            },
+        };
+        const info = switch (outcome) {
+            .metadata => |metadata| metadata,
+            .invalid => |message| return self.failureValue(message, kind, span),
+            .io_error => |err| return self.stdinFailureAs(err, kind, span),
+        };
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const record_fields = view.desc(view.desc(result_type).result).record;
+        const entry_fields = view.desc(view.desc(record_fields[1].ty).list).record;
+        const param_fields = view.desc(view.desc(record_fields[5].ty).list).record;
+        var values: [7]Slot = @splat(.none);
+        defer for (values) |value| self.release(value);
+        const fields = try self.newList(&.{}, info.fields.len);
+        values[1] = .{ .list = fields };
+        const params = try self.newList(&.{}, 0);
+        values[5] = .{ .list = params };
+        for (info.fields) |field| {
+            fields.items.appendAssumeCapacity(try self.moduleTextRecord(entry_fields, &.{ field.key, field.value }));
+            if (!std.mem.eql(u8, field.key, "parm")) continue;
+            const colon = std.mem.indexOfScalar(u8, field.value, ':') orelse field.value.len;
+            const name = field.value[0..colon];
+            const rest = if (colon == field.value.len) "" else field.value[colon + 1 ..];
+            const open = std.mem.lastIndexOfScalar(u8, rest, '(');
+            const description = if (open) |at| std.mem.trim(u8, rest[0..at], &std.ascii.whitespace) else rest;
+            const default_type = if (open) |at| std.mem.trimEnd(u8, rest[at + 1 ..], ")") else "";
+            const param_type = for (info.fields) |candidate| {
+                if (!std.mem.eql(u8, candidate.key, "parmtype")) continue;
+                const at = std.mem.indexOfScalar(u8, candidate.value, ':') orelse continue;
+                if (std.mem.eql(u8, candidate.value[0..at], name)) break candidate.value[at + 1 ..];
+            } else default_type;
+            const parameter = try self.moduleTextRecord(param_fields, &.{ description, name, param_type });
+            errdefer self.release(parameter);
+            try params.items.append(self.heap, parameter);
+        }
+        for ([_]usize{ 0, 3, 4, 6 }, [_][]const u8{ info.first("description"), info.first("license"), info.name, info.first("version") }) |i, value| {
+            values[i] = try self.ownStr(try self.heap.dupe(u8, value));
+        }
+        const filename = if (arg == .path) arg.path.bytes else info.path;
+        values[2] = try self.ownPath(try self.heap.dupe(u8, filename));
+        return self.rootObservationRecord(result_type, &values);
+    }
+
+    fn moduleTextRecord(self: *Machine, fields: []const ir.types.Field, texts: []const []const u8) Error!Slot {
+        var values: [3]Slot = @splat(.none);
+        defer for (values) |value| self.release(value);
+        for (texts, values[0..texts.len]) |text, *value| value.* = try self.ownStr(try self.heap.dupe(u8, text));
+        return .{ .record = try self.newRecord(fields, values[0..texts.len]) };
+    }
+
     fn runInNamespaces(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{Failed})!Slot {
         const invalid = "invalid-argument";
         var unshare_mnt = false;
@@ -11885,7 +11947,11 @@ const Machine = struct {
                 };
                 return self.successValue(.{ .boolean = metadata.device != parent_stat.device or metadata.inode == parent_stat.inode });
             },
-            .linux_file_attrs, .linux_set_file_attrs, .linux_file_version, .linux_set_file_version, .linux_file_project, .linux_set_file_project, .linux_partition_table, .linux_write_partition_table, .linux_open_files, .linux_chroot, .linux_root_device, .linux_meminfo, .linux_modules, .linux_dmesg, .linux_disk_usage, .linux_sysctl_get, .linux_sysctl_set, .linux_mknod, .linux_insmod, .linux_rmmod, .linux_pivot_root, .linux_switch_root, .linux_hwclock, .linux_set_hwclock, .linux_set_system_clock, .linux_modinfo, .linux_module_plan, .linux_modprobe, .linux_depmod, .linux_halt, .linux_poweroff, .linux_reboot => return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span),
+            .linux_file_attrs, .linux_set_file_attrs, .linux_file_version, .linux_set_file_version, .linux_file_project, .linux_set_file_project, .linux_partition_table, .linux_write_partition_table, .linux_open_files, .linux_chroot, .linux_root_device, .linux_meminfo, .linux_modules, .linux_dmesg, .linux_disk_usage, .linux_sysctl_get, .linux_sysctl_set, .linux_mknod, .linux_insmod, .linux_rmmod, .linux_pivot_root, .linux_switch_root, .linux_hwclock, .linux_set_hwclock, .linux_set_system_clock, .linux_module_plan, .linux_modprobe, .linux_depmod, .linux_halt, .linux_poweroff, .linux_reboot => return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span),
+            .linux_modinfo => {
+                if (comptime builtin.os.tag != .linux) return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span);
+                return self.linuxModinfo(scratch, args.get(0).?, result_type, span);
+            },
             .linux_kill_all => {
                 if (args.get(0)) |signal| _ = host_process.parseSignal(signal.str.bytes) catch |err| return self.fail(.{ .runtime_error = .{ .kind = "invalid-signal", .message = host_process.signalMessage(err), .span = span } });
                 return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span);
@@ -17800,6 +17866,19 @@ const Machine = struct {
                     var buffer: [std.fs.max_path_bytes]u8 = undefined;
                     const host = try self.scopedPath(s[inst.b].path.bytes);
                     defer host.deinit(self.heap);
+                    if (comptime builtin.os.tag == .linux) {
+                        const target = try self.heap.dupeSentinel(u8, host.bytes, 0);
+                        defer self.heap.free(target);
+                        if (std.c.realpath(target, &buffer)) |found| {
+                            const path = try self.ownPath(try self.heap.dupe(u8, std.mem.sliceTo(found, 0)));
+                            self.store(&s[inst.a], try self.successValue(path));
+                        } else {
+                            const code = std.c.errno(@as(c_int, -1));
+                            if (code == .NOENT) try self.refuseTestHelper(host.bytes, inst.span);
+                            self.store(&s[inst.a], try self.hostFailure("path-resolve", null, code, inst.span));
+                        }
+                        continue;
+                    }
                     const size = std.Io.Dir.cwd().realPathFile(self.host.io, host.bytes, &buffer) catch |err| {
                         if (err == error.Canceled) return error.Canceled;
                         if (err == error.FileNotFound) try self.refuseTestHelper(host.bytes, inst.span);
