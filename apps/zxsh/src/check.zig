@@ -985,6 +985,7 @@ pub const Facts = struct {
     test_temps: std.AutoHashMapUnmanaged(u32, TestTemp) = .empty,
     test_assertion_args: std.AutoHashMapUnmanaged(u32, [3]?*const ast.Expr) = .empty,
     for_map_entries: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
+    env_map_entries: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     for_ranges: std.AutoHashMapUnmanaged(*const ast.Stmt, ForRange) = .empty,
     range_collections: std.AutoHashMapUnmanaged(u32, ForRange) = .empty,
     for_streams: std.AutoHashMapUnmanaged(*const ast.Stmt, ForStream) = .empty,
@@ -8803,7 +8804,7 @@ const Checker = struct {
                 const payload = if (arm.pattern == .ok) success else failure;
                 binding.* = (try self.declare(pattern_binding.name, payload, false, pattern_binding.span)).local;
             }
-            arm_type.* = if (completion_item != null and arm.value.kind == .block)
+            arm_type.* = if (completion_item != null)
                 try self.checkMatchArm(arm.value, expected, completion_item, false)
             else
                 try self.checkExprExpected(arm.value, expected orelse try self.resultArmExpectation(match.arms, arm_types[0..index]));
@@ -9201,6 +9202,24 @@ const Checker = struct {
             return true;
         }
         if (record.kind != .record) {
+            const ty = try self.checkExpr(record);
+            if (ty == .poison) return false;
+            const desc = self.facts.table.desc(ty);
+            if (desc == .record) {
+                for (desc.record) |field| {
+                    if (!try self.checkEnvOverlayType(record, field.ty, record.span)) return false;
+                }
+                return true;
+            }
+            if (desc == .map and desc.map.key == .str and !self.facts.table.isOpen(ty)) {
+                if (!try self.checkEnvOverlayType(record, desc.map.value, record.span)) return false;
+                const entry = (try self.facts.table.record(self.arena, &.{
+                    .{ .name = "key", .ty = .str },
+                    .{ .name = "value", .ty = desc.map.value },
+                })).?;
+                try self.facts.env_map_entries.put(self.arena, stmt, try self.facts.table.list(self.arena, entry));
+                return true;
+            }
             try self.unsupported(head.span, "this `env` overlay");
             return false;
         }
@@ -9783,6 +9802,7 @@ const Checker = struct {
         const value = unparen(receiver);
         const index = switch (value.kind) {
             .name => |name| self.module_types[self.module].get(name) orelse {
+                if (std.mem.eql(u8, name, "ProcessError")) return try self.facts.table.processError(self.arena);
                 if (std.mem.eql(u8, name, "AssertionError")) return try self.facts.table.assertionError(self.arena);
                 if (std.mem.eql(u8, name, "CodecError")) return try @import("host_codec_sequence.zig").errorType(&self.facts.table, self.arena);
                 if (std.mem.eql(u8, name, host_net.family_name)) return try host_net.family(&self.facts.table, self.arena);
@@ -20382,6 +20402,13 @@ const Checker = struct {
     }
 
     fn checkResultCompletionArm(self: *Checker, expression: *const ast.Expr, result: Type, item: Type, site: ArgumentSite) error{OutOfMemory}!Type {
+        const value = unparen(expression);
+        if (value.kind == .scalar_match or value.kind == .result_match_values) {
+            const saved = self.return_expression;
+            self.return_expression = .{ .id = value.id, .expected = result };
+            defer self.return_expression = saved;
+            return self.checkArgType(expression, result, site);
+        }
         const constructor = contextualResultConstructor(expression);
         const actual = if (site == .grouped_block_tail)
             try self.checkOperand(expression)
@@ -20394,7 +20421,6 @@ const Checker = struct {
         if (item == .unit and actual == result and result == self.ctx.ret and
             self.facts.table.desc(result) == .typed_result and !constructor)
         {
-            const value = unparen(expression);
             if (value.kind == .call or value.kind == .method) {
                 try self.statementValue(expression, actual, .plain);
                 if (value != expression and self.facts.eager_result_uses.contains(value.id)) {

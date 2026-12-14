@@ -6221,6 +6221,93 @@ test "try captures a process status" {
     try runUnderAllocator(testing.allocator, program, 0);
 }
 
+test "environment maps and records apply to scopes and are restored afterward" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "env-map.xsh",
+        \\let overlay: Map[Str] = {ZXSH_SCOPE_PROBE: "inner", ZXSH_CHILD_PROBE: "child"}
+        \\env (overlay) {
+        \\  assert env.get_or("ZXSH_SCOPE_PROBE", "")? == "inner"
+        \\  assert env.get_or("ZXSH_CHILD_PROBE", "")? == "child"
+        \\}?
+        \\assert env.get_or("ZXSH_SCOPE_PROBE", "")? == ""
+        \\let record = {ZXSH_SCOPE_PROBE: "record"}
+        \\env (record) { assert env.get_or("ZXSH_SCOPE_PROBE", "")? == "record" }?
+        \\assert env.get_or("ZXSH_SCOPE_PROBE", "")? == ""
+    , .run);
+    try testing.expect(program == .program);
+    try runUnderAllocator(testing.allocator, program, 0);
+}
+
+test "install honors named options and executable checks follow symlinks" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "install.xsh",
+        \\tempdir dir {
+        \\  let source = fp"{dir}/source"
+        \\  let target = fp"{dir}/sub/target"
+        \\  let link = fp"{dir}/link"
+        \\  source.write("first")?
+        \\  fs.install(source, target, 0o755, parents: true)?
+        \\  assert target.executable()?
+        \\  assert target.read_text()? == "first"
+        \\  assert fs.install(source, target, 0o644) is Err(_)
+        \\  source.write("second")?
+        \\  fs.install(source, target, 0o644, overwrite: true)?
+        \\  assert !target.executable()?
+        \\  assert target.read_text()? == "second"
+        \\  link.symlink(to: target)?
+        \\  assert !link.executable()?
+        \\  assert fs.install(source, link, 0o755, overwrite: true) is Err(_)
+        \\  target.remove()?
+        \\  assert !link.executable()?
+        \\  assert target.executable() is Err(_)
+        \\}?
+    , .run);
+    try testing.expect(program == .program);
+    try runUnderAllocator(testing.allocator, program, 0);
+}
+
+test "nested match arms complete the enclosing Result" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "nested-match.xsh",
+        \\type Answer = {code: Int}
+        \\proc recover(input: Result[Int, Error]) [error] -> Result[Answer, Error] {
+        \\  match input {
+        \\    Ok(code) => Answer(code: code)
+        \\    Err(cause) => match cause {
+        \\      AssertionError.Failed {..} => Answer(code: 7)
+        \\      else => { Err(cause) }
+        \\    }
+        \\  }
+        \\}
+        \\let input: Result[Int, Error] = try { assert false; 0 }
+        \\let recovered = recover(input)?
+        \\assert recovered.code == 7
+    , .run);
+    try testing.expect(program == .program);
+    try runUnderAllocator(testing.allocator, program, 0);
+}
+
+test "a recovered process timeout matches its qualified error variant" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "timeout-pattern.xsh",
+        \\let command = process.command_argv("/bin/sleep", ["sleep", "1"], timeout: 25ms)
+        \\let ran = try { process.run(command)? }
+        \\match ran {
+        \\  Ok(_) => assert false
+        \\  Err(cause) => assert match cause {
+        \\    ProcessError.Timeout {..} => true
+        \\    else => false
+        \\  }
+        \\}
+    , .run);
+    try testing.expect(program == .program);
+    try runUnderAllocator(testing.allocator, program, 0);
+}
+
 test "spawn releases the handle and its operands after allocation failures" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
