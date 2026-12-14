@@ -3598,7 +3598,7 @@ const Lowerer = struct {
                 const validation: ir.SpawnOperandCheck = if (index == 0) .command_splice else .argv_splice;
                 try self.emit(.{ .op = .spawn_operand_check, .a = items, .b = @intFromEnum(validation), .span = try self.span(word.span) });
                 try args.append(self.arena, items);
-            } else try args.append(self.arena, try self.argvWord(word));
+            } else try args.append(self.arena, if (cmd.kind == .run) try self.argvWord(word) else try self.wordText(word));
         }
         if (timeout) |slot| try args.append(self.arena, slot);
         if (accept) |slot| try args.append(self.arena, slot);

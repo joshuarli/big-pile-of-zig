@@ -5468,10 +5468,13 @@ test "run passes a standalone Path as raw argv bytes" {
         \\let out = run.bytes /usr/bin/printf "%s" $path
         \\assert out == b"file\xff"
         \\print ${path.display()}
+        \\print $path
+        \\eprint $path
         \\
     , &.{});
     try testing.expectEqual(@as(u8, 0), ran.status);
-    try testing.expectEqualStrings("file�\n", ran.stdout);
+    try testing.expectEqualStrings("file�\nfile�\n", ran.stdout);
+    try testing.expectEqualStrings("file�\n", ran.stderr);
 }
 
 test "Linux UDP sockets preserve datagram length and source address" {
