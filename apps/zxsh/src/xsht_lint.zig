@@ -136,7 +136,10 @@ pub const Findings = struct {
             else => {},
         }
         if (std.mem.indexOfAny(u8, source, "\r\n") != null) return null;
-        return try std.fmt.allocPrint(self.arena, if (std.mem.startsWith(u8, source, "{")) "fp\"{{ {s} }}\"" else "fp\"{{{s}}}\"", .{source});
+        return if (std.mem.startsWith(u8, source, "{"))
+            try std.fmt.allocPrint(self.arena, "fp\"{{ {s} }}\"", .{source})
+        else
+            try std.fmt.allocPrint(self.arena, "fp\"{{{s}}}\"", .{source});
     }
 
     fn propagatedConversion(self: *Findings, expr: *const ast.Expr, inner: *const ast.Expr) !void {
