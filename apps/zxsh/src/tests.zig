@@ -3853,6 +3853,28 @@ test "map types with Unit values are named as unsupported" {
     }
 }
 
+test "lowered stats values satisfy erased Record but are not maps" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure stats(blobs: Map[Int]) -> Any {
+        \\  {blanks: 1, blobs: blobs, code: 2, comments: 3}
+        \\}
+        \\pure verify(blobs: Map[Int]) -> Bool {
+        \\  let value = stats(blobs)
+        \\  let record = value is Record
+        \\  let map = value is Map[Any]
+        \\  let required = value.require(Record) is Ok(_)
+        \\  record and !map and required
+        \\}
+        \\let empty: Map[Int] = {}
+        \\assert verify(empty)
+        \\assert verify({x: 1})
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("", ran.stderr);
+}
+
 test "record schema requirements accept nested selected types" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -4492,6 +4514,45 @@ test "run completion options diagnose the effect once at their operand" {
     }
 }
 
+test "try run status accepts completion options but rejects plain status" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\let accepted = try run.status --accept=[0,3] /bin/sh -c "exit 3"
+        \\let rejected = try run.status --accept=[0] /bin/sh -c "exit 3"
+        \\let timed_out = try run.status --timeout=10ms /bin/sleep 1
+        \\let bad_input = try run.status /bin/cat < /nonexistent-z5-file
+        \\print (accepted is Ok(_)) (rejected is Err(_)) (timed_out is Err(_)) (bad_input is Err(_))
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("true true true true\n", ran.stdout);
+    try testing.expectEqualStrings("", ran.stderr);
+    switch (try zxsh.prepare(arena, "t.xsh", "let status = try run.status /bin/true\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            try testing.expectEqualStrings("check.try-result", r.diagnostics[0].code);
+        },
+    }
+}
+
+test "an explicit status timeout propagates before the enclosing within deadline" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let result = within 2s {
+        \\  let s = run.status --timeout=10ms /bin/sleep 1
+        \\  print "continued"
+        \\  4
+        \\}
+        \\print (result is Err(_))
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expectEqualStrings("", ran.stdout);
+    try testing.expect(std.mem.startsWith(u8, ran.stderr, "err: timeout: process timed out\n"));
+}
+
 test "run.bytes and run --timeout= prepare, and a refused part of run.bytes names the run" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -4533,6 +4594,20 @@ test "run.bytes and run --timeout= prepare, and a refused part of run.bytes name
             },
         }
     }
+}
+
+test "Linux uptime reads the zero-sized procfs file" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let before = p"/proc/uptime".read_text()?.words()[0].split(".")[0] as Int
+        \\let uptime = unix.uptime_seconds()?
+        \\let after = p"/proc/uptime".read_text()?.words()[0].split(".")[0] as Int
+        \\assert before <= uptime and uptime <= after
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
 test "Linux run validates cpumax and arguments before refusing the limit" {
@@ -11319,6 +11394,34 @@ test "deferred assertions are checked in their callable context" {
             try testing.expectEqualStrings("defer in a pure function is not supported by zxsh yet", r.diagnostics[0].message);
         },
     }
+}
+
+test "an assertion replacing explicit exit includes the cleanup excerpt" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const entry = try runCounted(arena, "defer { assert false }\nexit 7\n", &.{});
+    try testing.expectEqual(@as(u8, 3), entry.status);
+    try testing.expectEqualStrings(
+        \\err[runtime.error]: assertion failed: false: evaluated to false
+        \\  t.xsh:1:16
+        \\  defer { assert false }
+        \\                 ^^^^^
+        \\err: AssertionError.Failed: assertion failed: false: evaluated to false
+        \\executable: zxsh
+        \\at t.xsh:1:16-1:21
+        \\
+    , entry.stderr);
+    const called = try runCounted(arena,
+        \\proc work() {
+        \\  defer { assert false, "cleanup" }
+        \\  exit 3
+        \\}
+        \\work()
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), called.status);
+    try testing.expect(std.mem.startsWith(u8, called.stderr, "err[runtime.error]: assertion failed: false: cleanup\n"));
+    try testing.expect(std.mem.endsWith(u8, called.stderr, "call path:\n  1. proc work at t.xsh:5:1-5:7\n"));
 }
 
 test "assertion cleanup inside recovery is refused before lowering" {

@@ -154,6 +154,16 @@ test "XSH reference crypt hashes" {
     }
 }
 
+test "XSH crypt uses SHA-256 and SHA-512 alternate digests for long passwords" {
+    const password = "0123456789012345678901234567890123456789012345678901234567890123456789";
+    const sha256_hash = "$5$.2AwEVvmbdI7eFI0$VByfmBSVaksHGQLEm7i96aTuowcFZW8bpXDRiowtDu9";
+    const truncated_sha256_hash = "$5$.2AwEVvmbdI7eFI0$nI1j9mfYm63L5wSwMUkClovnN4mD5QpdUj3qzLykYT5";
+    const sha512_hash = "$6$tMotLghjgTjikatY$ZXpFwCSQUtPR1wq1lyO..iimmDSBXXUjNDAgi29hjR/64hPiksAPXu8UBtJr8ti7ZODcPSGBS02Ss9WKJP7fP0";
+    try testing.expect(verifyXsh(test_ctx, password, sha256_hash));
+    try testing.expect(!verifyXsh(test_ctx, password, truncated_sha256_hash));
+    try testing.expect(verifyXsh(test_ctx, password, sha512_hash));
+}
+
 test "verify refuses locked, empty and unknown hashes" {
     try testing.expect(!verify(test_ctx, "x", ""));
     try testing.expect(!verify(test_ctx, "x", "!$1$salt$x"));

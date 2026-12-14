@@ -261,7 +261,8 @@ pub fn Sha2Crypt(
             const repeated_password = try gpa.alloc(u8, password.len);
             defer gpa.free(repeated_password);
             var checksum: [checksum_len]u8 = undefined;
-            compute(H, transpose, password, salt, rounds, &checksum, repeated_password, password[0..@min(password.len, H.digest_length)]);
+            const alternate_tail = if (H == sha2.Sha512) password[0..@min(password.len, H.digest_length)] else password;
+            compute(H, transpose, password, salt, rounds, &checksum, repeated_password, alternate_tail);
             return checksum;
         }
 
