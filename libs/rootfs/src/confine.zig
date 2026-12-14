@@ -196,7 +196,6 @@ fn openLinux(dirfd: posix.fd_t, path: []const u8, intent: Intent, mode: posix.mo
         .dir => flags.DIRECTORY = true,
         .dir_anchor => flags = .{ .PATH = true, .DIRECTORY = true, .CLOEXEC = true },
     }
-    if (no_symlinks) flags.NOFOLLOW = true;
     const resolve = resolveFlags(no_symlinks);
     const bits: u32 = @bitCast(flags);
     var how = OpenHow{ .flags = bits, .mode = mode, .resolve = resolve };
