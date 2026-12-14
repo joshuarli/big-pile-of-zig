@@ -3896,6 +3896,12 @@ const Lowerer = struct {
         return self.result_completion != e.id and !self.facts.eager_result_uses.contains(e.id);
     }
 
+    fn eagerResultTail(self: *const Lowerer, e: *const ast.Expr) bool {
+        var operand = e;
+        while (operand.kind == .paren) operand = operand.kind.paren;
+        return self.facts.eager_result_uses.contains(operand.id);
+    }
+
     fn closedCall(self: *Lowerer, e: *const ast.Expr, receiver_ref: check.Ref, plan: []const check.ArgSource) Error!u32 {
         const receiver = try self.read(receiver_ref, e.span);
         const narrowed_type = self.facts.table.view().present(self.slots.items[receiver]);
@@ -6651,7 +6657,9 @@ const Lowerer = struct {
                 value = try self.envScopeValue(tail);
             } else if (self.facts.result_match_value_forms.get(tail)) |expression| {
                 value = try self.expr(expression);
-            } else if (tail.kind != .expr) try self.stmt(tail) else value = try self.expr(tail.kind.expr);
+            } else if (tail.kind != .expr or self.eagerResultTail(tail.kind.expr)) {
+                try self.stmt(tail);
+            } else value = try self.expr(tail.kind.expr);
         }
         if (value != ir.none) {
             const snapshot = try self.temp(self.slots.items[value]);
@@ -6942,7 +6950,7 @@ const Lowerer = struct {
                 value = try self.envScopeValue(tail);
             } else if (self.facts.result_match_value_forms.get(tail)) |expression| {
                 value = try self.expr(expression);
-            } else if (tail.kind != .expr or self.facts.eager_result_uses.contains(tail.kind.expr.id)) {
+            } else if (tail.kind != .expr or self.eagerResultTail(tail.kind.expr)) {
                 try self.stmt(tail);
             } else {
                 value = try self.expr(tail.kind.expr);

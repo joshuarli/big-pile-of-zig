@@ -4638,14 +4638,25 @@ const Parser = struct {
                 args.named[0].value
             else
                 return self.unsupported(operator, "the `|>` operator");
-            if (chosen.kind != .name or self.tok.tag == .lbrace) return self.unsupported(operator, "the `|>` operator");
+            if ((chosen.kind != .name and chosen.kind != .field) or self.tok.tag == .lbrace) return self.unsupported(operator, "the `|>` operator");
             named_callback = chosen;
             end = args.close;
             const item = try self.newExpr(chosen.span, .{ .name = binding });
+            const positional = try self.arena.dupe(*ast.Expr, &.{item});
+            if (chosen.kind == .field) {
+                const field = chosen.kind.field;
+                if (field.access != .direct) return self.unsupported(operator, "the `|>` operator");
+                break :blk try self.newExpr(chosen.span, .{ .method = .{
+                    .receiver = field.target,
+                    .name = field.name,
+                    .name_span = field.name_span,
+                    .args = positional,
+                } });
+            }
             break :blk try self.newExpr(chosen.span, .{ .call = .{
                 .callee = chosen.kind.name,
                 .callee_span = chosen.span,
-                .args = try self.arena.dupe(*ast.Expr, &.{item}),
+                .args = positional,
             } });
         } else blk: {
             self.advance();
