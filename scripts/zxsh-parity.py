@@ -95,7 +95,7 @@ if sys.version_info < (3, 11):
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from zxsh_native import LINUX, LINUX_TRIPLE, NativeScope, host_platform, reference_worktree, require_musl
+from zxsh_native import DARWIN, LINUX, LINUX_TRIPLE, NativeScope, host_platform, reference_worktree, require_musl
 
 ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / 'apps' / 'zxsh'
@@ -1575,6 +1575,8 @@ def native_case_verdict(expected: str, event: dict | None, preparation_refusals:
 
 TEST_ROOT = re.compile(r"""(?<![^\s"'])/(?:[^/\s"']+/)*xsh-test-\d+-\d+-\d+-[^/\s"']+""")
 
+LINUX_MOLD_RECORDED_SKIP = 'dev/tests/test-lifecycle.xsh::test_docker_image_and_container_failures_are_staged'
+
 
 def failure_detail(event: dict) -> str:
     """A failed test's message as either tool's events carry it, with its
@@ -1675,10 +1677,8 @@ def finished_cases(events: Path) -> dict[str, dict]:
 
 def live_failure_verdicts(reference: Path, path: str, files: dict[str, Staged], base: Path,
                           case_ids: list[str], platform: str, candidate_stderr: bytes) -> tuple[dict[str, str], dict[str, str]]:
-    """A recorded failure describes the checkout the outcomes were recorded
-    in (four sed tests failed there on its file modes), so a candidate that
-    ran such a test is scored against a reference run of the same staged
-    file. Returns the verdicts and the reference's outcomes."""
+    """Score against a reference run of the same staged file when the
+    recorded outcome depends on the recording environment."""
     xsht = reference.with_name('xsht')
     if not xsht.is_file():
         print(f'zxsh-parity: {path}: cannot rerun recorded failures without {xsht}')
@@ -1723,6 +1723,8 @@ def live_reference_needed(case_id: str, expected: str | None, verdict: str,
         return True
     if platform != LINUX:
         return False
+    if case_id == LINUX_MOLD_RECORDED_SKIP and expected == 'skipped':
+        return bool(candidate and candidate['outcome'] == 'passed')
     fixture = (LINUX_ENVIRONMENT_FAILURES.get(case_id, (None, None))[0]
                or MOUNTPOINT_SHOW_FAILURES.get(case_id) or CARGO_MUSL_FAILURES.get(case_id))
     return bool(fixture and candidate and candidate['outcome'] == 'failed'
@@ -1755,6 +1757,16 @@ def recorded_failure_controls() -> tuple[int, int]:
         print(f'{"ok  " if verdict == expected else "FAIL"} control recorded-failure-{label}: {verdict}')
         failures += verdict != expected
     fixture_checks = 0
+    for label, case_id, recorded, candidate, platform, expected in (
+        ('mold-now-passes', LINUX_MOLD_RECORDED_SKIP, 'skipped', passed, LINUX, True),
+        ('mold-failure', LINUX_MOLD_RECORDED_SKIP, 'skipped', failed('assertion failed'), LINUX, False),
+        ('mold-other-platform', LINUX_MOLD_RECORDED_SKIP, 'skipped', passed, DARWIN, False),
+        ('unrelated-skip', 'other.xsh::test', 'skipped', passed, LINUX, False),
+    ):
+        needed = live_reference_needed(case_id, recorded, 'differ', candidate, platform)
+        print(f'{"ok  " if needed == expected else "FAIL"} control {label}: {needed}')
+        failures += needed != expected
+        fixture_checks += 1
     fixture_details = {label: detail for label, (detail, _) in LINUX_ENVIRONMENT_FAILURES.items()}
     fixture_details.update(MOUNTPOINT_SHOW_FAILURES)
     fixture_details.update(CARGO_MUSL_FAILURES)
