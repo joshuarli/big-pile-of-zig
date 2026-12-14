@@ -9265,7 +9265,7 @@ const Machine = struct {
             },
             .linux_sysctl_get, .linux_sysctl_set => {
                 const key = args.get(0).?.str.bytes;
-                if (!F.validSysctlKey(key)) return try self.failureValue(F.sysctl_key.message, F.sysctl_key.kind, span);
+                if (!host_process_control.validSysctlKey(key)) return try self.failureValue(F.sysctl_key.message, F.sysctl_key.kind, span);
                 if (call == .linux_sysctl_get) {
                     try self.linuxFakeLog(fake, "sysctl_get", &.{.{ .name = "key", .value = .{ .text = key } }}, span);
                     return try self.successValue(literal(fake.value("sysctl_value", "1")));
@@ -9707,6 +9707,225 @@ const Machine = struct {
     fn storageBytes(self: *Machine, bytes: []const u8) Error!Slot {
         const owned = try self.ownStr(try self.heap.dupe(u8, bytes));
         return .{ .bytes = owned.str };
+    }
+
+    const LinuxSocket = host_net.LinuxSocket;
+
+    fn socketInvalid(self: *Machine, scratch: std.mem.Allocator, comptime format: []const u8, values: anytype, span: u32) Error!Slot {
+        return self.failureValue(try std.fmt.allocPrint(scratch, format, values), "invalid-argument", span);
+    }
+
+    fn socketAddressInput(self: *Machine, scratch: std.mem.Allocator, value: Slot, kind: []const u8, span: u32) Error!union(enum) { address: LinuxSocket.Address, failure: Slot } {
+        if (value == .bytes) {
+            const data = value.bytes.bytes;
+            if (data.len < 2 or data.len > 128)
+                return .{ .failure = try self.socketInvalid(scratch, "a raw socket address must be 2 to 128 bytes, not {d}", .{data.len}, span) };
+            return .{ .address = LinuxSocket.Address.raw(data) };
+        }
+        if (value != .record) return .{ .failure = try self.failureValue(try std.fmt.allocPrint(scratch, "{s} expected a socket address record or Bytes, found {s}", .{ kind, slotTypeName(value) }), "type-error", span) };
+        var names: [2][]const u8 = .{ "", "" };
+        for ([_][]const u8{ "family", "address" }, &names) |key, *name| {
+            const field = netField(value.record, key) orelse .none;
+            if (field == .none) {
+                if (std.mem.eql(u8, key, "family")) return .{ .failure = try self.failureValue("address needs a family field", "invalid-argument", span) };
+                continue;
+            }
+            if (field != .str) return .{ .failure = try self.failureValue(try std.fmt.allocPrint(scratch, "{s} expected Str for {s}, found {s}", .{ kind, key, slotTypeName(field) }), "type-error", span) };
+            name.* = field.str.bytes;
+        }
+        const family, const address = names;
+        if (std.mem.eql(u8, family, "unix")) {
+            const encoded = LinuxSocket.Address.unix(address) catch return .{ .failure = try self.failureValue("unix socket name is too long or contains NUL", "invalid-argument", span) };
+            return .{ .address = encoded };
+        }
+        const ipv4 = std.mem.eql(u8, family, "inet");
+        const ipv6 = std.mem.eql(u8, family, "inet6");
+        const netlink = std.mem.eql(u8, family, "netlink");
+        if (!ipv4 and !ipv6 and !netlink) return .{ .failure = try self.socketInvalid(scratch, "unsupported address family \"{s}\"; use inet, inet6, unix, netlink, or raw sockaddr bytes", .{family}, span) };
+        var numbers: [2]u32 = @splat(0);
+        for ([_][]const u8{ "port", "scope_id" }, &numbers, 0..) |key, *number, index| {
+            if (ipv4 and index == 1) break;
+            const field = netField(value.record, key) orelse .none;
+            if (field == .none) continue;
+            if (field != .int) return .{ .failure = try self.failureValue(try std.fmt.allocPrint(scratch, "{s} expected Int for {s}, found {s}", .{ kind, key, slotTypeName(field) }), "type-error", span) };
+            const max: i64 = if (index == 0 and !netlink) std.math.maxInt(u16) else std.math.maxInt(u32);
+            if (field.int < 0 or field.int > max) return .{ .failure = try self.socketInvalid(scratch, "address field {s} {d} is out of range", .{ key, field.int }, span) };
+            number.* = @intCast(field.int);
+        }
+        if (netlink) return .{ .address = LinuxSocket.Address.netlink(numbers[0], numbers[1]) };
+        const port: u16 = @intCast(numbers[0]);
+        const encoded = (if (ipv4) LinuxSocket.Address.ipv4(address, port) else LinuxSocket.Address.ipv6(address, port, numbers[1])) catch
+            return .{ .failure = try self.socketInvalid(scratch, "\"{s}\" is not an {s} address", .{ address, if (ipv4) "IPv4" else "IPv6" }, span) };
+        return .{ .address = encoded };
+    }
+
+    fn socketAddressValue(self: *Machine, scratch: std.mem.Allocator, address: *const LinuxSocket.Address, fields: []const ir.types.Field) Error!Slot {
+        const decoded = try address.decode(scratch);
+        var values: [5]Slot = @splat(.none);
+        defer for (values) |entry| self.release(entry);
+        values[0] = try self.ownStr(try lossyUtf8(self.heap, decoded.address));
+        values[1] = try self.ownStr(try self.heap.dupe(u8, decoded.family));
+        values[2] = .{ .int = decoded.port };
+        values[3] = try self.storageBytes(address.bytes());
+        values[4] = .{ .int = decoded.scope };
+        return .{ .record = try self.newRecord(fields, &values) };
+    }
+
+    fn socketStatus(self: *Machine, status: usize, kind: []const u8, span: u32) Error!Slot {
+        const code = std.os.linux.errno(status);
+        if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+        return self.successValue(.{ .int = @intCast(status) });
+    }
+
+    fn linuxSocketCall(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, kind: []const u8, span: u32) Error!Slot {
+        const linux = std.os.linux;
+        if (call == .linux_socket) {
+            const family = std.math.cast(u16, args.int(0)) orelse return self.socketInvalid(scratch, "address family {d} is out of range", .{args.int(0)}, span);
+            const socket_type = std.math.cast(u32, args.int(1)) orelse return self.socketInvalid(scratch, "socket type {d} is out of range", .{args.int(1)}, span);
+            const protocol = args.optionalInt(2) orelse 0;
+            const proto = std.math.cast(u32, protocol) orelse return self.socketInvalid(scratch, "protocol {d} is out of range", .{protocol}, span);
+            return self.socketStatus(LinuxSocket.open(family, socket_type, proto), kind, span);
+        }
+        const fd = std.math.cast(i32, args.int(0)) orelse -1;
+        if (fd < 0) return self.failureValue("fd must be a non-negative descriptor number", "invalid-argument", span);
+        switch (call) {
+            .linux_bind, .linux_connect => {
+                const address = switch (try self.socketAddressInput(scratch, args.get(1).?, kind, span)) {
+                    .address => |address| address,
+                    .failure => |failure| return failure,
+                };
+                return self.hostUnit(linux.errno(LinuxSocket.bindOrConnect(fd, &address, call == .linux_connect)), kind, null, span);
+            },
+            .linux_listen => {
+                const raw = args.optionalInt(1) orelse 128;
+                const backlog = std.math.cast(i32, raw) orelse return self.socketInvalid(scratch, "backlog {d} is out of range", .{raw}, span);
+                return self.hostUnit(linux.errno(LinuxSocket.listen(fd, backlog)), kind, null, span);
+            },
+            .linux_shutdown => {
+                const how = args.int(1);
+                if (how < 0 or how > 2) return self.socketInvalid(scratch, "how {d} is not SHUT_RD, SHUT_WR, or SHUT_RDWR", .{how}, span);
+                return self.hostUnit(linux.errno(LinuxSocket.shutdown(fd, @intCast(how))), kind, null, span);
+            },
+            .linux_getsockname, .linux_getpeername, .linux_accept => {
+                var address: LinuxSocket.Address = .{};
+                const accepted = call == .linux_accept;
+                const status = if (accepted) LinuxSocket.accept(fd, args.flag(1, false), &address) else LinuxSocket.name(fd, call == .linux_getpeername, &address);
+                const code = linux.errno(status);
+                if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+                errdefer if (accepted) {
+                    _ = linux.close(@intCast(status));
+                };
+                const view: ir.types.View = .{ .descs = self.p.types };
+                const fields = view.desc(view.desc(result_type).result).record;
+                const peer = try self.socketAddressValue(scratch, &address, if (accepted) view.desc(fields[1].ty).record else fields);
+                if (!accepted) return self.successValue(peer);
+                defer self.release(peer);
+                return self.rootObservationRecord(result_type, &.{ .{ .int = @intCast(status) }, peer });
+            },
+            .linux_sendto => {
+                const data = args.get(1).?.bytes.bytes;
+                const address: ?LinuxSocket.Address = if (args.get(2)) |value| if (value != .none) switch (try self.socketAddressInput(scratch, value, kind, span)) {
+                    .address => |address| address,
+                    .failure => |failure| return failure,
+                } else null else null;
+                const raw = args.optionalInt(3) orelse 0;
+                const flags = std.math.cast(u32, raw) orelse return self.socketInvalid(scratch, "flags {d} is out of range", .{raw}, span);
+                return self.socketStatus(LinuxSocket.send(fd, data, if (address) |*entry| entry else null, flags), kind, span);
+            },
+            .linux_recvfrom => return self.linuxSocketReceive(scratch, fd, args, result_type, kind, span),
+            .linux_set_socket_timeout => {
+                const option = args.int(1);
+                if (option != LinuxSocket.receive_timeout and option != LinuxSocket.send_timeout)
+                    return self.failureValue("option must be SO_RCVTIMEO or SO_SNDTIMEO", "invalid-argument", span);
+                const millis = args.int(2);
+                if (millis < 0) return self.failureValue("timeout_ms must be non-negative", "invalid-argument", span);
+                return self.hostUnit(linux.errno(LinuxSocket.setTimeout(fd, @intCast(option), millis)), kind, null, span);
+            },
+            .linux_setsockopt_int, .linux_getsockopt_int, .linux_setsockopt_bytes, .linux_getsockopt_bytes => return self.linuxSocketOption(scratch, call, fd, args, kind, span),
+            else => unreachable,
+        }
+    }
+
+    fn linuxSocketOption(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, fd: i32, args: HostOperands, kind: []const u8, span: u32) Error!Slot {
+        const linux = std.os.linux;
+        const level = std.math.cast(i32, args.int(1)) orelse return self.socketInvalid(scratch, "level {d} is out of range", .{args.int(1)}, span);
+        const option = std.math.cast(i32, args.int(2)) orelse return self.socketInvalid(scratch, "option {d} is out of range", .{args.int(2)}, span);
+        var word: i32 = undefined;
+        switch (call) {
+            .linux_setsockopt_int, .linux_setsockopt_bytes => {
+                const data = if (call == .linux_setsockopt_int) data: {
+                    word = std.math.cast(i32, args.int(3)) orelse return self.socketInvalid(scratch, "value {d} is out of range", .{args.int(3)}, span);
+                    break :data std.mem.asBytes(&word);
+                } else args.get(3).?.bytes.bytes;
+                if (data.len > LinuxSocket.max_option) return self.failureValue("option value is limited to 65536 bytes", "invalid-argument", span);
+                return self.hostUnit(linux.errno(LinuxSocket.setOption(fd, level, option, data)), kind, null, span);
+            },
+            .linux_getsockopt_int, .linux_getsockopt_bytes => {
+                const data = if (call == .linux_getsockopt_int) std.mem.asBytes(&word) else data: {
+                    const size = args.int(3);
+                    if (size < 1 or size > LinuxSocket.max_option) return self.failureValue("length must be between 1 and 65536", "invalid-argument", span);
+                    break :data try scratch.alloc(u8, @intCast(size));
+                };
+                var len: linux.socklen_t = undefined;
+                const code = linux.errno(LinuxSocket.getOption(fd, level, option, data, &len));
+                if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+                if (call == .linux_getsockopt_int) {
+                    if (len != data.len) return self.hostFailure(kind, null, .INVAL, span);
+                    return self.successValue(.{ .int = word });
+                }
+                return self.successValue(try self.storageBytes(data[0..@min(len, data.len)]));
+            },
+            else => unreachable,
+        }
+    }
+
+    fn linuxSocketReceive(self: *Machine, scratch: std.mem.Allocator, fd: i32, args: HostOperands, result_type: ir.Type, kind: []const u8, span: u32) Error!Slot {
+        const max = args.int(1);
+        if (max < 1 or max > LinuxSocket.max_receive) return self.failureValue("max_bytes must be between 1 and 67108864", "invalid-argument", span);
+        const raw_flags = args.optionalInt(2) orelse 0;
+        const flags = std.math.cast(u32, raw_flags) orelse return self.socketInvalid(scratch, "flags {d} is out of range", .{raw_flags}, span);
+        const rights = if (args.get(3)) |value| if (value == .none) "keep" else value.str.bytes else "keep";
+        const close = std.mem.eql(u8, rights, "close");
+        if (!close and !std.mem.eql(u8, rights, "keep")) return self.failureValue("rights must be \"keep\" or \"close\"", "invalid-argument", span);
+        const data = try scratch.alloc(u8, @intCast(max));
+        var message: LinuxSocket.Message = .{};
+        const size = LinuxSocket.receive(fd, data, flags, &message);
+        const code = std.os.linux.errno(size);
+        if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+        errdefer if (!close) {
+            var controls = message.controls();
+            while (controls.next()) |entry| if (entry.isRights()) {
+                _ = entry.closeRights();
+            };
+        };
+        var rights_closed: usize = 0;
+        if (close) {
+            var controls = message.controls();
+            while (controls.next()) |entry| if (entry.isRights()) {
+                rights_closed += entry.closeRights();
+            };
+        }
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(result_type).result).record;
+        const control_fields = view.desc(view.desc(fields[1].ty).list).record;
+        var values: [6]Slot = @splat(.none);
+        defer for (values) |entry| self.release(entry);
+        values[0] = try self.socketAddressValue(scratch, &message.address, view.desc(fields[0].ty).record);
+        const list = try self.newList(&.{}, 0);
+        values[1] = .{ .list = list };
+        var controls = message.controls();
+        while (controls.next()) |entry| {
+            if (close and entry.isRights()) continue;
+            const raw = try self.storageBytes(entry.data);
+            defer self.release(raw);
+            try list.items.ensureUnusedCapacity(self.heap, 1);
+            list.items.appendAssumeCapacity(.{ .record = try self.newRecord(control_fields, &.{ raw, .{ .int = entry.level }, .{ .int = entry.kind } }) });
+        }
+        values[2] = try self.storageBytes(data[0..@min(size, data.len)]);
+        values[3] = .{ .int = message.flags };
+        values[4] = .{ .int = @intCast(rights_closed) };
+        values[5] = .{ .int = @intCast(size) };
+        return self.rootObservationRecord(result_type, &values);
     }
 
     fn linuxUnavailable(self: *Machine, call: host_api.Call, message: []const u8, kind: []const u8, span: u32) (Error || error{Failed})!Slot {
@@ -11721,11 +11940,21 @@ const Machine = struct {
                 };
                 return self.successValue(.{ .boolean = metadata.device != parent_stat.device or metadata.inode == parent_stat.inode });
             },
-            .linux_file_attrs, .linux_set_file_attrs, .linux_file_version, .linux_set_file_version, .linux_file_project, .linux_set_file_project, .linux_partition_table, .linux_write_partition_table, .linux_open_files, .linux_chroot, .linux_root_device, .linux_meminfo, .linux_modules, .linux_dmesg, .linux_disk_usage, .linux_sysctl_get, .linux_sysctl_set, .linux_mknod, .linux_insmod, .linux_rmmod, .linux_pivot_root, .linux_switch_root, .linux_hwclock, .linux_set_hwclock, .linux_set_system_clock, .linux_module_plan, .linux_modprobe, .linux_depmod, .linux_halt, .linux_poweroff, .linux_reboot => return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span),
             .linux_modinfo => {
                 if (comptime builtin.os.tag != .linux) return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span);
                 return self.linuxModinfo(scratch, args.get(0).?, result_type, span);
             },
+            .linux_sysctl_get => {
+                if (builtin.os.tag != .linux) return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span);
+                const key = args.get(0).?.str.bytes;
+                if (!host_process_control.validSysctlKey(key)) return self.failureValue("invalid sysctl key", "linux-sysctl", span);
+                return switch (try host_process_control.readSysctl(scratch, key)) {
+                    .text => |value| self.successValue(try self.ownStr(try self.heap.dupe(u8, value))),
+                    .errno => |code| self.hostFailure("linux-sysctl", null, code, span),
+                    .invalid_text => self.failureValue("stream did not contain valid UTF-8", "linux-sysctl", span),
+                };
+            },
+            .linux_file_attrs, .linux_set_file_attrs, .linux_file_version, .linux_set_file_version, .linux_file_project, .linux_set_file_project, .linux_partition_table, .linux_write_partition_table, .linux_open_files, .linux_chroot, .linux_root_device, .linux_meminfo, .linux_modules, .linux_dmesg, .linux_disk_usage, .linux_sysctl_set, .linux_mknod, .linux_insmod, .linux_rmmod, .linux_pivot_root, .linux_switch_root, .linux_hwclock, .linux_set_hwclock, .linux_set_system_clock, .linux_module_plan, .linux_modprobe, .linux_depmod, .linux_halt, .linux_poweroff, .linux_reboot => return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span),
             .linux_kill_all => {
                 if (args.get(0)) |signal| _ = host_process.parseSignal(signal.str.bytes) catch |err| return self.fail(.{ .runtime_error = .{ .kind = "invalid-signal", .message = host_process.signalMessage(err), .span = span } });
                 return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span);
@@ -11839,6 +12068,10 @@ const Machine = struct {
                 var label: [32]u8 = undefined;
                 const canonical = label[0..operation.len];
                 for (canonical, operation) |*output, byte| output.* = if (byte == '_') '-' else byte;
+                if (builtin.os.tag == .linux) switch (call) {
+                    .linux_netlink_open, .linux_netlink_request, .linux_netlink_route_request, .linux_genl_family_id, .linux_ioctl => {},
+                    else => return self.linuxSocketCall(scratch, call, args, result_type, try std.fmt.allocPrint(scratch, "linux-{s}", .{canonical}), span),
+                };
                 const message = try std.fmt.allocPrint(scratch, "linux-{s} requires Linux", .{canonical});
                 return self.linuxUnavailable(call, message, "unsupported", span);
             },
@@ -20072,7 +20305,7 @@ const Machine = struct {
             .cpumax => if (value.int <= 0) {
                 return self.fail(.{ .runtime_error = .{ .kind = "cpu-max", .message = "cpu_max must be positive", .span = span } });
             },
-            .word, .argv_item => if (std.mem.indexOfScalar(u8, value.str.bytes, 0) != null) {
+            .word, .argv_item => if (std.mem.indexOfScalar(u8, commandWordBytes(value), 0) != null) {
                 if (check == .word) return self.fail(.{ .nul_path = .{ .span = span } });
                 return self.fail(.{ .runtime_error = .{ .kind = "nul-argv", .message = "argv items cannot contain NUL bytes", .span = span } });
             },
@@ -20099,7 +20332,11 @@ const Machine = struct {
         const flags: ir.RunFlags = @bitCast(inst.c);
         const args = items[0 .. items.len - flags.trailing()];
         var trailing = items[args.len..];
-        const target = s[args[0]].str;
+        const target = switch (s[args[0]]) {
+            .str => |word| word,
+            .path => |word| word,
+            else => unreachable,
+        };
         const timeout = if (flags.timeout) s[takeOperand(&trailing)].duration else null;
         const accept: ?SpawnAccept = if (flags.accept) .{
             .target = target,
@@ -20135,7 +20372,7 @@ const Machine = struct {
         }
         const argv = try scratch.allocator().alloc([]const u8, args.len);
         argv[0] = resolution.path;
-        for (args[1..], argv[1..]) |slot, *arg| arg.* = s[slot].str.bytes;
+        for (args[1..], argv[1..]) |slot, *arg| arg.* = commandWordBytes(s[slot]);
 
         var files: std.EnumArray(ir.RunFlags.Stream, ?std.Io.File) = .initFill(null);
         defer for (files.values) |file| if (file) |open| open.close(self.host.io);
@@ -21268,7 +21505,7 @@ const Machine = struct {
         defer argv_items.deinit(self.heap);
         for (args) |slot| switch (s[slot]) {
             .list => |list| for (list.items.items) |item| try argv_items.append(self.heap, try argvItemBytes(spliced.allocator(), item)),
-            else => try argv_items.append(self.heap, s[slot].str.bytes),
+            else => try argv_items.append(self.heap, commandWordBytes(s[slot])),
         };
         const argv = argv_items.items;
         try self.host.out.flush();
@@ -21715,7 +21952,7 @@ const Machine = struct {
         const limit = if (flags.timeout) s[takeOperand(&trailing)].duration else null;
         const argv = try self.heap.alloc([]const u8, args.len);
         defer self.heap.free(argv);
-        for (args, argv) |slot, *arg| arg.* = s[slot].str.bytes;
+        for (args, argv) |slot, *arg| arg.* = commandWordBytes(s[slot]);
         var environment: ?std.process.Environ.Map = null;
         defer if (environment) |*map| map.deinit();
         if (flags.overlays != 0) {

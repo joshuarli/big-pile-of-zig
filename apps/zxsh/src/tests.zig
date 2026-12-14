@@ -5460,6 +5460,76 @@ test "regex.compile aborts as unsupported on a pattern only over the engine's li
     }
 }
 
+test "run passes a standalone Path as raw argv bytes" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\let path = b"file\xff" as Path
+        \\let out = run.bytes /usr/bin/printf "%s" $path
+        \\assert out == b"file\xff"
+        \\print ${path.display()}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("file�\n", ran.stdout);
+}
+
+test "Linux UDP sockets preserve datagram length and source address" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\let c = linux.net_constants()
+        \\let receiver = linux.socket(c.AF_INET, c.SOCK_DGRAM)?
+        \\defer unix.close_fd(receiver)
+        \\linux.bind(receiver, {family: "inet", address: "127.0.0.1", port: 0})?
+        \\let dest = linux.getsockname(receiver)?
+        \\let sender = linux.socket(c.AF_INET, c.SOCK_DGRAM)?
+        \\defer unix.close_fd(sender)
+        \\assert linux.sendto(sender, b"hello", dest.raw)? == 5
+        \\let message = linux.recvfrom(receiver, 2, c.MSG_DONTWAIT)?
+        \\assert message.data == b"he"
+        \\assert message.size == 5
+        \\assert message.address.address == "127.0.0.1"
+        \\assert message.address.port > 0
+        \\assert linux.sendto(sender, b"", dest.raw)? == 0
+        \\assert linux.recvfrom(receiver, 2, c.MSG_DONTWAIT)?.data == b""
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "Linux nice returns EACCES for an unprivileged priority increase" {
+    if (@import("builtin").os.tag != .linux or std.c.geteuid() == 0) return error.SkipZigTest;
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\if let Err(failure) = process.nice(-40) {
+        \\  assert failure.errno == 13
+        \\} else {
+        \\  assert process.priority()? == -20
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "Linux sysctl_get returns the file contents without trailing whitespace" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\let text = linux.sysctl_get("fs.nr_open")?
+        \\assert text == text.trim()
+        \\assert text.parse_int_decimal()? > 0
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 /// Prepares and runs `text` with `env` as its whole environment, counting
 /// what the run allocates. The test allocator also fails the test on a leak.
 fn runCounted(arena: std.mem.Allocator, text: []const u8, env: []const [2][]const u8) !Ran {

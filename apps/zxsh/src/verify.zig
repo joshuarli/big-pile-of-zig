@@ -1784,7 +1784,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (flags.unused != 0 or flags.accept or flags.cpumax or flags.redirect_order != 0 or flags.stdin != .none or flags.stdout != .none or flags.stderr != .none) return "bad run_stream flags";
             const args = operands(p, inst.b) orelse return "run operands out of bounds";
             if (args.len <= flags.trailing()) return "run has no argv";
-            for (args[0 .. args.len - flags.trailing()]) |arg| if (!s.is(arg, .str)) return "run argument is not Str";
+            for (args[0 .. args.len - flags.trailing()]) |arg| if (!isRunWord(s, arg)) return "run argument is not Str or Path";
             return verifyRunOperands(s, args, flags);
         },
         .assert, .assert_capture => {
@@ -2051,7 +2051,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                     if (value != .list or value.list != .int) return "run accept is not List[Int]";
                 },
                 .cpumax => if (!s.is(inst.a, .int)) return "run cpumax is not Int",
-                .word, .argv_item => if (!s.is(inst.a, .str)) return "run word is not Str",
+                .word => if (!s.is(inst.a, .str)) return "run word is not Str",
+                .argv_item => if (!isRunWord(s, inst.a)) return "run argument is not Str or Path",
                 .argv_splice, .command_splice => if (!isArgvSplice(s, inst.a)) return "run splice is not a List of argv items",
             }
         },
@@ -2398,11 +2399,15 @@ fn isArgvSplice(s: Slots, slot: u32) bool {
     return descriptor == .list and s.table().isArgvItem(descriptor.list);
 }
 
+fn isRunWord(s: Slots, slot: u32) bool {
+    return s.is(slot, .str) or s.is(slot, .path);
+}
+
 fn verifyRunOperands(s: Slots, args: []const u32, flags: ir.RunFlags) ?[]const u8 {
     const trailing = flags.trailing();
     if (args.len <= trailing) return "run has no argv";
     const argv = args[0 .. args.len - trailing];
-    for (argv) |arg| if (!s.is(arg, .str) and !isArgvSplice(s, arg)) return "run argument is not Str";
+    for (argv) |arg| if (!isRunWord(s, arg) and !isArgvSplice(s, arg)) return "run argument is not Str or Path";
     var next = argv.len;
     if (flags.timeout) {
         if (!s.is(args[next], .duration)) return "run timeout is not Duration";
