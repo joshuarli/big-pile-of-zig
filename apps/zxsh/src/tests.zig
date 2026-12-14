@@ -8950,6 +8950,46 @@ test "a shell wrapper handed this zxsh keeps the observation of the script it st
     }
 }
 
+test "Linux CLI starts a script under RLIMIT_NOFILE=5" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data = "print \"started\"\n" });
+    const candidate = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ "/bin/sh", "-c", "ulimit -n 5 && exec \"$1\" child.xsh", "sh", candidate },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqualStrings("", result.stderr);
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    try testing.expectEqualStrings("started\n", result.stdout);
+}
+
+test "Linux CLI preserves the inherited stack limit" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data =
+        \\let limit = process.rlimit("stack")?
+        \\print ${limit.soft ?? 0}
+        \\
+    });
+    const candidate = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ "/bin/sh", "-c", "ulimit -S -s 4096 && exec \"$1\" child.xsh", "sh", candidate },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqualStrings("", result.stderr);
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    try testing.expectEqualStrings("4194304\n", result.stdout);
+}
+
 test "nested scripts keep the runner working directory and a sanitized temporary path" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

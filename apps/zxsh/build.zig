@@ -93,6 +93,7 @@ pub fn build(b: *std.Build) void {
         .imports = imports,
     });
     const exe = b.addExecutable(.{ .name = "zxsh", .root_module = root });
+    if (target.result.os.tag == .linux) exe.stack_size = 0;
     b.installArtifact(exe);
 
     const tool = b.addExecutable(.{ .name = "zxsht", .root_module = b.createModule(.{
