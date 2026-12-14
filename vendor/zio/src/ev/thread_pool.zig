@@ -7,8 +7,6 @@ const os = @import("../os/root.zig");
 const Timeout = @import("../time.zig").Timeout;
 const runtime = @import("../runtime.zig");
 
-const log = @import("../common.zig").log;
-
 pub const ThreadPool = struct {
     queue: Queue(Completion) = .{},
     queue_mutex: os.Mutex = .init(),
@@ -114,8 +112,7 @@ pub const ThreadPool = struct {
         self.starting += 1;
     }
 
-    /// Undo `reserveSpawn` when the thread could not be spawned. A job left
-    /// without a worker is retried by the next submit's spawn decision.
+    /// Undo `reserveSpawn` when a worker could not be started during init.
     fn cancelSpawn(self: *ThreadPool) void {
         self.queue_mutex.lock();
         defer self.queue_mutex.unlock();
@@ -178,22 +175,7 @@ pub const ThreadPool = struct {
     }
 
     pub fn submit(self: *ThreadPool, work: *Work) void {
-        if (builtin.single_threaded or self.max_threads == 0) {
-            if (work.state.cmpxchgStrong(.pending, .running, .acq_rel, .acquire)) |state| {
-                std.debug.assert(state == .canceled);
-                work.c.setError(error.Canceled);
-            } else {
-                if (work.cancel_token) |token| token.enter();
-                work.func(work);
-                if (work.cancel_token) |token| token.exit();
-                work.c.setResult(.work, {});
-                work.state.store(.completed, .release);
-            }
-            if (work.completion_fn) |completion_fn| {
-                completion_fn(work.completion_context, work);
-            }
-            return;
-        }
+        if (builtin.single_threaded or self.max_threads == 0) return runInline(work);
 
         self.queue_mutex.lock();
         if (self.shutdown) {
@@ -205,27 +187,44 @@ pub const ThreadPool = struct {
         // Reserved work goes to the front: the worker spawned for it, or the
         // idle one counted for it, must take this job and not an older regular
         // one, which may be the very job waiting on it. Reserved jobs are LIFO
-        // among themselves, which only shows once a spawn has failed.
+        // among themselves.
         if (work.reserve_thread) self.queue.pushFront(&work.c) else self.queue.push(&work.c);
         self.queue_size += 1;
         if (work.reserve_thread) self.reserved_pending += 1;
 
         // Decided under queue_mutex, so the counts are consistent: a parked
         // worker can't wake and claim work until we release the lock.
-        const spawn = self.needsSpawn();
-        if (spawn) self.reserveSpawn();
-
-        self.queue_mutex.unlock();
-        self.queue_not_empty.signal();
-
-        if (spawn) {
-            // On failure the job stays queued and runs once a worker frees up,
-            // or gets a worker from the next submit's spawn decision.
-            self.spawnThread() catch |err| {
-                log.err("Failed to spawn thread: {}", .{err});
-                self.cancelSpawn();
+        if (self.needsSpawn()) {
+            self.reserveSpawn();
+            // Don't let another submit count a worker that failed to start,
+            // or let a worker claim this job before deciding who runs it.
+            self.spawnThread() catch {
+                self.starting -= 1;
+                self.releaseThread();
+                const removed = self.queue.remove(&work.c);
+                std.debug.assert(removed);
+                self.queue_size -= 1;
+                if (work.reserve_thread) self.reserved_pending -= 1;
+                self.queue_mutex.unlock();
+                return runInline(work);
             };
         }
+        self.queue_not_empty.signal();
+        self.queue_mutex.unlock();
+    }
+
+    fn runInline(work: *Work) void {
+        if (work.state.cmpxchgStrong(.pending, .running, .acq_rel, .acquire)) |state| {
+            std.debug.assert(state == .canceled);
+            work.c.setError(error.Canceled);
+        } else {
+            if (work.cancel_token) |token| token.enter();
+            work.func(work);
+            if (work.cancel_token) |token| token.exit();
+            work.c.setResult(.work, {});
+            work.state.store(.completed, .release);
+        }
+        if (work.completion_fn) |completion_fn| completion_fn(work.completion_context, work);
     }
 
     pub fn cancel(self: *ThreadPool, work: *Work) void {
