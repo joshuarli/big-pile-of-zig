@@ -6765,7 +6765,12 @@ const Lowerer = struct {
             try self.block(scope.body);
             return self.temp(self.facts.value_env_scopes.get(s).?);
         }
-        const value = try self.blockValue(scope.body);
+        const value = if (self.facts.value_env_scopes.get(s).? == .unit) unit: {
+            try self.block(scope.body);
+            const unit = try self.temp(.unit);
+            try self.emit(.{ .op = .const_unit, .a = unit });
+            break :unit unit;
+        } else try self.blockValue(scope.body);
         try self.leaveWithValue(value, try self.span(s.span));
         return value;
     }

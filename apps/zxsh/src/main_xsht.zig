@@ -66,7 +66,7 @@ fn forwardNativeInterrupt(io: std.Io, clock: ?*zxsh.eval.TestClock) noreturn {
     std.process.exit(@intCast(128 + @intFromEnum(signal)));
 }
 
-pub const TestOption = enum { stop_on_refusal, keep_temp, events_jsonl, timeout, jobs, exact_id, exact_ids_file, list, list_json, help, unknown, file };
+pub const TestOption = enum { stop_on_refusal, keep_temp, events_jsonl, timeout, jobs, exact_id, exact_ids_file, coverage, list, list_json, help, unknown, file };
 
 pub fn testOption(arg: []const u8) TestOption {
     if (std.mem.eql(u8, arg, "--stop-on-unsupported")) return .stop_on_refusal;
@@ -76,6 +76,7 @@ pub fn testOption(arg: []const u8) TestOption {
     if (std.mem.eql(u8, arg, "--jobs")) return .jobs;
     if (std.mem.eql(u8, arg, "--exact-id")) return .exact_id;
     if (std.mem.eql(u8, arg, "--exact-ids-file")) return .exact_ids_file;
+    if (std.mem.eql(u8, arg, "--cov") or std.mem.eql(u8, arg, "--cov-json") or std.mem.eql(u8, arg, "--api")) return .coverage;
     if (std.mem.eql(u8, arg, "--list")) return .list;
     if (std.mem.eql(u8, arg, "--list-json")) return .list_json;
     if (isHelp(arg)) return .help;
@@ -260,6 +261,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         }
         if (option == .exact_ids_file) return refuse(io, env, &err.interface, "`xsht test --exact-ids-file` is not supported by zxsh yet");
         if (option == .help) return refuse(io, env, &err.interface, "`xsht test --help` is not supported by zxsh yet");
+        if (option == .coverage) return refuse(io, env, &err.interface, "`xsht test` coverage is not supported by zxsh yet");
         if (option == .exact_id) {
             i += 1;
             if (i == argv.len) {
@@ -450,6 +452,7 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
             },
             .stop_on_refusal, .keep_temp => {},
             .exact_ids_file => return refuse(io, env, err, "`xsht test --exact-ids-file` is not supported by zxsh yet"),
+            .coverage => return refuse(io, env, err, "`xsht test` coverage is not supported by zxsh yet"),
             .unknown => {
                 try err.print("xsht: unknown `xsht test` option '{s}'\n", .{arg});
                 return 2;
@@ -743,6 +746,7 @@ fn formatFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
         var removals: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
         var blocked = false;
         for (diagnostics) |diagnostic| {
+            if (std.mem.eql(u8, diagnostic.code, "check.missing-module-doc") or std.mem.eql(u8, diagnostic.code, "check.missing-public-doc")) continue;
             if (std.mem.eql(u8, diagnostic.code, "check.redundant-parens")) {
                 const span = diagnostic.span;
                 if (span.end <= original.len) {

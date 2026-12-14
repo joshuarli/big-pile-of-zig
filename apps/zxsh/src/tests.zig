@@ -11221,6 +11221,8 @@ test "test runner recognizes options and rejects unknown options" {
     try testing.expectEqual(xsht.TestOption.timeout, xsht.testOption("--timeout"));
     try testing.expectEqual(xsht.TestOption.events_jsonl, xsht.testOption("--events-jsonl"));
     try testing.expectEqual(xsht.TestOption.exact_id, xsht.testOption("--exact-id"));
+    try testing.expectEqual(xsht.TestOption.coverage, xsht.testOption("--cov"));
+    try testing.expectEqual(xsht.TestOption.coverage, xsht.testOption("--cov-json"));
     try testing.expectEqual(xsht.TestOption.list, xsht.testOption("--list"));
     try testing.expectEqual(xsht.TestOption.help, xsht.testOption("--help"));
     try testing.expectEqual(xsht.TestOption.help, xsht.testOption("-h"));

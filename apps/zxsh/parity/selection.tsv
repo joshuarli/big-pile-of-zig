@@ -5588,3 +5588,7 @@ local/bpoz180-keyword-postfix-increment	local:cases/bpoz180/keyword-postfix-incr
 local/bpoz180-hyphenated-postfix-increment	local:cases/bpoz180/hyphenated-postfix-increment.xsh	[]
 local/net-truncated-body	local:cases/net-truncated-body.xsh	[]
 local/native-hook-pre-cancel	local:cases/native-hook-pre-cancel.xsh	[]
+local/full-scope-unit-tail	local:cases/bpoz-full/scope-unit-tail.xsh	[]
+local/full-temp-sibling-long-name	local:cases/bpoz-full/temp-sibling-long-name.xsh	[]
+local/full-fmt-undocumented-exports	local:cases/bpoz-full/fmt/undocumented.xsh	["fmt","--check","{file}"]	{}	xsht-cli
+local/full-optional-stream-assign	local:cases/bpoz-full/optional-stream-assign.xsh	[]

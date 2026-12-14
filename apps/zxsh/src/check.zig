@@ -8323,7 +8323,7 @@ const Checker = struct {
                 (self.facts.table.view().isRecord(wanted) or self.facts.table.desc(wanted) == .map));
         } else false;
         const context_value = pure_context or context_call or result_context or arithmetic_context or record_literal_context or l.value.kind == .if_expr or l.value.kind == .block or unparen(l.value).kind == .if_let_expr or
-            unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .scalar_match or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays or setExpression(l.value) or freshListPush(l.value) or freshMapSet(l.value) or emptyMapValue(l.value);
+            unparen(l.value).kind == .scope or unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .scalar_match or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays or setExpression(l.value) or freshListPush(l.value) or freshMapSet(l.value) or emptyMapValue(l.value);
         var empty_set = false;
         const collection = switch (unparen(l.value).kind) {
             .collect, .map_collect => true,
@@ -9265,7 +9265,10 @@ const Checker = struct {
         try self.pushScope();
         defer self.popScope();
         try self.declareTempdir(stmt);
-        const actual = try self.blockValueExpected(scope.body, .scope_body, expected);
+        const actual = if (expected == .unit) blk: {
+            try self.checkBlockWithTail(scope.body, .unit_completion);
+            break :blk Type.unit;
+        } else try self.blockValueExpected(scope.body, .scope_body, expected);
         const value = if (divergesWithTargets(scope.body, .{ .scope_value = true })) expected orelse .unit else actual;
         try self.facts.value_env_scopes.put(self.arena, stmt, value);
         return value;
