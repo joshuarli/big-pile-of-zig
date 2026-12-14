@@ -10884,12 +10884,13 @@ const Checker = struct {
             return .{ .value = .{ .optional = .{ .ty = expected, .value = stored } } };
         }
         if (expected == .path and e.kind == .string and std.mem.indexOfScalar(u8, e.kind.string, 0) == null) return .{ .value = .{ .path = e.kind.string } };
+        if (expected == .int and unparen(e).kind == .uint) return .{ .value = .{ .int = @intCast(unparen(e).kind.uint) } };
         if (setConstructor(e) != null and self.lookup("set") == null) return self.constSet(e, expected, depth);
         if (self.facts.table.desc(expected) == .map and (e.kind == .map or e.kind == .record or e.kind == .record_spread)) return self.constMap(e, expected, depth);
         if (e.kind == .list and self.isList(expected)) {
             if (e.kind.list.len == 0) return .{ .value = .{ .list = .{ .ty = expected, .values = &.{} } } };
             const item_type = self.itemOf(expected);
-            if (item_type == .path) {
+            if (item_type == .path or item_type == .int) {
                 const values = try self.arena.alloc(ConstValue, e.kind.list.len);
                 for (e.kind.list, values) |item, *out| {
                     const value = try self.constExprAs(item, item_type, depth + 1);

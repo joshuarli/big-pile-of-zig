@@ -5915,6 +5915,19 @@ test "values are released on overwrite, return, alias drop and scope exit" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
+test "a size literal in a constant Int list uses the annotated type" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\const sizes: List[Int] = [1MiB, 2]
+        \\var left = sizes[0]
+        \\left = left - 8MiB
+        \\print ${left}
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("-7340032\n", ran.stdout);
+}
+
 test "nested constants share record types and values" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
