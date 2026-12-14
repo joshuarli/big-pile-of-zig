@@ -18589,6 +18589,9 @@ const Checker = struct {
                 if (std.mem.eql(u8, arg.name, "fn")) break arg.value;
             } else null;
             if (callback) |value| {
+                if (self.genericCacheSelection(unparen(value))) |target| {
+                    if (try self.reportGenericCacheCallback(target, value.span)) return .poison;
+                }
                 try self.allowDeclarationValue(value);
                 if (self.callableAliasTarget(value)) |target| {
                     if (self.facts.funcs[target].decl.kind == .proc) {
@@ -18622,6 +18625,7 @@ const Checker = struct {
             }
         }
         if (self.diags.items.items.len != before) return if (signature.failure == .codec) .poison else result;
+        if (call == .utils_cache and try self.rejectGenericCacheCallback(e, args, named)) return .poison;
         if (signature.forbidsPure() and self.ctx.kind == .pure) {
             const message = if (method) "effectful method is not allowed in pure functions" else "effectful module API is not allowed in pure functions";
             try self.diags.add(.{ .phase = phase_purity, .code = "check.pure-effect", .message = message, .span = e.span, .label = message });
@@ -18644,6 +18648,48 @@ const Checker = struct {
         self.facts.builtins[e.id] = .host_call;
         try self.facts.host_calls.put(self.arena, e.id, call);
         return result;
+    }
+
+    fn rejectGenericCacheCallback(self: *Checker, call: *const ast.Expr, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!bool {
+        const plan = self.facts.call_plans.get(call.id) orelse return false;
+        const value, const span = switch (plan[0]) {
+            .positional => |index| .{ args[index], args[index].span },
+            .named => |index| .{ named[index].value, named[index].span },
+            else => return false,
+        };
+        const target = switch (self.facts.table.desc(self.facts.types[value.id])) {
+            .function_ref => |target| target,
+            else => self.callableAliasTarget(unparen(value)) orelse return false,
+        };
+        return self.reportGenericCacheCallback(target, span);
+    }
+
+    fn genericCacheSelection(self: *Checker, value: *const ast.Expr) ?u32 {
+        if (value.kind != .index or value.kind.index.access == .guarded) return null;
+        const index = value.kind.index;
+        const receiver = unparen(index.target);
+        if (receiver.kind != .name) return null;
+        const binding = self.lookup(receiver.kind.name) orelse return null;
+        const poly = binding.poly orelse return null;
+        if (poly.selector != null) return null;
+        const position = unparen(index.index);
+        if (position.kind != .int) return null;
+        const offset = std.math.cast(usize, position.kind.int) orelse return null;
+        return if (offset < poly.targets.len) poly.targets[offset] else null;
+    }
+
+    fn reportGenericCacheCallback(self: *Checker, target: u32, span: Span) error{OutOfMemory}!bool {
+        const info = self.facts.funcs[target];
+        const scheme = info.scheme orelse return false;
+        if (scheme.variables.len == 0) return false;
+        var parameters: std.ArrayList(u8) = .empty;
+        for (0..scheme.variables.len) |index| {
+            if (index != 0) try parameters.appendSlice(self.arena, ", ");
+            try parameters.appendSlice(self.arena, try self.diags.fmt("T{d}", .{index}));
+        }
+        const message = try self.diags.fmt("`utils.cache` takes `fn` as Any, which gives no instance for type parameter {s} of generic `{s}`; pass a function with concrete parameter types", .{ parameters.items, info.name });
+        try self.err("check.callable-mismatch", message, span, message);
+        return true;
     }
 
     fn checkRootWriteData(self: *Checker, e: *const ast.Expr, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!void {
