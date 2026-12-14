@@ -1905,6 +1905,7 @@ const Checker = struct {
             try self.err("check.local-inference", message, info.decl.body.span, message);
         }
         try self.checkEffects();
+        try self.addCalledPurePropagationHelp();
         try self.validateEmptyCallArguments();
         for (self.entry_empty_fold_seeds.items) |seed| {
             var remaining: std.ArrayList(Type) = .empty;
@@ -3368,9 +3369,35 @@ const Checker = struct {
         if (self.ctx.kind == .pure and needs_result) {
             if (self.ctx.inferred_pure and !self.ctx.in_default) {
                 try self.ctx.inferred_pure_propagations.append(self.arena, .{ .failure = try self.facts.table.errorValue(self.arena), .span = span });
-            } else try self.err("check.try-context", "`?` requires a Result-returning context", span, "`?` requires a Result-returning context");
+            } else {
+                const message_text = "`?` requires a Result-returning context";
+                const function = self.ctx.func orelse return self.err("check.try-context", message_text, span, message_text);
+                const name = self.facts.funcs[function].decl.name;
+                const help = try self.diags.fmt("or declare `proc {s}(...)`: a proc's failures propagate to its caller", .{name});
+                try self.diags.add(.{ .code = "check.try-context", .message = message_text, .span = span, .label = message_text, .help = help });
+            }
         }
         try self.recordEffect(.{ .effect = .@"error", .span = span, .message = message, .needs_result = needs_result, .note = note });
+    }
+
+    fn addCalledPurePropagationHelp(self: *Checker) error{OutOfMemory}!void {
+        const diagnostics = self.diags.items.items;
+        for (diagnostics) |*finding| {
+            if (!std.mem.eql(u8, finding.code, "check.try-context") or finding.help == null) continue;
+            for (self.facts.funcs, 0..) |info, index| {
+                const declaration = info.decl;
+                if (declaration.kind != .pure or finding.span.start < declaration.body.span.start or finding.span.end > declaration.body.span.end) continue;
+                const returned = declaration.ret orelse break;
+                if (std.mem.indexOfScalar(u32, self.facts.calls, @intCast(index)) == null) break;
+                const written = self.source.slice(returned.span);
+                if (std.mem.indexOfScalar(u8, written, '\n') != null) break;
+                finding.additional_help = try self.arena.dupe([]const u8, &.{try self.diags.fmt(
+                    "declare the return `Result[{s}]` so the failure reaches the caller; each call then holds a Result to unwrap with `?` or `??`",
+                    .{written},
+                )});
+                break;
+            }
+        }
     }
 
     fn requireAssertionEffect(self: *Checker, span: Span) error{OutOfMemory}!void {
@@ -6730,7 +6757,9 @@ const Checker = struct {
         return .poison;
     }
 
-    fn rejectPlainFallback(self: *Checker, ty: Type, left: Span, right: Span) error{OutOfMemory}!void {
+    fn rejectPlainFallback(self: *Checker, ty: Type, left_expr: *const ast.Expr, right_expr: *const ast.Expr) error{OutOfMemory}!void {
+        const left = unparen(left_expr).span;
+        const right = unparen(right_expr).span;
         const subject = self.source.slice(left);
         const name = try self.typeName(ty);
         const message = "`??` requires a Result or Optional value";
@@ -6758,6 +6787,9 @@ const Checker = struct {
                     std.mem.trimStart(u8, line[0 .. left.end - start], " \t"), line[right.end - start ..],
                 })});
             }
+        }
+        if (finding.help == null and std.mem.indexOfScalar(u8, self.source.slice(right), '\n') == null) {
+            finding.help = try self.diags.fmt("drop `??` and its fallback `{s}`", .{self.source.slice(right)});
         }
         try self.diags.add(finding);
     }
@@ -8589,7 +8621,7 @@ const Checker = struct {
             }
             if (binding.stream_may_fail) return self.unsupported(a.value.span, "replacing a potentially fallible mutable stream");
             const function = self.namedStreamProducer(a.value) orelse return self.unsupported(a.value.span, "this mutable stream writer");
-            const stream = (try self.checkNamedStream(function, a.value, .value_pipeline)) orelse return;
+            const stream = (try self.checkNamedStream(function, a.value, .value)) orelse return;
             const producer = self.facts.funcs[function];
             for (producer.sites.items) |site| if (site == .call) return self.unsupported(a.value.span, "a mutable stream writer with inferred effects");
             if ((producer.declared orelse producer.effects).contains(.@"error")) self.mutableBindingInScope(a.name).?.stream_may_fail = true;
@@ -8916,7 +8948,7 @@ const Checker = struct {
     fn resultMatchConstructors(self: *Checker, expression: *const ast.Expr, expected: ?Type) error{OutOfMemory}!Type {
         const match = expression.kind.result_match_values;
         const subject = try self.checkResultMatchSubject(match.value);
-        if (subject == .poison) return .poison;
+        if (subject == .poison and !self.unknown_expressions.contains(unparen(match.value).id)) return .poison;
         const descriptor = self.facts.table.desc(subject);
         const success, const failure = switch (descriptor) {
             .result => |item| .{ item, try self.facts.table.errorValue(self.arena) },
@@ -8929,6 +8961,7 @@ const Checker = struct {
                 if (subject != .any) for (match.arms) |arm| {
                     const message = "constructor patterns require a Result value";
                     try self.err("check.pattern-type", message, arm.span, message);
+                    if (subject == .poison) _ = try self.checkExpr(arm.value);
                 };
                 return self.nonExhaustiveValueMatch(expression, match.value.span);
             },
@@ -8990,6 +9023,17 @@ const Checker = struct {
         if (view.recordUintConvertible(first, second)) return second;
         try self.mismatch(second_span, first, second);
         return first;
+    }
+
+    fn rejectNonResultConstructor(self: *Checker, span: Span) error{OutOfMemory}!void {
+        const message = "constructor patterns require a Result value";
+        try self.diags.add(.{
+            .code = "check.pattern-type",
+            .message = message,
+            .span = span,
+            .label = message,
+            .help = "match the value directly: bind it with a name or match a literal",
+        });
     }
 
     fn resultArmExpectation(self: *Checker, arms: []const ast.ResultValueArm, prior: []const Type) error{OutOfMemory}!?Type {
@@ -9467,7 +9511,9 @@ const Checker = struct {
             .typed_result => |result| .{ .ok = result.item, .err = result.failure },
             else => {
                 if (subject == .poison) return .poison;
-                return self.unsupportedTypeExpr(match.subject, "this match subject");
+                if (self.facts.table.isOpen(subject)) return self.unsupportedTypeExpr(match.subject, "this match subject");
+                for (match.arms) |arm| if (arm.constructor) |constructor| try self.rejectNonResultConstructor(constructor.span);
+                return .poison;
             },
         } else null;
         var ok_covered = false;
@@ -13989,7 +14035,13 @@ const Checker = struct {
     fn checkGuardedSelection(self: *Checker, expression: *const ast.Expr, target_expr: *const ast.Expr) error{OutOfMemory}!Type {
         try self.redundantParens(target_expr, .postfix);
         const target = try self.solver.substitute(try self.checkOperand(target_expr), &.{}, &.{});
-        if (target == .poison) return .poison;
+        if (target == .poison) {
+            if (expression.kind == .field and self.unknown_expressions.contains(unparen(target_expr).id)) {
+                const message = "`?.` requires an Optional or Result value";
+                try self.err("check.null-safe-field", message, expression.span, message);
+            }
+            return .poison;
+        }
         const view = self.facts.table.view();
         if (self.facts.table.isOpen(target)) {
             const return_type = self.facts.table.desc(self.ctx.ret);
@@ -20303,7 +20355,18 @@ const Checker = struct {
             return .poison;
         }
         if (operand.kind == .@"try" or operand.kind == .recovery) return self.checkPropagationType(try self.groupedPropagationOperand(inner), e.span);
-        if (inner.kind == .paren and operand.kind == .binary and operand.kind.binary.op == .fallback) {
+        if (inner.kind == .paren and operand.kind == .binary) {
+            if (operand.kind.binary.op != .fallback) {
+                const result = try self.checkOperand(operand);
+                self.facts.types[inner.id] = result;
+                const descriptor = self.facts.table.desc(result);
+                if (result != .poison and result != .any and descriptor != .result and descriptor != .typed_result and !self.facts.table.isOpen(result)) {
+                    const message = "`?` can be applied only to Result values";
+                    try self.diags.add(.{ .code = "check.try-result", .message = message, .span = e.span, .label = message, .help = "drop the `?`" });
+                    return .poison;
+                }
+                return self.checkPropagationType(result, e.span);
+            }
             try self.redundantParens(inner, .unary);
             const result = try self.checkOperand(operand);
             self.facts.types[inner.id] = result;
@@ -20838,7 +20901,12 @@ const Checker = struct {
                 .typed_result => |value| value.item,
                 .variable => (try self.inferProjection(subject, branch.value.span, .{ .result_part = .success })) orelse
                     return self.unsupportedTypeExpr(branch.value, "this `if let` subject"),
-                else => return self.unsupportedTypeExpr(branch.value, "this `if let` subject"),
+                else => {
+                    if (subject == .poison) return .poison;
+                    if (subject == .any or self.facts.table.isOpen(subject)) return self.unsupportedTypeExpr(branch.value, "this `if let` subject");
+                    try self.rejectNonResultConstructor(branch.name_span);
+                    return .poison;
+                },
             },
             .error_variant => |pattern| switch (self.facts.table.desc(subject)) {
                 .typed_result => |value| value.failure,
@@ -20850,7 +20918,12 @@ const Checker = struct {
                 .typed_result => |value| value.failure,
                 .variable => (try self.inferProjection(subject, branch.value.span, .{ .result_part = .failure })) orelse
                     return self.unsupportedTypeExpr(branch.value, "this `if let` subject"),
-                else => return self.unsupportedTypeExpr(branch.value, "this `if let` subject"),
+                else => {
+                    if (subject == .poison) return .poison;
+                    if (subject == .any or self.facts.table.isOpen(subject)) return self.unsupportedTypeExpr(branch.value, "this `if let` subject");
+                    try self.rejectNonResultConstructor(branch.name_span);
+                    return .poison;
+                },
             },
             .present => |let_span| blk: {
                 if (!branch.continuation) if (branch.name) |name| {
@@ -22040,7 +22113,7 @@ const Checker = struct {
                     if (item != .uint or rhs != .int) try self.mismatch(rhs_span, item, rhs);
                     return item;
                 }
-                try self.rejectPlainFallback(lhs, b.lhs.span, b.rhs.span);
+                try self.rejectPlainFallback(lhs, b.lhs, b.rhs);
                 return .poison;
             },
             .@"and", .@"or" => {
@@ -22512,7 +22585,7 @@ const Checker = struct {
             if (!self.typeContainsStream(binding.ty, 0)) return false;
             break :blk binding.ty;
         } else if (self.namedStreamProducer(value)) |index| blk: {
-            const stream = (try self.checkNamedStream(index, value, .value_pipeline)) orelse return false;
+            const stream = (try self.checkNamedStream(index, value, .value)) orelse return false;
             break :blk stream.cursor;
         } else blk: {
             const index = self.streamCallTarget(value) orelse return false;
@@ -22552,7 +22625,7 @@ const Checker = struct {
         };
     }
 
-    fn checkNamedStream(self: *Checker, index: u32, iterable: *const ast.Expr, consumer: enum { loop, pipeline, aggregate, value_pipeline, delegate }) error{OutOfMemory}!?ForStream {
+    fn checkNamedStream(self: *Checker, index: u32, iterable: *const ast.Expr, consumer: enum { loop, pipeline, aggregate, value_pipeline, delegate, value }) error{OutOfMemory}!?ForStream {
         var info = self.facts.funcs[index];
         if (self.ctx.retry_attempt) |attempt| {
             if (info.declared == null or info.declared.?.contains(.@"error")) attempt.implicit_stream_failure = true;
@@ -22605,6 +22678,7 @@ const Checker = struct {
             if (!try self.runnableStream(index, &chain, 0, iterable.span)) return null;
         }
         info = self.facts.funcs[index];
+        if (consumer != .value and try self.rejectStreamPullBoundary(iterable.span, self.producerMayFail(index))) return null;
         const declared_item = info.stream_item orelse if (consumer == .delegate) blk: {
             const item = try self.solver.fresh(iterable.span);
             self.facts.funcs[index].stream_item = item;
@@ -22641,7 +22715,7 @@ const Checker = struct {
         const item = try self.solver.substitute(checked_item, &.{}, &.{});
         if (item == .poison) return null;
         const view = self.facts.table.view();
-        if (!view.isStreamItem(item) and !((consumer == .value_pipeline or consumer == .delegate) and view.desc(item) == .variable)) {
+        if (!view.isStreamItem(item) and !((consumer == .value_pipeline or consumer == .delegate or consumer == .value) and view.desc(item) == .variable)) {
             try self.unsupported(iterable.span, "a non-scalar stream item");
             return null;
         }
@@ -22721,6 +22795,7 @@ const Checker = struct {
             return item;
         }
         const source = self.collectSource(ty) orelse return null;
+        if (source.stream != null and try self.rejectStreamPullBoundary(iterable.span, true)) return .poison;
         try self.registerCollectSource(source);
         try self.facts.value_collections.put(self.arena, id, {});
         return source.item;
@@ -22755,6 +22830,7 @@ const Checker = struct {
 
     /// Reports whether the pull's failure was rejected by the enclosing try block's declared failure.
     fn noteStreamPullFailure(self: *Checker, span: Span, may_fail: bool) error{OutOfMemory}!bool {
+        if (try self.rejectStreamPullBoundary(span, may_fail)) return true;
         if (!may_fail or !self.ctx.in_recovery) return false;
         if (self.ctx.recovery_expected_failure) |expected| {
             try self.mismatch(span, expected, try self.facts.table.errorValue(self.arena));
@@ -22763,6 +22839,16 @@ const Checker = struct {
         }
         self.ctx.recovery_broad = true;
         return false;
+    }
+
+    fn rejectStreamPullBoundary(self: *Checker, span: Span, may_fail: bool) error{OutOfMemory}!bool {
+        const returned = self.facts.table.desc(self.ctx.ret);
+        if (!may_fail or self.ctx.in_recovery or self.ctx.retry_attempt != null or returned != .typed_result or
+            self.facts.table.isOpen(returned.typed_result.failure) or
+            self.facts.table.assignable(try self.facts.table.errorValue(self.arena), returned.typed_result.failure)) return false;
+        const label = try self.diags.fmt("cannot propagate Error from function returning {s}", .{try self.typeName(returned.typed_result.failure)});
+        try self.err("check.try-error", "incompatible propagated error", span, label);
+        return true;
     }
 
     fn forItemType(self: *Checker, stmt: ?*const ast.Stmt, collected: ?u32, iterable: *const ast.Expr) error{OutOfMemory}!Type {
@@ -22778,6 +22864,7 @@ const Checker = struct {
                     return .poison;
                 }
                 try self.redundantParens(iterable, .none);
+                if (try self.rejectStreamPullBoundary(iterable.span, self.boundStreamMayFail(binding))) return .poison;
                 if (self.ctx.retry_attempt) |attempt| {
                     if (binding.stream_may_fail) attempt.implicit_stream_failure = true;
                 }
@@ -23192,7 +23279,7 @@ const Checker = struct {
                     try self.unsupported(argument.span, "a stream result without a fresh producer");
                     return .poison;
                 };
-                const stream = (try self.checkNamedStream(index, argument, .value_pipeline)) orelse return .poison;
+                const stream = (try self.checkNamedStream(index, argument, .value)) orelse return .poison;
                 try self.mismatch(argument.span, item, stream.cursor);
                 self.facts.types[argument.id] = stream.cursor;
                 try self.facts.pipeline_stream_arguments.put(self.arena, argument.id, stream);
@@ -23225,7 +23312,7 @@ const Checker = struct {
                     return .poison;
                 }
                 if (self.namedStreamProducer(call.args[0])) |index| {
-                    const stream = (try self.checkNamedStream(index, call.args[0], .value_pipeline)) orelse return .poison;
+                    const stream = (try self.checkNamedStream(index, call.args[0], .value)) orelse return .poison;
                     try self.mismatch(call.args[0].span, enclosing_item, stream.cursor);
                     self.facts.types[call.args[0].id] = stream.cursor;
                     try self.facts.pipeline_stream_arguments.put(self.arena, call.args[0].id, stream);
@@ -24151,7 +24238,7 @@ const Checker = struct {
         const open_stream = wanted == .variable and self.ctx.kind != .pure;
         if ((wanted == .stream or open_stream) and unparen(arg).kind != .take_stream) {
             if (self.namedStreamProducer(arg)) |index| {
-                const stream = (try self.checkNamedStream(index, arg, .value_pipeline)) orelse return;
+                const stream = (try self.checkNamedStream(index, arg, .value)) orelse return;
                 if (open_stream) try self.unifyTypes(want, stream.cursor, arg.span) else try self.mismatch(arg.span, want, stream.cursor);
                 self.facts.types[arg.id] = stream.cursor;
                 try self.facts.pipeline_stream_arguments.put(self.arena, arg.id, stream);
@@ -24998,6 +25085,7 @@ const Checker = struct {
             };
         }
         self.facts.calls[e.id] = index;
+        if (info.ret == .poison and info.decl.ret != null) try self.unknown_expressions.put(self.arena, e.id, {});
         const specialization = try self.instantiateCallable(e, index, info, info.ret);
         info.params = specialization.params;
         info.ret = specialization.ret;
@@ -25343,7 +25431,7 @@ const Checker = struct {
             if (binding.ref == .module or binding.ref == .callable) return fallback;
             break :value try self.solver.substitute(self.narrowed(binding), &.{}, &.{});
         } else if (self.namedStreamProducer(argument)) |producer| value: {
-            const stream = (try self.checkNamedStream(producer, argument, .value_pipeline)) orelse return .invalid;
+            const stream = (try self.checkNamedStream(producer, argument, .value)) orelse return .invalid;
             break :value stream.cursor;
         } else return fallback;
         if (kind == .item) {

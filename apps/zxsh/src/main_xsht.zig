@@ -102,7 +102,7 @@ fn isHelp(arg: []const u8) bool {
 }
 
 fn unsupportedCommand(command: []const u8) bool {
-    const commands = [_][]const u8{ "desugar", "profile", "runtime-stats", "api", "ir-tags", "refactor" };
+    const commands = [_][]const u8{ "desugar", "profile", "frontend-stats", "runtime-stats", "api", "ir-tags", "refactor" };
     for (commands) |name| if (std.mem.eql(u8, command, name)) return true;
     return false;
 }

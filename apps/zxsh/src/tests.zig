@@ -245,6 +245,48 @@ test "utils cache requires a concrete callback even through a collection" {
     }
 }
 
+test "constructor patterns diagnose a call with an unknown return type without offering a fix" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const result = try zxsh.prepare(state.allocator(), "unknown-match.xsh",
+        \\proc read_page() -> Result[nosuch.Page] { return 1 }
+        \\let answer = match read_page() {
+        \\  Ok(answer) => answer
+        \\  Err(error) => { exit 4 }
+        \\}
+    , .check);
+    try testing.expect(result == .rejected);
+    var patterns: usize = 0;
+    for (result.rejected.diagnostics) |finding| {
+        if (!std.mem.eql(u8, finding.code, "check.pattern-type")) continue;
+        try testing.expect(finding.fix_edit == null);
+        try testing.expect(finding.help == null);
+        patterns += 1;
+    }
+    try testing.expectEqual(@as(usize, 2), patterns);
+}
+
+test "stream pulls cannot propagate Error from a narrow Result procedure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const declarations =
+        \\error Narrow = Bad
+        \\stream numbers() [error] -> Stream[Int] { yield "x".parse_int()? }
+        \\stream steady() [] -> Stream[Int] { yield 1 }
+    ;
+    for ([_][]const u8{ "numbers", "steady" }, [_][]const u8{ "Narrow", "Error" }) |producer, failure| {
+        const source = try std.fmt.allocPrint(arena, "{s}\nproc total() -> Result[Int, {s}] {{ Ok({s}() |> collect() |> len()) }}\n", .{ declarations, failure, producer });
+        const result = try zxsh.prepare(arena, "stream-pull.xsh", source, .check);
+        if (std.mem.eql(u8, failure, "Narrow")) {
+            try testing.expect(result == .rejected);
+            try testing.expectEqualStrings("check.try-error", result.rejected.diagnostics[0].code);
+        } else {
+            try testing.expect(result == .program);
+        }
+    }
+}
+
 test "list match reachability counts only unguarded length coverage" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

@@ -365,6 +365,18 @@ pub fn runScript(options: Options) !u8 {
             return 2;
         },
         .program => |p| {
+            if (options.env.get("XSH_PREPARED_CACHE")) |path| {
+                if (std.fs.path.isAbsolute(path)) {
+                    const reason = "prepared image caching is not supported by zxsh yet";
+                    if (options.preparation_observation) |file| {
+                        try eval.markPreparationRefusal(options.io, file, reason);
+                        if (options.brief_preparation_refusal) return 2;
+                    }
+                    try w.print("err[zxsh.unsupported]: {s}\n", .{reason});
+                    try w.flush();
+                    return 2;
+                }
+            }
             const types: ir.types.View = .{ .descs = p.ir.types };
             if (types.item(p.ir.global_types[0]) != .bytes) {
                 for (options.args, options.arg_number_start..) |arg, number| {
