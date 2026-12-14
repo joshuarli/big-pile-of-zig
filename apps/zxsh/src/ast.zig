@@ -47,6 +47,7 @@ pub const CallableType = struct {
 
 pub const ErrorVariant = struct {
     name: []const u8,
+    span: Span,
     fields: []const SchemaField,
     facets: []const []const u8 = &.{},
 };

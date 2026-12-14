@@ -1772,7 +1772,7 @@ const Parser = struct {
                     self.advance();
                 }
             }
-            try variants.append(self.arena, .{ .name = self.text(variant), .fields = try fields.toOwnedSlice(self.arena), .facets = try facets.toOwnedSlice(self.arena) });
+            try variants.append(self.arena, .{ .name = self.text(variant), .span = variant.join(end), .fields = try fields.toOwnedSlice(self.arena), .facets = try facets.toOwnedSlice(self.arena) });
             if (self.tok.tag != .pipe) break;
             self.advance();
             self.skipNewlines();

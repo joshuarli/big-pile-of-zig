@@ -8489,6 +8489,26 @@ test "a type view stays valid while later types are interned" {
     try testing.expect(!view.containsTypedError(open));
 }
 
+test "builtin error families cannot be redeclared" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const declarations = [_][]const u8{
+        "error ArchiveError =\n  Unsafe(entry: Path, format: Str) | Open(target: Path)\n" ++
+            "proc open() -> Result[Unit, ArchiveError] { return Err(ArchiveError.Open(p\"missing.tar\")) }\n",
+        "type CodecError = Str\n",
+    };
+    const spans = [_][]const u8{ "Unsafe(entry: Path, format: Str)", "type CodecError = Str" };
+    for (declarations, spans) |source, span| {
+        const result = try zxsh.prepare(arena, "t.xsh", source, .run);
+        try testing.expect(result == .rejected);
+        try testing.expectEqual(@as(usize, 1), result.rejected.diagnostics.len);
+        const diagnostic = result.rejected.diagnostics[0];
+        try testing.expectEqualStrings("check.duplicate-name", diagnostic.code);
+        try testing.expectEqualStrings(span, result.rejected.source.slice(diagnostic.span));
+    }
+}
+
 test "every archive call fails with the one ArchiveError family" {
     const host = @import("host.zig");
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
