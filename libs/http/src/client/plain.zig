@@ -1004,6 +1004,48 @@ test "the connector carries a request and a streaming body" {
     try testing.expect(response.body.outcome() == null);
 }
 
+test "an h1 response keeps the reason phrase the server sent (RFC 9112 §4)" {
+    var fixture: Fixture = undefined;
+    try fixture.init(
+        "HTTP/1.1 599 Whatever\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        0,
+    );
+    defer fixture.deinit();
+
+    var text: [64]u8 = undefined;
+    const url = try parseFor(fixture.address.getPort(), &text, "http");
+    defer url.deinit(testing.allocator);
+
+    var connector: Connector = .init(.{});
+    var connection = try connector.handle().connect(.{
+        .io = testing.io,
+        .gpa = testing.allocator,
+        .url = url,
+    });
+    defer connection.deinit();
+
+    var client: dispatch.Client = undefined;
+    try client.attached(connection.reader, connection.writer, .{
+        .protocol = connection.protocol,
+        .common = .{
+            .allocator = testing.allocator,
+            .read_cause = connection.cause(),
+        },
+    });
+    defer client.deinit();
+
+    var response = try client.request(.{
+        .method = .GET,
+        .scheme = .http,
+        .authority = url.authority,
+        .target = url.target,
+    });
+    defer response.body.close();
+
+    try testing.expectEqual(@as(u16, 599), @intFromEnum(response.head.status));
+    try testing.expectEqualStrings("Whatever", response.head.reason);
+}
+
 test "a body read the deadline ended is a local timeout" {
     var fixture: Fixture = undefined;
     try fixture.init(
