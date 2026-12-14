@@ -65,6 +65,8 @@ pub const Config = struct {
     alpn_protocols: []const []const u8 = &.{},
     /// Test and demo escape hatch. Never set this for a production peer.
     insecure_no_chain_anchor: bool = false,
+    explicit_anchors: bool = false,
+    admission: ?certificate.Admission = null,
 };
 
 pub const Error = error{
@@ -219,7 +221,7 @@ pub const Client = struct {
     transcript: Transcript = undefined,
     handshake: [max_handshake_len]u8 = undefined,
     handshake_len: usize = 0,
-    first_flight: [2048]u8 = undefined,
+    first_flight: [max_record_len]u8 = undefined,
     first_flight_len: usize = 0,
     certificate_msg: [max_handshake_len + 64]u8 = undefined,
     leaf_pub_key: [1024]u8 = undefined,
@@ -302,12 +304,18 @@ pub const Client = struct {
         var w: Writer = .init(&msg);
         try buildClientHello(&w, self.cfg);
         const hello = w.buffered();
+        const record = try plainRecord(record_handshake, hello, out);
+        try self.startOffered(hello);
+        return record;
+    }
+
+    /// Retain the exact handshake bytes sent in a joint TLS 1.3/1.2 offer.
+    pub fn startOffered(self: *Client, hello: []const u8) Error!void {
+        if (self.state != .start) return error.UnexpectedMessage;
         if (hello.len > self.first_flight.len) return error.BufferTooShort;
         @memcpy(self.first_flight[0..hello.len], hello);
         self.first_flight_len = hello.len;
-        const record = try plainRecord(record_handshake, hello, out);
         self.state = .wait_server_hello;
-        return record;
     }
 
     /// Feed one whole TLS record; a handshake message may span records.
@@ -583,6 +591,8 @@ pub const Client = struct {
 
         var policy: certificate.Policy = .init;
         policy.bundle = self.cfg.root_ca;
+        policy.explicit_anchors = self.cfg.explicit_anchors;
+        policy.admission = self.cfg.admission;
         policy.insecure_no_chain_anchor = self.cfg.insecure_no_chain_anchor;
         policy.now_sec = self.cfg.now_sec;
         policy.host_name = if (self.cfg.host_name.len == 0) null else self.cfg.host_name;
@@ -604,7 +614,7 @@ pub const Client = struct {
 
         try checkScheme(scheme, self.suite.?);
         var signed: [32 + 32 + 256]u8 = undefined;
-        if (64 + params_end + sig.len > signed.len) return error.BufferTooShort;
+        if (64 + params_end > signed.len) return error.BufferTooShort;
         @memcpy(signed[0..32], &self.cfg.client_random);
         @memcpy(signed[32..64], &self.server_random);
         @memcpy(signed[64..][0..params_end], body[0..params_end]);

@@ -82,11 +82,10 @@ const Listener = struct {
     }
 };
 
+const rustls_python = @import("rustls_python.zig");
+
 fn python(arena: Allocator) ![]const u8 {
-    return testing.environ.getAlloc(arena, "TLS_INTEROP_PYTHON") catch |err| switch (err) {
-        error.EnvironmentVariableMissing => "python3.15",
-        else => return err,
-    };
+    return rustls_python.resolve(arena);
 }
 
 fn spawnPeer(argv: []const []const u8, stdin: std.process.SpawnOptions.StdIo, stdout: std.process.SpawnOptions.StdIo, stderr: std.process.SpawnOptions.StdIo) !Child {

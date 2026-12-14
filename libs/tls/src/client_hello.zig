@@ -316,6 +316,7 @@ fn baseExtensionsLen(
 /// no hybrid group, and no caller-supplied extension.
 // ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
 pub const EncodeParams = struct {
+    offer_tls12: bool = false,
     random: Random,
     /// Cipher suites offered in this flight, in order. The default is the
     /// build's capability table; an override must be non-empty and every entry
@@ -511,7 +512,7 @@ fn validateEncodeParams(params: EncodeParams) EncodeError!void {
 /// Extensions block length for `params`, including the caller's extras.
 fn encodeExtLen(params: EncodeParams) EncodeError!u16 {
     try validateEncodeParams(params);
-    const total: usize = try baseExtensionsLen(params) +
+    const total: usize = try baseExtensionsLen(params) + legacyExtensionsLen(params.offer_tls12) +
         (if (params.record_size_limit != null) record_size_limit_ext_len else 0) +
         try extension_type.extraExtensionsLen(params.extra_extensions);
     if (total > std.math.maxInt(u16)) return error.ExtensionTooLong;
@@ -522,7 +523,18 @@ fn encodeExtLen(params: EncodeParams) EncodeError!u16 {
 /// this rather than trusting a buffer size: every rejection `encode` reports
 /// for the same params is reported here first.
 pub fn encodedLen(params: EncodeParams) EncodeError!usize {
-    return handshake_header_len + bodyFixedLen(params.cipher_suites.len) + try encodeExtLen(params);
+    return handshake_header_len + bodyFixedLen(params.cipher_suites.len + legacyCount(params.offer_tls12)) + try encodeExtLen(params);
+}
+
+const legacy_suites = @import("tls12/suite.zig").offered;
+const legacy_extensions = [_]u8{ 0, 23, 0, 0, 0, 11, 0, 2, 1, 0 };
+
+fn legacyExtensionsLen(enabled: bool) usize {
+    return if (enabled) 2 + legacy_extensions.len else 0;
+}
+
+fn legacyCount(enabled: bool) usize {
+    return if (enabled) legacy_suites.len + 1 else 0;
 }
 
 /// Handshake header plus the fixed ClientHello body fields, through the
@@ -532,14 +544,20 @@ fn writePrologue(
     random: Random,
     cipher_suites: []const CipherSuite,
     ext_len: u16,
+    offer_tls12: bool,
 ) void {
+    const count = cipher_suites.len + legacyCount(offer_tls12);
     w.appendAssumeCapacity(handshake.Type, .client_hello);
-    w.appendAssumeCapacity(u24, @intCast(bodyFixedLen(cipher_suites.len) + ext_len));
+    w.appendAssumeCapacity(u24, @intCast(bodyFixedLen(count) + ext_len));
     w.appendAssumeCapacity(ProtocolVersion, legacy_version);
     w.appendSliceAssumeCapacity(&random.data);
     w.appendAssumeCapacity(u8, 0x00); // legacy_session_id: empty
-    w.appendAssumeCapacity(u16, @intCast(cipher_suites.len * 2));
+    w.appendAssumeCapacity(u16, @intCast(count * 2));
     for (cipher_suites) |cs| w.appendAssumeCapacity(CipherSuite, cs);
+    if (offer_tls12) {
+        for (legacy_suites) |suite| w.appendAssumeCapacity(u16, @intFromEnum(suite));
+        w.appendAssumeCapacity(u16, 0x00ff);
+    }
     w.appendAssumeCapacity(u8, 0x01); // legacy_compression_methods length
     w.appendAssumeCapacity(CompressionMethod, .no_compression);
     w.appendAssumeCapacity(u16, ext_len);
@@ -573,13 +591,15 @@ fn writeNameAndAlpn(
     }
 }
 
-/// supported_versions (RFC 8446 §4.2.1). TLS 1.3 only, matching the frozen
-/// legacy_version.
-fn writeSupportedVersions(w: *wire.Writer) void {
+fn writeSupportedVersions(w: *wire.Writer, offer_tls12: bool) void {
     w.appendAssumeCapacity(ExtensionType, .supported_versions);
-    w.appendAssumeCapacity(u16, 3);
-    w.appendAssumeCapacity(u8, 0x02); // versions list length
+    w.appendAssumeCapacity(u16, if (offer_tls12) 5 else 3);
+    w.appendAssumeCapacity(u8, if (offer_tls12) 4 else 2);
     w.appendAssumeCapacity(ProtocolVersion, .tls_1_3);
+    if (offer_tls12) {
+        w.appendAssumeCapacity(ProtocolVersion, .tls_1_2);
+        w.appendSliceAssumeCapacity(&legacy_extensions);
+    }
 }
 
 /// supported_groups (RFC 8446 §4.2.7). Standalone KEM groups lead when
@@ -780,13 +800,13 @@ fn writeExtras(w: *wire.Writer, extras: []const extension_type.ExtraExtension) v
 /// RFC 8446 §4.1.2
 pub fn encode(out: []u8, params: EncodeParams) EncodeError![]u8 {
     const ext_len = try encodeExtLen(params);
-    const encoded_len = handshake_header_len + bodyFixedLen(params.cipher_suites.len) + ext_len;
+    const encoded_len = handshake_header_len + bodyFixedLen(params.cipher_suites.len + legacyCount(params.offer_tls12)) + ext_len;
     if (out.len < encoded_len) return error.BufferTooShort;
 
     var w: wire.Writer = .init(out);
-    writePrologue(&w, params.random, params.cipher_suites, ext_len);
+    writePrologue(&w, params.random, params.cipher_suites, ext_len, params.offer_tls12);
     try writeNameAndAlpn(&w, params.server_name, params.alpn_protocols);
-    writeSupportedVersions(&w);
+    writeSupportedVersions(&w, params.offer_tls12);
     if (params.advertised_groups) |groups| {
         writeSupportedGroupsOverride(&w, groups);
     } else {
@@ -893,6 +913,7 @@ fn singleKeyShareLen(
 /// the one emitted in key_share; the other keys stay out of ClientHello2.
 // ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
 pub const RetryParams = struct {
+    offer_tls12: bool = false,
     random: Random,
     /// ClientHello2 must offer the same cipher suites as ClientHello1
     /// (RFC 8446 §4.1.4).
@@ -954,7 +975,7 @@ fn retryExtensionsLen(params: RetryParams) RetryEncodeError!u16 {
         ) * 2;
     const total: usize = sni +
         alpn +
-        ext_supported_versions_len +
+        ext_supported_versions_len + legacyExtensionsLen(params.offer_tls12) +
         ext_header_len + groups_len +
         ext_sig_algs_len +
         ext_sig_algs_cert_len +
@@ -1124,13 +1145,13 @@ fn writeRetryPsk(w: *wire.Writer, psk: ?RetryPsk) PskEncodeResult {
 pub fn encodeRetry(out: []u8, params: RetryParams) RetryEncodeError!PskEncodeResult {
     try validateRetryParams(params);
     const ext_len = try retryExtensionsLen(params);
-    const encoded_len = handshake_header_len + bodyFixedLen(params.cipher_suites.len) + ext_len;
+    const encoded_len = handshake_header_len + bodyFixedLen(params.cipher_suites.len + legacyCount(params.offer_tls12)) + ext_len;
     if (out.len < encoded_len) return error.BufferTooShort;
 
     var w: wire.Writer = .init(out);
-    writePrologue(&w, params.random, params.cipher_suites, ext_len);
+    writePrologue(&w, params.random, params.cipher_suites, ext_len, params.offer_tls12);
     try writeNameAndAlpn(&w, params.server_name, params.alpn_protocols);
-    writeSupportedVersions(&w);
+    writeSupportedVersions(&w, params.offer_tls12);
     // ClientHello2 keeps ClientHello1's supported_groups unchanged, so P-256
     // stays listed even when its key went unused in the first flight.
     if (params.advertised_groups) |groups| {
@@ -1493,9 +1514,9 @@ pub fn encodeWithPsk(
     if (out.len < encoded_len) return error.BufferTooShort;
 
     var w: wire.Writer = .init(out);
-    writePrologue(&w, params.random, params.cipher_suites, ext_len);
+    writePrologue(&w, params.random, params.cipher_suites, ext_len, false);
     try writeNameAndAlpn(&w, params.server_name, params.alpn_protocols);
-    writeSupportedVersions(&w);
+    writeSupportedVersions(&w, false);
     if (params.advertised_groups) |groups| {
         writeSupportedGroupsOverride(&w, groups);
     } else {

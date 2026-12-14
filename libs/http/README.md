@@ -31,6 +31,12 @@ fn hostOf(bytes: []const u8) !?[]const u8 {
 
 The library is pre-1.0 and the API is not frozen; a consumer pins a version.
 
+The HTTPS connector's `offer_tls12` adds the engine's TLS 1.2 suites to
+the TLS 1.3 offer. Its `explicit_anchors` option applies webpki issuer
+semantics to configured roots. Both options default to false. A borrowed
+`admission` callback can further restrict each peer certificate and the
+selected anchor. Its context must outlive the connector and its connections.
+
 ## What is in it
 
 - [Field values](https://baskingspot.dev/http/#field-values): `content_length.parse`, `encoding.negotiate`, `token_list.contains`, and `transfer_encoding.summarize` read one field family each, and `Cursor` is the byte position all of them walk.

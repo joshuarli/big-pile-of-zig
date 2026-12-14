@@ -20,6 +20,7 @@ const capabilities = @import("capabilities.zig");
 const certificate_policy = @import("certificate_policy.zig");
 pub const LeafUsage = certificate_policy.LeafUsage;
 pub const Policy = certificate_policy.Policy;
+pub const Admission = certificate_policy.Admission;
 pub const PolicyError = certificate_policy.PolicyError;
 const Certificate = @import("CertificateParser.zig");
 const ecdsa = @import("crypto").ecdsa;
@@ -212,6 +213,11 @@ pub fn parseClientChain(
         const cert: Certificate = .{ .buffer = cert_der, .index = 0 };
         const parsed = try cert.parse();
         chain.append(parsed) catch return error.CertificateChainTooLong;
+        if (policy.admission) |gate| {
+            if (!gate.accepts(gate.context, cert_der, false)) return error.CertificateKeyUsageRejected;
+        }
+        if (policy.explicit_anchors and cert_index == 0 and parsed.is_ca)
+            return error.CertificateKeyUsageRejected;
 
         if (cert_index == 0) {
             leaf_pub_key = parsed.pubKey();
@@ -248,7 +254,7 @@ pub fn parseClientChain(
             bundle,
             chain.constSlice(),
             policy.now_sec,
-            policy.leaf_usage,
+            policy,
         );
         try verifyChainPathLength(chain.constSlice(), anchored.anchor, anchored.top);
         try verifyChainNameConstraints(chain.constSlice(), anchored.anchor);
@@ -290,20 +296,26 @@ fn anchorChain(
     bundle: *const Certificate.Bundle,
     chain: []const Certificate.Parsed,
     now_sec: i64,
-    leaf_usage: LeafUsage,
+    policy: Policy,
 ) certificate_policy.VerifyAgainstBundleError!AnchoredChain {
     var i = chain.len;
     while (i > 0) {
         i -= 1;
-        const anchor = certificate_policy.findVerifiedIssuerInBundle(
+        const anchor = certificate_policy.verifyAnchor(
             bundle,
             chain[i],
             now_sec,
-            leaf_usage,
+            policy.leaf_usage,
+            policy.explicit_anchors,
         ) catch |err| switch (err) {
             error.CertificateIssuerNotFound => continue,
             else => return err,
         };
+        if (policy.admission) |gate| {
+            const cert = anchor.certificate;
+            const bytes = cert.buffer[cert.index..anchor.signature_slice.end];
+            if (!gate.accepts(gate.context, bytes, true)) return error.CertificateKeyUsageRejected;
+        }
         return .{ .anchor = anchor, .top = i };
     }
     return error.CertificateIssuerNotFound;
@@ -397,6 +409,11 @@ pub fn parse(msg: []const u8, policy: Policy) ParseError![]const u8 {
         const cert: Certificate = .{ .buffer = cert_der, .index = 0 };
         const parsed = try cert.parse();
         chain.append(parsed) catch return error.CertificateChainTooLong;
+        if (policy.admission) |gate| {
+            if (!gate.accepts(gate.context, cert_der, false)) return error.CertificateKeyUsageRejected;
+        }
+        if (policy.explicit_anchors and cert_index == 0 and parsed.is_ca)
+            return error.CertificateKeyUsageRejected;
 
         if (cert_index == 0) {
             leaf_pub_key = parsed.pubKey();
@@ -432,7 +449,7 @@ pub fn parse(msg: []const u8, policy: Policy) ParseError![]const u8 {
             bundle,
             chain.constSlice(),
             policy.now_sec,
-            policy.leaf_usage,
+            policy,
         );
         try verifyChainPathLength(chain.constSlice(), anchored.anchor, anchored.top);
         try verifyChainNameConstraints(chain.constSlice(), anchored.anchor);

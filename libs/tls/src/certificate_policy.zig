@@ -28,8 +28,19 @@ pub const LeafUsage = enum {
     client_auth,
 };
 
+/// Additional restrictions on each presented certificate and the selected
+/// anchor. The callback borrows the complete DER for the duration of the call.
+pub const Admission = struct {
+    context: *anyopaque,
+    accepts: *const fn (*anyopaque, []const u8, bool) bool,
+};
+
 /// Certificate validation policy.
 pub const Policy = struct {
+    /// Treat an explicitly configured issuer as a webpki trust anchor.
+    /// The peer's leaf must be an end entity and intermediates must be CAs.
+    explicit_anchors: bool = false,
+    admission: ?Admission = null,
     /// Trust anchors for chain validation. If null, certificate parsing fails
     /// unless insecure_no_chain_anchor is set. That opt-in still extracts the
     /// leaf public key and lets CertificateVerify prove key possession, but it
@@ -217,11 +228,21 @@ pub fn findVerifiedIssuerInBundle(
     now_sec: i64,
     role: LeafUsage,
 ) VerifyAgainstBundleError!Certificate.Parsed {
+    return verifyAnchor(bundle, subject, now_sec, role, false);
+}
+
+pub fn verifyAnchor(
+    bundle: *const Certificate.Bundle,
+    subject: Certificate.Parsed,
+    now_sec: i64,
+    role: LeafUsage,
+    explicit: bool,
+) VerifyAgainstBundleError!Certificate.Parsed {
     const issuer_index = bundle.find(subject.issuer()) orelse
         return error.CertificateIssuerNotFound;
     const issuer_cert: Certificate = .{ .buffer = bundle.bytes.items, .index = issuer_index };
     const issuer = try issuer_cert.parse();
-    try verifyIssuerUsage(issuer, role);
+    if (!explicit) try verifyIssuerUsage(issuer, role);
     try subject.verify(issuer, now_sec);
     return issuer;
 }

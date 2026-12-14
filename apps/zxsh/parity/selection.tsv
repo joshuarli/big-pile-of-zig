@@ -5359,5 +5359,12 @@ local/bpoz266/retired-pool	local:cases/bpoz266/retired-pool.xsh	[]
 local/bpoz266/queued-deadline	local:cases/bpoz266/queued-deadline.xsh	[]
 local/bpoz266/ssh-parallel-connect	local:cases/bpoz266/ssh-parallel-connect.xsh	[]
 local/bpoz266/tls-timeout	local:cases/bpoz266/tls-timeout.xsh	[]
+local/bpoz266/tls12-only	local:cases/bpoz266/tls12-only.xsh	[]
+local/bpoz277/non-ca-anchor	local:cases/bpoz277/non-ca-anchor.xsh	[]
+local/bpoz266/tls12-verified	local:cases/bpoz277/non-ca-anchor.xsh	[]	{"TLS12_ONLY":"1"}
+local/bpoz277/non-ca-cert-file	local:cases/bpoz277/non-ca-anchor.xsh	[]	{"SSL_CERT_FILE":"leaf.pem"}
+local/bpoz277/anchor-rejections	local:cases/bpoz277/anchor-rejections.xsh	[]
+local/bpoz266/tls12-anchor-rejections	local:cases/bpoz277/anchor-rejections.xsh	[]	{"TLS12_ONLY":"1"}
+local/bpoz277/gzip-length	local:cases/bpoz277/gzip-length.xsh	[]
 local/bpoz180-keyword-postfix-increment	local:cases/bpoz180/keyword-postfix-increment.xsh	[]
 local/bpoz180-hyphenated-postfix-increment	local:cases/bpoz180/hyphenated-postfix-increment.xsh	[]

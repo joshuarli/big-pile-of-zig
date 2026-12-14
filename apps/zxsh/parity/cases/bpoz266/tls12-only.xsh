@@ -22,8 +22,9 @@ with socket.socket() as listener:
     with open("port.part", "w") as port:
         port.write(str(listener.getsockname()[1]))
     os.rename("port.part", "port")
-    conn, _ = listener.accept()
-    with conn:
+    for _ in range(2):
+      conn, _ = listener.accept()
+      with conn:
         conn.settimeout(5)
         try:
             with context.wrap_socket(conn, server_side=True) as tls:
@@ -42,6 +43,7 @@ while !p"port".exists() and tries < 1000 {
     tries += 1
 }
 let port = p"port".read_text()?
+print ${net.request({method: "GET", url: f"https://127.0.0.1:{port}/", timeout: 5s}) is Err(_)}
 let response = net.request({method: "GET", url: f"https://127.0.0.1:{port}/", tls_verify: false, timeout: 5s})
 match response {
     Ok(reply) => print $reply.status

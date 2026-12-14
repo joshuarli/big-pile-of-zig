@@ -15,6 +15,14 @@ Native supports ML-KEM-768 and ML-KEM-1024. RSA signing requires a libcrypto
 backend, and encrypted PEM is unsupported. A native server can use
 ECDSA P-256/P-384, Ed25519, or ML-DSA credentials.
 
+The nonblocking socket client can opt into a joint offer with
+`offer_tls12`. It selects the engine from ServerHello and keeps the
+original ClientHello in the selected transcript. It never retries a failed
+TLS 1.3 handshake at a lower version. The default certificate policy still
+requires CA usage on issuers. With `explicit_anchors` only the configured
+anchor is exempt from issuer usage checks. A caller can veto a certificate
+with `admission`, which borrows each complete DER certificate during validation.
+
 The engine is a TLS 1.3 state machine. You feed it the bytes you read off the
 wire and it hands back the bytes to write. The socket, the event loop, and the
 buffers stay yours. The `tls_std`, `tls_nonblocking`, and `tls_ktls` modules

@@ -245,8 +245,18 @@ and 8,192 items) and nothing is live at the end.
   symlink in a file's path, leaves the destination out of its own archive,
   and publishes a temporary file beside `dest` by rename; `.Refuse` fails
   with `Collision` when `dest` exists. Failures are `ArchiveError` variants
-  with Rust's messages. A compressed destination (an explicit codec, or
-  `.Auto` with a compression suffix) is not supported yet.
+  with Rust's messages. Compression may be explicit or selected by suffix.
+  Level-six gzip uses one final data block for archives up to 65,535 bytes.
+  Larger archives use the streaming encoder. Compressed bytes can still
+  vary with the encoder and input.
+- HTTPS requests offer TLS 1.3 and TLS 1.2 in one handshake. Explicit PEM
+  anchors from `ca_certificate` or `SSL_CERT_FILE` authenticate an issuer
+  by subject and signature, including a self-signed end entity. Intermediate
+  certificates still need CA authorization. The client checks
+  `/etc/laputa/trust-policy` before HTTPS requests, including pooled requests,
+  and applies SPKI blocks during verification. Installing a policy disables
+  the `tls_verify: false` opt-out. Recreate the client after a policy or
+  configured root bundle change.
 - Archive extraction: `archive.extract(source, dest, format, compression:,
   members:, strip_components:, collision:, links:, special:, modes:,
   ownership:, max_output:, max_entry:, max_entries:)` reads a TAR or CPIO
