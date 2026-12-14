@@ -433,7 +433,7 @@ pub const Trace = struct {
         try table(2, out, &.{ .{ "metric", "value" }, .{ "events", event_count }, .{ "timed events", timed_count }, .{ "script duration", duration } }, .{ 15, 7 }, .{ false, true });
         try out.writeAll("\nfunction calls (duration µs)\n");
         try table(1, out, &.{ .{"status"}, .{"none"} }, .{6}, .{false});
-        try out.writeAll("\nhot commands (top 10 by total ms)\n");
+        try out.writeAll("\nhot commands (top 10 by total µs)\n");
         if (hot.len == 0) {
             try table(1, out, &.{ .{"status"}, .{"none"} }, .{6}, .{false});
             return;

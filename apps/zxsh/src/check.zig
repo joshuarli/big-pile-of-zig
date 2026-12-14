@@ -1757,12 +1757,16 @@ const Checker = struct {
                     .type_decl => |t| t,
                     else => continue,
                 };
-                if (std.mem.eql(u8, decl.name, "Error") or std.mem.eql(u8, decl.name, "Result")) {
+                if (isBuiltinErrorFamilyName(decl.name)) {
+                    const variants = decl.value.error_variants;
+                    const at = if (variants.len == 0) stmt.span else variants[0].span;
+                    const message = try self.diags.fmt("`{s}` is a builtin error family, so a declaration of that name could never be named; choose another name", .{decl.name});
+                    try self.err("check.duplicate-name", message, at, message);
+                } else if (std.mem.eql(u8, decl.name, "Error") or std.mem.eql(u8, decl.name, "Result")) {
                     const message = try self.diags.fmt("type name `{s}` conflicts with a built-in type", .{decl.name});
                     try self.err("check.duplicate-name", message, stmt.span, message);
                     continue;
-                }
-                if (builtinOrStandardRecordTypeName(decl.name)) {
+                } else if (builtinOrStandardRecordTypeName(decl.name)) {
                     const message = if (decl.value.error_variants.len != 0) "error family name conflicts with a built-in type" else try self.diags.fmt("type name `{s}` conflicts with a built-in type", .{decl.name});
                     try self.err("check.duplicate-name", message, stmt.span, message);
                 }
@@ -16404,7 +16408,6 @@ const Checker = struct {
                 };
                 return self.moduleCall(e, m, propagated, expected);
             };
-            if (binding.ref == .module and std.mem.eql(u8, m.name, "require")) return self.unsupportedTypeExpr(e, "`.require` on a statically imported module");
             if (binding.ref == .callable and std.mem.eql(u8, m.name, "call")) {
                 self.facts.builtins[e.id] = .module_call;
                 return self.checkCall(e, binding.ref.callable, m.args, m.named, null, expected);
@@ -16477,6 +16480,7 @@ const Checker = struct {
                     if (self.type_decls.items[decl].exported) return self.constructorType(e, decl, m.args, m.named);
                 }
                 const index = self.exportedFunc(binding.ref.module, m.name) orelse {
+                    if (std.mem.eql(u8, m.name, "require")) return self.unsupportedTypeExpr(e, "`.require` on a statically imported module");
                     for (m.args) |arg| _ = try self.checkExpr(arg);
                     if (binding.contract == null and std.mem.eql(u8, m.name, "keys") and m.args.len == 0 and m.named.len == 0 and !propagated)
                         return self.moduleKeys(e, binding.ref.module);
@@ -29426,6 +29430,13 @@ fn isBroadResult(t: *const ast.TypeExpr) bool {
     if (t.args.len != 2) return false;
     const failure = t.args[1];
     return failure.module == null and !failure.optional and failure.args.len == 0 and std.mem.eql(u8, failure.name, "Error");
+}
+
+fn isBuiltinErrorFamilyName(name: []const u8) bool {
+    for ([_][]const u8{ "ProcessError", host_net.family_name, "AssertionError", "CodecError", "ArchiveError", host_ssh.family_name, sqlite_adapter.family_name }) |family| {
+        if (std.mem.eql(u8, name, family)) return true;
+    }
+    return false;
 }
 
 /// XSH's built-in type names and standard record names, which a declared type cannot reuse.

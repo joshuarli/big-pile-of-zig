@@ -389,6 +389,18 @@ test "a method call on a parenthesized command argument is rejected like XSH" {
     try testing.expectEqualStrings("a-b\n", inside.stdout);
 }
 
+test "a postfix question does not hide a proc command diagnostic" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source = "proc compile(src: Bytes) -> Result[Unit] { return Ok() }\ncompile (b\"x\") ?\n";
+    const result = try zxsh.prepare(state.allocator(), "t.xsh", source, .run);
+    try testing.expect(result == .rejected);
+    try testing.expectEqual(@as(usize, 1), result.rejected.diagnostics.len);
+    const diagnostic = result.rejected.diagnostics[0];
+    try testing.expectEqualStrings("check.proc-command-syntax", diagnostic.code);
+    try testing.expectEqualStrings("compile (b\"x\") ?", result.rejected.source.slice(diagnostic.span));
+}
+
 test "a captured run propagates after its final grouped argument" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -4023,6 +4035,30 @@ test "a module function in an inferred callable list retains its import" {
     }
 }
 
+test "an imported module can export a function named require" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{
+        .sub_path = "helper.xsh",
+        .data = "##! Helper.\n## Returns its argument.\nexport pure require(value: Str) -> Str { value }\n",
+    });
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    var env: std.process.Environ.Map = .init(arena);
+    try env.put("XSH_MODULE_PATH", root);
+    const path = try std.fs.path.join(arena, &.{ root, "main.xsh" });
+    const source = "use helper as record\nassert record.require(\"demo\") == \"demo\"\n";
+    const result = (try zxsh.prepareScript(arena, testing.io, &env, path, source, .run)).prepared;
+    const program = switch (result) {
+        .program => |p| p.ir,
+        .rejected => return error.TestUnexpectedResult,
+    };
+    const status, _ = try execute(arena, program);
+    try testing.expectEqual(@as(u8, 0), status);
+}
+
 test "test children search the inherited module path, then the test file's project roots" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -5844,6 +5880,22 @@ test "stream propagation reports the error excerpt and retains the producer call
         try testing.expectEqualStrings(message, script.stderr["err[runtime.error]: ".len .. std.mem.indexOfScalar(u8, script.stderr, '\n').?]);
         try testing.expect(std.mem.startsWith(u8, main.stderr, "err: "));
     }
+}
+
+test "process stream exits report the consuming procedure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const run = "let rows = run.stream --text /bin/sh -c \"echo row; exit 2\"\nfor row in rows { print $row }\n";
+    const script = try runCounted(arena, run, &.{});
+    try testing.expect(std.mem.startsWith(u8, script.stderr, "err[runtime.error]: `/bin/sh` exited with status 2\n"));
+    const proc = try runCounted(arena, try std.mem.concat(arena, u8, &.{
+        "proc consume() -> Result[Unit] {\n", run, "return Ok()\n}\nconsume()?\n",
+    }), &.{});
+    try testing.expectEqual(@as(u8, 3), proc.status);
+    try testing.expectEqualStrings("row\n", proc.stdout);
+    try testing.expect(std.mem.startsWith(u8, proc.stderr, "err: `/bin/sh` exited 2\n"));
+    try testing.expect(std.mem.indexOf(u8, proc.stderr, "call path:\n  1. proc consume at ") != null);
 }
 
 test "scalar comprehension retains its collection contract" {
@@ -8461,6 +8513,26 @@ test "a type view stays valid while later types are interned" {
     try testing.expect(!view.containsTypedError(open));
 }
 
+test "builtin error families cannot be redeclared" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const declarations = [_][]const u8{
+        "error ArchiveError =\n  Unsafe(entry: Path, format: Str) | Open(target: Path)\n" ++
+            "proc open() -> Result[Unit, ArchiveError] { return Err(ArchiveError.Open(p\"missing.tar\")) }\n",
+        "type CodecError = Str\n",
+    };
+    const spans = [_][]const u8{ "Unsafe(entry: Path, format: Str)", "type CodecError = Str" };
+    for (declarations, spans) |source, span| {
+        const result = try zxsh.prepare(arena, "t.xsh", source, .run);
+        try testing.expect(result == .rejected);
+        try testing.expectEqual(@as(usize, 1), result.rejected.diagnostics.len);
+        const diagnostic = result.rejected.diagnostics[0];
+        try testing.expectEqualStrings("check.duplicate-name", diagnostic.code);
+        try testing.expectEqualStrings(span, result.rejected.source.slice(diagnostic.span));
+    }
+}
+
 test "every archive call fails with the one ArchiveError family" {
     const host = @import("host.zig");
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
@@ -9271,7 +9343,7 @@ test "process plans preserve argv, environment, streams, and exit status" {
         \\  let err = fp"{dir}/err"
         \\  let plan = process.command_argv(p"/bin/sh", ["chosen", "-c", "printf '%s:%s' \"$0\" \"$FLAG\"; cat; printf err >&2; exit 7"], dir, vars, b"input", out, err)
         \\  let status = process.run(plan)?
-        \\  assert out.read_bytes()? == b"/bin/sh:valueinput"
+        \\  assert out.read_bytes()? == b"chosen:valueinput"
         \\  assert err.read_text()? == "err"
         \\  Ok(status.exit_code()?)
         \\}

@@ -11061,10 +11061,10 @@ const Machine = struct {
         if (resolution != .path) return .{ .failure = try self.execResolutionFailure(scratch, resolution, target, span) };
         const words = plan[1].list.items.items;
         const argv = try scratch.alloc([]const u8, words.len);
-        argv[0] = resolution.path;
-        for (words[1..], argv[1..]) |word, *arg| arg.* = commandWord(word);
+        for (words, argv) |word, *arg| arg.* = commandWord(word);
         return .{ .options = .{
             .argv = argv,
+            .executable = resolution.path,
             .cwd = cwd,
             .environ_map = env,
             .stdin = .ignore,
@@ -11133,9 +11133,9 @@ const Machine = struct {
         const argv = try self.newList(&.{}, options.argv.len);
         defer self.release(.{ .list = argv });
         const target = try lossyUtf8(scratch, commandWord(plan[0]));
-        try self.appendString(argv, target);
-        for (options.argv[1..]) |word| try self.appendString(argv, try lossyUtf8(scratch, word));
-        const command = argv.items.items[0];
+        for (options.argv) |word| try self.appendString(argv, try lossyUtf8(scratch, word));
+        const command = try self.ownStr(try self.heap.dupe(u8, target));
+        defer self.release(command);
         var child = process.Child.spawn(self.heap, io, options) catch |err| return self.unixSpawnFailure(err, "unix-spawn", span);
         errdefer child.deinit(io);
         pipe.closeWriter();
@@ -13685,9 +13685,7 @@ const Machine = struct {
                 observation_value = value;
             }
         }
-        const argv0 = if (inherited) commandWord(plan[0]) else if (args.get(2)) |value| if (value == .str) value.str.bytes else null else null;
-        if (argv0) |word| if (std.mem.indexOfScalar(u8, word, 0) != null)
-            return self.failureValue("argv0 contains NUL", kind, span);
+        const argv0_override = if (inherited) null else if (args.get(2)) |value| if (value == .str) value.str.bytes else null else null;
 
         var blocked = std.posix.sigemptyset();
         if (if (inherited) null else args.get(3)) |signals| for (signals.list.items.items) |value| {
@@ -13706,8 +13704,10 @@ const Machine = struct {
 
         const target = commandWord(plan[0]);
         const words = plan[1].list.items.items;
+        if (words.len == 0) return self.propagate("argv-empty", "argv must include argv[0], the child program name", span);
+        const argv0 = argv0_override orelse commandWord(words[0]);
+        if (std.mem.indexOfScalar(u8, argv0, 0) != null) return self.failureValue("argv0 contains NUL", kind, span);
         if (self.unixFake()) |fake| {
-            if (words.len == 0) return self.propagate("argv-empty", "argv must include argv[0], the child program name", span);
             const command = try lossyUtf8(scratch, target);
             var display: std.Io.Writer.Allocating = .init(scratch);
             try display.writer.writeAll(command);
@@ -13718,7 +13718,7 @@ const Machine = struct {
             try self.unixFakeLog(fake, "exec_env", &.{
                 .{ .name = "command", .value = .{ .text = command } },
                 .{ .name = "argv", .value = .{ .text = display.written() } },
-                .{ .name = "argv0", .value = .{ .text = argv0 orelse "" } },
+                .{ .name = "argv0", .value = .{ .text = argv0 } },
             }, span);
             return self.successValue(.unit);
         }
@@ -13726,11 +13726,9 @@ const Machine = struct {
         const resolution = try self.resolveExec(scratch, cwd, target, path);
         const executable = if (resolution == .path) resolution.path else return self.execResolutionFailure(scratch, resolution, target, span);
 
-        if (words.len == 0) return self.propagate("argv-empty", "argv must include argv[0], the child program name", span);
-        const argv = try scratch.allocSentinel(?[*:0]const u8, words.len + 1, null);
-        argv[0] = "/bin/sh";
-        argv[1] = if (argv0) |word| (try scratch.dupeSentinel(u8, word, 0)).ptr else executable.ptr;
-        for (words[1..], argv[2..]) |word, *arg| {
+        const argv = try scratch.allocSentinel(?[*:0]const u8, words.len, null);
+        argv[0] = (try scratch.dupeSentinel(u8, argv0, 0)).ptr;
+        for (words[1..], argv[1..]) |word, *arg| {
             const bytes = commandWord(word);
             if (std.mem.indexOfScalar(u8, bytes, 0) != null) return self.failureValue("nul byte found in provided data", kind, span);
             arg.* = (try scratch.dupeSentinel(u8, bytes, 0)).ptr;
@@ -13802,7 +13800,7 @@ const Machine = struct {
             if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
         }
         std.posix.sigprocmask(std.posix.SIG.SETMASK, &blocked, null);
-        var code = if (observation) |file| attempt: {
+        const code = if (observation) |file| attempt: {
             const fd = file.handle;
             const flags = std.c.fcntl(fd, std.c.F.GETFD);
             if (flags < 0) break :attempt std.c.errno(flags);
@@ -13814,12 +13812,8 @@ const Machine = struct {
             const format = preparation_observation_env ++ "=fd:{d}";
             var entry: [std.fmt.count(format, .{std.math.maxInt(std.posix.fd_t)}) + 1]u8 = undefined;
             envp[observation_index] = (std.mem.printSentinel(&entry, format, .{fd}, 0) catch unreachable).ptr;
-            break :attempt std.c.errno(std.c.execve(executable, argv[1..argv.len :null], envp));
-        } else std.c.errno(std.c.execve(executable, argv[1..argv.len :null], envp));
-        if (code == .NOEXEC) {
-            argv[1] = executable.ptr;
-            code = std.c.errno(std.c.execve("/bin/sh", argv, envp));
-        }
+            break :attempt std.c.errno(std.c.execve(executable, argv, envp));
+        } else std.c.errno(std.c.execve(executable, argv, envp));
         // Rust XSH continues relative operations in the caller's directory on failure.
         const restore = if (saved_cwd) |fd| std.c.errno(std.c.fchdir(fd)) else .SUCCESS;
         const failure = try self.hostFailure(kind, null, code, span);
@@ -21385,7 +21379,7 @@ const Machine = struct {
             if (clock) |active| active.finishWorkerLaunch(null);
             if (policy.observation) |observed| observed.file.close(io);
             self.heap.destroy(handle);
-            self.store(&s[inst.a], try self.spawnFailure(err, options.argv[0], inst.span));
+            self.store(&s[inst.a], try self.spawnFailure(err, options.executable orelse options.argv[0], inst.span));
             return;
         };
         handle.* = .{
@@ -21884,8 +21878,7 @@ const Machine = struct {
         }
         var argv: std.ArrayList([]const u8) = .empty;
         defer argv.deinit(self.heap);
-        try argv.append(self.heap, target);
-        for (words[1..]) |word| try argv.append(self.heap, commandWordBytes(word));
+        for (words) |word| try argv.append(self.heap, commandWordBytes(word));
         var environment = try self.activeEnv().clone(self.heap);
         defer environment.deinit();
         if (values[3] == .record) for (values[3].record.names, values[3].record.values) |field, value| {
@@ -21958,6 +21951,7 @@ const Machine = struct {
         };
         const options: process.SpawnOptions = .{
             .argv = argv.items,
+            .executable = executable orelse target,
             .sigpipe_ignored = sigpipeIgnored(),
             .process_group = if (same_group or (background != null and !detach and !new_session)) .inherited else .new,
             .new_session = new_session,
@@ -21981,7 +21975,6 @@ const Machine = struct {
             const shown = try std.mem.join(scratch.allocator(), " ", argv.items);
             const display = try self.ownStr(try lossyUtf8(self.heap, shown));
             defer self.release(display);
-            argv.items[0] = executable.?;
             var child = process.Child.spawn(self.host.gpa, self.host.io, options) catch |err| {
                 self.store(&s[inst.a], try self.spawnFailure(err, target, inst.span));
                 return;
@@ -22016,9 +22009,7 @@ const Machine = struct {
         const inherited = options.process_group == .inherited;
         const shared_launch = inherited or self.parallel_worker != null;
         if (clock) |active| if (!(if (shared_launch) active.beginWorkerLaunch() else active.beginChildLaunch())) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
-        argv.items[0] = executable.?;
         const launched = process.Child.spawn(self.host.gpa, self.host.io, options);
-        argv.items[0] = target;
         var child = launched catch |err| {
             if (clock) |active| if (shared_launch) active.finishWorkerLaunch(null) else active.cancelChildLaunch();
             if (err == error.OutOfMemory) return error.OutOfMemory;
@@ -23828,7 +23819,9 @@ const Machine = struct {
                     try writeQuoted(&details.writer, arg);
                 }
                 try details.writer.writeByte('\n');
-                if (crossed or self.entryDeferSpan() != null) {
+                const in_producer = self.frames.items[self.frames.items.len - 1].stream != null;
+                const needs_excerpt = if (in_producer) self.streamFailureNeedsExcerpt() else crossed;
+                if (needs_excerpt or self.entryDeferSpan() != null) {
                     switch (c.kind) {
                         .exited => |code| try w.print("err[runtime.error]: `{s}` exited with status {d}\n", .{ name, code }),
                         .signal => |signal| try w.print("err[runtime.error]: `{s}` was terminated by signal {d}\n", .{ name, signal }),
@@ -23853,10 +23846,13 @@ const Machine = struct {
                 call_path = true;
             },
             .stream_exit => |x| {
-                const message = try std.fmt.allocPrint(self.arena, "`{s}` exited with status {d}", .{ x.name, x.code });
-                try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[x.span], .label = "" });
+                if (self.streamFailureNeedsExcerpt()) {
+                    const message = try std.fmt.allocPrint(self.arena, "`{s}` exited with status {d}", .{ x.name, x.code });
+                    try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[x.span], .label = "" });
+                }
                 try w.print("err: `{s}` exited {d}\n", .{ x.name, x.code });
                 span = x.span;
+                call_path = true;
             },
             .process => |p| {
                 if (crossed or p.show_detail) {
@@ -23999,7 +23995,7 @@ const Machine = struct {
         try w.writeByte('\n');
         if (call_path and worker == null) {
             var listed: u32 = 0;
-            const show_producer = failure == .stream_producer or failure == .propagated or failure == .command;
+            const show_producer = failure == .stream_producer or failure == .propagated or failure == .command or failure == .stream_exit;
             const last_frame = self.frames.items.len - 1;
             for (self.frames.items[1..], 1..) |frame, index| {
                 const f = self.p.functions[frame.func];
@@ -24473,8 +24469,8 @@ fn commandEnvEqual(left: Slot, right: Slot) bool {
 
 fn commandsEqual(left: []const Slot, right: []const Slot) bool {
     if (!std.mem.eql(u8, commandWordBytes(left[0]), commandWordBytes(right[0]))) return false;
-    const left_args = left[1].list.items.items[1..];
-    const right_args = right[1].list.items.items[1..];
+    const left_args = left[1].list.items.items;
+    const right_args = right[1].list.items.items;
     if (left_args.len != right_args.len) return false;
     for (left_args, right_args) |a, b| {
         if (!std.mem.eql(u8, commandWordBytes(a), commandWordBytes(b))) return false;

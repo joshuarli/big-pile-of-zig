@@ -804,9 +804,14 @@ const Parser = struct {
     }
 
     fn parseProcCommand(self: *Parser, head: ProcCommandHead) Error!*ast.Stmt {
-        const scanned = try self.scanCommand(.print, head.span, head.span.end, .ordinary);
+        const scanned = try self.scanCommand(.print, head.span, head.span.end, .statement);
         const name = try self.newExpr(head.span, .{ .name = head.name });
-        const statement = try self.newStmt(head.span.join(scanned.end), .{ .expr = name });
+        const end = if (self.tok.tag == .question) end: {
+            const span = self.tok.span;
+            self.advance();
+            break :end span;
+        } else scanned.end;
+        const statement = try self.newStmt(head.span.join(end), .{ .expr = name });
         statement.command_head = head.span;
         return self.parseStatementModifier(statement);
     }
@@ -1767,7 +1772,7 @@ const Parser = struct {
                     self.advance();
                 }
             }
-            try variants.append(self.arena, .{ .name = self.text(variant), .fields = try fields.toOwnedSlice(self.arena), .facets = try facets.toOwnedSlice(self.arena) });
+            try variants.append(self.arena, .{ .name = self.text(variant), .span = variant.join(end), .fields = try fields.toOwnedSlice(self.arena), .facets = try facets.toOwnedSlice(self.arena) });
             if (self.tok.tag != .pipe) break;
             self.advance();
             self.skipNewlines();
