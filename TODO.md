@@ -346,11 +346,3 @@ Next: 329
 - **Fix with:** make-it-fast
 - **Effort:** M
 
-### BPOZ-313 · P4 · The HTTP/2 fixture leaves an openssl serial file in the working directory
-
-- **Area:** XSH campaign Z5
-- **Where:** scripts/zxsh-h2-fixture.sh:36
-- **Problem:** The fixture signs its server certificate with `openssl x509 -req ... -CAcreateserial` and no `-CAserial`, so openssl writes the serial file `.srl` into the current directory (the repository root for every gate run), leaving an untracked file in the main checkout.
-- **Recommendation:** Pass `-CAserial "$scratch/ca.srl"` (or `-set_serial`) so the serial file stays in the fixture scratch directory, and confirm a gate run leaves `git status` clean.
-- **Fix with:** none
-- **Effort:** S
