@@ -19077,7 +19077,10 @@ const Checker = struct {
         for (expected) |entry| if (slots[entry[0]]) |slot| try self.checkArgAsAt(slot.value, entry[1], slot.span);
         if (slots[13]) |option| {
             if (runIntLiteral(option.value)) |value| {
-                if (value <= 0) try self.err("check.named-arg", "cpu_max must be positive", option.value.span, "cpu_max must be positive");
+                if (value <= 0) {
+                    try self.err("check.named-arg", "cpu_max must be positive", option.value.span, "cpu_max must be positive");
+                    return .poison;
+                }
             }
             if (@import("builtin").os.tag == .linux) try self.unsupported(option.span, "the `cpu_max` option of `process.command_argv` on Linux");
         }
