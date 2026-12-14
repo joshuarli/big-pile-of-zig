@@ -2119,8 +2119,8 @@ pub fn verifyFile(label: []const u8) ?Call {
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {
     for (std.enums.values(Call)) |call| {
-        const entry = call.signature();
-        if (entry.owner == owner and std.mem.eql(u8, entry.module, module) and std.mem.eql(u8, entry.name, name)) return call;
+        const entry = signatures.getPtrConst(call);
+        if (entry.owner == owner and std.mem.eql(u8, entry.name, name) and std.mem.eql(u8, entry.module, module)) return call;
     }
     return null;
 }
