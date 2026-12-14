@@ -1,7 +1,8 @@
 # Provenance — Baskingspot ecosystem consolidation
 
-The initial consolidation was recorded on 2026-11-24. The inventory and totals
-below describe that snapshot. The machine-readable record is `provenance.json`.
+The initial consolidation was recorded on 2026-11-24. The totals describe
+that snapshot. The commit table tracks reviewed upstream bases through the
+resyncs. The machine-readable record is `provenance.json`.
 
 Evidence: `.repos-inventory.tsv` (36 repositories), shallow upstream clones with full `.git` history at `.work/imports/<name>`, dependency map at `.work/tmp/depmap.json`, and the imported destinations under `libs/`, `tools/`, `support/`, `vendor/`. Commit SHAs are `git -C .work/imports/<name> rev-parse HEAD`; source URLs are the observed `origin` remotes (`git@github.com:baskingspot/<name>.git`, including `.github`). Baselines come from the original `build.zig.zon` in each clone and were cross-checked against `depmap.json`. License identifiers are inferred from file titles/text; no file carries an explicit SPDX header.
 
@@ -23,6 +24,7 @@ Evidence: `.repos-inventory.tsv` (36 repositories), shallow upstream clones with
 | bs | excluded: out of scope | not recorded (no clone) | not recorded |
 | cli | libs/cli | 4cf7ba9be70cb2c97b7fcea1410a74977dda1126 | 0.17.0 |
 | compress | libs/compress | 9b58e4b3b36128f6151e088f7edcd4073f45df16 | 0.17.0 |
+| crypto | libs/crypto | 94a41333b13ce78bcc49638842ad987bdacf2ae9 | 0.17.0 |
 | docgen | tools/docgen | f899f61d1791e3684a4e24477b24435fae6e24e4 | 0.17.0 |
 | encoding | libs/encoding | 2f5c4231a59eacc53573c45d3eb288ed3fc29163 | 0.16.0 |
 | fastmem | libs/fastmem | 98fe5f8ea102f5f055a5c3c6715281f3d6727861 | 0.17.0 |
@@ -30,7 +32,7 @@ Evidence: `.repos-inventory.tsv` (36 repositories), shallow upstream clones with
 | grpc | libs/grpc | bd2617e407cd2a40a3eac97e8c9f9ba49e722d93 | 0.17.1 |
 | homebrew-tap | support/homebrew-tap | cec3abb17fa7a63f88c0c3ff2ebc9b08eb7c21a2 | not recorded |
 | html | libs/html | 95e5988b069e708c89386c9b9b76649ed09a316e | 0.16.0 |
-| http | libs/http | c2e70319cc6e77f53bfffa438cfef4ba6f3d99bc | 0.17.0 |
+| http | libs/http | 1ad7acbaf9d37f335b72b961b509a314344e2f5e | 0.17.0 |
 | image | libs/image | 3975cd428ff6e2637d2e2bbea6bdf0ad78f57e25 | 0.16.0 |
 | infra | support/infra | c941269566dc634534fc935a5988e268e0d7f086 | not recorded |
 | json5 | libs/json5 | b358c09f97663a453aaa438a0bf63f9e223e7db6 | 0.17.0 |
@@ -38,13 +40,13 @@ Evidence: `.repos-inventory.tsv` (36 repositories), shallow upstream clones with
 | nix | support/nix | db08011a614eed3f04c6f22e613048aed607f792 | not recorded |
 | pg | libs/pg | 8ed4c286bdc0a08928d0a892137ae00ee7f93330 | 0.17.0 |
 | protobuf | libs/protobuf | 79d23cf7796baddce9f401c4640a99c1c4fe1325 | 0.17.0 |
-| quic | libs/quic | 0aeedbe4691c89df84d0df4f880ff0a5f62de572 | 0.17.0 |
+| quic | libs/quic | 1657d6e1052162cbbec046b562fbab63ea81bd7d | 0.17.0 |
 | site | support/site | c11a00ba59df7398e4ec2f982f5d64e08cfcf39b | not recorded |
 | skills | support/skills | a0e88efd263fba3be2d35ed90fdf97b160d78c98 | not recorded |
 | stdx | libs/stdx | 1e0886d26e542bfa6f5ceb0493abe42851b8291c | 0.17.0 |
 | testingx | libs/testingx | 48c39775cf69dbc04ff4bbcfef763fba1f1846a2 | 0.17.0 |
 | text | libs/text | 801d11be070668577aa582ebbcc041114050d2cf | 0.17.0 |
-| tls | libs/tls | 83f5630114cf624f12d26d3877720c7e4e02dda9 | 0.17.0 |
+| tls | libs/tls | c26558c28d0c9783430e270e1166f63175190898 | 0.17.0 |
 | toml | libs/toml | 133dbbedb5d9016a3359cd52d916947114876a1e | 0.17.0 |
 | tracy | libs/tracy | a53431b5c484ddaab2da8fdd30f52754cfe1cb0d | 0.17.0 |
 | uring | libs/uring | ff3222f4e29b23940f6899bfc1117ba5a2c9bba2 | 0.17.0 |
@@ -52,7 +54,7 @@ Evidence: `.repos-inventory.tsv` (36 repositories), shallow upstream clones with
 | websocket | libs/websocket | 8973b87a7a8d7b14459d478a7cadce5369b97a4f | 0.17.0 |
 | zig-docker | support/zig-docker | 4bfc36206e03998360a958121b12411ce4e44850 | not recorded |
 | zigdoc | tools/zigdoc | 115df043f92b7a7263a5de7f1bc29e445298ee9f | 0.16.0 |
-| ziglint | tools/ziglint | 4e6aa5f1a74151a4ecce8098f88bfa6b1cf40988 | 0.16.0 |
+| ziglint | tools/ziglint | d24901cf438641773e60496ad50210e4fc729252 | 0.17.0 |
 
 ## Licenses
 
@@ -202,6 +204,70 @@ deferrals.
   migrates to it.
 - Skipped upstream flake locks, workflows, deployment configuration and brand
   assets, and kept `bs` excluded.
+
+### December 2026 resync, deferred packages
+
+- Reviewed the 113-commit TLS range from `83f5630` to `c26558c`. The head is
+  v0.8.0 and includes the 0.6 handshake API, later key-share controls, and the
+  ML-DSA backports. Consumers use the new credential, handshake scratch, and
+  state APIs. The monorepo retains native as its production backend, the local
+  TLS 1.2 client, and the Rustls loopback tests.
+- The TLS provider matrix passed on macOS arm64. Native passed 1,123 tests with
+  16 skipped. Auto with OpenSSL 4.1.1 passed 1,202 with 9 skipped, and the
+  approved-only policy passed 1,127 with 84 skipped. Root `check`, `lint`,
+  `export`, `export-check` and the fresh and relocated M0 gate passed.
+- Imported `crypto` at `94a4133` under `libs/crypto`. It supplies TLS with its
+  native and libcrypto provider seam. It has no production Zig dependencies.
+  The import includes the MIT license and third-party notices for the
+  ARM64 implementations and test vectors. This revision supports native
+  ML-KEM-1024 and takes KEM handles by pointer. `../../zig build test -Dcrypto=native`
+  from `libs/crypto` passed on macOS arm64 (65 passed, 11 skipped) and in the
+  pinned arm64 Alpine image below (72 passed, 4 skipped).
+- Reviewed all 25 QUIC commits from `0aeedbe` to `1657d6e` and all 41 HTTP
+  commits from `c2e7031` to `1ad7aca`. QUIC uses the TLS handshake core
+  and adds `stdx` for its connection table. HTTP gains the HTTP/3 client,
+  QPACK encoder and streaming changes. The local HTTP/1.1 and HTTP/2 pool
+  and the optional HTTP/3 dependency remain in place.
+- Reviewed all 21 Ziglint commits from `4e6aa5f` to `d24901c`. The tool
+  uses local `cli`, `stdx` and `testingx` and retains scoped named imports
+  from the local build graph. The root lint profile keeps its existing rule
+  list. Z037 remains opt-in because it flags unused declarations in imported
+  TLS code and tests, including `max_leaf_pub_key` and the differential test
+  backend. Z038 remains opt-in because existing HTTP and TLS constructors
+  use qualified calls such as `Encoder.init(...)`, and the rule requires
+  explicit type annotations with anonymous method calls.
+- Captured fresh TLS 1.3 server flights with OpenSSL 3.5.10. The
+  `ClientHandshakeReplay` benchmark completed for AES-128-GCM, AES-256-GCM
+  and ChaCha20-Poly1305. The fixture README records the capture command.
+- Ran `./zig build test-unit -Dmodule=uring --summary all -j2` in the
+  digest-pinned arm64 qualification image
+  `oci.17166969.xyz/fleet/alpine@sha256:2d75a80170d9754876d0afe00242df944d95f78d69098c39b1651fcb5aa789c4`
+  (Alpine 3.24.2). The Ctrs guest returned `PermissionDenied` from
+  `io_uring_setup` both with seccomp unconfined and in a privileged rerun.
+  Each run exited 1 with 2 passed and 32 failed. Runtime qualification needs
+  an arm64 Linux guest that permits ring creation.
+- The ReleaseSafe zxsh build matched all 161 Z4 closing IDs, all 55 live
+  witnesses, and the four exact HTTPS and HTTP/2 selection cases. The base
+  and resync sweeps each covered 1,569 files with zero divergences and six
+  unmeasured files. Earlier
+  witness runs on both the base and the resync intermittently failed in SSH
+  command status and HTTP/2 cancellation. The cancellation fixture showed
+  `/fast` reaching a different connection from `/slow` when the base failed.
+  The full native run exited 1 after 15,877 tests in 1,072 files. It matched
+  6,702 passes and 595 skips, with 8,569 unsupported, four differences and
+  seven IDs in a rejected file. Ten of 7,307 baseline IDs were lost in this
+  run, all outside Z4. The GNU `dd` test hit its 20-second process limit
+  while parsing a 10,000-factor argument. The direct invocation also exceeded
+  that limit on the base build. The GNU `od` file reached both the 120-second
+  candidate and 900-second Rust reference watchdogs while running its wide
+  output case. The FIFO `tee` test passed on both builds in a focused rerun.
+  The deep-directory `chmod` test hit the macOS path limit in the full run's
+  staging directory and passed with a shorter staging path inside the lane.
+  The `/dev/ptmx` timestamp changed between reads in the `stat` test, and the
+  file passed in focused reruns on both builds.
+- The pinned Zig compiler, local package paths, and export gates apply to the
+  imported packages. Upstream infrastructure, CI, brand assets and site
+  generator changes were skipped. `nix`, `site` and `bs` remain excluded.
 
 ## Campaign donor imports
 

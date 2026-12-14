@@ -68,7 +68,7 @@ consumer wiring.
    record buffer, handshake reassembly buffer, and both `Io` interfaces point
    into the struct. Declare `undefined`, `connect`/`accept` in place, never move
    the value afterward (the `std.Thread.Pool` pattern). A moved Stream trips an
-   assert in Debug/ReleaseSafe instead of corrupting memory silently. The caller
+   assert in debug and safe builds instead of corrupting memory silently. The caller
    chooses placement (stack for one connection, heap/arena for many).
 8. **Fatal errors reach the peer.** RFC 8446 §6.2 says a fatal error SHOULD be
    reported with an alert. A failed `connect` sends `bad_certificate` /
@@ -96,7 +96,7 @@ cannot determine how many encrypted bytes reached the peer.
 
 Call `abort()` to wake blocked halves without clearing their state. Do not race
 `abort()` with `close()` or `deinit()`. Join both tasks first. The join and
-single-reader/single-writer rules use assertions; ReleaseFast does not check
+single-reader/single-writer rules use assertions; fast mode does not check
 violations and cannot make premature teardown memory-safe.
 
 ## Public API
@@ -137,7 +137,9 @@ caller that has its anchors somewhere else:
 
 Malformed DER is rejected before the standard library parses it. A truncated
 certificate in the store is a load error, not a crash: no part of the loader
-hands bytes to std's unchecked DER walk.
+hands bytes to std's unchecked DER walk. The PEM framing, base64, and DER
+pre-check are `tls_nonblocking.anchors`, which a caller-driven transport needs
+from the same bytes; the loader here adds the filesystem walk on top.
 
 ### Buffer configuration
 
@@ -232,8 +234,8 @@ pub const Client = /* ClientWith(.{}) */ struct {
         /// ALPN protocols to offer (e.g. &.{ "h2", "http/1.1" }). Borrowed.
         alpn: []const []const u8 = &.{},
         /// RFC 10024 hybrid supported-groups and initial key-share policy.
-        /// Disabled by default; borrowed slices must outlive the handshake.
-        hybrid: tls_core.ClientHandshake.HybridPolicy = .{},
+        /// Defaults to `.recommended`; borrowed slices must outlive the handshake.
+        hybrid: tls_core.ClientHandshake.HybridPolicy = .recommended,
         /// Present this chain + signer when the server sends a
         /// CertificateRequest. An empty chain is `InvalidOptions` before any
         /// wire I/O. Borrowed for the handshake. RFC 8446 §4.4.2, §4.4.3.
@@ -305,7 +307,9 @@ pub const Options = struct {
     /// ALPN protocols supported. Borrowed.
     alpn: []const []const u8 = &.{},
     /// RFC 10024 hybrid groups accepted in server preference order.
-    hybrid_groups: []const tls_core.kex.NamedGroup = &.{},
+    /// Defaults to both ML-KEM-768 hybrids; SecP384r1MLKEM1024 is opt-in
+    /// because it requires a P-384 keypair on every connection.
+    hybrid_groups: []const tls_core.kex.NamedGroup = tls_core.capabilities.recommended_server_groups,
     /// Client-certificate policy. Default `.none`. RFC 8446 §4.4.2.
     client_auth: ClientAuth = .none,
 };
@@ -319,6 +323,7 @@ handshake state:
 ```zig
 pub const Info = struct {
     cipher_suite: tls_core.CipherSuite,
+    group: tls_core.kex.NamedGroup, // key-exchange group, e.g. .x25519_mlkem768
     alpn: ?[]const u8,
     peer_chain: []const []const u8, // client-side verified DER; see Config
     client_identity: ?[]const u8,   // server-side verified client leaf DER

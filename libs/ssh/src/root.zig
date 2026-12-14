@@ -1,4 +1,3 @@
-const std = @import("std");
 const transport = @import("sshz.zig");
 pub const Protocol = @import("protocol.zig");
 pub const Key = @import("key.zig");

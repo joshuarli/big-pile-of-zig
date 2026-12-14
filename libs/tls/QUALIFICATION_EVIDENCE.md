@@ -14,7 +14,7 @@ import commits `e5fa2b0d`, `f6a9a4d8`, `2ce0f282`.
 
 | Item | Identity |
 | --- | --- |
-| Production candidate | `tls` `native` backend: `std.crypto` primitives plus in-tree `crypto/backend_native.zig`, `aes_gcm_native.zig`, `ecdsa.zig`, `sha2.zig`, `certificate_parser.zig` |
+| Production candidate | `tls` `native` backend: `std.crypto` primitives plus in-tree `crypto/backend_native.zig`, `aes_gcm_native.zig`, `ecdsa.zig`, `sha2.zig`, `CertificateParser.zig` |
 | Root default | `-Dcrypto=native`; libcrypto-family backends are test oracles and are refused by the root build in a release profile |
 | Differential oracle | `laputa-systems/graviola` at `6c519493cbb3289f2d9421afaa1f990f727eea01`, imported under `tools/qualification/graviola`, 289 tracked source/manifest/license files, 5.9 MiB; no Cargo output in the snapshot |
 | Oracle toolchain | rustc 1.99.1 (pinned `nightly-2026-11-09` in the donor), cargo 1.99.1; oracle crate `tools/qualification/oracle` |

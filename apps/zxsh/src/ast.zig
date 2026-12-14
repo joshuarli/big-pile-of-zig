@@ -229,7 +229,7 @@ pub const PipelineStage = enum {
         };
     }
 };
-pub const AggregateStage = enum { sum, min, max, first };
+pub const AggregateStage = enum { sum, min, max, first, last };
 pub const ReduceMode = enum { sum, min, max };
 
 /// A mode a `configured` reduce-by may run. A `literal` mode was written
@@ -260,6 +260,7 @@ pub const ReduceOptions = union(enum) {
         possible_modes: []const ReduceCandidate,
     },
     invalid_literal: ?*Expr,
+    spread: *Expr,
 };
 
 pub const ReduceArgument = struct { option: ReduceOption, value: *Expr };
@@ -277,7 +278,7 @@ pub const ShapeStage = union(enum) {
     batch: BatchStage,
     drop: *Expr,
     repeat: *Expr,
-    range: []const RangeBound,
+    range: union(enum) { bounds: [2]RangeBound, spread: *Expr },
     shuffle: ?*Expr,
     zip: *Expr,
     enumerate,
@@ -285,9 +286,11 @@ pub const ShapeStage = union(enum) {
 
 pub const BatchOption = enum { count, max_bytes, max_argv };
 pub const BatchArgument = struct { option: BatchOption, value: *Expr };
-pub const BatchStage = struct { arguments: []const BatchArgument, configured: bool };
+pub const BatchStage = union(enum) { arguments: []const BatchArgument, spread: *Expr };
 
-pub const RangeBound = struct { kind: enum { start, end }, value: *Expr };
+pub const RangeEndpoint = enum { start, end };
+pub const RangeBound = struct { kind: RangeEndpoint, value: *Expr };
+pub const StageParameter = enum { columns, count, desc, init, jobs, other, seed, size };
 
 pub const PipelineSuffix = union(enum) {
     none,
@@ -301,6 +304,8 @@ pub const Expr = struct {
     span: Span,
     kind: Kind,
     propagation_span: ?Span = null,
+    stage_spread_parameter: ?StageParameter = null,
+    grouped_stage_input: bool = false,
 
     pub fn materializedSource(self: *const Expr) *const Expr {
         return if (self.kind == .collect_stream) self.kind.collect_stream else self;
@@ -534,6 +539,7 @@ pub const Block = struct {
     exclusion_head: ?Span = null,
     deferred_call: enum { none, implicit, propagated } = .none,
     fallback_handler: bool = false,
+    atomic_replacement: bool = false,
     fallback_binding: ?struct { name: []const u8, span: Span, used: bool } = null,
 };
 
@@ -569,6 +575,7 @@ pub const Spawn = union(enum) {
 
 pub const Command = struct {
     kind: CommandKind,
+    try_operand: ?Span = null,
     words: []const Word,
     flush: bool = false,
     /// `run --timeout=EXPR`: evaluated before the words.
@@ -587,6 +594,7 @@ pub const Command = struct {
 pub const Overlay = struct { name: []const u8, value: Word };
 
 pub const Redirect = struct {
+    span: Span,
     stream: Stream,
     append: bool = false,
     target: Word,
@@ -725,6 +733,7 @@ pub const Stmt = struct {
             otherwise: ?*Block,
             continuation: bool = false,
             list_match: bool = false,
+            record_match: bool = false,
             ty: ?*TypeExpr = null,
         },
         @"while": While,

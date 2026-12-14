@@ -93,7 +93,7 @@ test "a zip round-trips through every method warp has, streamed and in memory" {
         const got = try readAll(gpa, &archive, r);
         defer gpa.free(got);
         if (i == 5) {
-            try std.testing.expect(std.mem.startsWith(u8, got, "line 0\nline 1\n"));
+            try std.testing.expectStringStartsWith(got, "line 0\nline 1\n");
         } else try std.testing.expectEqualStrings(expect[i].contents, got);
     }
     try std.testing.expectEqual(hold.Entry.Encoding.utf8, archive.find("d\u{e9}.txt").?.entry.encoding);

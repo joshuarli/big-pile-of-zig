@@ -1,0 +1,18 @@
+{
+  "command": "xsht test --events-jsonl EVENTS (verification profile, from the repository root)",
+  "counts": {
+    "cancelled": 0,
+    "failed": 10,
+    "not_executed": 0,
+    "passed": 16814,
+    "skipped": 342,
+    "timed_out": 0
+  },
+  "events_sha256": "7638f97e06d629b9c1276047ec910dedc76ba2db3ccfa2e32d419bec81208423",
+  "platform": "linux-x86-64-musl",
+  "revision": "065c8f9889fd66af89a88f73cb46bd0fcc00a312",
+  "selected": 17166,
+  "tests_sha256": "dac421e545dc8c4b8dc907590029faa4a22cbb65a631f751605965179f5e09c9",
+  "xsh_sha256": "94b6e460079fa16d7e422d7f72cfe119a1e3f03174fdf5903794e1b54fbbc1eb",
+  "xsht_sha256": "ee133b1bf3525a64c74b3e7c9f10b98e5829504840c1f8d05a13adf02492f925"
+}

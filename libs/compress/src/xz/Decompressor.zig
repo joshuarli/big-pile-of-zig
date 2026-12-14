@@ -7,7 +7,6 @@
 const Decompressor = @This();
 
 const std = @import("std");
-const aegis = @import("aegis");
 const lzma = @import("../lzma/Decompressor.zig");
 const format = @import("format.zig");
 const filter_ = @import("filter.zig");

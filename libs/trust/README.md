@@ -28,6 +28,11 @@ bundle list is compiled out elsewhere, and other targets are not supported.
   non-padded generation, lowercase-hex `blocked-spki-sha256` lines, no
   duplicates or unknown fields. A missing policy means no blocks; a dangling
   policy symlink is an error.
+- A verifier that loads its own PEM can supply `Options.verifier_pem`.
+  The guard borrows those bytes for its lifetime, checks each file with
+  `bundle.check` and requires their concatenation to match the loaded PEM.
+  The verifier remains responsible for path validation and rejecting blocked
+  anchors. The guard's own `roots` loader still requires CA certificates.
 - The first observed policy and root bytes form a snapshot. Every admission
   re-reads the files and requires a byte-for-byte match; a change, removal or
   malformed replacement permanently invalidates the guard. Restoring the old

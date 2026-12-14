@@ -12,7 +12,9 @@ verification, evaluation, values and XSH diagnostics.
 ## Commands
 
 `zxsh [--] SCRIPT [ARG...]` runs a script. `ARG`s become the predeclared
-`args: List[Str]`.
+`args: List[Str]`. Use `zxsh --help` for the invocation reference and
+`zxsh --startup` to start the interpreter with an empty program. Use
+`zxsht` for commands such as `check`, `test` and `trace`.
 
 Debug builds of `zxsh` and `zxsht` detect leaks and writes after free.
 Allocator reports omit the stack frames recorded at allocation and free
@@ -101,7 +103,9 @@ Each stage accepts the whole program before the next starts, so a program
 with an error anywhere has no effects at all.
 
 1. `parser.zig` builds the arena program. Command arguments (`print`,
-   `eprint`, `run`) are scanned as words, not tokens. Statement-level
+   `eprint`, `run`) are scanned as words, not tokens. A trailing `?` after
+   `$name.method()` applies to the command. Use `${name.method()?}` to
+   propagate failure within the argument. Statement-level
    recovery reports every syntax error.
 2. `check.zig` decides names, types, purity and grouping. It publishes
    facts keyed by expression id and does not mutate the tree.
@@ -236,6 +240,10 @@ and 8,192 items) and nothing is live at the end.
   back when the handle closes. The vendored SQLite build lacks Rust XSH's FTS3,
   FTS5, RTree, `dbstat`, `soundex` and `sqlite_stat4`; it rejects double-quoted
   string literals and treats blobs differently under `LIKE`.
+- Atomic replacement: `atomically replace DEST as NAME { BODY }` binds a
+  fresh sibling path for the body. A successful body publishes it by rename
+  after its defers run. Leaving the body early discards the sibling and
+  preserves the destination.
 - Archive creation: `archive.create(dest, root, entries, format, compression:,
   level:, collision:)` writes the named entries under `root` (`p"."` is
   every child) as a TAR with the Rust `tar` crate's GNU headers (zero times
@@ -244,8 +252,18 @@ and 8,192 items) and nothing is live at the end.
   symlink in a file's path, leaves the destination out of its own archive,
   and publishes a temporary file beside `dest` by rename; `.Refuse` fails
   with `Collision` when `dest` exists. Failures are `ArchiveError` variants
-  with Rust's messages. A compressed destination (an explicit codec, or
-  `.Auto` with a compression suffix) is not supported yet.
+  with Rust's messages. Compression may be explicit or selected by suffix.
+  Level-six gzip uses one final data block for archives up to 65,535 bytes.
+  Larger archives use the streaming encoder. Compressed bytes can still
+  vary with the encoder and input.
+- HTTPS requests offer TLS 1.3 and TLS 1.2 in one handshake. Explicit PEM
+  anchors from `ca_certificate` or `SSL_CERT_FILE` authenticate an issuer
+  by subject and signature, including a self-signed end entity. Intermediate
+  certificates still need CA authorization. The client checks
+  `/etc/laputa/trust-policy` before HTTPS requests, including pooled requests,
+  and applies SPKI blocks during verification. Installing a policy disables
+  the `tls_verify: false` opt-out. Recreate the client after a policy or
+  configured root bundle change.
 - Archive extraction: `archive.extract(source, dest, format, compression:,
   members:, strip_components:, collision:, links:, special:, modes:,
   ownership:, max_output:, max_entry:, max_entries:)` reads a TAR or CPIO
@@ -364,7 +382,9 @@ and 8,192 items) and nothing is live at the end.
   argument, unsupported in `run` words and redirections. On macOS, `--cpumax=` checks
   that its value is positive. zxsh refuses the option on Linux.
   `run.stream --text WORDS`, with an optional trailing `?`, is a
-  `Stream[Str]` of the child's stdout lines, read as each line is pulled. A
+  `Stream[Str]` of the child's stdout lines, read as each line is pulled.
+  The `--bytes` form yields stdout chunks as `Bytes`. Both forms accept
+  `--timeout=Duration` and child environment overlays. A
   line ends at `\n`, one `\r` before it is dropped, and a final unterminated
   line is still a row. A nonzero exit or signal fails on the pull after the
   last row, a line that is not UTF-8 fails with `invalid-utf8`, and more
@@ -375,7 +395,9 @@ and 8,192 items) and nothing is live at the end.
   body, and `env (overlay) { ... }` applies environment overrides. Both
   contexts apply to children launched within the body and are restored on
   exit. Environment overrides accept strings, paths, path lists and scalar
-  values. `tempdir name { ... }` owns a temporary directory and removes it
+  values. `env.path_list(name)` reads a named variable as paths, preserving
+  empty entries and path bytes; an unset or invalid name returns an error.
+  `tempdir name { ... }` owns a temporary directory and removes it
   after the body defers run. In a value position, including a callable
   tail, `with`, `cd`, `env`, and `tempdir` produce a `Result` whose
   success value comes from the body. A trailing `?` unwraps that result.
@@ -430,7 +452,9 @@ and 8,192 items) and nothing is live at the end.
   can supply the schema for `value.require()`. An explicit schema can name a
   union of scalar types. The Result from `.require(Schema)` can be stored,
   matched or propagated with `?`. Nested records, lists and optional fields
-  are checked. `require_exact` reports the path of an unexpected field.
+  are checked. Collection type patterns inspect the stored elements.
+  Wire-enum conversion is available through `.require(Schema)`.
+  `require_exact` reports the path of an unexpected field.
   `require_stripped` returns a copy containing only the schema fields,
   including in nested records. Fields typed `Any` keep their original value.
   A string key with `in` or `not in` tests whether the record has that field.
@@ -521,23 +545,30 @@ and 8,192 items) and nothing is live at the end.
   global `var`s, and a loop ends the facts its body could end.
   An immutable Boolean can carry a non-null field proof into a later
   top-level statement.
-- Process replacement: `unix.exec_env(command, environment, argv0:, block_signals:)`
+- Process replacement: `unix.exec(command)` inherits the scoped environment, applies command overrides and uses the target as argv[0].
+  `unix.exec_env(command, environment, argv0:, block_signals:)`
   uses a `Map[Str, Str]` or `Map[Str, Bytes]` to replace the entire environment.
   It resolves bare commands through the replacement `PATH`, applies the
   command's working directory and redirections, and replaces the process
   image. The optional `argv0` overrides the first argument and
   `block_signals` sets which signals are blocked in the new image.
   Validation, executable lookup and OS failures return an `Err`.
+- `unix.poll_fds` waits for up to 64 distinct descriptors and returns ready entries in request order. Omitting the timeout waits indefinitely.
 - Descriptor I/O: `unix.dup_fd` flushes buffered standard output or error
   before replacing the target descriptor. `unix.poll_fd` returns readiness,
   hangup, error and invalid-descriptor events and accepts a timeout in
   milliseconds. `io.flush_stderr` makes buffered output visible before the
   next read or wait. `unix.isatty` reports false for invalid descriptors.
+  Descriptor reads, writes and seeks report a bad descriptor for any standard
+  descriptor that was absent at startup and has not been replaced.
+- `unix.signal_setup` installs one capture per process. `unix.take_signals` drains distinct pending names in registration order. Entry-script hooks and capture are mutually exclusive.
+- `unix.spawn_process_group` returns a detached child and an optional notification descriptor. Close it with `unix.notify_close`. The log variants append both output streams to a file or feed a logger in the same group. The caller owns child reaping.
+- `unix.daemon_start` forwards startup signals to the worker and waits for one byte on `NOTIFY_FD`. It returns null on readiness or the worker status on early exit.
 - Terminals: `unix.tty_attrs(fd)` returns the descriptor's termios flag
   words, speeds, control characters and the `echo`, `raw` and `crnl`
   summaries; `unix.tty()` names the terminal on standard input. A
   descriptor that is not a terminal returns the OS error as an `Err`.
-  The `UnixTtyAttrs` type name is not supported yet.
+  The terminal attribute record is available under the `UnixTtyAttrs` type name.
 - Trust: `net.validate_root_bundle(pem)` checks a PEM root bundle with
   `trust.bundle.check` and returns `Err(NetError.TrustStore {message, status})`
   with XSH's message, or kind `net-ca-certificate` when the script names no
@@ -598,6 +629,8 @@ and 8,192 items) and nothing is live at the end.
   `Ok` can construct it in an annotated binding, an argument, or a
   callable completion. Propagation preserves the string, and equality
   compares matching success or failure values.
+  An unannotated `Err(null)` or `Err(inner_result)` retains its payload
+  for a statement match that binds the failure.
   A proc that propagates only Str failures can infer its success type
   separately for each application.
   `is Ok(_)` and `is Err(_)` test either Result variant without binding its
@@ -1003,6 +1036,14 @@ returns a `Result[Str]`. It encodes compatible scalars, lists, sets and
 objects; object keys are sorted, and `pretty: true` adds two-space
 indentation. Unsupported dynamic values and non-finite floats return a
 codec error.
+The `codec.decode_all`, `codec.decode_all_bytes`, and `codec.read_all`
+calls deliver JSON Lines, YAML documents, and CSV or TSV rows as streams.
+Each item is a `Result[Any, CodecError]`. Invalid JSON lines and CSV or
+TSV rows can be followed by valid items. A malformed YAML document or
+table header ends the stream. `codec.read_all` opens a separate reader
+for each call and includes the input path in codec errors.
+`template.render(source, data)` parses the whole template before
+rendering. Syntax and render errors carry the source line and column.
 The `table.print` stage renders lists of records. It accepts an optional
 `columns` list, leaves missing fields blank, and wraps cells to fit
 the terminal width. It evaluates the source before its options.
@@ -1156,6 +1197,16 @@ every inferred type. Instantiation rejects nested optionals, `Null?`,
 and a `Unit` value used as data in a record, map, set or union.
 A proc exported from the entry module requires parameter annotations.
 
+On macOS, the `linux` module exposes the Linux call signatures. Calls that
+need the Linux kernel return the platform errors from XSH. The native test
+runner's `test.linux_fake` can serve the fixed network and device observations
+and replay SCSI, ATA, and NVMe replies from a JSON Lines storage fixture.
+With a netlink fixture installed, macOS calls still return their platform
+errors. Ordered network replay returns the Linux-only error. The fake
+settings also reach scripts started by `test.run_xsh`, `test.run_script`,
+and `test.expect`. The `test.unix_fake` settings reach those same scripts
+and can supply simulated terminal attributes.
+
 ## Differences from XSH
 
 - Everything outside the subset above is unsupported.
@@ -1167,9 +1218,9 @@ A proc exported from the entry module requires parameter annotations.
   the deadline kill that group with `SIGKILL`, and capture ends when the
   child exits. A `run.stream` child also leads its own group; a stream whose
   consumer stops early, fails, or is dropped unfinished has that group killed
-  with `SIGKILL` and the child reaped. Its options, `run.stream --bytes`, a
-  `run.stream` in parentheses, as a `for` iterable or followed by `|>` are
-  unsupported. Command pipelines and descriptor redirections are unsupported.
+  with `SIGKILL` and the child reaped. A stream can be grouped in parentheses,
+  consumed in a `for` loop, or passed into a stage with `|>`. Byte pipelines
+  reject `run.stream`.
 - `spawn run`, `spawn run.status`, and `spawn plan` return `Result[ProcessHandle]`.
   A spawned run accepts one command segment with inline environment overlays
   and file redirections. A single `Bytes` value can supply stdin. An explicit

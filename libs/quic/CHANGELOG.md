@@ -7,6 +7,89 @@ All notable changes to quic are recorded here. The format follows
 
 ### Added
 
+- RFC 9368's `version_information` transport parameter (0x11): a Chosen Version
+  and a list of Available Versions, encoded and validated for both roles, and
+  checked when the handshake hands over the peer's parameters. `Conn` closes a
+  mismatch with `error.VersionNegotiation`, and
+  `error_code.Transport.version_negotiation_error` names the 0x11 close code
+  instead of leaving it an unnamed value. A Version Negotiation packet is
+  answered with `.negotiate`, the version the client would use for a new
+  attempt, searched in the order its own `version_information` lists;
+  `connection_setup.VersionNegotiation.choose` gives the server's half of that
+  choice from the client's list. This is RFC 9368's incompatible negotiation
+  (§2.1): compatible negotiation, which changes versions inside one connection
+  (§2.3), is not implemented. `Storage.config` advertises the one version the
+  connection speaks unless the caller supplies its own list; listing one
+  version is how §2.3 disables a switch this machine does not make.
+- `Conn.Config.version_negotiated` says a client attempt follows a Version
+  Negotiation packet, which is when §4 turns a missing `version_information`
+  and an empty Available Versions list into connection errors. `quic-io` still
+  starts every client attempt in version 1, sends no `version_information` of
+  its own, and ends an attempt on a Version Negotiation packet; a caller
+  driving `Conn` reads `.negotiate` and starts a new connection with that
+  `Config.version`.
+- QUIC version 2 (RFC 9369): `packet.Version.v2` is `0x6b3343cf`, with its own
+  Initial salt, its own HKDF labels, its own Retry integrity key and nonce, and
+  its own long-header type bits, all selected by version in the new `version`
+  module. `Conn.Config.version` says which version a connection speaks,
+  `Conn.Opening` carries the one the client's first Initial named, and the
+  default is version 1, whose bytes are unchanged. A server built from
+  `Conn.Opening` therefore answers a version 2 first flight in version 2;
+  `quic-io` clients still start in version 1.
+- `protection.initialSecrets`, `protection.deriveKeys`, and
+  `connection_setup.Retry.integrityTag` take the `Version` they are for, and
+  `Retry.validate` takes the Retry's version. The version 1 constants moved from
+  `protection.initial_salt` and `connection_setup.Retry.key`/`nonce` into
+  `version.version_1`.
+
+- `quic-io` handles the two datagrams that answer a connection attempt rather
+  than join it. A Retry (§17.2.5) rekeys the Initial space and sends the
+  ClientHello again under the token and the new name; a Version Negotiation
+  packet (§6.2) is ignored once any packet has been processed or when it lists
+  the version this client offered, and otherwise ends the attempt with
+  `error.VersionNegotiation` and nothing on the wire.
+- `frame.Frame.datagram` carries RFC 9221 DATAGRAM frames (types 0x30 and
+  0x31), and `TransportParameters.max_datagram_frame_size` (0x20) advertises the
+  largest one this endpoint will receive. A DATAGRAM arriving in any space but
+  the application space, or larger than the value this endpoint sent, now closes
+  the connection with `error.ProtocolViolation` from `Conn.feed`, and an
+  endpoint that never sent `0x20` refuses every one of them.
+- `grease_quic_bit` (RFC 9287 §3) is encoded and decoded as transport
+  parameter `0x2ab2`. It is sent empty, a non-empty value is
+  `TRANSPORT_PARAMETER_ERROR`, and advertising it makes the machine accept
+  packets whose QUIC bit is clear.
+- `Config.grease_outbound` clears the QUIC bit (0x40) on this endpoint's own
+  packets once the peer's parameters arrive and say it advertised
+  `grease_quic_bit` (RFC 9287 §3.1). `quic-io` draws the deciding coin per
+  connection from `io.random`, so a middlebox cannot learn that the bit is
+  always set. Packets sent before the peer's parameters, including a client's
+  first flight, keep the bit set. A preseeded `Config.peer` cannot be combined
+  with it: those limits carry no provenance, so `init` refuses the pair rather
+  than grease a first flight RFC 9287 §3.1 requires a NEW_TOKEN for.
+- `quic-io` routes each datagram by its destination connection ID, through
+  `stdx.bounded_array_hash_map` keyed with a seeded rapidhash. `Socket.register`
+  and `Socket.unregister` keep the table in step with live connections, and
+  `Socket.route` answers deliver, accept, drop, or stop. The seed is per
+  endpoint so a client cannot be steered into a probe cluster by a peer that
+  chooses its connection IDs. `quic-io` now depends on `baskingspot/stdx`.
+
+- `SizingLimits.connections` runs that many connections on one endpoint. Loss
+  recovery, TLS drivers, handshake flights, crypto, connection IDs, parameters,
+  records, and stream tables are per connection. `listen` starts the socket
+  loop immediately, and `accept` returns established connections oldest first.
+  Closed cores are reusable, and old handles cannot act on a later connection.
+  Values above `Socket.max_connections` return `error.TooManyConnections`.
+- `quic_io.Stream.reset(code)` and `Stream.stopSending(code)` put an
+  application error code on RESET_STREAM (§19.4) and STOP_SENDING (§19.5), so
+  a protocol above QUIC can send its own code, such as HTTP/3's
+  H3_MESSAGE_ERROR or H3_REQUEST_CANCELLED. `shutdown` and `close` still send
+  code 0. The first stop-sending code wins, so a handler's `defer close` does
+  not rewrite it.
+- `SendStream` reuses send-ring storage after the peer acknowledges a
+  contiguous prefix. `quic_io.Stream.write` waits while the ring is full, so
+  one stream can carry more than `SizingLimits.stream_ring` over its life.
+  `quic_io.Stream.tryWrite` returns `error.NoSpace` instead of waiting.
+  `quic_io.Stream.waitWrite` waits for space or a terminal stream state.
 - `quic_io.Stream.id` exposes the QUIC stream id. A protocol above QUIC
   (HTTP/3) keys its streams by that number. The machine already had it; the
   I/O handle did not.
@@ -355,16 +438,57 @@ All notable changes to quic are recorded here. The format follows
 
 ### Changed
 
+- A server now respects RFC 9000 §8.1's anti-amplification limit.
+  `Conn.serverConfig` starts it unvalidated, `Conn.amplificationBudget`
+  reports how many more bytes it may send — three times what it has received,
+  and null once the peer proves it can receive by sending a Handshake packet
+  — and `quic-io` builds every packet under a payload cap of that budget, so
+  the bytes on the wire are bounded and never the caller's buffer. A packet
+  the cap cannot hold is not sent: a handshake message is now copied into
+  `Config.crypto_sent` whole and sent in chunks, so one larger than a datagram
+  goes out over several instead of being refused, and an ACK, window update,
+  HANDSHAKE_DONE, or CONNECTION_CLOSE that does not fit stays owed. Every
+  machine writer that builds its own frames (`writeHandshake`, `writeAck`,
+  `writeConfirmation`, `writeFlowControl`, `close`) now takes the payload cap
+  the caller allows, and `writeAck` and `close` return null when the cap
+  cannot hold the packet. A client is never limited this way (§21.1.1.1), and
+  a caller that validated an address by a token reports it with
+  `Conn.onPeerAddressValidated`.
+- `baskingspot/tls` v0.6.1 replaces the 0.4.6 commit pin. The handshake is the
+  same on the wire; the driver moved to the release's surface. Three things a
+  caller can notice. `driver.Fixed.credentials` is now fallible: tls parses the
+  chain at load for the signature schemes a peer must accept, and a
+  certificate signed with an algorithm this build cannot verify is
+  `error.UnsupportedCertificateSignatureAlgorithm` from `credentials` instead
+  of a failed handshake later. `driver.Buffers.extension_slots` is now
+  `extension_sink`, a `*tls.extension_type.ExtensionSink` the caller owns for
+  the handshake's life. And a server's handshake buffers grow, because a TLS
+  1.3 flight may carry a 4,627-byte ML-DSA CertificateVerify: with the default
+  limits and the fixture's 411-byte chain, `Sizing(.{}).listenBytes(411)` goes
+  from 26,032 to 34,312 and `allocation_bytes` from 33,408 to 41,680.
+- The fixed bit (0x40) is no longer checked by `packet.parse`,
+  `parseInvariant`, `parseLong`, or `parseShort`. Whether a peer may clear it
+  depends on whether this endpoint advertised `grease_quic_bit` (RFC 9287 §3),
+  which is connection state, so the refusal moved to the machine and is now
+  `Conn.Error.FixedBitZero`. It is enforced on all three receive paths that can
+  carry a cleared bit: `Conn.feed` through `locate`, `Opening.fromDatagram` for
+  a server's first Initial, which now takes the advertisement as an argument,
+  and `Conn.onRetry`, which answers `Outcome.ignored`. A connection that did not
+  advertise still discards every one of them.
+- `Storage.opening` takes the `grease_quic_bit` advertisement, and
+  `Storage.config` sets the machine's flag from the same `TransportParameters`
+  it encodes. `Conn.ownParametersAgree` now asserts the two agree, so a caller
+  that advertises without accepting panics at `installSpaces` instead of closing
+  a peer that greased correctly.
 - `-Dcrypto` is forwarded to `baskingspot/tls` only when set. Unset follows
   tls's own default, so quic and a consumer that also depends on tls resolve
   one shared tls package. Setting `auto`, `native`, `openssl`, `aws-lc`, or
   `boringssl` deliberately forks it; a consumer that also depends on tls must
   pass the same value. On native, `quic-io` builds with no libcrypto, OpenSSL
   headers, or pkg-config; a server needs ECDSA P-256 or P-384 credentials.
-  The tls pin is the merged native-default commit
-  `git+https://github.com/baskingspot/tls#83f5630114cf624f12d26d3877720c7e4e02dda9`,
-  a commit pin until the next tls release, so an unset build is native. A
-  consumer that also depends on tls must pin the same commit.
+  The tls pin is the v0.6.1 release,
+  `https://baskingspot.dev/tls/v0.6.1.tar.gz`, so an unset build is native. A
+  consumer that also depends on tls must pin the same version.
 - `quic-io`'s TLS handshake buffers come from the allocator `listen` and
   `connect` take, and `Sizing(.{})` drops from 61,256 to 44,192 bytes. The
   flights (`quic-tls`'s `Flight`: what the driver composes, the peer's Initial
@@ -628,6 +752,37 @@ All notable changes to quic are recorded here. The format follows
 
 ### Fixed
 
+- A failed `Endpoint.connect` stops the endpoint's socket tasks before it
+  returns. A connection that had already closed on the idle timeout left the
+  receive task parked in the socket until `deinit`, so a dropped handshake
+  looked like a hang instead of the `error.IdleTimeout` it was.
+- A server that receives a ClientHello without the
+  `quic_transport_parameters` extension now closes with the
+  `missing_extension` TLS alert, 0x016d, instead of completing the handshake
+  and failing on the empty parameters as TRANSPORT_PARAMETER_ERROR (RFC 9001
+  §8.2). The draft extension (`0xffa5`) does not satisfy the requirement. An
+  extension that is present with no bytes is legal and stays distinct from an
+  absent one.
+- A frame in a packet number space that does not allow it closes the
+  connection with PROTOCOL_VIOLATION instead of being accepted. This covers
+  PATH_CHALLENGE, PATH_RESPONSE, DATA_BLOCKED, STREAM_DATA_BLOCKED,
+  STREAMS_BLOCKED, NEW_CONNECTION_ID, and RETIRE_CONNECTION_ID in Initial or
+  Handshake (RFC 9000 §12.4). A NEW_TOKEN sent by a client and a
+  RETIRE_CONNECTION_ID for a sequence number this endpoint never issued are
+  also PROTOCOL_VIOLATION (§19.7, §19.16).
+- A packet with no frames closes with PROTOCOL_VIOLATION, an ACK for a packet
+  never sent closes with PROTOCOL_VIOLATION rather than FRAME_ENCODING_ERROR,
+  a STREAMS_BLOCKED count above 2^60 closes with FRAME_ENCODING_ERROR, and a
+  frame cut short closes with FRAME_ENCODING_ERROR rather than INTERNAL_ERROR
+  (RFC 9000 §12.4, §13.1, §19.14).
+- An ACK-only packet no longer owes an acknowledgment. `Conn` recorded every
+  packet that opened in its ACK ranges, ACK-only ones included, so `acksOwed`
+  answered true for them and the io layer acknowledged them back. Two endpoints
+  doing that acknowledge each other forever: every ACK-only packet refreshed the
+  peer's idle timer, and `error.IdleTimeout` could never fire while the
+  application made no progress (RFC 9000 §13.2.1). `Conn.Opened` now reports
+  `ack_eliciting`, true unless every frame in the packet was ACK, PADDING, or
+  CONNECTION_CLOSE, and only those packets are recorded.
 - `quic-io` sent what a loss timer declared lost only at the sender's next
   wake, not when the timer fired: it flushed before it fired the timers, then
   parked. With nothing else in flight no probe timer was armed to wake it, so a
@@ -697,3 +852,15 @@ All notable changes to quic are recorded here. The format follows
 - `Conn.writeAck` sized its buffers for a single received range, so eight
   fragments could overflow the varint scratch into a panic. Both buffers now
   follow `Conn.range_capacity`.
+- A packet whose reserved bits in byte 0 are set, after both header and packet
+  protection are removed, now closes the connection with PROTOCOL_VIOLATION
+  (RFC 9000 §17.2 and §17.3.1). `Conn` read byte 0 and never looked at the two
+  bits, so the packet was accepted with its frames, and a peer that got the
+  header wrong saw no error. The check runs on the unprotected byte before any
+  frame is read, and `Conn.Datagram.next` reports it instead of dropping the
+  packet.
+- An `initial_max_streams_bidi` or `initial_max_streams_uni` above 2^60 is now
+  TRANSPORT_PARAMETER_ERROR (RFC 9000 §4.6). `TransportParameters.decode`
+  accepted the count, which permits a stream id that a variable-length integer
+  cannot carry, and the connection then had no way to refuse it. 2^60 is still
+  accepted: it names ids up to 2^62 - 1, the largest there is.

@@ -26,6 +26,9 @@ pub const Options = struct {
     /// Test-only chain-anchor opt-out. Hostname verification still runs.
     /// Ignored when `trust` is not `.none`.
     insecure_no_chain_anchor: bool = false,
+    explicit_anchors: bool = false,
+    admission: ?tls.certificate.Admission = null,
+    offer_tls12: bool = false,
     /// Name for SNI and hostname verification: a DNS name or an address
     /// literal (RFC 9525 §6.2.1), which sends no SNI (RFC 6066 §3). Borrowed
     /// until `deinit`.
@@ -95,6 +98,7 @@ io: Io,
 allocator: Allocator,
 socket: net.Stream,
 client: Client = undefined,
+legacy: ?*tls.tls12.Client = null,
 record: [tls.RecordBuffer.min_storage]u8 = undefined,
 out: [tls.frame.max_wire_record_len]u8 = undefined,
 reassembly: [Handshake.recommended_handshake_storage]u8 = undefined,
@@ -163,6 +167,24 @@ pub fn init(
         .reassembly = &self.reassembly,
     }, .{ .record = &self.record, .out = &self.out });
     self.life = .initialized;
+    self.client.hs.policy.explicit_anchors = options.explicit_anchors;
+    self.client.hs.policy.admission = options.admission;
+    if (options.offer_tls12) {
+        const legacy = try allocator.create(tls.tls12.Client);
+        legacy.* = .init(.{
+            .host_name = options.host_name,
+            .client_random = random.data,
+            .root_ca = ca,
+            .now_sec = options.now_sec,
+            .alpn_protocols = options.alpn,
+            .insecure_no_chain_anchor = options.insecure_no_chain_anchor,
+            .explicit_anchors = options.explicit_anchors,
+            .admission = options.admission,
+        });
+        self.legacy = legacy;
+        self.client.legacy = legacy;
+        self.client.hs.core.offer_tls12 = true;
+    }
 
     self.input = .{
         .vtable = &.{ .stream = stream, .readVec = readVec },
@@ -189,6 +211,11 @@ pub fn deinit(self: *SocketClient) void {
     }
     assert(self.pinned == self);
     self.client.deinit();
+    if (self.legacy) |legacy| {
+        legacy.deinit();
+        self.allocator.destroy(legacy);
+        self.legacy = null;
+    }
     self.life = .empty;
     if (self.owns_bundle) self.bundle.deinit(self.allocator);
     self.owns_bundle = false;

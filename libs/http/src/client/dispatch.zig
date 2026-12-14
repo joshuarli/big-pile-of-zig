@@ -75,6 +75,8 @@ pub const RequestOptions = struct {
     deadline: time.OptionalTimestamp = .none,
     /// Dial budget for this exchange, overriding the client's.
     connect_deadline: time.OptionalTimestamp = .none,
+    /// See `transport.Context.handshake_timeout`.
+    handshake_timeout: ?time.OptionalDuration = null,
     /// Budget from writing the request to receiving the response head, after
     /// which body reads fall back to `deadline`. Only `Pool` honors it, and
     /// only on h1; `Client` and h2 exchanges are bounded by `deadline` alone.
@@ -433,6 +435,7 @@ pub const Client = struct {
             .url = url,
             .deadline = deadline,
             .connect_deadline = connect_deadline,
+            .handshake_timeout = options.handshake_timeout,
             .progress = options.progress,
             .address = options.address,
         });

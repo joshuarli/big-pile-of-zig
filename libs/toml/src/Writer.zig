@@ -20,13 +20,20 @@ pub const Error = Io.Writer.Error || error{ NotATable, NestingTooDeep };
 const max_path = 128;
 
 writer: *Io.Writer,
+style: enum { generic, xsh },
 path: [max_path][]const u8,
 depth: u32,
 /// Whether anything was written, so a header knows to put a blank line first.
 wrote: bool,
 
 pub fn init(writer: *Io.Writer) Writer {
-    return .{ .writer = writer, .path = undefined, .depth = 0, .wrote = false };
+    return .{ .writer = writer, .style = .generic, .path = undefined, .depth = 0, .wrote = false };
+}
+
+pub fn initXsh(writer: *Io.Writer) Writer {
+    var result = init(writer);
+    result.style = .xsh;
+    return result;
 }
 
 /// Write `value` as a TOML document. It must be a table.
@@ -129,10 +136,53 @@ fn writeInlineTable(self: *Writer, table: *Table) Error!void {
 
 fn writeKey(self: *Writer, key: []const u8) Error!void {
     if (isBareKey(key)) return self.writer.writeAll(key);
-    try self.writeString(key);
+    try self.writeBasicString(key);
 }
 
 fn writeString(self: *Writer, text: []const u8) Error!void {
+    if (self.style == .generic) return self.writeBasicString(text);
+    if (mem.indexOfScalar(u8, text, '\n') != null) return self.writeMultilineString(text);
+    if (mem.indexOfAny(u8, text, "\"\\") != null and mem.indexOfScalar(u8, text, '\'') == null) {
+        var literal = true;
+        for (text, 0..) |c, i| {
+            if ((c < 0x20 and c != '\t') or c == 0x7f or (c == 0xc2 and i + 1 < text.len and text[i + 1] >= 0x80 and text[i + 1] <= 0x9f)) {
+                literal = false;
+                break;
+            }
+        }
+        if (literal) {
+            try self.writer.writeByte('\'');
+            try self.writer.writeAll(text);
+            return self.writer.writeByte('\'');
+        }
+    }
+    return self.writeBasicString(text);
+}
+
+fn writeMultilineString(self: *Writer, text: []const u8) Error!void {
+    try self.writer.writeAll("\"\"\"\n");
+    var quotes: u8 = 0;
+    for (text) |c| {
+        if (c == '"' and quotes == 2) {
+            try self.writer.writeAll("\\\"");
+            quotes = 0;
+            continue;
+        }
+        switch (c) {
+            '\\' => try self.writer.writeAll("\\\\"),
+            '\n', '\t' => try self.writer.writeByte(c),
+            0x08 => try self.writer.writeAll("\\b"),
+            0x0c => try self.writer.writeAll("\\f"),
+            '\r' => try self.writer.writeAll("\\r"),
+            0x00...0x07, 0x0b, 0x0e...0x1f, 0x7f => try self.writer.print("\\u{X:0>4}", .{c}),
+            else => try self.writer.writeByte(c),
+        }
+        quotes = if (c == '"') quotes + 1 else 0;
+    }
+    try self.writer.writeAll("\"\"\"");
+}
+
+fn writeBasicString(self: *Writer, text: []const u8) Error!void {
     try self.writer.writeByte('"');
     for (text) |c| {
         switch (c) {
@@ -143,7 +193,7 @@ fn writeString(self: *Writer, text: []const u8) Error!void {
             '\n' => try self.writer.writeAll("\\n"),
             0x0C => try self.writer.writeAll("\\f"),
             '\r' => try self.writer.writeAll("\\r"),
-            0x00...0x07, 0x0B, 0x0E...0x1F, 0x7F => try self.writer.print("\\u{x:0>4}", .{c}),
+            0x00...0x07, 0x0B, 0x0E...0x1F, 0x7F => if (self.style == .xsh) try self.writer.print("\\u{X:0>4}", .{c}) else try self.writer.print("\\u{x:0>4}", .{c}),
             else => try self.writer.writeByte(c),
         }
     }
@@ -157,15 +207,22 @@ fn writeFloat(self: *Writer, number: f64) Error!void {
     if (math.isInf(number)) {
         return self.writer.writeAll(if (number < 0) "-inf" else "inf");
     }
-    // `{d}` prints the shortest decimal that reads back to the same bits, but
-    // it prints whole numbers with no fractional part, which TOML would read
-    // as an integer.
-    var buffer: [512]u8 = undefined;
-    const text = mem.print(&buffer, "{d}", .{number}) catch {
-        // The buffer holds every decimal an f64 can produce; scientific
-        // notation is the fallback that cannot overflow it.
-        return self.writer.print("{e}", .{number});
-    };
+    if (self.style == .generic) {
+        var buffer: [512]u8 = undefined;
+        const text = mem.print(&buffer, "{d}", .{number}) catch return self.writer.print("{e}", .{number});
+        try self.writer.writeAll(text);
+        if (mem.findScalar(u8, text, '.') == null) try self.writer.writeAll(".0");
+        return;
+    }
+    var scientific: [64]u8 = undefined;
+    const sci = mem.print(&scientific, "{e}", .{number}) catch unreachable;
+    const e = mem.indexOfScalar(u8, sci, 'e').?;
+    const exponent = std.fmt.parseInt(i16, sci[e + 1 ..], 10) catch unreachable;
+    if (exponent < -5 or exponent > 15) {
+        return self.writer.print("{s}e{s}{d}", .{ sci[0..e], if (exponent >= 0) "+" else "", exponent });
+    }
+    var buffer: [64]u8 = undefined;
+    const text = mem.print(&buffer, "{d}", .{number}) catch unreachable;
     try self.writer.writeAll(text);
     if (mem.findScalar(u8, text, '.') == null) try self.writer.writeAll(".0");
 }

@@ -3,9 +3,29 @@
     .version = "0.9.0",
     .fingerprint = 0x4b7deeccb3861cb7,
     .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        // The argv cursor, the std extensions, and the test runner. All three
+        // are the org's own: ziglint runs on the same primitives it asks other
+        // repos to use.
+        .cli = .{
+            .path = "../../libs/cli",
+        },
+        .stdx = .{
+            .path = "../../libs/stdx",
+        },
+        // Lazy: only this repo's own `zig build test` uses it, so a consumer
+        // that runs `ziglint.addLint` never fetches the runner.
+        .testingx = .{
+            .path = "../../libs/testingx",
+            .lazy = true,
+        },
+    },
     .paths = .{
         "build.zig",
         "build.zig.zon",
         "src",
+        "LICENSE",
+        "README.md",
+        "CHANGELOG.md",
     },
 }

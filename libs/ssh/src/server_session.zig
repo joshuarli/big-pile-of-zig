@@ -381,7 +381,8 @@ pub const Session = struct {
     }
 
     pub fn startLocalRekey(self: *Self) void {
-        std.debug.assert(self.encrypted and self.inbound_encrypted);
+        std.debug.assert(self.encrypted);
+        std.debug.assert(self.inbound_encrypted);
         std.debug.assert(!self.is_rekeying);
         self.resetKexHasherForRekey();
         self.clearAndFreeOptional(&self.pending_server_kexinit);

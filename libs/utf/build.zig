@@ -12,6 +12,7 @@ const simd = @import("src/simd.zig");
 pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+    const development = try developmentMode(b);
     const dispatch_option = b.option(
         bool,
         "dispatch",
@@ -25,13 +26,13 @@ pub fn build(b: *std.Build) !void {
         .target = target,
         .optimize = optimize,
     });
-    addDispatch(b, mod, target, optimize, dispatch_option orelse dispatchByDefault(target));
+    addDispatch(b, mod, target, optimize, dispatch_option orelse dispatchByDefault(target), development);
 
 
     // Every step below needs testingx, which is lazy so a consumer never
     // fetches it. On the first configure pass it is not fetched yet, and the
     // build runner fetches it and reruns this script.
-    if (!(try developmentMode(b))) return;
+    if (!development) return;
 
     const testingx = b.lazyDependency("testingx", .{ .target = target }) orelse return;
     const runner: std.Build.Step.Compile.TestRunner = .{
@@ -102,6 +103,7 @@ fn addDispatch(
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.OptimizeMode,
     enabled: bool,
+    development: bool,
 ) void {
     const x86_64 = target.result.cpu.arch == .x86_64;
     const tiers = if (enabled and x86_64) simd.dispatchAbove(simd.isaOf(target.result.cpu)) else &.{};
@@ -113,7 +115,7 @@ fn addDispatch(
     options.addOption(Role, "role", if (tiers.len > 0) .main else .off);
     options.addOption([]const u8, "prefix", prefix);
     // This repository's own tests pin each call to the `-Dcpu` level.
-    options.addOption(bool, "pin", b.pkg_hash.len == 0);
+    options.addOption(bool, "pin", development);
     mod.addImport("dispatch_options", options.createModule());
     // ELF objects put their constant pools in sections of their own, through
     // their assembly (build/pools.zig).

@@ -18,6 +18,16 @@ pub const overload_message = "network operation admission is full";
 const wait_slice_ns = 25 * std.time.ns_per_ms;
 
 const gpa = std.heap.smp_allocator;
+const max_admitted = max_active + max_pending;
+
+const Expired = struct {
+    agents: [max_admitted]*host_http.Agent = undefined,
+    count: usize = 0,
+
+    fn release(self: *const Expired, client: *host_http.Client) void {
+        for (self.agents[0..self.count]) |agent| client.releaseAgent(agent);
+    }
+};
 
 pub const Operation = struct {
     arena: std.heap.ArenaAllocator,
@@ -42,6 +52,11 @@ pub const Operation = struct {
     fn step(context: *anyopaque, _: host_http.Phase) bool {
         const self: *Operation = @ptrCast(@alignCast(context));
         return !self.canceled.load(.acquire);
+    }
+
+    fn deadline(self: *const Operation) ?u64 {
+        const ms = self.request.timeouts.total orelse return null;
+        return self.accepted +| ms *| std.time.ns_per_ms;
     }
 };
 
@@ -78,6 +93,8 @@ pub const Transport = struct {
         self.work.broadcast(self.io());
         self.mutex.unlock(self.io());
         for (self.threads.items) |thread| thread.join();
+        for (self.queue.items) |operation| self.client.releaseAgent(operation.agent);
+        self.client.deinit();
         for (self.operations.items) |operation| {
             if (operation.state != .released) operation.arena.deinit();
             gpa.destroy(operation);
@@ -86,7 +103,6 @@ pub const Transport = struct {
         self.operations.deinit(gpa);
         self.spare.deinit(gpa);
         self.threads.deinit(gpa);
-        self.client.deinit();
         gpa.destroy(self);
     }
 
@@ -94,9 +110,12 @@ pub const Transport = struct {
     /// admission is full. The request is copied.
     pub fn submit(self: *Transport, agent: *host_http.Agent, request: host_http.Request, span: u32) error{OutOfMemory}!?*Operation {
         const accepted = host_http.admittedNow();
+        var expired: Expired = .{};
+        defer expired.release(&self.client);
         self.mutex.lockUncancelable(self.io());
         defer self.mutex.unlock(self.io());
-        if (self.admitted >= max_active + max_pending) return null;
+        self.expireQueued(accepted, &expired);
+        if (self.admitted >= max_admitted) return null;
         try self.queue.ensureUnusedCapacity(gpa, 1);
         const operation = self.spare.pop() orelse made: {
             try self.operations.ensureUnusedCapacity(gpa, 1);
@@ -122,6 +141,7 @@ pub const Transport = struct {
             self.spare.appendAssumeCapacity(operation);
             return err;
         };
+        agent.retain();
         self.admitted += 1;
         self.queue.appendAssumeCapacity(operation);
         if (self.idle == 0 and self.threads.items.len < max_active) self.spawnWorker();
@@ -138,7 +158,10 @@ pub const Transport = struct {
 
     fn failQueued(self: *Transport) void {
         if (self.threads.items.len != 0) return;
-        for (self.queue.items) |operation| self.finish(operation, .{ .failure = .{ .kind = "net-runtime", .message = "network driver could not start" } });
+        for (self.queue.items) |operation| {
+            self.client.releaseAgent(operation.agent);
+            self.finish(operation, .{ .failure = .{ .kind = "net-runtime", .message = "network driver could not start" } });
+        }
         self.queue.clearRetainingCapacity();
     }
 
@@ -147,6 +170,23 @@ pub const Transport = struct {
         operation.state = .done;
         self.admitted -= 1;
         self.finished.broadcast(self.io());
+    }
+
+    fn expireQueued(self: *Transport, now: u64, expired: *Expired) void {
+        var index: usize = 0;
+        while (index < self.queue.items.len) {
+            const operation = self.queue.items[index];
+            if (operation.deadline()) |deadline| {
+                if (now >= deadline) {
+                    _ = self.queue.orderedRemove(index);
+                    expired.agents[expired.count] = operation.agent;
+                    expired.count += 1;
+                    self.finish(operation, .{ .failure = host_http.request_timeout });
+                    continue;
+                }
+            }
+            index += 1;
+        }
     }
 
     fn serve(self: *Transport) void {
@@ -162,9 +202,14 @@ pub const Transport = struct {
             const operation = self.queue.orderedRemove(0);
             operation.state = .running;
             self.mutex.unlock(self.io());
-            const outcome = host_http.transfer(&self.client, operation.agent, operation.arena.allocator(), operation.request, operation.accepted, operation.progress()) catch |err| switch (err) {
-                error.OutOfMemory => host_http.Outcome{ .failure = .{ .kind = "net-runtime", .message = "out of memory" } },
-            };
+            const deadline = operation.deadline();
+            const outcome: host_http.Outcome = if (deadline != null and host_http.admittedNow() >= deadline.?)
+                .{ .failure = host_http.request_timeout }
+            else
+                host_http.transfer(&self.client, operation.agent, operation.arena.allocator(), operation.request, operation.accepted, operation.progress()) catch |err| switch (err) {
+                    error.OutOfMemory => .{ .failure = .{ .kind = "net-runtime", .message = "out of memory" } },
+                };
+            self.client.releaseAgent(operation.agent);
             self.mutex.lockUncancelable(self.io());
             self.finish(operation, outcome);
         }
@@ -173,10 +218,14 @@ pub const Transport = struct {
     /// The index of an operation in `operations` that has finished, or null
     /// when none finished within one wait slice.
     pub fn poll(self: *Transport, operations: []const *Operation) ?usize {
+        var expired: Expired = .{};
+        defer expired.release(&self.client);
         self.mutex.lockUncancelable(self.io());
         defer self.mutex.unlock(self.io());
-        for (0..2) |_| {
+        for (0..2) |attempt| {
+            self.expireQueued(host_http.admittedNow(), &expired);
             for (operations, 0..) |operation, index| if (operation.state == .done) return index;
+            if (attempt == 1) break;
             self.finished.waitTimeout(self.io(), &self.mutex, .{ .duration = .{ .raw = .fromNanoseconds(wait_slice_ns), .clock = .awake } }) catch |err| switch (err) {
                 error.Timeout, error.Canceled => {},
             };
@@ -187,6 +236,8 @@ pub const Transport = struct {
     /// Gives `operation` back: a queued one is withdrawn and a running one
     /// canceled and waited for. Its outcome is gone afterwards.
     pub fn release(self: *Transport, operation: *Operation) void {
+        var queued_agent: ?*host_http.Agent = null;
+        defer if (queued_agent) |agent| self.client.releaseAgent(agent);
         self.mutex.lockUncancelable(self.io());
         defer self.mutex.unlock(self.io());
         switch (operation.state) {
@@ -196,6 +247,7 @@ pub const Transport = struct {
                     break;
                 };
                 self.admitted -= 1;
+                queued_agent = operation.agent;
             },
             .running => {
                 operation.canceled.store(true, .release);

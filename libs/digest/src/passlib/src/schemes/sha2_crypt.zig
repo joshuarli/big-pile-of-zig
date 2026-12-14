@@ -58,17 +58,19 @@ fn compute(
     salt: []const u8,
     rounds: u32,
     out: []u8,
+    repeated_password: []u8,
+    final_b_input: []const u8,
 ) void {
     const n = H.digest_length;
-    std.debug.assert(password.len <= handler.max_password_len);
     std.debug.assert(salt.len <= max_salt_len);
+    std.debug.assert(repeated_password.len == password.len);
 
     // Digest B: password, salt, password.
     var db: [n]u8 = undefined;
     var b = H.init(.{});
     b.update(password);
     b.update(salt);
-    b.update(password);
+    b.update(final_b_input);
     b.final(&db);
 
     // Digest A: password and salt, then B repeated to the password's
@@ -94,8 +96,7 @@ fn compute(
     var dp_ctx = H.init(.{});
     for (0..password.len) |_| dp_ctx.update(password);
     dp_ctx.final(&dp_digest);
-    var p_buf: [handler.max_password_len]u8 = undefined;
-    const p = p_buf[0..password.len];
+    const p = repeated_password;
     for (p, 0..) |*c, i| c.* = dp_digest[i % n];
 
     // S: the digest of the salt repeated 16 + A[0] times, cut to the salt's
@@ -234,7 +235,8 @@ pub fn Sha2Crypt(
             };
             try checkPassword(password);
             var checksum: [checksum_len]u8 = undefined;
-            compute(H, transpose, password, salt, options.rounds, &checksum);
+            var repeated_password: [handler.max_password_len]u8 = undefined;
+            compute(H, transpose, password, salt, options.rounds, &checksum, repeated_password[0..password.len], password);
             if (options.rounds == implicit_rounds) {
                 try w.print("{s}{s}${s}", .{ ident, salt, checksum });
             } else {
@@ -250,8 +252,17 @@ pub fn Sha2Crypt(
             const expected = parsed.checksum orelse return error.MalformedHash;
             try checkPassword(password);
             var checksum: [checksum_len]u8 = undefined;
-            compute(H, transpose, password, parsed.salt, parsed.rounds, &checksum);
+            var repeated_password: [handler.max_password_len]u8 = undefined;
+            compute(H, transpose, password, parsed.salt, parsed.rounds, &checksum, repeated_password[0..password.len], password);
             return handler.eql(expected, &checksum);
+        }
+
+        pub fn xshChecksum(gpa: std.mem.Allocator, password: []const u8, salt: []const u8, rounds: u32) error{OutOfMemory}![checksum_len]u8 {
+            const repeated_password = try gpa.alloc(u8, password.len);
+            defer gpa.free(repeated_password);
+            var checksum: [checksum_len]u8 = undefined;
+            compute(H, transpose, password, salt, rounds, &checksum, repeated_password, password[0..@min(password.len, H.digest_length)]);
+            return checksum;
         }
 
         /// True when the hash's rounds fall outside `min_desired_rounds` and

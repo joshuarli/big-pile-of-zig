@@ -1,17 +1,17 @@
-//! Backend-supplied pure ML-KEM primitives used by RFC 10024 hybrid groups.
+//! Backend-supplied pure ML-KEM primitives used by RFC 10024 hybrid groups and
+//! draft-ietf-tls-mlkem standalone groups.
 //!
-//! tls owns the hybrid construction: this module only generates ML-KEM keys,
+//! tls owns the TLS constructions: this module only generates ML-KEM keys,
 //! validates encapsulation keys, and encapsulates/decapsulates fixed-size
-//! ciphertexts. Keeping the combiner above the backend seam makes the TLS wire
+//! ciphertexts. Keeping composition above the backend seam makes the TLS wire
 //! construction identical for OpenSSL, AWS-LC, BoringSSL, and native.
 const std = @import("std");
 const assert = std.debug.assert;
 const testing = std.testing;
-const backend = @import("crypto/backend.zig");
-const kem_impl = backend.kem_impl;
-const kex = @import("kex.zig");
+const backend = @import("crypto");
+const kem_impl = backend.kem;
 
-pub const ParameterSet = @import("crypto/mlkem_parameters.zig").ParameterSet;
+pub const ParameterSet = @import("crypto").ParameterSet;
 pub const Error = error{
     BufferTooShort,
     IdentityElement,
@@ -32,7 +32,7 @@ pub const KeyHandle = struct {
     key: kem_impl.KemKey,
 
     pub fn deinit(self: *KeyHandle) void {
-        kem_impl.freeKey(self.key);
+        kem_impl.freeKey(&self.key);
         std.crypto.secureZero(u8, std.mem.asBytes(self));
         self.* = undefined;
     }
@@ -43,7 +43,7 @@ pub const PeerHandle = struct {
     key: kem_impl.KemPeerKey,
 
     pub fn deinit(self: *PeerHandle) void {
-        kem_impl.freeKey(self.key);
+        kem_impl.freeKey(&self.key);
         std.crypto.secureZero(u8, std.mem.asBytes(self));
         self.* = undefined;
     }
@@ -59,7 +59,7 @@ pub fn generate(parameter_set: ParameterSet) Error!KeyHandle {
 pub fn publicKey(key: *const KeyHandle, out: []u8) Error![]u8 {
     const expected = key.parameter_set.publicKeyLen();
     if (out.len < expected) return error.BufferTooShort;
-    const public_key = try kem_impl.kemPublic(key.key, out[0..expected]);
+    const public_key = try kem_impl.kemPublic(&key.key, out[0..expected]);
     if (public_key.len != expected) return error.LibcryptoFailed;
     return public_key;
 }
@@ -108,6 +108,9 @@ pub fn encapsulate(
     const secret_len = peer.parameter_set.sharedSecretLen();
     if (ciphertext_out.len < ciphertext_len or secret_out.len < secret_len)
         return error.BufferTooShort;
+    // The provider writes into the caller's slice; a late failure can leave
+    // partial secret material there.
+    errdefer std.crypto.secureZero(u8, secret_out[0..secret_len]);
     const result = try kem_impl.kemEncapsulate(
         peer.parameter_set,
         &peer.key,
@@ -128,9 +131,10 @@ pub fn decapsulate(
     const expected_secret_len = key.parameter_set.sharedSecretLen();
     if (ciphertext.len != expected_ciphertext_len) return error.MalformedKeyShare;
     if (secret_out.len < expected_secret_len) return error.BufferTooShort;
+    errdefer std.crypto.secureZero(u8, secret_out[0..expected_secret_len]);
     const secret = try kem_impl.kemDecapsulate(
         key.parameter_set,
-        key.key,
+        &key.key,
         ciphertext,
         secret_out[0..expected_secret_len],
     );
@@ -152,11 +156,7 @@ test "ML-KEM-1024 encapsulate/decapsulate round-trip" {
 }
 
 fn testRoundTrip(parameter_set: ParameterSet) !void {
-    const group: kex.NamedGroup = switch (parameter_set) {
-        .mlkem768 => .x25519_mlkem768,
-        .mlkem1024 => .secp384r1_mlkem1024,
-    };
-    if (!backend.supportsClientHybridGroup(group)) return error.SkipZigTest;
+    if (!backend.supportsParameterSet(parameter_set)) return error.SkipZigTest;
 
     var client_key = try generate(parameter_set);
     defer client_key.deinit();
@@ -237,7 +237,7 @@ test "ML-KEM rejects non-canonical encapsulation keys" {
 // RFC 10024 §4.2 — the client rejects a ciphertext whose length does not
 // exactly match the selected group's ML-KEM parameter set before decapsulation.
 test "ML-KEM rejects a wrong-length ciphertext" {
-    if (!backend.supportsClientHybridGroup(.x25519_mlkem768))
+    if (!backend.supportsParameterSet(.mlkem768))
         return error.SkipZigTest;
     var key = try generate(.mlkem768);
     defer key.deinit();
@@ -253,7 +253,7 @@ test "ML-KEM rejects a wrong-length ciphertext" {
 // rejection. Success returns a pseudorandom secret, so agreement is the failure
 // signal rather than an error from decapsulation.
 test "ML-KEM tampering and a wrong recipient derive different secrets" {
-    if (!backend.supportsClientHybridGroup(.x25519_mlkem768))
+    if (!backend.supportsParameterSet(.mlkem768))
         return error.SkipZigTest;
     var key = try generate(.mlkem768);
     defer key.deinit();

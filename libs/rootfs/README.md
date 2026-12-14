@@ -19,7 +19,7 @@ create and keep policies are ported from
   additionally refuse symlinks in parent components, as XSH does. Absolute
   paths and `..` components are rejected before any syscall.
 - `confine.openObservation` opens beneath a descriptor and keeps the kernel's
-  errno. Its `.read_no_symlinks` access refuses a symlink in any component
+  errno. Its `.read_no_symlinks` and `.directory_no_symlinks` access modes refuse a symlink in any component
   with `ELOOP` (`RESOLVE_NO_SYMLINKS`, `O_NOFOLLOW_ANY`), as XSH's
   `OpenOptions::no_symlinks` does.
 - `publication.writeFile` stages bytes under an exclusive temporary name in

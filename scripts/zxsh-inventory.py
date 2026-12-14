@@ -7,7 +7,8 @@ writes, sorted and tab-separated:
   files.tsv     every .xsh file: path, category, platform marker
   core.tsv      core commands: name, path, alias target or "-"
   snippets.tsv  documentation snippets: path, kind, expected diagnostic codes
-  tests.tsv     native test ids with their recorded macOS outcome
+  PLATFORM/REVISION/tests.tsv and reference.json
+                native test ids, recorded outcomes and reference identity
   api.jsonl     canonical API metadata, one item per line by id: every
                 module, module function, receiver method, standard record
                 and language item from `xsht api --details full`
@@ -26,21 +27,22 @@ writes, sorted and tab-separated:
                 registry's builtin symbol and stream-stage lists and the
                 checker's builtin calls; zxsh reports a call to one of these
                 as unsupported rather than unresolved
-  delta.tsv     each foundation contract case: whether its recorded
+  PLATFORM/REVISION/delta.tsv
+                each foundation contract case: whether its recorded
                 observation reproduces at the target, and whether its
                 origin still exists there
 
 api.jsonl, api.tsv and xsht.tsv need an xsht built at the target: pass it
-with --xsht. tests.tsv also needs the events of a macOS run of the whole
-native suite (`xsht test --events-jsonl EVENTS`), passed with
---macos-events; that run is also summarized in ../reference/macos-arm64.json. delta.tsv
+with --xsht. The target-scoped native inventory also needs the events of
+the whole suite (`xsht test --events-jsonl EVENTS`), passed with
+--linux-events or --macos-events on the corresponding native host. delta.tsv
 needs the output of `XSH_ORACLE_REVISION=TARGET scripts/xsh-oracle.sh check`
 passed with --replay.
 
-usage: zxsh-inventory.py [--xsht XSHT [--macos-events EVENTS.jsonl]] [--replay LOG]
+usage: zxsh-inventory.py [--xsht XSHT [--linux-events EVENTS.jsonl | --macos-events EVENTS.jsonl]] [--replay LOG]
 example: python3 -I scripts/zxsh-inventory.py \\
-             --xsht .work/tmp/xsh-oracle/rev-REV/target/aarch64-apple-darwin/verification/xsht \\
-             --macos-events EVENTS.jsonl --replay ORACLE.log
+             --xsht .work/tmp/xsh-oracle/rev-REV/target/x86_64-unknown-linux-musl/verification/xsht \\
+             --linux-events EVENTS.jsonl --replay ORACLE.log
 
 Exit status: 0 on success, 1 when XSH output could not be read, 2 for usage.
 """
@@ -51,7 +53,12 @@ import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from zxsh_native import DARWIN, LINUX, NativeScope, host_platform, reference_worktree, sha256
 
 ROOT = Path(__file__).resolve().parent.parent
 COMPAT = ROOT / 'apps' / 'zxsh' / 'compat'
@@ -89,10 +96,10 @@ def category(path: str) -> str:
     return 'other'
 
 
-def write(name: str, header: str, rows: list[str]) -> None:
-    OUT.mkdir(parents=True, exist_ok=True)
+def write(name: str, header: str, rows: list[str], *, directory: Path = OUT) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
     text = header + '\n' + ''.join(row + '\n' for row in sorted(set(rows)))
-    (OUT / name).write_text(text, encoding='utf-8')
+    (directory / name).write_text(text, encoding='utf-8')
     print(f'zxsh-inventory: {name}: {len(set(rows))} rows')
 
 
@@ -151,42 +158,53 @@ def names_inventory(target: str, summary: dict) -> None:
     print(f'zxsh-inventory: xsh_names.txt: {len(identifiers)} names')
 
 
-def macos_outcomes(events: Path, revision: str) -> dict[str, str]:
-    """Per-test outcomes of one complete macOS run, and its summary record."""
+def native_inventory(xsht: Path, worktree: Path, events: Path, scope: NativeScope) -> Path:
+    listed = subprocess.run([str(xsht), 'test', '--list-json'], cwd=worktree, capture_output=True, text=True, check=True)
+    ids = set(json.loads(listed.stdout))
     outcomes: dict[str, str] = {}
-    finished: dict | None = None
-    for line in events.read_text(encoding='utf-8').splitlines():
-        event = json.loads(line)
+    labels: Counter[str] = Counter()
+    ledger = [json.loads(line) for line in events.read_text(encoding='utf-8').splitlines()]
+    if not ledger or ledger[0]['event'] != 'run_started' or ledger[-1]['event'] != 'run_finished':
+        raise ValueError(f'{events} is not a complete run')
+    started, finished = ledger[0], ledger[-1]
+    for event in ledger[1:-1]:
+        if event['run_id'] != started['run_id'] or event['event'] not in ('case_started', 'case_finished'):
+            raise ValueError(f'{events} mixes native runs')
         if event['event'] == 'case_finished':
             reason = event.get('reason') or {}
             detail = str(reason.get('detail', ''))
             detail = re.sub(r"""(?<![^\s"'])/(?:[^/\s"']+/)*xsh-test-\d+-\d+-\d+-[^/\s"']+""", '<test-dir>', detail)
             detail = ' '.join(detail.split())[:200].rstrip()
-            outcomes[event['case_id']] = event['outcome'] + (f': {detail}' if detail and event['outcome'] != 'passed' else '')
-        elif event['event'] == 'run_finished':
-            finished = event
-    if finished is None or finished['completed'] != finished['selected']:
-        raise SystemExit(f'zxsh-inventory: {events} is not a complete run')
+            case_id, label = event['case_id'], event['outcome']
+            if case_id in outcomes:
+                raise ValueError(f'{events} repeats {case_id}')
+            labels[label] += 1
+            outcomes[case_id] = label + (f': {detail}' if detail and label != 'passed' else '')
+    if (finished['run_id'] != started['run_id'] or not ids or set(started['selected']) != ids
+            or outcomes.keys() != ids or finished['completed'] != len(ids) or finished['selected'] != len(ids)
+            or labels != Counter(finished['counts']) or set(labels) - {'passed', 'failed', 'skipped', 'timed_out'}):
+        raise ValueError(f'{events} does not cover the full native inventory')
     record = {
-        'revision': revision,
-        'host': 'macOS 27.2 arm64',
+        'platform': scope.platform,
+        'revision': scope.revision,
         'command': 'xsht test --events-jsonl EVENTS (verification profile, from the repository root)',
+        'events_sha256': sha256(events),
+        'xsh_sha256': sha256(xsht.with_name('xsh')),
+        'xsht_sha256': sha256(xsht),
         'selected': finished['selected'],
         'counts': finished['counts'],
     }
-    reference = COMPAT / 'reference'
-    reference.mkdir(parents=True, exist_ok=True)
-    (reference / 'macos-arm64.json').write_text(json.dumps(record, indent=2, sort_keys=True) + '\n', encoding='utf-8')
-    return outcomes
+    tests = scope.path('inventory', 'tests.tsv')
+    tests.parent.mkdir(parents=True, exist_ok=True)
+    tests.write_text('id\toutcome\n' + ''.join(f'{i}\t{outcomes[i]}\n' for i in sorted(ids)), encoding='utf-8')
+    record['tests_sha256'] = sha256(tests)
+    scope.path('inventory', 'reference.json').write_text(json.dumps(record, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+    print(f'zxsh-inventory: {scope.platform} tests.tsv: {len(ids)} rows')
+    return tests
 
 
-def tool_inventory(xsht: Path, events: Path | None, revision: str, worktree: Path) -> None:
+def tool_inventory(xsht: Path, worktree: Path) -> None:
     env = {**os.environ, 'TMPDIR': str(ROOT / '.work' / 'tmp')}
-    if events is not None:
-        listed = subprocess.run([str(xsht), 'test', '--list-json'], cwd=worktree, capture_output=True, text=True, check=True, env=env)
-        ids = json.loads(listed.stdout)
-        outcomes = macos_outcomes(events, revision)
-        write('tests.tsv', 'id\tmacos_arm64', [f'{i.replace(chr(9), " ")}\t{outcomes.get(i, "not-recorded")}' for i in ids])
 
     api = subprocess.run([str(xsht), 'api', 'summary', '--format', 'jsonl'], cwd=worktree, capture_output=True, text=True, check=True, env=env)
     summary = json.loads(api.stdout)
@@ -353,7 +371,7 @@ def origin_present(origin: str, target: str, native_ids: set[str]) -> str:
     return 'present' if 'present' in states else 'external'
 
 
-def delta_inventory(target: str, replay: Path, native_ids: set[str]) -> None:
+def delta_inventory(scope: NativeScope, replay: Path, native_ids: set[str]) -> None:
     verdicts: dict[str, str] = {}
     for line in replay.read_text(encoding='utf-8').splitlines():
         if line.startswith('ok '):
@@ -366,8 +384,9 @@ def delta_inventory(target: str, replay: Path, native_ids: set[str]) -> None:
         case, origin = line.split('\t')[:2]
         # xsh-oracle.sh names a case by its library and final directory.
         key = case.split('/')[0] + '/' + case.split('/')[-1]
-        rows.append(f'{case}\t{verdicts.get(key, "not-replayed")}\t{origin_present(origin, target, native_ids)}\t{origin}')
-    write('delta.tsv', 'case\tat_target\torigin_at_target\torigin', rows)
+        rows.append(f'{case}\t{verdicts.get(key, "not-replayed")}\t{origin_present(origin, scope.revision, native_ids)}\t{origin}')
+    write('delta.tsv', 'case\tat_target\torigin_at_target\torigin', rows,
+          directory=scope.path('inventory', 'delta.tsv').parent)
 
 
 def worktree_target(worktree: Path) -> str:
@@ -377,30 +396,47 @@ def worktree_target(worktree: Path) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--xsht', type=Path, help='xsht built at the target')
-    parser.add_argument('--macos-events', type=Path, help='events of a complete macOS native-suite run')
-    parser.add_argument('--macos-revision', help='the XSH revision that run tested (default: the target)')
+    events = parser.add_mutually_exclusive_group()
+    events.add_argument('--macos-events', type=Path, help='events of a complete native Darwin run at the target')
+    events.add_argument('--linux-events', type=Path, help='events of a complete native Linux musl run at the target')
     parser.add_argument('--replay', type=Path, help='xsh-oracle.sh check output at the target')
     options = parser.parse_args()
-    if options.macos_events is not None and options.xsht is None:
-        parser.error('--macos-events needs --xsht')
+    native_events = options.linux_events or options.macos_events
+    if native_events is not None and options.xsht is None:
+        parser.error('native events need --xsht')
     target = json.loads((COMPAT / 'pins.json').read_text(encoding='utf-8'))['target']
     try:
-        source_inventory(target)
+        scope = None
+        ids_path = None
         if options.xsht is not None:
-            top = subprocess.run(['git', '-C', str(options.xsht.resolve().parent), 'rev-parse', '--show-toplevel'],
-                                 capture_output=True, text=True, check=True)
-            worktree = Path(top.stdout.strip())
-            head = subprocess.run(['git', '-C', str(worktree), 'rev-parse', 'HEAD'], capture_output=True, text=True, check=True).stdout.strip()
-            if head != target:
-                print(f'zxsh-inventory: {options.xsht} is from {head}, not the target {target}', file=sys.stderr)
-                return 2
-            tool_inventory(options.xsht.resolve(), options.macos_events, options.macos_revision or target, worktree)
+            xsht = options.xsht.resolve()
+            if native_events is not None:
+                scope = NativeScope(COMPAT, LINUX if options.linux_events else DARWIN, target)
+                if scope.historical:
+                    raise ValueError('the historical Darwin inventory is read-only')
+                worktree = reference_worktree(xsht, scope)
+                ids_path = native_inventory(xsht, worktree, native_events, scope)
+            else:
+                worktree = Path(subprocess.check_output(
+                    ['git', '-C', str(xsht.parent), 'rev-parse', '--show-toplevel'], text=True).strip())
+                if worktree_target(worktree) != target:
+                    raise ValueError(f'{xsht} is not from the target {target}')
+            tool_inventory(xsht, worktree)
+        source_inventory(target)
         if options.replay is not None:
-            ids_path = OUT / 'tests.tsv'
-            native = {line.split('\t')[0] for line in ids_path.read_text(encoding='utf-8').splitlines()[1:]} if ids_path.exists() else set()
-            delta_inventory(target, options.replay, native)
+            if scope is None:
+                scope = NativeScope(COMPAT, host_platform(), target)
+            if scope.historical:
+                raise ValueError('the historical Darwin inventory is read-only')
+            if ids_path is None:
+                ids_path = scope.load_inventory()
+            native = {line.split('\t')[0] for line in ids_path.read_text(encoding='utf-8').splitlines()[1:]}
+            delta_inventory(scope, options.replay, native)
     except subprocess.CalledProcessError as error:
         print(f'zxsh-inventory: {" ".join(error.cmd)} failed: {error.stderr}', file=sys.stderr)
+        return 1
+    except (OSError, ValueError) as error:
+        print(f'zxsh-inventory: {error}', file=sys.stderr)
         return 1
     return 0
 

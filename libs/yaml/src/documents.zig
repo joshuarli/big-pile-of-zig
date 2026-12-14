@@ -81,6 +81,22 @@ fn kindOf(text: []const u8) Kind {
     return .content;
 }
 
+pub fn hasDocument(input: []const u8) bool {
+    var at: usize = 0;
+    while (at < input.len) {
+        const end = chars.findAnyOf(input, at, "\n\r");
+        const line = input[at..end];
+        const body = if (std.mem.startsWith(u8, line, "\xEF\xBB\xBF")) line[3..] else line;
+        if (body.len != 0 and body[0] == '%') return true;
+        switch (kindOf(line)) {
+            .start, .content => return true,
+            .end, .prefix => {},
+        }
+        at = pastBreak(input, end);
+    }
+    return false;
+}
+
 fn isMarker(line: []const u8, marker: []const u8) bool {
     if (!std.mem.startsWith(u8, line, marker)) return false;
     return line.len == 3 or line[3] == ' ' or line[3] == '\t';

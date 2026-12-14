@@ -495,8 +495,10 @@ pub const Space = struct {
 
     /// §6.4: when the keys for this space are discarded, its sent packets, its
     /// loss timer, and its claim on the next PTO go with them. The connection's
-    /// RTT estimate does not: it belongs to the path (A.2).
+    /// RTT estimate does not: it belongs to the path (A.2). The PTO backoff
+    /// does not outlive the keys either: A.11 resets `pto_count`.
     pub fn discard(self: *Space) void {
+        self.shared.pto_count = 0;
         self.sent_len = 0;
         self.largest_acked = null;
         self.loss_time = 0;
@@ -981,6 +983,22 @@ test "RFC 9002 §6.4, a discarded space arms no timer even for a client that dou
     try testing.expectEqual(TimerKind.none, sp.nextTimer(unvalidated).kind);
     // The path's estimate is not the space's to lose (A.2).
     try testing.expectEqual(initial_rtt, h.conn.rtt.smoothed);
+}
+
+test "RFC 9002 A.11, discarding a space resets the connection's PTO backoff" {
+    var h: Harness = .{};
+    var sp = h.space();
+    try sp.onPacketSent(0, 0, true, true, 1200);
+
+    var events_acked: [64]SentPacket = undefined;
+    var events_lost: [64]SentPacket = undefined;
+    var events: Events = .init(&events_acked, &events_lost);
+    _ = try sp.onTimeout(.client, ms(1000), .{}, &events);
+    _ = try sp.onTimeout(.client, ms(3000), .{}, &events);
+    try testing.expectEqual(@as(u5, 2), h.conn.pto_count);
+
+    sp.discard();
+    try testing.expectEqual(@as(u5, 0), h.conn.pto_count);
 }
 
 test "RFC 9002 §6.2.2.1, a client with nothing in flight still arms a probe" {

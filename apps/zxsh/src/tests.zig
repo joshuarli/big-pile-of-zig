@@ -8,6 +8,19 @@ const test_heap = @import("test_heap.zig");
 
 const testing = std.testing;
 
+test "unix descriptor status describes the opened file kind" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let fd = unix.open_fd(fp"/dev/null")?
+        \\defer unix.close_fd(fd)?
+        \\let info = unix.fd_info(fd)?
+        \\assert info.kind == "char"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "shape stages take methods, key stages take call keys, and text converts with as" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -98,12 +111,12 @@ test "a Result[Bool] condition propagates its failure from a proc" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
-test "negated Result conditions, detached command plans and records with differing empty fields are named as unsupported" {
+test "negated Result conditions, command acceptance lists and records with differing empty fields are named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     for ([_][]const u8{
         "pure ready() -> Result[Bool] { Ok(true) }\npure check() -> Result[Unit] {\n  if ! ready() { return Ok() }\n  Ok()\n}\n",
-        "let plan = process.command_argv(\"true\", [\"true\"], detach: true)\n",
+        "let plan = process.command_argv(\"true\", [\"true\"], accept: [0])\n",
         "for row in [{vars: {}}, {vars: {P: \"1\"}}] { print \"row\" }\n",
     }) |source| {
         switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
@@ -122,6 +135,61 @@ test "negated Result conditions in a proc propagate and branch on the value" {
     const ran = try runCounted(arena_state.allocator(), "proc ready(value: Bool) [error] -> Result[Bool] { Ok(value) }\nproc check(value: Bool) [error] -> Result[Unit] {\n  if ! ready(value) { print \"no\" }\n  Ok()\n}\ncheck(true)?\ncheck(false)?\nprint \"done\"\n", &.{});
     try testing.expectEqual(@as(u8, 0), ran.status);
     try testing.expectEqualStrings("no\ndone\n", ran.stdout);
+}
+
+test "Result comparisons diagnose the wrapped operand instead of the plain value" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const subject = "p\"/tmp\".exists()";
+    const cases = [_]struct { condition: []const u8, message: []const u8, label: []const u8 }{
+        .{ .condition = subject ++ " == false", .message = "not a plain Bool", .label = "this is a Result, not its value" },
+        .{ .condition = "null != " ++ subject, .message = "not an optional", .label = "a Result is never null; it holds a value or an error" },
+        .{ .condition = subject ++ " < false", .message = "not a plain Bool", .label = "this is a Result, not its value" },
+    };
+    for (cases) |case| {
+        const source = try std.fmt.allocPrint(arena, "if {s} {{ print \"no\" }}\n", .{case.condition});
+        switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |result| {
+                try testing.expectEqual(@as(usize, 1), result.diagnostics.len);
+                const diagnostic = result.diagnostics[0];
+                try testing.expectEqualStrings("check.type-mismatch", diagnostic.code);
+                try testing.expectEqualStrings(subject, result.source.slice(diagnostic.span));
+                try testing.expectEqualStrings(case.label, diagnostic.label);
+                try testing.expect(std.mem.endsWith(u8, diagnostic.message, case.message));
+                try testing.expectEqualStrings("unwrap it with `" ++ subject ++ "?` (propagate), `" ++ subject ++ " ?? false` (recover), or `match`", diagnostic.help.?);
+            },
+        }
+    }
+}
+
+test "one grouping pair separates two structured pipelines" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_][]const u8{
+        "let rows = ([1] |> map .) |> zip([2])\n",
+        "let rows = ([1] |> sort()) |> map .\n",
+        "let rows = ([1] |> enumerate()) |> map .\n",
+    }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
+        .program => {},
+        .rejected => return error.TestUnexpectedResult,
+    };
+    const rejected = [_]struct { source: []const u8, grouping: []const u8 }{
+        .{ .source = "let rows = (([1] |> sort())) |> map .\n", .grouping = "([1] |> sort())" },
+        .{ .source = "let rows = ([1]) |> sort()\n", .grouping = "([1])" },
+        .{ .source = "let rows = ([1] |> sort())\n", .grouping = "([1] |> sort())" },
+        .{ .source = "let count = ([1] |> sort()) |> len()\n", .grouping = "([1] |> sort())" },
+    };
+    for (rejected) |case| switch (try zxsh.prepare(arena, "t.xsh", case.source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expectEqual(@as(usize, 1), result.diagnostics.len);
+            try testing.expectEqualStrings("check.redundant-parens", result.diagnostics[0].code);
+            try testing.expectEqualStrings(case.grouping, result.source.slice(result.diagnostics[0].span));
+        },
+    };
 }
 
 test "a method call on a parenthesized command argument is rejected like XSH" {
@@ -1054,7 +1122,7 @@ test "Pure handle entry points retain their checked signatures" {
     try expectRejected(arena, mutated.program(), "bad Pure handle");
 
     mutated.code[construct].b = target;
-    const entries = p.functions[target].pure_entrypoints.?;
+    const entries = p.functions[target].call_entrypoints.?;
     mutated.extra[entries.start] = proc_index;
     try expectRejected(arena, mutated.program(), "bad Pure entry signature");
 }
@@ -1662,6 +1730,22 @@ test "the verifier checks Str.find operand types and initialization" {
         m.extra[m.code[find].c + 2] = m.code[m.find(0, .const_int)].a;
         try expectRejected(arena, m.program(), "read before it is written");
     }
+}
+
+test "Bytes.find accepts byte needles and uses byte offsets" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\let data = b"\xff\0\xfe\0"
+        \\assert data.find(b"\0") == 1
+        \\assert data.find(start: 2, needle: b"\0") == 3
+        \\assert data.find(b"", 4) == 4
+        \\assert data.find(b"", 5) == null
+        \\assert data.find(b"\0", -1) == null
+        \\assert bytes.from_text("é").find(b"\xa9") == 1
+        \\
+    , &.{});
+    try testing.expectEqual(0, ran.status);
 }
 
 test "the verifier requires a function reference destination" {
@@ -2879,8 +2963,9 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "let xs = [b\"\"\"abc\"\"\"]\n",
         "match 1 {\n}\n",
         "run printf @g\"*.txt\"\n",
+        "let args = [\"printf\", \"ready\"]\nlet rows = run.stream @args\n",
         "type Plugin = module {\n  proc run()\n}\n",
-        "run.stream --text ls\n",
+        "run.stream --text --accept=[0] ls\n",
         "let x = fp\"\"\"abc\"\"\"\n",
         "let v = Err(1)\n",
     };
@@ -3177,7 +3262,7 @@ test "an assignment retains its refusal when its root type was refused" {
 test "generic schema arguments are named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "let value: Any = 1\nlet _ = value.require(Result[Int])?\n", .run)) {
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "let value: Any = 1\nlet _ = value.require_stripped(Result[Int])?\n", .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
@@ -3229,6 +3314,35 @@ test "record schema requirements validate nested record list and optional values
     try testing.expectEqual(@as(u8, 0), status);
     try testing.expectEqualStrings("12\n", out.written());
     try testing.expectEqualStrings("", err.written());
+}
+
+test "schema method modes do not change collection type patterns" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const source =
+        \\enum State: Str { Ready = "ready" }
+        \\type Item = {state: State}
+        \\let raw: Any = {state: "ready", future: 1}
+        \\let preserved = raw.require(Item)?
+        \\let stripped = raw.require_stripped(Item)?
+        \\let exact = stripped.require_exact(Item)?
+        \\print ${json.encode(preserved)?}
+        \\print ${json.encode(exact)?}
+        \\if let Err(_) = raw.require_exact(Item) { print "extra field" }
+        \\pure label(rows: Any) -> Str {
+        \\  match rows {
+        \\    _ is List[State] => return "wrong"
+        \\    _ is List[Str] => return "strings"
+        \\    else => return "wrong"
+        \\  }
+        \\}
+        \\print (label(["ready"]))
+        \\
+    ;
+    const ran = try runCounted(arena, source, &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("{\"future\":1,\"state\":\"ready\"}\n{\"state\":\"ready\"}\nextra field\nstrings\n", ran.stdout);
 }
 
 test "record schema walk retains deep optional paths" {
@@ -3487,26 +3601,45 @@ test "static module bindings preserve visible exports and reject widened argumen
     }
 }
 
-test "a binding, parameter, loop variable or function named like a standard module is rejected" {
+test "local bindings may share standard module names unless they hide a module read" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const cases = [_]struct { source: []const u8, line: u32, column: u32 }{
-        .{ .source = "let path = 1\n", .line = 1, .column = 1 },
-        .{ .source = "proc path() {\n}\n", .line = 1, .column = 1 },
-        .{ .source = "for map in [1] {\n}\n", .line = 1, .column = 1 },
-        .{ .source = "proc f(path: Int) {\n}\n", .line = 1, .column = 8 },
+    for ([_][]const u8{
+        "let path = 1\n",
+        "for map in [1] {\n}\n",
+        "proc f(path: Int) {\n}\n",
+        "let map = {get: 1}\nlet value = map.get\n",
+    }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
+        .program => {},
+        .rejected => return error.TestUnexpectedResult,
     };
-    for (cases) |case| {
-        switch (try zxsh.prepare(arena, "t.xsh", case.source, .run)) {
-            .program => return error.TestUnexpectedResult,
-            .rejected => |r| {
-                try testing.expectEqualStrings("check.standard-module-shadow", r.diagnostics[0].code);
-                const at = r.source.position(r.diagnostics[0].span.start);
-                try testing.expectEqual(case.line, at.line);
-                try testing.expectEqual(case.column, at.column);
-            },
-        }
+    switch (try zxsh.prepare(arena, "t.xsh", "proc path() {\n}\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("check.standard-module-shadow", r.diagnostics[0].code);
+            const at = r.source.position(r.diagnostics[0].span.start);
+            try testing.expectEqual(@as(u32, 1), at.line);
+            try testing.expectEqual(@as(u32, 1), at.column);
+        },
+    }
+    switch (try zxsh.prepare(arena, "t.xsh", "let net = {request: 1}\nlet value = net.request\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            const diagnostic = r.diagnostics[0];
+            try testing.expectEqualStrings("check.standard-module-shadow", diagnostic.code);
+            try testing.expectEqualStrings("net.request", r.source.slice(diagnostic.span));
+            try testing.expectEqualStrings("let net = {request: 1}", r.source.slice(diagnostic.secondary[0].span));
+        },
+    }
+    switch (try zxsh.prepare(arena, "t.xsh", "let args = args\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 2), r.diagnostics.len);
+            try testing.expectEqualStrings("check.duplicate-name", r.diagnostics[0].code);
+            try testing.expectEqualStrings("check.standard-module-shadow", r.diagnostics[1].code);
+        },
     }
 }
 
@@ -3660,6 +3793,31 @@ test "a rejected literal, sigil or operator is named by its form" {
     }
 }
 
+test "run completion options diagnose the effect once at their operand" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const cases = [_]struct { run: []const u8, at: []const u8, subject: []const u8 }{
+        .{ .run = "run.status --accept=[1] false", .at = "[1]", .subject = "explicit process completion validation" },
+        .{ .run = "spawn run --accept=[0] true", .at = "[0]", .subject = "explicit process completion validation" },
+        .{ .run = "run.status --timeout=10ms true", .at = "10ms", .subject = "a status form's process timeout" },
+        .{ .run = "run.status cat < missing", .at = "< missing", .subject = "a status form's redirection" },
+    };
+    for (cases) |case| {
+        const source = try std.fmt.allocPrint(state.allocator(), "proc f() [process] {{\n  let _ = {s}\n}}\n", .{case.run});
+        switch (try zxsh.prepare(state.allocator(), "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+                const d = r.diagnostics[0];
+                try testing.expectEqualStrings("check.effect-violation", d.code);
+                try testing.expectEqualStrings(case.at, r.source.slice(d.span));
+                const message = try std.fmt.allocPrint(state.allocator(), "{s} requires the `error` effect", .{case.subject});
+                try testing.expectEqualStrings(message, d.message);
+            },
+        }
+    }
+}
+
 test "run.bytes and run --timeout= prepare, and a refused part of run.bytes names the run" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -3682,6 +3840,7 @@ test "run.bytes and run --timeout= prepare, and a refused part of run.bytes name
         .rejected => return error.TestUnexpectedResult,
     };
     const cases = [_]struct { source: []const u8, message: []const u8, code: []const u8 = "zxsh.unsupported" }{
+        .{ .source = "let direct = [[7]].get(0)\nprint direct?[0]\n", .message = "`?` after a command is not supported by zxsh yet" },
         .{ .source = "let out = run.bytes cat 2>&1\n", .message = "`run` is not supported by zxsh yet" },
         .{ .source = "let out = run.bytes --timeout=$limit true\n", .message = "`run` is not supported by zxsh yet" },
         .{ .source = "let out = run.bytes\n", .message = "expected command argument", .code = "parse.expected-command-arg" },
@@ -3711,6 +3870,9 @@ test "run.stream --text prepares, and a refused part of it names the run" {
         "let rows = run.stream --text printf hi\nfor row in rows { print $row }\n",
         "proc count() -> Result[Int] {\n  let rows = run.stream --text printf hi\n  var n = 0\n  for row in rows { n = n + 1 }\n  return Ok(n)\n}\n",
         "let rows = run.stream --bytes printf hi\nfor chunk in rows { print ${chunk.len()} }\n",
+        "let rows = run.stream --bytes --timeout=1s printf hi\n",
+        "let rows = run.stream --text --timeout=1s printf hi\n",
+        "let rows = run.stream --text FOO=bar printenv FOO\n",
     }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
         .program => {},
         .rejected => return error.TestUnexpectedResult,
@@ -3720,11 +3882,11 @@ test "run.stream --text prepares, and a refused part of it names the run" {
         code: []const u8 = "zxsh.unsupported",
         message: []const u8 = "`run` is not supported by zxsh yet",
     }{
-        .{ .source = "let rows = run.stream --bytes --timeout=1s printf hi\n" },
-        .{ .source = "let rows = run.stream --text --timeout=1s printf hi\n" },
-        .{ .source = "let rows = run.stream --text FOO=bar printenv FOO\n" },
+        .{ .source = "let rows = run.stream --bytes --accept=[0] printf hi\n" },
+        .{ .source = "let rows = run.stream --text --cpumax=1 printf hi\n" },
+        .{ .source = "let rows = run.stream --text FOO=@vars printenv FOO\n" },
         .{ .source = "let rows = run.stream --text\n", .code = "parse.expected-command-arg", .message = "expected command argument" },
-        .{ .source = "let rows = run.stream --text printf hi |> take(1) |> collect()\n" },
+        .{ .source = "let rows = run.stream --text printf hi |> take(1) |> collect()\n", .message = "the `|>` operator is not supported by zxsh yet" },
     };
     for (cases) |case| {
         switch (try zxsh.prepare(arena, "t.xsh", case.source, .run)) {
@@ -3734,6 +3896,20 @@ test "run.stream --text prepares, and a refused part of it names the run" {
                 try testing.expectEqualStrings(case.message, r.diagnostics[0].message);
             },
         }
+    }
+}
+
+test "prefix not names the negated operand without cascading diagnostics" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "if not ready() and enabled { print 1 }\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            try testing.expectEqualStrings("parse.not-prefix", r.diagnostics[0].code);
+            try testing.expectEqualStrings("`not` is not a prefix operator; negate with `!ready()`", r.diagnostics[0].message);
+            try testing.expectEqualStrings("write `!ready()`", r.diagnostics[0].help.?);
+        },
     }
 }
 
@@ -6327,7 +6503,7 @@ test "result tail completion keeps ordinary branch and empty body limits" {
         .{ .source = "proc f() -> Any {}\n", .code = "check.missing-return" },
         .{ .source = "proc f() -> Result[Any] {}\n", .code = "check.missing-return" },
         .{ .source = "proc f() [error] -> Result[Int] { 1 }\nlet x = if true { f() } else { 0 }\n", .code = "check.type-mismatch" },
-        .{ .source = "let path = 1\n", .code = "check.standard-module-shadow" },
+        .{ .source = "proc path() {\n}\n", .code = "check.standard-module-shadow" },
         .{ .source = "proc f() -> Int { let xs = [1]; xs[0]? }\n", .code = "zxsh.unsupported" },
         .{ .source = "pure f(xs: List[Result[Int]]) -> Int { xs[0]? }\n", .code = "check.try-context" },
     };
@@ -6864,6 +7040,17 @@ test "the verifier rejects unsigned list checks on other item types" {
     const check = m.find(0, .require_uint_list);
     m.code[check].b = m.code[m.find(0, .list_new)].a;
     try expectRejected(arena, m.program(), "bad require_uint_list");
+}
+
+test "the verifier rejects filesystem entry checks on other item types" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let text = [\"x\"]\nlet entries: List[FsEntry] = []\n");
+    var m = try Mutable.init(arena, p);
+    const check = m.find(0, .require_fs_entry_list);
+    m.code[check].a = m.code[m.find(0, .list_new)].a;
+    try expectRejected(arena, m.program(), "bad require_fs_entry_list");
 }
 
 test "the verifier rejects unsigned schema propagation outside Result functions" {
@@ -7983,7 +8170,7 @@ test "test temporary helpers name and create resources like xsh" {
 test "a command plan option zxsh cannot run is a valid unsupported overload" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
-    const source = "let plan = process.command_argv(p\"/bin/cat\", [\"cat\"], p\".\", {}, p\"input\", p\"out\", p\"err\", cpu_max: 1)\n";
+    const source = "let plan = process.command_argv(p\"/bin/cat\", [\"cat\"], p\".\", {}, p\"input\", p\"out\", p\"err\", accept: [0])\n";
     const outcome = try zxsh.prepare(arena.allocator(), "plan.xsh", source, .run);
     switch (outcome) {
         .program => return error.TestUnexpectedResult,
@@ -8424,7 +8611,7 @@ test "process candidate observation distinguishes preparation refusal from exit 
     const source =
         \\test rejected { |ctx|
         \\  let dir = test.temp_dir(ctx)?
-        \\  let source = test.temp_file(ctx, contents: b"proc publish(dest: Path) { atomically replace dest as partial {} }\n")?
+        \\  let source = test.temp_file(ctx, contents: b"proc publish(dest: Path) { let rows = run.stream --text --accept=[0] echo }\n")?
         \\  let out = fp"{dir}/out"
         \\  let err = fp"{dir}/err"
         \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, source], dir, {}, b"", out, err))?
@@ -8434,7 +8621,7 @@ test "process candidate observation distinguishes preparation refusal from exit 
         \\}
         \\test shared_redirect { |ctx|
         \\  let dir = test.temp_dir(ctx)?
-        \\  let source = test.temp_file(ctx, contents: b"proc publish(dest: Path) { atomically replace dest as partial {} }\n")?
+        \\  let source = test.temp_file(ctx, contents: b"proc publish(dest: Path) { let rows = run.stream --text --accept=[0] echo }\n")?
         \\  let out = fp"{dir}/combined"
         \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, source], dir, {}, b"", out, out))?
         \\  assert status.exit_code()? == 2
@@ -8472,7 +8659,7 @@ test "process candidate observation distinguishes preparation refusal from exit 
         \\}
         \\test runtime_refusal_after_output { |ctx|
         \\  let dir = test.temp_dir(ctx)?
-        \\  let source = test.temp_file(ctx, contents: b"print \"before\"\np\"helper.xsh\".write(\"proc publish(dest: Path) { atomically replace dest as partial {} }\\n\")\nlet loaded = module.load(p\"helper.xsh\")?\n")?
+        \\  let source = test.temp_file(ctx, contents: b"print \"before\"\np\"helper.xsh\".write(\"proc publish(dest: Path) { let rows = run.stream --text --accept=[0] echo }\\n\")\nlet loaded = module.load(p\"helper.xsh\")?\n")?
         \\  let out = fp"{dir}/out"
         \\  let err = fp"{dir}/err"
         \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, source], dir, {}, b"", out, err))?
@@ -8661,7 +8848,7 @@ test "replacement zxsh reports preparation refusal without exposing its observat
         .{ .child = "cd (p\".\") {}\nprint ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n", .refused = false },
         .{ .child = "let name = system.uname()\nprint ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n", .refused = false },
         .{ .child = "let report = rx\"(?i)a{100001}\"\n", .refused = true },
-        .{ .child = "proc publish(dest: Path) { atomically replace dest as partial {} }\n", .refused = true },
+        .{ .child = "proc publish(dest: Path) { let rows = run.stream --text --accept=[0] echo }\n", .refused = true },
     }) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "replacement.xsh", .data = case.child });
         var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;
@@ -10458,7 +10645,7 @@ test "file line streams release allocations on failure" {
 test "unresolved fresh Result holes are rejected before lowering" {
     for ([_][]const u8{
         "pure keep(value) { value }\nlet item = keep(Err(\"x\"))\nprint \"not reached\"\n",
-        "let item = Err(Err(\"x\"))\nprint \"not reached\"\n",
+        "pure keep(value) { value }\nlet item = keep(Err(Err(\"x\")))\nprint \"not reached\"\n",
         "pure keep(value) { value }\nlet expected: Result[Any, Str] = Err(\"x\")\nprint \"not reached\"\nassert keep(Err(\"x\")) == expected\n",
         "pure keep(value) { value }\ntype Input = {x: Str?}\nlet input: Input = {x: null}\nlet item = keep(Err(input.x))\nprint \"not reached\"\n",
     }) |source| {
@@ -11471,16 +11658,16 @@ test "explicit-file nested xsht tests prepare while unsupported tooling forms ar
     };
 }
 
-test "a CodecError variant pattern is refused while codec failures still match by message" {
+test "list patterns around codec error variants remain unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const refused = "if let Err(CodecError.Encoding {input_path: actual, ..}) = csv.read(p\"x.csv\") {\n  print \"no\"\n}\n";
+    const refused = "if let [Err(CodecError.Encoding {input_path: actual, ..})] = [csv.read(p\"x.csv\")] {\n  print \"no\"\n}\n";
     switch (try zxsh.prepare(arena, "t.xsh", refused, .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
-            try testing.expectEqualStrings("a `CodecError` variant pattern is not supported by zxsh yet", r.diagnostics[0].message);
+            try testing.expectEqualStrings("this list pattern binding is not supported by zxsh yet", r.diagnostics[0].message);
         },
     }
     switch (try zxsh.prepare(arena, "t.xsh", "if let Err(e) = csv.read(p\"x.csv\") {\n  print $e.message\n}\n", .run)) {

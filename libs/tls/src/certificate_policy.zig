@@ -4,8 +4,9 @@
 const std = @import("std");
 const mem = std.mem;
 const testing = std.testing;
-const backend = @import("crypto/backend.zig");
-const Certificate = @import("certificate_parser.zig");
+const capabilities = @import("capabilities.zig");
+const Certificate = @import("CertificateParser.zig");
+const fuzz_compat = @import("fuzz_compat.zig");
 const SignatureScheme = @import("signature_scheme.zig").SignatureScheme;
 
 pub const PolicyError = error{
@@ -27,8 +28,19 @@ pub const LeafUsage = enum {
     client_auth,
 };
 
+/// Additional restrictions on each presented certificate and the selected
+/// anchor. The callback borrows the complete DER for the duration of the call.
+pub const Admission = struct {
+    context: *anyopaque,
+    accepts: *const fn (*anyopaque, []const u8, bool) bool,
+};
+
 /// Certificate validation policy.
 pub const Policy = struct {
+    /// Treat an explicitly configured issuer as a webpki trust anchor.
+    /// The peer's leaf must be an end entity and intermediates must be CAs.
+    explicit_anchors: bool = false,
+    admission: ?Admission = null,
     /// Trust anchors for chain validation. If null, certificate parsing fails
     /// unless insecure_no_chain_anchor is set. That opt-in still extracts the
     /// leaf public key and lets CertificateVerify prove key possession, but it
@@ -65,7 +77,7 @@ pub const Policy = struct {
         .now_sec = 0,
         .host_name = null,
         .leaf_usage = .server_auth,
-        .certificate_signature_schemes = backend.capabilities.certificate_signature_schemes,
+        .certificate_signature_schemes = capabilities.current.certificate_signature_schemes,
     };
 };
 
@@ -92,7 +104,7 @@ pub const VerifyClientAuthError = PolicyError || Certificate.ParseError;
 pub fn verifyServerAuth(parsed: Certificate.Parsed) VerifyServerAuthError!void {
     return verifyServerAuthWithSignatureSchemes(
         parsed,
-        backend.capabilities.certificate_signature_schemes,
+        capabilities.current.certificate_signature_schemes,
     );
 }
 
@@ -106,7 +118,7 @@ pub fn verifyServerAuthWithSignatureSchemes(
 pub fn verifyClientAuth(parsed: Certificate.Parsed) VerifyClientAuthError!void {
     return verifyClientAuthWithSignatureSchemes(
         parsed,
-        backend.capabilities.certificate_signature_schemes,
+        capabilities.current.certificate_signature_schemes,
     );
 }
 
@@ -216,11 +228,21 @@ pub fn findVerifiedIssuerInBundle(
     now_sec: i64,
     role: LeafUsage,
 ) VerifyAgainstBundleError!Certificate.Parsed {
+    return verifyAnchor(bundle, subject, now_sec, role, false);
+}
+
+pub fn verifyAnchor(
+    bundle: *const Certificate.Bundle,
+    subject: Certificate.Parsed,
+    now_sec: i64,
+    role: LeafUsage,
+    explicit: bool,
+) VerifyAgainstBundleError!Certificate.Parsed {
     const issuer_index = bundle.find(subject.issuer()) orelse
         return error.CertificateIssuerNotFound;
     const issuer_cert: Certificate = .{ .buffer = bundle.bytes.items, .index = issuer_index };
     const issuer = try issuer_cert.parse();
-    try verifyIssuerUsage(issuer, role);
+    if (!explicit) try verifyIssuerUsage(issuer, role);
     try subject.verify(issuer, now_sec);
     return issuer;
 }
@@ -232,6 +254,61 @@ pub fn verifyAgainstBundle(
     role: LeafUsage,
 ) VerifyAgainstBundleError!void {
     _ = try findVerifiedIssuerInBundle(bundle, subject, now_sec, role);
+}
+
+
+const fuzz_algorithms = [_]Certificate.Algorithm{
+    .sha1WithRSAEncryption,
+    .sha256WithRSAEncryption,
+    .ecdsa_with_SHA256,
+    .ecdsa_with_SHA384,
+    .curveEd25519,
+    .rsassaPss_with_SHA256,
+    .md5WithRSAEncryption,
+};
+
+fn fuzzParsed(input: []const u8) Certificate.Parsed {
+    const extension = input[3..];
+    const slice: Certificate.Parsed.Slice = .{ .start = 0, .end = @intCast(extension.len) };
+    const version: Certificate.Version = switch ((input[2] >> 1) % 3) {
+        0 => .v1,
+        1 => .v2,
+        else => .v3,
+    };
+    return .{
+        .certificate = .{ .buffer = extension, .index = 0 },
+        .issuer_slice = .empty,
+        .subject_slice = .empty,
+        .common_name_slice = .empty,
+        .signature_slice = .empty,
+        .signature_algorithm = fuzz_algorithms[input[1] % fuzz_algorithms.len],
+        .pub_key_algo = .{ .curveEd25519 = {} },
+        .pub_key_slice = .empty,
+        .message_slice = .empty,
+        .subject_alt_name_slice = .empty,
+        .key_usage_slice = slice,
+        .ext_key_usage_slice = slice,
+        .name_constraints_slice = .empty,
+        .name_constraints_critical = false,
+        .is_ca = input[2] & 1 != 0,
+        .basic_constraints_path_len = null,
+        .validity = .{ .not_before = 0, .not_after = 0 },
+        .version = version,
+    };
+}
+
+fn fuzzPolicy(_: void, input: []const u8) !void {
+    if (input.len < 3) return;
+    const parsed = fuzzParsed(input);
+    switch (input[0] % 4) {
+        0 => verifyServerAuth(parsed) catch return,
+        1 => verifyClientAuth(parsed) catch return,
+        2 => verifyIssuerUsage(parsed, .server_auth) catch return,
+        else => verifyCertificateSignatureAlgorithm(
+            parsed.signature_algorithm,
+            &.{ .ecdsa_secp256r1_sha256, .rsa_pss_rsae_sha256 },
+        ) catch return,
+    }
 }
 
 // RFC 9881 §2 — ML-DSA certificate signatures map to their TLS code points,
@@ -254,4 +331,20 @@ test "certificate policy: ML-DSA chain schemes map and gate" {
         error.CertificateSignatureAlgorithmRejected,
         verifyCertificateSignatureAlgorithm(.ml_dsa_65, &.{.ecdsa_secp256r1_sha256}),
     );
+}
+
+// RFC 5280 §4.2.1.3, §4.2.1.12 and RFC 8446 §4.4.2.2 — synthetic Parsed
+// values keep slice bounds valid while hostile extension DER drives every
+// leaf/issuer policy helper without a panic.
+test "fuzz: certificate policy helpers handle hostile Parsed values" {
+    try fuzz_compat.fuzzBytes(fuzzPolicy, {}, .{
+        .corpus = &.{
+            "\x00\x02\x04\x03\x02\x07\x80",
+            "\x01\x05\x04\x30\x0a\x06\x08\x2b\x06\x01\x05\x05\x07\x03\x02",
+            "\x02\x02\x05\x03\x02\x07\x04",
+            "\x03\x06\x04",
+            "\x00\x02\x04\x03\x82\xff\xff",
+            &.{},
+        },
+    });
 }

@@ -9,11 +9,10 @@ const std = @import("std");
 const crypto = std.crypto;
 const mem = std.mem;
 
-const qualification = @import("tls_qualification");
-const native = qualification.native;
-const Certificate = qualification.Certificate;
-const CipherSuite = qualification.CipherSuite;
-const SignatureScheme = qualification.SignatureScheme;
+const tls = @import("tls");
+const native = @import("crypto");
+const Certificate = tls.Certificate;
+const SignatureScheme = tls.SignatureScheme;
 
 const Hkdf256 = crypto.kdf.hkdf.Hkdf(crypto.auth.hmac.sha2.HmacSha256);
 const Hkdf512 = crypto.kdf.hkdf.Hkdf(crypto.auth.hmac.sha2.HmacSha512);
@@ -57,25 +56,25 @@ fn expectedOf(alloc: std.mem.Allocator, text: []const u8) ![]const u8 {
 
 fn aeadDecrypt(
     alloc: std.mem.Allocator,
-    suite: CipherSuite,
+    suite: native.AeadAlgorithm,
     key: []const u8,
     nonce: []const u8,
     aad: []const u8,
     ct: []const u8,
     tag: []const u8,
 ) ![]const u8 {
-    if (nonce.len != native.aead_nonce_len or tag.len != native.aead_tag_len)
+    if (nonce.len != native.aead.nonce_len or tag.len != native.aead.tag_len)
         return error.InvalidAeadInput;
-    var ctx = try native.aeadInit(suite, key);
-    defer native.aeadDeinit(&ctx);
+    var ctx = try native.aead.init(suite, key);
+    defer native.aead.deinit(&ctx);
     const plaintext = try alloc.alloc(u8, ct.len);
-    native.aeadDecrypt(
+    native.aead.decrypt(
         &ctx,
         plaintext,
         ct,
-        tag[0..native.aead_tag_len],
+        tag[0..native.aead.tag_len],
         aad,
-        nonce[0..native.aead_nonce_len],
+        nonce[0..native.aead.nonce_len],
     ) catch return error.AuthenticationFailed;
     return hexLower(alloc, plaintext);
 }
@@ -91,19 +90,11 @@ fn verifyEcdsa(
     msg: []const u8,
     sig: []const u8,
 ) !void {
-    var plain = switch (public.len) {
-        65 => blk: {
-            const point: [65]u8 = public[0..65].*;
-            break :blk try native.p256PublicKeyFromRaw(&point);
-        },
-        97 => blk: {
-            const point: [97]u8 = public[0..97].*;
-            break :blk try native.p384PublicKeyFromRaw(&point);
-        },
-        else => return error.WrongLength,
-    };
-    defer native.freeEcKey(&plain);
-    try native.signatureVerify(plain, suite, msg, sig);
+    switch (suite) {
+        .ecdsa_secp256r1_sha256 => try native.ecdsa.Ecdsa(crypto.ecc.P256, Sha256).verify(public, msg, sig),
+        .ecdsa_secp384r1_sha384 => try native.ecdsa.Ecdsa(crypto.ecc.P384, Sha384).verify(public, msg, sig),
+        else => return error.UnsupportedSignatureScheme,
+    }
 }
 
 fn verifyEd25519(public: []const u8, msg: []const u8, sig: []const u8) !void {
@@ -140,12 +131,12 @@ fn compute(alloc: std.mem.Allocator, fields: []const []const u8) ![]const u8 {
         if (secret.len != 32 or peer.len != 32) return error.WrongLength;
         const secret_key = try fixed32(secret);
         const peer_key = try fixed32(peer);
-        var ours = try native.privateKeyFromSecret(&secret_key);
-        defer native.x25519FreeKey(&ours);
-        var theirs = try native.publicKeyFromRaw(&peer_key);
-        defer native.x25519FreeKey(&theirs);
+        var ours = try native.x25519.privateKeyFromSecret(&secret_key);
+        defer native.x25519.freeKey(&ours);
+        var theirs = try native.x25519.publicKeyFromRaw(&peer_key);
+        defer native.x25519.freeKey(&theirs);
         var shared: [32]u8 = undefined;
-        try native.sharedSecretDerive(&ours, &theirs, &shared);
+        try native.x25519.sharedSecretDerive(&ours, &theirs, &shared);
         return hexLower(alloc, &shared);
     }
     if (mem.eql(u8, op, "p256") or mem.eql(u8, op, "p384")) {
@@ -157,19 +148,19 @@ fn compute(alloc: std.mem.Allocator, fields: []const []const u8) ![]const u8 {
             if (secret.len != 32 or peer.len != 65) return error.WrongLength;
             const scalar: [32]u8 = secret[0..32].*;
             const point: [65]u8 = peer[0..65].*;
-            const ours = try native.p256PrivateKeyFromSecret(&scalar);
-            const theirs = try native.p256PublicKeyFromRaw(&point);
+            const ours = try native.p256.privateKeyFromSecret(&scalar);
+            const theirs = try native.p256.publicKeyFromRaw(&point);
             var shared: [32]u8 = undefined;
-            try native.p256SharedSecretDerive(ours, theirs, &shared);
+            try native.p256.sharedSecretDerive(ours, theirs, &shared);
             return hexLower(alloc, &shared);
         }
         if (secret.len != 48 or peer.len != 97) return error.WrongLength;
         const scalar: [48]u8 = secret[0..48].*;
         const point: [97]u8 = peer[0..97].*;
-        const ours = try native.p384PrivateKeyFromSecret(&scalar);
-        const theirs = try native.p384PublicKeyFromRaw(&point);
+        const ours = try native.p384.privateKeyFromSecret(&scalar);
+        const theirs = try native.p384.publicKeyFromRaw(&point);
         var shared: [48]u8 = undefined;
-        try native.p384SharedSecretDerive(ours, theirs, &shared);
+        try native.p384.sharedSecretDerive(ours, theirs, &shared);
         return hexLower(alloc, &shared);
     }
     if (mem.eql(u8, op, "ecdsa_p256") or mem.eql(u8, op, "ecdsa_p384")) {
@@ -225,12 +216,12 @@ fn compute(alloc: std.mem.Allocator, fields: []const []const u8) ![]const u8 {
         const aad = try decode(alloc, fields[3]);
         const ct = try decode(alloc, fields[4]);
         const tag = try decode(alloc, fields[5]);
-        const suite: CipherSuite = if (mem.eql(u8, op, "aes128_gcm"))
-            .aes_128_gcm_sha256
+        const suite: native.AeadAlgorithm = if (mem.eql(u8, op, "aes128_gcm"))
+            .aes_128_gcm
         else if (mem.eql(u8, op, "aes256_gcm"))
-            .aes_256_gcm_sha384
+            .aes_256_gcm
         else
-            .chacha20_poly1305_sha256;
+            .chacha20_poly1305;
         return aeadDecrypt(alloc, suite, key, nonce, aad, ct, tag);
     }
     if (mem.startsWith(u8, op, "hkdf")) {
@@ -391,29 +382,29 @@ fn oneTiming(
     const before = std.Io.Timestamp.now(io, .awake);
     switch (op) {
         0 => {
-            var ours = try native.privateKeyFromSecret(&secret);
-            defer native.x25519FreeKey(&ours);
-            const public = try native.rawPublicKeyFromPrivate(&ours);
-            var theirs = try native.publicKeyFromRaw(&public);
-            defer native.x25519FreeKey(&theirs);
+            var ours = try native.x25519.privateKeyFromSecret(&secret);
+            defer native.x25519.freeKey(&ours);
+            const public = try native.x25519.rawPublicKeyFromPrivate(&ours);
+            var theirs = try native.x25519.publicKeyFromRaw(&public);
+            defer native.x25519.freeKey(&theirs);
             var out: [32]u8 = undefined;
-            try native.sharedSecretDerive(&ours, &theirs, &out);
+            try native.x25519.sharedSecretDerive(&ours, &theirs, &out);
             sink(out[0]);
         },
         1 => {
-            var ctx = try native.aeadInit(.chacha20_poly1305_sha256, &key);
-            defer native.aeadDeinit(&ctx);
+            var ctx = try native.aead.init(.chacha20_poly1305, &key);
+            defer native.aead.deinit(&ctx);
             var ct: [plaintext.len]u8 = undefined;
             var tag: [16]u8 = undefined;
-            try native.aeadEncrypt(&ctx, &ct, &tag, &plaintext, &.{}, &nonce);
+            try native.aead.encrypt(&ctx, &ct, &tag, &plaintext, &.{}, &nonce);
             sink(tag[0]);
         },
         2 => {
-            var ctx = try native.aeadInit(.aes_256_gcm_sha384, &key);
-            defer native.aeadDeinit(&ctx);
+            var ctx = try native.aead.init(.aes_256_gcm, &key);
+            defer native.aead.deinit(&ctx);
             var ct: [plaintext.len]u8 = undefined;
             var tag: [16]u8 = undefined;
-            try native.aeadEncrypt(&ctx, &ct, &tag, &plaintext, &.{}, &nonce);
+            try native.aead.encrypt(&ctx, &ct, &tag, &plaintext, &.{}, &nonce);
             sink(tag[0]);
         },
         3 => {
@@ -468,33 +459,34 @@ fn bench(io: std.Io, name: []const u8, iterations: usize) !void {
             Sha256.hash("qualification throughput payload", &out, .{});
             sink(out[0]);
         } else if (mem.eql(u8, name, "aes256_gcm_16b")) {
-            var ctx = try native.aeadInit(.aes_256_gcm_sha384, &key);
-            defer native.aeadDeinit(&ctx);
+            var ctx = try native.aead.init(.aes_256_gcm, &key);
+            defer native.aead.deinit(&ctx);
             var ct: [16]u8 = undefined;
             var tag: [16]u8 = undefined;
-            try native.aeadEncrypt(&ctx, &ct, &tag, "0123456789abcdef", &.{}, &nonce);
+            try native.aead.encrypt(&ctx, &ct, &tag, "0123456789abcdef", &.{}, &nonce);
             sink(tag[0]);
         } else if (mem.eql(u8, name, "chacha20_poly1305_16b")) {
-            var ctx = try native.aeadInit(.chacha20_poly1305_sha256, &key);
-            defer native.aeadDeinit(&ctx);
+            var ctx = try native.aead.init(.chacha20_poly1305, &key);
+            defer native.aead.deinit(&ctx);
             var ct: [16]u8 = undefined;
             var tag: [16]u8 = undefined;
-            try native.aeadEncrypt(&ctx, &ct, &tag, "0123456789abcdef", &.{}, &nonce);
+            try native.aead.encrypt(&ctx, &ct, &tag, "0123456789abcdef", &.{}, &nonce);
             sink(tag[0]);
         } else if (mem.eql(u8, name, "x25519")) {
-            const ours = try native.privateKeyFromSecret(&key);
+            const ours = try native.x25519.privateKeyFromSecret(&key);
             var ours_copy = ours;
-            defer native.x25519FreeKey(&ours_copy);
-            const public = try native.rawPublicKeyFromPrivate(&ours_copy);
-            var theirs = try native.publicKeyFromRaw(&public);
-            defer native.x25519FreeKey(&theirs);
+            defer native.x25519.freeKey(&ours_copy);
+            const public = try native.x25519.rawPublicKeyFromPrivate(&ours_copy);
+            var theirs = try native.x25519.publicKeyFromRaw(&public);
+            defer native.x25519.freeKey(&theirs);
             var out: [32]u8 = undefined;
-            try native.sharedSecretDerive(&ours_copy, &theirs, &out);
+            try native.x25519.sharedSecretDerive(&ours_copy, &theirs, &out);
             sink(out[0]);
         } else if (mem.eql(u8, name, "ed25519_sign")) {
-            var keypair = try native.ed25519.keyPairFromSeed(&key);
+            var keypair = try tls.signature.PrivateKey.fromEd25519Seed(&key);
+            defer keypair.deinit();
             var sig: [64]u8 = undefined;
-            _ = try native.ed25519.sign(&keypair, "qualification", &sig);
+            _ = try keypair.sign("qualification", &sig);
             sink(sig[0]);
         } else if (mem.eql(u8, name, "mlkem768_keygen")) {
             var keypair = try MlKem768.KeyPair.generateDeterministic(kem_seed);

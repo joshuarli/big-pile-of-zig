@@ -7,12 +7,13 @@ const std = @import("std");
 const assert = std.debug.assert;
 const testing = std.testing;
 
-const backend = @import("crypto/backend.zig");
+const capabilities = @import("capabilities.zig");
 const KeyPairs = @import("handshake_key_pairs.zig").KeyPairs;
 const kex = @import("kex.zig");
 const mlkem = @import("mlkem.zig");
-const p256 = @import("p256.zig");
-const p384 = @import("p384.zig");
+const ec_kex = @import("ec_kex.zig");
+const p256 = ec_kex.p256;
+const p384 = ec_kex.p384;
 const x25519 = @import("x25519.zig");
 
 const NamedGroup = kex.NamedGroup;
@@ -230,6 +231,9 @@ fn writeClassicalPublic(
             @memcpy(out, &keypairs.p256.public_key.data);
         },
         .secp384r1 => {
+            // Same tripwire as the other two: a deferred key is all zero
+            // until `deriveFor` fills it, and the wire must never carry that.
+            assert(keypairs.derived.contains(.p384));
             const keypair = if (keypairs.p384) |*pair| pair else return error.UnsupportedGroup;
             @memcpy(out, &keypair.public_key.data);
         },
@@ -321,7 +325,7 @@ test "RFC 10024 hybrid groups round-trip" {
         .secp256r1_mlkem768,
         .secp384r1_mlkem1024,
     }) |group| {
-        if (!backend.supportsClientHybridGroup(group)) continue;
+        if (!capabilities.supportsHybridGroup(.client, group)) continue;
         var client_key = try ClientKeyPair.generate(group);
         defer client_key.deinit();
 
@@ -356,7 +360,7 @@ test "RFC 10024 hybrid groups round-trip" {
 // RFC 10024 §4.2 — reject a role-wrong or truncated server share before KEM or
 // ECDHE processing.
 test "hybrid decapsulation rejects wrong server share length" {
-    if (!backend.supportsClientHybridGroup(.x25519_mlkem768))
+    if (!capabilities.supportsHybridGroup(.client, .x25519_mlkem768))
         return error.SkipZigTest;
     var keys = try KeyPairs.init(.generate());
     defer keys.secureZero();
@@ -379,7 +383,7 @@ test "hybrid decapsulation cannot ignore a tampered ciphertext" {
     var server_keys: KeyPairs = .initWithP256(.generate(), try .generate());
     defer server_keys.secureZero();
     for ([_]NamedGroup{ .x25519_mlkem768, .secp256r1_mlkem768 }) |group| {
-        if (!backend.supportsClientHybridGroup(group)) continue;
+        if (!capabilities.supportsHybridGroup(.client, group)) continue;
         var client_key = try ClientKeyPair.generate(group);
         defer client_key.deinit();
         var client_share_buf: [max_client_share_len]u8 = undefined;
@@ -410,12 +414,6 @@ test "hybrid decapsulation cannot ignore a tampered ciphertext" {
     }
 }
 
-// RFC 10024 §4 — a native ML-KEM-1024 request remains a named unsupported
-// operation, and no group capability or partial key exists for it.
-test "native rejects the unsupported ML-KEM-1024 hybrid" {
-    if (comptime !backend.native_selected) return error.SkipZigTest;
-    try testing.expectError(
-        error.UnsupportedPrimitive,
-        ClientKeyPair.generate(.secp384r1_mlkem1024),
-    );
+test "hybrid key generation rejects a standalone ML-KEM group" {
+    try testing.expectError(error.UnsupportedGroup, ClientKeyPair.generate(.mlkem1024));
 }
