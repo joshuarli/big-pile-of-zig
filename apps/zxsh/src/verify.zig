@@ -176,7 +176,7 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
                 .fs_stat, .root_close, .root_path, .root_exists, .root_open_root, .root_read_text, .root_write, .fs_link, .fs_mkfifo,
                 .path_parse_bytes, .path_metadata, .path_is_file, .path_is_symlink, .path_readlink, .path_symlink, .path_chmod, .path_remove, .path_rename, .path_truncate, .path_copy,
                 .path_remove_dir, .path_unlink, .path_touch, .path_relative_to, .path_components, .path_hardlink, .path_glob, .path_rglob, .root_read_bytes, .root_mkdir, .root_symlink, .root_readlink, .bytes_compare, .bytes_strings, .float_sqrt,
-                .bytes_read_at, .bytes_write_at, .env_entries, .env_bool, .process_which, .system_uname, .io_flush_stderr, .time_format, .time_monotonic, .time_to_calendar, .time_seconds, .time_from_calendar, .float_format,
+                .bytes_read_at, .bytes_write_at, .env_entries, .env_bool, .process_which, .system_uname, .io_flush_stderr, .time_format, .time_format_ms, .time_monotonic, .time_to_calendar, .time_seconds, .time_from_calendar, .float_format,
                 .fs_children, .fs_files, .fs_walk, .fs_set_times, .path_ext, .process_argv_words, .status_signal_number,
                 .compression_transform, .compression_gzip_name, .archive_compress, .archive_decompress, .archive_decompress_bytes, .archive_list, .archive_create,
                 .ssh_connect, .ssh_connect_all, .ssh_info, .ssh_close, .ssh_certainty, .ssh_exec, .fs_tempdir, .net_start, .net_job_wait, .net_job_cancel, .test_mock => {},

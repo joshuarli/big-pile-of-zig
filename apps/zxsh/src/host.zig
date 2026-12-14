@@ -489,6 +489,7 @@ pub const Call = enum(u32) {
     codec_write,
     codec_formats,
     bytes_split,
+    time_format_ms,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -1580,6 +1581,11 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     } },
     .time_format = .{ .owner = .module, .module = "time", .name = "format", .output = .str, .effects = &.{.time}, .params = &.{
         .{ .name = "epoch_ns", .arg = .int },
+        .{ .name = "format", .arg = .str },
+        .{ .name = "utc", .arg = .bool, .optional = true },
+    } },
+    .time_format_ms = .{ .owner = .module, .module = "time", .name = "format_ms", .output = .str, .effects = &.{.time}, .params = &.{
+        .{ .name = "epoch_ms", .arg = .int },
         .{ .name = "format", .arg = .str },
         .{ .name = "utc", .arg = .bool, .optional = true },
     } },

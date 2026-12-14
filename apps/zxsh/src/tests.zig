@@ -8422,6 +8422,17 @@ test "Bytes.split preserves empty fields and splits an empty separator by raw by
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "time.format_ms preserves negative fractions and dates outside the nanosecond range" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\assert time.format_ms(-1, "%Y-%m-%d %H:%M:%S.%N %s", utc: true)? == "1969-12-31 23:59:59.999000000 -1"
+        \\assert time.format_ms(16725225600000, "%Y-%m-%d", utc: true)? == "2500-01-01"
+        \\assert time.format_ms(0, "%999999999999999999999Y", utc: true) is Err(_)
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "bytes utf8 returns a checked result" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
