@@ -58,7 +58,13 @@ the qualifying paired run after the z5-tls merge matched 5,261 of 5,356
 selection cases (94 differ, 0 invalid, 1 needs environment; receipt
 `20261214T104449Z-selection-152911`). The sweep had 10 divergences, no
 invalid cases, and six unmeasured (receipt `20261214T104449Z-sweep-152906`).
-The ratchet is not derived.
+The Linux passing ratchet is not derived. The 5,261 paired selection matches
+are not native inventory IDs; the updater records native IDs that match
+their recorded Linux outcomes and refuses to update on native disagreement.
+Root `test-unit` passed on Linux x86-64 musl at `edcece03` after provisioning
+the locked Rustls Python peer (599/599 build steps). Four ML-DSA interop
+tests reported labelled skips with the host OpenSSL and ran successfully
+in the focused suite with fixture OpenSSL 3.5.10.
 The Darwin-only kernel rejection witness reports **Needs environment** on
 Linux, not a pass or an invalid case: it assumes those calls are unsupported,
 but Linux can execute them. Its Darwin coverage is unchanged; Linux coverage

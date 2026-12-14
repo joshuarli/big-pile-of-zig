@@ -7,6 +7,7 @@
 //! Code blocks without expect comments should produce no diagnostics.
 
 const std = @import("std");
+const build_options = @import("build_options");
 const testing = std.testing;
 const Allocator = std.mem.Allocator;
 const print = std.debug.print;
@@ -179,7 +180,7 @@ fn runDocTest(allocator: Allocator, doc_path: []const u8, doc_test: DocTest, tmp
         defer allocator.free(cache_path);
 
         const result = try std.process.run(allocator, testing.io, .{
-            .argv = &.{ "zig", "test", path, "--cache-dir", cache_path },
+            .argv = &.{ build_options.zig_exe, "test", path, "--cache-dir", cache_path },
             .stderr_limit = .limited(1024 * 1024),
             .stdout_limit = .limited(1024 * 1024),
         });

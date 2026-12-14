@@ -24,6 +24,8 @@ pub fn main(init: std.process.Init) !void {
     const gpa = init.gpa;
     const arena = init.arena;
     const io = init.io;
+    const zig_override = init.environ_map.get("ZIGDOC_ZIG");
+    const zig_exe = zig_override orelse "zig";
 
     var args = try init.minimal.args.iterateAllocator(gpa);
     defer args.deinit();
@@ -42,7 +44,7 @@ pub fn main(init: std.process.Init) !void {
     }
 
     if (std.mem.eql(u8, symbol.?, "--dump-imports")) {
-        try dumpImports(io, arena);
+        try dumpImports(io, arena, zig_exe);
         return;
     }
 
@@ -54,7 +56,8 @@ pub fn main(init: std.process.Init) !void {
     Walk.init(arena.allocator(), io);
     Walk.Decl.init(arena.allocator());
 
-    const std_dir_path = getStdDir(io, arena) catch |err| switch (err) {
+    const zig_env_exe = zig_override orelse build_options.zig_exe;
+    const std_dir_path = getStdDir(io, arena, zig_exe, zig_env_exe) catch |err| switch (err) {
         error.FileNotFound => {
             try std.Io.File.stderr().writeStreamingAll(io, "zigdoc: no 'zig' on PATH\n");
             std.process.exit(1);
@@ -76,7 +79,7 @@ pub fn main(init: std.process.Init) !void {
         try Walk.modules.put(arena.allocator(), "std", @fromBackingInt(@intCast(std_file_index)));
     } else {
         // For non-std symbols, process build.zig to get imported modules
-        try processBuildZig(io, arena);
+        try processBuildZig(io, arena, zig_exe);
     }
 
     try printDocs(arena.allocator(), io, symbol.?, std_dir_path);
@@ -211,13 +214,13 @@ var pending_modules: []const build_configuration.Pending = &.{};
 /// graph instead of running it, which is how a 0.14 to 0.16 build is read.
 const build_runner_path = ".zig-cache/zigdoc_build_runner.zig";
 
-fn dumpImports(io: std.Io, arena: *std.heap.ArenaAllocator) !void {
+fn dumpImports(io: std.Io, arena: *std.heap.ArenaAllocator, zig_exe: []const u8) !void {
     std.Io.Dir.cwd().access(io, "build.zig", .{}) catch {
         std.debug.print("No build.zig found in current directory\n", .{});
         return error.NoBuildZig;
     };
 
-    const project = try collectProjectModules(io, arena);
+    const project = try collectProjectModules(io, arena, zig_exe);
 
     var stdout_buf: [4096]u8 = undefined;
     var stdout_writer: std.Io.File.Writer = .init(.stdout(), io, &stdout_buf);
@@ -242,9 +245,9 @@ fn childExitedSuccessfully(term: std.process.Child.Term) bool {
     };
 }
 
-fn getZigVersion(io: std.Io, arena: *std.heap.ArenaAllocator) !std.SemanticVersion {
+fn getZigVersion(io: std.Io, arena: *std.heap.ArenaAllocator, zig_exe: []const u8) !std.SemanticVersion {
     const version_result = try std.process.run(arena.allocator(), io, .{
-        .argv = &[_][]const u8{ "zig", "version" },
+        .argv = &.{ zig_exe, "version" },
     });
 
     if (!childExitedSuccessfully(version_result.term)) {
@@ -255,7 +258,7 @@ fn getZigVersion(io: std.Io, arena: *std.heap.ArenaAllocator) !std.SemanticVersi
     return std.SemanticVersion.parse(version_str);
 }
 
-fn processBuildZig(io: std.Io, arena: *std.heap.ArenaAllocator) !void {
+fn processBuildZig(io: std.Io, arena: *std.heap.ArenaAllocator, zig_exe: []const u8) !void {
     // Check if build.zig exists
     std.Io.Dir.cwd().access(io, "build.zig", .{}) catch {
         // No build.zig, nothing to do
@@ -263,7 +266,7 @@ fn processBuildZig(io: std.Io, arena: *std.heap.ArenaAllocator) !void {
     };
 
     const allocator = arena.allocator();
-    const project = try collectProjectModules(io, arena);
+    const project = try collectProjectModules(io, arena, zig_exe);
     pending_modules = project.pending;
 
     for (project.modules) |module| {
@@ -292,24 +295,29 @@ fn processBuildZig(io: std.Io, arena: *std.heap.ArenaAllocator) !void {
 
 /// Reads the modules a project's build declares, by whichever mechanism the
 /// compiler on PATH provides.
-fn collectProjectModules(io: std.Io, arena: *std.heap.ArenaAllocator) !build_configuration.Project {
-    const version = try getZigVersion(io, arena);
+fn collectProjectModules(
+    io: std.Io,
+    arena: *std.heap.ArenaAllocator,
+    zig_exe: []const u8,
+) !build_configuration.Project {
+    const version = try getZigVersion(io, arena, zig_exe);
     if (version.major != 0) return error.UnsupportedZigVersion;
 
     // 0.17 split the build script from the build system and removed
     // `--build-runner` with it. What replaces it is the serialized
     // configuration: the compiler writes it, and `std.Build.Configuration`
     // reads it, for tools exactly like this one.
-    if (version.minor >= 17) return build_configuration.collect(io, arena, .{});
+    if (version.minor >= 17) return build_configuration.collect(io, arena, .{ .zig_exe = zig_exe });
     if (version.minor < 14) return error.UnsupportedZigVersion;
 
-    return .{ .modules = try collectBuildRunnerModules(io, arena, version) };
+    return .{ .modules = try collectBuildRunnerModules(io, arena, version, zig_exe) };
 }
 
 fn collectBuildRunnerModules(
     io: std.Io,
     arena: *std.heap.ArenaAllocator,
     version: std.SemanticVersion,
+    zig_exe: []const u8,
 ) ![]const ProjectModule {
     const allocator = arena.allocator();
 
@@ -331,7 +339,7 @@ fn collectBuildRunnerModules(
     });
 
     const result = try std.process.run(allocator, io, .{
-        .argv = &[_][]const u8{ "zig", "build", "--build-runner", build_runner_path },
+        .argv = &.{ zig_exe, "build", "--build-runner", build_runner_path },
     });
 
     if (!childExitedSuccessfully(result.term)) {
@@ -377,13 +385,13 @@ fn parseBuildRunnerOutput(allocator: std.mem.Allocator, output: []const u8) ![]c
     return modules.toOwnedSlice(allocator);
 }
 
-fn getStdDir(io: std.Io, arena: *std.heap.ArenaAllocator) ![]const u8 {
-    const version = try getZigVersion(io, arena);
+fn getStdDir(io: std.Io, arena: *std.heap.ArenaAllocator, zig_exe: []const u8, zig_env_exe: []const u8) ![]const u8 {
+    const version = try getZigVersion(io, arena, zig_exe);
 
     const is_pre_0_15 = version.order(.{ .major = 0, .minor = 15, .patch = 0 }) == .lt;
 
     const result = try std.process.run(arena.allocator(), io, .{
-        .argv = &[_][]const u8{ build_options.zig_exe, "env" },
+        .argv = &.{ zig_env_exe, "env" },
     });
 
     if (!childExitedSuccessfully(result.term)) {

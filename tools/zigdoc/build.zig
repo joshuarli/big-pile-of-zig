@@ -82,6 +82,7 @@ pub fn build(b: *std.Build) void {
         }),
     });
     const run_collect_test = b.addRunArtifact(collect_test);
+    run_collect_test.addArg(b.graph.zig_exe);
     run_collect_test.setCwd(b.path("."));
     test_step.dependOn(&run_collect_test.step);
 
@@ -96,6 +97,7 @@ pub fn build(b: *std.Build) void {
     const run_cli_test = b.addRunArtifact(cli_test);
     run_cli_test.setCwd(b.path("."));
     run_cli_test.addArtifactArg(exe);
+    run_cli_test.setEnvironmentVariable("ZIGDOC_ZIG", b.graph.zig_exe);
     test_step.dependOn(&run_cli_test.step);
 
     const fmt_step = b.step("fmt", "Check code formatting");
