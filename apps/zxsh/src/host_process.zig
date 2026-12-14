@@ -100,7 +100,16 @@ pub fn parseSignal(text: []const u8) SignalError!Signal {
     if (text.len > upper.len) return error.Unknown;
     const name = std.ascii.upperString(&upper, text);
     const bare = if (std.mem.startsWith(u8, name, "SIG")) name[3..] else name;
+    if (std.mem.eql(u8, bare, "EXIT")) return .{ .name = "EXIT", .number = 0 };
     return named(bare) orelse error.Unknown;
+}
+
+test "EXIT and SIGEXIT name the probe signal" {
+    for ([_][]const u8{ "EXIT", "sigexit" }) |name| {
+        const signal = try parseSignal(name);
+        try std.testing.expectEqualStrings("EXIT", signal.name);
+        try std.testing.expectEqual(@as(u8, 0), signal.number);
+    }
 }
 
 test "Linux real-time signals use their canonical names by number" {
