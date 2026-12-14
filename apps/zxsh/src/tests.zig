@@ -5523,10 +5523,13 @@ test "run passes a standalone Path as raw argv bytes" {
         \\let out = run.bytes /usr/bin/printf "%s" $path
         \\assert out == b"file\xff"
         \\print ${path.display()}
+        \\print $path
+        \\eprint $path
         \\
     , &.{});
     try testing.expectEqual(@as(u8, 0), ran.status);
-    try testing.expectEqualStrings("file�\n", ran.stdout);
+    try testing.expectEqualStrings("file�\nfile�\n", ran.stdout);
+    try testing.expectEqualStrings("file�\n", ran.stderr);
 }
 
 test "Linux UDP sockets preserve datagram length and source address" {
@@ -8470,6 +8473,17 @@ test "Bytes.split preserves empty fields and splits an empty separator by raw by
         \\assert b"\xc3\xa9".split(b"") == [b"\xc3", b"\xa9"]
         \\let pieces = bytes.from_text("a:b").split(b":")
         \\assert pieces == [b"a", b"b"]
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "time.format_ms preserves negative fractions and dates outside the nanosecond range" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\assert time.format_ms(-1, "%Y-%m-%d %H:%M:%S.%N %s", utc: true)? == "1969-12-31 23:59:59.999000000 -1"
+        \\assert time.format_ms(16725225600000, "%Y-%m-%d", utc: true)? == "2500-01-01"
+        \\assert time.format_ms(0, "%999999999999999999999Y", utc: true) is Err(_)
     , &.{});
     try testing.expectEqual(@as(u8, 0), ran.status);
 }

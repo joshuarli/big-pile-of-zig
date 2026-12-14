@@ -12148,9 +12148,13 @@ const Machine = struct {
             .regex_compile => return self.regexCompile(args.get(0).?.str.bytes, span),
             .regex_find => return self.regexFind(args.get(0).?.regex.bytes, args.get(1).?.str.bytes, result_type, span),
             .regex_captures_bytes, .regex_captures_host_bytes => return self.regexCapturesBytes(scratch, args, call == .regex_captures_host_bytes, result_type, span),
-            .time_format => {
+            .time_format, .time_format_ms => {
                 const format = args.get(1).?.str.bytes;
-                const bytes = datetime.time.format(self.heap, args.int(0), format, args.flag(2, false)) catch |err| {
+                const utc = args.flag(2, false);
+                const bytes = (if (call == .time_format_ms)
+                    datetime.time.formatMillis(self.heap, args.int(0), format, utc)
+                else
+                    datetime.time.format(self.heap, args.int(0), format, utc)) catch |err| {
                     const message = switch (err) {
                         error.FormatContainsNul, error.FormatTooLarge => "date format too large or contains NUL",
                         error.FormatWidthTooLarge => "date format width too large",
