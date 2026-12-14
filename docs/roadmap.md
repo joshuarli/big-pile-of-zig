@@ -1121,6 +1121,15 @@ Run it on the commit whose `passing.txt` is the proposal's (`772fb48e`) to repro
 
 **Z6–Z7.** Each is proposed at the previous milestone's [gate](#milestone-gates) from the pinned inventory and opened there: Z6 Linux application behavior, then Z7 product qualification (see [zxsh campaign](#zxsh-campaign)). BPOZ-106 (`libs/sys` partition writers, block devices, supervisor) is filed for Z6.
 
+**After full Linux x86-64 completion — allocator reference spike.** Use
+[lalinsky/mimalloc.zig](https://github.com/lalinsky/mimalloc.zig/tree/f62b04c12830df8ceec961b73be68f94f379f2e3)
+(mimalloc 3.7.1) and
+[lalinsky/jemalloc.zig](https://github.com/lalinsky/jemalloc.zig/tree/18cc745c1e0080566c6090799b3c3a1861cd223a)
+(jemalloc 5.4.0) as independent references to separate allocator effects from
+language and runtime effects. Both target Zig 0.17; malloc replacement needs
+0.17.1. Neither is a candidate for crabc's allocator, and the spike is not a
+commitment to port XSH's not-yet-landed custom allocator.
+
 **Campaign tooling.** Status: open. This track runs beside the current `zxsh` milestone and never holds its gate. It is not a milestone for step 1 of the [loop](#working-the-campaign): pick its tickets whenever a lane is free.
 
 | Ticket | Consumer or gate | After |
