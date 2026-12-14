@@ -328,6 +328,7 @@ pub const Op = enum(u16) {
     /// d = list_index_from_end for a negative literal. An out-of-range index fails.
     list_index,
     list_place_get,
+    /// d = list_set_extend for indexed List compound assignment, otherwise none.
     list_set,
     map_set,
     map_remove,
@@ -565,6 +566,8 @@ pub const SchemaCheck = enum(u32) {
     }
 };
 pub const schema_unwrapped: u32 = 0;
+
+pub const list_set_extend: u32 = 0;
 
 pub const Inst = struct {
     op: Op,

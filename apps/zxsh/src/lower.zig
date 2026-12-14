@@ -2698,6 +2698,19 @@ const Lowerer = struct {
             }
         }
         var value = try self.dataExpr(rhs);
+        if (op == .add and ref == .local and steps.items.len == 1 and target.kind == .index and
+            self.facts.table.view().isList(self.slots.items[ref.local]) and self.facts.table.view().isList(self.typeOf(target)))
+        {
+            try self.emit(.{
+                .op = .list_set,
+                .a = ref.local,
+                .b = try self.list(&.{ ref.local, steps.items[0].selector, value }),
+                .d = ir.list_set_extend,
+                .span = try self.spanAssignment(statement.span),
+            });
+            if (self.cleanup_depth > self.slot_depths.items[ref.local]) try self.emit(.{ .op = .copy, .a = ref.local, .b = ref.local });
+            return;
+        }
         if (ref == .global) try self.emit(.{ .op = .check_global_write, .a = ref.global, .span = try self.spanAssignment(statement.span) });
         var current = try self.read(ref, cursor.span);
         remaining = steps.items.len;

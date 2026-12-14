@@ -5775,6 +5775,33 @@ test "appending to a list held once grows it in place: traffic is linear in its 
     try testing.expect(bytes[2] < bytes[1] * 12);
 }
 
+test "indexed list append preserves aliases and grows with linear allocation traffic" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\proc main() [env, error] {
+        \\  let size = env.int("XSH_LIST_APPEND_SIZE", 128)?
+        \\  var buckets: List[List[Int]] = [[-1], []]
+        \\  let old_bucket = buckets[0]
+        \\  let old_buckets = buckets
+        \\  for i in range(size) {
+        \\    buckets[0] += [i]
+        \\  }
+        \\  assert old_bucket == [-1]
+        \\  assert old_buckets == [[-1], []]
+        \\  assert buckets[0].len() == size + 1
+        \\  assert buckets[0][size] == size - 1
+        \\}
+    ;
+    const small = try runCounted(arena, source, &.{.{ "XSH_LIST_APPEND_SIZE", "128" }});
+    const large = try runCounted(arena, source, &.{.{ "XSH_LIST_APPEND_SIZE", "1024" }});
+    try testing.expectEqual(@as(u8, 0), small.status);
+    try testing.expectEqual(@as(u8, 0), large.status);
+    try testing.expectEqual(@as(u64, 0), large.stats.live_bytes);
+    try testing.expect(large.stats.allocated_bytes < small.stats.allocated_bytes * 12);
+}
+
 test "values are released on overwrite, return, alias drop and scope exit" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

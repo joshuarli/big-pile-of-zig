@@ -19489,6 +19489,19 @@ const Machine = struct {
                     const items = list.items.items;
                     const index = s[args[1]].int;
                     if (index < 0 or index >= items.len) return self.fail(.{ .list_index = .{ .span = inst.span } });
+                    if (inst.d == ir.list_set_extend) {
+                        const other = s[args[2]].list;
+                        const at: usize = @intCast(index);
+                        if (list.refs == 1) {
+                            try self.extend(&items[at], other, other.items.items.len);
+                        } else {
+                            const copy = try self.newList(&.{items}, 0);
+                            errdefer self.release(.{ .list = copy });
+                            try self.extend(&copy.items.items[at], other, other.items.items.len);
+                            self.store(&s[inst.a], .{ .list = copy });
+                        }
+                        continue;
+                    }
                     const val = share(s[args[2]]);
                     if (inst.a == args[0] and list.refs == 1) {
                         self.store(&list.items.items[@intCast(index)], val);

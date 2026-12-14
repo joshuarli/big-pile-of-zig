@@ -2010,6 +2010,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         .list_set => {
             const args = operands(p, inst.b) orelse return "bad list_set operands";
             if (args.len != 3 or !s.list(args[0]) or !s.is(inst.a, s.typeOf(args[0]).?) or !s.is(args[1], .int) or !s.flows(args[2], s.item(args[0]))) return "bad list_set";
+            if (inst.d != ir.none and (inst.d != ir.list_set_extend or inst.a != args[0] or
+                !s.table().isList(s.item(args[0])) or !s.list(args[2]))) return "bad list_set extend";
         },
         .map_set, .map_remove, .map_push => {
             const args = operands(p, inst.b) orelse return "bad map_set operands";
