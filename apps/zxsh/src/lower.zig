@@ -3351,7 +3351,8 @@ const Lowerer = struct {
                 const result = try self.temp(self.current_return);
                 const typed = self.facts.table.desc(self.current_return) == .typed_result;
                 try self.emit(.{ .op = if (typed) .result_error else .result_fail, .a = result, .b = message });
-                try self.emit(.{ .op = .ret, .a = result });
+                const test_failure = self.instance != null and self.facts.funcs[self.instance.?.func].decl.kind == .@"test";
+                try self.emit(.{ .op = .ret, .a = result, .span = if (test_failure) try self.spanPair(s.span, s.span) else ir.none });
             },
             .assert => |a| try self.assertStmt(a.cond, a.message),
             .exit => |e| {
@@ -3780,11 +3781,26 @@ const Lowerer = struct {
         }
     }
 
+    fn readRecordField(self: *Lowerer, target: u32, index: u32, wanted: ir.Type, at: Span) Error!u32 {
+        const field_type = self.facts.table.view().desc(self.slots.items[target]).record[index].ty;
+        const dst = try self.temp(field_type);
+        try self.emit(.{ .op = .field_get, .a = dst, .b = target, .c = index, .span = try self.span(at) });
+        if (field_type != wanted) {
+            const narrowed = try self.temp(wanted);
+            if (self.facts.table.view().assignable(field_type, wanted)) {
+                try self.copyInto(narrowed, dst);
+            } else if (field_type == .any) {
+                try self.emit(.{ .op = .any_require, .a = narrowed, .b = dst, .span = try self.spanPair(at, at) });
+            } else try self.emit(.{ .op = .unwrap, .a = narrowed, .b = dst, .span = try self.span(at) });
+            return narrowed;
+        }
+        return dst;
+    }
+
     fn bindingFields(self: *Lowerer, fields: []const ast.BindingField, source: u32, selected: *std.ArrayList(SelectedBinding)) Error!void {
         for (fields) |*field| {
             const fact = self.facts.binding_fields.get(field).?;
-            const value = try self.temp(irType(fact.ty));
-            try self.emit(.{ .op = .field_get, .a = value, .b = source, .c = fact.index, .span = try self.span(field.span) });
+            const value = try self.readRecordField(source, fact.index, irType(fact.ty), field.span);
             switch (field.target) {
                 .name => if (fact.ref) |ref| try selected.append(self.arena, .{ .ref = ref, .slot = value }),
                 .record => |nested| try self.bindingFields(nested, value, selected),
@@ -4132,7 +4148,13 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .typed_error_new, .a = dst, .b = fields, .c = self.facts.error_variants[e.id] });
                 return dst;
             },
-            .int => |v| return self.constInt(v),
+            .int => |v| {
+                if (self.typeOf(e) != .uint) return self.constInt(v);
+                const slot = try self.temp(.uint);
+                try self.ints.append(self.arena, v);
+                try self.emit(.{ .op = .const_unsigned, .a = slot, .b = @intCast(self.ints.items.len - 1) });
+                return slot;
+            },
             .float => |v| {
                 const slot = try self.temp(.float);
                 try self.ints.append(self.arena, @bitCast(v));
@@ -4660,19 +4682,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .record_read, .a = dst, .b = record, .c = key, .span = try self.span(e.span) });
                     return dst;
                 };
-                const field_type = self.facts.table.view().desc(self.slots.items[target]).record[index].ty;
-                const dst = try self.temp(field_type);
-                try self.emit(.{ .op = .field_get, .a = dst, .b = target, .c = index, .span = try self.span(e.span) });
-                if (field_type != self.typeOf(e)) {
-                    const narrowed = try self.temp(self.typeOf(e));
-                    if (self.facts.table.view().assignable(field_type, self.typeOf(e))) {
-                        try self.copyInto(narrowed, dst);
-                    } else if (field_type == .any) {
-                        try self.emit(.{ .op = .any_require, .a = narrowed, .b = dst, .span = try self.spanPair(e.span, e.span) });
-                    } else try self.emit(.{ .op = .unwrap, .a = narrowed, .b = dst, .span = try self.span(e.span) });
-                    return narrowed;
-                }
-                return dst;
+                return self.readRecordField(target, index, self.typeOf(e), e.span);
             },
             .list => |items| {
                 const source_type = self.facts.uint_list_inputs.get(e.id) orelse self.typeOf(e);
@@ -5947,6 +5957,11 @@ const Lowerer = struct {
         const view = self.facts.table.view();
         const guard = try self.beginGuardedSelection(target, returned, at);
         const record = self.slots.items[guard.present];
+        if (view.desc(record) == .failure) {
+            const message = try self.temp(.str);
+            try self.emit(.{ .op = .failure_message, .a = message, .b = guard.present });
+            return self.finishGuardedSelection(guard, message);
+        }
         if (record == .erased_record) {
             const key = try self.constStr(name);
             const selected = try self.temp(.any);
@@ -6097,7 +6112,8 @@ const Lowerer = struct {
         const typed = self.facts.table.desc(self.slots.items[value]) == .typed_result;
         const returns = self.facts.table.desc(self.current_return);
         const outward: ?ir.Type = if (returns == .result) self.current_return else if (self.current_return == .unit and item != .unit and self.instance != null and self.facts.funcs[self.instance.?.func].decl.kind == .proc) self.facts.outward_unit_result else null;
-        if (typed and !in_stream and self.recovery == null and outward != null) {
+        const process_to_error = returns == .result and self.facts.table.view().isProcessResult(self.slots.items[value]);
+        if (typed and !process_to_error and !in_stream and self.recovery == null and outward != null) {
             const failure_type = self.facts.table.desc(self.slots.items[value]).typed_result.failure;
             if (failure_type == .str or self.facts.table.desc(failure_type) == .error_family) {
                 const failed = try self.temp(.bool);
@@ -6783,6 +6799,7 @@ const Lowerer = struct {
             .ok
         else
             pattern.pattern;
+        const tag = self.facts.if_enum_variants.get(stmt_node);
         if (kind == .present and subject_type == .null) {
             if (pattern.otherwise) |other| {
                 if (dst) |slot| try self.lowerIfValueArm(slot, .{ .block = other }, tail_ifs) else try self.block(other);
@@ -6797,7 +6814,10 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .is_result_error_variant, .a = condition, .b = value, .c = @intFromEnum(plan.family), .d = plan.variant });
             },
             .ok, .err => try self.emit(.{ .op = .is_result_fail, .a = condition, .b = value }),
-            .present => try self.emit(.{ .op = .is_null, .a = condition, .b = value }),
+            .present => if (tag) |index|
+                try self.emit(.{ .op = .enum_is, .a = condition, .b = value, .c = index })
+            else
+                try self.emit(.{ .op = .is_null, .a = condition, .b = value }),
             .text => if (self.typeOf(pattern.value) == .str) {
                 try self.emit(.{ .op = .const_bool, .a = condition, .b = 1 });
             } else {
@@ -6874,7 +6894,7 @@ const Lowerer = struct {
         if (pattern.otherwise) |other| {
             if (dst) |slot| try self.lowerIfValueArm(slot, .{ .block = other }, tail_ifs) else try self.block(other);
         } else if (tail_ifs) |chain| try self.returnTailIf(chain);
-        const matches_true = kind == .text or kind == .err or kind == .error_variant or kind == .list;
+        const matches_true = tag != null or kind == .text or kind == .err or kind == .error_variant or kind == .list;
         self.body.items[branch].b = if (matches_true) matched else fallback;
         self.body.items[branch].c = if (matches_true) fallback else matched;
         if (skip) |at| self.patchTarget(at, self.here());

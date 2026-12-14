@@ -14768,10 +14768,11 @@ const Machine = struct {
         _ = try self.drive();
     }
 
-    fn crossedFailureCall(self: *const Machine) bool {
+    fn crossedFailureCall(self: *const Machine, failure: Failure) bool {
         const view: ir.types.View = .{ .descs = self.p.types };
         for (self.frames.items[@min(1, self.frames.items.len)..]) |frame| {
             const f = self.p.functions[frame.func];
+            if (failure == .command and view.desc(f.ret) == .typed_result) continue;
             if (frame.ret_slot != ir.none and !frame.completes_as_result and !view.observesFailure(f.ret)) return true;
         }
         return false;
@@ -14799,7 +14800,7 @@ const Machine = struct {
             .failure = try WorkerFault.copyFailure(primary, self.arena),
             .item = worker.index,
             .source = self.host.source,
-            .crossed_call = self.crossedFailureCall() or self.activeAction() != null,
+            .crossed_call = self.crossedFailureCall(primary) or self.activeAction() != null,
             .call_span = self.frames.items[self.frames.items.len - 1].call_span,
             .identity = identity,
         };
@@ -19166,6 +19167,8 @@ const Machine = struct {
                     if (inst.b != ir.none) self.store(&s[inst.b], share(s[inst.a].result_ok.?.value));
                 },
                 .ret => {
+                    if (f.kind == .@"test" and inst.span != ir.none and inst.a != ir.none and s[inst.a] == .result_fail)
+                        return self.fail(.{ .result_failure = try self.propagatedFailure(s[inst.a].result_fail, inst.span, null) });
                     if (inst.d == 1) self.parallel_worker.?.transferred = true;
                     if (inst.span != ir.none and inst.a != ir.none and s[inst.a] == .result_fail and s[inst.a].result_fail.origin != null and (f.kind == .proc or f.kind == .pure)) {
                         const call: ResultCall = .{ .func = frame.func, .span = frame.call_span };
@@ -19652,8 +19655,16 @@ const Machine = struct {
                     _ = try self.environmentBytes(s[inst.b], &joined, inst.span, .assignment);
                     self.store(&s[inst.a], try self.ownStr(try joined.toOwnedSlice(self.heap)));
                 },
-                .spawn => try self.spawnChild(s, inst),
-                .process_call => try self.processCall(s, inst),
+                .spawn, .process_call => {
+                    if (inst.op == .spawn) try self.spawnChild(s, inst) else try self.processCall(s, inst);
+                    if ((inst.op == .spawn or inst.c == @intFromEnum(ir.ProcessCall.wait)) and s[inst.a] == .result_fail) {
+                        const failure = s[inst.a].result_fail;
+                        const result_type = self.p.slot_types[f.slots.start + inst.a];
+                        const family = self.p.types[@intFromEnum(result_type)].typed_result.failure;
+                        const variant = @import("types.zig").processErrorVariant(failure.kindName());
+                        if (failure.typed == null) failure.typed = try self.messageErrorPayload(family, variant, (try failure.detail.display(self.arena)).bytes);
+                    }
+                },
                 .process_exit_code => {
                     if (s[inst.b] == .result_fail) return self.failedStatusMethod(if (inst.c == 1) "shell_code" else "exit_code", inst.span);
                     if (inst.c == 1) switch (s[inst.b].process_status) {
@@ -22776,7 +22787,7 @@ const Machine = struct {
 
     fn reportFailure(self: *Machine, w: *std.Io.Writer, failure: Failure, worker: ?*const WorkerFault) Error!void {
         const source = if (worker) |fault| fault.source else self.host.source;
-        const crossed = if (worker) |fault| fault.crossed_call else self.crossedFailureCall();
+        const crossed = if (worker) |fault| fault.crossed_call else self.crossedFailureCall(failure);
         var call_path = false;
         var span: u32 = undefined;
         switch (failure) {
