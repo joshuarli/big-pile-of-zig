@@ -6871,6 +6871,57 @@ const Machine = struct {
     const CopyStep = union(enum) { done: CopyOutcome, errno: std.posix.E };
     const CopyAttempts = struct { reflink: ?std.posix.E = null, offload: ?std.posix.E = null };
 
+    fn installFile(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) Error!Slot {
+        const kind = "fs-install";
+        const source = try self.hostPath(scratch, args.path(0));
+        const dest = try self.hostPath(scratch, args.path(1));
+        switch (hostStat(-1, source, false)) {
+            .stat => |stat| if (stat.mode & std.posix.S.IFMT != std.posix.S.IFREG) return self.failureValue("source is not a regular file", kind, span),
+            .errno => |code| return self.hostFailure(kind, null, code, span),
+        }
+        const mode = args.int(2);
+        if (mode < 0 or mode > 0o7777) return self.failureValue("mode is out of range", kind, span);
+        const overwrite = args.flag(4, false);
+        switch (hostStat(-1, dest, false)) {
+            .stat => |stat| {
+                if (stat.mode & std.posix.S.IFMT == std.posix.S.IFLNK) return self.failureValue("destination is a symlink", kind, span);
+                if (!overwrite) return self.failureValue("destination exists", kind, span);
+            },
+            .errno => {},
+        }
+        const io = self.host.io;
+        const root = std.Io.Dir.cwd();
+        if (args.flag(3, true)) if (std.fs.path.dirname(dest)) |parent| {
+            root.createDirPath(io, parent) catch |err| return self.installFileError(kind, err, span);
+        };
+        const input = switch (hostOpen(source, .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, 0)) {
+            .fd => |fd| fd,
+            .errno => |code| return self.hostFailure(kind, null, code, span),
+        };
+        defer _ = std.c.close(input);
+        var file = root.createFileAtomic(io, dest, .{ .replace = overwrite }) catch |err| return self.installFileError(kind, err, span);
+        defer file.deinit(io);
+        switch (try copyStream(scratch, input, file.file.handle, false)) {
+            .done => {},
+            .errno => |code| return self.hostFailure(kind, null, code, span),
+        }
+        const code = std.posix.errno(std.c.fchmod(file.file.handle, @intCast(mode)));
+        if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+        if (overwrite) {
+            file.replace(io) catch |err| return self.installFileError(kind, err, span);
+        } else file.link(io) catch |err| return self.installFileError(kind, err, span);
+        return self.successValue(.unit);
+    }
+
+    fn installFileError(self: *Machine, kind: []const u8, err: anyerror, span: u32) Error!Slot {
+        if (err == error.Canceled) return error.Canceled;
+        if (err == error.OutOfMemory) return error.OutOfMemory;
+        const detail = try fileErrorDetail(self.arena, err);
+        const failure = try self.failureValue(detail.message, kind, span);
+        failure.result_fail.errno = detail.errno;
+        return failure;
+    }
+
     fn copyableKind(mode: u32) bool {
         const kind = mode & std.posix.S.IFMT;
         return kind == std.posix.S.IFREG or kind == std.posix.S.IFIFO or kind == std.posix.S.IFCHR or kind == std.posix.S.IFBLK;
@@ -11999,6 +12050,20 @@ const Machine = struct {
                 const data = args.get(0).?.bytes.bytes;
                 if (std.mem.indexOfScalar(u8, data, 0) != null) return self.failureValue("paths cannot contain NUL bytes", "nul-path", span);
                 return self.successValue(try self.ownPath(try self.heap.dupe(u8, data)));
+            },
+            .fs_install => return self.installFile(scratch, args, span),
+            .path_executable => {
+                const path = try self.hostPath(scratch, args.path(0));
+                switch (hostStat(-1, path, true)) {
+                    .stat => |stat| return self.successValue(.{ .boolean = stat.mode & std.posix.S.IFMT == std.posix.S.IFREG and stat.mode & 0o111 != 0 }),
+                    .errno => |code| {
+                        if (code == .NOENT or code == .NOTDIR or code == .LOOP) switch (hostStat(-1, path, false)) {
+                            .stat => |stat| if (stat.mode & std.posix.S.IFMT == std.posix.S.IFLNK) return self.successValue(.{ .boolean = false }),
+                            .errno => {},
+                        };
+                        return self.hostFailure("fs-executable", null, code, span);
+                    },
+                }
             },
             .path_metadata, .path_is_file, .path_is_symlink => {
                 const path = try self.hostPath(scratch, args.path(0));

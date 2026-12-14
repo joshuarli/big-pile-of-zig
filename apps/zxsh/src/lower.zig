@@ -6532,7 +6532,7 @@ const Lowerer = struct {
         return self.blockValueWithLabel(b, ir.none);
     }
 
-    const EnvOverlay = struct { keys: []const u32, values: []const u32, cwd: u32 = ir.none, tempdir: ?Tempdir = null };
+    const EnvOverlay = struct { keys: []const u32, values: []const u32, entries: u32 = ir.none, cwd: u32 = ir.none, tempdir: ?Tempdir = null };
 
     const Tempdir = struct { at: u32, binding: check.Ref };
 
@@ -6559,6 +6559,26 @@ const Lowerer = struct {
         }
         var record = scope.overlay.?;
         while (record.kind == .paren) record = record.kind.paren;
+        if (self.facts.env_map_entries.get(s)) |list_type| {
+            const value = try self.expr(record);
+            const entries = try self.temp(list_type);
+            try self.emit(.{ .op = .map_entries, .a = entries, .b = value });
+            return .{ .keys = &.{}, .values = &.{}, .entries = entries };
+        }
+        if (record.kind != .record and record.kind != .map) {
+            const source = try self.expr(record);
+            const shape = self.facts.table.desc(self.slots.items[source]).record;
+            const keys = try self.arena.alloc(u32, shape.len);
+            const values = try self.arena.alloc(u32, shape.len);
+            const at = try self.span(record.span);
+            for (shape, keys, values, 0..) |field, *key, *value, i| {
+                key.* = try self.constStr(field.name);
+                const field_value = try self.temp(field.ty);
+                try self.emit(.{ .op = .field_get, .a = field_value, .b = source, .c = @intCast(i), .span = at });
+                value.* = try self.envValue(field_value);
+            }
+            return .{ .keys = keys, .values = values };
+        }
         const entries = switch (record.kind) {
             .record => |fields| fields.len,
             .map => |pairs| pairs.len,
@@ -6609,6 +6629,29 @@ const Lowerer = struct {
         for (overlay.keys, overlay.values) |key, value| {
             try self.emit(.{ .op = .env_enter, .a = value, .b = key, .d = captured, .span = at });
             try self.checkScopeEntry(capture);
+        }
+        if (overlay.entries != ir.none) {
+            const entry_type = self.facts.table.item(self.slots.items[overlay.entries]);
+            const shape = self.facts.table.desc(entry_type).record;
+            const cursor = try self.temp(.int);
+            try self.copyInto(cursor, try self.constInt(0));
+            const limit = try self.temp(.int);
+            try self.emit(.{ .op = .list_len, .a = limit, .b = overlay.entries });
+            const top = self.here();
+            const more = try self.compare(.lt, cursor, limit);
+            const branch = self.here();
+            try self.emit(.{ .op = .branch, .a = more, .b = branch + 1 });
+            const entry = try self.temp(entry_type);
+            const key = try self.temp(.str);
+            const value = try self.temp(shape[1].ty);
+            try self.emit(.{ .op = .list_get, .a = entry, .b = overlay.entries, .c = cursor, .span = at });
+            try self.emit(.{ .op = .field_get, .a = key, .b = entry, .c = 0, .span = at });
+            try self.emit(.{ .op = .field_get, .a = value, .b = entry, .c = 1, .span = at });
+            try self.emit(.{ .op = .env_enter, .a = try self.envValue(value), .b = key, .d = captured, .span = at });
+            try self.checkScopeEntry(capture);
+            try self.emit(.{ .op = .inc, .a = cursor, .b = cursor, .span = at });
+            try self.emit(.{ .op = .jump, .a = top });
+            self.body.items[branch].c = self.here();
         }
         try self.emit(.{ .op = .context_register, .span = at });
     }

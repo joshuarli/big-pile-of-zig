@@ -25,6 +25,7 @@ pub const Call = enum(u32) {
     root_write,
     fs_link,
     fs_mkfifo,
+    fs_install,
     fs_xattr_list,
     fs_xattr_get,
     fs_xattr_set,
@@ -56,6 +57,7 @@ pub const Call = enum(u32) {
     path_parse_bytes,
     path_metadata,
     path_is_file,
+    path_executable,
     path_is_symlink,
     path_readlink,
     path_symlink,
@@ -885,6 +887,13 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "path", .arg = .path },
         .{ .name = "mode", .arg = .int },
     } },
+    .fs_install = .{ .owner = .module, .module = "fs", .name = "install", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "source", .arg = .path },
+        .{ .name = "dest", .arg = .path },
+        .{ .name = "mode", .arg = .int },
+        .{ .name = "parents", .arg = .bool, .optional = true },
+        .{ .name = "overwrite", .arg = .bool, .optional = true },
+    } },
     .fs_xattr_list = .{ .owner = .module, .module = "fs", .name = "xattr_list", .output = .str_list, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
@@ -1004,6 +1013,7 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     } },
     .path_metadata = .{ .owner = .path_method, .module = "Path", .name = "metadata", .output = .metadata, .effects = fs, .params = &.{} },
     .path_is_file = .{ .owner = .path_method, .module = "Path", .name = "is_file", .output = .bool, .effects = fs, .params = &.{} },
+    .path_executable = .{ .owner = .path_method, .module = "Path", .name = "executable", .output = .bool, .effects = fs, .params = &.{} },
     .path_is_symlink = .{ .owner = .path_method, .module = "Path", .name = "is_symlink", .output = .bool, .effects = fs, .params = &.{} },
     .path_readlink = .{ .owner = .path_method, .module = "Path", .name = "readlink", .output = .path, .effects = fs, .params = &.{} },
     .path_symlink = .{ .owner = .path_method, .module = "Path", .name = "symlink", .output = .unit, .effects = fs, .params = &.{
