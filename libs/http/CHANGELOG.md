@@ -7,6 +7,7 @@ All notable changes to http are recorded here. The format follows
 
 ### Added
 
+- Streaming HTTP/1 responses expose the wire reason phrase in `ResponseHead.reason`.
 - `RequestOptions.handshake_timeout` gives TLS negotiation its own budget
   after the TCP connection opens. The TLS connector reports
   `error.HandshakeTimedOut` when that budget expires first.

@@ -267,6 +267,7 @@ pub const Client = struct {
         return .{
             .protocol = .h1,
             .status = head.status,
+            .reason = try self.arena.allocator().dupe(u8, head.reason),
             .headers = .{ .items = items },
         };
     }

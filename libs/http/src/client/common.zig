@@ -84,6 +84,7 @@ pub const Request = struct {
 pub const ResponseHead = struct {
     protocol: Protocol,
     status: Status,
+    reason: []const u8 = "",
     /// Client-owned snapshot, valid until `Body.close` or the next request.
     headers: Headers,
 };
