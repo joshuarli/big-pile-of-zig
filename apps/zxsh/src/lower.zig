@@ -2129,7 +2129,8 @@ const Lowerer = struct {
                 break :blk result;
             },
             .rest => |rest| blk: {
-                const rest_slot = try self.temp(irType(rest.ty));
+                const list_type = if (mode == .call) mode.call.callee.params[mode.call.callee.params.len - 1] else rest.ty;
+                const rest_slot = try self.temp(irType(list_type));
                 var has_spread = false;
                 for (positional[rest.start..]) |arg| if (arg.kind == .spread) {
                     has_spread = true;
@@ -2139,7 +2140,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .list_new, .a = rest_slot, .b = try self.list(&.{}) });
                     for (positional[rest.start..], given[rest.start..]) |arg, value| {
                         const piece = if (arg.kind == .spread) value else piece: {
-                            const single = try self.temp(irType(rest.ty));
+                            const single = try self.temp(irType(list_type));
                             try self.emit(.{ .op = .list_new, .a = single, .b = try self.list(&.{value}) });
                             break :piece single;
                         };
@@ -3598,7 +3599,7 @@ const Lowerer = struct {
                 const validation: ir.SpawnOperandCheck = if (index == 0) .command_splice else .argv_splice;
                 try self.emit(.{ .op = .spawn_operand_check, .a = items, .b = @intFromEnum(validation), .span = try self.span(word.span) });
                 try args.append(self.arena, items);
-            } else try args.append(self.arena, try self.argvWord(word));
+            } else try args.append(self.arena, if (cmd.kind == .run) try self.argvWord(word) else try self.wordText(word));
         }
         if (timeout) |slot| try args.append(self.arena, slot);
         if (accept) |slot| try args.append(self.arena, slot);
@@ -4334,7 +4335,7 @@ const Lowerer = struct {
                     const guard = try self.beginGuardedSelection(target, self.typeOf(e), x.target.span);
                     if (self.facts.table.desc(self.slots.items[guard.present]) == .map) {
                         const item = self.facts.table.desc(self.slots.items[guard.present]).map.value;
-                        const selected = try self.mapLookup(.map_index, guard.present, x.index, item, try self.span(e.span), false);
+                        const selected = try self.mapLookup(.map_index, guard.present, x.index, item, try self.span(e.span));
                         return self.finishGuardedSelection(guard, selected);
                     }
                     const item = self.facts.table.item(self.slots.items[guard.present]);
@@ -4346,8 +4347,7 @@ const Lowerer = struct {
                 if (self.facts.table.desc(self.slots.items[target]) == .map) {
                     const saved = try self.temp(self.slots.items[target]);
                     try self.copyInto(saved, target);
-                    const inferred = self.facts.table.desc(self.facts.types[x.target.id]) == .variable;
-                    return self.mapLookup(.map_index, saved, x.index, self.typeOf(e), try self.span(e.span), inferred and self.facts.table.desc(self.current_return) == .result);
+                    return self.mapLookup(.map_index, saved, x.index, self.typeOf(e), try self.span(e.span));
                 }
                 if (self.slots.items[target] == .erased_record) {
                     const saved = try self.temp(.erased_record);
@@ -4492,7 +4492,7 @@ const Lowerer = struct {
                 const value = try self.expr(x.value);
                 const dst = try self.temp(.bool);
                 if (self.facts.schema_type_tests.get(e.id)) |checked_type| {
-                    const checked = try self.requireSchema(value, checked_type, x.ty.span, e.span, true);
+                    const checked = try self.requireSchema(value, checked_type, .require, x.ty.span, e.span, true);
                     const failed = try self.temp(.bool);
                     try self.emit(.{ .op = .is_result_fail, .a = failed, .b = checked });
                     try self.emit(.{ .op = .not, .a = dst, .b = failed });
@@ -5117,7 +5117,7 @@ const Lowerer = struct {
                 const existing_slots = self.slots.items.len;
                 const receiver = try self.preserveRead(try self.expr(checked_receiver), existing_slots, !argumentsAssignmentFree(m.args, m.named));
                 if (self.facts.builtins[e.id] == .any_require) {
-                    return self.requireSchema(receiver, self.typeOf(e), e.span, e.span, true);
+                    return self.requireSchema(receiver, self.typeOf(e), ir.SchemaCheck.fromPolicy(ast.SchemaPolicy.fromMethod(m.name).?), e.span, e.span, true);
                 }
                 const erased_proc = self.facts.builtins[e.id] == .proc_call;
                 if (self.facts.builtins[e.id] == .pure_call or erased_proc) {
@@ -5170,7 +5170,7 @@ const Lowerer = struct {
                     return updated;
                 }
                 if (lookup_builtin == .map_get and self.facts.table.desc(self.slots.items[receiver]) != .list) {
-                    return self.mapLookup(.map_get, receiver, m.args[0], self.typeOf(e), try self.spanPair(e.span, e.span), false);
+                    return self.mapLookup(.map_get, receiver, m.args[0], self.typeOf(e), try self.spanPair(e.span, e.span));
                 }
                 if (lookup_builtin == .list_get or lookup_builtin == .map_get) {
                     const snapshot = try self.temp(self.slots.items[receiver]);
@@ -5534,7 +5534,7 @@ const Lowerer = struct {
                 if (inner.kind == .method and self.facts.builtins[inner.id] == .map_get) {
                     const receiver = try self.expr(inner.kind.method.receiver);
                     const lookup_span = try self.spanPair(inner.span, propagation_span);
-                    const result = try self.mapLookup(.map_get, receiver, inner.kind.method.args[0], self.typeOf(inner), lookup_span, false);
+                    const result = try self.mapLookup(.map_get, receiver, inner.kind.method.args[0], self.typeOf(inner), lookup_span);
                     const item = self.typeOf(e);
                     const boundary: u32 = if (self.recovery != null) 1 else ir.none;
                     if (item == .unit) {
@@ -5560,7 +5560,7 @@ const Lowerer = struct {
                 }
                 if (inner.kind == .method and self.facts.builtins[inner.id] == .any_require) {
                     const source = try self.expr(inner.kind.method.receiver);
-                    return self.requireSchema(source, self.typeOf(e), inner.span, propagation_span, false);
+                    return self.requireSchema(source, self.typeOf(e), ir.SchemaCheck.fromPolicy(ast.SchemaPolicy.fromMethod(inner.kind.method.name).?), inner.span, propagation_span, false);
                 }
                 if (inner.kind == .method and self.facts.builtins[inner.id] == .bytes_utf8) {
                     const source = try self.expr(inner.kind.method.receiver);
@@ -5912,7 +5912,7 @@ const Lowerer = struct {
         }
     }
 
-    fn requireSchema(self: *Lowerer, receiver: u32, ty: ir.Type, method_span: Span, use_span: Span, returns_result: bool) Error!u32 {
+    fn requireSchema(self: *Lowerer, receiver: u32, ty: ir.Type, mode: ir.SchemaCheck, method_span: Span, use_span: Span, returns_result: bool) Error!u32 {
         const view = self.facts.table.view();
         const failure = view.desc(self.slots.items[receiver]) == .failure or view.desc(self.slots.items[receiver]) == .error_family;
         const input = switch (self.slots.items[receiver]) {
@@ -5924,7 +5924,7 @@ const Lowerer = struct {
             },
         };
         const dst = try self.temp(ty);
-        try self.emit(.{ .op = .any_require, .a = dst, .b = input, .d = if (returns_result) ir.none else ir.schema_unwrapped, .span = try self.spanPair(method_span, use_span) });
+        try self.emit(.{ .op = .any_require, .a = dst, .b = input, .c = @intFromEnum(mode), .d = if (returns_result) ir.none else ir.schema_unwrapped, .span = try self.spanPair(method_span, use_span) });
         return dst;
     }
 
@@ -6006,13 +6006,14 @@ const Lowerer = struct {
         return converted;
     }
 
-    fn mapLookup(self: *Lowerer, op: ir.Op, receiver: u32, key_expr: *const ast.Expr, result_type: ir.Type, failure_spans: u32, propagate_validation: bool) Error!u32 {
+    fn mapLookup(self: *Lowerer, op: ir.Op, receiver: u32, key_expr: *const ast.Expr, result_type: ir.Type, failure_spans: u32) Error!u32 {
         var key = try self.expr(key_expr);
         const map = self.facts.table.desc(self.slots.items[receiver]).map;
         if (map.key == .uint and self.slots.items[key] == .int) {
             const converted = try self.temp(.uint);
-            const validation_span = if (propagate_validation) try self.spanPair(key_expr.span, key_expr.span) else try self.span(key_expr.span);
-            try self.emit(.{ .op = .require_uint_schema, .a = converted, .b = key, .c = @intFromBool(propagate_validation), .span = validation_span });
+            const mode = self.mapValidationMode(0);
+            const validation_span = if (mode != 0) try self.spanPair(key_expr.span, key_expr.span) else try self.span(key_expr.span);
+            try self.emit(.{ .op = .require_uint_schema, .a = converted, .b = key, .c = mode, .span = validation_span });
             key = converted;
         }
         const result = try self.temp(result_type);
@@ -6813,7 +6814,7 @@ const Lowerer = struct {
                 .ok => blk: {
                     const result = self.facts.table.desc(self.typeOf(pattern.value));
                     const ty = if (result == .result) result.result else result.typed_result.item;
-                    const extracted = try self.temp(ty);
+                    const extracted = if (self.facts.table.desc(ty) == .stream) capture.?.local else try self.temp(ty);
                     if (ty == .unit) try self.emit(.{ .op = .const_unit, .a = extracted }) else try self.emit(.{ .op = .result_value, .a = extracted, .b = value, .span = try self.span(pattern.value.span) });
                     break :blk extracted;
                 },
@@ -7049,6 +7050,7 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .jump });
                 break :test_schema skip;
             } else if (dynamic_type) |ty| test_type: {
+                if (dst != ir.none and index + 1 == match.arms.len and self.facts.table.view().isUnion(subject_type)) break :test_type null;
                 const matches = try self.temp(.bool);
                 try self.emit(.{ .op = .is_type, .a = matches, .b = subject, .c = @intFromEnum(ty) });
                 const test_at = self.here();
@@ -7183,7 +7185,9 @@ const Lowerer = struct {
             if (self.facts.scalar_match_bindings.get(arm)) |ref| {
                 const bound = if (dynamic_type) |ty| narrowed: {
                     const slot = try self.temp(ty);
-                    if (schema_match) |checked| {
+                    if (self.facts.table.view().isUnion(subject_type)) {
+                        try self.emit(.{ .op = .unwrap, .a = slot, .b = subject, .span = try self.span(arm.type_pattern.?.span) });
+                    } else if (schema_match) |checked| {
                         try self.emit(.{ .op = .result_value, .a = slot, .b = checked, .span = try self.spanPair(arm.type_pattern.?.span, match.subject.span) });
                     } else {
                         try self.emit(.{ .op = .any_require, .a = slot, .b = subject, .span = try self.spanPair(arm.type_pattern.?.span, match.subject.span) });
@@ -7398,13 +7402,17 @@ const Lowerer = struct {
         try self.copyInto(dst, source);
     }
 
+    fn mapValidationMode(self: *Lowerer, fatal: u32) u32 {
+        if (self.recovery != null) return 2;
+        if (self.active_default_return == null and self.facts.table.desc(self.current_return) == .result) return 1;
+        return fatal;
+    }
     fn membershipNeedle(self: *Lowerer, needle: u32, container: *const ast.Expr, at: Span) Error!u32 {
         if (self.slots.items[needle] != .int) return needle;
         const desc = self.facts.table.desc(self.typeOf(container));
         if (desc != .map or desc.map.key != .uint) return needle;
         const converted = try self.temp(.uint);
-        const returns_result = self.active_default_return == null and self.facts.table.desc(self.current_return) == .result;
-        const mode: u32 = if (self.recovery != null) 2 else if (returns_result) 1 else 3;
+        const mode = self.mapValidationMode(3);
         const where = if (mode == 3) try self.span(at) else try self.spanPair(at, at);
         try self.emit(.{ .op = .require_uint_schema, .a = converted, .b = needle, .c = mode, .span = where });
         return converted;

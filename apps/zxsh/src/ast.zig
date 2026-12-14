@@ -4,6 +4,19 @@
 const std = @import("std");
 const Span = @import("source.zig").Span;
 
+pub const SchemaPolicy = enum(u32) {
+    preserve,
+    exact,
+    stripped,
+
+    pub fn fromMethod(name: []const u8) ?SchemaPolicy {
+        if (std.mem.eql(u8, name, "require")) return .preserve;
+        if (std.mem.eql(u8, name, "require_exact")) return .exact;
+        if (std.mem.eql(u8, name, "require_stripped")) return .stripped;
+        return null;
+    }
+};
+
 pub const TypeExpr = struct {
     name: []const u8,
     span: Span,

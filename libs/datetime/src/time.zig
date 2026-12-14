@@ -35,6 +35,10 @@ pub fn format(alloc: std.mem.Allocator, epoch_ns: i64, fmt: []const u8, utc: boo
     return host.format(alloc, epoch_ns, fmt, utc);
 }
 
+pub fn formatMillis(alloc: std.mem.Allocator, epoch_ms: i64, fmt: []const u8, utc: bool) Error![]u8 {
+    return host.formatMillis(alloc, epoch_ms, fmt, utc);
+}
+
 pub fn clockResolution() Error!i64 {
     return host.clockResolution();
 }

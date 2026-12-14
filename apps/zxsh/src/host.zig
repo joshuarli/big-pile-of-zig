@@ -67,12 +67,21 @@ pub const Call = enum(u32) {
     path_remove_dir,
     path_unlink,
     path_touch,
+    path_write_lines,
     path_relative_to,
     path_components,
     root_read_bytes,
     root_mkdir,
     root_symlink,
     root_readlink,
+    root_chmod,
+    root_remove,
+    root_rename,
+    root_stat,
+    root_read_regular,
+    root_write_atomic,
+    root_children,
+    root_filesystem_stats,
     path_hardlink,
     path_glob,
     path_rglob,
@@ -488,6 +497,8 @@ pub const Call = enum(u32) {
     codec_read,
     codec_write,
     codec_formats,
+    bytes_split,
+    time_format_ms,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -699,7 +710,7 @@ pub const Param = struct {
 
 const codec_sequence = @import("host_codec_sequence.zig");
 
-pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, diff_result, patch_result, record, codec_formats, codec_sequence };
+pub const Output = enum { unit, int, float, bool, path, bytes, str, duration, measured_command, str_list, bytes_list, fs_root, fs_lock, stat, regular_file, root_children, root_filesystem_stats, metadata, fd_status, tty_attrs, env_entries, uname, path_limits, data_ranges, copy_tree, copy_file, temp_file, mount, mounts, statvfs, regex_matches, directory_entries, dns_records, dns_hosts, optional_path, archive_entries, ssh_session, ssh_sessions, ssh_info, ssh_certainty, ssh_exec, net_response, net_transfer, test_calls, calendar, net_job, net_responses, net_transfers, net_pool, regex, regex_found, regex_captures, user_record, group_record, unix_id, int_list, path_list, bytes_comparison, process_status, linux_file_attrs, linux_partition_table, linux_semaphore_element, linux_sample, linux_open_files, linux_namespaces, linux_privileges, uint, linux_storage_candidates, linux_block_signatures, linux_blockdev_info, linux_uevent_stream, linux_block_devices, linux_rfkill_list, linux_loop_list, linux_blkid, linux_fsck, linux_sg_io, linux_ata_result, linux_ata_smart_status, linux_nvme_command, linux_received_message, linux_netlink_messages, linux_netlink_ack, linux_network_dump, linux_net_constants, linux_socket_address, linux_accepted_socket, bytes_copy, digest, hash_checksum, checksum_line, system_memory, system_os_release, system_execution_units, signals, process_spawned, locale_numeric, locale_time, long_double_parsed, long_double_formatted, rlimit, rlimits, process_scheduler, process_scheduler_range, process_io_priority, env_list, env_path_entries, cli_tokens, linux_meminfo, linux_modules, linux_dmesg, linux_disk_usage, linux_modinfo, linux_module_plan, unix_load_average, unix_utmp_records, poll_entries, unix_child, unix_logged, optional_status, unix_pty, unix_window_size, unix_tty_table, any, elf_info, mime_info, mime_parse, diff_result, patch_result, record, codec_formats, codec_sequence };
 
 /// Where a call is written: `module.name(...)`, `Path.name(...)`, or as a
 /// method of a Path value, which is then the first operand.
@@ -822,6 +833,41 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "path", .arg = .rel_path, .labeled = true },
         .{ .name = "parents", .arg = .bool, .optional = true },
         .{ .name = "overwrite", .arg = .bool, .optional = true },
+    } },
+    .root_children = .{ .owner = .root_method, .module = "FsRoot", .name = "children", .output = .root_children, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .rel_path },
+        .{ .name = "max_entries", .arg = .int, .optional = true },
+        .{ .name = "ordered", .arg = .bool, .optional = true },
+    } },
+    .root_filesystem_stats = .{ .owner = .root_method, .module = "FsRoot", .name = "filesystem_stats", .output = .root_filesystem_stats, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .rel_path },
+    } },
+    .root_stat = .{ .owner = .root_method, .module = "FsRoot", .name = "stat", .output = .stat, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .rel_path },
+        .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
+    } },
+    .root_read_regular = .{ .owner = .root_method, .module = "FsRoot", .name = "read_regular", .output = .regular_file, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .rel_path },
+        .{ .name = "max_bytes", .arg = .int, .optional = true },
+    } },
+    .root_write_atomic = .{ .owner = .root_method, .module = "FsRoot", .name = "write_atomic", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .rel_path },
+        .{ .name = "data", .arg = .text_or_bytes },
+        .{ .name = "mode", .arg = .int, .optional = true },
+        .{ .name = "replace", .arg = .str, .optional = true },
+    } },
+    .root_chmod = .{ .owner = .root_method, .module = "FsRoot", .name = "chmod", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .rel_path },
+        .{ .name = "mode", .arg = .int },
+    } },
+    .root_remove = .{ .owner = .root_method, .module = "FsRoot", .name = "remove", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "path", .arg = .rel_path },
+        .{ .name = "dir", .arg = .bool, .optional = true },
+    } },
+    .root_rename = .{ .owner = .root_method, .module = "FsRoot", .name = "rename", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "from", .arg = .rel_path, .labeled = true },
+        .{ .name = "to", .arg = .rel_path, .labeled = true },
+        .{ .name = "replace", .arg = .bool, .optional = true },
     } },
     .root_readlink = .{ .owner = .root_method, .module = "FsRoot", .name = "readlink", .output = .path, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .rel_path },
@@ -991,6 +1037,9 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "pattern", .arg = .str },
     } },
     .path_remove_dir = .{ .owner = .path_method, .module = "Path", .name = "remove_dir", .output = .unit, .effects = fs, .params = &.{} },
+    .path_write_lines = .{ .owner = .path_method, .module = "Path", .name = "write_lines", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "lines", .arg = .str_list },
+    } },
     .path_unlink = .{ .owner = .path_method, .module = "Path", .name = "unlink", .output = .unit, .effects = fs, .params = &.{} },
     .path_touch = .{ .owner = .path_method, .module = "Path", .name = "touch", .output = .unit, .effects = fs, .params = &.{
         .{ .name = "create", .arg = .bool, .optional = true },
@@ -1527,6 +1576,9 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "size", .arg = .int },
     } },
     .bytes_lower = .{ .owner = .bytes_method, .module = "Bytes", .name = "lower", .output = .bytes, .fallible = false, .effects = &.{}, .params = &.{} },
+    .bytes_split = .{ .owner = .bytes_method, .module = "Bytes", .name = "split", .output = .bytes_list, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "separator", .arg = .bytes },
+    } },
     .bytes_zero = .{ .owner = .module, .module = "bytes", .name = "zero", .output = .bytes, .effects = &.{}, .params = &.{
         .{ .name = "length", .arg = .int },
     } },
@@ -1576,6 +1628,11 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     } },
     .time_format = .{ .owner = .module, .module = "time", .name = "format", .output = .str, .effects = &.{.time}, .params = &.{
         .{ .name = "epoch_ns", .arg = .int },
+        .{ .name = "format", .arg = .str },
+        .{ .name = "utc", .arg = .bool, .optional = true },
+    } },
+    .time_format_ms = .{ .owner = .module, .module = "time", .name = "format_ms", .output = .str, .effects = &.{.time}, .params = &.{
+        .{ .name = "epoch_ms", .arg = .int },
         .{ .name = "format", .arg = .str },
         .{ .name = "utc", .arg = .bool, .optional = true },
     } },
@@ -2935,6 +2992,36 @@ pub const data_range_fields = [_]ShapeField{
     .{ .name = "offset", .item = .int },
 };
 
+const root_children_fields = [_]ShapeField{
+    .{ .name = "children", .item = .rel_path, .wrap = .list },
+    .{ .name = "enumeration_succeeded", .item = .bool },
+    .{ .name = "errno", .item = .int, .wrap = .optional },
+    .{ .name = "error_kind", .item = .str, .wrap = .optional },
+    .{ .name = "state", .item = .str },
+};
+
+const root_filesystem_fields = [_]ShapeField{
+    .{ .name = "available_bytes", .item = .int, .wrap = .optional },
+    .{ .name = "block_size_bytes", .item = .int, .wrap = .optional },
+    .{ .name = "errno", .item = .int, .wrap = .optional },
+    .{ .name = "error_kind", .item = .str, .wrap = .optional },
+    .{ .name = "state", .item = .str },
+    .{ .name = "total_bytes", .item = .int, .wrap = .optional },
+    .{ .name = "used_bytes", .item = .int, .wrap = .optional },
+};
+
+const regular_fields = [_]ShapeField{
+    .{ .name = "data", .item = .bytes },
+    .{ .name = "dev", .item = .int },
+    .{ .name = "gid", .item = .int },
+    .{ .name = "ino", .item = .int },
+    .{ .name = "kind", .item = .str },
+    .{ .name = "mode", .item = .int },
+    .{ .name = "nlink", .item = .int },
+    .{ .name = "size", .item = .int },
+    .{ .name = "uid", .item = .int },
+};
+
 pub const stat_fields = [_]ShapeField{
     .{ .name = "atime_ns", .item = .int },
     .{ .name = "birth_ns", .item = .int, .wrap = .optional },
@@ -3244,6 +3331,10 @@ const linux_records = [_]struct { name: []const u8, fields: []const ShapeField }
 };
 
 pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!?types.Type {
+    if (std.mem.eql(u8, name, "UnixUtmp")) {
+        const record = try shapeType(&unix_utmp_fields, table, arena);
+        return record;
+    }
     if (std.mem.eql(u8, name, "UnixTtyAttrs")) {
         const record = try shapeType(&tty_attrs_fields, table, arena);
         return record;
@@ -3337,6 +3428,9 @@ pub fn outputType(output: Output, table: *types.Table, arena: std.mem.Allocator)
         .hash_checksum => shapeType(&hash_checksum_fields, table, arena),
         .checksum_line => shapeType(&checksum_line_fields, table, arena),
         .stat => shapeType(&stat_fields, table, arena),
+        .regular_file => shapeType(&regular_fields, table, arena),
+        .root_children => shapeType(&root_children_fields, table, arena),
+        .root_filesystem_stats => shapeType(&root_filesystem_fields, table, arena),
         .metadata => fs_root_contract.record(fs_root_contract.MetadataField, table, arena),
         .fd_status => shapeType(&fd_status_fields, table, arena),
         .tty_attrs => shapeType(&tty_attrs_fields, table, arena),
@@ -3467,6 +3561,9 @@ pub fn matchesOutput(output: Output, view: types.RuntimeView, ty: types.Type) bo
         .hash_checksum => matchesShape(&hash_checksum_fields, view, ty),
         .checksum_line => matchesShape(&checksum_line_fields, view, ty),
         .stat => matchesShape(&stat_fields, view, ty),
+        .regular_file => matchesShape(&regular_fields, view, ty),
+        .root_children => matchesShape(&root_children_fields, view, ty),
+        .root_filesystem_stats => matchesShape(&root_filesystem_fields, view, ty),
         .metadata => fs_root_contract.matchesRecord(fs_root_contract.MetadataField, view, ty),
         .fd_status => matchesShape(&fd_status_fields, view, ty),
         .tty_attrs => matchesShape(&tty_attrs_fields, view, ty),

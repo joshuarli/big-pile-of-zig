@@ -172,11 +172,14 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
             },
             .host_call => switch (std.enums.fromInt(host.Call, inst.c) orelse return false) {
                 .fs_lock, .fs_unlock, .bytes_squeeze, .regex_replace, .system_long_double_precision,
-                .bytes_chunks, .bytes_lower, .bytes_zero, .bytes_unpack_float, .bytes_pack_le, .bytes_pack_be, .bytes_unpack_le, .bytes_repeat_prefix_count, .bytes_human, .bytes_zero_at, .bytes_resize, .bytes_copy, .bytes_copy_file, .hash_md5, .hash_sha1, .hash_sha256, .hash_sha512, .hash_md5_file, .hash_sha1_file, .hash_sha256_file, .hash_sha512_file, .bytes_md5, .bytes_sha1, .bytes_sha256, .bytes_sha512, .digest_hex, .digest_base64, .hash_crc32, .hash_crc32c, .hash_digest_file, .hash_digest_stdin, .hash_checksum, .hash_checksum_stdin, .hash_parse_check_line, .hash_verify_md5, .hash_verify_sha1, .hash_verify_sha256, .hash_verify_sha512, .float_abs, .float_floor, .float_round, .str_words, .float_log, .regex_find_bytes, .regex_compile, .regex_find, .regex_captures_bytes, .regex_captures_host_bytes, .net_validate_root_bundle,
+                .bytes_chunks, .bytes_split, .bytes_lower, .bytes_zero, .bytes_unpack_float, .bytes_pack_le, .bytes_pack_be, .bytes_unpack_le, .bytes_repeat_prefix_count, .bytes_human, .bytes_zero_at, .bytes_resize, .bytes_copy, .bytes_copy_file, .hash_md5, .hash_sha1, .hash_sha256, .hash_sha512, .hash_md5_file, .hash_sha1_file, .hash_sha256_file, .hash_sha512_file, .bytes_md5, .bytes_sha1, .bytes_sha256, .bytes_sha512, .digest_hex, .digest_base64, .hash_crc32, .hash_crc32c, .hash_digest_file, .hash_digest_stdin, .hash_checksum, .hash_checksum_stdin, .hash_parse_check_line, .hash_verify_md5, .hash_verify_sha1, .hash_verify_sha256, .hash_verify_sha512, .float_abs, .float_floor, .float_round, .str_words, .float_log, .regex_find_bytes, .regex_compile, .regex_find, .regex_captures_bytes, .regex_captures_host_bytes, .net_validate_root_bundle,
                 .fs_stat, .root_close, .root_path, .root_exists, .root_open_root, .root_read_text, .root_write, .fs_link, .fs_mkfifo,
-                .path_parse_bytes, .path_metadata, .path_is_file, .path_is_symlink, .path_readlink, .path_symlink, .path_chmod, .path_remove, .path_rename, .path_truncate, .path_copy,
+                .path_parse_bytes, .path_metadata, .path_is_file, .path_is_symlink, .path_readlink, .path_symlink, .path_chmod, .path_remove, .path_rename, .path_truncate, .path_copy, .path_write_lines,
                 .path_remove_dir, .path_unlink, .path_touch, .path_relative_to, .path_components, .path_hardlink, .path_glob, .path_rglob, .root_read_bytes, .root_mkdir, .root_symlink, .root_readlink, .bytes_compare, .bytes_strings, .float_sqrt,
-                .bytes_read_at, .bytes_write_at, .env_entries, .env_bool, .process_which, .system_uname, .io_flush_stderr, .time_format, .time_monotonic, .time_to_calendar, .time_seconds, .time_from_calendar, .float_format,
+                .root_chmod, .root_remove, .root_rename,
+                .root_stat, .root_read_regular, .root_write_atomic,
+                .root_children, .root_filesystem_stats,
+                .bytes_read_at, .bytes_write_at, .env_entries, .env_bool, .process_which, .system_uname, .io_flush_stderr, .time_format, .time_format_ms, .time_monotonic, .time_to_calendar, .time_seconds, .time_from_calendar, .float_format,
                 .fs_children, .fs_files, .fs_walk, .fs_set_times, .path_ext, .process_argv_words, .status_signal_number,
                 .compression_transform, .compression_gzip_name, .archive_compress, .archive_decompress, .archive_decompress_bytes, .archive_list, .archive_create,
                 .ssh_connect, .ssh_connect_all, .ssh_info, .ssh_close, .ssh_certainty, .ssh_exec, .fs_tempdir, .net_start, .net_job_wait, .net_job_cancel, .test_mock => {},
@@ -600,12 +603,12 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
         }
         for (contract.methods, 0..) |method, i| {
             if (method.kind != .pure) return at("module contract method is not supported");
-            if (method.ret != .int and method.ret != .str and method.ret != .bool) return at("module contract return type is invalid");
+            if (table.moduleCallType(method.ret) == null) return at("module contract return type is invalid");
             if (method.params.len != method.parameter_names.len or method.params.len != method.parameter_defaults.len or method.params.len != method.parameter_rest.len) return at("module contract parameter count mismatch");
             if (method.effects) |effects| if (effects & 0x80 != 0) return at("module contract has unknown effects");
             for (contract.methods[0..i]) |previous| if (std.mem.eql(u8, previous.name, method.name)) return at("duplicate module contract method");
             for (method.params, 0..) |ty, param| {
-                if (ty != .int and ty != .str and ty != .bool) return at("module contract parameter type is invalid");
+                if (table.moduleCallType(ty) == null) return at("module contract parameter type is invalid");
                 if (method.parameter_rest[param]) return at("module contract rest parameters are not supported");
                 for (method.parameter_names[0..param]) |previous| if (std.mem.eql(u8, previous, method.parameter_names[param])) return at("duplicate module contract parameter");
             }
@@ -1984,7 +1987,9 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const member: ir.Type = @enumFromInt(inst.c);
             if (!s.table().valid(member) or s.table().desc(member) == .nonempty) return "bad is_type member";
             const module_test = from == .any and s.table().desc(member) == .module_handle;
-            if (!module_test and (s.table().isOpaqueReference(member) or module_references[@intFromEnum(member)]) or nominal_references[@intFromEnum(member)]) return "bad is_type member";
+            const nominal_member = s.table().isUnion(from) and s.table().nominal(member) != null;
+            if ((!module_test and (s.table().isOpaqueReference(member) or module_references[@intFromEnum(member)])) or
+                (nominal_references[@intFromEnum(member)] and !nominal_member)) return "bad is_type member";
             switch (s.table().desc(from)) {
                 .@"union" => |members| if (std.mem.indexOfScalar(ir.Type, members, member) == null) return "is_type tests for a type that is not a member",
                 .failure => if (s.table().desc(member) != .error_family) return "bad is_type member",

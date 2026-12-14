@@ -13,6 +13,7 @@ pub const types = struct {
     pub const View = source.RuntimeView;
 };
 pub const Type = types.Type;
+pub const SchemaPolicy = @import("ast.zig").SchemaPolicy;
 
 pub const none: u32 = std.math.maxInt(u32);
 pub const main_call_arity: u32 = 1 << 31;
@@ -541,7 +542,28 @@ pub const ProcessCall = enum(u32) { pid, cancel, kill, kill_group, current_pid, 
 pub const process_signal_given: u32 = 1;
 pub const process_grace_given: u32 = 2;
 
-pub const SchemaCheck = enum(u32) { require, type_pattern };
+pub const SchemaCheck = enum(u32) {
+    require = 0,
+    type_pattern = 1,
+    require_exact = 2,
+    require_stripped = 3,
+
+    pub fn fromPolicy(policy: SchemaPolicy) SchemaCheck {
+        return switch (policy) {
+            .preserve => .require,
+            .exact => .require_exact,
+            .stripped => .require_stripped,
+        };
+    }
+
+    pub fn unknownFields(self: SchemaCheck) SchemaPolicy {
+        return switch (self) {
+            .require, .type_pattern => .preserve,
+            .require_exact => .exact,
+            .require_stripped => .stripped,
+        };
+    }
+};
 pub const schema_unwrapped: u32 = 0;
 
 pub const Inst = struct {

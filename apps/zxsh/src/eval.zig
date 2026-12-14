@@ -319,7 +319,15 @@ pub fn writeInvocationRecords(arena: std.mem.Allocator, io: std.Io, root: []cons
     var json: std.Io.Writer.Allocating = .init(arena);
     try std.json.Stringify.value(records, .{}, &json.writer);
     const path = try std.fs.path.join(arena, &.{ root, "zxsh-invocations.json" });
-    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = json.written() });
+    const cwd = std.Io.Dir.cwd();
+    const options: std.Io.Dir.WriteFileOptions = .{ .sub_path = path, .data = json.written() };
+    cwd.writeFile(io, options) catch |err| switch (err) {
+        error.FileNotFound => {
+            try cwd.createDir(io, root, .fromMode(0o700));
+            try cwd.writeFile(io, options);
+        },
+        else => return err,
+    };
 }
 
 pub const ScriptHost = struct {
@@ -2265,6 +2273,7 @@ const Machine = struct {
     /// Reuse one released success box for the next result.
     spare_success: ?*ResultSuccess = null,
     legacy_matches: std.StringHashMapUnmanaged(?bool) = .empty,
+    regex_search: ?*RegexSearch = null,
     net_runtime: ?*net_transport.Transport = null,
     test_mocks: test_mock.Registry(Slot) = .{},
     net_jobs: NetJobs = .{},
@@ -2324,6 +2333,7 @@ const Machine = struct {
         var legacy_keys = self.legacy_matches.keyIterator();
         while (legacy_keys.next()) |key| self.heap.free(key.*);
         self.legacy_matches.deinit(self.heap);
+        self.clearRegexSearch();
         if (self.net_runtime) |transport| transport.destroy();
         self.test_mocks.deinit(self.heap, self, release);
         self.* = undefined;
@@ -4825,24 +4835,52 @@ const Machine = struct {
         return value;
     }
 
+    const RegexSearch = struct {
+        pattern: []const u8,
+        compiled: regex.Regex,
+        cache: regex.Cache,
+    };
+
+    fn clearRegexSearch(self: *Machine) void {
+        const previous = self.regex_search orelse return;
+        self.regex_search = null;
+        previous.cache.deinit();
+        previous.compiled.deinit();
+        self.heap.free(previous.pattern);
+        self.heap.destroy(previous);
+    }
+
+    fn cachedRegexSearch(self: *Machine, pattern: []const u8, span: u32) (Error || error{Failed})!*RegexSearch {
+        if (self.regex_search) |previous| {
+            if (std.mem.eql(u8, previous.pattern, pattern)) return previous;
+        }
+        self.clearRegexSearch();
+        const search = try self.heap.create(RegexSearch);
+        errdefer self.heap.destroy(search);
+        search.pattern = try self.heap.dupe(u8, pattern);
+        errdefer self.heap.free(search.pattern);
+        search.compiled = regex.Regex.compile(self.heap, search.pattern, .{}) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Invalid, error.Unsupported, error.TooLarge => return self.propagate("RegexError", "could not compile regular expression", span),
+        };
+        errdefer search.compiled.deinit();
+        search.cache = try search.compiled.cache(self.heap);
+        self.regex_search = search;
+        return search;
+    }
+
     fn regexSearch(self: *Machine, op: enum { matches, captures }, pattern: []const u8, text: []const u8, span: u32) (Error || error{Failed})!Slot {
         if (op == .matches) {
             if (try self.legacyRegexMatch(pattern, text)) |found| return .{ .boolean = found };
         }
-        var compiled = regex.Regex.compile(self.heap, pattern, .{}) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            error.Invalid, error.Unsupported, error.TooLarge => return self.propagate("RegexError", "could not compile regular expression", span),
-        };
-        defer compiled.deinit();
-        var cache = try compiled.cache(self.heap);
-        defer cache.deinit();
+        const search = try self.cachedRegexSearch(pattern, span);
         if (op == .matches) {
-            const found = compiled.isMatch(&cache, text) catch return self.propagate("RegexError", "regular expression input is too large", span);
+            const found = search.compiled.isMatch(&search.cache, text) catch return self.propagate("RegexError", "regular expression input is too large", span);
             return .{ .boolean = found };
         }
-        const groups = try self.heap.alloc(?regex.Span, compiled.captureCount());
+        const groups = try self.heap.alloc(?regex.Span, search.compiled.captureCount());
         defer self.heap.free(groups);
-        const found = compiled.captures(&cache, text, groups) catch return self.propagate("RegexError", "regular expression input is too large", span);
+        const found = search.compiled.captures(&search.cache, text, groups) catch return self.propagate("RegexError", "regular expression input is too large", span);
         const list = try self.newList(&.{}, if (found) groups.len else 0);
         errdefer self.release(.{ .list = list });
         if (found) for (groups) |group| {
@@ -5785,7 +5823,7 @@ const Machine = struct {
         };
     }
 
-    fn makeRootDirs(self: *Machine, root_fd: std.posix.fd_t, path: []const u8, mode: std.posix.mode_t, kind: []const u8, span: u32) Error!?Slot {
+    fn makeRootDirs(self: *Machine, root_fd: std.posix.fd_t, path: []const u8, mode: ?std.posix.mode_t, kind: []const u8, span: u32) Error!?Slot {
         var end: usize = 0;
         while (end < path.len) {
             end = if (std.mem.indexOfScalarPos(u8, path, end + 1, '/')) |slash| slash else path.len;
@@ -5813,9 +5851,10 @@ const Machine = struct {
     /// mkdirat applies the umask and drops the setgid and sticky bits on some
     /// systems, so the created directory gets the exact requested mode, as in
     /// Rust XSH.
-    fn makeDirWithMode(parent: std.posix.fd_t, name: [*:0]const u8, mode: std.posix.mode_t) std.posix.E {
-        const created = std.posix.errno(std.c.mkdirat(parent, name, mode));
+    fn makeDirWithMode(parent: std.posix.fd_t, name: [*:0]const u8, requested_mode: ?std.posix.mode_t) std.posix.E {
+        const created = std.posix.errno(std.c.mkdirat(parent, name, requested_mode orelse 0o777));
         if (created != .SUCCESS) return created;
+        const mode = requested_mode orelse return .SUCCESS;
         const fd = std.c.openat(parent, name, .{ .ACCMODE = .RDONLY, .DIRECTORY = true, .NOFOLLOW = true, .CLOEXEC = true });
         if (fd < 0) return std.posix.errno(fd);
         defer _ = std.c.close(fd);
@@ -5827,9 +5866,10 @@ const Machine = struct {
             .root_mkdir => {
                 const kind = "fs-root-mkdir";
                 const path = args.path(1);
-                const raw_mode = args.optionalInt(2) orelse 0o777;
-                if (raw_mode < 0 or raw_mode > 0o7777) return self.failureValue("mode is out of range", kind, span);
-                const mode: std.posix.mode_t = @intCast(raw_mode);
+                const mode: ?std.posix.mode_t = if (args.optionalInt(2)) |raw_mode| blk: {
+                    if (raw_mode < 0 or raw_mode > 0o7777) return self.failureValue("mode is out of range", kind, span);
+                    break :blk @intCast(raw_mode);
+                } else null;
                 if (args.flag(3, false)) {
                     if (try self.makeRootDirs(root_fd, path, mode, kind, span)) |failure| return failure;
                     return .{ .result_ok = null };
@@ -5846,7 +5886,7 @@ const Machine = struct {
                 const target = std.posix.toPosixPath(args.path(1)) catch return self.hostFailure(kind, null, .NAMETOOLONG, span);
                 const path = args.path(2);
                 if (args.flag(3, true)) if (rootLeaf(path)) |leaf| if (!std.mem.eql(u8, leaf.parent, ".")) {
-                    if (try self.makeRootDirs(root_fd, leaf.parent, 0o777, kind, span)) |failure| return failure;
+                    if (try self.makeRootDirs(root_fd, leaf.parent, null, kind, span)) |failure| return failure;
                 };
                 const entry = switch (try self.openRootEntry(root_fd, path, kind, span)) {
                     .failure => |failure| return failure,
@@ -5880,7 +5920,184 @@ const Machine = struct {
         }
     }
 
-    fn rootedHostCall(self: *Machine, call: host_api.Call, args: HostOperands, span: u32) Error!Slot {
+    fn rootOpenFailure(self: *Machine, err: anyerror) Error!RootObservationError {
+        const detail = try fileErrorDetail(self.arena, err);
+        if (detail.errno) |code| return .{ .errno = @enumFromInt(code) };
+        return .invalid_path;
+    }
+
+    fn rootedChildren(self: *Machine, root: Root, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
+        const maximum = 65536;
+        const requested = args.optionalInt(2) orelse maximum;
+        if (requested < 0 or requested > maximum) return self.failureValue("max_entries must be between 0 and 65536", "fs-root-children", span);
+        const limit: usize = @intCast(requested);
+        const path = args.path(1);
+        var children: std.ArrayList(Slot) = .empty;
+        defer {
+            for (children.items) |item| self.release(item);
+            children.deinit(self.heap);
+        }
+        var truncated = false;
+        const failure: ?RootObservationError = scan: {
+            const fd = rootfs.confine.open(root.fd, path, .dir, 0, false) catch |err| break :scan try self.rootOpenFailure(err);
+            const handle = std.c.fdopendir(fd) orelse {
+                const code: std.posix.E = @enumFromInt(std.c._errno().*);
+                _ = std.c.close(fd);
+                break :scan .{ .errno = code };
+            };
+            defer _ = std.c.closedir(handle);
+            while (true) {
+                try self.checkTestDeadline();
+                std.c._errno().* = 0;
+                const entry = std.c.readdir(handle) orelse {
+                    const code: std.posix.E = @enumFromInt(std.c._errno().*);
+                    if (code != .SUCCESS) break :scan .{ .errno = code };
+                    break;
+                };
+                const name = std.mem.sliceTo(&entry.name, 0);
+                if (std.mem.eql(u8, name, ".") or std.mem.eql(u8, name, "..")) continue;
+                if (children.items.len == maximum) {
+                    truncated = true;
+                    break;
+                }
+                try children.ensureUnusedCapacity(self.heap, 1);
+                const child = if (std.mem.eql(u8, path, ".")) try self.heap.dupe(u8, name) else try std.fs.path.join(self.heap, &.{ path, name });
+                children.appendAssumeCapacity(try self.ownPath(child));
+            }
+            break :scan null;
+        };
+        if (args.flag(3, true)) std.mem.sort(Slot, children.items, {}, struct {
+            fn less(_: void, a: Slot, b: Slot) bool {
+                return std.mem.lessThan(u8, a.path.bytes, b.path.bytes);
+            }
+        }.less);
+        truncated = truncated or children.items.len > limit;
+        const count = if (failure != null) children.items.len else @min(children.items.len, limit);
+        const list: Slot = .{ .list = try self.newList(&.{children.items[0..count]}, 0) };
+        defer self.release(list);
+        return self.rootObservationRecord(result_type, &.{
+            list, .{ .boolean = failure == null and !truncated }, rootObservationErrno(failure),
+            if (failure) |problem| staticText(problem.kind()) else .none,
+            staticText(if (failure) |problem| problem.state() else if (truncated) "truncated" else "complete"),
+        });
+    }
+
+    fn rootStatsFailure(self: *Machine, result_type: ir.Type, state: []const u8, kind: []const u8, failure: ?RootObservationError) Error!Slot {
+        return self.rootObservationRecord(result_type, &.{ .none, .none, rootObservationErrno(failure), staticText(kind), staticText(state), .none, .none });
+    }
+
+    fn rootedFilesystemStats(self: *Machine, root: Root, path: []const u8, result_type: ir.Type) Error!Slot {
+        const fd = rootfs.confine.open(root.fd, path, .stat, 0, false) catch |err| {
+            const failure = try self.rootOpenFailure(err);
+            return self.rootStatsFailure(result_type, failure.state(), failure.kind(), failure);
+        };
+        defer _ = std.c.close(fd);
+        var stats: StatVfs = undefined;
+        if (fstatvfs(fd, &stats) != 0) {
+            const failure: RootObservationError = .{ .errno = std.posix.errno(-1) };
+            return self.rootStatsFailure(result_type, failure.state(), failure.kind(), failure);
+        }
+        const block: u128 = if (stats.f_frsize == 0) stats.f_bsize else stats.f_frsize;
+        if (block == 0) return self.rootStatsFailure(result_type, "malformed", "invalid_block_size", null);
+        if (stats.f_bfree > stats.f_blocks) return self.rootStatsFailure(result_type, "malformed", "free_blocks_exceed_total_blocks", null);
+        const total = block * stats.f_blocks;
+        const available = block * stats.f_bavail;
+        if (@max(total, available, block) > std.math.maxInt(i64)) return self.rootStatsFailure(result_type, "range_failure", "counter_out_of_range", null);
+        return self.rootObservationRecord(result_type, &.{
+            .{ .int = @intCast(available) }, .{ .int = @intCast(block) }, .none, .none, staticText("observed"),
+            .{ .int = @intCast(total) }, .{ .int = @intCast(total - block * stats.f_bfree) },
+        });
+    }
+
+    fn rootedWriteAtomic(self: *Machine, root: Root, args: HostOperands, span: u32) Error!Slot {
+        const io = self.host.io;
+        const kind = "fs-root-write";
+        const mode = args.optionalInt(3);
+        const policy = if (args.get(4)) |value| value.str.bytes else "any";
+        const regular = std.mem.eql(u8, policy, "regular_or_absent");
+        if (!regular and !std.mem.eql(u8, policy, "any")) {
+            const message = try std.fmt.allocPrint(self.arena, "replace must be \"any\" or \"regular_or_absent\", found \"{s}\"", .{policy});
+            return self.failureValue(message, kind, span);
+        }
+        if (mode) |m| if (m < 0 or m > 0o7777) return self.failureValue("mode is out of range", "fs.root_write_atomic", span);
+        const scoped = root.parent(io, args.path(1), false) catch |err| return self.rootFileFailure(kind, err, span);
+        defer scoped.close(io);
+        var file = scoped.dir.createFileAtomic(io, scoped.name, .{
+            .replace = true,
+            .permissions = if (mode) |m| .fromMode(@intCast(m)) else .default_file,
+        }) catch |err| return self.rootFileFailure(kind, err, span);
+        defer file.deinit(io);
+        file.file.writeStreamingAll(io, textBytes(args.get(2).?)) catch |err| return self.rootFileFailure(kind, err, span);
+        if (mode) |m| {
+            const code = std.posix.errno(std.c.fchmod(file.file.handle, @intCast(m)));
+            if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+        }
+        file.file.sync(io) catch |err| return self.rootFileFailure(kind, err, span);
+        const leaf = try self.arena.dupeSentinel(u8, scoped.name, 0);
+        const absent = switch (hostStat(scoped.dir.handle, leaf, false)) {
+            .errno => |code| if (code == .NOENT) true else return self.hostFailure(kind, null, code, span),
+            .stat => |st| present: {
+                const entry = st.mode & std.posix.S.IFMT;
+                if (!regular or entry == std.posix.S.IFREG) break :present false;
+                const description: []const u8, const code: std.posix.E = switch (entry) {
+                    std.posix.S.IFLNK => .{ "a symlink", .LOOP },
+                    std.posix.S.IFDIR => .{ "a directory", .ISDIR },
+                    else => .{ "a special file", .EXIST },
+                };
+                const reason = try osErrorMessage(self.arena, code);
+                const message = try std.fmt.allocPrint(self.arena, "destination is {s}, not a regular file: {s}", .{ description, reason });
+                const failure = try self.failureValue(message, kind, span);
+                failure.result_fail.errno = @intFromEnum(code);
+                return failure;
+            },
+        };
+        if (builtin.os.tag == .linux and regular and absent) {
+            file.link(io) catch |err| return self.rootFileFailure(kind, err, span);
+        } else file.replace(io) catch |err| return self.rootFileFailure(kind, err, span);
+        return self.hostUnit(std.posix.errno(std.c.fsync(scoped.dir.handle)), kind, null, span);
+    }
+
+    fn rootedReadRegular(self: *Machine, root: Root, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
+        const kind = "fs-root-read-regular";
+        const max = args.optionalInt(2) orelse fs_root_contract.default_read_limit;
+        if (max < 0 or max > fs_root_contract.max_read_limit) return self.failureValue(std.fmt.comptimePrint("max_bytes must be between 0 and {d}", .{fs_root_contract.max_read_limit}), kind, span);
+        const limit: usize = @intCast(max);
+        const fd = switch (rootfs.confine.openObservation(root.fd, args.path(1), .read_no_symlinks)) {
+            .fd => |fd| fd,
+            .invalid_path => return self.failureValue("rooted path cannot escape the root", kind, span),
+            .errno => |code| return self.hostFailure(kind, null, code, span),
+        };
+        defer _ = std.c.close(fd);
+        const stat = switch (hostStat(fd, null, false)) {
+            .stat => |stat| stat,
+            .errno => |code| return self.hostFailure(kind, null, code, span),
+        };
+        if (stat.mode & std.posix.S.IFMT != std.posix.S.IFREG) return self.failureValue("FsRoot.read_regular path must name a regular file", "not-regular-file", span);
+        var data: std.ArrayList(u8) = .empty;
+        defer data.deinit(self.heap);
+        var scratch: [8192]u8 = undefined;
+        while (data.items.len <= limit) {
+            try self.checkTestDeadline();
+            const count = std.posix.system.read(fd, &scratch, @min(scratch.len, limit + 1 - data.items.len));
+            switch (std.posix.errno(count)) {
+                .SUCCESS => {
+                    if (count == 0) break;
+                    try data.appendSlice(self.heap, scratch[0..@intCast(count)]);
+                },
+                .INTR => continue,
+                else => |code| return self.hostFailure(kind, null, code, span),
+            }
+        }
+        if (data.items.len > limit) return self.failureValue(try std.fmt.allocPrint(self.arena, "file exceeds max_bytes of {d} bytes", .{limit}), "oversize", span);
+        const bytes: Slot = .{ .bytes = (try self.ownStr(try data.toOwnedSlice(self.heap))).str };
+        defer self.release(bytes);
+        return self.rootObservationRecord(result_type, &.{
+            bytes, .{ .int = stat.dev }, .{ .int = stat.gid }, .{ .int = stat.ino }, staticText("file"),
+            .{ .int = stat.mode }, .{ .int = stat.nlink }, .{ .int = stat.size }, .{ .int = stat.uid },
+        });
+    }
+
+    fn rootedHostCall(self: *Machine, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
         const resource = args.get(0).?.fs_root;
         if (call == .root_close) return self.closeFsRoot(resource, false, span);
         const root = resource.root orelse return self.inactiveRoot(span);
@@ -5905,6 +6122,26 @@ const Machine = struct {
                 return self.successValue(.{ .boolean = true });
             },
             .root_mkdir, .root_symlink, .root_readlink => return self.rootedEntryCall(call, root.fd, args, span),
+            .root_read_regular => return self.rootedReadRegular(root, args, result_type, span),
+            .root_children => return self.rootedChildren(root, args, result_type, span),
+            .root_filesystem_stats => return self.rootedFilesystemStats(root, path, result_type),
+            .root_write_atomic => return self.rootedWriteAtomic(root, args, span),
+            .root_chmod => {
+                const mode = args.get(2).?.int;
+                if (mode < 0 or mode > 0o7777) return self.failureValue("mode is out of range", "fs-root-chmod", span);
+                const file = root.openFile(path) catch |err| return self.rootFileFailure("fs-root-chmod", err, span);
+                defer file.close(self.host.io);
+                return self.hostUnit(std.posix.errno(std.c.fchmod(file.handle, @intCast(mode))), "fs-root-chmod", null, span);
+            },
+            .root_remove => {
+                const removed = if (args.flag(2, false)) root.removeDir(self.host.io, path) else root.unlink(self.host.io, path);
+                removed catch |err| return self.rootFileFailure("fs-root-remove", err, span);
+                return .{ .result_ok = null };
+            },
+            .root_rename => {
+                root.rename(self.host.io, path, args.path(2), args.flag(3, false)) catch |err| return self.rootFileFailure("fs-root-rename", err, span);
+                return .{ .result_ok = null };
+            },
             .root_read_bytes => {
                 const kind = "fs-root-read";
                 const fd = switch (rootfs.confine.openObservation(root.fd, path, .read)) {
@@ -7225,7 +7462,7 @@ const Machine = struct {
             var st: linux.Statx = undefined;
             const mask: linux.STATX = .{ .TYPE = true, .MODE = true, .NLINK = true, .UID = true, .GID = true, .ATIME = true, .MTIME = true, .CTIME = true, .INO = true, .SIZE = true, .BLOCKS = true, .BTIME = true };
             const flags: u32 = if (path == null) 0x1000 else if (follow) 0 else std.c.AT.SYMLINK_NOFOLLOW;
-            const code = std.posix.errno(std.c.statx(if (path == null) fd else std.c.AT.FDCWD, path orelse "", flags, mask, &st));
+            const code = std.posix.errno(std.c.statx(if (fd == -1) std.c.AT.FDCWD else fd, path orelse "", flags, mask, &st));
             if (code != .SUCCESS) return .{ .errno = code };
             return .{ .stat = .{
                 .mode = st.mode,
@@ -7247,7 +7484,7 @@ const Machine = struct {
             } };
         }
         var st: std.c.Stat = undefined;
-        const rc = if (path) |name| std.c.fstatat(std.c.AT.FDCWD, name, &st, @as(u32, if (follow) 0 else std.c.AT.SYMLINK_NOFOLLOW)) else std.c.fstat(fd, &st);
+        const rc = if (path) |name| std.c.fstatat(if (fd == -1) std.c.AT.FDCWD else fd, name, &st, @as(u32, if (follow) 0 else std.c.AT.SYMLINK_NOFOLLOW)) else std.c.fstat(fd, &st);
         const code = std.posix.errno(rc);
         if (code != .SUCCESS) return .{ .errno = code };
         const birth: ?i64 = if (@hasField(std.c.Stat, "birthtimespec") and st.birthtimespec.sec >= 0) hostTime(st.birthtimespec.sec, st.birthtimespec.nsec) else null;
@@ -8142,6 +8379,24 @@ const Machine = struct {
         return .{ .list = list };
     }
 
+    fn bytesSplit(self: *Machine, input: Str, separator: []const u8) Error!Slot {
+        const list = try self.newList(&.{}, 0);
+        errdefer self.release(.{ .list = list });
+        if (separator.len == 0) {
+            try list.items.ensureUnusedCapacity(self.heap, input.bytes.len);
+            for (0..input.bytes.len) |i| list.items.appendAssumeCapacity(share(.{ .bytes = .{
+                .bytes = input.bytes[i..][0..1], .obj = input.obj,
+            } }));
+        } else {
+            var pieces = std.mem.splitSequence(u8, input.bytes, separator);
+            while (pieces.next()) |piece| {
+                try list.items.ensureUnusedCapacity(self.heap, 1);
+                list.items.appendAssumeCapacity(share(.{ .bytes = .{ .bytes = piece, .obj = input.obj } }));
+            }
+        }
+        return .{ .list = list };
+    }
+
     fn unpackFloat(self: *Machine, args: HostOperands, span: u32) Error!Slot {
         const kind = "bytes-unpack-float";
         const Format = enum { binary16, bfloat16, binary32, binary64 };
@@ -8242,6 +8497,7 @@ const Machine = struct {
         const writer = self.host.err;
         var remaining = writer.buffered();
         defer _ = writer.consumeAll();
+        if (remaining.len != 0 and self.host.stderr_closed) return self.hostFailure(kind, null, .BADF, span);
         while (remaining.len != 0) {
             try self.checkInputWait();
             const count = std.c.write(file.handle, remaining.ptr, remaining.len);
@@ -8358,6 +8614,77 @@ const Machine = struct {
         return if (id == std.math.maxInt(u32)) null else id;
     }
 
+    fn utmpText(self: *Machine, raw: []const u8) Error!Slot {
+        return self.ownStr(try lossyUtf8(self.heap, std.mem.sliceTo(raw, 0)));
+    }
+
+    fn readUtmp(self: *Machine, scratch: std.mem.Allocator, path: []const u8, result_type: ir.Type, span: u32) Error!Slot {
+        const host = try self.hostPath(scratch, path);
+        const data = std.Io.Dir.cwd().readFileAlloc(self.host.io, host, scratch, .unlimited) catch |err| switch (err) {
+            error.OutOfMemory, error.Canceled => |failure| return failure,
+            else => {
+                const detail = try fileErrorDetail(scratch, err);
+                const failure = try self.hostRefusal("unix-read-utmp", try lossyUtf8(scratch, path), detail.message, span);
+                failure.result_fail.errno = detail.errno;
+                if (err == error.FileNotFound) failure.result_fail.facets.insert(.not_found);
+                return failure;
+            },
+        };
+        const record_size = 384;
+        const endian = builtin.cpu.arch.endian();
+        const kinds = [_][]const u8{ "empty", "run_level", "boot_time", "new_time", "old_time", "init_process", "login_process", "user_process", "dead_process", "accounting" };
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(view.desc(result_type).result).list).record;
+        const list = list: {
+            const list = try self.newList(&.{}, data.len / record_size);
+            errdefer self.release(.{ .list = list });
+            var start: usize = 0;
+            while (data.len - start >= record_size) : (start += record_size) {
+                const raw = data[start..][0..record_size];
+                const kind = std.mem.readInt(i16, raw[0..2], endian);
+                const ip = raw[348..364];
+                const addr = if (std.mem.allEqual(u8, ip, 0))
+                    staticText("")
+                else if (std.mem.allEqual(u8, ip[4..], 0))
+                    try self.ownStr(try std.fmt.allocPrint(self.heap, "{d}.{d}.{d}.{d}", .{ ip[0], ip[1], ip[2], ip[3] }))
+                else if (std.mem.eql(u8, ip[0..12], &.{ 0, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0 }))
+                    if (std.mem.allEqual(u8, ip[12..], 0))
+                        staticText("64:ff9b::")
+                    else
+                        try self.ownStr(try std.fmt.allocPrint(self.heap, "64:ff9b::{x}:{x}", .{ std.mem.readInt(u16, ip[12..14], .big), std.mem.readInt(u16, ip[14..16], .big) }))
+                else
+                    try self.ownStr(try std.fmt.allocPrint(self.heap, "{f}", .{std.Io.net.Ip6Address.Unresolved{ .bytes = ip.*, .interface_name = null }}));
+                defer self.release(addr);
+                const host_name = try self.utmpText(raw[76..332]);
+                defer self.release(host_name);
+                const id = try self.utmpText(raw[40..44]);
+                defer self.release(id);
+                const line = try self.utmpText(raw[8..40]);
+                defer self.release(line);
+                const user = try self.utmpText(raw[44..76]);
+                defer self.release(user);
+                const record = try self.newRecord(fields, &.{
+                    addr,
+                    .{ .int = std.mem.readInt(i16, raw[334..336], endian) },
+                    host_name,
+                    id,
+                    staticText(if (kind >= 0 and kind < kinds.len) kinds[@intCast(kind)] else "unknown"),
+                    line,
+                    .{ .int = std.mem.readInt(i32, raw[4..8], endian) },
+                    .{ .int = std.mem.readInt(i32, raw[336..340], endian) },
+                    .{ .int = std.mem.readInt(i16, raw[332..334], endian) },
+                    .{ .int = std.mem.readInt(i32, raw[340..344], endian) },
+                    .{ .int = std.mem.readInt(i32, raw[344..348], endian) },
+                    .{ .int = kind },
+                    user,
+                });
+                list.items.appendAssumeCapacity(.{ .record = record });
+            }
+            break :list list;
+        };
+        return self.successValue(.{ .list = list });
+    }
+
     fn unixHostState(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
         const identity_message = "identity must be between 0 and 4294967294";
         switch (call) {
@@ -8408,6 +8735,23 @@ const Machine = struct {
                 return self.rootObservationRecord(result_type, &.{ .{ .float = load[2] }, .{ .float = load[1] }, .{ .float = load[0] } });
             },
             .unix_uptime_seconds => {
+                if (builtin.os.tag == .linux) {
+                    const path = "/proc/uptime";
+                    const data = std.Io.Dir.cwd().readFileAlloc(self.host.io, path, scratch, .unlimited) catch |err| switch (err) {
+                        error.OutOfMemory, error.Canceled => |failure| return failure,
+                        else => {
+                            const detail = try fileErrorDetail(scratch, err);
+                            return self.hostRefusal("unix-uptime", path, detail.message, span);
+                        },
+                    };
+                    if (!std.unicode.utf8ValidateSlice(data)) return self.failureValue("stream did not contain valid UTF-8", "unix-uptime", span);
+                    var words: host_scalar.Words = .{ .text = data };
+                    const word = words.next() orelse "";
+                    const whole = std.mem.sliceTo(word, '.');
+                    const digits = if (whole.len != 0 and (whole[0] == '+' or whole[0] == '-')) whole[1..] else whole;
+                    for (digits) |byte| if (!std.ascii.isDigit(byte)) return self.successValue(.{ .int = 0 });
+                    return self.successValue(.{ .int = std.fmt.parseInt(i64, whole, 10) catch 0 });
+                }
                 if (builtin.os.tag == .macos) {
                     var boot: std.c.timeval = undefined;
                     var size: usize = @sizeOf(std.c.timeval);
@@ -8421,7 +8765,9 @@ const Machine = struct {
                 return self.unixUnimplemented(call, span);
             },
             .unix_read_utmp => {
-                if (builtin.os.tag == .linux) return self.unixUnimplemented(call, span);
+                if (builtin.os.tag == .linux) {
+                    return self.readUtmp(scratch, if (args.get(0)) |path| path.path.bytes else "/var/run/utmp", result_type, span);
+                }
                 return self.failureValue("utmp records are only readable on Linux", "unsupported", span);
             },
             .unix_set_hostname => {
@@ -11302,10 +11648,29 @@ const Machine = struct {
             .fs_lock => return self.lockFile(scratch, args, span),
             .fs_unlock => return self.unlockFile(args.get(0).?.fs_lock, false, span),
             .fs_tempdir => return self.temporaryRoot(span, null),
-            .root_close, .root_path, .root_exists, .root_open_root, .root_read_text, .root_read_bytes, .root_write, .root_mkdir, .root_symlink, .root_readlink => return self.rootedHostCall(call, args, span),
-            .fs_stat => {
-                const raw = args.path(0);
-                const stat = switch (hostStat(-1, try self.hostPath(scratch, raw), args.flag(1, false))) {
+            .root_close, .root_path, .root_exists, .root_open_root, .root_read_text, .root_read_bytes, .root_write, .root_mkdir, .root_symlink, .root_readlink, .root_chmod, .root_remove, .root_rename, .root_read_regular, .root_write_atomic, .root_children, .root_filesystem_stats => return self.rootedHostCall(call, args, result_type, span),
+            .fs_stat, .root_stat => {
+                const raw = args.path(@intFromBool(call == .root_stat));
+                const stat = if (call == .root_stat) rooted: {
+                    const root = args.get(0).?.fs_root.root orelse return self.inactiveRoot(span);
+                    const kind = "fs-root-stat";
+                    const result = if (args.flag(2, false) or rootLeaf(raw) == null) followed: {
+                        const fd = rootfs.confine.open(root.fd, raw, .stat, 0, false) catch |err| return self.rootFileFailure(kind, err, span);
+                        defer _ = std.c.close(fd);
+                        break :followed hostStat(fd, null, false);
+                    } else leaf: {
+                        const entry = switch (try self.openRootEntry(root.fd, raw, kind, span)) {
+                            .failure => |failure| return failure,
+                            .entry => |entry| entry,
+                        };
+                        defer _ = std.c.close(entry.parent);
+                        break :leaf hostStat(entry.parent, &entry.name, false);
+                    };
+                    break :rooted switch (result) {
+                        .stat => |value| value,
+                        .errno => |code| return self.hostFailure(kind, null, code, span),
+                    };
+                } else switch (hostStat(-1, try self.hostPath(scratch, raw), args.flag(1, false))) {
                     .stat => |value| value,
                     .errno => |code| return self.hostFailure("fs-stat", try lossyUtf8(scratch, raw), code, span),
                 };
@@ -11622,6 +11987,14 @@ const Machine = struct {
                     .errno => |code| return self.hostFailure("fs-unlink", shown, code, span),
                 }
                 return self.hostUnit(std.posix.errno(std.c.unlink(path)), "fs-unlink", shown, span);
+            },
+            .path_write_lines => {
+                var data: std.ArrayList(u8) = .empty;
+                for (args.get(1).?.list.items.items) |line| {
+                    try data.appendSlice(scratch, line.str.bytes);
+                    try data.append(scratch, '\n');
+                }
+                return self.writePath(args.path(0), data.items, null, false, span);
             },
             .path_touch => {
                 const path = try self.hostPath(scratch, args.path(0));
@@ -12099,9 +12472,13 @@ const Machine = struct {
             .regex_compile => return self.regexCompile(args.get(0).?.str.bytes, span),
             .regex_find => return self.regexFind(args.get(0).?.regex.bytes, args.get(1).?.str.bytes, result_type, span),
             .regex_captures_bytes, .regex_captures_host_bytes => return self.regexCapturesBytes(scratch, args, call == .regex_captures_host_bytes, result_type, span),
-            .time_format => {
+            .time_format, .time_format_ms => {
                 const format = args.get(1).?.str.bytes;
-                const bytes = datetime.time.format(self.heap, args.int(0), format, args.flag(2, false)) catch |err| {
+                const utc = args.flag(2, false);
+                const bytes = (if (call == .time_format_ms)
+                    datetime.time.formatMillis(self.heap, args.int(0), format, utc)
+                else
+                    datetime.time.format(self.heap, args.int(0), format, utc)) catch |err| {
                     const message = switch (err) {
                         error.FormatContainsNul, error.FormatTooLarge => "date format too large or contains NUL",
                         error.FormatWidthTooLarge => "date format width too large",
@@ -12188,6 +12565,7 @@ const Machine = struct {
             .tui_read_secret => return self.readSecret(args.get(0).?.str.bytes, span),
             .float_log => return .{ .float = @log(args.get(0).?.float) / @log(args.get(1).?.float) },
             .bytes_chunks => return self.bytesChunks(args.get(0).?.bytes.bytes, args.int(1), span),
+            .bytes_split => return self.bytesSplit(args.get(0).?.bytes, args.get(1).?.bytes.bytes),
             .bytes_lower => {
                 const text = try self.ownStr(try std.ascii.allocLowerString(self.heap, args.get(0).?.bytes.bytes));
                 return .{ .bytes = text.str };
@@ -13250,19 +13628,7 @@ const Machine = struct {
         inline for (common ++ if (builtin.os.tag == .linux) .{ "STKFLT", "PWR" } else .{}) |candidate| {
             if (std.ascii.eqlIgnoreCase(candidate, name)) return @intFromEnum(@field(std.posix.SIG, candidate));
         }
-        if (builtin.os.tag == .linux and name.len >= 5) {
-            const from_min = std.ascii.eqlIgnoreCase(name[0..5], "RTMIN");
-            if (from_min or std.ascii.eqlIgnoreCase(name[0..5], "RTMAX")) {
-                const min = __libc_current_sigrtmin();
-                const max = __libc_current_sigrtmax();
-                const base = if (from_min) min else max;
-                if (name.len == 5) return @intCast(base);
-                if (name.len < 7 or name[5] != @as(u8, if (from_min) '+' else '-')) return error.Unknown;
-                const offset = parseUnsignedDecimal(name[6..]) catch return error.Unknown;
-                if (offset > max - min) return error.Unknown;
-                return @intCast(if (from_min) base + offset else base - offset);
-            }
-        }
+        if (host_process.realtimeSignalNumber(name)) |number| return number;
         return error.Unknown;
     }
 
@@ -14156,6 +14522,8 @@ const Machine = struct {
             }
         }.less);
         var value_index: usize = 0;
+        const caller_types: ir.types.View = .{ .descs = self.p.types };
+        const child_types: ir.types.View = .{ .descs = program.types };
         for (methods) |method| {
             while (value_index < values.len and std.mem.order(u8, values[value_index].name, method.name) == .lt) : (value_index += 1) {
                 try self.checkChildContractValue(program, values[value_index], arena, &reasons, span);
@@ -14193,7 +14561,7 @@ const Machine = struct {
                     }
                     const got = program.slot_types[function.slots.start + i];
                     if (got == .uint and wanted == .int) return self.fail(.{ .dynamic_unsupported = .{ .message = "a UInt dynamic module parameter is not supported by zxsh yet", .span = span } });
-                    if (got != wanted) {
+                    if (child_types.moduleCallType(got) != caller_types.moduleCallType(wanted)) {
                         const got_name = try (ir.types.View{ .descs = program.types }).name(arena, got);
                         const want_name = try (ir.types.View{ .descs = self.p.types }).name(arena, wanted);
                         difference = try std.fmt.allocPrint(arena, "parameter {d} has type {s}, the contract declares {s}", .{ i + 1, got_name, want_name });
@@ -14205,7 +14573,7 @@ const Machine = struct {
                     }
                 }
                 if (difference == null and function.ret == .uint and method.ret == .int) return self.fail(.{ .dynamic_unsupported = .{ .message = "a UInt dynamic module return is not supported by zxsh yet", .span = span } });
-                if (difference == null and function.ret != method.ret) {
+                if (difference == null and child_types.moduleCallType(function.ret) != caller_types.moduleCallType(method.ret)) {
                     const got_name = try (ir.types.View{ .descs = program.types }).name(arena, function.ret);
                     const want_name = try (ir.types.View{ .descs = self.p.types }).name(arena, method.ret);
                     difference = try std.fmt.allocPrint(arena, "the return type is {s}, the contract declares {s}", .{ got_name, want_name });
@@ -17392,10 +17760,10 @@ const Machine = struct {
                     if (schema_type == .pure_handle and s[inst.b] == .function_ref and s[inst.b].function_ref == 0) {
                         return self.fail(.{ .dynamic_unsupported = .{ .message = "a Pure handle without a concrete signature is not supported by zxsh yet", .span = inst.span } });
                     }
-                    var path: SchemaPath = .{};
+                    const mode: ir.SchemaCheck = @enumFromInt(inst.c);
+                    var path: SchemaPath = .{ .policy = mode.unknownFields() };
                     var replacement: ?Slot = null;
                     defer if (replacement) |value| self.release(value);
-                    const mode: ir.SchemaCheck = @enumFromInt(inst.c);
                     if (try self.checkSchema(s[inst.b], schema_type, &path, 0, mode, &replacement)) |failure| {
                         const message = try failure.render(self.arena, view);
                         if (!returns_result) return self.propagateOrdinary(.schema, message, inst.span);
@@ -19982,6 +20350,7 @@ const Machine = struct {
 
     const SchemaPath = struct {
         const Segment = union(enum) { field: []const u8, index: usize, map_key: Slot };
+        policy: ir.SchemaPolicy = .preserve,
         segments: [@import("types.zig").max_type_depth + 1]Segment = undefined,
         len: usize = 0,
 
@@ -20063,7 +20432,7 @@ const Machine = struct {
         std.debug.assert(path.len <= depth and depth <= @import("types.zig").max_type_depth);
         const view: ir.types.View = .{ .descs = self.p.types };
         if (wanted == .env_path_list) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
-        if (mode == .require and wanted == .pure_handle and value == .function_ref and value.function_ref != 0 and self.p.functions[value.function_ref].kind == .pure) if (replacement) |output| {
+        if (mode != .type_pattern and wanted == .pure_handle and value == .function_ref and value.function_ref != 0 and self.p.functions[value.function_ref].kind == .pure) if (replacement) |output| {
             output.* = .{ .pure_handle = value.function_ref };
             return null;
         };
@@ -20092,10 +20461,35 @@ const Machine = struct {
                         self.store(&output.*.?.record.values[index], slot);
                     }
                 }
+                if (value.record.names.len > fields.len) switch (path.policy) {
+                    .preserve => {},
+                    .exact => for (value.record.names) |actual| {
+                        if (view.field(wanted, actual.name) != null) continue;
+                        path.push(.{ .field = actual.name });
+                        defer path.len -= 1;
+                        return .{ .path = try path.format(self.arena), .ty = wanted, .detail = try std.fmt.allocPrint(self.arena, "unexpected field {s}", .{actual.name}) };
+                    },
+                    .stripped => if (replacement) |output| {
+                        const source = (output.* orelse value).record;
+                        const kept = try self.heap.alloc(Slot, fields.len);
+                        defer self.heap.free(kept);
+                        for (fields, kept) |field, *slot| {
+                            for (source.names, source.values) |actual, item| {
+                                if (std.mem.eql(u8, field.name, actual.name)) {
+                                    slot.* = item;
+                                    break;
+                                }
+                            } else unreachable;
+                        }
+                        const projected = try self.newRecord(fields, kept);
+                        if (output.*) |prior| self.release(prior);
+                        output.* = .{ .record = projected };
+                    },
+                };
             },
             .enumeration => |enumeration| {
                 if (self.holds(value, wanted)) return null;
-                if (mode == .require and replacement != null and value == .str) if (enumeration.wire_values) |values| {
+                if (mode != .type_pattern and replacement != null and value == .str) if (enumeration.wire_values) |values| {
                     for (values, 0..) |wire, ordinal| {
                         if (!std.mem.eql(u8, wire, value.str.bytes)) continue;
                         replacement.?.* = .{ .tag = .{ .declaration = wanted, .ordinal = @intCast(ordinal) } };
@@ -20202,7 +20596,7 @@ const Machine = struct {
             },
             .optional => |inner| if (value != .none) return self.checkSchema(value, inner, path, depth + 1, mode, replacement),
             .set => |item_ty| {
-                if (mode == .require and value == .list and replacement != null) return self.checkSetSchema(value.list.items.items, item_ty, path, depth, replacement.?);
+                if (mode != .type_pattern and value == .list and replacement != null) return self.checkSetSchema(value.list.items.items, item_ty, path, depth, replacement.?);
                 if (value != .set) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
                 for (value.set.items.items) |item| {
                     if (try self.checkSchema(item, item_ty, path, depth + 1, mode, null)) |failure| return failure;
@@ -23594,6 +23988,7 @@ const StatVfs = if (builtin.os.tag.isDarwin()) extern struct {
     spare: [6]c_int,
 };
 extern "c" fn statvfs(path: [*:0]const u8, stats: *StatVfs) c_int;
+extern "c" fn fstatvfs(fd: c_int, stats: *StatVfs) c_int;
 
 const StatFs = if (builtin.os.tag.isDarwin()) extern struct {
     f_bsize: u32,
@@ -23738,8 +24133,6 @@ const Xattr = struct {
 };
 extern "c" fn tmpfile() ?*std.c.FILE;
 extern "c" fn fileno(file: *std.c.FILE) std.posix.fd_t;
-extern "c" fn __libc_current_sigrtmin() c_int;
-extern "c" fn __libc_current_sigrtmax() c_int;
 
 fn sigpipeIgnored() bool {
     var current: std.posix.Sigaction = undefined;

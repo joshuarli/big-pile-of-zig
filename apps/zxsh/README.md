@@ -156,7 +156,7 @@ and 8,192 items) and nothing is live at the end.
   A handle keeps that version alive.
   Reloading after an imported file changes picks up the new version.
   The contract can declare pure functions with up to eight
-  `Str`, `Int`, or `Bool` parameters and a result of one of those types.
+  `Str`, `Int`, `Bool` or `List[Int]` parameters and a result of one of those types.
   Calls accept positional or named arguments and evaluate them in source
   order. Parameter names and default presence must match the contract. An
   omitted argument uses the export's default in the loaded module's scope.
@@ -223,6 +223,13 @@ and 8,192 items) and nothing is live at the end.
   reverse order after the body defers. A release failure becomes the scope's
   error after normal completion. On early exit, it is printed as a cleanup
   error and the original control transfer continues.
+  Root-relative operations include `chmod`, `remove`, `rename`, `stat`,
+  `write_atomic`, `children` and `filesystem_stats`. `read_regular` checks
+  the opened descriptor and returns its metadata with the bounded bytes.
+  `write_atomic` replaces a symlink itself by default. With
+  `replace: "regular_or_absent"` it checks the destination without following
+  links before renaming. Concurrent writers can change the entry between
+  the check and rename.
 - SQLite: `sqlite.open(path)` and `sqlite.memory()` return shared database
   handles. `with name = handle { ... }` closes the handle on scope exit,
   including early return and failure; aliases observe the same close state.
@@ -447,6 +454,9 @@ and 8,192 items) and nothing is live at the end.
   matched or propagated with `?`. Nested records, lists and optional fields
   are checked. Collection type patterns inspect the stored elements.
   Wire-enum conversion is available through `.require(Schema)`.
+  `require_exact` reports the path of an unexpected field.
+  `require_stripped` returns a copy containing only the schema fields,
+  including in nested records. Fields typed `Any` keep their original value.
   A string key with `in` or `not in` tests whether the record has that field.
   On a checked record, a constant string key for a known field preserves
   its declared type through indexing and `.get(key)`. The method returns
@@ -482,6 +492,8 @@ and 8,192 items) and nothing is live at the end.
   signature and evaluates its receiver before its arguments.
 - Calls: a private pure function with an inferred signature can be called
   before its declaration when its body uses values already in scope.
+  A private pure function or proc can infer the element type of a final
+  `...items` parameter from positional arguments at each call.
   Named arguments, puns and parameter defaults use supported
   expressions for user callables. Supplied arguments evaluate once in source
   order, then omitted defaults evaluate in parameter order. In a call to
@@ -517,13 +529,14 @@ and 8,192 items) and nothing is live at the end.
   The implicit `main` entry supports
   `List[Str]` rest arguments and a sole `List[Bytes]` rest parameter for raw
   script arguments.
-- Unions: `Union[...]` of two or more supported scalar members, in
+- Unions: `Union[...]` of two or more members, in
   written order (unions with the same members are interchangeable), and
   `value is T` tests, which narrow to the member where they pass and to the
   remaining members where they fail. A value `if` whose result is a
   union checks each branch against the union. SQLite query cells use an optional union
-  of `Int`, `Float`, `Str` and `Bytes`; unions with list or record members are
-  not implemented.
+  of `Int`, `Float`, `Str` and `Bytes`. A union can include one nominal
+  record alongside scalars. Type patterns can bind the selected member
+  in an exhaustive match. Lists and structural records remain unsupported.
 - Optionals: `null`, `T?`, `??` (lazy, right-associative), and narrowing as
   SPEC 5.4 states it: `x != null` and `x == null` combined with `!`, `and`
   and `or` narrow in `if`, `else if`, `else`, value `if`, `while`, after
@@ -881,6 +894,10 @@ positional self-call. Its outer Result preserves an inner typed Result
 passed as a value. An ordinary `fail` in an inferred proc can coexist with
 an inferred success value. A private proc with an inferred return can end in
 a direct proc call and keep the called proc's ordinary or typed `Result`.
+An inferred proc can propagate an assertion failure alongside ordinary
+errors. A fallible Unit method on a locally opened filesystem root can
+also supply the final Result. Recursive calls that supply all positional
+arguments can use a declared return type even when parameters have defaults.
 A private proc can also infer exact `Null` from a literal or an
 unannotated pure call with a literal tail. Records, lists and Results
 retain exact `Null` in their inferred value types.

@@ -629,6 +629,8 @@ pub const Table = struct {
     }
 };
 
+const ModuleCallType = enum { int, str, bool, int_list };
+
 /// Type queries over a table's descriptors, which the indexed program
 /// carries. A view borrows the descriptors: results that are slices, such as
 /// a record's fields, point into them and live as long as they do.
@@ -791,8 +793,13 @@ fn ViewFor(comptime Descriptor: type) type {
                 },
                 .@"union" => |members| {
                     if (members.len < 2) return "a union of fewer than two members";
+                    var has_record = false;
                     for (members, 0..) |m, mi| {
-                        if (!m.isScalar() and !isFilesystemAuthorityUnion(members)) return "a union member that is not scalar";
+                        if (!earlier(m, i)) return "invalid union member";
+                        if (!m.isScalar() and !isFilesystemAuthorityUnion(members)) {
+                            if (has_record or self.nominal(m) == null) return "invalid non-scalar union member";
+                            has_record = true;
+                        }
                         if (std.mem.indexOfScalar(Type, members[0..mi], m) != null) return "a union lists a member twice";
                     }
                 },
@@ -1006,6 +1013,16 @@ fn ViewFor(comptime Descriptor: type) type {
             } else true,
             .enumeration => true,
             else => false,
+        };
+    }
+
+    pub fn moduleCallType(self: Self, t: Type) ?ModuleCallType {
+        if (!self.valid(t)) return null;
+        return switch (t) {
+            .int => .int,
+            .str => .str,
+            .bool => .bool,
+            else => if (self.rawDesc(t) == .list and self.rawDesc(t).list == .int) .int_list else null,
         };
     }
 

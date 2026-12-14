@@ -688,6 +688,41 @@ test "CLI stdout discards broken pipes but preserves other write failures" {
     try testing.expectError(error.WriteFailed, failed.interface.writeAll("longer than the buffer"));
 }
 
+test "checked stderr flush reports an absent descriptor only when output is pending" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const script = try zxsh.prepare(arena, "t.xsh",
+        \\io.flush_stderr()?
+        \\io.write_stderr("pending")?
+        \\if let Err(failure) = io.flush_stderr() {
+        \\  assert failure.errno == 9
+        \\} else { assert false }
+        \\io.flush_stderr()?
+        \\
+    , .run);
+    try testing.expect(script == .program);
+    const program = script.program;
+    var env: std.process.Environ.Map = .init(arena);
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err_buffer: [256]u8 = undefined;
+    var err: std.Io.Writer = .fixed(&err_buffer);
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = testing.allocator,
+        .io = testing.io,
+        .out = &out.writer,
+        .err = &err,
+        .stderr_file = .stderr(),
+        .stderr_closed = true,
+        .executable = "zxsh",
+        .args = &.{},
+        .env = &env,
+        .source = program.source,
+    }, program.ir);
+    try testing.expectEqualStrings("", err.buffered());
+    try testing.expectEqual(@as(u8, 0), status);
+}
+
 const sample =
     \\pure add(a: Int, b: Int) -> Int {
     \\  return a + b
@@ -2468,6 +2503,26 @@ test "regex captures are released on reuse and allocation failure" {
     try testing.checkAllAllocationFailures(heap.allocator(), runUnderAllocator, .{ program, 0 });
 }
 
+test "repeated regex captures reuse compiled search storage" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var allocated: [2]u64 = undefined;
+    for ([_]usize{ 1, 32 }, &allocated) |count, *bytes| {
+        const ran = try runCounted(arena, try std.fmt.allocPrint(arena,
+            \\for _ in range({d}) {{
+            \\  assert rx"^([0-9]*)(.*)$".captures("12B") == ["12B", "12", "B"]
+            \\}}
+            \\assert rx"^(a)$".captures("a") == ["a", "a"]
+            \\
+        , .{count}), &.{});
+        try testing.expectEqualStrings("", ran.stderr);
+        try testing.expectEqual(@as(u8, 0), ran.status);
+        bytes.* = ran.stats.allocated_bytes;
+    }
+    try testing.expect(allocated[1] < 2 * allocated[0]);
+}
+
 test "entry stream captures are refused" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -3314,6 +3369,35 @@ test "record schema requirements validate nested record list and optional values
     try testing.expectEqual(@as(u8, 0), status);
     try testing.expectEqualStrings("12\n", out.written());
     try testing.expectEqualStrings("", err.written());
+}
+
+test "schema method modes do not change collection type patterns" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const source =
+        \\enum State: Str { Ready = "ready" }
+        \\type Item = {state: State}
+        \\let raw: Any = {state: "ready", future: 1}
+        \\let preserved = raw.require(Item)?
+        \\let stripped = raw.require_stripped(Item)?
+        \\let exact = stripped.require_exact(Item)?
+        \\print ${json.encode(preserved)?}
+        \\print ${json.encode(exact)?}
+        \\if let Err(_) = raw.require_exact(Item) { print "extra field" }
+        \\pure label(rows: Any) -> Str {
+        \\  match rows {
+        \\    _ is List[State] => return "wrong"
+        \\    _ is List[Str] => return "strings"
+        \\    else => return "wrong"
+        \\  }
+        \\}
+        \\print (label(["ready"]))
+        \\
+    ;
+    const ran = try runCounted(arena, source, &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("{\"future\":1,\"state\":\"ready\"}\n{\"state\":\"ready\"}\nextra field\nstrings\n", ran.stdout);
 }
 
 test "record schema walk retains deep optional paths" {
@@ -5468,10 +5552,13 @@ test "run passes a standalone Path as raw argv bytes" {
         \\let out = run.bytes /usr/bin/printf "%s" $path
         \\assert out == b"file\xff"
         \\print ${path.display()}
+        \\print $path
+        \\eprint $path
         \\
     , &.{});
     try testing.expectEqual(@as(u8, 0), ran.status);
-    try testing.expectEqualStrings("file�\n", ran.stdout);
+    try testing.expectEqualStrings("file�\nfile�\n", ran.stdout);
+    try testing.expectEqualStrings("file�\n", ran.stderr);
 }
 
 test "Linux UDP sockets preserve datagram length and source address" {
@@ -8405,6 +8492,59 @@ test "contextual failure diagnostics show the cause and context" {
     try testing.expect(std.mem.indexOf(u8, err.written(), "caused by: Error.validation: \"inner\"") != null);
 }
 
+test "Bytes.split preserves empty fields and splits an empty separator by raw byte" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\assert b"::a::::b::".split(b"::") == [b"", b"a", b"", b"b", b""]
+        \\assert b"".split(b"x") == [b""]
+        \\assert b"".split(b"").len() == 0
+        \\assert b"\xc3\xa9".split(b"") == [b"\xc3", b"\xa9"]
+        \\let pieces = bytes.from_text("a:b").split(b":")
+        \\assert pieces == [b"a", b"b"]
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "time.format_ms preserves negative fractions and dates outside the nanosecond range" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\assert time.format_ms(-1, "%Y-%m-%d %H:%M:%S.%N %s", utc: true)? == "1969-12-31 23:59:59.999000000 -1"
+        \\assert time.format_ms(16725225600000, "%Y-%m-%d", utc: true)? == "2500-01-01"
+        \\assert time.format_ms(0, "%999999999999999999999Y", utc: true) is Err(_)
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "unix.read_utmp decodes complete native records and ignores a partial tail" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var raw: [385]u8 = @splat(0);
+    const endian = @import("builtin").cpu.arch.endian();
+    std.mem.writeInt(i16, raw[0..2], 7, endian);
+    std.mem.writeInt(i32, raw[4..8], 42, endian);
+    @memcpy(raw[44..47], "a\xffb");
+    raw[348..352].* = .{ 192, 0, 2, 1 };
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "utmp", .data = &raw });
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const path = try std.fs.path.join(arena, &.{ root, "utmp" });
+    const ran = try runCounted(arena,
+        \\let rows: List[UnixUtmp] = unix.read_utmp(env.get("UTMP")? as Path)?
+        \\assert rows.len() == 1
+        \\assert rows[0].kind == "user_process"
+        \\assert rows[0].pid == 42
+        \\assert rows[0].user == "a�b"
+        \\assert rows[0].addr == "192.0.2.1"
+        \\assert unix.read_utmp((env.get("UTMP")? + ".missing") as Path) is Err(is NotFound)
+    , &.{.{ "UTMP", path }});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "bytes utf8 returns a checked result" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -8607,6 +8747,20 @@ test "verifier rejects malformed test helper instructions" {
     const wrong_argv = m.find(1, .list_new);
     m.extra[operands + 5] = m.code[wrong_argv].a;
     try expectRejected(arena, m.program(), "test script argv has invalid item type");
+}
+
+test "invocation records survive a test removing its temporary root" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDir(testing.io, "root", .default_dir);
+    const root = try tmp.dir.realPathFileAlloc(testing.io, "root", arena);
+    try tmp.dir.deleteDir(testing.io, "root");
+    try zxsh.eval.writeInvocationRecords(arena, testing.io, root, &.{});
+    const data = try tmp.dir.readFileAlloc(testing.io, "root/zxsh-invocations.json", arena, .limited(4096));
+    try testing.expectEqualStrings("[]", data);
 }
 
 test "nested invocation recording is optional and preserves arguments and stderr bytes" {
@@ -9868,14 +10022,14 @@ test "a generic callable list cannot escape as a value" {
 }
 
 
-test "an inferred rest parameter is named as unsupported" {
+test "an inferred stream rest parameter is named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure f(...values) { values }\n", .run)) {
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "stream f(...values) -> Int { yield 1 }\n", .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
-            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "an inferred rest parameter") != null);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "this inferred stream parameter") != null);
         },
     }
 }
@@ -12028,6 +12182,26 @@ test "Linux modinfo reports only ELF .modinfo fields and resolves parameter type
         \\}} else {{ assert false }}
         \\
     , .{ path, bad }), &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "Path.write_lines writes a newline for each line and truncates existing contents" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const path = try std.fs.path.join(arena, &.{ root, "lines" });
+    const ran = try runCounted(arena,
+        \\let path = env.get("LINES_PATH")? as Path
+        \\path.write_lines(["alpha", "", "β"])?
+        \\assert path.read_text()? == "alpha\n\nβ\n"
+        \\let empty: List[Str] = []
+        \\path.write_lines(empty)?
+        \\assert path.read_bytes()? == b""
+    , &.{.{ "LINES_PATH", path }});
     try testing.expectEqualStrings("", ran.stderr);
     try testing.expectEqual(@as(u8, 0), ran.status);
 }

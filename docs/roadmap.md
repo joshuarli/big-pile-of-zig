@@ -65,7 +65,13 @@ The native runner now removes sealed fixtures beyond `PATH_MAX` without
 following symlinks. The Linux run reached and cleaned the deep `rm` fixture,
 but candidate test disagreements still block the ratchet. Linux privilege
 queries, CPU feature reporting, and aligned direct descriptor transfers are
-on main; two GNU dd log differences remain. At `772e0494`, native module
+on main. The focused Linux musl dd rerun matched 119 recorded passes and
+two recorded skips, with five refusals and one difference in three files
+(exploratory receipt `20261214T125258Z-native-743139`). A checked stderr
+flush reports a closed descriptor when output is pending. Reusing the last
+compiled regex and its search storage fixes the 10,000-factor multiplier's
+runtime cost, but the native bytes-log case still hits a startup crash
+under its 256 KiB stack limit. At `772e0494`, native module
 metadata passed all four `modinfo` tests, and resolving a procfs pipe
 descriptor now matches the reference mountpoint behavior (receipt
 `20261214T123340Z-native-649645`).
