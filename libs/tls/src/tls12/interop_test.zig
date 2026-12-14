@@ -34,12 +34,11 @@ fn sleep20ms() void {
     testing.io.sleep(.fromNanoseconds(20 * std.time.ns_per_ms), .awake) catch return;
 }
 
+const rustls_python = @import("../rustls_python.zig");
+
 fn startServer(arena: std.mem.Allocator, port: u16, cipher: []const u8) !std.process.Child {
     const port_str = try arena.print("{d}", .{port});
-    const python = testing.environ.getAlloc(arena, "TLS_INTEROP_PYTHON") catch |err| switch (err) {
-        error.EnvironmentVariableMissing => "python3.15",
-        else => return err,
-    };
+    const python = try rustls_python.resolve(arena);
     return std.process.spawn(testing.io, .{
         .argv = &.{ python, "src/tls12/interop_peer.py", port_str, cipher, "tests/fixtures/server.crt", "tests/fixtures/server.key" },
         .stdout = .ignore,
@@ -150,7 +149,6 @@ test "TLS 1.2 client completes ECDHE-ECDSA-AES256-GCM-SHA384 with Rustls" {
     const response = try drive(arena, "ECDHE-ECDSA-AES256-GCM-SHA384", @splat(0x22), try arena.alloc(u8, 8192), false);
     try expectResponse(response);
 }
-
 
 // RFC 5246 §6.2.3.3 — after ChangeCipherSpec no plaintext record may be
 // dispatched. A renegotiation attempt must arrive protected and authenticated;
