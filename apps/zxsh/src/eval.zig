@@ -2834,6 +2834,26 @@ const Machine = struct {
         return .{ .str = .{ .bytes = bytes, .obj = obj } };
     }
 
+    fn concatStr(self: *Machine, dst: *Slot, lhs: *const Slot, rhs: Str) Error!void {
+        const left = lhs.str;
+        if (dst == lhs) {
+            if (rhs.bytes.len == 0) return;
+            if (left.obj) |obj| {
+                if (obj.refs == 1 and obj != rhs.obj and left.bytes.ptr == obj.bytes.ptr) {
+                    var buffer: std.ArrayList(u8) = .empty;
+                    buffer.items = obj.bytes[0..left.bytes.len];
+                    buffer.capacity = obj.bytes.len;
+                    try buffer.appendSlice(self.heap, rhs.bytes);
+                    obj.bytes = buffer.allocatedSlice();
+                    dst.str.bytes = buffer.items;
+                    return;
+                }
+            }
+        }
+        const joined = try std.mem.concat(self.heap, u8, &.{ left.bytes, rhs.bytes });
+        self.store(dst, try self.ownStr(joined));
+    }
+
     fn comparisonDisplay(self: *Machine, value: Slot, span: u32) (Error || error{Failed})![]const u8 {
         return switch (value) {
             .str => |text| text.bytes,
@@ -18909,8 +18929,7 @@ const Machine = struct {
                     if (length > max_shape_items) return self.fail(.{ .shape_capacity = .{ .kind = .range, .span = inst.span } });
                 },
                 .concat => {
-                    const joined = try std.mem.concat(self.heap, u8, &.{ s[inst.b].str.bytes, s[inst.c].str.bytes });
-                    self.store(&s[inst.a], try self.ownStr(joined));
+                    try self.concatStr(&s[inst.a], &s[inst.b], s[inst.c].str);
                 },
                 .not => s[inst.a] = .{ .boolean = !s[inst.b].boolean },
                 .eq, .ne => {

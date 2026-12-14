@@ -7,6 +7,7 @@
 //! what each `use` resolved to.
 
 const std = @import("std");
+const ast = @import("ast.zig");
 const diag = @import("diag.zig");
 const parser = @import("parser.zig");
 const source_mod = @import("source.zig");
@@ -44,6 +45,91 @@ pub const Loaded = struct {
     /// Files in check and initialization order: every file after the files
     /// it imports, the entry last.
     order: []const u32,
+    source: source_mod.Source,
+    parsed: []const Parsed,
+    expr_count: u32,
+};
+
+pub const Parsed = struct {
+    program: ?ast.Program,
+    diagnostics: []const diag.Diagnostic = &.{},
+};
+
+const ParseClosure = struct {
+    buffer: []u8 = &.{},
+    end: usize = 0,
+    lines: std.ArrayList(u32) = .empty,
+    ranges: std.ArrayList(source_mod.File) = .empty,
+    parsed: std.ArrayList(Parsed) = .empty,
+    next_id: u32 = 0,
+
+    fn source(self: ParseClosure) source_mod.Source {
+        return .{
+            .path = self.ranges.items[0].path,
+            .text = self.buffer[0..self.end],
+            .line_starts = self.lines.items,
+            .files = self.ranges.items,
+        };
+    }
+
+    fn parse(self: *ParseClosure, arena: std.mem.Allocator, file: *File) Error!?ast.Program {
+        const text = if (std.unicode.utf8ValidateSlice(file.text)) file.text else text: {
+            file.invalid_utf8_offset = @intCast(source_mod.invalidUtf8Offset(file.text));
+            break :text try source_mod.lossyUtf8(arena, file.text);
+        };
+        if (self.ranges.getLastOrNull()) |previous| {
+            if (previous.start == previous.end or self.buffer[self.end - 1] != '\n') {
+                self.buffer[self.end] = '\n';
+                self.end += 1;
+            }
+        }
+        const needed = self.end + text.len + 1;
+        const limit = std.math.maxInt(u32) - 1;
+        if (needed > limit) return error.SourceTooLarge;
+        if (needed > self.buffer.len) {
+            // AST tokens may still point into the previous arena-backed buffer.
+            const buffer = try arena.alloc(u8, @min(limit, @max(needed, self.buffer.len * 2)));
+            @memcpy(buffer[0..self.end], self.buffer[0..self.end]);
+            self.buffer = buffer;
+        }
+
+        const start: u32 = @intCast(self.end);
+        @memcpy(self.buffer[self.end..][0..text.len], text);
+        self.end += text.len;
+        const range: source_mod.File = .{
+            .path = file.display,
+            .start = start,
+            .end = @intCast(self.end),
+            .first_line = @intCast(self.lines.items.len),
+        };
+        try self.ranges.append(arena, range);
+        try self.lines.append(arena, start);
+        for (text, 0..) |byte, i| {
+            if (byte == '\n' and i + 1 < text.len) try self.lines.append(arena, start + @as(u32, @intCast(i + 1)));
+        }
+
+        var diagnostics: diag.List = .{ .arena = arena };
+        const program = if (file.invalid_utf8_offset == null)
+            try parser.parseFile(arena, self.source(), range, self.next_id, &diagnostics)
+        else
+            null;
+        if (program) |p| self.next_id = p.expr_count;
+        try self.parsed.append(arena, .{ .program = program, .diagnostics = diagnostics.items.items });
+        return program;
+    }
+
+    fn finish(self: *ParseClosure, arena: std.mem.Allocator, files: []const File, order: []const u32) Error!Loaded {
+        if (files.len == 1) {
+            if (self.end != 0 and self.buffer[self.end - 1] == '\n') try self.lines.append(arena, @intCast(self.end));
+        } else {
+            const last = self.ranges.getLast();
+            if (last.start == last.end or self.buffer[self.end - 1] != '\n') {
+                self.buffer[self.end] = '\n';
+                self.end += 1;
+            }
+        }
+        return .{ .files = files, .order = order, .source = self.source(), .parsed = self.parsed.items, .expr_count = self.next_id };
+    }
 };
 
 pub const LoadResult = union(enum) {
@@ -128,15 +214,17 @@ fn isStandard(name: []const u8) bool {
 pub fn alone(arena: std.mem.Allocator, path: []const u8, text: []const u8) Error!Loaded {
     var files: std.ArrayList(File) = .empty;
     try files.append(arena, .{ .display = path, .import_path = path, .absolute = path, .text = text, .imports = &.{} });
-    const uses = try discoverUses(arena, &files.items[0]);
+    var closure: ParseClosure = .{};
+    const uses = try discoverUses(arena, try closure.parse(arena, &files.items[0]));
     const imports = try arena.alloc(Target, uses.len);
     for (uses, imports) |segments, *target| {
         target.* = if (segments.len == 1 and isStandard(segments[0])) .standard else .{ .missing = &.{} };
     }
     files.items[0].imports = imports;
     const template = try appendTemplate(arena, &files);
+    if (template) |index| _ = try closure.parse(arena, &files.items[index]);
     const order: []const u32 = if (template) |index| try arena.dupe(u32, &.{ index, 0 }) else &.{0};
-    return .{ .files = files.items, .order = order };
+    return closure.finish(arena, files.items, order);
 }
 
 /// Loads the closure of `entry`. `cwd` makes paths absolute; `module_path`
@@ -162,9 +250,10 @@ pub fn load(
     }
     if (try projectRoots(arena, io, cwd, entry_path, entry_abs, &search)) |message| return .{ .project_error = message };
 
+    var closure: ParseClosure = .{};
     var next: usize = 0;
     while (next < files.items.len) : (next += 1) {
-        const uses = try discoverUses(arena, &files.items[next]);
+        const uses = try discoverUses(arena, try closure.parse(arena, &files.items[next]));
         const imports = try arena.alloc(Target, uses.len);
         for (uses, imports) |segments, *target| {
             target.* = try resolve(arena, io, cwd, &files, next, segments, search.items);
@@ -173,12 +262,13 @@ pub fn load(
     }
 
     const template = try appendTemplate(arena, &files);
+    if (template) |index| _ = try closure.parse(arena, &files.items[index]);
     var order: std.ArrayList(u32) = .empty;
     const state = try arena.alloc(enum { new, visiting, done }, files.items.len);
     @memset(state, .new);
     if (template) |index| try visit(arena, files.items, state, &order, index);
     try visit(arena, files.items, state, &order, 0);
-    return .{ .loaded = .{ .files = files.items, .order = order.items } };
+    return .{ .loaded = try closure.finish(arena, files.items, order.items) };
 }
 
 fn visit(arena: std.mem.Allocator, files: []File, state: anytype, order: *std.ArrayList(u32), index: u32) error{OutOfMemory}!void {
@@ -198,17 +288,8 @@ fn visit(arena: std.mem.Allocator, files: []File, state: anytype, order: *std.Ar
     try order.append(arena, index);
 }
 
-/// The module paths of a file's top-level `use` statements. The file is
-/// parsed on its own; its syntax errors are reported when it is parsed
-/// again as part of the program.
-fn discoverUses(arena: std.mem.Allocator, file: *File) Error![]const []const []const u8 {
-    if (!std.unicode.utf8ValidateSlice(file.text)) {
-        file.invalid_utf8_offset = @intCast(source_mod.invalidUtf8Offset(file.text));
-        return &.{};
-    }
-    const single = try source_mod.Source.init(arena, file.display, file.text);
-    var scratch: diag.List = .{ .arena = arena };
-    const program = try parser.parse(arena, single, &scratch);
+fn discoverUses(arena: std.mem.Allocator, parsed: ?ast.Program) error{OutOfMemory}![]const []const []const u8 {
+    const program = parsed orelse return &.{};
     var uses: std.ArrayList([]const []const u8) = .empty;
     for (program.stmts) |stmt| switch (stmt.kind) {
         .use => |u| try uses.append(arena, u.segments),

@@ -3020,6 +3020,9 @@ const Lowerer = struct {
                 }
                 const current = try self.read(ref, a.name_span);
                 const t = self.slots.items[current];
+                if (t == .str and ref == .local) {
+                    return self.emit(.{ .op = .concat, .a = current, .b = current, .c = value });
+                }
                 const result = try self.temp(if (t == .uint) .int else t);
                 const op: ir.Op = if (t == .str) .concat else switch (a.op) {
                     .add => .add,
