@@ -13255,7 +13255,7 @@ const Checker = struct {
                 return self.mapLiteralType(entries, expected, e.span);
             },
             .text_conversion => |value| {
-                const source = try self.checkOperand(value);
+                const source = try self.checkConversionOperand(value);
                 if (!self.ctx.in_recovery) {
                     const result = self.facts.table.desc(self.ctx.ret);
                     if (result == .typed_result) {
@@ -13279,7 +13279,7 @@ const Checker = struct {
                 return .str;
             },
             .path_conversion => |value| {
-                const source = try self.checkOperand(value);
+                const source = try self.checkConversionOperand(value);
                 if (!self.ctx.in_recovery) {
                     const result = self.facts.table.desc(self.ctx.ret);
                     if (result == .typed_result) {
@@ -16061,11 +16061,11 @@ const Checker = struct {
             try self.checkShadowedModuleRead(m.receiver, m.name, m.receiver.span.join(m.name_span));
             return self.plainMethodType(e, m, propagated, expected);
         }
-        const target: Type = if (std.mem.eql(u8, m.name, "parse_uint")) .uint else if (std.mem.eql(u8, m.name, "parse_float")) .float else .int;
-        const receiver = self.solver.resolve(try self.checkOperand(m.receiver));
-        if (receiver == .poison) return .poison;
+        const receiver = self.solver.resolve(try self.checkConversionOperand(m.receiver));
+        const target = try self.resolveType(m.conversion_target.?);
+        if (receiver == .poison or target == .poison) return .poison;
         if (self.facts.table.isOpen(receiver)) return self.unsupportedTypeExpr(e, "an inferred numeric conversion operand");
-        if (receiver == .str) {
+        if (receiver == .str and (target == .int or target == .uint or target == .float)) {
             self.facts.builtins[e.id] = switch (target) {
                 .int => .str_parse_int,
                 .uint => .str_parse_uint,
@@ -16078,6 +16078,8 @@ const Checker = struct {
             self.facts.builtins[e.id] = .any_require;
             return if (propagated) .uint else self.facts.table.result(self.arena, .uint);
         }
+        if ((target == .str and receiver == .bytes) or (target == .path and (receiver == .str or receiver == .bytes)))
+            return self.unsupportedTypeExpr(e, "a conversion to a text or path alias");
         try self.rejectConversion(receiver, target, e.span);
         return .poison;
     }
@@ -19681,12 +19683,18 @@ const Checker = struct {
             "use `.float()`, which is exact only up to 9007199254740992"
         else if (from == .path and to == .str)
             "use `.display()`, which replaces bytes that are not UTF-8, or `.bytes().utf8()` to fail on them"
+        else if (from == .str and to == .bytes)
+            "use `bytes.from_text(text)`, which cannot fail"
+        else if (from == .path and to == .bytes)
+            "use `.bytes()`, which cannot fail"
         else if (from == .any)
             "validate a dynamic value with `.require(TYPE)`"
         else if (self.facts.table.view().isOptional(from))
             "handle `null` first, with `??`, `if let`, or `guard let`"
         else if (desc == .result or desc == .typed_result)
             "propagate or handle the `Result` first"
+        else if (self.facts.table.view().isOptional(to))
+            "`T?` is the optional type; a conversion already propagates its failure, so write the plain type"
         else if (to == .str)
             "format the value with an f-string"
         else
@@ -28194,9 +28202,15 @@ const Checker = struct {
         for_body,
         unary,
         postfix,
+        conversion,
         lhs: ast.BinaryOp,
         rhs: ast.BinaryOp,
     };
+
+    fn checkConversionOperand(self: *Checker, operand: *const ast.Expr) error{OutOfMemory}!Type {
+        try self.redundantParens(operand, .conversion);
+        return self.checkOperand(operand);
+    }
 
     fn ambiguousGrouping(self: *Checker, e: *const ast.Expr, position: Position) error{OutOfMemory}!void {
         if (position == .none or position == .for_body) return;
@@ -28643,7 +28657,7 @@ fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
     // `is` binds like equality.
     if (inner.kind == .is_type or inner.kind == .is_result or (inner.kind == .scalar_match and inner.kind.scalar_match.pattern_test)) return switch (position) {
         .none, .for_body => false,
-        .unary, .postfix => true,
+        .unary, .postfix, .conversion => true,
         .lhs => |op| op.isOrdering() or ast.BinaryOp.eq.level() < op.level(),
         .rhs => |op| op.isOrdering() or ast.BinaryOp.eq.level() <= op.level(),
     };
@@ -28653,7 +28667,7 @@ fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
     };
     switch (position) {
         .none, .for_body => return false,
-        .unary, .postfix => return true,
+        .unary, .postfix, .conversion => return true,
         .lhs, .rhs => |op| {
             if (op.isOrdering() and b.op.isOrdering()) return true;
             if ((op.isEquality() and b.op.isOrdering()) or (op.isOrdering() and b.op.isEquality())) return true;

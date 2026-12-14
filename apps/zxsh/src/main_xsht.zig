@@ -821,8 +821,7 @@ fn formatFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
             if (std.mem.eql(u8, diagnostic.code, "check.redundant-parens")) {
                 const span = diagnostic.span;
                 if (span.end <= original.len) {
-                    try removals.append(arena, .{ .span = .{ .start = span.start, .end = span.start + 1 }, .replacement = "" });
-                    try removals.append(arena, .{ .span = .{ .start = span.end - 1, .end = span.end }, .replacement = "" });
+                    try removeParens(arena, &removals, span);
                 }
                 continue;
             }
@@ -858,6 +857,13 @@ fn formatFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
         status = @max(status, @intFromEnum(installed.status));
     }
     return status;
+}
+
+fn removeParens(arena: std.mem.Allocator, edits: *std.ArrayList(zxsh.diag.SourceEdit), span: @import("source.zig").Span) !void {
+    try edits.appendSlice(arena, &.{
+        .{ .span = .{ .start = span.start, .end = span.start + 1 }, .replacement = "" },
+        .{ .span = .{ .start = span.end - 1, .end = span.end }, .replacement = "" },
+    });
 }
 
 fn lintOptions(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, out: *std.Io.Writer, err: *std.Io.Writer, args: []const [:0]const u8) !?u8 {
@@ -932,7 +938,9 @@ fn lintOptions(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
     }
     if (!unknown_option and only.items.len != 0) scoped: {
         for (only.items) |rule| {
-            if (!std.mem.eql(u8, rule, "check.bool-statement") and !std.mem.eql(u8, rule, "check.ignored-result") and !std.mem.eql(u8, rule, "lint.prefer-const")) break :scoped;
+            if (!std.mem.eql(u8, rule, "check.bool-statement") and !std.mem.eql(u8, rule, "check.ignored-result") and
+                !std.mem.eql(u8, rule, "check.redundant-parens") and !std.mem.eql(u8, rule, "lint.prefer-const") and
+                !std.mem.eql(u8, rule, "lint.prefer-as-conversion")) break :scoped;
         }
         const status = try lintCheckerFixes(arena, io, env, err, paths.items, only.items, fix);
         return status;
@@ -943,6 +951,9 @@ fn lintOptions(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
 fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, paths: []const []const u8, only: []const []const u8, fix: bool) !u8 {
     const prefer_const = for (only) |rule| {
         if (std.mem.eql(u8, rule, "lint.prefer-const")) break true;
+    } else false;
+    const prefer_conversion = for (only) |rule| {
+        if (std.mem.eql(u8, rule, "lint.prefer-as-conversion")) break true;
     } else false;
     const started = std.Io.Clock.Timestamp.now(io, .awake);
     var discovery = try Discovery.init(arena, io, err);
@@ -972,7 +983,7 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
         };
         const check_started = std.Io.Clock.Timestamp.now(io, .awake);
         var analysis: zxsh.Analysis = undefined;
-        const preparation = try zxsh.prepareScriptAnalyzed(arena, io, env, path, original, .check, if (prefer_const) &analysis else null);
+        const preparation = try zxsh.prepareScriptAnalyzed(arena, io, env, path, original, .check, if (prefer_const or prefer_conversion) &analysis else null);
         check_time += elapsedNanos(io, check_started);
         switch (preparation) {
             .project_error => |message| {
@@ -985,6 +996,21 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
         const lint_started = std.Io.Clock.Timestamp.now(io, .awake);
         var edits: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
         if (preparation.prepared == .program) {
+            if (prefer_conversion) {
+                const source = preparation.prepared.program.source;
+                const findings = try @import("xsht_lint.zig").Findings.collectConversions(arena, source, &analysis);
+                for (findings) |finding| {
+                    if (!std.mem.eql(u8, finding.code, "lint.prefer-as-conversion")) continue;
+                    if (fix) if (finding.fix_edit) |edit| {
+                        for (edits.items) |other| {
+                            if (edit.span.start < other.span.end and other.span.start < edit.span.end) break;
+                        } else try edits.append(arena, edit);
+                        continue;
+                    };
+                    try zxsh.diag.render(err, source, finding);
+                    status = @max(status, 1);
+                }
+            }
             if (prefer_const) {
                 const source = preparation.prepared.program.source;
                 for (analysis.entry.stmts) |statement| {
@@ -1021,6 +1047,11 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
                 } else false;
                 if (!selected and std.mem.startsWith(u8, diagnostic.code, "check.")) continue;
                 if (fix and selected) {
+                    const span = diagnostic.span;
+                    if (std.mem.eql(u8, diagnostic.code, "check.redundant-parens") and span.end <= original.len) {
+                        try removeParens(arena, &edits, span);
+                        continue;
+                    }
                     if (diagnostic.fix_edit) |edit| {
                         if (edit.span.end <= rejected.source.files[0].end) {
                             try edits.append(arena, edit);
@@ -1037,7 +1068,13 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
             const fix_started = std.Io.Clock.Timestamp.now(io, .awake);
             const rewritten = (try handler_tools.applyEdits(arena, original, edits.items)) orelse
                 return refuse(io, env, err, "overlapping checker fixes are not supported by zxsh yet");
-            const installed = try handler_tools.install(arena, io, .cwd(), err, path, original, rewritten);
+            const cleaned = if (prefer_conversion and preparation.prepared == .program)
+                (try cleanupConversionFixes(arena, io, env, err, path, rewritten)) orelse {
+                    status = @max(status, 2);
+                    continue;
+                }
+            else rewritten;
+            const installed = try handler_tools.install(arena, io, .cwd(), err, path, original, cleaned);
             status = @max(status, @intFromEnum(installed.status));
             fix_time += elapsedNanos(io, fix_started);
         }
@@ -1054,6 +1091,34 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
     if (fix) try err.print(", fix {d:.2}s", .{inSeconds(fix_time)});
     try err.writeAll(")\n");
     return status;
+}
+
+fn cleanupConversionFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, text: []const u8) !?[]const u8 {
+    var candidate = text;
+    while (true) {
+        const preparation = try zxsh.prepareScript(arena, io, env, path, candidate, .check);
+        switch (preparation) {
+            .project_error => |message| {
+                try err.print("xsht: {s}\n", .{message});
+                return null;
+            },
+            .prepared => |prepared| switch (prepared) {
+                .program => return candidate,
+                .rejected => |rejected| {
+                    var removals: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
+                    for (rejected.diagnostics) |diagnostic| {
+                        if (!std.mem.eql(u8, diagnostic.code, "check.redundant-parens") or diagnostic.span.end > candidate.len) {
+                            try zxsh.diag.renderAll(err, rejected.source, rejected.diagnostics);
+                            return null;
+                        }
+                        try removeParens(arena, &removals, diagnostic.span);
+                    }
+                    if (removals.items.len == 0) return null;
+                    candidate = (try handler_tools.applyEdits(arena, candidate, removals.items)) orelse return null;
+                },
+            },
+        }
+    }
 }
 
 fn inertLiteral(expr: *const zxsh.ast.Expr) bool {

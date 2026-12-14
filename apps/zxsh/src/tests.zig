@@ -556,6 +556,26 @@ test "numeric as conversion rejects unsupported type pairs" {
     }
 }
 
+test "as checks named and optional targets before attempting propagation" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\let field = "4"
+        \\let a = field as Int?
+        \\let b = field as Bool
+        \\field as root
+    ;
+    switch (try zxsh.prepare(state.allocator(), "as.xsh", source, .check)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 3), r.diagnostics.len);
+            try testing.expectEqualStrings("check.conversion", r.diagnostics[0].code);
+            try testing.expectEqualStrings("check.conversion", r.diagnostics[1].code);
+            try testing.expectEqualStrings("check.unknown-type", r.diagnostics[2].code);
+        },
+    }
+}
+
 test "compound map assignment updates present keys and fails on a missing key" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -11423,6 +11443,59 @@ test "test runner fail-fast stops across discovered files" {
     try testing.expect(std.mem.startsWith(u8, result.stdout, "running 2 tests\ntests/a.xsh::first ... FAILED\n"));
     try testing.expect(std.mem.indexOf(u8, result.stdout, "tests/b.xsh::second") == null);
     try testing.expect(std.mem.endsWith(u8, result.stdout, "test result: FAILED. 0 passed; 1 failed; 0 skipped\n"));
+}
+
+test "lint and fmt keep only required conversion parentheses" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const original =
+        \\let field = "4"
+        \\let a = (field)   as   Int
+        \\let b = -(field as Int)
+        \\let c = (field as Int) * 2
+        \\let d = (field as Int).float()
+        \\let e = (field as Int) as UInt
+        \\let f = try { (field as Int) }
+        \\print $a $b $c $d $e ${f ?? 0}
+        \\
+        \\pure width(text: Str) -> Result[Int] {
+        \\  (text as Int)
+        \\}
+        \\
+    ;
+    const expected =
+        \\let field = "4"
+        \\let a = field as Int
+        \\let b = -(field as Int)
+        \\let c = field as Int * 2
+        \\let d = (field as Int).float()
+        \\let e = field as Int as UInt
+        \\let f = try { field as Int }
+        \\print $a $b $c $d $e ${f ?? 0}
+        \\
+        \\pure width(text: Str) -> Result[Int] {
+        \\  text as Int
+        \\}
+        \\
+    ;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "as.xsh", .data = original });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--fix", "--only", "check.redundant-parens", "as.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    if (result.term != .exited or result.term.exited != 0) std.debug.print("{s}", .{result.stderr});
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    const formatted = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "fmt", "as.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    if (formatted.term != .exited or formatted.term.exited != 0) std.debug.print("{s}", .{formatted.stderr});
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, formatted.term);
+    try testing.expectEqualStrings(expected, try tmp.dir.readFileAlloc(testing.io, "as.xsh", arena, .limited(4096)));
 }
 
 test "with else is named as unsupported" {

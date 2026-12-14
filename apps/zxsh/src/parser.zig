@@ -5755,22 +5755,27 @@ const Parser = struct {
             if (self.isIdent("as") and min_level <= ast.BinaryOp.mul.level() + 1) {
                 const operator = self.tok.span;
                 self.advance();
-                const parse_method: ?[]const u8 = if (self.isIdent("Int")) "parse_int" else if (self.isIdent("UInt")) "parse_uint" else if (self.isIdent("Float")) "parse_float" else null;
-                if (parse_method) |name| {
-                    const end = self.tok.span;
-                    self.advance();
-                    const span = lhs.span.join(end);
-                    const parsed = try self.newExpr(span, .{ .method = .{
-                        .receiver = lhs, .name = name, .name_span = operator.join(end), .args = &.{}, .conversion = true,
-                    } });
-                    lhs = try self.newExpr(span, .{ .@"try" = parsed });
-                    continue;
+                const target = try self.parseType();
+                const span = lhs.span.join(target.span);
+                if (target.module == null and target.args.len == 0 and !target.optional and target.callable_type == null) {
+                    if (std.mem.eql(u8, target.name, "Path")) {
+                        lhs = try self.newExpr(span, .{ .path_conversion = lhs });
+                        continue;
+                    }
+                    if (std.mem.eql(u8, target.name, "Str")) {
+                        lhs = try self.newExpr(span, .{ .text_conversion = lhs });
+                        continue;
+                    }
                 }
-                const path = self.isIdent("Path");
-                if (!path and !self.isIdent("Str")) return self.unsupported(operator, "the `as` operator");
-                const end = self.tok.span;
-                self.advance();
-                lhs = try self.newExpr(lhs.span.join(end), if (path) .{ .path_conversion = lhs } else .{ .text_conversion = lhs });
+                const parsed = try self.newExpr(span, .{ .method = .{
+                    .receiver = lhs,
+                    .name = if (std.mem.eql(u8, target.name, "Int")) "parse_int" else if (std.mem.eql(u8, target.name, "UInt")) "parse_uint" else if (std.mem.eql(u8, target.name, "Float")) "parse_float" else "",
+                    .name_span = operator.join(target.span),
+                    .args = &.{},
+                    .conversion = true,
+                    .conversion_target = target,
+                } });
+                lhs = try self.newExpr(span, .{ .@"try" = parsed });
                 continue;
             }
             var membership: ?ast.BinaryOp = null;

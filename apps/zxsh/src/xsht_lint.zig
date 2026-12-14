@@ -1,5 +1,7 @@
 const std = @import("std");
 const ast = @import("ast.zig");
+const host = @import("host.zig");
+const Type = @import("types.zig").Type;
 const zxsh = @import("zxsh.zig");
 const fmt = @import("xsht_format.zig");
 const Span = @import("source.zig").Span;
@@ -10,13 +12,22 @@ pub const Findings = struct {
     source: zxsh.Source,
     analysis: *const zxsh.Analysis,
     infer_returns: bool,
+    prefer_conversion: bool = false,
     visited: []bool,
     diagnostics: std.ArrayList(zxsh.diag.Diagnostic) = .empty,
 
     pub fn collect(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool) ![]zxsh.diag.Diagnostic {
+        return collectWithOptions(arena, source, analysis, infer_returns, false);
+    }
+
+    pub fn collectConversions(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis) ![]zxsh.diag.Diagnostic {
+        return collectWithOptions(arena, source, analysis, false, true);
+    }
+
+    fn collectWithOptions(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool, prefer_conversion: bool) ![]zxsh.diag.Diagnostic {
         const visited = try arena.alloc(bool, analysis.facts.types.len);
         @memset(visited, false);
-        var self: Findings = .{ .arena = arena, .source = source, .analysis = analysis, .infer_returns = infer_returns, .visited = visited };
+        var self: Findings = .{ .arena = arena, .source = source, .analysis = analysis, .infer_returns = infer_returns, .prefer_conversion = prefer_conversion, .visited = visited };
         try self.visit(analysis.entry.stmts);
         return self.diagnostics.items;
     }
@@ -31,6 +42,7 @@ pub const Findings = struct {
             if (self.visited[value.id]) return;
             self.visited[value.id] = true;
             switch (value.kind) {
+                .@"try" => |inner| if (self.prefer_conversion) try self.propagatedConversion(value, inner),
                 .result_match_values => |m| if (m.arms.len == 2 and m.arms[0].pattern != m.arms[1].pattern and m.arms[1].binding == null) {
                     const a = m.arms[0];
                     const b = m.arms[1];
@@ -83,6 +95,58 @@ pub const Findings = struct {
             },
             else => {},
         }
+    }
+
+    fn propagatedConversion(self: *Findings, expr: *const ast.Expr, inner: *const ast.Expr) !void {
+        if (inner.kind != .method or inner.kind.method.conversion) return;
+        const m = inner.kind.method;
+        if (m.named.len != 0) return;
+        const facts = &self.analysis.facts;
+        var operand: *const ast.Expr = m.receiver;
+        const builtin = facts.builtins[inner.id];
+        const path = facts.host_calls.get(inner.id) == @as(?host.Call, .path_parse_bytes);
+        const target: Type = if (path) .path else switch (builtin) {
+            .str_parse_int => .int,
+            .str_parse_uint, .any_require => .uint,
+            .str_parse_float => .float,
+            .bytes_utf8 => .str,
+            else => return,
+        };
+        const expected: Type = if (path) source_type: {
+            if (m.args.len != 1) return;
+            operand = m.args[0];
+            if (operand.kind == .method and facts.builtins[operand.id] == .bytes_from_text and operand.kind.method.args.len == 1 and operand.kind.method.named.len == 0) {
+                operand = operand.kind.method.args[0];
+                break :source_type .str;
+            }
+            break :source_type .bytes;
+        } else if (builtin == .any_require) source_type: {
+            if (!std.mem.eql(u8, m.name, "require") or m.args.len != 1 or
+                !std.mem.eql(u8, self.source.slice(m.args[0].span), "UInt") or facts.types[expr.id] != .uint) return;
+            break :source_type .int;
+        } else source_type: {
+            if (m.args.len != 0) return;
+            break :source_type if (target == .str) .bytes else .str;
+        };
+        if (facts.types[operand.id] != expected) return;
+        const name = try facts.table.name(self.arena, target);
+        const from = try facts.table.name(self.arena, expected);
+        const raw = self.source.slice(expr.span);
+        const inside = operand.span.start >= expr.span.start and operand.span.end <= expr.span.end;
+        const spelled = inside and (path or std.mem.startsWith(u8, self.source.text[operand.span.end..expr.span.end], "."));
+        const edit: ?Edit = if (spelled and std.mem.indexOfScalar(u8, raw, '\n') == null and !fmt.containsComment(raw)) edit: {
+            break :edit .{
+                .span = expr.span,
+                .replacement = if (path)
+                    try std.fmt.allocPrint(self.arena, "(({s}) as {s})", .{ self.source.slice(operand.span), name })
+                else
+                    try std.fmt.allocPrint(self.arena, "({s} as {s})", .{ self.source.slice(operand.span), name }),
+            };
+        } else null;
+        try self.add("lint.prefer-as-conversion",
+            try std.fmt.allocPrint(self.arena, "prefer `as {s}` over the propagated operation it names", .{name}),
+            try std.fmt.allocPrint(self.arena, "this converts {s} to {s} and propagates a failure; write `... as {s}`", .{ from, name, name }),
+            expr.span, edit);
     }
 
     fn match(self: *Findings, at: Span, subject: *const ast.Expr, pattern: Span, binds: bool, yes: *const ast.Expr, no: *const ast.Expr) !void {

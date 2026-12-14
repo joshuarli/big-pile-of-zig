@@ -407,6 +407,10 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             try out.print(" {s} ", .{binary.op.text()});
             if (!try writeExpr(arena, out, source, binary.rhs, width, indent)) return false;
         },
+        .unary => |unary| {
+            try out.writeAll(if (unary.op == .neg) "-" else "!");
+            if (!try writeExpr(arena, out, source, unary.operand, width, indent)) return false;
+        },
         .call => |call| {
             if (call.named.len != 0) {
                 if (containsComment(source.slice(expr.span))) {
@@ -452,6 +456,13 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             if (!try writeExpr(arena, out, source, field.target, width, indent)) return false;
             try out.print(".{s}", .{field.name});
         },
+        .index => |index| {
+            if (index.access != .direct) return false;
+            if (!try writeExpr(arena, out, source, index.target, width, indent)) return false;
+            try out.writeByte('[');
+            if (!try writeExpr(arena, out, source, index.index, width, indent)) return false;
+            try out.writeByte(']');
+        },
         .method => |call| {
             if (call.named.len != 0 or containsComment(source.slice(expr.span))) return false;
             if (!try writeExpr(arena, out, source, call.receiver, width, indent)) return false;
@@ -460,8 +471,21 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             try out.writeByte(')');
         },
         .@"try" => |inner| {
+            if (inner.kind == .method and inner.kind.method.conversion) {
+                const conversion = inner.kind.method;
+                const target = source.slice(conversion.conversion_target.?.span);
+                if (containsComment(source.slice(expr.span))) return false;
+                if (!try writeExpr(arena, out, source, conversion.receiver, width, indent)) return false;
+                try out.print(" as {s}", .{target});
+                return true;
+            }
             if (!try writeExpr(arena, out, source, inner, width, indent)) return false;
             try out.writeByte('?');
+        },
+        .path_conversion, .text_conversion => |operand| {
+            if (containsComment(source.slice(expr.span))) return false;
+            if (!try writeExpr(arena, out, source, operand, width, indent)) return false;
+            try out.writeAll(if (expr.kind == .path_conversion) " as Path" else " as Str");
         },
         else => return false,
     }
@@ -481,6 +505,27 @@ test "format preserves a multiline call with positional and named arguments" {
     ;
     const source = try zxsh.Source.init(arena.allocator(), "format.xsh", text);
     try std.testing.expectEqualStrings(text, (try format(arena.allocator(), source, 80)).?);
+}
+
+test "format keeps conversion operands and postfix grouping" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const text =
+        \\let a = -(fields[0]   as   Int)
+        \\let b = (fields[0] as Int).float()
+        \\let c = try { raw   as   Path }
+        \\let d = raw  as Str
+        \\
+    ;
+    const expected =
+        \\let a = -(fields[0] as Int)
+        \\let b = (fields[0] as Int).float()
+        \\let c = try { raw as Path }
+        \\let d = raw as Str
+        \\
+    ;
+    const source = try zxsh.Source.init(arena.allocator(), "format.xsh", text);
+    try std.testing.expectEqualStrings(expected, (try format(arena.allocator(), source, 80)).?);
 }
 
 fn writeRecord(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, expr: *const ast.Expr, fields: []const ast.RecordField, width: usize, indent: usize, expanded: bool) std.Io.Writer.Error!bool {
