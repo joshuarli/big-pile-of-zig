@@ -5936,7 +5936,7 @@ const Parser = struct {
                         } });
                         continue;
                     }
-                    if (e.kind == .index) {
+                    if (e.kind == .index or ((e.kind == .call or e.kind == .method) and self.tok.span.start == e.span.end)) {
                         const start = self.tok.span;
                         const args = try self.parseArgs(e.span);
                         e = try self.newExpr(e.span.join(args.close), .{ .method = .{
