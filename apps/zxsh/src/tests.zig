@@ -5129,6 +5129,29 @@ const Ran = struct {
     stats: zxsh.eval.Stats,
 };
 
+test "stream propagation reports one error and retains the producer call path" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const typed = try runCounted(arena,
+        \\error RowsError = Read(message: Str)
+        \\proc source() [] -> Result[List[Int], RowsError] { Err(RowsError.Read(message: "bad rows")) }
+        \\stream rows() [error] -> Stream[Int] { yield @source()? }
+        \\proc main() [io, error] { for row in rows() { print $row } }
+        \\
+    , &.{});
+    const untyped = try runCounted(arena,
+        \\stream rows() [error] -> Stream[Int] { yield "bad".parse_int()? }
+        \\proc main() [io, error] { for row in rows() { print $row } }
+        \\
+    , &.{});
+    for ([_]Ran{ typed, untyped }, [_][]const u8{ "err: RowsError.Read: bad rows\n", "err: parse-int: invalid integer `bad`\n" }) |ran, header| {
+        try testing.expect(ran.status != 0);
+        try testing.expect(std.mem.startsWith(u8, ran.stderr, header));
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, "stream rows at ") != null);
+    }
+}
+
 test "scalar comprehension retains its collection contract" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

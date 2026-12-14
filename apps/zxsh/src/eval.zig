@@ -22233,11 +22233,12 @@ const Machine = struct {
                 }
                 const message = try self.contextMessage(detail, 0);
                 const last_frame = self.frames.items.len - 1;
+                const in_producer = self.frames.items[last_frame].stream != null;
                 const call_site = self.resultFailureCallSpan();
                 const plain_text = e.typed_string and e.annotations == null;
                 const hook_span = if (self.hook_frame) |depth| self.frames.items[depth - 1].call_span else null;
                 const report_site = call_site orelse hook_span;
-                if (!plain_text and (report_site != null or crossed)) {
+                if (!plain_text and !in_producer and (report_site != null or crossed)) {
                     const header_span = e.payload_span orelse report_site orelse e.origin.?;
                     try w.print("err[runtime.error]: {s}\n", .{message});
                     try diag.excerpt(w, source, self.p.spans[header_span], "");
@@ -22302,7 +22303,9 @@ const Machine = struct {
                     try self.reportRuntimeError(w, worker, e.kindName(), e.message, span);
                 } else {
                     const message = try self.contextMessage(e.message, 0);
-                    if (e.result_call_span orelse (if (crossed) e.span else null)) |header_span| {
+                    const in_producer = self.frames.items[self.frames.items.len - 1].stream != null;
+                    const report_site = if (in_producer) null else e.result_call_span orelse (if (crossed) e.span else null);
+                    if (report_site) |header_span| {
                         try w.print("err[runtime.error]: {s}\n", .{message});
                         try diag.excerpt(w, source, self.p.spans[header_span], "");
                     }
@@ -22313,10 +22316,6 @@ const Machine = struct {
             },
             .stream_producer => |e| {
                 const message = try self.contextMessage(e.message orelse "", 0);
-                if (crossed) {
-                    try w.print("err[runtime.error]: {s}\n", .{if (message.len == 0) e.kind else message});
-                    try diag.excerpt(w, source, self.p.spans[e.span], "");
-                }
                 try w.print("err: {s}", .{e.kind});
                 if (message.len != 0) try w.print(": {s}", .{message});
                 try w.writeByte('\n');
