@@ -86,6 +86,8 @@ pub const Findings = struct {
                 try self.visit(m.failure);
                 return;
             }
+        } else if (T == ast.Word) {
+            if (!self.prefer_conversion) try self.commandValue(value);
         } else if (T == ast.NamedArg) {
             if (value.value.shorthand_span == null and value.value.kind == .name and std.mem.eql(u8, value.name, value.value.kind.name)) {
                 const edit: ?Edit = if (fmt.containsComment(self.source.slice(value.span))) null else .{
@@ -114,6 +116,38 @@ pub const Findings = struct {
                 }
             },
             else => {},
+        }
+    }
+
+    fn commandValue(self: *Findings, word: ast.Word) !void {
+        const raw = self.source.slice(word.span);
+        if (raw.len == 0 or raw[0] != '(' or word.parts.len != 1 or word.parts[0] != .value) return;
+        const value = word.parts[0].value;
+        if (!isCommandValue(value)) return;
+        var output: std.Io.Writer.Allocating = .init(self.arena);
+        try writeCommandValue(&output.writer, value);
+        const replacement = output.written();
+        const edit: ?Edit = if (fmt.containsComment(raw)) null else .{ .span = word.span, .replacement = replacement };
+        try self.add("lint.command-value", "redundant parentheses around a command value", "a name or field path takes `$`", word.span, edit);
+        if (edit != null) self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "write it with `$` -> {s}", .{replacement});
+    }
+
+    fn isCommandValue(expr: *const ast.Expr) bool {
+        return switch (expr.kind) {
+            .name => true,
+            .field => |field| field.access == .direct and isCommandValue(field.target),
+            else => false,
+        };
+    }
+
+    fn writeCommandValue(out: *std.Io.Writer, expr: *const ast.Expr) std.Io.Writer.Error!void {
+        switch (expr.kind) {
+            .name => |name| try out.print("${s}", .{name}),
+            .field => |field| {
+                try writeCommandValue(out, field.target);
+                try out.print(".{s}", .{field.name});
+            },
+            else => unreachable,
         }
     }
 
