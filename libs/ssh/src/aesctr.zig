@@ -73,6 +73,10 @@ pub const Aes192 = struct {
         }
 
         pub fn encryptWide(ctx: EncryptCtx, comptime count: usize, dst: *[16 * count]u8, src: *const [16 * count]u8) void {
+            if (!aes.has_hardware_support) {
+                inline for (0..count) |j| ctx.encrypt(dst[16 * j ..][0..16], src[16 * j ..][0..16]);
+                return;
+            }
             var ts: [count]block = undefined;
             inline for (0..count) |j| {
                 ts[j] = block.fromBytes(src[j * 16 ..][0..16]).xorBlocks(ctx.round_keys[0]);
@@ -87,6 +91,10 @@ pub const Aes192 = struct {
         }
 
         pub fn xorWide(ctx: EncryptCtx, comptime count: usize, dst: *[16 * count]u8, src: *const [16 * count]u8, counters: [16 * count]u8) void {
+            if (!aes.has_hardware_support) {
+                inline for (0..count) |j| ctx.xor(dst[16 * j ..][0..16], src[16 * j ..][0..16], counters[16 * j ..][0..16].*);
+                return;
+            }
             var ts: [count]block = undefined;
             inline for (0..count) |j| {
                 ts[j] = block.fromBytes(counters[j * 16 ..][0..16]).xorBlocks(ctx.round_keys[0]);
@@ -197,6 +205,11 @@ test "Aes192 FIPS-197 Appendix C.2 vector" {
     const ctx = Aes192.initEnc(key);
     ctx.encrypt(&out, &in);
     try std.testing.expectEqualSlices(u8, &expected, &out);
+    var wide: [32]u8 = undefined;
+    ctx.encryptWide(2, &wide, &(in ++ in));
+    try std.testing.expectEqualSlices(u8, &(expected ++ expected), &wide);
+    ctx.xorWide(2, &wide, &(@as([32]u8, @splat(0))), in ++ in);
+    try std.testing.expectEqualSlices(u8, &(expected ++ expected), &wide);
 }
 
 test "aesctr clear wipes the expanded key and counter state" {

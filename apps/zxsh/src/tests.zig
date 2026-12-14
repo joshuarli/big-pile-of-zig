@@ -137,6 +137,61 @@ test "negated Result conditions in a proc propagate and branch on the value" {
     try testing.expectEqualStrings("no\ndone\n", ran.stdout);
 }
 
+test "Result comparisons diagnose the wrapped operand instead of the plain value" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const subject = "p\"/tmp\".exists()";
+    const cases = [_]struct { condition: []const u8, message: []const u8, label: []const u8 }{
+        .{ .condition = subject ++ " == false", .message = "not a plain Bool", .label = "this is a Result, not its value" },
+        .{ .condition = "null != " ++ subject, .message = "not an optional", .label = "a Result is never null; it holds a value or an error" },
+        .{ .condition = subject ++ " < false", .message = "not a plain Bool", .label = "this is a Result, not its value" },
+    };
+    for (cases) |case| {
+        const source = try std.fmt.allocPrint(arena, "if {s} {{ print \"no\" }}\n", .{case.condition});
+        switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |result| {
+                try testing.expectEqual(@as(usize, 1), result.diagnostics.len);
+                const diagnostic = result.diagnostics[0];
+                try testing.expectEqualStrings("check.type-mismatch", diagnostic.code);
+                try testing.expectEqualStrings(subject, result.source.slice(diagnostic.span));
+                try testing.expectEqualStrings(case.label, diagnostic.label);
+                try testing.expect(std.mem.endsWith(u8, diagnostic.message, case.message));
+                try testing.expectEqualStrings("unwrap it with `" ++ subject ++ "?` (propagate), `" ++ subject ++ " ?? false` (recover), or `match`", diagnostic.help.?);
+            },
+        }
+    }
+}
+
+test "one grouping pair separates two structured pipelines" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_][]const u8{
+        "let rows = ([1] |> map .) |> zip([2])\n",
+        "let rows = ([1] |> sort()) |> map .\n",
+        "let rows = ([1] |> enumerate()) |> map .\n",
+    }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
+        .program => {},
+        .rejected => return error.TestUnexpectedResult,
+    };
+    const rejected = [_]struct { source: []const u8, grouping: []const u8 }{
+        .{ .source = "let rows = (([1] |> sort())) |> map .\n", .grouping = "([1] |> sort())" },
+        .{ .source = "let rows = ([1]) |> sort()\n", .grouping = "([1])" },
+        .{ .source = "let rows = ([1] |> sort())\n", .grouping = "([1] |> sort())" },
+        .{ .source = "let count = ([1] |> sort()) |> len()\n", .grouping = "([1] |> sort())" },
+    };
+    for (rejected) |case| switch (try zxsh.prepare(arena, "t.xsh", case.source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expectEqual(@as(usize, 1), result.diagnostics.len);
+            try testing.expectEqualStrings("check.redundant-parens", result.diagnostics[0].code);
+            try testing.expectEqualStrings(case.grouping, result.source.slice(result.diagnostics[0].span));
+        },
+    };
+}
+
 test "a method call on a parenthesized command argument is rejected like XSH" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

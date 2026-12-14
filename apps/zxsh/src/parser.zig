@@ -5301,6 +5301,11 @@ const Parser = struct {
             if (self.tok.tag == .pipe_gt) {
                 if (self.shorthand_pipeline_depth != null and self.shorthand_pipeline_depth.? == self.depth) return lhs;
                 if (min_level != 1) return lhs;
+                const input = lhs;
+                var structured_stage = true;
+                defer if (structured_stage and input.kind == .paren) {
+                    input.grouped_stage_input = true;
+                };
                 const operator = self.tok.span;
                 self.advance();
                 if (self.isIdent("count")) {
@@ -5422,6 +5427,7 @@ const Parser = struct {
                     var probe = self.lex;
                     const after = probe.next();
                     if (after.tag == .lparen) {
+                        structured_stage = false;
                         lhs = try self.parseValueCallPipeline(lhs, operator);
                         continue;
                     }
@@ -5429,6 +5435,7 @@ const Parser = struct {
                     if (after.tag == .dot and after.span.start == self.tok.span.end and member.tag == .ident and member.span.start == after.span.end and
                         probe.next().tag == .lparen and !isStreamStageName(self.text(self.tok.span), self.text(member.span)))
                     {
+                        structured_stage = false;
                         lhs = try self.parseValueCallPipeline(lhs, operator);
                         continue;
                     }
