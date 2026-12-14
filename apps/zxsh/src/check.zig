@@ -21184,6 +21184,9 @@ const Checker = struct {
                 if (try self.rejectArithmeticDomain(b.op, lhs, lhs_span)) return .poison;
             }
         }
+        if ((b.op.isOrdering() or (b.op.isEquality() and !view.assignable(lhs, rhs) and
+            !view.resultPathEquality(lhs, rhs) and !view.resultOptionalTextEquality(lhs, rhs))) and
+            (try self.reportResultComparison(lhs, rhs, lhs_span) or try self.reportResultComparison(rhs, lhs, rhs_span))) return .bool;
         const fallback_payload = view.fallbackPayload(lhs);
         const typed_fallback = b.op == .fallback and (fallback_payload == rhs or (fallback_payload == .uint and rhs == .int));
         const typed_map_membership = b.op.isMembership() and view.desc(rhs) == .map and !view.containsTypedError(lhs);
@@ -21357,6 +21360,34 @@ const Checker = struct {
             .add, .sub, .mul, .div, .rem => true,
             else => false,
         };
+    }
+
+    fn reportResultComparison(self: *Checker, result: Type, other: Type, span: Span) error{OutOfMemory}!bool {
+        const item = self.resultItem(result) orelse return false;
+        const table = self.facts.table;
+        if (other == .poison or self.isResultType(other) or table.isOpen(result) or table.isOpen(other)) return false;
+        if (other != .null and !table.assignable(other, item)) return false;
+        const subject = std.mem.trimStart(u8, std.mem.trim(u8, self.source.slice(span), " \t\r\n"), "$");
+        const shown_result = try self.typeName(result);
+        const message = if (other == .null)
+            try self.diags.fmt("`{s}` is a {s}, not an optional", .{ subject, shown_result })
+        else
+            try self.diags.fmt("`{s}` is a {s}, not a plain {s}", .{ subject, shown_result, try self.typeName(item) });
+        const fallback = switch (item) {
+            .int => "0",
+            .float => "0.0",
+            .str => "\"\"",
+            .bool => "false",
+            else => "fallback",
+        };
+        try self.diags.add(.{
+            .code = "check.type-mismatch",
+            .message = message,
+            .span = span,
+            .label = if (other == .null) "a Result is never null; it holds a value or an error" else "this is a Result, not its value",
+            .help = try self.diags.fmt("unwrap it with `{s}?` (propagate), `{s} ?? {s}` (recover), or `match`", .{ subject, subject, fallback }),
+        });
+        return true;
     }
 
     fn arithmeticValidationHelp(self: *Checker, expression: *const ast.Expr, shown: []const u8, spelling: []const u8) error{OutOfMemory}!?[]const u8 {
