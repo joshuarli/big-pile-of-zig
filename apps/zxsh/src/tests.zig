@@ -166,6 +166,70 @@ test "Result comparisons diagnose the wrapped operand instead of the plain value
     }
 }
 
+test "arithmetic reports the Result operand on either side" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_][]const u8{ "1 + parsed", "parsed * 2" }) |expression| {
+        const source = try std.fmt.allocPrint(arena, "let parsed = \"4\".parse_int()\nlet next = {s}\n", .{expression});
+        const result = try zxsh.prepare(arena, "result.xsh", source, .check);
+        try testing.expect(result == .rejected);
+        try testing.expectEqual(@as(usize, 1), result.rejected.diagnostics.len);
+        const diagnostic = result.rejected.diagnostics[0];
+        try testing.expectEqualStrings("parsed", result.rejected.source.slice(diagnostic.span));
+        if (std.mem.startsWith(u8, expression, "parsed")) {
+            try testing.expectEqualStrings("check.operator-type", diagnostic.code);
+            try testing.expectEqualStrings("unwrap the Result with `?` or `??` before using its value", diagnostic.note.?);
+        } else {
+            try testing.expectEqualStrings("check.type-mismatch", diagnostic.code);
+            try testing.expectEqualStrings("this is a Result, not its value", diagnostic.label);
+            try testing.expect(std.mem.indexOf(u8, diagnostic.help.?, "`parsed ?? 0`") != null);
+        }
+    }
+}
+
+test "Result field access points at the wrapped scope tail" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\let out = cd (p"/tmp") {
+        \\  env ({A: "1"}) {
+        \\    run.capture --text echo hi
+        \\  }
+        \\}?
+        \\let stdout = out.stdout
+    ;
+    const result = try zxsh.prepare(state.allocator(), "result.xsh", source, .check);
+    try testing.expect(result == .rejected);
+    const finding = result.rejected.diagnostics[0];
+    try testing.expectEqualStrings("check.field-access", finding.code);
+    try testing.expectEqualStrings("`out` is a Result[Record, Error], not a record", finding.label);
+    try testing.expectEqualStrings("}", result.rejected.source.slice(finding.secondary[0].span));
+    try testing.expectEqualStrings("add `?` here", finding.secondary[0].label);
+    const edit = finding.fix_edit.?;
+    try testing.expectEqualStrings("?", edit.replacement);
+    const fixed = try std.fmt.allocPrint(state.allocator(), "{s}?{s}", .{ source[0..edit.span.start], source[edit.span.end..] });
+    try testing.expect((try zxsh.prepare(state.allocator(), "result.xsh", fixed, .check)) == .program);
+}
+
+test "match type arms cannot establish an erased nominal identity" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const result = try zxsh.prepare(state.allocator(), "pattern.xsh",
+        \\nominal type Item = {id: Str}
+        \\let raw: Any = {id: "a"}
+        \\match raw {
+        \\  item is Item => print item.id
+        \\  else => print "other"
+        \\}
+    , .check);
+    try testing.expect(result == .rejected);
+    try testing.expectEqual(@as(usize, 1), result.rejected.diagnostics.len);
+    const diagnostic = result.rejected.diagnostics[0];
+    try testing.expectEqualStrings("check.pattern-type", diagnostic.code);
+    try testing.expectEqualStrings("this test could only compare fields", diagnostic.label);
+}
+
 test "one grouping pair separates two structured pipelines" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
