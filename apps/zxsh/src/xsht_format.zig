@@ -50,7 +50,8 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             if (binding.ty) |ty| try out.print(": {s}", .{source.slice(ty.span)});
             try out.writeAll(" = ");
             var flat: std.Io.Writer.Allocating = .init(arena);
-            if (!try writeExpr(arena, &flat.writer, source, binding.value, width, indent)) return false;
+            const value = if (binding.value.kind == .paren and binding.value.kind.paren.kind == .is_result) binding.value.kind.paren else binding.value;
+            if (!try writeExpr(arena, &flat.writer, source, value, width, indent)) return false;
             const prefix_len = indent + verb.len + 1 + name.len + 3 +
                 (if (binding.exported) @as(usize, 7) else 0) +
                 (if (binding.ty) |ty| source.slice(ty.span).len + 2 else 0);
@@ -75,6 +76,18 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             if (!try writeExpr(arena, out, source, assertion.cond, width, indent)) return false;
         },
         .expr => |expr| if (!try writeExpr(arena, out, source, expr, width, indent)) return false,
+        .if_let => |branch| {
+            if (branch.continuation or branch.pattern != .ok or branch.name == null or branch.otherwise == null or
+                branch.fields != null or branch.ty != null) return false;
+            if (containsComment(source.text[statement.span.start..branch.then.span.start]) or
+                containsComment(source.text[branch.then.span.end..branch.otherwise.?.span.start])) return false;
+            try out.print("if let Ok({s}) = ", .{branch.name.?});
+            if (!try writeExpr(arena, out, source, branch.value, width, indent)) return false;
+            try out.writeByte(' ');
+            if (!try writeBranch(arena, out, source, branch.then, width, indent)) return false;
+            try out.writeAll(" else ");
+            if (!try writeBranch(arena, out, source, branch.otherwise.?, width, indent)) return false;
+        },
         .func => |function| {
             if (function.kind == .@"test" or function.cli or function.signal != null or containsComment(source.slice(function.span))) return false;
             if (function.exported) try out.writeAll("export ");
@@ -243,9 +256,68 @@ fn writeTrivia(out: *std.Io.Writer, text: []const u8) !bool {
     return true;
 }
 
+fn writeBranch(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, block: *const ast.Block, width: usize, indent: usize) std.Io.Writer.Error!bool {
+    if (containsComment(source.slice(block.span))) return false;
+    const multiline = block.stmts.len > 1 or std.mem.indexOfScalar(u8, source.slice(block.span), '\n') != null;
+    try out.writeByte('{');
+    for (block.stmts) |stmt| {
+        if (multiline) {
+            try out.writeByte('\n');
+            try out.splatByteAll(' ', indent + 2);
+        } else try out.writeByte(' ');
+        if (!try writeStmt(arena, out, source, stmt, width, if (multiline) indent + 2 else indent)) return false;
+    }
+    if (multiline) {
+        try out.writeByte('\n');
+        try out.splatByteAll(' ', indent);
+    } else if (block.stmts.len != 0) try out.writeByte(' ');
+    try out.writeByte('}');
+    return true;
+}
+
 fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, expr: *const ast.Expr, width: usize, indent: usize) std.Io.Writer.Error!bool {
     switch (expr.kind) {
         .record => |fields| if (!try writeRecord(arena, out, source, expr, fields, width, indent, false)) return false,
+        .if_let_expr => |branch| if (!try writeStmt(arena, out, source, branch, width, indent)) return false,
+        .scalar_match => |m| {
+            if (m.pattern_condition or m.arms.len != 2) return false;
+            const first = m.arms[0];
+            const second = m.arms[1];
+            const constructor = first.constructor orelse return false;
+            if (!second.wildcard or first.guard != null or second.guard != null or first.structural_pattern != null or
+                first.error_fields != null or first.error_literals.len != 0 or first.alias != null or first.alternatives.len != 0) return false;
+            const first_span = first.arm_span orelse return false;
+            const second_span = second.arm_span orelse return false;
+            const multiline = std.mem.indexOfScalar(u8, source.slice(expr.span), '\n') != null;
+            try out.writeAll("match ");
+            if (!try writeExpr(arena, out, source, m.subject, width, indent)) return false;
+            try out.writeAll(" {");
+            var cursor = m.subject.span.end;
+            for ([_]@TypeOf(first){ first, second }, [_]@TypeOf(first_span){ first_span, second_span }, 0..) |arm, span, i| {
+                const gap = source.text[cursor..span.start];
+                if (multiline) {
+                    try out.writeByte('\n');
+                    if (!try writeArmComments(out, gap, indent + 2)) return false;
+                    try out.splatByteAll(' ', indent + 2);
+                } else try out.writeAll(if (i == 0) " " else ", ");
+                if (containsComment(source.text[span.start..arm.value.span.start])) return false;
+                try out.print("{s} => ", .{if (i == 0) source.slice(constructor.span) else "else"});
+                if (!try writeExpr(arena, out, source, arm.value, width, if (multiline) indent + 2 else indent)) return false;
+                if (multiline) try out.writeByte(',');
+                cursor = span.end;
+            }
+            if (multiline) {
+                try out.writeByte('\n');
+                if (!try writeArmComments(out, source.text[cursor..expr.span.end], indent + 2)) return false;
+                try out.splatByteAll(' ', indent);
+            } else try out.writeByte(' ');
+            try out.writeByte('}');
+        },
+        .is_result => |pattern| {
+            if (containsComment(source.slice(expr.span))) return false;
+            if (!try writeExpr(arena, out, source, pattern.value, width, indent)) return false;
+            try out.print(" is {s}", .{source.slice(pattern.pattern)});
+        },
         .result_match_values => |match| {
             const raw = source.slice(expr.span);
             if (containsComment(raw)) return false;
@@ -336,7 +408,25 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             if (!try writeExpr(arena, out, source, binary.rhs, width, indent)) return false;
         },
         .call => |call| {
-            if (call.named.len != 0 or containsComment(source.slice(expr.span))) return false;
+            if (call.named.len != 0) {
+                if (containsComment(source.slice(expr.span))) {
+                    try out.writeAll(source.slice(expr.span));
+                    return true;
+                }
+                try out.print("{s}(", .{call.callee});
+                if (!try writeItems(arena, out, source, call.args, width, indent)) return false;
+                for (call.named, 0..) |arg, i| {
+                    if (i != 0 or call.args.len != 0) try out.writeAll(", ");
+                    try out.print("{s}:", .{arg.name});
+                    if (arg.value.shorthand_span == null) {
+                        try out.writeByte(' ');
+                        if (!try writeExpr(arena, out, source, arg.value, width, indent)) return false;
+                    }
+                }
+                try out.writeByte(')');
+                return true;
+            }
+            if (containsComment(source.slice(expr.span))) return false;
             try out.print("{s}(", .{call.callee});
             const expanded = call.args.len > 1 and for (call.args) |argument| {
                 if (argument.kind == .record and std.mem.indexOfScalar(u8, source.slice(argument.span), '\n') != null) break true;
@@ -424,7 +514,20 @@ fn writeItems(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source
     return true;
 }
 
-fn containsComment(text: []const u8) bool {
+fn writeArmComments(out: *std.Io.Writer, gap: []const u8, indent: usize) std.Io.Writer.Error!bool {
+    var lines = std.mem.splitScalar(u8, gap, '\n');
+    if (std.mem.indexOfScalar(u8, lines.next() orelse "", '#') != null) return false;
+    while (lines.next()) |line| {
+        const comment = std.mem.trim(u8, line, " \t\r");
+        if (comment.len == 0 or std.mem.eql(u8, comment, "}")) continue;
+        if (comment[0] != '#') return false;
+        try out.splatByteAll(' ', indent);
+        try out.print("{s}\n", .{comment});
+    }
+    return true;
+}
+
+pub fn containsComment(text: []const u8) bool {
     var lex = lexer.Lexer.init(text, 0, @intCast(text.len));
     while (true) {
         const start = lex.pos;

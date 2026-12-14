@@ -1,12 +1,15 @@
 const std = @import("std");
 const zxsh = @import("zxsh.zig");
 const handler_format = @import("handler_format.zig");
+const xsht_format = @import("xsht_format.zig");
+const xsht_lint = @import("xsht_lint.zig");
+const Discovery = @import("xsht_discovery.zig").Discovery;
 const diag = zxsh.diag;
 const unsupported_format: Result = .{ .unsupported = "formatting outside the supported guard error-handler layout" };
 
 pub const Command = enum { lint_fix, fmt };
 
-pub const Exit = enum(u8) { ok = 0, rejected = 2, write_failed = 4 };
+pub const Exit = enum(u8) { ok = 0, findings = 1, rejected = 2, write_failed = 4 };
 
 pub const Result = union(enum) { status: Exit, unsupported: []const u8 };
 
@@ -67,7 +70,8 @@ pub fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
         if (checked != .prepared or checked.prepared != .program) return unsupported_format;
         return install(arena, io, cwd, err, path, original, formatted);
     }
-    const prepared = (try prepare(arena, io, env, err, path, original)) orelse return .{ .status = .rejected };
+    var analysis: zxsh.Analysis = undefined;
+    const prepared = (try prepareAnalyzed(arena, io, env, err, path, original, &analysis)) orelse return .{ .status = .rejected };
     const edits = switch (prepared) {
         .rejected => |r| legacy: {
             if (unportedMigrationOnly(r.diagnostics)) return .{ .unsupported = "lint fixes for removed `type` enum declarations and `record.require` calls are not supported by zxsh yet" };
@@ -115,7 +119,7 @@ pub fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
             }
             break :legacy legacy_edits.items;
         },
-        .program => return .{ .status = .ok },
+        .program => |p| return lintChecked(arena, io, env, err, path, original, p.source, &analysis),
     };
     var rewritten = (try applyEdits(arena, original, edits)) orelse {
         return .{ .unsupported = "overlapping block-header edits are not supported by zxsh yet" };
@@ -139,6 +143,70 @@ pub fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
         return .{ .status = .rejected };
     }
     return install(arena, io, cwd, err, path, original, rewritten);
+}
+
+fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, original: []const u8, source: zxsh.Source, analysis: *const zxsh.Analysis) !Result {
+    var discovery = try Discovery.init(arena, io, err);
+    const infer_returns = discovery.inferPureReturns(path) catch |failure| switch (failure) {
+        error.DiscoveryFailed => return .{ .status = .rejected },
+        else => return failure,
+    };
+    const findings = try xsht_lint.Findings.collect(arena, source, analysis, infer_returns);
+    var edits: std.ArrayList(diag.SourceEdit) = .empty;
+    for (findings) |finding| {
+        const edit = finding.fix_edit orelse continue;
+        if (std.mem.eql(u8, finding.code, "lint.prefer-inferred-pure-return")) {
+            var single = [_]diag.SourceEdit{edit};
+            const candidate = (try applyEdits(arena, original, &single)) orelse continue;
+            var after: zxsh.Analysis = undefined;
+            const checked = try zxsh.prepareScriptAnalyzed(arena, io, env, path, candidate, .check, &after);
+            if (checked != .prepared or checked.prepared != .program or !try preservesTypes(arena, analysis, &after)) continue;
+        }
+        for (edits.items) |other| {
+            if (other.span.start < edit.span.end and edit.span.start < other.span.end) break;
+        } else try edits.append(arena, edit);
+    }
+    if (edits.items.len == 0) {
+        for (findings) |finding| if (finding.fix_edit == null) try diag.render(err, source, finding);
+        for (findings) |finding| if (finding.fix_edit == null) return .{ .status = .findings };
+        return .{ .status = .ok };
+    }
+    const rewritten = (try applyEdits(arena, original, edits.items)) orelse return .{ .status = .rejected };
+    const width = discovery.lineWidth(path) catch |failure| switch (failure) {
+        error.DiscoveryFailed => return .{ .status = .rejected },
+        else => return failure,
+    };
+    const candidate_source = try zxsh.Source.init(arena, path, rewritten);
+    const formatted = (try xsht_format.format(arena, candidate_source, width)) orelse rewritten;
+    const checked = (try prepare(arena, io, env, err, path, formatted)) orelse return .{ .status = .rejected };
+    if (checked == .rejected) {
+        try diag.renderAll(err, checked.rejected.source, checked.rejected.diagnostics);
+        return .{ .status = .rejected };
+    }
+    return install(arena, io, .cwd(), err, path, original, formatted);
+}
+
+fn preservesTypes(arena: std.mem.Allocator, before: *const zxsh.Analysis, after: *const zxsh.Analysis) !bool {
+    const left = before.facts.table.view();
+    const right = after.facts.table.view();
+    var a: std.Io.Writer.Allocating = .init(arena);
+    var b: std.Io.Writer.Allocating = .init(arena);
+    if (before.facts.types.len != after.facts.types.len or before.facts.funcs.len != after.facts.funcs.len) return false;
+    for (before.facts.types, after.facts.types) |old, new| {
+        a.clearRetainingCapacity();
+        b.clearRetainingCapacity();
+        try left.format(&a.writer, old);
+        try right.format(&b.writer, new);
+        if (!std.mem.eql(u8, a.written(), b.written())) return false;
+    }
+    for (before.facts.funcs, after.facts.funcs) |old, new| {
+        a.clearRetainingCapacity();
+        b.clearRetainingCapacity();
+        try left.format(&a.writer, old.ret);
+        try right.format(&b.writer, new.ret);
+        if (!std.mem.eql(u8, a.written(), b.written())) return false;
+    }
+    return true;
 }
 
 fn usesDefaultFormat(arena: std.mem.Allocator, io: std.Io, cwd: std.Io.Dir, path: []const u8) error{OutOfMemory}!bool {
@@ -176,7 +244,11 @@ pub fn install(arena: std.mem.Allocator, io: std.Io, cwd: std.Io.Dir, err: *std.
 }
 
 fn prepare(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, text: []const u8) !?zxsh.Prepared {
-    return switch (try zxsh.prepareScript(arena, io, env, path, text, .check)) {
+    return prepareAnalyzed(arena, io, env, err, path, text, null);
+}
+
+fn prepareAnalyzed(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, text: []const u8, analysis: ?*zxsh.Analysis) !?zxsh.Prepared {
+    return switch (try zxsh.prepareScriptAnalyzed(arena, io, env, path, text, .check, analysis)) {
         .prepared => |prepared| prepared,
         .project_error => |message| {
             try err.print("xsht: {s}\n", .{message});
@@ -217,6 +289,49 @@ fn replaceFile(arena: std.mem.Allocator, io: std.Io, cwd: std.Io.Dir, path: []co
     const current = try cwd.readFileAlloc(io, resolved, arena, .limited(zxsh.max_source_bytes));
     if (!std.mem.eql(u8, original, current)) return error.SourceChanged;
     try file.replace(io);
+}
+
+test "checked lint preserves a declined pattern test after fixing another finding" {
+    const testing = std.testing;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const path = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const script = try std.fs.path.join(arena, &.{ path, "test.xsh" });
+    const original =
+        \\const count: Int = 1
+        \\let result = Ok(7)
+        \\let selected = match result {
+        \\  # Keep this rationale with the success arm.
+        \\  Ok(_) => true,
+        \\  else => false
+        \\}
+        \\print $count
+        \\
+    ;
+    const expected =
+        \\const count = 1
+        \\let result = Ok(7)
+        \\let selected = match result {
+        \\  # Keep this rationale with the success arm.
+        \\  Ok(_) => true,
+        \\  else => false,
+        \\}
+        \\print $count
+        \\
+    ;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "test.xsh", .data = original });
+    var env: std.process.Environ.Map = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    const first = try run(arena, testing.io, &env, &err.writer, .lint_fix, script);
+    try testing.expectEqual(Exit.ok, first.status);
+    try testing.expectEqualStrings(expected, try tmp.dir.readFileAlloc(testing.io, "test.xsh", arena, .limited(4096)));
+    const second = try run(arena, testing.io, &env, &err.writer, .lint_fix, script);
+    try testing.expectEqual(Exit.findings, second.status);
+    try testing.expect(std.mem.indexOf(u8, err.written(), "lint.boolean-pattern-test") != null);
+    try testing.expectEqualStrings(expected, try tmp.dir.readFileAlloc(testing.io, "test.xsh", arena, .limited(4096)));
 }
 
 test "lint fixes refuse only rejections made of migrations zxsh cannot apply" {

@@ -168,6 +168,27 @@ pub const Discovery = struct {
         return iniText(settings.fields.get("annotate"));
     }
 
+    pub fn inferPureReturns(self: *Discovery, path: []const u8) !bool {
+        const doc = (try self.nearestConfig(path)) orelse return false;
+        if (doc.section("check")) |settings| {
+            if (iniText(settings.fields.get("annotate"))) |classes| {
+                switch (@import("xsht_annotate.zig").Policy.parse(classes, '\n')) {
+                    .valid => |policy| if (policy.returns) return false,
+                    .unknown => |name| {
+                        try self.err.print("xsht: invalid xsht-config.ini check.annotate: unknown annotation class '{s}' (expected {s})\n", .{ name, @import("xsht_annotate.zig").expected_classes });
+                        return error.DiscoveryFailed;
+                    },
+                }
+            }
+        }
+        const settings = doc.section("lint") orelse return false;
+        return switch (settings.fields.get("prefer-inferred-pure-returns") orelse return false) {
+            .boolean => |enabled| enabled,
+            .string => |value| std.mem.eql(u8, value, "true"),
+            else => false,
+        };
+    }
+
     pub fn lintRoots(self: *Discovery, env: *const std.process.Environ.Map, paths: []const []const u8, candidates: []const []const u8) ![]const []const u8 {
         if (candidates.len < 2) return candidates;
         var explicit: std.StringHashMapUnmanaged(void) = .empty;
