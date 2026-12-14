@@ -8859,7 +8859,17 @@ test "test script helpers bind named and positional arguments" {
     defer tmp.cleanup();
     const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
     const outcomes = try runScriptTests(arena,
+        \\proc inferred_context(ctx) {
+        \\  let dir = test.temp_dir(ctx)?
+        \\  assert dir.name() == "tmp-1"
+        \\}
+        \\proc inferred_script_context(ctx) {
+        \\  let result = test.run_xsh(ctx: ctx, source: "printf ok")?
+        \\  assert result.stdout == "ok"
+        \\}
         \\test named_script_args { |ctx|
+        \\  inferred_context(ctx)
+        \\  inferred_script_context(ctx)
         \\  let a = test.run_script(ctx, r"""printf '%s %s\n' "$1" "$2"; :""", args: ["one"])?
         \\  let b = test.run_xsh(ctx, r"""printf '%s %s\n' "$1" "$2"; :""", xsh_args: [], script_args: ["two"])?
         \\  assert a.stdout == "-- one\n"
