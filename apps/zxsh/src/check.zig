@@ -10888,15 +10888,17 @@ const Checker = struct {
                     },
                     .dotted => {
                         const message = "field access and indexing in print require `$`; use `$ident.field` or `${expr}`";
+                        const replacement = if (std.mem.indexOfScalar(u8, text, '[') != null)
+                            try self.diags.fmt("${{{s}}}", .{text})
+                        else
+                            try self.diags.fmt("${s}", .{text});
                         try self.diags.add(.{
                             .code = "check.bare-print-ident",
                             .message = message,
                             .span = word.span,
                             .label = message,
-                            .help = if (std.mem.indexOfScalar(u8, text, '[') != null)
-                                try self.diags.fmt("use `$` shorthand -> ${{{s}}}", .{text})
-                            else
-                                try self.diags.fmt("use `$` shorthand -> ${s}", .{text}),
+                            .help = try self.diags.fmt("use `$` shorthand -> {s}", .{replacement}),
+                            .fix_edit = .{ .span = word.span, .replacement = replacement },
                         });
                         continue;
                     },

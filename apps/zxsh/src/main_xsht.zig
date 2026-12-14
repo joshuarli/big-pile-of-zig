@@ -192,9 +192,6 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         if (argv.len >= 4 and std.mem.eql(u8, argv[2], "--only") and std.mem.eql(u8, argv[3], "lint.dead-code")) {
             return check(arena, io, env, &out.interface, &err.interface, argv[4..], .lint_dead_code);
         }
-        if (argv.len == 4 and std.mem.eql(u8, argv[2], "--fix") and !std.mem.startsWith(u8, argv[3], "-")) {
-            return editHandlerHeaders(arena, io, env, &err.interface, .lint_fix, argv[3]);
-        }
         for (argv[2..]) |arg| {
             if (std.mem.startsWith(u8, arg, "-")) return refuse(io, env, &err.interface, "`xsht lint` options are not supported by zxsh yet");
         }
@@ -954,7 +951,33 @@ fn lintOptions(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
         const status = try lintCheckerFixes(arena, io, env, err, paths.items, only.items, fix);
         return status;
     }
+    if (!unknown_option and fix and only.items.len == 0) {
+        const status = try lintFixFiles(arena, io, env, err, paths.items);
+        return status;
+    }
     return null;
+}
+
+fn lintFixFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, paths: []const []const u8) !u8 {
+    var discovery = try Discovery.init(arena, io, err);
+    const discovered = discovery.scripts(paths, .scripts) catch |failure| switch (failure) {
+        error.DiscoveryFailed => return 2,
+        else => return failure,
+    };
+    const files = try arena.dupe([]const u8, discovered);
+    std.mem.sort([]const u8, files, {}, pathLessThan);
+    var seen: std.StringHashMapUnmanaged(void) = .empty;
+    var diagnostics: std.StringHashMapUnmanaged(void) = .empty;
+    var status: u8 = 0;
+    for (files) |path| {
+        const canonical = std.Io.Dir.cwd().realPathFileAlloc(io, path, arena) catch path;
+        if ((try seen.getOrPut(arena, canonical)).found_existing) continue;
+        switch (try handler_tools.runWithDiagnostics(arena, io, env, err, .lint_fix, path, &diagnostics)) {
+            .status => |result| status = @max(status, @intFromEnum(result)),
+            .unsupported => |reason| return refuse(io, env, err, reason),
+        }
+    }
+    return status;
 }
 
 fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, paths: []const []const u8, only: []const []const u8, fix: bool) !u8 {
