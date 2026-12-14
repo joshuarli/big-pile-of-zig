@@ -4035,6 +4035,30 @@ test "a module function in an inferred callable list retains its import" {
     }
 }
 
+test "an imported module can export a function named require" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{
+        .sub_path = "helper.xsh",
+        .data = "##! Helper.\n## Returns its argument.\nexport pure require(value: Str) -> Str { value }\n",
+    });
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    var env: std.process.Environ.Map = .init(arena);
+    try env.put("XSH_MODULE_PATH", root);
+    const path = try std.fs.path.join(arena, &.{ root, "main.xsh" });
+    const source = "use helper as record\nassert record.require(\"demo\") == \"demo\"\n";
+    const result = (try zxsh.prepareScript(arena, testing.io, &env, path, source, .run)).prepared;
+    const program = switch (result) {
+        .program => |p| p.ir,
+        .rejected => return error.TestUnexpectedResult,
+    };
+    const status, _ = try execute(arena, program);
+    try testing.expectEqual(@as(u8, 0), status);
+}
+
 test "test children search the inherited module path, then the test file's project roots" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

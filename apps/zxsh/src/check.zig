@@ -16408,7 +16408,6 @@ const Checker = struct {
                 };
                 return self.moduleCall(e, m, propagated, expected);
             };
-            if (binding.ref == .module and std.mem.eql(u8, m.name, "require")) return self.unsupportedTypeExpr(e, "`.require` on a statically imported module");
             if (binding.ref == .callable and std.mem.eql(u8, m.name, "call")) {
                 self.facts.builtins[e.id] = .module_call;
                 return self.checkCall(e, binding.ref.callable, m.args, m.named, null, expected);
@@ -16481,6 +16480,7 @@ const Checker = struct {
                     if (self.type_decls.items[decl].exported) return self.constructorType(e, decl, m.args, m.named);
                 }
                 const index = self.exportedFunc(binding.ref.module, m.name) orelse {
+                    if (std.mem.eql(u8, m.name, "require")) return self.unsupportedTypeExpr(e, "`.require` on a statically imported module");
                     for (m.args) |arg| _ = try self.checkExpr(arg);
                     if (binding.contract == null and std.mem.eql(u8, m.name, "keys") and m.args.len == 0 and m.named.len == 0 and !propagated)
                         return self.moduleKeys(e, binding.ref.module);
