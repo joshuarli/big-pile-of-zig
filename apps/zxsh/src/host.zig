@@ -67,6 +67,7 @@ pub const Call = enum(u32) {
     path_remove_dir,
     path_unlink,
     path_touch,
+    path_write_lines,
     path_relative_to,
     path_components,
     root_read_bytes,
@@ -1036,6 +1037,9 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "pattern", .arg = .str },
     } },
     .path_remove_dir = .{ .owner = .path_method, .module = "Path", .name = "remove_dir", .output = .unit, .effects = fs, .params = &.{} },
+    .path_write_lines = .{ .owner = .path_method, .module = "Path", .name = "write_lines", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "lines", .arg = .str_list },
+    } },
     .path_unlink = .{ .owner = .path_method, .module = "Path", .name = "unlink", .output = .unit, .effects = fs, .params = &.{} },
     .path_touch = .{ .owner = .path_method, .module = "Path", .name = "touch", .output = .unit, .effects = fs, .params = &.{
         .{ .name = "create", .arg = .bool, .optional = true },

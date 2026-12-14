@@ -12186,6 +12186,26 @@ test "Linux modinfo reports only ELF .modinfo fields and resolves parameter type
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "Path.write_lines writes a newline for each line and truncates existing contents" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const path = try std.fs.path.join(arena, &.{ root, "lines" });
+    const ran = try runCounted(arena,
+        \\let path = env.get("LINES_PATH")? as Path
+        \\path.write_lines(["alpha", "", "β"])?
+        \\assert path.read_text()? == "alpha\n\nβ\n"
+        \\let empty: List[Str] = []
+        \\path.write_lines(empty)?
+        \\assert path.read_bytes()? == b""
+    , &.{.{ "LINES_PATH", path }});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "Linux path write to a full device preserves errno" {
     if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
     std.Io.Dir.cwd().access(testing.io, "/dev/full", .{}) catch return error.SkipZigTest;

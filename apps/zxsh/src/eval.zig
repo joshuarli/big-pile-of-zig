@@ -11988,6 +11988,14 @@ const Machine = struct {
                 }
                 return self.hostUnit(std.posix.errno(std.c.unlink(path)), "fs-unlink", shown, span);
             },
+            .path_write_lines => {
+                var data: std.ArrayList(u8) = .empty;
+                for (args.get(1).?.list.items.items) |line| {
+                    try data.appendSlice(scratch, line.str.bytes);
+                    try data.append(scratch, '\n');
+                }
+                return self.writePath(args.path(0), data.items, null, false, span);
+            },
             .path_touch => {
                 const path = try self.hostPath(scratch, args.path(0));
                 const shown = try lossyUtf8(scratch, path);
