@@ -6163,6 +6163,21 @@ test "try runs proc calls and spawn argv splices before exit" {
     try runUnderAllocator(testing.allocator, program, 7);
 }
 
+test "try captures a process status" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "try-status.xsh",
+        \\let command = process.command_argv("/bin/sh", ["sh", "-c", "exit 7"])
+        \\let ran = try { process.run(command)? }
+        \\match ran {
+        \\  Ok(status) => assert status.exited_with(7)
+        \\  Err(_) => assert false
+        \\}
+    , .run);
+    try testing.expect(program == .program);
+    try runUnderAllocator(testing.allocator, program, 0);
+}
+
 test "spawn releases the handle and its operands after allocation failures" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -11523,6 +11538,24 @@ test "inferred emptiness checks multiple container representations" {
         .program => return error.TestUnexpectedResult,
         .rejected => |result| try testing.expect(result.diagnostics.len != 0),
     }
+}
+
+test "an inferred optional record join preserves wider branch fields" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure choose(present: Bool, narrow: Bool, value) {
+        \\  let row = if present { {item: value} } else { null }
+        \\  if narrow { row } else { {item: value, extra: 1} }
+        \\}
+        \\assert choose(false, true, "gone") == null
+        \\assert choose(true, true, "kept")?.item == "kept"
+        \\let wide = choose(false, false, 7)
+        \\assert wide?.item == 7
+        \\assert json.encode(wide)? == "{\"extra\":1,\"item\":7}"
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
 test "inferred values in optional record fields retain deferred constraints" {

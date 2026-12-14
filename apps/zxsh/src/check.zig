@@ -6583,6 +6583,7 @@ const Checker = struct {
         if (prior == ty) return prior;
         if (prior == .null) return self.facts.table.optional(self.arena, ty);
         if (ty == .null) return self.facts.table.optional(self.arena, prior);
+        if (try self.joinOptionalRecord(prior, ty, span)) |joined| return joined;
         if (self.facts.table.isOpen(prior) or self.facts.table.isOpen(ty)) {
             try self.unifyTypes(prior, ty, span);
             return self.solver.substitute(prior, &.{}, &.{});
@@ -6603,6 +6604,26 @@ const Checker = struct {
         try self.err("check.infer-return", message, span, message);
         self.ctx.inferred_conflict = true;
         return .poison;
+    }
+
+    fn joinOptionalRecord(self: *Checker, first: Type, second: Type, span: Span) error{OutOfMemory}!?Type {
+        const view = self.facts.table.view();
+        const optional, const wider = if (view.isOptional(first)) .{ first, second } else .{ second, first };
+        if (!view.isOptional(optional)) return null;
+        const narrower = view.present(optional);
+        if (!view.isRecord(narrower) or !view.isRecord(wider) or view.nominal(narrower) != null) return null;
+        const target = view.desc(narrower).record;
+        const source = view.desc(wider).record;
+        if (source.len <= target.len) return null;
+        for (target) |field| {
+            const index = view.field(wider, field.name) orelse return null;
+            if (!self.facts.table.isOpen(field.ty) and !self.facts.table.isOpen(source[index].ty) and field.ty != source[index].ty) return null;
+        }
+        for (target) |field| {
+            const index = self.facts.table.view().field(wider, field.name).?;
+            try self.unifyTypes(field.ty, source[index].ty, span);
+        }
+        return try self.solver.substitute(optional, &.{}, &.{});
     }
 
     fn rejectProcCompletion(self: *Checker, prior: Type, other: Type, span: Span) error{OutOfMemory}!Type {
@@ -12754,7 +12775,7 @@ const Checker = struct {
                     }
                 }
                 const descriptor = self.facts.table.desc(value);
-                if (value != .unit and value != .any and !value.isScalar() and descriptor != .list and descriptor != .set and descriptor != .result and descriptor != .typed_result and !self.facts.table.view().isOptional(value)) {
+                if (value != .unit and value != .any and value != .process_status and !value.isScalar() and descriptor != .list and descriptor != .set and descriptor != .result and descriptor != .typed_result and !self.facts.table.view().isOptional(value)) {
                     try self.unsupported(e.span, "this try success type");
                     return .poison;
                 }
@@ -13689,6 +13710,7 @@ const Checker = struct {
                 if (then == .poison) return otherwise;
                 if (otherwise == .poison) return then;
                 if (try self.guardOptionalResult(i.cond, then, otherwise, e.span)) |ty| return ty;
+                if (try self.joinOptionalRecord(then, otherwise, e.span)) |ty| return ty;
                 if (then == .null and otherwise != .any and !self.facts.table.isOpen(otherwise)) return self.facts.table.optional(self.arena, otherwise);
                 if (otherwise == .null and then != .any and !self.facts.table.isOpen(then)) return self.facts.table.optional(self.arena, then);
                 if (self.facts.table.isOpen(then) or self.facts.table.isOpen(otherwise)) {
