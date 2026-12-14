@@ -461,6 +461,7 @@ pub const FuncInfo = struct {
     validates_uint_key: bool = false,
     ambiguous_lines: ?struct { span: Span, receiver: Type } = null,
     inferred_failure: ?InferredFailure = null,
+    incompatible_return_domains: bool = false,
     inference_root: usize = 0,
     recursive_return: ?Type = null,
     recursive_peers: std.ArrayList(*const ast.Expr) = .empty,
@@ -6915,13 +6916,8 @@ const Checker = struct {
                 const label = try self.diags.fmt("expected {s}, found {s}", .{ expected_name, actual_name });
                 try self.err("check.type-mismatch", "type mismatch", if (candidate.explicit_return) candidate.span else func.body.span, label);
             }
-            if (candidate.explicit_return) {
-                self.ctx.inferred_type = .poison;
-            } else if (actual_desc == .result) {
-                self.ctx.inferred_type = actual_desc.result;
-            } else {
-                self.ctx.inferred_type = actual_desc.typed_result.item;
-            }
+            self.ctx.inferred_type = .poison;
+            self.facts.funcs[self.ctx.func.?].incompatible_return_domains = true;
             return;
         }
     }
@@ -8851,11 +8847,22 @@ const Checker = struct {
             .variable => (try self.inferProjection(result_type, match.value.span, .{ .result_part = .success })) orelse
                 return self.unsupported(match.value.span, "this match subject"),
             else => {
-                if (result_type == .any or result_type == .poison or self.facts.table.isOpen(result_type)) return self.unsupported(match.value.span, "this match subject");
+                const unknown = result_type == .poison and self.unknown_expressions.contains(unparen(match.value).id);
+                if (!unknown and (result_type == .any or result_type == .poison or self.facts.table.isOpen(result_type))) return self.unsupported(match.value.span, "this match subject");
                 const Arm = struct { span: ?Span, body: *ast.Stmt, binding: ?ast.ErrorBinding, success: bool };
                 const ok: Arm = .{ .span = match.success_pattern_span, .body = match.success, .binding = .{ .name = match.success_name, .span = match.success_span }, .success = true };
                 const err_arm: Arm = .{ .span = match.failure_pattern_span, .body = match.failure, .binding = match.error_binding, .success = false };
                 const arms: [2]Arm = if (match.success_span.start < match.failure_pattern_span.start) .{ ok, err_arm } else .{ err_arm, ok };
+                if (unknown) {
+                    const message = "constructor patterns require a Result value";
+                    for (arms) |arm| {
+                        if (arm.span) |span| try self.err("check.pattern-type", message, span, message);
+                        try self.pushScope();
+                        defer self.popScope();
+                        try self.checkStmt(arm.body);
+                    }
+                    return;
+                }
                 const name = try self.typeName(result_type);
                 for (arms) |arm| {
                     if (arm.span) |span| try self.diags.add(.{
@@ -25186,7 +25193,7 @@ const Checker = struct {
             };
         }
         self.facts.calls[e.id] = index;
-        if (info.ret == .poison and info.decl.ret != null) try self.unknown_expressions.put(self.arena, e.id, {});
+        if (info.ret == .poison and (info.decl.ret != null or info.incompatible_return_domains)) try self.unknown_expressions.put(self.arena, e.id, {});
         const specialization = try self.instantiateCallable(e, index, info, info.ret);
         info.params = specialization.params;
         info.ret = specialization.ret;
