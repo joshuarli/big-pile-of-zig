@@ -5073,7 +5073,7 @@ const Machine = struct {
     }
 
     fn decodeJson(self: *Machine, input: []const u8, context: CodecContext, span: u32) Error!Slot {
-        const options: json_codec.Options = .{};
+        const options: json_codec.Options = .{ .xsh_stream_diagnostics = true };
         if (input.len > options.input_limit) return self.contextualCodecError(.Limit, context, .{}, "codec input exceeds 64 MiB", span);
         var diagnostic: json_codec.Diagnostics = .{};
         var document = json_codec.parseToEvents(self.heap, input, options, &diagnostic) catch |err| {
@@ -15945,6 +15945,7 @@ const Machine = struct {
         const detail = try fileErrorDetail(scratch, err);
         const failure = try self.failureValue(try std.fmt.allocPrint(scratch, "{s}: {s}", .{ try lossyUtf8(scratch, shown), detail.message }), kind, span);
         failure.result_fail.errno = detail.errno;
+        if (err == error.FileNotFound) failure.result_fail.facets.insert(.not_found);
         return failure;
     }
 

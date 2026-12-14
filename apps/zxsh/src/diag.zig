@@ -87,6 +87,72 @@ pub fn render(w: *std.Io.Writer, source: Source, d: Diagnostic) std.Io.Writer.Er
     for (d.additional_help) |help| try w.print("help: {s}\n", .{help});
 }
 
+pub fn renderJson(w: *std.Io.Writer, source: Source, d: Diagnostic) std.Io.Writer.Error!void {
+    var json: std.json.Stringify = .{ .writer = w };
+    try json.beginObject();
+    try jsonField(&json, "code", d.code);
+    try jsonField(&json, "severity", switch (d.severity) {
+        .err => "error",
+        .warn => "warning",
+        .note => "note",
+    });
+    try jsonField(&json, "message", d.message);
+    try jsonSpan(&json, source, d.span);
+    try json.objectField("labels");
+    try json.beginArray();
+    try jsonLabel(&json, source, d.span, "primary", d.label);
+    for (d.secondary) |secondary| try jsonLabel(&json, source, secondary.span, "secondary", secondary.label);
+    try json.endArray();
+    try json.objectField("notes");
+    try json.beginArray();
+    if (d.note) |note| try json.write(note);
+    for (d.additional_notes) |note| try json.write(note);
+    try json.endArray();
+    try json.objectField("helps");
+    try json.beginArray();
+    if (d.help) |help| try json.write(help);
+    for (d.additional_help) |help| try json.write(help);
+    try json.endArray();
+    try json.objectField("fixes");
+    try json.beginArray();
+    if (d.fix_edit orelse d.migration_edit) |edit| {
+        const file = source.fileAt(edit.span.start);
+        try json.beginObject();
+        try jsonField(&json, "message", d.help orelse d.message);
+        try jsonSpan(&json, source, edit.span);
+        try jsonField(&json, "start_offset", edit.span.start - file.start);
+        try jsonField(&json, "end_offset", edit.span.end - file.start);
+        try jsonField(&json, "replacement", edit.replacement);
+        try json.endObject();
+    }
+    try json.endArray();
+    try json.endObject();
+    try w.writeByte('\n');
+}
+
+fn jsonField(json: *std.json.Stringify, key: []const u8, value: anytype) std.Io.Writer.Error!void {
+    try json.objectField(key);
+    try json.write(value);
+}
+
+fn jsonSpan(json: *std.json.Stringify, source: Source, span: Span) std.Io.Writer.Error!void {
+    const start = source.position(span.start);
+    const end = source.position(span.end);
+    try jsonField(json, "file", source.pathAt(span.start));
+    try jsonField(json, "start_line", start.line);
+    try jsonField(json, "start_column", start.column);
+    try jsonField(json, "end_line", end.line);
+    try jsonField(json, "end_column", end.column);
+}
+
+fn jsonLabel(json: *std.json.Stringify, source: Source, span: Span, style: []const u8, label: []const u8) std.Io.Writer.Error!void {
+    try json.beginObject();
+    try jsonField(json, "style", style);
+    try jsonSpan(json, source, span);
+    try jsonField(json, "text", if (label.len == 0) null else label);
+    try json.endObject();
+}
+
 fn beforePrimaryLabel(secondary: Span, primary: Span) bool {
     return secondary.start < primary.start or (secondary.start == primary.start and secondary.end < primary.end);
 }

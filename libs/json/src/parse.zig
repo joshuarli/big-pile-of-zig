@@ -8,6 +8,7 @@ const Frame = struct {
     is_object: bool,
     expecting_key: bool = false,
     keys: ?std.StringHashMap(void) = null,
+    duplicate: ?[]const u8 = null,
 };
 
 /// A scanner-driven reader. It turns tokens into sink events without building
@@ -68,6 +69,15 @@ pub const Parser = struct {
                     scannerMessage(err);
                 return self.fail(mapScannerError(err), message);
             };
+            defer switch (token) {
+                .allocated_string, .allocated_number => |text| self.gpa.free(text),
+                else => {},
+            };
+            if (self.frames.last()) |frame| {
+                if (frame.expecting_key) {
+                    if (frame.duplicate) |key| return self.duplicateKey(key);
+                }
+            }
             switch (token) {
                 .end_of_document => {
                     if (self.frames.items.len != 0) return self.fail(.syntax, "unexpected end of input");
@@ -77,16 +87,8 @@ pub const Parser = struct {
                 .array_begin => try self.beginContainer(false),
                 .object_end => try self.endContainer(true),
                 .array_end => try self.endContainer(false),
-                .string => |text| try self.stringValue(text),
-                .allocated_string => |text| {
-                    defer self.gpa.free(text);
-                    try self.stringValue(text);
-                },
-                .number => |text| try self.numberValue(text),
-                .allocated_number => |text| {
-                    defer self.gpa.free(text);
-                    try self.numberValue(text);
-                },
+                .string, .allocated_string => |text| try self.stringValue(text),
+                .number, .allocated_number => |text| try self.numberValue(text),
                 .partial_string, .partial_string_escaped_1, .partial_string_escaped_2,
                 .partial_string_escaped_3, .partial_string_escaped_4,
                 .partial_number,
@@ -161,7 +163,7 @@ pub const Parser = struct {
 
     fn beginContainer(self: *Parser, is_object: bool) t.Error!void {
         if (self.frames.items.len >= self.options.max_depth) {
-            return self.fail(.limit, "nesting exceeds the configured depth limit");
+            return self.fail(.limit, if (self.options.xsh_stream_diagnostics) "recursion limit exceeded" else "nesting exceeds the configured depth limit");
         }
         var frame: Frame = .{ .is_object = is_object, .expecting_key = is_object };
         if (is_object) frame.keys = std.StringHashMap(void).init(self.gpa);
@@ -187,7 +189,8 @@ pub const Parser = struct {
             };
             if (result.found_existing) {
                 self.gpa.free(owned);
-                return self.duplicateKey(text);
+                if (!self.options.xsh_stream_diagnostics) return self.duplicateKey(text);
+                self.frames.items[self.frames.items.len - 1].duplicate = result.key_ptr.*;
             }
             try self.deliver(.{ .key = text });
             self.frames.items[self.frames.items.len - 1].expecting_key = false;
