@@ -3935,7 +3935,7 @@ const Parser = struct {
                 const target = try self.parseWord(&pos, grouped, mode);
                 if (target.splice) return self.unsupported(target.span, "splices");
                 end = target.span;
-                try redirects.append(self.arena, .{ .stream = operator.stream, .append = operator.append, .target = target });
+                try redirects.append(self.arena, .{ .span = at.join(target.span), .stream = operator.stream, .append = operator.append, .target = target });
                 continue;
             };
             if (kind == .run and !grouped and words.items.len == 0) if (runOverlay(text_all, pos)) |overlay| {

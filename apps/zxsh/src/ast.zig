@@ -580,6 +580,7 @@ pub const Command = struct {
 pub const Overlay = struct { name: []const u8, value: Word };
 
 pub const Redirect = struct {
+    span: Span,
     stream: Stream,
     append: bool = false,
     target: Word,

@@ -10302,17 +10302,20 @@ const Checker = struct {
             if (cmd.overlays.len > std.math.maxInt(@FieldType(ir.RunFlags, "overlays"))) {
                 return self.unsupported(span, "this number of command environment overlays");
             }
-            if (cmd.timeout) |limit| try self.checkArgAs(limit, .duration);
+            if (cmd.timeout) |limit| {
+                try self.checkArgAs(limit, .duration);
+                if (propagation == .status) try self.checkRunFailure(limit.span, "a status form's process timeout requires the `error` effect", null, false);
+            }
             if (cmd.accept) |accept| {
                 if (propagation == .status or propagation == .status_try or self.command_spawned) {
                     try self.checkRunFailure(accept.span, "explicit process completion validation requires the `error` effect", null, false);
-                    if (self.ctx.retry_attempt == null and !self.ctx.in_recovery) try self.requireEffect(.@"error", accept.span, "statement failure propagation requires the `error` effect");
                 }
                 try self.checkAcceptPolicy(accept);
             }
             if (cmd.cpumax) |limit| try self.checkCpumax(limit);
             for (cmd.overlays) |overlay| try self.checkRunWord(overlay.value, if (self.command_spawned) .spawn_env else .text);
             for (cmd.redirects) |redirect| {
+                if (propagation == .status) try self.checkRunFailure(redirect.span, "a status form's redirection requires the `error` effect", null, false);
                 const kind: RunWord = if (self.command_spawned)
                     if (redirect.stream == .stdin) .spawn_input else .spawn_output
                 else if (redirect.stream == .stdin)

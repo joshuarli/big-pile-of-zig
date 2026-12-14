@@ -3674,6 +3674,31 @@ test "a rejected literal, sigil or operator is named by its form" {
     }
 }
 
+test "run completion options diagnose the effect once at their operand" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const cases = [_]struct { run: []const u8, at: []const u8, subject: []const u8 }{
+        .{ .run = "run.status --accept=[1] false", .at = "[1]", .subject = "explicit process completion validation" },
+        .{ .run = "spawn run --accept=[0] true", .at = "[0]", .subject = "explicit process completion validation" },
+        .{ .run = "run.status --timeout=10ms true", .at = "10ms", .subject = "a status form's process timeout" },
+        .{ .run = "run.status cat < missing", .at = "< missing", .subject = "a status form's redirection" },
+    };
+    for (cases) |case| {
+        const source = try std.fmt.allocPrint(state.allocator(), "proc f() [process] {{\n  let _ = {s}\n}}\n", .{case.run});
+        switch (try zxsh.prepare(state.allocator(), "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+                const d = r.diagnostics[0];
+                try testing.expectEqualStrings("check.effect-violation", d.code);
+                try testing.expectEqualStrings(case.at, r.source.slice(d.span));
+                const message = try std.fmt.allocPrint(state.allocator(), "{s} requires the `error` effect", .{case.subject});
+                try testing.expectEqualStrings(message, d.message);
+            },
+        }
+    }
+}
+
 test "run.bytes and run --timeout= prepare, and a refused part of run.bytes names the run" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
