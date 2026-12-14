@@ -59,6 +59,8 @@ pub const Request = struct {
     redirect_limit: RedirectLimit = .fail,
     fail_status: bool = false,
     max_body_bytes: u64 = default_max_body_bytes,
+    /// Cut a body over `max_body_bytes` at the limit instead of failing.
+    truncate_body: bool = false,
     transfer: Transfer = .request,
     protocol: Protocol = .http1,
 };
@@ -104,6 +106,8 @@ pub const Response = struct {
     url: []const u8,
     effective_url: []const u8,
     redirect_count: u64,
+    /// The body was cut at `max_body_bytes` under `truncate_body`.
+    truncated: bool = false,
 };
 
 pub const Outcome = union(enum) {
@@ -144,7 +148,7 @@ pub fn headerType(table: *types.Table, arena: Allocator) Error!types.Type {
 /// `NetResponse`, with `body` only when `include_body` is set.
 pub fn responseType(table: *types.Table, arena: Allocator, include_body: bool) Error!types.Type {
     const headers = try table.list(arena, try headerType(table, arena));
-    const all = [_]types.Field{
+    const with_body = [_]types.Field{
         .{ .name = "body", .ty = .bytes },
         .{ .name = "bytes", .ty = .int },
         .{ .name = "effective_url", .ty = .str },
@@ -152,17 +156,21 @@ pub fn responseType(table: *types.Table, arena: Allocator, include_body: bool) E
         .{ .name = "reason", .ty = .str },
         .{ .name = "redirect_count", .ty = .int },
         .{ .name = "status", .ty = .int },
+        .{ .name = "truncated", .ty = .bool },
         .{ .name = "url", .ty = .str },
     };
-    const fields = if (include_body) all[0..] else all[1..];
-    return (try table.record(arena, fields)).?;
+    const without_body = [_]types.Field{
+        with_body[1], with_body[2], with_body[3], with_body[4], with_body[5], with_body[6], with_body[8],
+    };
+    return (try table.record(arena, if (include_body) &with_body else &without_body)).?;
 }
 
 pub fn matchesResponse(view: types.RuntimeView, ty: types.Type, include_body: bool) bool {
     const record = view.desc(ty);
     if (record != .record) return false;
-    const names = [_][]const u8{ "body", "bytes", "effective_url", "headers", "reason", "redirect_count", "status", "url" };
-    const expected = if (include_body) names[0..] else names[1..];
+    const with_body = [_][]const u8{ "body", "bytes", "effective_url", "headers", "reason", "redirect_count", "status", "truncated", "url" };
+    const without_body = [_][]const u8{ "bytes", "effective_url", "headers", "reason", "redirect_count", "status", "url" };
+    const expected: []const []const u8 = if (include_body) &with_body else &without_body;
     if (record.record.len != expected.len) return false;
     for (expected, record.record) |name, field| {
         if (!std.mem.eql(u8, name, field.name)) return false;
@@ -969,14 +977,18 @@ fn discardBody(exchange: *const Exchange, response: *http.client.Response) Error
     return null;
 }
 
-fn collectBody(exchange: *const Exchange, response: *http.client.Response, limit: u64) Error!union(enum) { bytes: []u8, failure: Failure } {
+const Collected = struct { bytes: []u8, truncated: bool = false };
+
+fn collectBody(exchange: *const Exchange, response: *http.client.Response, limit: u64, truncate: bool) Error!union(enum) { collected: Collected, failure: Failure } {
     var bytes: std.ArrayList(u8) = .empty;
     var buffer: [64 * 1024]u8 = undefined;
     while (true) switch (try readChunk(exchange, response, &buffer)) {
         .bytes => |chunk| {
             if (bytes.items.len +| chunk.len > limit) {
                 response.body.abort();
-                return .{ .failure = try bodyLimit(exchange, limit) };
+                if (!truncate) return .{ .failure = try bodyLimit(exchange, limit) };
+                try bytes.appendSlice(exchange.arena, chunk[0..@intCast(limit - bytes.items.len)]);
+                return .{ .collected = .{ .bytes = bytes.items, .truncated = true } };
             }
             try bytes.appendSlice(exchange.arena, chunk);
         },
@@ -987,7 +999,7 @@ fn collectBody(exchange: *const Exchange, response: *http.client.Response, limit
         },
     };
     response.body.close();
-    return .{ .bytes = bytes.items };
+    return .{ .collected = .{ .bytes = bytes.items } };
 }
 
 fn isRedirect(status: u16) bool {
@@ -1144,6 +1156,7 @@ pub fn transfer(client: *Client, agent: *Agent, arena: Allocator, request: Reque
         const failed_status = request.fail_status and step == .final and (status < 200 or status >= 300);
         const reported = try responseHeaders(arena, response.head.headers);
         var collected: []const u8 = "";
+        var truncated = false;
         var bytes: u64 = 0;
         if (output) |*staged| {
             if (failed_status) {
@@ -1163,10 +1176,12 @@ pub fn transfer(client: *Client, agent: *Agent, arena: Allocator, request: Reque
                 if (try staged.publish(arena, download.dest, download.overwrite)) |refused| return .{ .failure = refused };
             } else staged.keep();
         } else {
-            collected = switch (try collectBody(&exchange, &response, request.max_body_bytes)) {
-                .bytes => |value| value,
+            const received = switch (try collectBody(&exchange, &response, request.max_body_bytes, request.truncate_body)) {
+                .collected => |value| value,
                 .failure => |refused| return .{ .failure = refused },
             };
+            collected = received.bytes;
+            truncated = received.truncated;
             bytes = collected.len;
             if (failed_status) return .{ .failure = try statusFailure(arena, status) };
         }
@@ -1179,6 +1194,7 @@ pub fn transfer(client: *Client, agent: *Agent, arena: Allocator, request: Reque
             .url = request.url,
             .effective_url = try url.absolute(arena),
             .redirect_count = followed,
+            .truncated = truncated,
         } };
     }
 }

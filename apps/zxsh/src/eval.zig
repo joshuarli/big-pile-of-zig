@@ -7807,6 +7807,8 @@ const Machine = struct {
                 .{ .int = @intCast(response.redirect_count) }
             else if (std.mem.eql(u8, field.name, "status"))
                 .{ .int = response.status }
+            else if (std.mem.eql(u8, field.name, "truncated"))
+                .{ .boolean = response.truncated }
             else
                 try self.ownStr(try self.heap.dupe(u8, response.url));
             made += 1;
@@ -8043,7 +8045,8 @@ const Machine = struct {
                 download.atomic = try self.netBool(record, "atomic", true, span);
                 download.overwrite = try self.netBool(record, "overwrite", false, span);
             },
-            .request, .upload => {},
+            .request => request.truncate_body = try self.netBool(record, "truncate_body", false, span),
+            .upload => {},
         }
         const invalid = if (call == .net_download)
             host_http.validateDownload(request.url, request.headers)
