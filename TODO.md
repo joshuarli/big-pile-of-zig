@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 314
+Next: 316
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -156,6 +156,24 @@ Next: 314
 - **Fix with:** root-cause
 - **Effort:** M
 - **Blocked by:** laputa-systems/xsh#175
+
+### BPOZ-314 · P2 · test-uu-tee warn-nopipe test intermittently differs in the native run
+
+- **Area:** XSH campaign Z5
+- **Where:** core/tests/test-uu-tee.xsh::test_uu_tee_linux_only_pipe_error_warn_nopipe_3 under zxsht (pinned 2c92eebef)
+- **Problem:** During the z5-small batch gate on 218553f8, one native run recorded this test as differ (ratchet lost 1 id) and one frontier run recorded a new gap 'test: FAIL without a diagnostic' in the same file. The z5-small integrator measured 1 failure in 20 runs on both the pre-merge main binary and the merged one, so it predates the lane. The test pipes 100,000 numbered lines through tee into a FIFO whose reader has already closed, with a 10 s process timeout. Not yet reproduced; whether the reference also fails is unknown.
+- **Recommendation:** Reproduce with the loaded parity-runner loop (40 parallel runs beside 30 CPU hogs, as used for the bpoz192 cases in baffb583 and 19734d8e) on zxsht and on pinned xsht, capture the failing run's evidence, then fix the side that is wrong or report a timing-dependent test upstream. Do not mask it in the runner.
+- **Fix with:** root-cause
+- **Effort:** M
+
+### BPOZ-315 · P2 · zxsht check falsely rejects two constructs in as-conversion.xsh that Rust accepts
+
+- **Area:** XSH campaign Z5
+- **Where:** tests/xsh/as-conversion.xsh; zxsh checker
+- **Problem:** The z5-small lane's atomically support lets the checker reach `try { "-4" as UInt }` and `(7 | 8) as lucky` in tests/xsh/as-conversion.xsh, and zxsht check now rejects both; pinned Rust XSH accepts them.
+- **Recommendation:** Pair each construct with a check case against the pinned oracle, fix the checker, and confirm the file checks clean.
+- **Fix with:** reference-parity
+- **Effort:** S
 
 ### BPOZ-17 · P3 · Curated lint-rule backlog for imported sources is unfinished
 
