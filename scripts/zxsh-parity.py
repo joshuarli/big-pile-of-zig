@@ -1609,6 +1609,23 @@ MOUNTPOINT_SHOW_FAILURES = {
         'reference.status == candidate.status: left: 1 right: 0',
 }
 MOUNTPOINT_SHOW_UNAVAILABLE = 'util-linux mountpoint --show reports that this system does not support it'
+CARGO_MUSL_FAILURES = {
+    'dev/tests/test-cargo-steps.xsh::test_linux_test_requires_one_harness_and_matching_target':
+        'left: "StageError.MissingTool" right: "StageError.Failed"',
+    'dev/tests/test-cargo-steps.xsh::test_cargo_test_unlocks_only_when_the_harness_starts':
+        'run-concurrent.sh',
+}
+CARGO_MUSL_UNAVAILABLE = 'staged PATH lacks x86_64-linux-musl-gcc for the Linux Cargo fixtures'
+
+
+def cargo_musl_unavailable() -> bool:
+    return shutil.which('x86_64-linux-musl-gcc', path=SYSTEM_PATH) is None
+
+
+def cargo_musl_fixture_failure(case_id: str, stderr: bytes) -> bool:
+    return (not case_id.endswith('::test_cargo_test_unlocks_only_when_the_harness_starts')
+            or (b'err: StageError.MissingTool\n' in stderr and b'cargo_steps.xsh.run_test at ' in stderr
+                and b'first.xsh:' in stderr))
 
 
 @cache
@@ -1625,6 +1642,8 @@ def mountpoint_show_unavailable() -> bool:
 def linux_environment_reason(case_id: str) -> str:
     if case_id in MOUNTPOINT_SHOW_FAILURES:
         return MOUNTPOINT_SHOW_UNAVAILABLE
+    if case_id in CARGO_MUSL_FAILURES:
+        return CARGO_MUSL_UNAVAILABLE
     return LINUX_ENVIRONMENT_FAILURES[case_id][1]
 
 
@@ -1655,7 +1674,7 @@ def finished_cases(events: Path) -> dict[str, dict]:
 
 
 def live_failure_verdicts(reference: Path, path: str, files: dict[str, Staged], base: Path,
-                          case_ids: list[str], platform: str) -> tuple[dict[str, str], dict[str, str]]:
+                          case_ids: list[str], platform: str, candidate_stderr: bytes) -> tuple[dict[str, str], dict[str, str]]:
     """A recorded failure describes the checkout the outcomes were recorded
     in (four sed tests failed there on its file modes), so a candidate that
     ran such a test is scored against a reference run of the same staged
@@ -1676,6 +1695,10 @@ def live_failure_verdicts(reference: Path, path: str, files: dict[str, Staged], 
     fixtures = {case_id: detail for case_id, (detail, _) in LINUX_ENVIRONMENT_FAILURES.items()} if platform == LINUX else {}
     if platform == LINUX and MOUNTPOINT_SHOW_FAILURES.keys() & set(case_ids) and mountpoint_show_unavailable():
         fixtures.update(MOUNTPOINT_SHOW_FAILURES)
+    if platform == LINUX and CARGO_MUSL_FAILURES.keys() & set(case_ids) and cargo_musl_unavailable():
+        fixtures.update((case_id, CARGO_MUSL_FAILURES[case_id]) for case_id in CARGO_MUSL_FAILURES.keys() & set(case_ids)
+                        if cargo_musl_fixture_failure(case_id, candidate_stderr)
+                        and cargo_musl_fixture_failure(case_id, observed.stderr))
     verdicts = {case_id: live_failure_verdict(candidate.get(case_id), live.get(case_id),
                                              fixtures.get(case_id))
                 for case_id in case_ids}
@@ -1700,7 +1723,8 @@ def live_reference_needed(case_id: str, expected: str | None, verdict: str,
         return True
     if platform != LINUX:
         return False
-    fixture = LINUX_ENVIRONMENT_FAILURES.get(case_id, (None, None))[0] or MOUNTPOINT_SHOW_FAILURES.get(case_id)
+    fixture = (LINUX_ENVIRONMENT_FAILURES.get(case_id, (None, None))[0]
+               or MOUNTPOINT_SHOW_FAILURES.get(case_id) or CARGO_MUSL_FAILURES.get(case_id))
     return bool(fixture and candidate and candidate['outcome'] == 'failed'
                 and fixture in failure_detail(candidate))
 
@@ -1733,6 +1757,7 @@ def recorded_failure_controls() -> tuple[int, int]:
     fixture_checks = 0
     fixture_details = {label: detail for label, (detail, _) in LINUX_ENVIRONMENT_FAILURES.items()}
     fixture_details.update(MOUNTPOINT_SHOW_FAILURES)
+    fixture_details.update(CARGO_MUSL_FAILURES)
     for label, detail in fixture_details.items():
         for suffix, reference, expected in (
             ('same-fixture-failure', reference_failed(detail), 'needs_environment'),
@@ -1921,7 +1946,8 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
                                                   candidate_events.get(case_id), scope.platform))
         live_outcomes: dict[str, str] = {}
         if doubted:
-            live_verdicts, live_outcomes = live_failure_verdicts(reference, path, files, base, doubted, scope.platform)
+            live_verdicts, live_outcomes = live_failure_verdicts(reference, path, files, base, doubted, scope.platform,
+                                                               observation.stderr)
             verdicts.update(live_verdicts)
         native_fixture_check(path, missing, verdicts)
         reference_time += spent
