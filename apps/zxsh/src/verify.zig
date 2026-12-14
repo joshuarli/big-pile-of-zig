@@ -1150,7 +1150,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                     break :blk if (recovery_desc == .result) s.table().desc(failure) == .error_family else recovery_desc.typed_result.failure == failure;
                 } else false;
                 const worker_failure = f.worker_slots != null and f.worker_recovery == null and inst.d == ir.none and outward_failure and (enclosing_return == .unit or ret == .result);
-                if (!entry_failure and !plain_proc_failure and !recovered_failure and !worker_recovery and !worker_failure and (ret != .typed_result or ret.typed_result.failure != failure)) return "typed error cannot propagate to the return type";
+                const process_to_error = f.kind == .proc and f.worker_slots == null and inst.d == ir.none and ret == .result and s.table().isProcessResult(t);
+                if (!entry_failure and !plain_proc_failure and !recovered_failure and !worker_recovery and !worker_failure and !process_to_error and (ret != .typed_result or ret.typed_result.failure != failure)) return "typed error cannot propagate to the return type";
             }
             if (inst.op == .result_unwrap and inst.d == ir.none and s.table().desc(t) == .result and s.table().desc(enclosing_return) == .typed_result) return "untyped error cannot propagate to a typed return";
             if (inst.op == .result_unwrap and f.worker_slots != null and f.worker_recovery == null and inst.d == ir.none and enclosing_return != .unit and s.table().desc(enclosing_return) != .result and s.table().desc(enclosing_return) != .typed_result) return "worker propagation requires an enclosing Result or entry";
@@ -1751,7 +1752,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         },
         .run, .run_capture => {
             if (pure) return "a pure function runs a command";
-            if (s.table().desc(f.ret) == .typed_result and !s.table().isProcessResult(f.ret)) return "a command cannot propagate into a typed return";
+            if (inst.op == .run_capture and s.table().desc(f.ret) == .typed_result and !s.table().isProcessResult(f.ret)) return "a command cannot propagate into a typed return";
             const flags: ir.RunFlags = @bitCast(if (inst.op == .run) inst.b else inst.c);
             if (flags.unused != 0 or flags.redirect_order != 0 or flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes) return "bad run flags";
             if (inst.op == .run_capture) {
@@ -2069,8 +2070,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         },
         .spawn => {
             if (pure) return "a pure function spawns a child";
-            const result = s.table().desc(s.typeOf(inst.a) orelse return "bad spawn result");
-            if (result != .result or result.result != .process_handle or inst.span == ir.none) return "bad spawn";
+            const result = s.typeOf(inst.a) orelse return "bad spawn result";
+            if (!s.table().isProcessResult(result) or s.table().desc(result).typed_result.item != .process_handle or inst.span == ir.none) return "bad spawn";
             const args = operands(p, inst.b) orelse return "spawn operands out of bounds";
             if (inst.c == ir.none) {
                 if (args.len != 1 or !s.is(args[0], .command)) return "bad spawn plan";
@@ -2099,30 +2100,37 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 if (args.len != 1 or !s.is(args[0], .process_handle) or !s.is(inst.a, .int)) return "bad process handle pid";
                 return null;
             }
-            const result = s.table().desc(s.typeOf(inst.a) orelse return "bad process call result");
-            if (result != .result or inst.span == ir.none) return "bad process call result";
+            const result = s.typeOf(inst.a) orelse return "bad process call result";
+            const desc = s.table().desc(result);
+            if (inst.span == ir.none) return "bad process call result";
+            const item = if (call == .wait and s.table().isProcessResult(result))
+                desc.typed_result.item
+            else if (call != .wait and desc == .result)
+                desc.result
+            else
+                return "bad process call result";
             const signal_given = inst.d != ir.none and inst.d & ir.process_signal_given != 0;
             const grace_given = inst.d != ir.none and inst.d & ir.process_grace_given != 0;
             const valid = switch (call) {
                 .pid => unreachable,
                 .cancel => args.len == 1 + @as(usize, @intFromBool(signal_given)) + @intFromBool(grace_given) and s.is(args[0], .process_handle) and
-                    (!signal_given or s.is(args[1], .str)) and (!grace_given or s.is(args[args.len - 1], .duration)) and result.result == .unit,
-                .kill, .kill_group => args.len == 1 + @as(usize, @intFromBool(signal_given)) and s.is(args[0], .int) and (!signal_given or s.is(args[1], .str)) and result.result == .unit,
-                .current_pid => args.len == 0 and result.result == .int,
+                    (!signal_given or s.is(args[1], .str)) and (!grace_given or s.is(args[args.len - 1], .duration)) and item == .unit,
+                .kill, .kill_group => args.len == 1 + @as(usize, @intFromBool(signal_given)) and s.is(args[0], .int) and (!signal_given or s.is(args[1], .str)) and item == .unit,
+                .current_pid => args.len == 0 and item == .int,
                 .signal => args.len == 1 and s.is(args[0], .str) and
-                    recordShape(s.table(), result.result, &.{ .{ .name = "name", .ty = .str }, .{ .name = "number", .ty = .int } }),
+                    recordShape(s.table(), item, &.{ .{ .name = "name", .ty = .str }, .{ .name = "number", .ty = .int } }),
                 .wait_timeout => args.len == 2 and s.list(args[0]) and s.item(args[0]) == .process_handle and s.is(args[1], .duration) and
-                    s.table().desc(result.result) == .optional and
-                    recordShape(s.table(), s.table().desc(result.result).optional, &.{ .{ .name = "index", .ty = .int }, .{ .name = "pid", .ty = .int }, .{ .name = "status", .ty = .process_status } }),
+                    s.table().desc(item) == .optional and
+                    recordShape(s.table(), s.table().desc(item).optional, &.{ .{ .name = "index", .ty = .int }, .{ .name = "pid", .ty = .int }, .{ .name = "status", .ty = .process_status } }),
                 .wait_any => args.len == 1 and s.list(args[0]) and s.item(args[0]) == .process_handle and
-                    recordShape(s.table(), result.result, &.{ .{ .name = "index", .ty = .int }, .{ .name = "pid", .ty = .int }, .{ .name = "status", .ty = .process_status } }),
-                .wait_ready => args.len == 1 and s.list(args[0]) and s.item(args[0]) == .process_handle and s.table().isList(result.result) and
-                    recordShape(s.table(), s.table().item(result.result), &.{ .{ .name = "index", .ty = .int }, .{ .name = "pid", .ty = .int }, .{ .name = "status", .ty = .process_status } }),
-                .list => args.len == 0 and s.table().isList(result.result),
+                    recordShape(s.table(), item, &.{ .{ .name = "index", .ty = .int }, .{ .name = "pid", .ty = .int }, .{ .name = "status", .ty = .process_status } }),
+                .wait_ready => args.len == 1 and s.list(args[0]) and s.item(args[0]) == .process_handle and s.table().isList(item) and
+                    recordShape(s.table(), s.table().item(item), &.{ .{ .name = "index", .ty = .int }, .{ .name = "pid", .ty = .int }, .{ .name = "status", .ty = .process_status } }),
+                .list => args.len == 0 and s.table().isList(item),
                 .wait => args.len == 1 and (if (s.is(args[0], .process_handle))
-                    result.result == .process_status
+                    item == .process_status
                 else
-                    s.list(args[0]) and s.item(args[0]) == .process_handle and s.table().isList(result.result) and s.table().item(result.result) == .process_status),
+                    s.list(args[0]) and s.item(args[0]) == .process_handle and s.table().isList(item) and s.table().item(item) == .process_status),
             };
             if (!valid) return "bad process call operands";
         },

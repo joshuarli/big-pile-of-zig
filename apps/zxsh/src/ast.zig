@@ -408,7 +408,7 @@ pub const Expr = struct {
         named_spread: *Expr,
         /// `receiver.name(args)`: a method, or a module function when the
         /// receiver names a standard module.
-        method: struct { receiver: *Expr, name: []const u8, name_span: Span, args: []const *Expr, named: []const NamedArg = &.{}, pipeline_count: bool = false, indexed_call: bool = false, conversion: bool = false },
+        method: struct { receiver: *Expr, name: []const u8, name_span: Span, args: []const *Expr, named: []const NamedArg = &.{}, pipeline_count: bool = false, indexed_call: bool = false, conversion: bool = false, removed_fs_command: bool = false },
         /// Postfix `?`.
         @"try": *Expr,
         /// `run.FORM WORDS`, or `run WORDS` in value position.
@@ -483,6 +483,7 @@ pub const ResultValueArm = struct {
 pub const ResultConstructor = struct { side: enum { ok, err }, span: Span };
 
 pub const ScalarMatchArm = struct {
+    arm_span: ?Span = null,
     constructor: ?ResultConstructor = null,
     pattern: ?*Expr,
     structural_pattern: ?StructuralPattern = null,
