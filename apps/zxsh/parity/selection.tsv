@@ -4760,6 +4760,8 @@ local/bpoz302/lint-read-only	local:cases/bpoz302/lint-read-only.xsh	[]	{}	xsht-l
 local/bpoz302/lint-unused-local	local:cases/bpoz302/lint-unused-local.xsh	[]	{}	xsht-lint
 local/bpoz302/lint-command-value	local:cases/bpoz302/lint-command-value.xsh	[]	{}	xsht-lint
 local/bpoz302/lint-mkdir-default	local:cases/bpoz302/lint-mkdir-default.xsh	[]	{}	xsht-lint
+local/bpoz302/lint-only-all	local:cases/bpoz302/lint-only.xsh	[]	{}	xsht-lint
+local/bpoz302/lint-only-filter	local:cases/bpoz302/lint-only.xsh	["--only","lint.needless-annotation,lint.redundant-command-interpolation"]	{}	xsht-lint
 local/bpoz302/lint-path-constructor	local:cases/bpoz302/lint-path-constructor.xsh	[]	{}	xsht-lint
 local/bpoz302/lint-invalid-config	local:cases/bpoz302/lint-invalid-config/entry.xsh	["lint","{file}"]	{}	xsht-cli
 local/bpoz302/lint-imported-errors-once	local:cases/bpoz302/imported-errors-once/main.xsh	["cases/bpoz302/imported-errors-once/other.xsh"]	{}	xsht-lint

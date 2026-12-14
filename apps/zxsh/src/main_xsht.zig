@@ -948,6 +948,7 @@ fn lintOptions(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
         for (only.items) |rule| {
             if (!std.mem.eql(u8, rule, "check.bool-statement") and !std.mem.eql(u8, rule, "check.ignored-result") and
                 !std.mem.eql(u8, rule, "check.redundant-parens") and !std.mem.eql(u8, rule, "lint.prefer-const") and
+                !std.mem.eql(u8, rule, "lint.needless-annotation") and !std.mem.eql(u8, rule, "lint.redundant-command-interpolation") and
                 !std.mem.eql(u8, rule, "lint.prefer-as-conversion")) break :scoped;
         }
         const status = try lintCheckerFixes(arena, io, env, err, paths.items, only.items, fix);
@@ -957,8 +958,8 @@ fn lintOptions(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
 }
 
 fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, paths: []const []const u8, only: []const []const u8, fix: bool) !u8 {
-    const prefer_const = for (only) |rule| {
-        if (std.mem.eql(u8, rule, "lint.prefer-const")) break true;
+    const checked_rules = for (only) |rule| {
+        if (std.mem.startsWith(u8, rule, "lint.") and !std.mem.eql(u8, rule, "lint.prefer-as-conversion")) break true;
     } else false;
     const prefer_conversion = for (only) |rule| {
         if (std.mem.eql(u8, rule, "lint.prefer-as-conversion")) break true;
@@ -991,7 +992,7 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
         };
         const check_started = std.Io.Clock.Timestamp.now(io, .awake);
         var analysis: zxsh.Analysis = undefined;
-        const preparation = try zxsh.prepareScriptAnalyzed(arena, io, env, path, original, .check, if (prefer_const or prefer_conversion) &analysis else null);
+        const preparation = try zxsh.prepareScriptAnalyzed(arena, io, env, path, original, .check, if (checked_rules or prefer_conversion) &analysis else null);
         check_time += elapsedNanos(io, check_started);
         switch (preparation) {
             .project_error => |message| {
@@ -1030,31 +1031,20 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
                     status = @max(status, 1);
                 }
             }
-            if (prefer_const) {
+            if (checked_rules) {
                 const source = preparation.prepared.program.source;
-                for (analysis.entry.stmts) |statement| {
-                    if (statement.kind != .let) continue;
-                    const binding = statement.kind.let;
-                    if (binding.constant or binding.mutable or binding.name == null or binding.pipeline_input or binding.ty != null) continue;
-                    if (!inertLiteral(binding.value)) continue;
-                    const keyword = if (binding.exported) std.mem.indexOf(u8, source.slice(statement.span), "let") orelse continue else 0;
-                    const start = statement.span.start + @as(u32, @intCast(keyword));
-                    const span: @import("source.zig").Span = .{ .start = start, .end = start + 3 };
-                    if (!std.mem.eql(u8, source.slice(span), "let")) continue;
-                    if (fix) {
-                        try edits.append(arena, .{ .span = span, .replacement = "const" });
-                    } else {
-                        try zxsh.diag.render(err, source, .{
-                            .severity = .warn,
-                            .code = "lint.prefer-const",
-                            .message = "module data can be declared as const",
-                            .span = span,
-                            .label = "this initializer is inert and can be prepared",
-                            .primary_marker = '-',
-                            .help = "declare prepared immutable data -> const",
-                        });
-                        status = @max(status, 1);
-                    }
+                for (try xsht_lint.Findings.collect(arena, source, &analysis, false)) |finding| {
+                    for (only) |rule| {
+                        if (std.mem.eql(u8, rule, finding.code)) break;
+                    } else continue;
+                    if (fix) if (finding.fix_edit) |edit| {
+                        for (edits.items) |other| {
+                            if (edit.span.start < other.span.end and other.span.start < edit.span.end) break;
+                        } else try edits.append(arena, edit);
+                        continue;
+                    };
+                    try zxsh.diag.render(err, source, finding);
+                    status = @max(status, 1);
                 }
             }
         } else {
@@ -1093,6 +1083,13 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
                     continue;
                 }
             else rewritten;
+            if (checked_rules and preparation.prepared == .program) {
+                const checked = try zxsh.prepareScript(arena, io, env, path, cleaned, .check);
+                if (checked != .prepared or checked.prepared != .program) {
+                    status = @max(status, 2);
+                    continue;
+                }
+            }
             const installed = try handler_tools.install(arena, io, .cwd(), err, path, original, cleaned);
             status = @max(status, @intFromEnum(installed.status));
             fix_time += elapsedNanos(io, fix_started);
@@ -1138,17 +1135,6 @@ fn cleanupConversionFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.
             },
         }
     }
-}
-
-fn inertLiteral(expr: *const zxsh.ast.Expr) bool {
-    return switch (expr.kind) {
-        .boolean, .int, .uint, .float, .duration, .string, .path, .bytes => true,
-        .paren => |inner| inertLiteral(inner),
-        .list => |items| for (items) |item| {
-            if (!inertLiteral(item)) break false;
-        } else items.len != 0,
-        else => false,
-    };
 }
 
 /// Checks the IDs as `xsht test --exact-id` does before anything runs, then

@@ -34,6 +34,7 @@ pub const Findings = struct {
         const visited = try arena.alloc(bool, analysis.facts.types.len);
         @memset(visited, false);
         var self: Findings = .{ .arena = arena, .source = source, .analysis = analysis, .infer_returns = infer_returns, .prefer_conversion = prefer_conversion, .visited = visited };
+        if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.preferConst(stmt);
         try self.visit(analysis.entry.stmts);
         return self.diagnostics.items;
     }
@@ -94,7 +95,10 @@ pub const Findings = struct {
                 return;
             }
         } else if (T == ast.Word) {
-            if (!self.prefer_conversion) try self.commandValue(value);
+            if (!self.prefer_conversion) {
+                try self.commandValue(value);
+                try self.commandInterpolation(value);
+            }
         } else if (T == ast.NamedArg) {
             if (value.value.shorthand_span == null and value.value.kind == .name and std.mem.eql(u8, value.name, value.value.kind.name)) {
                 const edit: ?Edit = if (fmt.containsComment(self.source.slice(value.span))) null else .{
@@ -137,6 +141,79 @@ pub const Findings = struct {
         const edit: ?Edit = if (fmt.containsComment(raw)) null else .{ .span = word.span, .replacement = replacement };
         try self.add("lint.command-value", "redundant parentheses around a command value", "a name or field path takes `$`", word.span, edit);
         if (edit != null) self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "write it with `$` -> {s}", .{replacement});
+    }
+
+    fn commandInterpolation(self: *Findings, word: ast.Word) !void {
+        const raw = self.source.slice(word.span);
+        if (raw.len == 0 or raw[0] != '$' or word.splice or word.parts.len != 1 or word.parts[0] != .value) return;
+        const expr = word.parts[0].value;
+        if (!bareCommandChain(expr) or !chainHasCallOrIndex(expr)) return;
+        const replacement = self.source.text[@max(word.span.start + 1, expr.span.start)..expr.span.end];
+        try self.add("lint.redundant-command-interpolation", "command args can use expression syntax directly", "this interpolation is unnecessary", word.span, .{ .span = word.span, .replacement = replacement });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "use the expression directly -> {s}", .{replacement});
+    }
+
+    fn bareCommandChain(expr: *const ast.Expr) bool {
+        return switch (expr.kind) {
+            .name, .int, .float, .duration, .string, .path, .fstring, .fpath, .glob_literal, .call => true,
+            .method => |method| !method.conversion and bareCommandChain(method.receiver),
+            .field => |field| bareCommandChain(field.target),
+            .index => |index| index.index.kind == .int and bareCommandChain(index.target),
+            else => false,
+        };
+    }
+
+    fn chainHasCallOrIndex(expr: *const ast.Expr) bool {
+        return switch (expr.kind) {
+            .call, .method, .index => true,
+            .field => |field| chainHasCallOrIndex(field.target),
+            else => false,
+        };
+    }
+
+    fn preferConst(self: *Findings, stmt: *const ast.Stmt) !void {
+        if (stmt.kind != .let) return;
+        const binding = stmt.kind.let;
+        if (binding.constant or binding.mutable or binding.name == null or binding.pipeline_input or !inertLiteral(binding.value)) return;
+        var start = stmt.span.start;
+        if (binding.exported) {
+            const prefix = self.source.text[start..binding.name_span.start];
+            start += @intCast(std.mem.lastIndexOf(u8, prefix, "let") orelse return);
+        }
+        const span: Span = .{ .start = start, .end = start + 3 };
+        if (!std.mem.eql(u8, self.source.slice(span), "let")) return;
+        if (binding.ty) |ty| {
+            const kind = literalType(binding.value) orelse return;
+            if (!std.mem.eql(u8, kind, ty.name) or ty.optional or ty.module != null) return;
+        }
+        try self.add("lint.prefer-const", "module data can be declared as const", "this initializer is inert and can be prepared", span, .{ .span = span, .replacement = "const" });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = "declare prepared immutable data -> const";
+    }
+
+    fn literalType(expr: *const ast.Expr) ?[]const u8 {
+        return switch (expr.kind) {
+            .int => "Int",
+            .boolean => "Bool",
+            .string => "Str",
+            .float => "Float",
+            .duration => "Duration",
+            .path => "Path",
+            .bytes => "Bytes",
+            .regex => "Regex",
+            .paren => |inner| literalType(inner),
+            else => null,
+        };
+    }
+
+    fn inertLiteral(expr: *const ast.Expr) bool {
+        return switch (expr.kind) {
+            .null, .boolean, .int, .uint, .float, .duration, .string, .path, .bytes, .regex => true,
+            .paren => |inner| inertLiteral(inner),
+            .list => |items| for (items) |item| {
+                if (!inertLiteral(item)) break false;
+            } else items.len != 0,
+            else => false,
+        };
     }
 
     fn isCommandValue(expr: *const ast.Expr) bool {
@@ -343,17 +420,17 @@ pub const Findings = struct {
                 const ty = b.ty orelse return;
                 if (b.value.kind == .record) {
                     try self.record(ty, b.value);
-                } else if (b.constant and b.name != null and ty.module == null and !ty.optional and ty.args.len == 0) {
-                    const name: []const u8 = switch (b.value.kind) {
-                        .int => "Int",
-                        .boolean => "Bool",
-                        .string => "Str",
+                } else if (!b.mutable and b.name != null and ty.module == null and !ty.optional and ty.args.len == 0) {
+                    const name = literalType(b.value) orelse switch (self.analysis.facts.builtins[b.value.id]) {
+                        .list_len, .str_byte_len => "Int",
                         else => return,
                     };
                     if (!std.mem.eql(u8, ty.name, name)) return;
                     const span: Span = .{ .start = b.name_span.end, .end = ty.span.end };
-                    if (!fmt.containsComment(self.source.slice(span)))
+                    if (!fmt.containsComment(self.source.slice(span))) {
                         try self.add("lint.needless-annotation", "needless type annotation", "this type annotation is redundant with the initializer", ty.span, .{ .span = span, .replacement = "" });
+                        self.diagnostics.items[self.diagnostics.items.len - 1].help = "remove needless annotation";
+                    }
                 }
             },
             .func => |f| {
