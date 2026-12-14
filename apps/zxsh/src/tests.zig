@@ -352,6 +352,48 @@ test "removed run qualifiers diagnose an edit preserving the result form" {
     };
 }
 
+test "removed vocabulary edits preserve shorthand labels and reject shadowed args" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\pure take(ARGV: List[Str]) -> Int { ARGV.len() }
+        \\let object = {ARGV}
+        \\print $ARGV.len()
+        \\print ${take(ARGV:)} ${object.ARGV.len()} ${"é".count_bytes()} # ARGV
+    ;
+    const checked = try zxsh.prepare(arena, "vocabulary.xsh", source, .check);
+    try testing.expect(checked == .rejected);
+    const rejected = checked.rejected;
+    const handlers = @import("handler_tools.zig");
+    try testing.expect(handlers.migrationOnly(rejected.diagnostics));
+    const edits = try arena.alloc(zxsh.diag.SourceEdit, rejected.diagnostics.len);
+    for (rejected.diagnostics, edits) |finding, *edit| edit.* = finding.migration_edit.?;
+    const rewritten = (try handlers.applyEdits(arena, source, edits)).?;
+    try testing.expectEqualStrings(
+        \\pure take(ARGV: List[Str]) -> Int { ARGV.len() }
+        \\let object = {ARGV: args}
+        \\print $args.len()
+        \\print ${take(ARGV: args)} ${object.ARGV.len()} ${"é".byte_len()} # ARGV
+    , rewritten);
+    const shadowed = try zxsh.prepare(arena, "shadowed.xsh", "proc inspect(args: List[Str]) [] { let old = ARGV }\ninspect([])\n", .check);
+    try testing.expect(shadowed == .rejected);
+    try testing.expect(!handlers.migrationOnly(shadowed.rejected.diagnostics));
+}
+
+test "guarded byte length returns null for an absent string" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure width(value: Str?) -> Int? { value?.byte_len() }
+        \\assert width(null) == null
+        \\assert width("é") == 2
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "grep preserves order and shape in grouped pattern tests" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

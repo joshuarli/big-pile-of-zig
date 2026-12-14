@@ -6384,7 +6384,9 @@ const Parser = struct {
         } else if (!quoted and path_tail.items.len == 0 and (self.tok.tag == .comma or self.tok.tag == .rbrace)) blk: {
             if (eqlAny(self.text(name_span), &.{ "true", "false", "null" })) return self.unsupported(name_span, "set literals");
             if (isKeyword(name)) try self.keywordLabelBinding(name_span);
-            break :blk try self.newExpr(name_span, .{ .name = self.text(name_span) });
+            const shorthand = try self.newExpr(name_span, .{ .name = self.text(name_span) });
+            shorthand.shorthand_span = name_span;
+            break :blk shorthand;
         } else return self.unsupported(name_span, "this record or map literal");
         if (quoted and path_tail.items.len == 0 and isIdentText(name)) {
             const note = if (std.mem.indexOfScalar(u8, self.text(name_span.join(value.span)), '\n') != null)
@@ -7378,12 +7380,15 @@ const Parser = struct {
             if (self.tok.tag == .ident and probe.next().tag == .colon) {
                 const name_span = self.tok.span;
                 self.advance();
+                const colon_span = self.tok.span;
                 self.advance();
                 self.skipNewlines();
                 const value = if (self.tok.tag == .comma or self.tok.tag == .rparen) blk: {
                     const name = self.text(name_span);
                     if (isKeyword(name)) try self.keywordLabelBinding(name_span);
-                    break :blk try self.newExpr(name_span, .{ .name = name });
+                    const shorthand = try self.newExpr(name_span, .{ .name = name });
+                    shorthand.shorthand_span = name_span.join(colon_span);
+                    break :blk shorthand;
                 }
                 else
                     try self.parseExpr();
