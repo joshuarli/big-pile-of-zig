@@ -1183,6 +1183,14 @@ At the gate, use the unchanged H2 sibling-cancellation ID in `tests/xsh/stdlib/n
 
 Native Linux x86-64 musl qualifies both portable witnesses and Linux system roots, namespaces, mounts and devices with the requisite fixtures. Native macOS arm64 and Linux arm64 re-run their applicable witnesses later. Cross-builds establish compile, link, layout and packaging properties only. Emulation is supplementary. Z7 production qualification still needs the BPOZ-11 sign-off.
 
+At the campaign lead's direction under Joshua's standing delegation of
+2026-12-06, parity and progress qualify ZXSH in ReleaseSafe; unit tests
+remain Debug by default. ReleaseSafe retains Zig's safety checks and
+provides a comparable optimized candidate for pinned Rust's `verification`
+profile (release with opt-level 2). In the pinned Linux musl fixture, the
+51-case sed file took 119.91 s in Debug against a 120 s watchdog, versus
+28.94 s in ReleaseSafe. The watchdog and comparison rules are unchanged.
+
 The script that derives the closing set from the inventory, the frontier and these exclusions is in `docs/z4-proposal-draft.md` at commit `79d4cd45`.
 
 **Z5 — portable corpus and tooling.** Status: proposed. Gate: run `./zig build zxsh-parity` and `python3 -I scripts/zxsh-parity.py --native apps/zxsh/zig-out/bin/zxsht --milestone Z5`, and run the sweep with no unsupported file outside its committed unmeasured list. The [closing set](../apps/zxsh/compat/progress/Z5.closing.txt) has 895 files and 14,362 test IDs: every native test file outside the Z2, Z3 and Z4 sets with no failed test in the macOS reference. 13,049 IDs passed there and 1,313 were skipped. At proposal 1,511 IDs match (`772fb48e`). Z5 adds every remaining module as Rust XSH behaves on macOS, the stage pipeline and inference forms the corpus uses, and the `xsht` commands the tests drive: `trace`, `fmt`, `grammar`, `highlight`, `ast`, `grep`, `help` and test listing.
