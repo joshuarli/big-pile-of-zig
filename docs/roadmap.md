@@ -11,18 +11,19 @@ exact pin with `nightly-2026-11-09` in the fleet Alpine 3.24.2/musl 1.2.6
 builder. Both passed the fleet static ELF verifier; the native Rust
 `test-echo.xsh` smoke passed 10/10. ZXSH's `x86_64-linux-musl` verification
 build passed static ELF verification for both executables; app tests passed
-550/550, and the root check and lint passed. Two exact-pin Rust contract
+551/551, and the root check and lint passed. Two exact-pin Rust contract
 replays each reproduced 154 of 156 foundation observations. BPOZ-316 tracks
 the intentional TOML calendar-value change; BPOZ-317 tracks the sparse-copy
-filesystem difference. The foundation observations are unchanged. The Rust
-native run was interrupted after recording 11,889 passes, 278 skips, 26
-failures and 3 cancellations out of 17,166 selected tests. It has no closing
-event and is not an inventory baseline. The build omitted `xsh-test-helper`,
-which the failing `px` tests resolve beside `xsh`; build it before repeating
-the full suite. The paired selection was also interrupted (4,612 matches,
-73 differences and 1 invalid result observed). BPOZ-318 tracks a reproducible
-staged `zxsht` discovery crash; BPOZ-319 tracks triage of the selection
-differences. Sweep, Linux ratchets and Z5 integration are not qualified.
+filesystem requirement. See the [target-scoped classifications](../apps/zxsh/compat/inventory/linux-x86-64-musl/065c8f9889fd66af89a88f73cb46bd0fcc00a312/contract-deltas.md).
+The foundation observations are unchanged. The first Rust native run was
+interrupted without a closing event and is not an inventory baseline; the
+replacement uses a writable workspace and requires `xsh-test-helper` beside
+`xsh`. Platform-scoped tooling is on `main` (`ec663d91`). BPOZ-318 is fixed
+in `925a253c`; both staged discovery witnesses now match. `1b94a1dd` matches
+the retargeted prefix-`not` diagnostic and preserves the removed widening
+snippet as a local witness. BPOZ-319 and BPOZ-320–325 track the remaining
+selection families. Full selection, sweep, Linux ratchets and Z5 integration
+are not yet qualified.
 **Needs environment:** Rust native tests reported that this VM's container
 cannot create the required private mount, IPC, PID or network namespaces.
 Those skips do not qualify the corresponding fixtures.

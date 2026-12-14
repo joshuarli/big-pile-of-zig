@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 320
+Next: 326
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -200,6 +200,60 @@ Next: 320
 - **Problem:** Interrupted pairing against XSH 065c8f9889fd66af89a88f73cb46bd0fcc00a312 recorded 73 failures and 1 invalid case before a final verdict. Examples include parse.not-prefix versus parse.expected-expression for 02-not-negation, and invalid 69-validated-widening. These are not yet attributed to the retarget.
 - **Recommendation:** Finish the paired selection after the native setup is corrected; separate genuine target changes, environment effects and existing candidate gaps. Keep the gate unchanged.
 - **Fix with:** Case-level tickets and a verified paired selection at the pin
+- **Effort:** M
+
+### BPOZ-320 · P2 · Port Linux cgroup CPU option validation and qualify enforcement
+
+- **Area:** zxsh parity
+- **Where:** local/bpoz171-cpumax-* and local/bpoz222-cpumax-*
+- **Problem:** On Linux, candidate refuses the CPU limit at prepare time. Rust validates zero, negative and invalid types, and reports Permission denied creating a cgroup for valid options on this VM.
+- **Recommendation:** Separate validation from enforcement and obtain a writable delegated cgroup for the latter; label enforcement Needs environment.
+- **Fix with:** Exact-pin paired Linux musl evidence at the listed cases
+- **Effort:** M
+
+### BPOZ-321 · P2 · Match target module callable compatibility and local shadowing
+
+- **Area:** zxsh parity
+- **Where:** local/module-callable-alias-success, local/bpoz147-s0-{param-name,default,required}, local/static-module-rebind-narrow, local/module-dynamic-byte-entry-call, module-names, local/validated-list-widening, local/cli-descriptor-test
+- **Problem:** Rust and ZXSH disagree on exported callable defaults/parameter names, rebound modules, byte argument calls or where a standard module name may be shadowed.
+- **Recommendation:** Compare each with the target check and correlate module work with z5-types and z5-check without resetting existing witnesses.
+- **Fix with:** Exact-pin paired Linux musl evidence at the listed cases
+- **Effort:** M
+
+### BPOZ-322 · P2 · Reconcile target process, deferred cleanup and diagnostic observations
+
+- **Area:** zxsh parity
+- **Where:** local/defer-exit-failure, local/bpoz-exit-primary-assert, local/{stream-delegated-body-error,typed-stream-late-failure,typed-stream-yield-error,parse-int-result-edges,stream-parse-unhandled,run-resolved-argv0}, local/bpoz{181,171,190,210,174,219,222,224}-*
+- **Problem:** Differences include explicit status completion effects, shell execution, process signals, deferred cleanup status, trace spans and error output. CPU budget cases are tracked separately.
+- **Recommendation:** Dispatch process, runtime and trace evidence to the existing owners; prove which are target changes and which are Linux environment effects before changing expectations.
+- **Fix with:** Exact-pin paired Linux musl evidence at the listed cases
+- **Effort:** M
+
+### BPOZ-323 · P2 · Triage Linux archive, CLI and typed stream selection differences
+
+- **Area:** zxsh parity
+- **Where:** local/cli-gnu-reset-*, local/bpoz{243,244,251,252,253,257,258}-*
+- **Problem:** Paired logs include unsupported lowered CLI methods, cpio effect digest mismatches, type/try diagnostics and typed stream or process ownership mismatches.
+- **Recommendation:** Separate stable archive bytes from host metadata; reproduce the CLI and typing deltas individually and route the typed cases to their existing lane.
+- **Fix with:** Exact-pin paired Linux musl evidence at the listed cases
+- **Effort:** M
+
+### BPOZ-324 · P2 · Qualify target Linux network transfer and job observations
+
+- **Area:** zxsh parity
+- **Where:** local/bpoz{246,247,248,249,259}-*
+- **Problem:** Network witnesses differ on Linux for request/redirect, file, mock, job, batch and HTTP/2 outcomes. No equivalent authorized fixture pass has been established for these rows.
+- **Recommendation:** Compare exact Rust and ZXSH fixture launches and transport outputs; keep unexercised fixture-dependent cases out of the pass count.
+- **Fix with:** Exact-pin paired Linux musl evidence at the listed cases
+- **Effort:** M
+
+### BPOZ-325 · P2 · Qualify Linux syscall and process fixtures on the target
+
+- **Area:** zxsh parity
+- **Where:** local/bpoz300-* selection cases
+- **Problem:** The native Linux paired selection shows differences for inherited macOS unsupported witnesses for file attributes, partitions, IPC, sampling, open files, chroot and sockets, as well as the fake-children probe.
+- **Recommendation:** Use separate Linux fixture evidence: validate the emulated metadata test without claiming real mount, namespace or device exercise; classify the unsupported witnesses against their actual Linux reference outcomes.
+- **Fix with:** Per-platform fixture receipts and authorized Linux device coverage
 - **Effort:** M
 
 ### BPOZ-17 · P3 · Curated lint-rule backlog for imported sources is unfinished
