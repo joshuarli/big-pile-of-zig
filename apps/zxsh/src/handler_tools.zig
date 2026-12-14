@@ -168,7 +168,7 @@ fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
     }
     if (edits.items.len == 0) {
         for (findings) |finding| if (finding.fix_edit == null) try diag.render(err, source, finding);
-        for (findings) |finding| if (finding.fix_edit == null) return .{ .status = .findings };
+        for (findings) |finding| if (finding.fix_edit == null and xsht_lint.blocksLint(finding)) return .{ .status = .findings };
         return .{ .status = .ok };
     }
     const rewritten = (try applyEdits(arena, original, edits.items)) orelse return .{ .status = .rejected };

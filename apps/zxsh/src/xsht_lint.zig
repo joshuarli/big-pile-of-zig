@@ -7,6 +7,10 @@ const fmt = @import("xsht_format.zig");
 const Span = @import("source.zig").Span;
 const Edit = zxsh.diag.SourceEdit;
 
+pub fn blocksLint(finding: zxsh.diag.Diagnostic) bool {
+    return finding.severity != .note and !(finding.severity == .warn and std.mem.eql(u8, finding.code, "lint.path-constructor"));
+}
+
 pub const Findings = struct {
     arena: std.mem.Allocator,
     source: zxsh.Source,
@@ -42,6 +46,9 @@ pub const Findings = struct {
             if (self.visited[value.id]) return;
             self.visited[value.id] = true;
             switch (value.kind) {
+                .call => |call| {
+                    if (!self.prefer_conversion and self.analysis.facts.builtins[value.id] == .path_construct) try self.pathConstructor(value.span, call.args[0]);
+                },
                 .@"try" => |inner| if (self.prefer_conversion) try self.propagatedConversion(value, inner),
                 .result_match_values => |m| if (m.arms.len == 2 and m.arms[0].pattern != m.arms[1].pattern and m.arms[1].binding == null) {
                     const a = m.arms[0];
@@ -74,6 +81,7 @@ pub const Findings = struct {
                     .replacement = try std.fmt.allocPrint(self.arena, "{s}:", .{value.name}),
                 };
                 try self.add("lint.prefer-named-argument-pun", "named argument repeats its value's name", "use the lexical named-argument shorthand", value.span, edit);
+                if (edit) |fix| self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "omit the repeated value name -> {s}", .{fix.replacement});
             }
         }
         switch (@typeInfo(T)) {
@@ -95,6 +103,40 @@ pub const Findings = struct {
             },
             else => {},
         }
+    }
+
+    fn pathConstructor(self: *Findings, span: Span, operand: *const ast.Expr) !void {
+        const literal = operand.kind == .string or operand.kind == .fstring;
+        const replacement = if (fmt.containsComment(self.source.slice(span))) null else try self.pathConstructorReplacement(operand);
+        try self.add("lint.path-constructor", if (literal) "prefer path literal syntax for path construction" else "prefer p-string interpolation over `Path(...)`", "use path string syntax instead", span, if (replacement) |value| .{ .span = span, .replacement = value } else null);
+        const diagnostic = &self.diagnostics.items[self.diagnostics.items.len - 1];
+        diagnostic.note = "`Path(...)` remains a cast, but p-strings are the preferred path syntax";
+        if (replacement) |value| diagnostic.help = try std.fmt.allocPrint(self.arena, "replace with path string -> {s}", .{value});
+    }
+
+    fn pathConstructorReplacement(self: *Findings, operand: *const ast.Expr) !?[]const u8 {
+        const source = self.source.slice(operand.span);
+        const facts = &self.analysis.facts;
+        if (operand.kind == .method and facts.builtins[operand.id] == .path_display) return self.source.slice(operand.kind.method.receiver.span);
+        switch (operand.kind) {
+            .string => return try std.fmt.allocPrint(self.arena, "p{s}", .{source}),
+            .fstring => |parts| {
+                if (parts.len == 1 and parts[0] == .expr) {
+                    const inner = parts[0].expr;
+                    if (inner.kind == .method and facts.builtins[inner.id] == .path_display) return self.source.slice(inner.kind.method.receiver.span);
+                    return if (facts.types[inner.id] == .path) self.source.slice(inner.span) else null;
+                }
+                if (!std.mem.startsWith(u8, source, "f\"")) return null;
+                for (parts) |part| if (part == .expr) switch (facts.types[part.expr.id]) {
+                    .str, .bool, .int, .float, .duration, .path => {},
+                    else => return null,
+                };
+                return try std.fmt.allocPrint(self.arena, "fp{s}", .{source[1..]});
+            },
+            else => {},
+        }
+        if (std.mem.indexOfAny(u8, source, "\r\n") != null) return null;
+        return try std.fmt.allocPrint(self.arena, if (std.mem.startsWith(u8, source, "{")) "fp\"{{ {s} }}\"" else "fp\"{{{s}}}\"", .{source});
     }
 
     fn propagatedConversion(self: *Findings, expr: *const ast.Expr, inner: *const ast.Expr) !void {

@@ -19,6 +19,7 @@ const process = @import("process");
 const test_select = @import("test_select.zig");
 const xsht_annotate = @import("xsht_annotate.zig");
 const Discovery = @import("xsht_discovery.zig").Discovery;
+const xsht_lint = @import("xsht_lint.zig");
 const xsht_reference = @import("xsht_reference.zig");
 const zxsh = @import("zxsh.zig");
 
@@ -998,7 +999,7 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
         if (preparation.prepared == .program) {
             if (prefer_conversion) {
                 const source = preparation.prepared.program.source;
-                const findings = try @import("xsht_lint.zig").Findings.collectConversions(arena, source, &analysis);
+                const findings = try xsht_lint.Findings.collectConversions(arena, source, &analysis);
                 for (findings) |finding| {
                     if (!std.mem.eql(u8, finding.code, "lint.prefer-as-conversion")) continue;
                     if (fix) if (finding.fix_edit) |edit| {
@@ -1324,7 +1325,6 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
     var reached: CheckStage = .discover;
     var status: u8 = 0;
     var refused = false;
-    var linted = false;
     var annotation_edits: std.ArrayList(FormatEdit) = .empty;
     var printed: std.StringHashMapUnmanaged(void) = .empty;
     var summaries: std.StringArrayHashMapUnmanaged(SummaryEntry) = .empty;
@@ -1341,7 +1341,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
         };
         const check_started = std.Io.Clock.Timestamp.now(io, .awake);
         var analysis: zxsh.Analysis = undefined;
-        const preparation = zxsh.prepareScriptAnalyzed(arena, io, env, path, text, purpose, if (annotate != null) &analysis else null) catch |e| switch (e) {
+        const preparation = zxsh.prepareScriptAnalyzed(arena, io, env, path, text, purpose, if (annotate != null or tool == .lint) &analysis else null) catch |e| switch (e) {
             error.VerificationFailed => {
                 try err.print("zxsht: internal error: {s} failed verification\n", .{path});
                 status = 2;
@@ -1364,8 +1364,8 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                     for (r.diagnostics) |finding| {
                         if (finding.severity == .err) break;
                     } else {
-                        linted = true;
-                        break :blk .{ .lint, r.source, &.{} };
+                        status = @max(status, 1);
+                        break :blk .{ .lint, r.source, r.diagnostics };
                     }
                 }
                 status = 2;
@@ -1393,8 +1393,24 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                     status = @max(status, 1);
                     break;
                 };
-                if (tool == .lint) linted = true;
-                break :blk .{ if (tool == .check) .lower else .lint, p.source, if (tool == .lint) &.{} else p.notes };
+                if (tool == .lint) {
+                    const lint_started = std.Io.Clock.Timestamp.now(io, .awake);
+                    const infer_returns = discovery.inferPureReturns(path) catch |failure| switch (failure) {
+                        error.DiscoveryFailed => {
+                            status = 2;
+                            break :blk .{ .lint, p.source, &.{} };
+                        },
+                        else => return failure,
+                    };
+                    const findings = try xsht_lint.Findings.collect(arena, p.source, &analysis, infer_returns);
+                    stage_nanos.getPtr(.lint).* += elapsedNanos(io, lint_started);
+                    for (findings) |finding| if (xsht_lint.blocksLint(finding)) {
+                        status = @max(status, 1);
+                        break;
+                    };
+                    break :blk .{ .lint, p.source, findings };
+                }
+                break :blk .{ if (tool == .check) .lower else .lint, p.source, p.notes };
             },
         };
         reached = @enumFromInt(@max(@intFromEnum(reached), @intFromEnum(stage)));
@@ -1423,7 +1439,6 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
         const installed = try handler_tools.install(arena, io, .cwd(), err, edit.path, edit.original, edit.formatted);
         status = @max(status, @intFromEnum(installed.status));
     }
-    if (linted) return refuse(io, env, err, "`xsht lint` rules are not supported by zxsh yet");
     if (refused) notePreparationRefusal(io, env, "child xsht preparation is not supported by zxsh yet");
     if (summary) {
         try err.writeAll("xsht check summary:\n");
