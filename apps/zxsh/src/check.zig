@@ -9481,11 +9481,13 @@ const Checker = struct {
         const covered = try self.arena.alloc(bool, switch (enum_desc) { .enumeration => |value| value.variants.len, .error_family => |value| value.variants.len, .@"union" => |members| members.len, else => 0 });
         @memset(covered, false);
         var joined: ?Type = null;
+        var list_coverage: ListMatchCoverage = .{};
         for (match.arms) |*arm| {
             if (self.warn_unreachable_arms and !match.pattern_condition) if (arm.arm_span) |span| {
                 const exhaustive = has_else or (ok_covered and err_covered) or
                     (subject == .bool and bool_patterns[0] and bool_patterns[1]) or
-                    (covered.len != 0 and std.mem.allEqual(bool, covered, true));
+                    (covered.len != 0 and std.mem.allEqual(bool, covered, true)) or
+                    (self.isList(subject) and list_coverage.complete());
                 if (exhaustive) try self.diags.add(.{
                     .severity = .warn,
                     .code = "check.unreachable-match-arm",
@@ -9494,6 +9496,7 @@ const Checker = struct {
                     .label = "earlier unguarded patterns cover every subject",
                 });
             };
+            list_coverage.add(arm);
             if (!statement and !self.warn_unreachable_arms and constructed != null and (has_else or (!erased_result and ok_covered and err_covered) or (if (arm.constructor) |constructor| (if (constructor.side == .ok) ok_covered else err_covered) else false)))
                 return self.unsupportedTypeExpr(expression, "an unreachable match arm");
             try self.pushScope();
@@ -9695,8 +9698,8 @@ const Checker = struct {
         const value_type = expected orelse joined orelse .unit;
         if (enum_desc == .@"union" and std.mem.indexOfScalar(bool, covered, false) == null) return if (statement) .unit else value_type;
         if (!has_else and self.isList(subject)) {
-            if (listMatchExhaustive(match.arms)) |complete| {
-                if (complete) return if (statement) .unit else value_type;
+            if (list_coverage.saw_list) {
+                if (list_coverage.complete()) return if (statement) .unit else value_type;
                 const span = self.valueMatchSpan(expression, match.subject.span);
                 const value_first = span.start == expression.span.start;
                 if (!partial and value_first) _ = try self.nonExhaustiveValueMatch(expression, match.subject.span);
@@ -9751,26 +9754,30 @@ const Checker = struct {
         }
     }
 
-    fn listMatchExhaustive(arms: []const ast.ScalarMatchArm) ?bool {
-        var saw_list = false;
-        var empty = false;
-        var nonempty = false;
-        for (arms) |arm| {
-            const shape = arm.structural_pattern orelse continue;
-            if (shape != .list) continue;
-            saw_list = true;
-            if (arm.guard != null) continue;
+    const ListMatchCoverage = struct {
+        saw_list: bool = false,
+        empty: bool = false,
+        nonempty: bool = false,
+
+        fn complete(self: ListMatchCoverage) bool {
+            return self.empty and self.nonempty;
+        }
+
+        fn add(self: *ListMatchCoverage, arm: *const ast.ScalarMatchArm) void {
+            const shape = arm.structural_pattern orelse return;
+            if (shape != .list) return;
+            self.saw_list = true;
+            if (arm.guard != null) return;
             const pattern = shape.list;
             if (pattern.elements.len == 0) {
-                if (pattern.rest) return true;
-                empty = true;
+                self.empty = true;
+                if (pattern.rest) self.nonempty = true;
             } else if (pattern.rest and pattern.elements.len == 1) switch (pattern.elements[0]) {
-                .binding, .discard => nonempty = true,
+                .binding, .discard => self.nonempty = true,
                 .literal, .result => {},
             };
         }
-        return if (saw_list) empty and nonempty else null;
-    }
+    };
 
     fn checkConstructorArm(self: *Checker, arm: *const ast.ScalarMatchArm, payload: *Type) error{OutOfMemory}!bool {
         const side = arm.constructor.?.side;
