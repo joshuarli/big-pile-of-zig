@@ -62,8 +62,11 @@ The Linux passing ratchet is not derived. The 5,261 paired selection matches
 are not native inventory IDs; the updater records native IDs that match
 their recorded Linux outcomes and refuses to update on native disagreement.
 The native runner now removes sealed fixtures beyond `PATH_MAX` without
-following symlinks. The Linux run reached and cleaned the deep `rm` fixture,
-but candidate test disagreements still block the ratchet. Linux privilege
+following symlinks. The two Linux deep-tree `rm` tests report
+**Needs environment** when both runners fail fixture creation with
+`ENAMETOOLONG` before removal. A descriptor-relative `mkdirat` probe with
+200-byte components failed at level 41 on both the workspace filesystem and
+`/dev/shm` on this VM. These are not passing ratchet entries. Linux privilege
 queries, CPU feature reporting, and aligned direct descriptor transfers are
 on main. A checked stderr flush reports a closed descriptor when output is
 pending. Regex search reuse removes the 10,000-factor multiplier timeout.

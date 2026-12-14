@@ -41,7 +41,8 @@ defer formatted.deinit(alloc);
   host adapter used by the recorded DST cases.
 - `locale.numericInfo` and `locale.timeInfo` open a locale object with
   `newlocale`, copy `nl_langinfo_l` bytes into caller-owned memory and close the
-  object. The process and thread locale are never changed.
+  object. On musl, they copy the pinned XSH projection of GNU libc metadata
+  instead. The process and thread locale are never changed.
 - `numeric.parse` and `numeric.format` call a small C adapter so the host's
   `long double` ABI stays inside C. They return consumed byte counts, an ERANGE
   flag, a total-order key, or formatted text.

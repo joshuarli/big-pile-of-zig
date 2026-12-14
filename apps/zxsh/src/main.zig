@@ -267,7 +267,9 @@ noinline fn runScriptInner(argv_source: std.process.Args, env: *std.process.Envi
 fn lowDescriptorLimit() bool {
     if (@import("builtin").os.tag != .linux) return false;
     const limit = std.posix.getrlimit(.NOFILE) catch return false;
-    return limit.cur <= 5;
+    // Leave small descriptor budgets to the script rather than spending
+    // part of them on the runtime's io_uring and notification descriptors.
+    return limit.cur <= 128;
 }
 
 fn descriptorClosed(fd: std.posix.fd_t) !bool {
