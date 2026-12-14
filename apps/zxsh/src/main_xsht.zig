@@ -1767,7 +1767,7 @@ fn report(run: Run, totals: *Totals, id: []const u8, result: TestResult) !void {
             totals.failed += 1;
             try run.out.print("{s} ... FAILED\n", .{id});
             try totals.failures.append(run.arena, .{ .id = id, .message = try failureEntry(run.arena, result, failureMessage(result.failure)) });
-            try event(run.events, .{ .event = "case_finished", .case_id = id, .outcome = "failed", .detail = try std.mem.concat(run.arena, u8, &.{ result.stderr, result.failure }) });
+            try event(run.events, .{ .event = "case_finished", .case_id = id, .outcome = "failed", .detail = returnedError(result.failure) orelse try std.mem.concat(run.arena, u8, &.{ result.stderr, result.failure }) });
         },
         .timed_out, .forced => {
             totals.failed += 1;
@@ -1794,17 +1794,31 @@ fn failureEntry(arena: std.mem.Allocator, result: TestResult, message: []const u
 }
 
 /// XSH reports a test that returned an error value as `KIND: MESSAGE`,
-/// without the location a script's uncaught error carries; other failures
-/// keep the evaluator's report.
+/// without the location and call path a script's uncaught error carries;
+/// other failures keep the evaluator's report.
 fn failureMessage(rendered: []const u8) []const u8 {
+    return returnedError(rendered) orelse rendered;
+}
+
+/// The `KIND: MESSAGE` of a test that returned an error value, or null for
+/// any other failure.
+fn returnedError(rendered: []const u8) ?[]const u8 {
     const prefix = "err: ";
-    if (!std.mem.startsWith(u8, rendered, prefix)) return rendered;
-    const at = std.mem.lastIndexOf(u8, rendered, "\nexecutable: ") orelse return rendered;
+    if (!std.mem.startsWith(u8, rendered, prefix)) return null;
+    const at = std.mem.lastIndexOf(u8, rendered, "\nexecutable: ") orelse return null;
     var lines = std.mem.splitScalar(u8, rendered[at + 1 ..], '\n');
     _ = lines.next();
-    const location = lines.next() orelse return rendered;
-    if (!std.mem.startsWith(u8, location, "at ")) return rendered;
-    if (!std.mem.eql(u8, lines.rest(), "")) return rendered;
+    const location = lines.next() orelse return null;
+    if (!std.mem.startsWith(u8, location, "at ")) return null;
+    if (std.mem.eql(u8, lines.rest(), "")) return rendered[prefix.len..at];
+    if (!std.mem.eql(u8, lines.next().?, "call path:")) return null;
+    var listed: usize = 0;
+    while (lines.next()) |line| {
+        if (line.len == 0 and std.mem.eql(u8, lines.rest(), "")) break;
+        if (!std.mem.startsWith(u8, line, "  ")) return null;
+        listed += 1;
+    }
+    if (listed == 0) return null;
     return rendered[prefix.len..at];
 }
 

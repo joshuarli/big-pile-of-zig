@@ -207,6 +207,11 @@ This copy diverges from upstream `5357759` on purpose:
   does. macOS APFS refuses a name that is not valid UTF-8 with `EILSEQ`;
   upstream sends it to `unexpectedError`, which loses the cause.
   `SymLinkError`, `ReadLinkError` and `HardLinkError` gain `BadPathName`.
+- `ENXIO` from open and create maps to `error.NoDevice`, as `std.Io.Threaded`
+  does, instead of `unexpectedError`; opening a Unix socket or a FIFO without
+  a peer returns it.
+- Executor startup seeds its CSPRNG from `/dev/urandom` when `getrandom`
+  fails, as Rust's std does, instead of refusing to start.
 
 ## License
 

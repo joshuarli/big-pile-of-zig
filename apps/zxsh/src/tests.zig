@@ -5705,6 +5705,57 @@ test "Linux UDP sockets preserve datagram length and source address" {
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "run splices a NonEmpty list of argv items" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\let words = [p"/bin/echo", p"hi"].require(NonEmpty[Path])?
+        \\let more = [p"/bin/cat"].require(NonEmpty[Path])?
+        \\let piped = run.text @words | run @more
+        \\assert piped == "hi\n"
+        \\let alone = run.text @words
+        \\assert alone == "hi\n"
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "reading a listening Unix socket reports ENXIO" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const source = try std.fmt.allocPrint(arena,
+        \\let c = linux.net_constants()
+        \\let socket = linux.socket(c.AF_UNIX, c.SOCK_STREAM)?
+        \\defer unix.close_fd(socket)
+        \\linux.bind(socket, {{family: "unix", address: "{s}/sock"}})
+        \\linux.listen(socket, 1)
+        \\if let Err(failure) = p"{s}/sock".read_text() {{
+        \\  assert failure.errno == 6
+        \\  assert "{s}/sock: No such device or address (os error 6)" in failure.message
+        \\}} else {{
+        \\  assert false
+        \\}}
+        \\
+    , .{ root, root, root });
+    const ran = try runCounted(arena, source, &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "assertion reports show Bytes operands as Rust's byte lists" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(), "let b = b\"ab\"\nassert b == b\"b\"\n", &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "left: [97, 98]\nright: [98]\n") != null);
+}
+
 test "Linux nice returns EACCES for an unprivileged priority increase" {
     if (@import("builtin").os.tag != .linux or std.c.geteuid() == 0) return error.SkipZigTest;
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
@@ -9301,6 +9352,49 @@ test "a shell wrapper handed this zxsh keeps the observation of the script it st
         try testing.expectEqualStrings(if (case.refused) "" else "unset\n", try tmp.dir.readFileAlloc(testing.io, "out", arena, .limited(1024)));
         try testing.expectEqual(@as(usize, if (case.refused) 1 else 0), records.items.len);
         if (case.refused) try testing.expect(records.items[0].preparation_refused);
+    }
+}
+
+test "a zxsh relays its observation through a run or spawned shell to the zxsh that shell starts" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const candidate = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const source =
+        \\test through_shell_grandchild { |ctx|
+        \\  let root = ctx.temp_root
+        \\  let words = [ctx.xsh_bin, fp"{root}/outer.xsh", fp"{root}/child.xsh"]
+        \\  let status = process.run(process.command_argv(ctx.xsh_bin, words, root, {}, b"", fp"{root}/out", fp"{root}/err"))?
+        \\  assert status.exit_code()? == 0
+        \\}
+        \\
+    ;
+    const prefix =
+        \\proc main(...args: List[Bytes]) {
+        \\  let executable = applet.current_exe()?
+        \\  let words = [p"/bin/sh", p"-c", p"exec \"$@\"", p"wrap", executable, args[0] as Path]
+        \\
+    ;
+    for ([_][]const u8{
+        "  let _ = process.run(process.command_argv(p\"/bin/sh\", words))?\n}\n",
+        "  let child = spawn process.command_argv(p\"/bin/sh\", words)?\n  let _ = wait child?\n}\n",
+    }) |launch| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "outer.xsh", .data = try std.mem.concat(arena, u8, &.{ prefix, launch }) });
+        for ([_]struct { child: []const u8, refused: bool }{
+            .{ .child = "print ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\") ?? \"unset\"}\nexit 2\n", .refused = false },
+            .{ .child = "let report = rx\"(?i)a{100001}\"\n", .refused = true },
+        }) |case| {
+            try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data = case.child });
+            var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;
+            const outcomes = try runScriptTestsWithCandidate(arena, source, root, .fromSeconds(60), &records, candidate);
+            try testing.expectEqualSlices(zxsh.eval.TestOutcome, &.{.passed}, outcomes);
+            try testing.expectEqualStrings(if (case.refused) "" else "unset\n", try tmp.dir.readFileAlloc(testing.io, "out", arena, .limited(1024)));
+            try testing.expectEqual(@as(usize, if (case.refused) 1 else 0), records.items.len);
+            if (case.refused) try testing.expect(records.items[0].preparation_refused);
+        }
     }
 }
 

@@ -21,6 +21,7 @@ pub const Futex = thread.Futex;
 /// Blocking primitive (raw syscall on the calling thread).
 pub const getrandom = if (builtin.os.tag == .windows) windows.getrandom else posix.getrandom;
 pub const GetRandomError = @import("base.zig").GetRandomError;
+pub const urandom = posix.urandom;
 
 pub const iovec = fs.iovec;
 pub const iovec_const = fs.iovec_const;

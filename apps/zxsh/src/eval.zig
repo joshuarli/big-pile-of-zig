@@ -15403,6 +15403,8 @@ const Machine = struct {
             error.SymLinkLoop => .{ .message = "Too many levels of symbolic links", .errno = .LOOP },
             error.NameTooLong => .{ .message = "File name too long", .errno = .NAMETOOLONG },
             error.NoSpaceLeft => .{ .message = "No space left on device", .errno = .NOSPC },
+            // open(2) documents ENXIO for a socket, a FIFO without a reader and a missing device; std.Io folds ENODEV into the same error.
+            error.NoDevice => .{ .message = "No such device or address", .errno = .NXIO },
             error.BadPathName => .{ .message = std.mem.span(strerror(@intFromEnum(std.posix.E.ILSEQ))), .errno = .ILSEQ },
             else => return .{ .message = @errorName(err), .errno = null },
         };
@@ -21620,8 +21622,7 @@ const Machine = struct {
         defer if (observation) |file| file.close(self.host.io);
         const relayed = relay: {
             if (background != null or observation != null or self.host.scripts != null) break :relay null;
-            const resolved = executable orelse break :relay null;
-            break :relay try self.relayObservation(scratch.allocator(), &environment, resolved);
+            break :relay try self.relayObservation(scratch.allocator(), &environment);
         };
         const options: process.SpawnOptions = .{
             .argv = argv.items,
@@ -22070,7 +22071,7 @@ const Machine = struct {
     /// The value as an assertion report shows it: strings quoted.
     fn debug(self: *Machine, arena: std.mem.Allocator, frame: Frame, slot: u32) Error![]const u8 {
         var out: std.Io.Writer.Allocating = .init(arena);
-        try writeDebug(&out.writer, self.slotsOf(frame)[slot]);
+        try writeDebugAt(&out.writer, self.slotsOf(frame)[slot], 0, .assertion);
         return out.written();
     }
 
@@ -22228,7 +22229,7 @@ const Machine = struct {
             defer if (stderr_file) |file| file.close(io);
             const observation = if (observing) try self.runObservation(&environment.?, inst.span) else null;
             errdefer if (observation) |file| file.close(io);
-            const relayed = if (relaying) try self.relayObservation(allocator, &environment.?, executable.path) else null;
+            const relayed = if (relaying) try self.relayObservation(allocator, &environment.?) else null;
             if (i == 0) if (clock) |active| if (!active.beginWorkerLaunch()) return self.failTestDeadline(active);
             argv[0] = executable.path;
             const launched = process.Child.spawn(self.host.gpa, io, .{
@@ -22418,7 +22419,7 @@ const Machine = struct {
         const capturing = stdout == .pipe or stderr == .pipe;
         const observation = if (observing) try self.runObservation(&environment.?, inst.span) else null;
         defer if (observation) |file| file.close(io);
-        const relayed = if (relaying) try self.relayObservation(scratch.allocator(), &environment.?, executable.path) else null;
+        const relayed = if (relaying) try self.relayObservation(scratch.allocator(), &environment.?) else null;
         const clock = if (self.host.scripts) |scripts| scripts.clock else null;
         const worker_clock = if (self.parallel_worker != null) clock else null;
         const launch_clock = if (self.parallel_worker == null) clock else null;
@@ -22752,9 +22753,8 @@ const Machine = struct {
         return file;
     }
 
-    fn relayObservation(self: *Machine, scratch: std.mem.Allocator, environment: *std.process.Environ.Map, executable: [:0]const u8) Error!?std.Io.File {
+    fn relayObservation(self: *Machine, scratch: std.mem.Allocator, environment: *std.process.Environ.Map) Error!?std.Io.File {
         const file = self.host.preparation_observation orelse return null;
-        if (!try self.startsZxsh(scratch, executable)) return null;
         const header = readPreparationHeader(self.host.io, file) orelse return null;
         const saved = try scratch.alloc(u8, header.size - preparation_observation_prefix.len);
         const count = file.readPositionalAll(self.host.io, saved, preparation_observation_prefix.len) catch return null;
@@ -23754,10 +23754,14 @@ const debug_entry_limit = 8;
 const debug_name_limit = 64;
 
 fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
-    return writeDebugAt(w, v, 0);
+    return writeDebugAt(w, v, 0, .debug);
 }
 
-fn writeDebugAt(w: *std.Io.Writer, v: Slot, depth: usize) std.Io.Writer.Error!void {
+/// Assertion operands render Bytes as Rust's `{:?}` of a byte slice: the
+/// first 256 bytes as a list of integers.
+const DebugStyle = enum { debug, assertion };
+
+fn writeDebugAt(w: *std.Io.Writer, v: Slot, depth: usize, style: DebugStyle) std.Io.Writer.Error!void {
     if (depth == debug_depth_limit) return w.writeAll(slotTypeName(v));
     switch (v) {
         .typed_error, .database, .ssh_session, .net_job, .fs_root, .fs_lock, .command, .process_status, .module_handle, .stream, .process_handle => try w.writeAll(slotTypeName(v)),
@@ -23778,7 +23782,16 @@ fn writeDebugAt(w: *std.Io.Writer, v: Slot, depth: usize) std.Io.Writer.Error!vo
             try w.print("{d}{s}", .{ number, suffix });
         },
         .boolean => |b| try w.writeAll(if (b) "true" else "false"),
-        .bytes => |text| {
+        .bytes => |text| if (style == .assertion) {
+            const shown = text.bytes[0..@min(text.bytes.len, 256)];
+            try w.writeByte('[');
+            for (shown, 0..) |byte, i| {
+                if (i != 0) try w.writeAll(", ");
+                try w.print("{d}", .{byte});
+            }
+            try w.writeByte(']');
+            if (shown.len != text.bytes.len) try w.writeAll("…");
+        } else {
             try w.writeByte('b');
             try writeDebugString(w, text.bytes);
         },
@@ -23798,7 +23811,7 @@ fn writeDebugAt(w: *std.Io.Writer, v: Slot, depth: usize) std.Io.Writer.Error!vo
                 if (i != 0) try w.writeAll(", ");
                 try w.writeAll(name.name[0..scalarPrefix(name.name, debug_name_limit)]);
                 try w.writeAll(": ");
-                try writeDebugAt(w, value, depth + 1);
+                try writeDebugAt(w, value, depth + 1, style);
             }
             try w.writeByte('}');
         },
@@ -23810,7 +23823,7 @@ fn writeDebugAt(w: *std.Io.Writer, v: Slot, depth: usize) std.Io.Writer.Error!vo
                     break;
                 }
                 if (i != 0) try w.writeAll(", ");
-                try writeDebugAt(w, item, depth + 1);
+                try writeDebugAt(w, item, depth + 1, style);
             }
             try w.writeByte(']');
         },
@@ -23821,10 +23834,10 @@ fn writeDebugAt(w: *std.Io.Writer, v: Slot, depth: usize) std.Io.Writer.Error!vo
                 if (i != 0) try w.writeAll(", ");
                 switch (m.items.items[i]) {
                     .str => |key| try writeDebugString(w, key.bytes[0..scalarPrefix(key.bytes, debug_name_limit)]),
-                    else => |key| try writeDebugAt(w, key, depth + 1),
+                    else => |key| try writeDebugAt(w, key, depth + 1, style),
                 }
                 try w.writeAll(": ");
-                try writeDebugAt(w, m.items.items[i + 1], depth + 1);
+                try writeDebugAt(w, m.items.items[i + 1], depth + 1, style);
             }
             try w.writeByte('}');
         },

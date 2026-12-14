@@ -320,6 +320,40 @@ pub const eventfd_write = @import("eventfd.zig").eventfd_write;
 
 pub const GetRandomError = @import("base.zig").GetRandomError;
 
+/// Fill `buffer` from `/dev/urandom`, the source Rust's std reads when the
+/// `getrandom` syscall fails (blocked by seccomp, unimplemented, or refused).
+pub fn urandom(buffer: []u8) GetRandomError!void {
+    if (builtin.os.tag != .linux) return error.EntropyUnavailable;
+    const linux = std.os.linux;
+    const opened = linux.open("/dev/urandom", .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, 0);
+    if (linux.errno(opened) != .SUCCESS) return error.EntropyUnavailable;
+    const fd: linux.fd_t = @intCast(opened);
+    defer _ = linux.close(fd);
+    var i: usize = 0;
+    while (i < buffer.len) {
+        const rc = linux.read(fd, buffer[i..].ptr, buffer.len - i);
+        switch (linux.errno(rc)) {
+            .SUCCESS => {
+                if (rc == 0) return error.EntropyUnavailable;
+                i += rc;
+            },
+            .INTR => continue,
+            else => return error.EntropyUnavailable,
+        }
+    }
+}
+
+test "urandom fills a buffer" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    var buf: [64]u8 = @splat(0);
+    try urandom(&buf);
+    var nonzero: usize = 0;
+    for (buf) |b| if (b != 0) {
+        nonzero += 1;
+    };
+    try std.testing.expect(nonzero > 32);
+}
+
 /// Fill `buffer` with cryptographically secure random bytes from the OS.
 ///
 /// This is the raw, *blocking* primitive: it makes the syscall on the calling
