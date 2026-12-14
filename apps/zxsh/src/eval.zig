@@ -23801,7 +23801,9 @@ const Machine = struct {
                     try writeQuoted(&details.writer, arg);
                 }
                 try details.writer.writeByte('\n');
-                if (crossed or self.entryDeferSpan() != null) {
+                const in_producer = self.frames.items[self.frames.items.len - 1].stream != null;
+                const needs_excerpt = if (in_producer) self.streamFailureNeedsExcerpt() else crossed;
+                if (needs_excerpt or self.entryDeferSpan() != null) {
                     switch (c.kind) {
                         .exited => |code| try w.print("err[runtime.error]: `{s}` exited with status {d}\n", .{ name, code }),
                         .signal => |signal| try w.print("err[runtime.error]: `{s}` was terminated by signal {d}\n", .{ name, signal }),
