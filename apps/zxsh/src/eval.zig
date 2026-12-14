@@ -8614,6 +8614,77 @@ const Machine = struct {
         return if (id == std.math.maxInt(u32)) null else id;
     }
 
+    fn utmpText(self: *Machine, raw: []const u8) Error!Slot {
+        return self.ownStr(try lossyUtf8(self.heap, std.mem.sliceTo(raw, 0)));
+    }
+
+    fn readUtmp(self: *Machine, scratch: std.mem.Allocator, path: []const u8, result_type: ir.Type, span: u32) Error!Slot {
+        const host = try self.hostPath(scratch, path);
+        const data = std.Io.Dir.cwd().readFileAlloc(self.host.io, host, scratch, .unlimited) catch |err| switch (err) {
+            error.OutOfMemory, error.Canceled => |failure| return failure,
+            else => {
+                const detail = try fileErrorDetail(scratch, err);
+                const failure = try self.hostRefusal("unix-read-utmp", try lossyUtf8(scratch, path), detail.message, span);
+                failure.result_fail.errno = detail.errno;
+                if (err == error.FileNotFound) failure.result_fail.facets.insert(.not_found);
+                return failure;
+            },
+        };
+        const record_size = 384;
+        const endian = builtin.cpu.arch.endian();
+        const kinds = [_][]const u8{ "empty", "run_level", "boot_time", "new_time", "old_time", "init_process", "login_process", "user_process", "dead_process", "accounting" };
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const fields = view.desc(view.desc(view.desc(result_type).result).list).record;
+        const list = list: {
+            const list = try self.newList(&.{}, data.len / record_size);
+            errdefer self.release(.{ .list = list });
+            var start: usize = 0;
+            while (data.len - start >= record_size) : (start += record_size) {
+                const raw = data[start..][0..record_size];
+                const kind = std.mem.readInt(i16, raw[0..2], endian);
+                const ip = raw[348..364];
+                const addr = if (std.mem.allEqual(u8, ip, 0))
+                    staticText("")
+                else if (std.mem.allEqual(u8, ip[4..], 0))
+                    try self.ownStr(try std.fmt.allocPrint(self.heap, "{d}.{d}.{d}.{d}", .{ ip[0], ip[1], ip[2], ip[3] }))
+                else if (std.mem.eql(u8, ip[0..12], &.{ 0, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0 }))
+                    if (std.mem.allEqual(u8, ip[12..], 0))
+                        staticText("64:ff9b::")
+                    else
+                        try self.ownStr(try std.fmt.allocPrint(self.heap, "64:ff9b::{x}:{x}", .{ std.mem.readInt(u16, ip[12..14], .big), std.mem.readInt(u16, ip[14..16], .big) }))
+                else
+                    try self.ownStr(try std.fmt.allocPrint(self.heap, "{f}", .{std.Io.net.Ip6Address.Unresolved{ .bytes = ip.*, .interface_name = null }}));
+                defer self.release(addr);
+                const host_name = try self.utmpText(raw[76..332]);
+                defer self.release(host_name);
+                const id = try self.utmpText(raw[40..44]);
+                defer self.release(id);
+                const line = try self.utmpText(raw[8..40]);
+                defer self.release(line);
+                const user = try self.utmpText(raw[44..76]);
+                defer self.release(user);
+                const record = try self.newRecord(fields, &.{
+                    addr,
+                    .{ .int = std.mem.readInt(i16, raw[334..336], endian) },
+                    host_name,
+                    id,
+                    staticText(if (kind >= 0 and kind < kinds.len) kinds[@intCast(kind)] else "unknown"),
+                    line,
+                    .{ .int = std.mem.readInt(i32, raw[4..8], endian) },
+                    .{ .int = std.mem.readInt(i32, raw[336..340], endian) },
+                    .{ .int = std.mem.readInt(i16, raw[332..334], endian) },
+                    .{ .int = std.mem.readInt(i32, raw[340..344], endian) },
+                    .{ .int = std.mem.readInt(i32, raw[344..348], endian) },
+                    .{ .int = kind },
+                    user,
+                });
+                list.items.appendAssumeCapacity(.{ .record = record });
+            }
+            break :list list;
+        };
+        return self.successValue(.{ .list = list });
+    }
+
     fn unixHostState(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
         const identity_message = "identity must be between 0 and 4294967294";
         switch (call) {
@@ -8664,6 +8735,23 @@ const Machine = struct {
                 return self.rootObservationRecord(result_type, &.{ .{ .float = load[2] }, .{ .float = load[1] }, .{ .float = load[0] } });
             },
             .unix_uptime_seconds => {
+                if (builtin.os.tag == .linux) {
+                    const path = "/proc/uptime";
+                    const data = std.Io.Dir.cwd().readFileAlloc(self.host.io, path, scratch, .unlimited) catch |err| switch (err) {
+                        error.OutOfMemory, error.Canceled => |failure| return failure,
+                        else => {
+                            const detail = try fileErrorDetail(scratch, err);
+                            return self.hostRefusal("unix-uptime", path, detail.message, span);
+                        },
+                    };
+                    if (!std.unicode.utf8ValidateSlice(data)) return self.failureValue("stream did not contain valid UTF-8", "unix-uptime", span);
+                    var words: host_scalar.Words = .{ .text = data };
+                    const word = words.next() orelse "";
+                    const whole = std.mem.sliceTo(word, '.');
+                    const digits = if (whole.len != 0 and (whole[0] == '+' or whole[0] == '-')) whole[1..] else whole;
+                    for (digits) |byte| if (!std.ascii.isDigit(byte)) return self.successValue(.{ .int = 0 });
+                    return self.successValue(.{ .int = std.fmt.parseInt(i64, whole, 10) catch 0 });
+                }
                 if (builtin.os.tag == .macos) {
                     var boot: std.c.timeval = undefined;
                     var size: usize = @sizeOf(std.c.timeval);
@@ -8677,7 +8765,9 @@ const Machine = struct {
                 return self.unixUnimplemented(call, span);
             },
             .unix_read_utmp => {
-                if (builtin.os.tag == .linux) return self.unixUnimplemented(call, span);
+                if (builtin.os.tag == .linux) {
+                    return self.readUtmp(scratch, if (args.get(0)) |path| path.path.bytes else "/var/run/utmp", result_type, span);
+                }
                 return self.failureValue("utmp records are only readable on Linux", "unsupported", span);
             },
             .unix_set_hostname => {

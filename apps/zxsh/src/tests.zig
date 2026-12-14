@@ -8517,6 +8517,34 @@ test "time.format_ms preserves negative fractions and dates outside the nanoseco
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "unix.read_utmp decodes complete native records and ignores a partial tail" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var raw: [385]u8 = @splat(0);
+    const endian = @import("builtin").cpu.arch.endian();
+    std.mem.writeInt(i16, raw[0..2], 7, endian);
+    std.mem.writeInt(i32, raw[4..8], 42, endian);
+    @memcpy(raw[44..47], "a\xffb");
+    raw[348..352].* = .{ 192, 0, 2, 1 };
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "utmp", .data = &raw });
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const path = try std.fs.path.join(arena, &.{ root, "utmp" });
+    const ran = try runCounted(arena,
+        \\let rows: List[UnixUtmp] = unix.read_utmp(env.get("UTMP")? as Path)?
+        \\assert rows.len() == 1
+        \\assert rows[0].kind == "user_process"
+        \\assert rows[0].pid == 42
+        \\assert rows[0].user == "a�b"
+        \\assert rows[0].addr == "192.0.2.1"
+        \\assert unix.read_utmp((env.get("UTMP")? + ".missing") as Path) is Err(is NotFound)
+    , &.{.{ "UTMP", path }});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "bytes utf8 returns a checked result" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
