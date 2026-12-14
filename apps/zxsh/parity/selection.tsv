@@ -5082,6 +5082,9 @@ local/bpoz291-test-list	local:cases/bpoz291/tool.xsh	["test","--list"]	{}	xsht-c
 local/bpoz291-test-list-json	local:cases/bpoz291/tool.xsh	["test","--list-json","alpha"]	{}	xsht-cli
 local/bpoz291-test-list-exact	local:cases/bpoz291/tool.xsh	["test","--list","--exact","checks/listing.xsh::zebra"]	{}	xsht-cli
 local/bpoz291-test-list-conflict	local:cases/bpoz291/tool.xsh	["test","--list","--list-json"]	{}	xsht-cli
+local/bpoz291-test-exact-missing	local:cases/bpoz291/tool.xsh	["test","--exact","checks/listing.xsh::missing"]	{}	xsht-cli
+local/bpoz291-test-cov-list	local:cases/bpoz291/tool.xsh	["test","--cov","--list","--exact","checks/listing.xsh::zebra"]	{}	xsht-cli
+local/bpoz291-test-api-requires-cov	local:cases/bpoz291/tool.xsh	["test","--api","--list"]	{}	xsht-cli
 local/bpoz302-check-discover	local:cases/bpoz302/entry.xsh	["check","--summary"]	{}	xsht-cli
 local/bpoz302-check-directory	local:cases/bpoz302/entry.xsh	["check","--summary","project"]	{}	xsht-cli
 local/bpoz302-check-directory-excludes	local:cases/bpoz302/entry.xsh	["check","--summary","project/ignored"]	{}	xsht-cli

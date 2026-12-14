@@ -3262,6 +3262,20 @@ test "a test file may only declare at its top level" {
     }
 }
 
+test "native tests diagnose legacy procedures before checking the body" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const source = "proc test_old(ctx: TestContext) -> Result[Unit] {}\n";
+    switch (try zxsh.prepare(arena, "legacy.xsh", source, .tests)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            try testing.expectEqualStrings("check.legacy-test-proc", r.diagnostics[0].code);
+        },
+    }
+}
+
 test "the verifier rejects a required cli list without a rest parameter" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -11355,13 +11369,35 @@ test "test runner recognizes options and rejects unknown options" {
     try testing.expectEqual(xsht.TestOption.events_jsonl, xsht.testOption("--events-jsonl"));
     try testing.expectEqual(xsht.TestOption.exact_id, xsht.testOption("--exact-id"));
     try testing.expectEqual(xsht.TestOption.coverage, xsht.testOption("--cov"));
-    try testing.expectEqual(xsht.TestOption.coverage, xsht.testOption("--cov-json"));
+    try testing.expectEqual(xsht.TestOption.coverage_json, xsht.testOption("--cov-json"));
+    try testing.expectEqual(xsht.TestOption.api, xsht.testOption("--api"));
+    try testing.expectEqual(xsht.TestOption.exact, xsht.testOption("--exact"));
     try testing.expectEqual(xsht.TestOption.list, xsht.testOption("--list"));
     try testing.expectEqual(xsht.TestOption.help, xsht.testOption("--help"));
     try testing.expectEqual(xsht.TestOption.help, xsht.testOption("-h"));
     try testing.expectEqual(xsht.TestOption.file, xsht.testOption("file.xsh"));
     try testing.expectEqual(xsht.TestOption.unknown, xsht.testOption("--bogus"));
     try testing.expectEqual(xsht.TestOption.unknown, xsht.testOption("-x"));
+}
+
+test "test runner fail-fast stops across discovered files" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDir(testing.io, "tests", .default_dir);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "tests/a.xsh", .data = "test first { assert false }\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "tests/b.xsh", .data = "test second { assert true }\n" });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "test", "--fail-fast" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 1 }, result.term);
+    try testing.expect(std.mem.startsWith(u8, result.stdout, "running 2 tests\ntests/a.xsh::first ... FAILED\n"));
+    try testing.expect(std.mem.indexOf(u8, result.stdout, "tests/b.xsh::second") == null);
+    try testing.expect(std.mem.endsWith(u8, result.stdout, "test result: FAILED. 0 passed; 1 failed; 0 skipped\n"));
 }
 
 test "with else is named as unsupported" {
@@ -12991,17 +13027,11 @@ test "byte comprehensions and list growth do not allocate a list for each elemen
     }
 }
 
-test "explicit-file nested xsht tests prepare while unsupported tooling forms are refused" {
+test "nested xsht tests defer argument handling to the child tool" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const cases = [_]struct { source: []const u8, message: []const u8 }{
-        .{ .source = "let out = run.capture --text \"xsht\" test --cov tests\n", .message = "a nested `xsht test` command is not supported by zxsh yet" },
-        .{ .source = "run xsht test\n", .message = "a nested `xsht test` command is not supported by zxsh yet" },
-        .{ .source = "run xsht test test_name\n", .message = "a nested `xsht test` command is not supported by zxsh yet" },
-        .{ .source = "run xsht test \"--filter=f.xsh\"\n", .message = "a nested `xsht test` command is not supported by zxsh yet" },
-        .{ .source = "run xsht test a.xsh b.xsh\n", .message = "a nested `xsht test` command is not supported by zxsh yet" },
-        .{ .source = "let file = \"a.xsh\"\nrun xsht test $file\n", .message = "a nested `xsht test` command is not supported by zxsh yet" },
         .{ .source = "run xsht profile --json report.json f.xsh\n", .message = "a nested `xsht profile` command is not supported by zxsh yet" },
         .{ .source = "let out = run.text xsht profile f.xsh\n", .message = "a nested `xsht profile` command is not supported by zxsh yet" },
     };
@@ -13018,6 +13048,13 @@ test "explicit-file nested xsht tests prepare while unsupported tooling forms ar
         "let out = run.capture --text xsht test --help\n",
         "let out = run.capture --text xsht test --list test_name\n",
         "let out = run.capture --text xsht test --list-json --exact tests/main.xsh::test_name\n",
+        "let out = run.capture --text \"xsht\" test --cov tests\n",
+        "run xsht test\n",
+        "run xsht test test_name\n",
+        "run xsht test \"--filter=f.xsh\"\n",
+        "run xsht test a.xsh b.xsh\n",
+        "let file = \"a.xsh\"\nrun xsht test $file\n",
+        "run xsht test --exact tests/main.xsh::test_name\n",
         "let out = run.capture --text \"xsht\" test \"tests/example.xsh\"\n",
     }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
         .program => {},

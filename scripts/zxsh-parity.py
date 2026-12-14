@@ -404,6 +404,7 @@ TEST_BENCH = 'dev/tests/test-bench.xsh'
 TEST_CHECK_WORKFLOWS = 'dev/tests/test-check-workflows.xsh'
 TEST_CORE_CASES = 'dev/tests/test-core-cases.xsh'
 TEST_LIFECYCLE = 'dev/tests/test-lifecycle.xsh'
+TEST_TOOLING_TEST = 'tests/xsh/tooling-test.xsh'
 REPOSITORY_CONTRACTS = 'dev/tests/test-repository-contracts.xsh'
 REPOSITORY_CONTRACT_FIXTURES = frozenset({
     'dev/checks/ignored-options-baseline.json', 'dev/checks/kernel-reads-baseline.json',
@@ -551,6 +552,10 @@ class TargetTree:
         if entry == TEST_LIFECYCLE:
             staged['Dockerfile.test'] = self.staged('Dockerfile.test')
             staged['.work/tmp'] = Directory()
+        if entry == TEST_TOOLING_TEST:
+            for script in ('tests/xsh/basic.xsh', 'tests/xsh/stdlib/dns.xsh'):
+                staged.update(self.closure(script))
+                staged[script] = self.staged(script)
         return staged
 
     @cache
@@ -2992,6 +2997,8 @@ def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int
         ('tests/xsh/tooling-fmt.xsh', 'tests/fixtures/runtime/cli-args.xsh'),
         ('tests/xsh/tooling-trace.xsh', 'tests/fixtures/runtime/run-trace-argv.xsh'),
         ('tests/xsh/tooling-commands.xsh', 'tests/fixtures/runtime/cli-trace.xsh'),
+        (TEST_TOOLING_TEST, 'tests/xsh/basic.xsh'),
+        (TEST_TOOLING_TEST, 'tests/xsh/stdlib/dns.xsh'),
     ]
     failures = 0
     for source, fixture in cases:

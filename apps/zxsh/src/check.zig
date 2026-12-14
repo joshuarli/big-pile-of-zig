@@ -10771,28 +10771,7 @@ const Checker = struct {
         const tool = literalWord(words[0]) orelse return null;
         if (!std.mem.eql(u8, tool, "xsht")) return null;
         const command = literalWord(words[1]) orelse return null;
-        if (std.mem.eql(u8, command, "test") and words.len >= 3) listing: {
-            const option = literalWord(words[2]) orelse break :listing;
-            if (!std.mem.eql(u8, option, "--list") and !std.mem.eql(u8, option, "--list-json")) break :listing;
-            for (words[3..]) |word| {
-                const arg = literalWord(word) orelse break :listing;
-                if (std.mem.eql(u8, arg, "--cov") or std.mem.eql(u8, arg, "--cov-json") or std.mem.eql(u8, arg, "--api"))
-                    break :listing;
-            }
-            return null;
-        }
-        if (std.mem.eql(u8, command, "test") and words.len == 3) {
-            if (literalWord(words[2])) |path| {
-                if (std.mem.eql(u8, path, "--help") or std.mem.eql(u8, path, "-h")) return null;
-                if (!std.mem.startsWith(u8, path, "-") and std.mem.eql(u8, std.fs.path.extension(path), ".xsh")) return null;
-            }
-        }
-        const labels = [_][2][]const u8{
-            .{ "test", "a nested `xsht test` command" },
-            .{ "profile", "a nested `xsht profile` command" },
-        };
-        for (labels) |entry| if (std.mem.eql(u8, command, entry[0])) return entry[1];
-        return null;
+        return if (std.mem.eql(u8, command, "profile")) "a nested `xsht profile` command" else null;
     }
 
     fn literalWord(word: ast.Word) ?[]const u8 {

@@ -21938,6 +21938,7 @@ const Machine = struct {
             if (background != null or observation != null or self.host.scripts != null) break :relay null;
             break :relay try self.relayObservation(scratch.allocator(), &environment);
         };
+        const capture_test_output = !spawning and self.host.scripts != null and self.host.stdout_file == null;
         const options: process.SpawnOptions = .{
             .argv = argv.items,
             .sigpipe_ignored = sigpipeIgnored(),
@@ -21954,8 +21955,8 @@ const Machine = struct {
             .environ_map = &environment,
             .inherited_file = observation orelse relayed,
             .stdin = if (input) |file| .{ .file = file } else if (values[4] == .bytes) .pipe else if (background != null) .ignore else .inherit,
-            .stdout = if (output) |file| .{ .file = file } else if (quiet or background != null) .ignore else .inherit,
-            .stderr = if (errors) |file| .{ .file = file } else if (shared) .{ .file = output.? } else if (quiet or background != null) .ignore else .inherit,
+            .stdout = if (output) |file| .{ .file = file } else if (quiet or background != null) .ignore else if (capture_test_output) .pipe else .inherit,
+            .stderr = if (errors) |file| .{ .file = file } else if (shared) .{ .file = output.? } else if (quiet or background != null) .ignore else if (capture_test_output) .pipe else .inherit,
         };
         if (background) |result_type| {
             const text = try self.ownStr(try lossyUtf8(self.heap, target));
@@ -22044,6 +22045,10 @@ const Machine = struct {
             return;
         };
         defer result.deinit(self.host.gpa);
+        if (capture_test_output) {
+            try self.host.out.writeAll(result.stdout);
+            try self.host.err.writeAll(result.stderr);
+        }
         if (result.timed_out and plan_bounded) {
             _ = child.killGroup(self.host.io) catch {
                 self.store(&s[inst.a], try self.processErrorValue("timed out process could not be stopped", "timeout", inst.span));

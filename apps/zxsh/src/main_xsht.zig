@@ -16,8 +16,6 @@ const zio = @import("zio");
 const cli = @import("cli.zig");
 const handler_tools = @import("handler_tools.zig");
 const process = @import("process");
-const Root = @import("rootfs").Root;
-const Walk = @import("walk").xsh.Walker;
 const test_select = @import("test_select.zig");
 const xsht_annotate = @import("xsht_annotate.zig");
 const Discovery = @import("xsht_discovery.zig").Discovery;
@@ -63,20 +61,25 @@ fn forwardNativeInterrupt(io: std.Io, clock: ?*zxsh.eval.TestClock) noreturn {
     std.posix.sigaddset(&unblocked, signal);
     std.posix.sigprocmask(std.posix.SIG.UNBLOCK, &unblocked, null);
     _ = std.c.kill(std.c.getpid(), signal);
-    std.process.exit(@intCast(128 + @intFromEnum(signal)));
+    std.process.exit(@intCast(128 + @backingInt(signal)));
 }
 
-pub const TestOption = enum { stop_on_refusal, keep_temp, events_jsonl, timeout, jobs, exact_id, exact_ids_file, coverage, list, list_json, help, unknown, file };
+pub const TestOption = enum { stop_on_refusal, keep_temp, fail_fast, nocapture, events_jsonl, timeout, jobs, exact, exact_id, exact_ids_file, coverage, coverage_json, api, list, list_json, help, unknown, file };
 
 pub fn testOption(arg: []const u8) TestOption {
     if (std.mem.eql(u8, arg, "--stop-on-unsupported")) return .stop_on_refusal;
     if (std.mem.eql(u8, arg, "--keep-temp")) return .keep_temp;
+    if (std.mem.eql(u8, arg, "--fail-fast")) return .fail_fast;
+    if (std.mem.eql(u8, arg, "--nocapture")) return .nocapture;
     if (std.mem.eql(u8, arg, "--events-jsonl")) return .events_jsonl;
     if (std.mem.eql(u8, arg, "--timeout")) return .timeout;
-    if (std.mem.eql(u8, arg, "--jobs")) return .jobs;
+    if (std.mem.eql(u8, arg, "--jobs") or std.mem.eql(u8, arg, "-j")) return .jobs;
+    if (std.mem.eql(u8, arg, "--exact")) return .exact;
     if (std.mem.eql(u8, arg, "--exact-id")) return .exact_id;
     if (std.mem.eql(u8, arg, "--exact-ids-file")) return .exact_ids_file;
-    if (std.mem.eql(u8, arg, "--cov") or std.mem.eql(u8, arg, "--cov-json") or std.mem.eql(u8, arg, "--api")) return .coverage;
+    if (std.mem.eql(u8, arg, "--cov")) return .coverage;
+    if (std.mem.eql(u8, arg, "--cov-json")) return .coverage_json;
+    if (std.mem.eql(u8, arg, "--api")) return .api;
     if (std.mem.eql(u8, arg, "--list")) return .list;
     if (std.mem.eql(u8, arg, "--list-json")) return .list_json;
     if (isHelp(arg)) return .help;
@@ -218,20 +221,43 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
     }
     var events_path: ?[]const u8 = null;
     var keep_temp = false;
+    var fail_fast = false;
+    var nocapture = false;
+    var exact = false;
+    var coverage = false;
+    var coverage_json = false;
+    var coverage_api = false;
     var stop_on_refusal = false;
     var limit = default_test_limit;
     var jobs: ?usize = null;
     var files: std.ArrayList([]const u8) = .empty;
     var exact_ids: std.ArrayList([]const u8) = .empty;
+    var options = true;
     var i: usize = 2;
     while (i < argv.len) : (i += 1) {
-        const option = testOption(argv[i]);
+        if (options and std.mem.eql(u8, argv[i], "--")) {
+            options = false;
+            continue;
+        }
+        const option = if (options) testOption(argv[i]) else .file;
         if (option == .stop_on_refusal) {
             stop_on_refusal = true;
             continue;
         }
         if (option == .keep_temp) {
             keep_temp = true;
+            continue;
+        }
+        if (option == .fail_fast) {
+            fail_fast = true;
+            continue;
+        }
+        if (option == .nocapture) {
+            nocapture = true;
+            continue;
+        }
+        if (option == .exact) {
+            exact = true;
             continue;
         }
         if (option == .unknown) {
@@ -261,7 +287,23 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         }
         if (option == .exact_ids_file) return refuse(io, env, &err.interface, "`xsht test --exact-ids-file` is not supported by zxsh yet");
         if (option == .help) return refuse(io, env, &err.interface, "`xsht test --help` is not supported by zxsh yet");
-        if (option == .coverage) return refuse(io, env, &err.interface, "`xsht test` coverage is not supported by zxsh yet");
+        if (option == .coverage) {
+            coverage = true;
+            continue;
+        }
+        if (option == .coverage_json) {
+            i += 1;
+            if (i == argv.len) {
+                try err.interface.writeAll("xsht: `xsht test --cov-json` requires FILE\n");
+                return 2;
+            }
+            coverage_json = true;
+            continue;
+        }
+        if (option == .api) {
+            coverage_api = true;
+            continue;
+        }
         if (option == .exact_id) {
             i += 1;
             if (i == argv.len) {
@@ -290,33 +332,33 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         }
         try files.append(arena, argv[i]);
     }
+    if (coverage_api and !coverage) {
+        try err.interface.writeAll("xsht: `--api` requires `--cov`\n");
+        return 2;
+    }
+    if (exact and files.items.len == 0) {
+        try err.interface.writeAll("xsht: `--exact` requires FILTER\n");
+        return 2;
+    }
+    if (coverage or coverage_json) return refuse(io, env, &err.interface, "`xsht test` coverage is not supported by zxsh yet");
+    const project_filters: ?[]const []const u8 = if (exact_ids.items.len != 0) null else if (exact or files.items.len == 0) files.items else for (files.items) |path| {
+        if (!std.mem.eql(u8, std.fs.path.extension(path), ".xsh")) break files.items;
+    } else null;
     if (exact_ids.items.len != 0) {
-        if (files.items.len != 0) {
+        if (exact or files.items.len != 0) {
             try err.interface.writeAll("xsht: `--exact-id` cannot combine with FILTER or `--exact`\n");
             return 2;
         }
         if (try selectExact(arena, io, env, &err.interface, exact_ids.items, &files)) |status| return status;
-    } else if (files.items.len == 0) {
-        if (std.Io.Dir.cwd().statFile(io, "xsht-config.ini", .{})) |stat| {
-            if (stat.kind == .file) {
-                var discovery = try Discovery.init(arena, io, &err.interface);
-                const discovered = discovery.testFiles() catch |failure| switch (failure) {
-                    error.DiscoveryFailed => return 2,
-                    else => return failure,
-                };
-                try files.appendSlice(arena, discovered);
-                std.mem.sort([]const u8, files.items, {}, pathLessThan);
-            }
-        } else |cause| switch (cause) {
-            error.FileNotFound => discoverTests(gpa, arena, io, &files) catch |failure| {
-                try err.interface.print("xsht: cannot discover tests: {s}\n", .{@errorName(failure)});
-                return 2;
-            },
-            else => {
-                try err.interface.print("xsht: cannot inspect xsht-config.ini: {s}\n", .{@errorName(cause)});
-                return 2;
-            },
-        }
+    } else if (project_filters != null) {
+        var discovery = try Discovery.init(arena, io, &err.interface);
+        const discovered = discovery.testFiles() catch |failure| switch (failure) {
+            error.DiscoveryFailed => return 2,
+            else => return failure,
+        };
+        files = .empty;
+        try files.appendSlice(arena, discovered);
+        std.mem.sort([]const u8, files.items, {}, pathLessThan);
     }
     if (zxsh.eval.native_interrupt_signal.load(.acquire) != 0) forwardNativeInterrupt(io, null);
 
@@ -336,25 +378,45 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
     const temp_base = env.get("TMPDIR") orelse "/tmp";
     var totals: Totals = .{};
     const run_nanos = std.Io.Timestamp.now(io, .real).toNanoseconds();
-    for (files.items) |path| {
-        runFile(.{
-            .gpa = gpa,
-            .arena = arena,
-            .io = io,
-            .out = &out.interface,
-            .err = &err.interface,
-            .events = if (events) |*writer| writer else null,
-            .executable = executable,
-            .env = env,
-            .xsh_bin = xsh_bin,
-            .temp_base = temp_base,
-            .test_limit = limit,
-            .keep_temp = keep_temp,
-            .stop_on_refusal = stop_on_refusal,
-            .run_nanos = run_nanos,
-            .exact_ids = exact_ids.items,
-            .jobs = jobs,
-        }, path, &totals) catch |e| switch (e) {
+    const run: Run = .{
+        .gpa = gpa,
+        .arena = arena,
+        .io = io,
+        .out = &out.interface,
+        .err = &err.interface,
+        .events = if (events) |*writer| writer else null,
+        .executable = executable,
+        .env = env,
+        .xsh_bin = xsh_bin,
+        .temp_base = temp_base,
+        .test_limit = limit,
+        .keep_temp = keep_temp,
+        .stop_on_refusal = stop_on_refusal,
+        .run_nanos = run_nanos,
+        .exact_ids = exact_ids.items,
+        .jobs = if (fail_fast or nocapture) 1 else jobs,
+        .fail_fast = fail_fast,
+        .nocapture = nocapture,
+        .filters = project_filters orelse &.{},
+        .exact_filter = exact,
+    };
+    var project_files: std.ArrayList(NativeFile) = .empty;
+    if (project_filters != null) {
+        if (try prepareProjectTests(run, files.items, &project_files, &totals)) |status| return status;
+    }
+    const file_count = if (project_filters == null) files.items.len else project_files.items.len;
+    for (0..file_count) |index| {
+        const file = if (project_filters != null) project_files.items[index] else blk: {
+            break :blk readTestFile(run, files.items[index], &totals) catch |e| switch (e) {
+                error.EventWriteFailed => {
+                    const cause = events.?.err orelse error.WriteFailed;
+                    try err.interface.print("zxsht: cannot write test events {s}: {s}\n", .{ events_path.?, @errorName(cause) });
+                    return 2;
+                },
+                else => return e,
+            } orelse continue;
+        };
+        runFile(run, file, &totals) catch |e| switch (e) {
             error.EventWriteFailed => {
                 const cause = events.?.err orelse error.WriteFailed;
                 try err.interface.print("zxsht: cannot write test events {s}: {s}\n", .{ events_path.?, @errorName(cause) });
@@ -364,7 +426,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         };
         if (zxsh.eval.native_interrupt_signal.load(.acquire) != 0) forwardNativeInterrupt(io, null);
         if (totals.invalid_selection) return 2;
-        if (totals.forced) break;
+        if (totals.forced or (run.fail_fast and totals.failed != 0)) break;
     }
     if (totals.failures.items.len != 0) {
         try out.interface.writeAll("\nfailures:\n\n");
@@ -391,7 +453,7 @@ fn hasListOption(args: []const [:0]const u8) bool {
         if (std.mem.eql(u8, args[index], "--")) break;
         switch (testOption(args[index])) {
             .list, .list_json => return true,
-            .exact_id, .exact_ids_file, .timeout, .jobs, .events_jsonl => index += 1,
+            .exact_id, .exact_ids_file, .timeout, .jobs, .events_jsonl, .coverage_json => index += 1,
             else => {},
         }
     }
@@ -402,6 +464,8 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
     var text = false;
     var json = false;
     var exact = false;
+    var coverage = false;
+    var coverage_api = false;
     var events = false;
     var options = true;
     var filter: ?[]const u8 = null;
@@ -413,13 +477,12 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
             options = false;
             continue;
         }
-        if (options and std.mem.eql(u8, arg, "--exact")) {
-            exact = true;
-            continue;
-        }
         switch (if (options) testOption(arg) else .file) {
             .list => text = true,
             .list_json => json = true,
+            .exact => exact = true,
+            .coverage => coverage = true,
+            .api => coverage_api = true,
             .help => {
                 try out.writeAll(xsht_reference.help("test").?);
                 return 0;
@@ -431,7 +494,7 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
                 }
                 filter = arg;
             },
-            .exact_id, .events_jsonl, .jobs, .timeout => |option| {
+            .exact_id, .events_jsonl, .jobs, .timeout, .coverage_json => |option| {
                 index += 1;
                 if (index == args.len) {
                     try err.print("xsht: `xsht test {s}` requires {s}\n", .{ arg, switch (option) {
@@ -439,6 +502,7 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
                         .events_jsonl => "PATH",
                         .jobs => "N",
                         .timeout => "DURATION",
+                        .coverage_json => "FILE",
                         else => unreachable,
                     } });
                     return 2;
@@ -450,14 +514,17 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
                     return 2;
                 }
             },
-            .stop_on_refusal, .keep_temp => {},
+            .stop_on_refusal, .keep_temp, .fail_fast, .nocapture => {},
             .exact_ids_file => return refuse(io, env, err, "`xsht test --exact-ids-file` is not supported by zxsh yet"),
-            .coverage => return refuse(io, env, err, "`xsht test` coverage is not supported by zxsh yet"),
             .unknown => {
                 try err.print("xsht: unknown `xsht test` option '{s}'\n", .{arg});
                 return 2;
             },
         }
+    }
+    if (coverage_api and !coverage) {
+        try err.writeAll("xsht: `--api` requires `--cov`\n");
+        return 2;
     }
     if (text and json) {
         try err.writeAll("xsht: `--list-json` cannot combine with `--list`\n");
@@ -465,6 +532,10 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
     }
     if (events) {
         try err.print("xsht: `--events-jsonl` cannot combine with `{s}`\n", .{if (json) "--list-json" else "--list"});
+        return 2;
+    }
+    if (exact and filter == null) {
+        try err.writeAll("xsht: `--exact` requires FILTER\n");
         return 2;
     }
     var exact_paths: std.ArrayList([]const u8) = .empty;
@@ -1064,50 +1135,6 @@ fn selectExact(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
     return null;
 }
 
-fn discoverTests(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, files: *std.ArrayList([]const u8)) !void {
-    const cwd = std.Io.Dir.cwd();
-    const tests = cwd.statFile(io, "tests", .{}) catch |err| switch (err) {
-        error.FileNotFound, error.NotDir => return,
-        else => return err,
-    };
-    if (tests.kind != .directory) return;
-
-    const absolute = try cwd.realPathFileAlloc(io, ".", arena);
-    var ancestor: []const u8 = absolute;
-    while (std.fs.path.dirname(ancestor)) |parent| {
-        const git = try std.fs.path.join(arena, &.{ ancestor, ".git" });
-        const jj = try std.fs.path.join(arena, &.{ ancestor, ".jj" });
-        if (try markerExists(cwd, io, git) or try markerExists(cwd, io, jj)) break;
-        ancestor = parent;
-    }
-    const cwd_relative = std.mem.trimStart(u8, absolute[ancestor.len..], "/");
-    const tests_path = try std.fs.path.join(arena, &.{ cwd_relative, "tests" });
-    const root = try Root.open(ancestor);
-    defer root.close();
-
-    var walker = try Walk.initSubtree(gpa, io, root, tests_path, .{ .skip_git_dir = false });
-    defer walker.deinit(gpa, io);
-    const prefix = if (cwd_relative.len == 0) 0 else cwd_relative.len + 1;
-    while (try walker.next(gpa, io)) |entry| {
-        if (zxsh.eval.native_interrupt_signal.load(.acquire) != 0) return;
-        if (entry.kind != .file or !std.mem.eql(u8, std.fs.path.extension(entry.name), ".xsh")) continue;
-        try files.append(arena, try arena.dupe(u8, entry.path[prefix..]));
-    }
-    std.mem.sort([]const u8, files.items, {}, struct {
-        fn lessThan(_: void, lhs: []const u8, rhs: []const u8) bool {
-            return std.mem.lessThan(u8, lhs, rhs);
-        }
-    }.lessThan);
-}
-
-fn markerExists(dir: std.Io.Dir, io: std.Io, path: []const u8) !bool {
-    dir.access(io, path, .{}) catch |err| switch (err) {
-        error.FileNotFound => return false,
-        else => return err,
-    };
-    return true;
-}
-
 /// Prepares each file and reports its diagnostics. Exit 1 for lint warnings,
 /// 2 for preparation errors or refusals, and 0 otherwise.
 const CheckTool = enum { check, lint, lint_dead_code };
@@ -1644,6 +1671,10 @@ const Run = struct {
     exact_ids: []const []const u8,
     /// `--jobs`: the most tests run at once.
     jobs: ?usize = null,
+    fail_fast: bool = false,
+    nocapture: bool = false,
+    filters: []const []const u8 = &.{},
+    exact_filter: bool = false,
 };
 
 /// XSH's default time limit for one native test.
@@ -1775,9 +1806,10 @@ fn concurrency(jobs: ?usize, count: usize) usize {
 fn runTests(run: Run, path: []const u8, program: zxsh.ir.Program, totals: *Totals) !void {
     var selected: std.ArrayList(Selected) = .empty;
     for (program.functions, 0..) |f, index| {
-        if (f.kind != .@"test") continue;
+        if (!entryTest(f)) continue;
         const id = try std.fmt.allocPrint(run.arena, "{s}::{s}", .{ path, f.name });
         if (run.exact_ids.len != 0 and !exactSelected(run.exact_ids, id)) continue;
+        if (!matchesTestFilter(run, id)) continue;
         try selected.append(run.arena, .{ .function = @intCast(index), .name = f.name, .id = id });
     }
     std.mem.sort(Selected, selected.items, {}, struct {
@@ -1842,6 +1874,8 @@ fn runTests(run: Run, path: []const u8, program: zxsh.ir.Program, totals: *Total
         while (reported < count) : (reported += 1) {
             const result = results[reported] orelse break;
             try report(run, totals, selected.items[reported].id, result);
+            if (run.nocapture) try run.out.flush();
+            if (run.fail_fast and totals.failed != 0) admitting = false;
         }
     }
 }
@@ -1963,6 +1997,10 @@ fn interruptWorkers(run: Run, slots: []Slot) noreturn {
 }
 
 fn spawnWorker(run: Run, path: []const u8, slot: *Slot) !void {
+    if (run.nocapture) {
+        try run.out.flush();
+        try run.err.flush();
+    }
     var pair: [2]std.c.fd_t = undefined;
     if (std.c.socketpair(std.c.AF.UNIX, std.c.SOCK.STREAM, 0, &pair) != 0) return error.SystemResources;
     errdefer _ = std.c.close(pair[0]);
@@ -1971,10 +2009,10 @@ fn spawnWorker(run: Run, path: []const u8, slot: *Slot) !void {
     const limit = if (run.test_limit) |duration| try std.fmt.allocPrint(run.arena, "{d}", .{duration.nanoseconds}) else "none";
     var argv: std.ArrayList([]const u8) = .empty;
     try argv.appendSlice(run.arena, &.{
-        run.executable,                                         worker_flag,
+        run.executable,                                       worker_flag,
         try std.fmt.allocPrint(run.arena, "{d}", .{pair[1]}), path,
-        limit,                                                  if (run.keep_temp) "1" else "0",
-        if (run.stop_on_refusal) "1" else "0",
+        limit,                                                if (run.keep_temp) "1" else "0",
+        if (run.stop_on_refusal) "1" else "0",                if (run.nocapture) "1" else "0",
     });
     try argv.appendSlice(run.arena, run.exact_ids);
     slot.child = try process.Child.spawn(run.gpa, run.io, .{
@@ -2067,11 +2105,11 @@ fn readResult(arena: std.mem.Allocator, channel: std.c.fd_t) !TestResult {
     };
 }
 
-/// `zxsht --zxsht-test-worker FD FILE LIMIT KEEP STOP [ID...]` prepares FILE
+/// `zxsht --zxsht-test-worker FD FILE LIMIT KEEP STOP NOCAPTURE [ID...]` prepares FILE
 /// as `zxsht test` does, then runs each test the parent sends on the socket
 /// FD and answers with its result, until the parent closes the socket.
 fn testWorker(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, args: []const [:0]const u8) !u8 {
-    if (args.len < 5) {
+    if (args.len < 6) {
         try err.writeAll(usage);
         return 2;
     }
@@ -2086,8 +2124,8 @@ fn testWorker(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env:
     const path = args[1];
     const limit: ?std.Io.Duration = if (std.mem.eql(u8, args[2], "none")) null else .fromNanoseconds(std.fmt.parseInt(i96, args[2], 10) catch return 2);
     const executable = std.process.executablePathAlloc(io, arena) catch "zxsht";
-    const exact_ids = try arena.alloc([]const u8, args.len - 5);
-    for (exact_ids, args[5..]) |*id, arg| id.* = arg;
+    const exact_ids = try arena.alloc([]const u8, args.len - 6);
+    for (exact_ids, args[6..]) |*id, arg| id.* = arg;
     const run: Run = .{
         .gpa = gpa,
         .arena = arena,
@@ -2102,6 +2140,7 @@ fn testWorker(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env:
         .test_limit = limit,
         .keep_temp = std.mem.eql(u8, args[3], "1"),
         .stop_on_refusal = std.mem.eql(u8, args[4], "1"),
+        .nocapture = std.mem.eql(u8, args[5], "1"),
         .run_nanos = 0,
         .exact_ids = exact_ids,
     };
@@ -2132,6 +2171,8 @@ fn runAssigned(run: Run, program: PreparedProgram, function: u32, temp_root: []c
     defer captured_out.deinit();
     var captured_err: std.Io.Writer.Allocating = .init(run.gpa);
     defer captured_err.deinit();
+    var stdout = std.Io.File.stdout().writerStreaming(run.io, &.{});
+    var stderr = std.Io.File.stderr().writerStreaming(run.io, &.{});
     var failure: std.Io.Writer.Allocating = .init(run.gpa);
     defer failure.deinit();
     // Removing the root is best effort: a test may leave it unremovable,
@@ -2146,8 +2187,10 @@ fn runAssigned(run: Run, program: PreparedProgram, function: u32, temp_root: []c
     var task: TestThread = .{ .arena = run.arena, .program = program.ir, .function = function, .name = name, .host = .{
         .gpa = run.gpa,
         .io = run.io,
-        .out = &captured_out.writer,
-        .err = &captured_err.writer,
+        .out = if (run.nocapture) &stdout.interface else &captured_out.writer,
+        .err = if (run.nocapture) &stderr.interface else &captured_err.writer,
+        .stdout_file = if (run.nocapture) .stdout() else null,
+        .stderr_file = if (run.nocapture) .stderr() else null,
         .test_failure = &failure.writer,
         .executable = run.executable,
         .args = &.{},
@@ -2236,18 +2279,88 @@ fn abandonTest(run: Run, channel: std.c.fd_t, root: []const u8, clock: *zxsh.eva
     std.c._exit(1);
 }
 
-fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
+const NativeFile = struct {
+    path: []const u8,
+    prepared: zxsh.ScriptPreparation,
+};
+
+fn matchesTestFilter(run: Run, id: []const u8) bool {
+    return run.filters.len == 0 or for (run.filters) |filter| {
+        if (if (run.exact_filter) std.mem.eql(u8, id, filter) else std.mem.indexOf(u8, id, filter) != null) break true;
+    } else false;
+}
+
+fn entryTest(function: zxsh.ir.Function) bool {
+    return function.kind == .@"test" and std.mem.indexOfScalar(u8, function.name, '.') == null;
+}
+
+fn prepareProjectTests(run: Run, paths: []const []const u8, files: *std.ArrayList(NativeFile), totals: *Totals) !?u8 {
+    const matched = try run.arena.alloc(bool, run.filters.len);
+    @memset(matched, false);
+    var count: usize = 0;
+    for (paths) |path| {
+        if (zxsh.eval.native_interrupt_signal.load(.acquire) != 0) forwardNativeInterrupt(run.io, null);
+        if (run.exact_filter) {
+            for (run.filters) |filter| {
+                const id = test_select.split(filter) orelse continue;
+                if (std.mem.eql(u8, id.file, path)) break;
+            } else continue;
+        }
+        const file = (try readTestFile(run, path, totals)) orelse continue;
+        const before = count;
+        switch (file.prepared) {
+            .prepared => |prepared| switch (prepared) {
+                .program => |program| for (program.ir.functions) |function| {
+                    if (!entryTest(function)) continue;
+                    const id = try std.fmt.allocPrint(run.arena, "{s}::{s}", .{ path, function.name });
+                    if (!matchesTestFilter(run, id)) continue;
+                    count += 1;
+                    if (run.exact_filter) for (run.filters, matched) |filter, *found| {
+                        if (std.mem.eql(u8, id, filter)) found.* = true;
+                    };
+                },
+                .rejected => {
+                    count += 1;
+                    if (run.exact_filter) for (run.filters, matched) |filter, *found| {
+                        if (test_select.split(filter)) |id| {
+                            if (std.mem.eql(u8, id.file, path)) found.* = true;
+                        }
+                    };
+                },
+            },
+            .project_error => count += 1,
+        }
+        if (count != before) try files.append(run.arena, file);
+    }
+    if (run.exact_filter) for (run.filters, matched) |filter, found| {
+        if (!found) {
+            try run.err.print("xsht: no native tests matched exact filter: {s}\n", .{filter});
+            return 2;
+        }
+    };
+    try run.out.print("running {d} tests\n", .{count});
+    return null;
+}
+
+fn readTestFile(run: Run, path: []const u8, totals: *Totals) !?NativeFile {
     const text = std.Io.Dir.cwd().readFileAlloc(run.io, path, run.arena, .limited(zxsh.max_source_bytes)) catch |e| {
         try run.err.print("zxsht: cannot read {s}: {s}\n", .{ path, @errorName(e) });
         totals.rejected_files += 1;
         try event(run.events, .{ .event = "file_rejected", .file = path, .reason = "unreadable" });
-        return;
+        return null;
     };
     if (!std.unicode.utf8ValidateSlice(text)) {
         try run.err.print("zxsht: {s} is not valid UTF-8\n", .{path});
         totals.rejected_files += 1;
         try event(run.events, .{ .event = "file_rejected", .file = path, .reason = "invalid-utf8" });
-        return;
+        return null;
+    }
+    if (!matchesTestFilter(run, path)) {
+        for (try test_select.declaredTests(run.arena, path, text)) |declaration| {
+            if (declaration.kind == .helper and !std.mem.startsWith(u8, declaration.name, "test_")) continue;
+            const id = try std.fmt.allocPrint(run.arena, "{s}::{s}", .{ path, declaration.name });
+            if (matchesTestFilter(run, id)) break;
+        } else return null;
     }
     const display = if (std.mem.indexOfScalar(u8, path, '/') == null) try std.fmt.allocPrint(run.arena, "./{s}", .{path}) else path;
     const prepared = prepareTests(run, path, display, text) catch |e| switch (e) {
@@ -2255,11 +2368,16 @@ fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
             try run.err.print("zxsht: internal error: {s} failed verification\n", .{path});
             totals.rejected_files += 1;
             try event(run.events, .{ .event = "file_rejected", .file = path, .reason = "internal" });
-            return;
+            return null;
         },
         else => |other| return other,
     };
-    const script = switch (prepared) {
+    return .{ .path = path, .prepared = prepared };
+}
+
+fn runFile(run: Run, file: NativeFile, totals: *Totals) !void {
+    const path = file.path;
+    const script = switch (file.prepared) {
         .project_error => |message| {
             try run.err.print("xsht: {s}\n", .{message});
             totals.rejected_files += 1;
