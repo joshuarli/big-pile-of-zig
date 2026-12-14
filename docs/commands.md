@@ -292,7 +292,9 @@ It builds that XSH in `.work/tmp/xsh-oracle/rev-TARGET` from `$XSH_REPO`
 
 For a lane install, run these commands from the repository root. The install
 enables the same account-file fixtures as the parity and progress gates.
-Keep the cache, target and optimization options the same across commands.
+These gates build `zxsh`, `zxsht`, and `xsh-test-helper` together.
+Native tests find the helper beside the interpreter. Keep the
+cache, target and optimization options the same across commands.
 
 ```sh
 ./zig build zxsh-build -Dzxsh-native-tests=true --prefix .work/tmp/zxsh-build

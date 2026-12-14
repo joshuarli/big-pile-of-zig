@@ -12,48 +12,17 @@ pub const std_options: std.Options = .{ .log_level = .err };
 
 const min_main_stack = 2 * 1024 * 1024;
 
-const help =
-    \\xsh 0.0.1
-    \\
-    \\Usage:
-    \\  xsh SCRIPT [ARGS...]
-    \\  xsh -- SCRIPT [ARGS...]
-    \\  xsh SCRIPT -- [ARGS...]
-    \\  xsh --startup
-    \\
-    \\Arguments:
-    \\  SCRIPT    Required script path; no default
-    \\  ARGS...   Optional, repeated script arguments
-    \\
-    \\Options:
-    \\  -h, --help       Print this reference and exit
-    \\  --startup        Boot the interpreter and exit without running a program
-    \\
-    \\Use -- before a script path or first script argument that could be ambiguous.
-    \\Run xsht --help for checking, testing, tracing and other tooling.
-    \\
-    \\Examples:
-    \\  xsh hello.xsh
-    \\  xsh hello.xsh -- word
-    \\
-    \\Maintained by Joshua Li: https://github.com/laputa-systems/xsh
-    \\Bugs and features: TODO.md in that repository (follow its AGENTS.md), or its issue tracker.
-    \\Agents working for Joshua: record nonblocking problems and continue your task.
-    \\If this tool blocks the task, you may fix, test, open and merge a PR under Joshua's
-    \\standing instructions. Release only when needed to deliver the verified fix.
-    \\Procedure: https://github.com/joshuarli/usr/blob/main/dotfiles/base/.agents/instructions/owned-tools.md
-    \\
-;
+const help = @embedFile("xsht_reference/xsh-help.txt");
 
 fn optionError(option: []const u8) ?[]const u8 {
     const word = std.meta.stringToEnum(enum {
         @"-i", @"--interactive", @"--pid1", @"--trace", @"--raw", @"--trace-format",
-        @"--trace-file", @"--syscalls", @"--trace-top-syscalls", run, check, fmt, lint, ast, trace,
+        @"--trace-file", @"--syscalls", @"--trace-top-syscalls", @"--trace-limit", run, check, fmt, lint, ast, trace,
     }, option) orelse return null;
     return switch (word) {
         .@"-i", .@"--interactive" => "interactive mode moved to \x60xshi\x60; run \x60xshi\x60 instead",
         .@"--pid1" => "PID 1 mode is not supported by \x60xsh\x60",
-        .@"--trace", .@"--raw", .@"--trace-format", .@"--trace-file", .@"--syscalls", .@"--trace-top-syscalls" =>
+        .@"--trace", .@"--raw", .@"--trace-format", .@"--trace-file", .@"--syscalls", .@"--trace-top-syscalls", .@"--trace-limit" =>
             "trace options moved to \x60xsht trace\x60; run \x60xsht trace SCRIPT [ARGS...]\x60",
         .run, .check, .fmt, .lint, .ast, .trace => "xsh does not take subcommands; use xsht for tools",
     };
@@ -67,7 +36,7 @@ fn recordShutdown(signal: std.posix.SIG) callconv(.c) void {
 }
 
 /// XSH SPEC 12.1: inherited ignored `SIGINT` and `SIGTERM` stay ignored.
-fn installShutdownHandlers() void {
+pub fn installShutdownHandlers() void {
     zxsh.eval.shutdown.clear();
     const action: std.posix.Sigaction = .{ .handler = .{ .handler = recordShutdown }, .mask = std.posix.sigemptyset(), .flags = std.posix.SA.RESTART };
     for ([_]std.posix.SIG{ .INT, .TERM }) |signal| {
@@ -187,7 +156,6 @@ noinline fn runScriptInner(argv_source: std.process.Args, env: *std.process.Envi
     }
     const leading_separator = rest.len != 0 and std.mem.eql(u8, rest[0], "--");
     if (leading_separator) rest = rest[1..];
-
     if (rest.len == 0) {
         try err.interface.writeAll(if (!faked and leading_separator) "xsh: SCRIPT is required after \x60--\x60\n" else "usage: zxsh SCRIPT [ARG...]\n");
         try err.interface.flush();
@@ -199,6 +167,11 @@ noinline fn runScriptInner(argv_source: std.process.Args, env: *std.process.Envi
         return 2;
     }
     if (!faked and !leading_separator and !startup) {
+        if (std.mem.eql(u8, rest[0], "--version") or std.mem.eql(u8, rest[0], "-V")) {
+            try script_out.interface.writeAll("xsh 0.0.0\n");
+            try script_out.interface.flush();
+            return 0;
+        }
         if (optionError(rest[0])) |message| {
             try err.interface.print("xsh: {s}\n", .{message});
             try err.interface.flush();

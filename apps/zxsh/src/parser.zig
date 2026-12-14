@@ -1297,7 +1297,13 @@ const Parser = struct {
             else if (self.isIdent("TERM") or self.isIdent("SIGTERM")) .terminate
             else return self.unsupported(name, "this signal hook");
         self.advance();
-        if (self.tok.tag == .minus) return self.unsupported(self.tok.span, "signal hook options");
+        if (self.tok.tag == .minus) {
+            const option = if (std.mem.startsWith(u8, self.source.text[self.tok.span.start..], "--pre-cancel="))
+                "the `--pre-cancel` signal hook option"
+            else
+                "signal hook options";
+            return self.unsupported(self.tok.span, option);
+        }
         if (self.tok.tag != .lbracket) {
             const message = "signal hooks require an effect list";
             return self.fail("parse.signal-hook", message, self.tok.span, message);
@@ -4041,6 +4047,7 @@ const Parser = struct {
         return .{ .command = .{
             .kind = kind,
             .words = try words.toOwnedSlice(self.arena),
+            .grouped = grouped,
             .flush = flush,
             .timeout = timeout,
             .accept = accept,

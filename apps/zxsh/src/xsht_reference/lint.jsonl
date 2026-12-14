@@ -1,0 +1,155 @@
+{"code":"lint.atomically-never-replaces","summary":"Report an `atomically replace` whose body leaves on every path, so its destination is never replaced"}
+{"code":"lint.block-header","summary":"Move error-handler parameters inside the block of an `else` block"}
+{"code":"lint.boolean-guard","summary":"Rewrite a leading failure branch on a Bool condition as `guard ... else`"}
+{"code":"lint.boolean-pattern-test","summary":"Replace a match yielding `true`/`false` per arm with a pattern test"}
+{"code":"lint.command-signature","summary":"Reject a flag or argument shape that a complete `[command-signature.NAME]` for the pinned version does not allow, on a statically named `run` command (opt-in)"}
+{"code":"lint.command-signature-advisory","summary":"Warn about a flag or argument shape that a partial or version-mismatched `[command-signature.NAME]` does not allow, on a statically named `run` command (opt-in)"}
+{"code":"lint.command-value","summary":"Write a parenthesized name or field path command argument as `$name` or `$record.field`"}
+{"code":"lint.compatibility-vocabulary","summary":"Replace removed vocabulary with its canonical name, such as dropping `run.builtin`"}
+{"code":"lint.core-assert","summary":"Use an `assert` statement instead of a core assertion call in statement position"}
+{"code":"lint.dead-code","summary":"Flag unreachable statements after code that always exits"}
+{"code":"lint.declare-export-signature","summary":"Declare inferred signatures of exported functions"}
+{"code":"lint.default-param-type","summary":"Drop a parameter type annotation when its default already establishes that type"}
+{"code":"lint.dollar-in-expression-string","summary":"Warn that `$name` in an expression string literal is literal text, not interpolation"}
+{"code":"lint.duration-arithmetic","summary":"Use Duration arithmetic such as `(n * 1s)` for a bounded numeric conversion"}
+{"code":"lint.enum-declaration","summary":"Replace a legacy tag-union `type` declaration with `enum Name { A, B }`"}
+{"code":"lint.env-scope","summary":"Write expression environment assignments as `env ({NAME: value}) { body }`"}
+{"code":"lint.error-fallback-block","summary":"Replace an identity success match with a `??` error fallback block"}
+{"code":"lint.fs-root-receiver","summary":"Call removed filesystem operations as methods on the `FsRoot` receiver"}
+{"code":"lint.identical-match-arms","summary":"Merge adjacent match arms with identical bodies into one alternative pattern"}
+{"code":"lint.inferred-require-target","summary":"Drop a `require` schema target the checked boundary already supplies"}
+{"code":"lint.interactive-command","summary":"Flag interactive-only commands in scripts and suggest the scripting replacement"}
+{"code":"lint.json-roundtrip","summary":"Flag a JSON encode then decode round trip as usually redundant"}
+{"code":"lint.legacy-test-proc","summary":"Replace a legacy native test proc taking `TestContext` with a `test` declaration"}
+{"code":"lint.lexical-block","summary":"Use a lexical block for an unconditional scope instead of a value block"}
+{"code":"lint.lookup-absence","summary":"Compare a lookup against `null` for absence, not the `-1` numeric sentinel"}
+{"code":"lint.lookup-fallback","summary":"Remove the fallback argument from lookup calls, which no longer accept one"}
+{"code":"lint.missing-effects","summary":"Flag a proc whose declared effects are incomplete and suggest the full effect list"}
+{"code":"lint.missing-f-prefix","summary":"Add the `f` prefix to a string whose `{name}` names a binding in scope"}
+{"code":"lint.needless-annotation","summary":"Remove a redundant binding annotation; preserve typed discard assertions"}
+{"code":"lint.organize-top-level-consts","summary":"Group safe immutable top-level constants after imports and before functions"}
+{"code":"lint.path-constructor","summary":"Prefer a `p` string literal or path interpolation over `Path(...)`"}
+{"code":"lint.path-display-equality","summary":"Compare a Path with a string literal directly instead of through `.display()`"}
+{"code":"lint.path-display-sink","summary":"Pass a Path itself to an argv, environment, or bytes sink instead of its display text"}
+{"code":"lint.path-text-query","summary":"Test a Path for a root component instead of testing its display text for a leading `/`"}
+{"code":"lint.pattern-conditional","summary":"Use `if let` for a two-arm match with a complementary pattern"}
+{"code":"lint.positional-error-arguments","summary":"Name error constructor arguments that follow a named one or fill fields a single value fits two of"}
+{"code":"lint.prefer-atomically-replace","summary":"Use `atomically replace DEST as NAME` for a file produced at a temporary path and renamed into place"}
+{"code":"lint.prefer-block-string","summary":"Use a block string for a constant multiline string concatenation"}
+{"code":"lint.prefer-callable-alias","summary":"Use an immutable alias for a callable that exactly forwards to another"}
+{"code":"lint.prefer-const","summary":"Declare inert module-level `let` data as `const`"}
+{"code":"lint.prefer-context-scope-value","summary":"Let a scope such as `cd` or `env` yield the value instead of a placeholder assigned inside"}
+{"code":"lint.prefer-defer-block","summary":"Replace a single-use literal cleanup helper with a `defer` block"}
+{"code":"lint.prefer-empty-map-literal","summary":"Use `{}` for an empty map in map-typed contexts"}
+{"code":"lint.prefer-env-string","summary":"Read an environment variable with a literal identifier name as `e\"NAME\"`"}
+{"code":"lint.prefer-fail","summary":"Consider replacing a private one-variant message-only error family with `fail MESSAGE` when its nominal identity is not needed"}
+{"code":"lint.prefer-file-lines","summary":"Use `path.lines()?` instead of `read_text()?.lines()` in a loop"}
+{"code":"lint.prefer-fs-files","summary":"Use `fs.files()` instead of `fs.walk()` filtered to `kind == file`"}
+{"code":"lint.prefer-generic-record-constructor","summary":"Let a constructor infer its concrete schema from the supplied fields"}
+{"code":"lint.prefer-guard","summary":"Use `guard` instead of a single-action `if`"}
+{"code":"lint.prefer-implicit-message","summary":"Declare a variant whose only payload is `message: Str` without a payload and pass its message positionally"}
+{"code":"lint.prefer-in","summary":"Use `in` or `not in` instead of a membership method call"}
+{"code":"lint.prefer-inferred-private-effects","summary":"Drop a private proc or stream effect clause that names exactly its inferred effects"}
+{"code":"lint.prefer-inferred-pure-return","summary":"Drop a private pure return type when it is inferred exactly"}
+{"code":"lint.prefer-inferred-variant","summary":"Drop a variant qualifier that the expected type already selects, as in `.Symlink`"}
+{"code":"lint.prefer-item-shorthand","summary":"Leave a one-parameter callback's parameter implicit as `.` when it is only read through its fields"}
+{"code":"lint.prefer-known-field-access","summary":"Select a guaranteed record field directly instead of through a lookup"}
+{"code":"lint.prefer-list-comp","summary":"Use a list comprehension instead of a for loop that only builds a list"}
+{"code":"lint.prefer-list-compound-assignment","summary":"Use `+=` for a local list update that reassigns the list"}
+{"code":"lint.prefer-list-element-assignment","summary":"Assign a list element directly when the index is known valid"}
+{"code":"lint.prefer-list-pattern","summary":"Use a list pattern with `if let` for bounded element extraction after a length check"}
+{"code":"lint.prefer-list-splicing","summary":"Build a list with one literal and explicit splices instead of chained concatenation"}
+{"code":"lint.prefer-map-comp","summary":"Use a map comprehension instead of a for loop that only builds a map"}
+{"code":"lint.prefer-map-entry-iteration","summary":"Iterate map entries instead of looping over keys and looking each value up"}
+{"code":"lint.prefer-map-literal","summary":"Construct a fresh Map with one literal instead of incremental insertion"}
+{"code":"lint.prefer-named-argument-pun","summary":"Use the named-argument shorthand when the argument repeats its value name"}
+{"code":"lint.prefer-named-argument-spread","summary":"Forward record fields with a named argument spread such as `...record`"}
+{"code":"lint.prefer-nested-record-update","summary":"Use disjoint static field paths instead of nested record spreads"}
+{"code":"lint.prefer-optional-binding","summary":"Use `guard let` instead of an exiting null test followed by a binding that names the optional again"}
+{"code":"lint.prefer-optional-postfix","summary":"Use a guarded postfix and `??` instead of an explicit null branch"}
+{"code":"lint.prefer-positional-constructor","summary":"Pass leading schema constructor fields positionally when no two of them can hold the same value"}
+{"code":"lint.prefer-propagation","summary":"Use `?` instead of a `match` whose `Err` arm only returns the same error"}
+{"code":"lint.prefer-read-lines","summary":"Read a file's lines with `Path.read_lines()?` instead of `read_text()?.lines()`"}
+{"code":"lint.prefer-record-constructor","summary":"Use the named schema constructor for a record literal of a schema type"}
+{"code":"lint.prefer-record-destructuring","summary":"Bind adjacent fields of one record together with a destructuring `let`"}
+{"code":"lint.prefer-regex-literal","summary":"Prepare a static regex pattern with an `rx` literal instead of a call"}
+{"code":"lint.prefer-scalar-iteration","summary":"Iterate a Str by scalars or bytes without a split List or unused offsets"}
+{"code":"lint.prefer-run-argv","summary":"Run a command vector with `run.status @argv ?` instead of rebuilding it with `process.command_argv(argv[0], argv)`"}
+{"code":"lint.prefer-signature-cli","summary":"Declare a literal CLI schema as a `cli main(...)` entry signature"}
+{"code":"lint.prefer-size-literal","summary":"Write a byte count that is a product of literals and powers of 1024 as a size literal"}
+{"code":"lint.prefer-slice","summary":"Use half-open slicing where offset/count method bounds are equivalent"}
+{"code":"lint.prefer-stream-producer","summary":"Suggest a `stream` producer with `yield` for a proc that builds a list item by item"}
+{"code":"lint.prefer-string-concat","summary":"Use `+` instead of joining literal pieces with an empty separator"}
+{"code":"lint.prefer-tempdir-scope","summary":"Use a `tempdir NAME { ... }` scope for a temporary directory used only through its path"}
+{"code":"lint.prefer-tempdir","summary":"Use `tempdir NAME at PATH` for a directory that is cleared, created, and removed on exit"}
+{"code":"lint.prefer-try-capture","summary":"Replace a single-use closed helper with a local `try` block capture"}
+{"code":"lint.prefer-value-pipeline","summary":"Use a value pipeline for nested calls or a single-use temporary"}
+{"code":"lint.prefer-within","summary":"Note a block whose `run` forms all carry the same `--timeout`, which one `within` scope would state once"}
+{"code":"lint.prefer-write-lines","summary":"Write a `List[Str]` with `Path.write_lines` instead of joining it and appending a newline"}
+{"code":"lint.prefer-yield-delegation","summary":"Replace a transparent forwarding loop with `yield @iterable`"}
+{"code":"lint.public-result-error","summary":"Spell the error type of each Result in an exported signature or module contract"}
+{"code":"lint.redundant-bare-return","summary":"Remove a bare `return` at the end of a `Result[Unit]` function"}
+{"code":"lint.redundant-close","summary":"Remove a deferred close that scope cleanup performs after deferred actions"}
+{"code":"lint.redundant-command-fmt","summary":"Use command value syntax directly for a single-value command f-string"}
+{"code":"lint.redundant-command-interpolation","summary":"Use expression syntax directly for a single interpolation in command args"}
+{"code":"lint.redundant-default","summary":"Remove a named Bool argument that equals the call default, such as `parents: true`"}
+{"code":"lint.redundant-display-parse","summary":"Remove a display then parse round trip on a value already of the parsed type"}
+{"code":"lint.redundant-fmt-wrapper","summary":"Remove redundant `${}` or `()` wrapping around an f-string"}
+{"code":"lint.redundant-main-call","summary":"Remove an explicit `main(@args)` since main is invoked implicitly"}
+{"code":"lint.redundant-newline-triple-string","summary":"Write a single-newline triple string as an escaped newline literal"}
+{"code":"lint.redundant-ok-return","summary":"Remove `return Ok()` in a `Result[Unit]` function, using bare `return` or none"}
+{"code":"lint.redundant-ok-tail","summary":"Remove `return Ok(...)` at a function tail since plain values are wrapped"}
+{"code":"lint.redundant-optional-fallback","summary":"Drop a `??` fallback on an Optional receiver proved present"}
+{"code":"lint.redundant-path-display","summary":"Drop `.display()` from an interpolated Path; interpolation already renders it"}
+{"code":"lint.redundant-path-interpolation","summary":"Remove a single-value path interpolation that wraps one value"}
+{"code":"lint.redundant-path-parse","summary":"Remove a Path display then parse round trip on a value already a Path"}
+{"code":"lint.redundant-pipeline-stage","summary":"Remove no-op `where true` and `map .` pipeline stages"}
+{"code":"lint.redundant-propagation","summary":"Remove `?` from a statement-position `Result[Unit]` call, a plain `run` statement, or a deferred `Result[Unit]` call, which already propagate"}
+{"code":"lint.redundant-require","summary":"Remove a schema `require` on an expression that already has the required type"}
+{"code":"lint.redundant-result-unit","summary":"Remove a `Result[Unit]` return annotation that a proc without a value tail infers"}
+{"code":"lint.redundant-scope-propagation","summary":"Remove `?` from a statement-position `cd`, `env`, `try`, or `retry` block, which already propagates"}
+{"code":"lint.redundant-string-interpolation","summary":"Remove a string interpolation containing only a single value"}
+{"code":"lint.redundant-tail-return-binding","summary":"Return the initializer implicitly instead of binding it and returning at the tail"}
+{"code":"lint.redundant-tail-return","summary":"Use the tail value implicitly instead of a final `return`"}
+{"code":"lint.removed-record-require","summary":"Replace the removed `record.require` with a named schema and `.require(Schema)`"}
+{"code":"lint.run-status","summary":"Remove `?` from a `run` of a command whose nonzero status is expected"}
+{"code":"lint.runless","summary":"Reject external commands when linting with `--runless`, except allowed names"}
+{"code":"lint.shadowing","summary":"Flag a binding that shadows an outer name, except exported callable labels matching module callables"}
+{"code":"lint.stage-callable","summary":"Name the callable directly instead of a transparent stream stage block"}
+{"code":"lint.stream-options","summary":"Replace stream stage flags with ordinary named arguments"}
+{"code":"lint.stringly-typed-match","summary":"Suggest a tag union type for a match with three or more string-literal arms"}
+{"code":"lint.unsorted-imports","summary":"Sort a contiguous import block by module path and alias"}
+{"code":"lint.unused-callable","summary":"Flag an unexported callable not reachable from a bundle entry point"}
+{"code":"lint.unused-const","summary":"Flag a private constant that is never read"}
+{"code":"lint.unused-export","summary":"Flag an exported declaration no module references; note one only tests or its own module use"}
+{"code":"lint.unused-local","summary":"Flag a local variable that is never read"}
+{"code":"lint.unused-type","summary":"Flag a type declaration that is never referenced"}
+{"code":"lint.prefer-inferred-proc-return","summary":"Drop a private proc return type when it is inferred exactly"}
+{"code":"lint.redundant-use-alias","summary":"Drop a `use` alias that repeats the last path segment, as in `use a.b as b`"}
+{"code":"lint.list-any-union","summary":"Name the closed `List[Union[...]]` type of an immutable `List[Any]` whose literal elements have a few concrete types"}
+{"code":"lint.prefer-env-path-list","summary":"Write a search-path environment value as a `List[Path]` instead of formatting a `:`-separated string"}
+{"code":"lint.prefer-write-mode","summary":"Merge a write directly followed by a `chmod` of the same path into `write(..., mode: M)`"}
+{"code":"lint.prefer-for-index","summary":"Use `for index, item in list` (or `for item in list`) instead of a counter loop that only walks a list"}
+{"code":"lint.prefer-path-kind","summary":"Test a path's kind with `is_dir()`, `is_file()`, or `is_symlink()` instead of comparing `metadata()?.kind`"}
+{"code":"lint.prefer-typed-callable","summary":"Name the callable type of a private function's `Proc` or `Pure` parameter when every call passes a function with one signature"}
+{"code":"lint.prefer-test-expect","summary":"State the status and output fragments of a script run with `test.expect` instead of asserting on each field of `test.run_script`"}
+{"code":"lint.prefer-is-empty","summary":"Use `is_empty()` instead of comparing a length with zero"}
+{"code":"lint.prefer-negative-index","summary":"Use `list[-N]` instead of `list[list.len() - N]`"}
+{"code":"lint.prefer-non-empty-argv","summary":"Report a spliced command vector (`run @argv`) whose type is a plain `List[T]`, which may be empty; `NonEmpty[T]` cannot"}
+{"code":"lint.prefer-as-conversion","summary":"Use `text as Int` instead of a propagated `parse_int()?`, and likewise for the other conversions `as` names"}
+{"code":"lint.prefer-text-pattern","summary":"Note a split whose pieces are read by position, and a prefix test with a slice at its length, where a text pattern names the pieces (opt-in)"}
+{"code":"lint.prefer-argument-label","summary":"Call `link.symlink(to: target)`, whose label says which path is the target, instead of `fs.symlink(target, link)`"}
+{"code":"lint.empty-sentinel","summary":"Note an optional bound through `?? \"\"` whose binding is then tested for emptiness, which an optional binding keeps apart from an empty value"}
+{"code":"lint.prefer-set","summary":"Make a local `Map[K, Bool]` whose values are only ever `true` a `Set[K]`; note any other `Map[K, Bool]` when asked (opt-in)"}
+{"code":"lint.prefer-collect","summary":"Build a list that is declared empty and then only appended to with `collect { ... }`"}
+{"code":"lint.prefer-wait-until","summary":"Note a loop that polls with `time.sleep` and a count, where `wait until CONDITION within LIMIT` states the condition and the limit"}
+{"code":"lint.redundant-discard","summary":"Remove `let _ =` from a propagated call whose value the registry marks discardable, such as `test.expect(...)?`"}
+{"code":"check.ambiguous-grouping","summary":"Group an `if` or `match` operand, or a pipeline that an operator applies to"}
+{"code":"check.bool-statement","summary":"Suggest `assert` for a Bool expression used as a statement, or `let _ =` to discard"}
+{"code":"check.dynamic-boundary","summary":"Validate an `Any` value with `.require(T)?` where the context names its concrete type"}
+{"code":"check.ignored-result","summary":"Discard a value a statement would otherwise drop silently with `let _ =`"}
+{"code":"check.mixed-logical","summary":"Group `and` mixed with `or`, or `??` mixed with either, around the tighter operand"}
+{"code":"check.redundant-parens","summary":"Remove parentheses that do not change the parse"}
+{"code":"check.removed-abort","summary":"Rewrite a call of the removed `abort(STATUS)` as the statement `exit STATUS`"}
+{"code":"check.removed-fs-function","summary":"Rewrite a call of a removed `fs` function as the `Path` method of the same name"}
+{"code":"check.removed-set-function","summary":"Rewrite a call of the removed `set.add(set, item)` or `set.remove(set, item)` as the `Set[T]` method `set.add(item)` or `set.remove(item)`"}

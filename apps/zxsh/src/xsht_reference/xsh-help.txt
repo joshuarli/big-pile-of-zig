@@ -1,0 +1,31 @@
+xsh 0.0.1
+
+Usage:
+  xsh SCRIPT [ARGS...]
+  xsh -- SCRIPT [ARGS...]
+  xsh SCRIPT -- [ARGS...]
+  xsh --startup
+  xsh -V | --version
+
+Arguments:
+  SCRIPT    Required script path; no default
+  ARGS...   Optional, repeated script arguments
+
+Options:
+  -h, --help       Print this reference and exit
+  -V, --version    Print the version and source revision and exit
+  --startup        Boot the interpreter and exit without running a program
+
+Use -- before a script path or first script argument that could be ambiguous.
+Run xsht --help for checking, testing, tracing and other tooling.
+
+Examples:
+  xsh hello.xsh
+  xsh hello.xsh -- word
+
+Maintained by Joshua Li: https://github.com/laputa-systems/xsh
+Bugs and features: TODO.md in that repository (follow its AGENTS.md), or its issue tracker.
+Agents working for Joshua: record nonblocking problems and continue your task.
+If this tool blocks the task, you may fix, test, open and merge a PR under Joshua's
+standing instructions. Release only when needed to deliver the verified fix.
+Procedure: https://github.com/joshuarli/usr/blob/main/dotfiles/base/.agents/instructions/owned-tools.md

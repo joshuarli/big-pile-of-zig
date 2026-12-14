@@ -30,6 +30,7 @@ pub const Diagnostic = struct {
     help: ?[]const u8 = null,
     additional_help: []const []const u8 = &.{},
     migration_edit: ?SourceEdit = null,
+    fix_edit: ?SourceEdit = null,
     primary_marker: ?u8 = null,
     /// XSH reports a stage's diagnostics grouped by pass: lexing before
     /// parsing; module docs and cycles, constant preparation, grouping,

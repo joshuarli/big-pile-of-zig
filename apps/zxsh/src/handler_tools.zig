@@ -30,6 +30,30 @@ fn unportedMigrationOnly(diagnostics: []const diag.Diagnostic) bool {
     return unported;
 }
 
+fn unportedVocabularyMigration(source: zxsh.Source, diagnostics: []const diag.Diagnostic) ?[]const u8 {
+    var byte_count = false;
+    var argv_shorthand = false;
+    const entry = source.files[0];
+    for (diagnostics) |finding| {
+        if (finding.span.start < entry.start or finding.span.end > entry.end) return null;
+        if (std.mem.eql(u8, finding.code, "check.unknown-method") and
+            std.mem.eql(u8, finding.message, "unknown method `count_bytes` on Str") and
+            std.mem.endsWith(u8, source.slice(finding.span), ".count_bytes()"))
+        {
+            byte_count = true;
+        } else if (std.mem.eql(u8, finding.code, "check.unresolved-name") and
+            std.mem.eql(u8, finding.message, "unresolved name `ARGV`"))
+        {
+            const left = std.mem.trimEnd(u8, source.text[entry.start..finding.span.start], " \t");
+            const right = std.mem.trimStart(u8, source.text[finding.span.end..entry.end], " \t");
+            argv_shorthand = argv_shorthand or (std.mem.endsWith(u8, left, "{") and std.mem.startsWith(u8, right, "}"));
+        } else return null;
+    }
+    if (argv_shorthand) return "the lint migration of ARGV record shorthand to `ARGV: args` is not supported by zxsh yet";
+    if (byte_count) return "the lint migration from Str.count_bytes to Str.byte_len is not supported by zxsh yet";
+    return null;
+}
+
 pub fn renderMigrationWarnings(err: *std.Io.Writer, source: zxsh.Source, diagnostics: []const diag.Diagnostic) !void {
     for (diagnostics, 0..) |finding, i| {
         if (i != 0) try err.writeByte('\n');
@@ -70,6 +94,24 @@ pub fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
         .rejected => |r| legacy: {
             if (unportedMigrationOnly(r.diagnostics)) return .{ .unsupported = "lint fixes for removed `type` enum declarations and `record.require` calls are not supported by zxsh yet" };
             if (!migrationOnly(r.diagnostics)) {
+                if (unportedVocabularyMigration(r.source, r.diagnostics)) |message| return .{ .unsupported = message };
+                var checker_edits: std.ArrayList(diag.SourceEdit) = .empty;
+                for (r.diagnostics) |finding| {
+                    const edit = finding.fix_edit orelse break;
+                    if (edit.span.end > r.source.files[0].end) break;
+                    try checker_edits.append(arena, edit);
+                } else if (checker_edits.items.len != 0) {
+                    const changed = (try applyEdits(arena, original, checker_edits.items)) orelse
+                        return .{ .unsupported = "overlapping checker fixes are not supported by zxsh yet" };
+                    const discovery = @import("xsht_discovery.zig").Discovery;
+                    var config = try discovery.init(arena, io, err);
+                    const width = try config.lineWidth(path);
+                    const patched = try zxsh.Source.init(arena, path, changed);
+                    const formatted = (try @import("xsht_format.zig").format(arena, patched, width)) orelse return unsupported_format;
+                    const checked = (try prepare(arena, io, env, err, path, formatted)) orelse return .{ .status = .rejected };
+                    if (checked == .rejected) return unsupported_format;
+                    return install(arena, io, cwd, err, path, original, formatted);
+                }
                 for (r.diagnostics) |finding| {
                     if (std.mem.eql(u8, finding.code, "check.unsupported-api") and
                         (std.mem.startsWith(u8, finding.message, "`fs.root_mkdir`") or std.mem.startsWith(u8, finding.message, "`fs.root_write`")))
@@ -138,7 +180,7 @@ fn usesDefaultFormat(arena: std.mem.Allocator, io: std.Io, cwd: std.Io.Dir, path
     return true;
 }
 
-fn install(arena: std.mem.Allocator, io: std.Io, cwd: std.Io.Dir, err: *std.Io.Writer, path: []const u8, original: []const u8, rewritten: []const u8) !Result {
+pub fn install(arena: std.mem.Allocator, io: std.Io, cwd: std.Io.Dir, err: *std.Io.Writer, path: []const u8, original: []const u8, rewritten: []const u8) !Result {
     if (std.mem.eql(u8, original, rewritten)) return .{ .status = .ok };
     replaceFile(arena, io, cwd, path, original, rewritten) catch |cause| {
         try err.print("xsht: failed to write '{s}': {s}\n", .{ path, @errorName(cause) });
@@ -157,10 +199,10 @@ fn prepare(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
     };
 }
 
-fn applyEdits(arena: std.mem.Allocator, original: []const u8, edits: []diag.SourceEdit) !?[]const u8 {
+pub fn applyEdits(arena: std.mem.Allocator, original: []const u8, edits: []diag.SourceEdit) !?[]const u8 {
     std.mem.sort(diag.SourceEdit, edits, {}, struct {
         fn lessThan(_: void, a: diag.SourceEdit, b: diag.SourceEdit) bool {
-            return a.span.start < b.span.start;
+            return a.span.start < b.span.start or (a.span.start == b.span.start and a.span.end < b.span.end);
         }
     }.lessThan);
     var rewritten: std.ArrayList(u8) = .empty;

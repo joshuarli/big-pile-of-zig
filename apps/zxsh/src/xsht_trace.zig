@@ -1,0 +1,483 @@
+const std = @import("std");
+const source_mod = @import("source.zig");
+
+pub const Format = enum { text, jsonl, flamegraph };
+
+pub const Trace = struct {
+    io: std.Io,
+    cwd: []const u8,
+    output: std.Io.Writer.Allocating,
+    limit: usize,
+    format: Format,
+    raw: bool,
+    mutex: std.Io.Mutex = .init,
+    count: usize = 0,
+    timed: usize = 0,
+    script_us: ?i96 = null,
+    script: Start = undefined,
+    samples: std.ArrayList(Sample) = .empty,
+
+    pub const Error = std.Io.Writer.Error || std.mem.Allocator.Error;
+
+    pub const Start = struct {
+        id: usize,
+        timestamp: std.Io.Timestamp,
+        time_us: i96,
+    };
+
+    pub const Status = struct { code: ?u32, kind: []const u8, success: bool };
+    pub const Environment = struct { name: []const u8, value: []const u8 };
+    pub const Payload = union(enum) {
+        none,
+        core: []const []const u8,
+        run_start: struct { target: []const u8, args: []const []const u8, cwd: []const u8, env: []const Environment },
+        run_end: struct { pid: ?i32 = null, status: ?Status = null },
+    };
+
+    const Location = struct {
+        end_column: u32,
+        end_line: u32,
+        end_offset: u32,
+        file: []const u8,
+        start_column: u32,
+        start_line: u32,
+        start_offset: u32,
+
+        pub fn writeLocation(at: Location, out: *std.Io.Writer) std.Io.Writer.Error!void {
+            try out.print("{s}:{d}:{d}-{d}:{d}", .{ at.file, at.start_line, at.start_column, at.end_line, at.end_column });
+        }
+    };
+    const Sample = struct {
+        name: []const u8,
+        kind: []const u8,
+        us: i96,
+        location: Location,
+    };
+
+    fn location(self: *Trace, source: source_mod.Source, span: source_mod.Span) std.mem.Allocator.Error!Location {
+        const file = source.fileAt(span.start);
+        const from = source.position(span.start);
+        const to: source_mod.Position = if (span.end == file.end and file.end > file.start and source.text[file.end - 1] == '\n')
+            .{ .line = source.position(file.end - 1).line + 1, .column = 1 }
+        else
+            source.position(span.end);
+        const allocator = self.output.allocator;
+        const path = if (std.fs.path.isAbsolute(file.path))
+            try allocator.dupe(u8, file.path)
+        else
+            try std.fs.path.resolveAlloc(allocator, &.{ self.cwd, file.path });
+        return .{
+            .end_column = to.column,
+            .end_line = to.line,
+            .end_offset = span.end - file.start,
+            .file = path,
+            .start_column = from.column,
+            .start_line = from.line,
+            .start_offset = span.start - file.start,
+        };
+    }
+
+    pub fn begin(self: *Trace, kind: []const u8, name: []const u8, api: ?[]const u8, source: source_mod.Source, span: source_mod.Span, parent: ?usize, payload: Payload) Error!Start {
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        const start: Start = .{
+            .id = self.count + 1,
+            .timestamp = .now(self.io, .awake),
+            .time_us = @divTrunc(std.Io.Timestamp.now(self.io, .real).nanoseconds, std.time.ns_per_us),
+        };
+        self.count += 1;
+        if (self.count <= self.limit and self.raw and self.format != .flamegraph) {
+            try self.event(kind, name, api, try self.location(source, span), parent, @intFromBool(parent != null), start, null, payload);
+        }
+        return start;
+    }
+
+    pub fn finish(self: *Trace, kind: []const u8, name: ?[]const u8, api: ?[]const u8, source: source_mod.Source, span: source_mod.Span, start: Start, payload: Payload, command: ?[]const u8) Error!void {
+        const now: std.Io.Timestamp = .now(self.io, .awake);
+        const duration = @divTrunc(now.nanoseconds - start.timestamp.nanoseconds, std.time.ns_per_us);
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        self.count += 1;
+        if (self.count > self.limit) return;
+        self.timed += 1;
+        const at = try self.location(source, span);
+        const script = api == null;
+        if (script) self.script_us = duration;
+        if (command) |target| {
+            try self.samples.append(self.output.allocator, .{
+                .name = try self.output.allocator.dupe(u8, target),
+                .kind = api.?[0 .. std.mem.indexOfScalar(u8, api.?, '.') orelse api.?.len],
+                .us = duration,
+                .location = at,
+            });
+        }
+        if (self.raw and self.format != .flamegraph) {
+            try self.event(kind, name, api, at, start.id, @intFromBool(!script), start, duration, payload);
+        }
+    }
+
+    fn event(self: *Trace, kind: []const u8, name: ?[]const u8, api: ?[]const u8, at: Location, parent: ?usize, depth: usize, start: Start, duration: ?i96, payload: Payload) Error!void {
+        const out = &self.output.writer;
+        if (self.format == .jsonl) {
+            var json: std.json.Stringify = .{ .writer = out };
+            try json.beginObject();
+            try json.objectField("api_id");
+            try json.write(api);
+            try json.objectField("definition_span");
+            try json.write(null);
+            try json.objectField("depth");
+            try json.write(depth);
+            try json.objectField("duration_us");
+            try json.write(duration);
+            try json.objectField("event_id");
+            try json.write(self.count);
+            try json.objectField("kind");
+            try json.write(kind);
+            try json.objectField("name");
+            try json.write(name);
+            try json.objectField("parent_event_id");
+            try json.write(parent);
+            try json.objectField("payload");
+            try self.jsonPayload(&json, payload);
+            try json.objectField("source_span");
+            try json.write(at);
+            try json.objectField("start_time_us");
+            try json.write(start.time_us);
+            try json.endObject();
+        } else {
+            try out.print("id={d} parent=", .{self.count});
+            if (parent) |id| try out.print("{d}", .{id}) else try out.writeByte('-');
+            try out.print(" depth={d} kind={s}", .{ depth, kind });
+            if (name) |text| {
+                try out.writeAll(" name=");
+                try std.json.Stringify.value(text, .{}, out);
+            }
+            if (api) |text| {
+                try out.writeAll(" api_id=");
+                try std.json.Stringify.value(text, .{}, out);
+            }
+            try out.print(" span={f} start_us={d}", .{ std.fmt.alt(at, .writeLocation), start.time_us });
+            if (duration) |us| try out.print(" duration_us={d}", .{us});
+            try textPayload(out, payload);
+        }
+        try out.writeByte('\n');
+    }
+
+    fn jsonPayload(self: *Trace, json: *std.json.Stringify, payload: Payload) Error!void {
+        try json.beginObject();
+        switch (payload) {
+            .none => try json.objectField("type"),
+            .core => |args| {
+                try json.objectField("argv");
+                try self.jsonArgs(json, args);
+                try json.objectField("type");
+            },
+            .run_start => |run| {
+                try json.objectField("argv");
+                try self.jsonArgs(json, run.args);
+                try json.objectField("cwd");
+                try self.jsonBytes(json, run.cwd);
+                try json.objectField("env");
+                try json.beginArray();
+                for (run.env) |entry| {
+                    try json.beginObject();
+                    try json.objectField("name");
+                    try self.jsonBytes(json, entry.name);
+                    try json.objectField("value");
+                    try self.jsonBytes(json, entry.value);
+                    try json.endObject();
+                }
+                try json.endArray();
+                try json.objectField("target");
+                try self.jsonBytes(json, run.target);
+                try json.objectField("type");
+            },
+            .run_end => |run| {
+                try json.objectField("error");
+                try json.write(null);
+                try json.objectField("pid");
+                try json.write(run.pid);
+                try json.objectField("status");
+                try json.write(run.status);
+                try json.objectField("type");
+            },
+        }
+        try json.write(switch (payload) {
+            .none => "none",
+            .core => "core",
+            .run_start => "run.start",
+            .run_end => "run.end",
+        });
+        try json.endObject();
+    }
+
+    fn jsonArgs(self: *Trace, json: *std.json.Stringify, args: []const []const u8) Error!void {
+        try json.beginArray();
+        for (args) |arg| try self.jsonBytes(json, arg);
+        try json.endArray();
+    }
+
+    fn jsonBytes(self: *Trace, json: *std.json.Stringify, value: []const u8) Error!void {
+        const allocator = self.output.allocator;
+        const display = if (std.unicode.utf8ValidateSlice(value)) value else try source_mod.lossyUtf8(allocator, value);
+        const hex = try allocator.alloc(u8, value.len * 2);
+        for (value, 0..) |byte, i| {
+            const digits = "0123456789abcdef";
+            hex[i * 2] = digits[byte >> 4];
+            hex[i * 2 + 1] = digits[byte & 15];
+        }
+        try json.write(.{ .display = display, .hex = hex });
+    }
+
+    fn textPayload(out: *std.Io.Writer, payload: Payload) std.Io.Writer.Error!void {
+        switch (payload) {
+            .none => {},
+            .core => |args| try textArgs(out, args),
+            .run_start => |run| {
+                try out.writeAll(" target=");
+                try textBytes(out, run.target);
+                try textArgs(out, run.args);
+                try out.writeAll(" cwd=");
+                try textBytes(out, run.cwd);
+                if (run.env.len != 0) {
+                    try out.writeAll(" env={");
+                    for (run.env, 0..) |entry, index| {
+                        if (index != 0) try out.writeAll(", ");
+                        try textBytes(out, entry.name);
+                        try out.writeByte(':');
+                        try textBytes(out, entry.value);
+                    }
+                    try out.writeByte('}');
+                }
+            },
+            .run_end => |run| {
+                if (run.pid) |pid| try out.print(" pid={d}", .{pid});
+                if (run.status) |status| {
+                    try out.print(" status={{kind:{s} success:{} code:", .{ status.kind, status.success });
+                    if (status.code) |code| try out.print("{d}", .{code}) else try out.writeAll("null");
+                    try out.writeByte('}');
+                }
+            },
+        }
+    }
+
+    fn textArgs(out: *std.Io.Writer, args: []const []const u8) std.Io.Writer.Error!void {
+        try out.writeAll(" argv=[");
+        for (args, 0..) |arg, i| {
+            if (i != 0) try out.writeAll(", ");
+            try textBytes(out, arg);
+        }
+        try out.writeByte(']');
+    }
+
+    fn textBytes(out: *std.Io.Writer, value: []const u8) std.Io.Writer.Error!void {
+        try out.writeAll("b\"");
+        for (value) |byte| switch (byte) {
+            '\\', '"' => try out.print("\\{c}", .{byte}),
+            '\n' => try out.writeAll("\\n"),
+            '\r' => try out.writeAll("\\r"),
+            '\t' => try out.writeAll("\\t"),
+            32...33, 35...91, 93...126 => try out.writeByte(byte),
+            else => try out.print("\\x{x:0>2}", .{byte}),
+        };
+        try out.writeByte('"');
+    }
+
+    pub fn render(self: *Trace) Error![]const u8 {
+        const kept = @min(self.limit, self.count);
+        const out = &self.output.writer;
+        if (self.format == .flamegraph) {
+            var self_us = self.script_us orelse 0;
+            for (self.samples.items) |sample| {
+                if (sample.us == 0) continue;
+                const separator: u8 = if (std.mem.eql(u8, sample.kind, "run")) ':' else '.';
+                try out.print("script;{s}{c}{s} {d}\n", .{ sample.kind, separator, sample.name, sample.us });
+                self_us -= sample.us;
+            }
+            if (self_us > 0) try out.print("script {d}\n", .{self_us});
+            return self.output.written();
+        }
+        if (!self.raw) {
+            const hot = try self.hotCommands();
+            switch (self.format) {
+                .text => try self.textSummary(kept, hot),
+                .jsonl => {
+                    try std.json.Stringify.value(.{
+                        .event_count = kept,
+                        .function_calls = &[_]struct {}{},
+                        .hot_commands = hot,
+                        .script_duration_us = self.script_us,
+                        .timed_event_count = self.timed,
+                        .type = "trace.summary",
+                    }, .{}, out);
+                    try out.writeByte('\n');
+                },
+                .flamegraph => unreachable,
+            }
+        }
+        if (self.count > kept) {
+            if (self.format == .jsonl) {
+                try out.print("{{\"type\":\"trace.incomplete\",\"limit\":{d},\"stored_event_count\":{d},\"dropped_event_count\":{d}}}\n", .{ self.limit, kept, self.count - kept });
+            } else {
+                try out.print("trace incomplete: kept the first {d} events and dropped {d}; raise --trace-limit\n", .{ kept, self.count - kept });
+            }
+        }
+        return self.output.written();
+    }
+
+    const HotCommand = struct {
+        avg_us: f64,
+        count: usize,
+        kind: []const u8,
+        max_us: i96,
+        name: []const u8,
+        outer_total_us: ?i96 = null,
+        p50_us: i96,
+        p75_us: i96,
+        p90_us: i96,
+        p99_us: i96,
+        self_us: ?i96 = null,
+        slowest_span: Location,
+        total_us: i96,
+
+        fn lessThan(_: void, a: HotCommand, b: HotCommand) bool {
+            if (a.total_us != b.total_us) return a.total_us > b.total_us;
+            const kind_order = std.mem.order(u8, a.kind, b.kind);
+            if (kind_order != .eq) return kind_order == .lt;
+            return std.mem.lessThan(u8, a.name, b.name);
+        }
+    };
+
+    fn hotCommands(self: *Trace) std.mem.Allocator.Error![]const HotCommand {
+        const allocator = self.output.allocator;
+        var groups: std.StringArrayHashMapUnmanaged(std.ArrayList(Sample)) = .empty;
+        for (self.samples.items) |sample| {
+            const key = try std.mem.concat(allocator, u8, &.{ sample.kind, ":", sample.name });
+            const entry = try groups.getOrPut(allocator, key);
+            if (!entry.found_existing) entry.value_ptr.* = .empty;
+            try entry.value_ptr.append(allocator, sample);
+        }
+        const hot = try allocator.alloc(HotCommand, groups.count());
+        for (groups.values(), hot) |*group, *command| {
+            const order = struct {
+                fn lessThan(_: void, a: Sample, b: Sample) bool {
+                    return a.us < b.us;
+                }
+            }.lessThan;
+            std.mem.sort(Sample, group.items, {}, order);
+            const last = group.items[group.items.len - 1];
+            var total: i96 = 0;
+            for (group.items) |sample| total += sample.us;
+            command.* = .{
+                .avg_us = @as(f64, @floatFromInt(total)) / @as(f64, @floatFromInt(group.items.len)),
+                .count = group.items.len,
+                .kind = last.kind,
+                .max_us = last.us,
+                .name = last.name,
+                .p50_us = quantile(group.items, 50),
+                .p75_us = quantile(group.items, 75),
+                .p90_us = quantile(group.items, 90),
+                .p99_us = quantile(group.items, 99),
+                .slowest_span = last.location,
+                .total_us = total,
+            };
+        }
+        std.mem.sort(HotCommand, hot, {}, HotCommand.lessThan);
+        return hot[0..@min(10, hot.len)];
+    }
+
+    fn quantile(values: []const Sample, percent: usize) i96 {
+        return values[(values.len * percent + 99) / 100 - 1].us;
+    }
+
+    fn textSummary(self: *Trace, kept: usize, hot: []const HotCommand) Error!void {
+        const out = &self.output.writer;
+        const allocator = self.output.allocator;
+        const event_count = try std.fmt.allocPrint(allocator, "{d}", .{kept});
+        const timed_count = try std.fmt.allocPrint(allocator, "{d}", .{self.timed});
+        const duration = if (self.script_us) |us| try std.fmt.allocPrint(allocator, "{d} µs", .{us}) else "-";
+        try out.writeAll("trace summary\n");
+        try table(2, out, &.{ .{ "metric", "value" }, .{ "events", event_count }, .{ "timed events", timed_count }, .{ "script duration", duration } }, .{ 15, 7 }, .{ false, true });
+        try out.writeAll("\nfunction calls (duration µs)\n");
+        try table(1, out, &.{ .{"status"}, .{"none"} }, .{6}, .{false});
+        try out.writeAll("\nhot commands (top 10 by total ms)\n");
+        if (hot.len == 0) {
+            try table(1, out, &.{ .{"status"}, .{"none"} }, .{6}, .{false});
+            return;
+        }
+        const rows = try allocator.alloc([11][]const u8, hot.len + 1);
+        rows[0] = .{ "kind", "name", "calls", "total", "p50", "p75", "p90", "p99", "slowest span", "max", "avg" };
+        for (hot, rows[1..]) |command, *row| {
+            row.* = .{
+                command.kind,
+                command.name,
+                try std.fmt.allocPrint(allocator, "{d}", .{command.count}),
+                try std.fmt.allocPrint(allocator, "{d}", .{command.total_us}),
+                try std.fmt.allocPrint(allocator, "{d}", .{command.p50_us}),
+                try std.fmt.allocPrint(allocator, "{d}", .{command.p75_us}),
+                try std.fmt.allocPrint(allocator, "{d}", .{command.p90_us}),
+                try std.fmt.allocPrint(allocator, "{d}", .{command.p99_us}),
+                try std.fmt.allocPrint(allocator, "{f}", .{std.fmt.alt(command.slowest_span, .writeLocation)}),
+                try std.fmt.allocPrint(allocator, "{d}", .{command.max_us}),
+                try std.fmt.allocPrint(allocator, "{d:.2}", .{command.avg_us}),
+            };
+        }
+        try table(11, out, rows, .{ 4, 8, 5, 5, 3, 3, 3, 3, 12, 3, 3 }, .{ false, false, true, true, true, true, true, true, false, true, true });
+    }
+
+    fn table(comptime n: usize, out: *std.Io.Writer, rows: []const [n][]const u8, minimum: [n]usize, right: [n]bool) std.Io.Writer.Error!void {
+        var widths = minimum;
+        for (rows) |row| {
+            for (row, &widths) |cell, *width| width.* = @max(width.*, @min(columns(cell), 38));
+        }
+        try border(n, out, widths, "┌", "┬", "┐");
+        for (rows, 0..) |row, index| {
+            if (index != 0) try border(n, out, widths, "├", "┼", "┤");
+            var remaining = row;
+            while (true) {
+                try out.writeAll("│");
+                var more = false;
+                for (&remaining, widths, right) |*text, width, align_right| {
+                    const end = columnOffset(text.*, width);
+                    const part = text.*[0..end];
+                    text.* = text.*[end..];
+                    more = more or text.*.len != 0;
+                    try out.writeByte(' ');
+                    if (align_right) try out.splatByteAll(' ', width - columns(part));
+                    try out.writeAll(part);
+                    if (!align_right) try out.splatByteAll(' ', width - columns(part));
+                    try out.writeAll(" │");
+                }
+                try out.writeByte('\n');
+                if (!more) break;
+            }
+        }
+        try border(n, out, widths, "└", "┴", "┘");
+    }
+
+    fn columns(text: []const u8) usize {
+        var count: usize = 0;
+        for (text) |byte| count += @intFromBool(byte & 0xc0 != 0x80);
+        return count;
+    }
+
+    fn columnOffset(text: []const u8, limit: usize) usize {
+        var count: usize = 0;
+        for (text, 0..) |byte, index| {
+            if (byte & 0xc0 == 0x80) continue;
+            if (count == limit) return index;
+            count += 1;
+        }
+        return text.len;
+    }
+
+    fn border(comptime n: usize, out: *std.Io.Writer, widths: [n]usize, left: []const u8, middle: []const u8, right: []const u8) std.Io.Writer.Error!void {
+        try out.writeAll(left);
+        for (widths, 0..) |width, i| {
+            if (i > 0) try out.writeAll(middle);
+            for (0..width + 2) |_| try out.writeAll("─");
+        }
+        try out.writeAll(right);
+        try out.writeByte('\n');
+    }
+};

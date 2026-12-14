@@ -387,8 +387,7 @@ pub const Builtin = enum {
 /// The arguments of `test.run_script` or `test.expect`, each optional one
 /// null when omitted.
 pub const TestScript = struct {
-    expect: bool,
-    xsh: bool,
+    kind: ir.TestScriptKind,
     ctx: *const ast.Expr,
     source: *const ast.Expr,
     status: ?*const ast.Expr = null,
@@ -398,6 +397,7 @@ pub const TestScript = struct {
     name: ?*const ast.Expr = null,
     env: ?*const ast.Expr = null,
     stdin: ?*const ast.Expr = null,
+    tool_args: ?*const ast.Expr = null,
 };
 
 pub const TestTemp = struct {
@@ -2862,21 +2862,25 @@ const Checker = struct {
     /// each exported declaration a `##` doc comment on the line above it.
     fn checkDocs(self: *Checker, module: Module) error{OutOfMemory}!void {
         const text = self.source.text;
+        const statements = module.program.stmts;
+        for (statements) |stmt| {
+            if (docExport(stmt)) break;
+        } else return;
         var module_doc = false;
-        const first_start = if (module.program.stmts.len != 0) module.program.stmts[0].span.start else @as(u32, @intCast(text.len));
+        const first_start = statements[0].span.start;
         const file = self.source.fileAt(first_start);
         var lines = std.mem.splitScalar(u8, text[file.start..first_start], '\n');
         while (lines.next()) |line| {
             if (std.mem.startsWith(u8, std.mem.trimStart(u8, line, " \t"), "##!")) module_doc = true;
         }
         var reported_module = false;
-        for (module.program.stmts) |stmt| {
-            const exported = switch (stmt.kind) {
-                .func => |f| f.exported,
-                .let => |l| l.exported,
-                .type_decl => |t| t.exported,
-                else => false,
-            };
+        var previous_end = file.start;
+        for (statements) |stmt| {
+            const exported = docExport(stmt);
+            if (previous_end <= stmt.span.start) {
+                try self.checkDocGap(previous_end, stmt.span.start, exported);
+            }
+            previous_end = stmt.span.end;
             if (!exported) continue;
             if (!module_doc and !reported_module) {
                 reported_module = true;
@@ -2888,6 +2892,54 @@ const Checker = struct {
                 try self.diags.add(.{ .phase = phase_docs, .code = "check.missing-public-doc", .message = message, .span = stmt.span, .label = message });
             }
         }
+        try self.checkDocGap(previous_end, file.end, false);
+    }
+
+    fn docExport(stmt: *const ast.Stmt) bool {
+        return switch (stmt.kind) {
+            .func => |f| f.exported,
+            .let => |l| l.exported,
+            .type_decl => |t| t.exported,
+            else => false,
+        };
+    }
+
+    fn checkDocGap(self: *Checker, start: u32, end: u32, attached: bool) error{OutOfMemory}!void {
+        const text = self.source.text;
+        var lines = std.mem.splitScalar(u8, text[start..end], '\n');
+        var doc: ?Span = null;
+        var ordinary_comment = false;
+        while (lines.next()) |line| {
+            const content = std.mem.trimStart(u8, line, " \t");
+            const offset: u32 = @intCast(@intFromPtr(content.ptr) - @intFromPtr(text.ptr));
+            if (std.mem.startsWith(u8, content, "##") and !std.mem.startsWith(u8, content, "##!")) {
+                if (ordinary_comment) {
+                    if (doc) |span| try self.orphanDoc(span);
+                    doc = null;
+                    ordinary_comment = false;
+                }
+                const span: Span = .{ .start = offset, .end = offset + @as(u32, @intCast(content.len)) };
+                doc = if (doc) |existing| existing.join(span) else span;
+                continue;
+            }
+            if (doc) |span| {
+                if (std.mem.startsWith(u8, content, "#") and !std.mem.startsWith(u8, content, "##")) {
+                    ordinary_comment = true;
+                    continue;
+                }
+                if (!(attached and offset == end and content.len == 0)) {
+                    try self.orphanDoc(span);
+                }
+                doc = null;
+                ordinary_comment = false;
+            }
+        }
+        if (doc) |span| try self.orphanDoc(span);
+    }
+
+    fn orphanDoc(self: *Checker, span: Span) error{OutOfMemory}!void {
+        const message = "doc comments must immediately precede an export or appear as the module ##! doc";
+        try self.diags.add(.{ .phase = phase_docs, .code = "check.orphan-doc-comment", .message = message, .span = span, .label = message });
     }
 
     /// Solves every proc's effects over the call graph, then holds each
@@ -7376,22 +7428,36 @@ const Checker = struct {
             else
                 "bind it, return it, or discard it with `let _ = ...`",
             .help = if (discard == .discard_fix) "discard with `let _ =` -> let _ = " else null,
+            .fix_edit = if (discard == .discard_fix)
+                .{ .span = .{ .start = at.start, .end = at.start }, .replacement = "let _ = " }
+            else null,
         });
     }
 
     fn boolStatement(self: *Checker, at: Span, source: union(enum) { expression, grouped_expression: Span, named_callback }) error{OutOfMemory}!void {
         const statement = if (source == .named_callback) at else self.throughLineEnd(at);
         const arm_comma = statement.end > at.end and self.source.text[statement.end - 1] == ',';
+        const replacement = if (arm_comma and std.mem.indexOfScalar(u8, self.source.slice(at), '#') == null)
+            try self.diags.fmt("{{ assert {s} }}", .{self.source.slice(at)})
+        else
+            null;
         try self.diags.add(.{
             .code = "check.bool-statement",
             .message = "Bool expression statement is not an assertion",
             .span = statement,
             .label = "use `assert <expr>` to assert it, or `let _ = <expr>` to discard it",
             .help = if (arm_comma)
-                (if (std.mem.indexOfScalar(u8, self.source.slice(at), '#') == null) try self.diags.fmt("insert `assert` in a braced match arm -> {{ assert {s} }}", .{self.source.slice(at)}) else null)
+                (if (replacement) |text| try self.diags.fmt("insert `assert` in a braced match arm -> {s}", .{text}) else null)
             else switch (source) {
                 .expression => "insert `assert` -> assert ",
                 .grouped_expression => |value| try self.diags.fmt("insert `assert` -> assert {s}", .{self.source.slice(value)}),
+                .named_callback => null,
+            },
+            .fix_edit = if (arm_comma)
+                (if (replacement) |text| .{ .span = at, .replacement = text } else null)
+            else switch (source) {
+                .expression => .{ .span = .{ .start = at.start, .end = at.start }, .replacement = "assert " },
+                .grouped_expression => |value| .{ .span = at, .replacement = try self.diags.fmt("assert {s}", .{self.source.slice(value)}) },
                 .named_callback => null,
             },
         });
@@ -7483,7 +7549,7 @@ const Checker = struct {
                 // `test.expect(...)?`'s record is discardable.
                 if (unparen(e).kind == .@"try") {
                     if (self.facts.test_scripts.get(unparen(unparen(e).kind.@"try").id)) |script| {
-                        if (script.expect) return;
+                        if (script.kind == .expect) return;
                         return self.ignoredValue(e.span, ty, .discard_fix);
                     }
                 }
@@ -10394,8 +10460,6 @@ const Checker = struct {
         try self.recordEffect(.{ .effect = .@"error", .span = span, .message = message, .needs_result = needs_result, .note = note });
     }
 
-    /// Nested tests can name one source file directly. Other test selection
-    /// forms, tracing and profiling need tooling behavior zxsht lacks.
     fn nestedToolCommand(words: []const ast.Word) ?[]const u8 {
         if (words.len < 2) return null;
         const tool = literalWord(words[0]) orelse return null;
@@ -10408,7 +10472,6 @@ const Checker = struct {
         }
         const labels = [_][2][]const u8{
             .{ "test", "a nested `xsht test` command" },
-            .{ "trace", "a nested `xsht trace` command" },
             .{ "profile", "a nested `xsht profile` command" },
         };
         for (labels) |entry| if (std.mem.eql(u8, command, entry[0])) return entry[1];
@@ -12627,26 +12690,34 @@ const Checker = struct {
                     self.ctx.recovery_expected_failure = prior_expected_failure;
                     self.ctx.recovery_invalid_failure = prior_invalid_failure;
                 }
-                const block_value = try self.blockValue(body, .expression);
-                const value = if (!has_expected_result and block_value == .unit and body.stmts[body.stmts.len - 1].kind == .expr)
+                const tail_expression = if (body.stmts.len != 0 and body.stmts[body.stmts.len - 1].kind == .expr)
+                    body.stmts[body.stmts.len - 1].kind.expr
+                else
+                    null;
+                const tail = if (tail_expression) |expression| unparen(expression) else null;
+                const tail_error = if (tail) |expression|
+                    (expression.kind == .@"try" and isErrorConstructor(expression.kind.@"try")) or
+                        (isErrorConstructor(expression) and self.resultItem(self.resultItem(expected)) != null)
+                else
+                    false;
+                const block_value = try self.blockValueExpected(body, .expression, if (tail_error) self.resultItem(expected) else null);
+                const value = if (!has_expected_result and block_value == .unit and body.stmts.len != 0 and body.stmts[body.stmts.len - 1].kind == .expr)
                     (try self.liftImplicitUnitResult(body.stmts[body.stmts.len - 1].kind.expr)) orelse block_value
                 else
                     block_value;
                 if (self.ctx.recovery_invalid_failure) return .poison;
                 if (value == .poison) {
-                    const tail = if (body.stmts.len != 0) body.stmts[body.stmts.len - 1] else null;
-                    const any_tail = if (tail) |stmt| stmt.kind == .expr and self.propagated_any != null and std.meta.eql(stmt.kind.expr.span, self.propagated_any.?) else false;
+                    const any_tail = if (tail_expression) |expression| self.propagated_any != null and std.meta.eql(expression.span, self.propagated_any.?) else false;
                     if (!has_expected_result and any_tail) {
                         const message = "cannot infer try success type; annotate Result success type";
                         try self.err("check.try-success-type", message, e.span, message);
                     }
                     return .poison;
                 }
-                if (!has_expected_result and body.stmts.len != 0) {
-                    const tail = body.stmts[body.stmts.len - 1];
-                    if (tail.kind == .expr) {
-                        const expression = unparen(tail.kind.expr);
-                        if (expression.kind == .@"try" and self.facts.builtins[unparen(expression.kind.@"try").id] == .result_error) {
+                if (!has_expected_result) {
+                    if (tail) |expression| {
+                        const operand = if (expression.kind == .@"try") unparen(expression.kind.@"try") else expression;
+                        if (self.facts.builtins[operand.id] == .result_error) {
                             const message = "cannot infer try success type; annotate Result success type";
                             try self.err("check.try-success-type", message, e.span, message);
                             return .poison;
@@ -12667,6 +12738,8 @@ const Checker = struct {
                     const destination = self.facts.table.desc(context);
                     const source = self.facts.table.desc(value);
                     if (destination == .result and destination.result == .unit and source == .result and source.result == .unit) return context;
+                    if (body.stmts.len == 1 and tail != null and tail.?.kind == .call and
+                        context == value and destination == .typed_result and destination.typed_result.item == .unit) return context;
                     if (destination == .typed_result and !self.ctx.recovery_broad and self.ctx.recovery_failure == null and
                         self.facts.table.assignable(value, destination.typed_result.item)) return context;
                 }
@@ -12676,9 +12749,9 @@ const Checker = struct {
                     return try self.facts.table.typedResult(self.arena, value, failure);
                 };
                 if (value == .bool and expected != null and self.facts.table.desc(expected.?) == .result and self.facts.table.desc(expected.?).result == .unit) {
-                    const tail = body.stmts[body.stmts.len - 1];
-                    if (tail.kind == .expr) {
-                        try self.statementValue(tail.kind.expr, value, tail.spelling);
+                    const tail_statement = body.stmts[body.stmts.len - 1];
+                    if (tail_statement.kind == .expr) {
+                        try self.statementValue(tail_statement.kind.expr, value, tail_statement.spelling);
                         return .poison;
                     }
                 }
@@ -15976,6 +16049,8 @@ const Checker = struct {
                     return self.typedErrorConstructor(e, m, propagated, try host_net.family(&self.facts.table, self.arena));
                 if (std.mem.eql(u8, m.receiver.kind.name, "AssertionError"))
                     return self.typedErrorConstructor(e, m, propagated, try self.facts.table.assertionError(self.arena));
+                if (std.mem.eql(u8, m.receiver.kind.name, "ProcessError"))
+                    return self.unsupportedTypeExpr(e, "constructing a ProcessError");
                 if (std.mem.eql(u8, m.receiver.kind.name, "record") and std.mem.eql(u8, m.name, "require"))
                     return self.removedRecordRequire(e, m);
                 for (m.args) |arg| if (arg.kind == .spread) {
@@ -17063,7 +17138,22 @@ const Checker = struct {
         }
         if (m.named.len == 0 and self.removedMembershipMethod(receiver, m.name)) {
             const message = "standard membership method was removed; use `in` or `not in`";
-            try self.err("check.removed-membership", message, e.span, message);
+            const fix: ?diag.SourceEdit = if (self.ctx.statement_root == e.id and m.args.len == 1 and
+                (m.receiver.kind == .name or m.receiver.kind == .field) and
+                std.mem.indexOfScalar(u8, self.source.slice(e.span), '#') == null) switch (m.args[0].kind) {
+                .name, .string, .bytes, .int, .uint, .float, .boolean, .path, .field, .paren => .{
+                    .span = e.span,
+                    .replacement = try self.diags.fmt("{s} in {s}", .{ self.source.slice(m.args[0].span), self.source.slice(m.receiver.span) }),
+                },
+                else => null,
+            } else null;
+            try self.diags.add(.{
+                .code = "check.removed-membership",
+                .message = message,
+                .span = e.span,
+                .label = message,
+                .fix_edit = fix,
+            });
             for (m.args, 0..) |arg, index| {
                 const descriptor = self.facts.table.desc(receiver);
                 if (index == 0 and descriptor == .map) try self.checkArgAs(arg, descriptor.map.key) else _ = try self.checkExpr(arg);
@@ -18998,7 +19088,7 @@ const Checker = struct {
             try self.facts.test_timeouts.put(self.arena, e.id, args);
             return .unit;
         }
-        if (std.mem.eql(u8, module, "test") and (std.mem.eql(u8, m.name, "run_script") or std.mem.eql(u8, m.name, "run_xsh") or std.mem.eql(u8, m.name, "expect"))) {
+        if (std.mem.eql(u8, module, "test") and (std.mem.eql(u8, m.name, "run_script") or std.mem.eql(u8, m.name, "run_xsh") or std.mem.eql(u8, m.name, "run_xsht_trace") or std.mem.eql(u8, m.name, "expect"))) {
             return self.testScriptType(e, m, propagated);
         }
         if (std.mem.eql(u8, module, "test") and (std.mem.eql(u8, m.name, "temp_path") or std.mem.eql(u8, m.name, "temp_dir") or std.mem.eql(u8, m.name, "temp_file"))) {
@@ -19419,13 +19509,15 @@ const Checker = struct {
     /// `test.run_script(ctx, source[, args])`, `test.run_xsh(ctx, source)`
     /// and `test.expect(ctx, source, status:, stdout:, stderr:, args:,
     /// name:)`: a script run by the native test host in its own process.
-    /// `run_xsh`'s third argument is options for xsh itself, which zxsh has
-    /// none of yet.
+    /// `run_xsh`'s third argument is options for xsh itself.
     fn testScriptType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
         const expect = std.mem.eql(u8, m.name, "expect");
         const xsh = std.mem.eql(u8, m.name, "run_xsh");
+        const trace = std.mem.eql(u8, m.name, "run_xsht_trace");
         const names: []const []const u8 = if (expect)
             &.{ "ctx", "source", "status", "stderr", "stdout", "args", "env", "stdin", "name" }
+        else if (trace)
+            &.{ "ctx", "source", "trace_args", "script_args", "env", "stdin", "name" }
         else if (xsh)
             &.{ "ctx", "source", "xsh_args", "script_args", "env", "stdin", "name" }
         else
@@ -19472,10 +19564,8 @@ const Checker = struct {
                 } else if (std.mem.eql(u8, name, "script_args")) {
                     if (arg.kind == .list) self.list_expected = list_str;
                     try self.mismatch(span, list_str, try self.checkExpr(arg));
-                } else if (std.mem.eql(u8, name, "xsh_args")) {
-                    const before = self.diags.items.items.len;
+                } else if (std.mem.eql(u8, name, "xsh_args") or std.mem.eql(u8, name, "trace_args")) {
                     if (arg.kind == .list) try self.checkArgAs(arg, list_str) else try self.mismatch(span, list_str, try self.checkExpr(arg));
-                    if (self.diags.items.items.len == before and (arg.kind != .list or arg.kind.list.len != 0)) try self.unsupported(span, "`test.run_xsh` with `xsh_args:`");
                 } else if (std.mem.eql(u8, name, "stdout") or std.mem.eql(u8, name, "stderr")) {
                     if (arg.kind == .list) try self.checkArgAs(arg, list_str) else try self.mismatch(span, list_str, try self.checkExpr(arg));
                 } else {
@@ -19494,11 +19584,12 @@ const Checker = struct {
                 return .poison;
             }
         }
-        var plan: TestScript = .{ .expect = expect, .xsh = xsh, .ctx = values[0].?, .source = values[1].? };
+        var plan: TestScript = .{ .kind = if (expect) .expect else if (xsh) .run_xsh else if (trace) .run_xsht_trace else .run_script, .ctx = values[0].?, .source = values[1].? };
         if (expect) {
             plan.status = values[2]; plan.stderr = values[3]; plan.stdout = values[4];
             plan.args = values[5]; plan.env = values[6]; plan.stdin = values[7]; plan.name = values[8];
-        } else if (xsh) {
+        } else if (xsh or trace) {
+            plan.tool_args = values[2];
             plan.args = values[3]; plan.env = values[4]; plan.stdin = values[5]; plan.name = values[6];
         } else {
             plan.args = values[2]; plan.env = values[3]; plan.stdin = values[4]; plan.name = values[5];
@@ -19832,8 +19923,12 @@ const Checker = struct {
         }
         if (self.ctx.in_recovery) {
             if (inner.kind == .spawn or inner.kind == .wait or inner.kind == .call or inner.kind == .name or inner.kind == .method or operand.kind == .@"try" or operand.kind == .recovery) {
+                const constructor_context = if (expected) |item| if (isErrorConstructor(inner)) construct: {
+                    if (self.ctx.recovery_expected_failure) |failure| break :construct try self.facts.table.typedResult(self.arena, item, failure);
+                    break :construct try self.facts.table.result(self.arena, item);
+                } else null else null;
                 const ty = switch (inner.kind) {
-                    .spawn, .wait, .call, .name => try self.checkExpr(inner),
+                    .spawn, .wait, .call, .name => try self.checkExprExpected(inner, constructor_context),
                     .method => try self.recoveryMethodOperand(inner, e.span),
                     else => try self.groupedPropagationOperand(inner),
                 };
@@ -28628,6 +28723,10 @@ fn resultConstructor(e: *const ast.Expr) bool {
     if (value.kind != .call) return false;
     const callee = value.kind.call.callee;
     return std.mem.eql(u8, callee, "Ok") or std.mem.eql(u8, callee, "Err");
+}
+
+fn isErrorConstructor(e: *const ast.Expr) bool {
+    return e.kind == .call and std.mem.eql(u8, e.kind.call.callee, "Err");
 }
 
 fn isBroadResult(t: *const ast.TypeExpr) bool {

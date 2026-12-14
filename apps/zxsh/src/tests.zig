@@ -5996,6 +5996,19 @@ test "captured run pipelines stream bytes and collect all stage stderr" {
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "captured run pipelines accept NonEmpty argv splices" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let producer: NonEmpty[Path] = [p"/bin/echo", p"abc"]
+        \\let consumer: NonEmpty[Path] = [p"/bin/cat"]
+        \\let text = run.text @producer | run @consumer
+        \\assert text.trim() == "abc"
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "try runs proc calls and spawn argv splices before exit" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -8783,17 +8796,24 @@ test "test script helpers bind named and positional arguments" {
     try testing.expect(outcomes[1] == .passed);
 }
 
-test "test script helper rejects unsupported xsh options by name" {
+test "test script helper forwards xsh options on retained results" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "test t { |ctx| let r = test.run_xsh(ctx, \"\", xsh_args: [\"--check\"])? }\n", .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |r| {
-            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
-            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
-            try testing.expectEqualStrings("`test.run_xsh` with `xsh_args:` is not supported by zxsh yet", r.diagnostics[0].message);
-        },
-    }
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const candidate = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const outcomes = try runScriptTestsWithCandidate(arena,
+        \\test startup { |ctx|
+        \\  let r = test.run_xsh(ctx, "print unexpected", xsh_args: ["--startup"])
+        \\  let output = r?
+        \\  assert output.status == 0
+        \\  assert output.stdout == ""
+        \\}
+    , root, .fromSeconds(60), null, candidate);
+    try testing.expectEqual(@as(usize, 1), outcomes.len);
+    try testing.expect(outcomes[0] == .passed);
 }
 
 test "test script argv preserves Path bytes and text order" {
@@ -12070,7 +12090,7 @@ test "explicit-file nested xsht tests prepare while unsupported tooling forms ar
         .{ .source = "run xsht test \"--filter=f.xsh\"\n", .message = "a nested `xsht test` command is not supported by zxsh yet" },
         .{ .source = "run xsht test a.xsh b.xsh\n", .message = "a nested `xsht test` command is not supported by zxsh yet" },
         .{ .source = "let file = \"a.xsh\"\nrun xsht test $file\n", .message = "a nested `xsht test` command is not supported by zxsh yet" },
-        .{ .source = "run xsht trace --raw f.xsh\n", .message = "a nested `xsht trace` command is not supported by zxsh yet" },
+        .{ .source = "run xsht profile --json report.json f.xsh\n", .message = "a nested `xsht profile` command is not supported by zxsh yet" },
         .{ .source = "let out = run.text xsht profile f.xsh\n", .message = "a nested `xsht profile` command is not supported by zxsh yet" },
     };
     for (cases) |case| switch (try zxsh.prepare(arena, "t.xsh", case.source, .run)) {
@@ -12082,6 +12102,7 @@ test "explicit-file nested xsht tests prepare while unsupported tooling forms ar
     };
     for ([_][]const u8{
         "let out = run.capture --text xsht check f.xsh\n",
+        "run xsht trace --raw f.xsh\n",
         "let out = run.capture --text \"xsht\" test \"tests/example.xsh\"\n",
     }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
         .program => {},

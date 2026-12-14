@@ -1,0 +1,2 @@
+let common: List[Record] = []
+let files = common.push({path: p"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", kind: "binary"}).push({path: p"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", kind: "binary"}).push({path: p"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", kind: "binary"})
