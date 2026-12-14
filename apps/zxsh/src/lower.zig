@@ -7462,11 +7462,15 @@ const Lowerer = struct {
     fn copyIfValue(self: *Lowerer, dst: u32, original: u32, at: Span) Error!void {
         if (dst == ir.none) return;
         const dest_type = self.slots.items[dst];
+        const view = self.facts.table.view();
+        if (original != ir.none and view.isOptional(dest_type) and view.recordWidthFits(self.slots.items[original], view.present(dest_type))) {
+            try self.emit(.{ .op = .record_view, .a = dst, .b = original });
+            return;
+        }
         const source = if (original != ir.none and self.facts.table.view().recordUintConvertible(self.slots.items[original], dest_type))
             try self.convertRecordUint(original, dest_type, at, "value violates UInt constraint in Record")
         else
             original;
-        const view = self.facts.table.view();
         const item: ?ir.Type = switch (view.desc(dest_type)) {
             .result => |payload| payload,
             .typed_result => |result| result.item,

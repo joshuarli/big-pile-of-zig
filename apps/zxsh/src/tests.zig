@@ -11525,6 +11525,24 @@ test "inferred emptiness checks multiple container representations" {
     }
 }
 
+test "an inferred optional record join preserves wider branch fields" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure choose(present: Bool, narrow: Bool, value) {
+        \\  let row = if present { {item: value} } else { null }
+        \\  if narrow { row } else { {item: value, extra: 1} }
+        \\}
+        \\assert choose(false, true, "gone") == null
+        \\assert choose(true, true, "kept")?.item == "kept"
+        \\let wide = choose(false, false, 7)
+        \\assert wide?.item == 7
+        \\assert json.encode(wide)? == "{\"extra\":1,\"item\":7}"
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "inferred values in optional record fields retain deferred constraints" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
