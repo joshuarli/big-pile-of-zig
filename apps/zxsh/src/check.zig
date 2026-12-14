@@ -9193,7 +9193,7 @@ const Checker = struct {
                     .label = "earlier unguarded patterns cover every subject",
                 });
             };
-            if (!self.warn_unreachable_arms and constructed != null and (has_else or (!erased_result and ok_covered and err_covered) or (if (arm.constructor) |constructor| (if (constructor.side == .ok) ok_covered else err_covered) else false)))
+            if (!statement and !self.warn_unreachable_arms and constructed != null and (has_else or (!erased_result and ok_covered and err_covered) or (if (arm.constructor) |constructor| (if (constructor.side == .ok) ok_covered else err_covered) else false)))
                 return self.unsupportedTypeExpr(expression, "an unreachable match arm");
             try self.pushScope();
             defer self.popScope();
