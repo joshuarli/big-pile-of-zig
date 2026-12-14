@@ -389,6 +389,18 @@ test "a method call on a parenthesized command argument is rejected like XSH" {
     try testing.expectEqualStrings("a-b\n", inside.stdout);
 }
 
+test "a postfix question does not hide a proc command diagnostic" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source = "proc compile(src: Bytes) -> Result[Unit] { return Ok() }\ncompile (b\"x\") ?\n";
+    const result = try zxsh.prepare(state.allocator(), "t.xsh", source, .run);
+    try testing.expect(result == .rejected);
+    try testing.expectEqual(@as(usize, 1), result.rejected.diagnostics.len);
+    const diagnostic = result.rejected.diagnostics[0];
+    try testing.expectEqualStrings("check.proc-command-syntax", diagnostic.code);
+    try testing.expectEqualStrings("compile (b\"x\") ?", result.rejected.source.slice(diagnostic.span));
+}
+
 test "a captured run propagates after its final grouped argument" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
