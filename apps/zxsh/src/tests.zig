@@ -6268,6 +6268,27 @@ test "install honors named options and executable checks follow symlinks" {
     try runUnderAllocator(testing.allocator, program, 0);
 }
 
+test "Path.exists follows symlinks and returns false for absent targets and loops" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "path-exists.xsh",
+        \\tempdir dir {
+        \\  let target = fp"{dir}/target"
+        \\  let link = fp"{dir}/link"
+        \\  let cycle = fp"{dir}/loop"
+        \\  link.symlink(to: target)?
+        \\  cycle.symlink(to: cycle)?
+        \\  assert !link.exists()?
+        \\  assert !cycle.exists()?
+        \\  assert fs.stat(link, follow_symlinks: false)?.kind == "symlink"
+        \\  target.write("present")?
+        \\  assert link.exists()?
+        \\}?
+    , .run);
+    try testing.expect(program == .program);
+    try runUnderAllocator(testing.allocator, program, 0);
+}
+
 test "nested match arms complete the enclosing Result" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
