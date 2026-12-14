@@ -5637,7 +5637,7 @@ const Machine = struct {
         }
     }
 
-    fn contextAnnotations(self: *Machine, prior: ?*FailureAnnotations, base: usize) Error!?*FailureAnnotations {
+    fn contextAnnotations(self: *Machine, prior: ?*FailureAnnotations, base: usize) error{OutOfMemory}!?*FailureAnnotations {
         const old = if (prior) |value| value.contexts else &.{};
         var count: usize = old.len;
         for (self.cleanups.items[base..]) |cleanup| {

@@ -1583,6 +1583,7 @@ const Parser = struct {
         var variant_payloads: std.ArrayList([]const *ast.TypeExpr) = .empty;
         var has_payload = false;
         var wire_values: std.ArrayList([]const u8) = .empty;
+        var wire_expressions: std.ArrayList(*ast.Expr) = .empty;
         while (self.tok.tag != .rbrace) {
             if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this enum variant");
             for (variants.items) |earlier| if (std.mem.eql(u8, earlier, self.text(self.tok.span))) return self.fail("check.duplicate-name", "duplicate enum constructor name", self.tok.span, "duplicate enum constructor name");
@@ -1619,6 +1620,7 @@ const Parser = struct {
                 }
                 for (wire_values.items) |prior| if (std.mem.eql(u8, prior, wire.items)) return self.fail("check.enum-wire-mapping", "Str-backed enum wire strings must be unique", variant_start.join(value.span), "Str-backed enum wire strings must be unique");
                 try wire_values.append(self.arena, try wire.toOwnedSlice(self.arena));
+                try wire_expressions.append(self.arena, value);
             }
             self.skipNewlines();
             if (self.tok.tag == .comma) {
@@ -1631,7 +1633,7 @@ const Parser = struct {
         self.bracket_depth -= 1;
         self.advance();
         const value = try self.arena.create(ast.TypeExpr);
-        value.* = .{ .name = self.text(name), .span = start.join(end), .args = &.{}, .variants = try variants.toOwnedSlice(self.arena), .variant_spans = try variant_spans.toOwnedSlice(self.arena), .variant_payloads = if (has_payload) try variant_payloads.toOwnedSlice(self.arena) else null, .wire_values = if (backed) try wire_values.toOwnedSlice(self.arena) else null };
+        value.* = .{ .name = self.text(name), .span = start.join(end), .args = &.{}, .variants = try variants.toOwnedSlice(self.arena), .variant_spans = try variant_spans.toOwnedSlice(self.arena), .variant_payloads = if (has_payload) try variant_payloads.toOwnedSlice(self.arena) else null, .wire_values = if (backed) try wire_values.toOwnedSlice(self.arena) else null, .wire_expressions = try wire_expressions.toOwnedSlice(self.arena) };
         return self.newStmt(start.join(end), .{ .type_decl = .{ .name = self.text(name), .name_span = name, .value = value } });
     }
 
