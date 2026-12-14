@@ -4005,6 +4005,35 @@ test "run.bytes and run --timeout= prepare, and a refused part of run.bytes name
     }
 }
 
+test "Linux run validates cpumax and arguments before refusing the limit" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const allocator = state.allocator();
+    const invalid = try runCounted(allocator,
+        \\proc limit() [io] -> Int { print "cpu"; return 0 }
+        \\proc target() [io] -> Str { print "target"; return "true" }
+        \\run.capture --text --cpumax=limit() ${target()}
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), invalid.status);
+    try testing.expectEqualStrings("cpu\n", invalid.stdout);
+    try testing.expect(std.mem.indexOf(u8, invalid.stderr, "cpu_max must be positive") != null);
+
+    const empty = try runCounted(allocator,
+        \\proc target() [io] -> List[Str] { print "target"; return [] }
+        \\proc later() [io] -> Str { print "later"; return "late" }
+        \\run.capture --text --cpumax=100 @(target()) ${later()}
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), empty.status);
+    try testing.expectEqualStrings("target\n", empty.stdout);
+    try testing.expect(std.mem.indexOf(u8, empty.stderr, "spliced command is empty") != null);
+
+    const valid = try runCounted(allocator, "run --cpumax=100 /bin/echo launched\n", &.{});
+    try testing.expectEqual(@as(u8, 2), valid.status);
+    try testing.expectEqualStrings("", valid.stdout);
+    try testing.expect(std.mem.indexOf(u8, valid.stderr, "`--cpumax` on Linux is not supported by zxsh yet") != null);
+}
+
 test "run.stream --text prepares, and a refused part of it names the run" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
