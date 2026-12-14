@@ -7475,347 +7475,7 @@ const Checker = struct {
                     try self.mismatch(unparen(e).span, .unit, ty);
                 } else try self.statementValue(e, ty, stmt.spelling);
             },
-            .let => |l| {
-                if (l.pipeline_input) {
-                    const ty = try self.checkExpr(l.value);
-                    const desc = self.facts.table.desc(ty);
-                    if (desc == .result or desc == .typed_result or ty == .unit) return self.unsupported(l.value.span, "this value pipeline input");
-                    const ref = try self.declare(l.name.?, ty, false, l.name_span);
-                    try self.facts.bindings.put(self.arena, stmt, ref);
-                    return;
-                }
-                if (l.exported and self.scopes.items.len > 1) {
-                    const message = "declarations are allowed only at the top level of a script or module";
-                    return self.err("check.nested-declaration", message, stmt.span, message);
-                }
-                if (l.exported and l.fields != null) return self.err("check.export-destructure", "destructured exports are not supported", stmt.span, "destructured exports are not supported");
-                if (l.constant) return self.checkConstant(stmt);
-                if (l.name == null and l.fields == null and l.ty == null and try self.discardEmptyMap(l.value)) return;
-                if (!l.mutable and l.ty == null and l.fields == null) if (self.envTypedNamespace(l.value)) |namespace| {
-                    const message = try self.diags.fmt("standard module `env` has no function `{s}`", .{namespace});
-                    try self.err("check.module-member", message, l.value.kind.field.target.span, "standard module members are functions, not values");
-                    if (self.ctx.kind == .pure) try self.refusePureEnvLookup(l.value.span);
-                    if (l.name) |name| _ = try self.declare(name, .poison, false, l.name_span);
-                    return;
-                };
-                if (try self.bindCallableAlias(stmt)) return;
-                if (try self.bindPolyCallable(stmt)) return;
-                const saved_stream_annotation = self.stream_annotation;
-                defer self.stream_annotation = saved_stream_annotation;
-                self.stream_annotation = self.ctx.kind == .entry and !l.mutable and !l.exported and l.name != null and l.fields == null and
-                    if (l.ty) |annotation| streamResultAnnotation(annotation) else false;
-                const in_proc = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .proc or self.facts.funcs[index].decl.kind == .@"test" else false;
-                const any_annotation = if (l.ty) |annotation| annotation.module == null and !annotation.optional and annotation.args.len == 0 and annotation.record == null and std.mem.eql(u8, annotation.name, "Any") and try self.resolveType(annotation) == .any else false;
-                const can_bind_stream = (in_proc or (self.ctx.kind == .entry and !l.mutable)) and !l.exported and l.fields == null and (l.ty == null or (any_annotation and !l.mutable and l.name != null));
-                const initializer = unparen(l.value);
-                const stream_alias: ?Binding = alias: {
-                    if (!can_bind_stream or l.mutable or l.name == null or initializer.kind != .name) break :alias null;
-                    const source = self.lookup(initializer.kind.name) orelse break :alias null;
-                    if (source.ref != .local or source.mutable or self.facts.table.desc(source.ty) != .stream) break :alias null;
-                    break :alias source;
-                };
-                if (can_bind_stream and (l.value.kind == .call or l.value.kind == .method)) {
-                    if (self.namedStreamProducer(l.value)) |_| {
-                        const item = try self.forItemType(null, l.value.id, l.value);
-                        if (item == .poison) {
-                            if (l.name) |name| _ = try self.declare(name, .poison, false, stmt.span);
-                            return;
-                        }
-                        const stream = self.facts.collected_streams.fetchRemove(l.value.id).?.value;
-                        if (l.mutable) {
-                            const producer = self.facts.funcs[stream.function];
-                            for (producer.sites.items) |site| if (site == .call) return self.unsupported(l.value.span, "a mutable stream writer with inferred effects");
-                        }
-                        if (l.ty != null) {
-                            const cursor: Ref = .{ .local = try self.newLocal(stream.cursor) };
-                            try self.facts.bindings.put(self.arena, stmt, cursor);
-                            try self.facts.stream_bindings.put(self.arena, stmt, stream);
-                            try self.facts.any_stream_bindings.put(self.arena, stmt, try self.declare(l.name.?, .any, false, stmt.span));
-                            return;
-                        }
-                        if (l.name) |name| {
-                            const ref = if (self.ctx.kind == .entry) blk: {
-                                try self.checkBindingName(name, stmt.span);
-                                const local: Ref = .{ .local = try self.newLocal(stream.cursor) };
-                                try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = name, .ref = local, .ty = stream.cursor, .mutable = false, .entry_stream = true, .declaration_span = stmt.span });
-                                break :blk local;
-                            } else try self.declare(name, stream.cursor, l.mutable, stmt.span);
-                            const producer = self.facts.funcs[stream.function];
-                            if ((producer.declared orelse producer.effects).contains(.@"error")) self.mutableBindingInScope(name).?.stream_may_fail = true;
-                            try self.facts.bindings.put(self.arena, stmt, ref);
-                        }
-                        try self.facts.stream_bindings.put(self.arena, stmt, stream);
-                        return;
-                    }
-                }
-                if (l.ty) |annotation| {
-                    const namespace = if (annotation.module) |alias| blk: {
-                        const binding = self.lookup(alias) orelse break :blk null;
-                        break :blk if (binding.ref == .module and binding.contract == null) binding.ref.module else null;
-                    } else self.module;
-                    if (namespace) |module| if (self.module_types[module].get(annotation.name)) |index| {
-                        const syntax = self.type_decls.items[index].stmt.kind.type_decl.value;
-                        if (syntax.module_contract != null and l.value.kind == .name) {
-                            if (annotation.module != null and !self.type_decls.items[index].exported) {
-                                try self.err("check.unknown-type", "unknown exported type", annotation.span, "unknown exported type");
-                                return;
-                            }
-                            if (annotation.optional or annotation.args.len != 0) return self.unsupported(annotation.span, "this module type");
-                            const actual = self.lookup(l.value.kind.name);
-                            if (actual != null and actual.?.ref == .module) {
-                                _ = try self.resolveDecl(index, annotation.span);
-                                try self.bindStaticContract(stmt, index, actual.?);
-                                return;
-                            }
-                        }
-                    };
-                }
-                // A list literal takes its type from the annotation, so an
-                // empty one has a type.
-                const constructor = resultConstructor(l.value) and l.ty != null and
-                    std.mem.eql(u8, l.ty.?.name, "Result") and (l.ty.?.args.len == 1 or l.ty.?.args.len == 2);
-                const context_call = unparen(l.value).kind == .call and l.ty != null and l.ty.?.module == null and
-                    std.mem.eql(u8, l.ty.?.name, "List") and l.ty.?.args.len == 1 and l.ty.?.args[0].optional;
-                var resolved_annotation: ?Type = null;
-                const pure_context = if (l.ty) |annotation| blk: {
-                    const value = unparen(l.value);
-                    if ((value.kind != .name and value.kind != .field) or self.callableAliasTarget(value) == null) break :blk false;
-                    const wanted = try self.resolveType(annotation);
-                    resolved_annotation = wanted;
-                    const present = self.facts.table.view().present(wanted);
-                    break :blk present == .pure_handle or present == .proc_handle or self.facts.table.desc(present) == .callable;
-                } else false;
-                const result_context = switch (initializer.kind) {
-                    .method => |method| std.mem.eql(u8, method.name, "context") or std.mem.eql(u8, method.name, "get") or
-                        (method.args.len == 0 and method.named.len == 0 and ast.SchemaPolicy.fromMethod(method.name) != null),
-                    else => false,
-                };
-                const arithmetic_context = l.ty != null and initializer.kind == .binary and isArithmeticOperator(initializer.kind.binary.op);
-                const record_literal = initializer.kind == .record or initializer.kind == .record_spread;
-                const record_literal_context = if (l.ty != null and record_literal) blk: {
-                    const wanted = resolved_annotation orelse try self.resolveType(l.ty.?);
-                    resolved_annotation = wanted;
-                    break :blk opaqueRecordLiteralMessage(wanted) != null or (initializer.kind == .record_spread and
-                        (self.facts.table.view().isRecord(wanted) or self.facts.table.desc(wanted) == .map));
-                } else false;
-                const context_value = pure_context or context_call or result_context or arithmetic_context or record_literal_context or l.value.kind == .if_expr or l.value.kind == .block or unparen(l.value).kind == .if_let_expr or
-                    unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .scalar_match or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays or setExpression(l.value) or freshListPush(l.value) or freshMapSet(l.value) or emptyMapValue(l.value);
-                var empty_set = false;
-                var early: ?Type = if (l.ty != null and (constructor or context_value or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .variant_payload or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) resolved_annotation orelse try self.resolveType(l.ty.?) else null;
-                if (self.ctx.sorted_initializer != null and self.ctx.sorted_initializer.?.binding == stmt) {
-                    early = self.ctx.sorted_initializer.?.list;
-                } else if (l.ty == null and l.name == null and l.fields == null and l.value.kind == .list and l.value.kind.list.len == 0) {
-                    early = try self.listOf(.any);
-                } else if (l.ty == null and l.name != null and l.value.kind == .list and l.value.kind.list.len == 0) {
-                    if (self.ctx.func) |function| {
-                        const info = &self.facts.funcs[function];
-                        if (info.signature == .active or l.mutable) {
-                            const item = try self.solver.fresh(l.value.span);
-                            try info.empty_collection_initializers.append(self.arena, .{ .item = item, .span = l.value.span });
-                            early = try self.listOf(item);
-                        }
-                    }
-                } else if (l.ty == null and l.name != null and l.mutable and setConstructor(l.value) == .empty and self.lookup("set") == null and !self.module_types[self.module].contains("set")) {
-                    if (self.ctx.func) |function| if (!self.ctx.in_default) {
-                        const set = try self.facts.table.set(self.arena, try self.solver.fresh(l.value.span));
-                        try self.facts.funcs[function].empty_collection_initializers.append(self.arena, .{ .item = set, .span = l.value.span });
-                        early = set;
-                        empty_set = true;
-                    };
-                }
-                if (l.ty == null and l.name != null) switch (l.value.kind) {
-                    .method => try self.inferEmptyMapInitializer(l.value, null),
-                    .record => |fields| for (fields) |field| try self.inferEmptyMapInitializer(field.value, l.value.span),
-                    else => {},
-                };
-                if (l.ty) |annotation| try self.provideSchemaContext(l.value, try self.annotationContext(annotation, self.module));
-                if (l.ty == null and early == null) early = try self.selectedCallable(l.value);
-                self.list_expected = if (context_value and !empty_set) null else early;
-                if (l.value.kind == .variant or l.value.kind == .variant_payload) self.variant_expected = early;
-                const diagnostics_start = self.diags.items.items.len;
-                const inference_start = self.inference_conflicts.items.len;
-                const record_expected = if (early) |expected| self.facts.table.view().present(expected) else Type.poison;
-                const aggregate_initializer = self.aggregate_initializer;
-                if (l.ty == null and l.name != null and (l.value.kind == .record or l.value.kind == .list) and freshEmptyListWithin(l.value, null)) self.aggregate_initializer = l.value;
-                var ty = if (l.value.kind == .record and early != null and (self.facts.table.view().isRecord(record_expected) or early.? == .erased_record or self.facts.table.desc(early.?) == .map)) blk: {
-                    self.list_expected = null;
-                    const found = try self.checkArgType(l.value, if (self.facts.table.view().isRecord(record_expected)) record_expected else early.?, .expression);
-                    break :blk if (l.fields != null) found else self.facts.types[l.value.id];
-                } else value: {
-                    const expected = if (stream_alias) |source| source.ty else if (constructor or context_value) early else null;
-                    break :value try self.checkBoundValue(l.value, expected);
-                };
-                self.aggregate_initializer = aggregate_initializer;
-                if (ty == .poison and l.ty == null and l.name != null and
-                    initializer.kind == .field and initializer.kind.field.target.kind == .field and
-                    self.diags.items.items.len == diagnostics_start + 1)
-                {
-                    const diagnostic = self.diags.items.items[diagnostics_start];
-                    if (std.mem.eql(u8, diagnostic.code, "check.module-member")) try self.diags.add(diagnostic);
-                }
-                if (l.ty == null and l.value.kind == .call) {
-                    if (self.facts.generic_calls.get(l.value.id)) |call| {
-                        const callee = self.facts.funcs[call.callee];
-                        if (callee.ambiguous_lines) |origin| {
-                            if (callee.decl.ret == null and self.solver.occurs(origin.receiver, callee.ret)) {
-                                try self.diags.add(.{
-                                    .code = "check.local-inference",
-                                    .message = "material type needs an annotation",
-                                    .span = l.value.span,
-                                    .label = "no unique concrete type is established for this value",
-                                    .secondary = try self.arena.dupe(diag.Secondary, &.{.{ .span = origin.span, .label = "type inference started here" }}),
-                                });
-                            }
-                        }
-                    }
-                }
-                const materialized = l.value.materializedSource();
-                const unproduced_pipeline_list = if (self.facts.map_pipelines.get(materialized.id)) |pipeline|
-                    pipeline.mode == .complete and materialized.kind.pipeline.suffix != .count
-                else
-                    false;
-                if (ty == .poison and early == .erased_record) return;
-                if (l.ty == null and l.fields == null and l.name != null and !std.mem.eql(u8, l.name.?, "_") and
-                    (initializer.kind != .call or resultConstructor(l.value)) and initializer.kind != .method and self.facts.table.exceedsTypeSize(ty))
-                {
-                    try self.reportUnpublishableInference(stmt.span);
-                    ty = .poison;
-                }
-                const binding_source_type = ty;
-                if (l.ty) |annotation| {
-                    const declared = early orelse resolved_annotation orelse try self.resolveType(annotation);
-                    if (unproduced_pipeline_list and declared != .poison and declared != .any and !self.isList(declared)) {
-                        const label = try self.diags.fmt("expected {s}, found List[<unknown>]", .{try self.typeName(declared)});
-                        try self.err("check.type-mismatch", "type mismatch", l.value.span, label);
-                        return;
-                    }
-                    const declared_desc = self.facts.table.desc(declared);
-                    if (ty == .unit and declared_desc == .result and declared_desc.result == .unit) {
-                        ty = (try self.liftImplicitUnitResult(l.value)) orelse ty;
-                    }
-                    ty = try self.pathLiteralAs(l.value, ty, declared);
-                    const found_result = self.facts.table.desc(ty);
-                    if (declared_desc == .typed_result and found_result == .result and
-                        declared_desc.typed_result.item == found_result.result and
-                        try self.reportFreshCopiedResultAnnotation(l.value, declared_desc.typed_result.failure)) return;
-                    if (annotation.module == null and annotation.args.len != 0 and self.facts.table.view().isRecord(declared) and self.facts.table.view().isRecord(ty) and !self.facts.table.assignable(ty, declared)) {
-                        if (self.module_types[self.module].get(annotation.name)) |index| {
-                            if (self.type_decls.items[index].stmt.kind.type_decl.value.record) |fields| for (fields) |field| {
-                                if (field.default != null) {
-                                    if (try self.genericOrigin(annotation)) |expected| if (try self.expressionOrigin(l.value)) |found| {
-                                        const label = try self.diags.fmt("expected {s}, found {s}", .{ try self.genericOriginName(expected), try self.genericOriginName(found) });
-                                        try self.diags.add(.{ .code = "check.type-mismatch", .message = "type mismatch", .span = l.value.span, .label = label });
-                                        return;
-                                    };
-                                    try self.unsupported(l.value.span, "a mismatch between generic record applications");
-                                    return;
-                                }
-                            };
-                        }
-                    }
-                    if (self.facts.builtins[unparen(l.value).id] == .construct and self.facts.table.view().recordWidthFits(ty, self.facts.table.view().present(declared))) {
-                        const message = "expected Record, found Record";
-                        try self.err("check.type-mismatch", message, l.value.span, message);
-                        if (l.name) |name| _ = try self.declare(name, declared, l.mutable, stmt.span);
-                        return;
-                    }
-                    if (self.facts.table.isOpen(ty)) {
-                        if (self.facts.table.view().isOptional(declared)) {
-                            if (!try self.recordNullableStore(.{ .destination = declared, .value = ty, .span = l.value.span, .kind = .nullable_local })) {
-                                try self.unsupported(l.value.span, "an inferred value in nullable storage");
-                            }
-                        } else if (!try self.refineGuardedField(l.value, ty, declared) and (declared != .uint or !try self.recordUnsignedStore(ty, l.value.span))) {
-                            try self.unifyTypes(declared, ty, l.value.span);
-                        }
-                    } else if (!(self.facts.table.view().present(declared) == .uint and ty == .int) and !self.facts.table.view().recordUintConvertible(ty, declared) and !self.facts.table.view().recordWidthFits(ty, self.facts.table.view().present(declared))) {
-                        const failed_nominal_inference = self.facts.table.view().nominal(declared) != null and for (self.inference_conflicts.items[inference_start..]) |conflict| {
-                            if (conflict.start >= l.value.span.start and conflict.end <= l.value.span.end) break true;
-                        } else false;
-                        // A destructured record literal was already checked against
-                        // the annotation, which reported its mismatch.
-                        const reported_by_literal = l.fields != null and l.value.kind == .record and self.diags.items.items.len != diagnostics_start;
-                        if (!failed_nominal_inference and !reported_by_literal) {
-                            const at = valueBlockMismatchSpan(l.value);
-                            const value = unparen(l.value);
-                            const binding = if (value.kind == .name) self.lookup(value.kind.name) else null;
-                            if (!self.facts.table.assignable(ty, declared) and binding != null and
-                                self.solver.earlyAnnotationConflict(binding.?.ty, declared))
-                            {
-                                try self.refuseEarlyFixConflict(at);
-                            } else {
-                                if (self.facts.host_calls.get(value.id) == .fs_sync and !self.isResultType(declared)) try self.mismatch(at, declared, .unit);
-                                try self.mismatch(at, declared, ty);
-                            }
-                        }
-                    }
-                    ty = declared;
-                    self.facts.types[l.value.id] = try self.solver.substitute(self.facts.types[l.value.id], &.{}, &.{});
-                }
-                if (l.fields) |fields| {
-                    if (self.facts.table.isOpen(ty)) return self.unsupported(l.value.span, "destructuring an inferred type");
-                    const binding_type = if (self.diags.items.items.len != diagnostics_start) binding_source_type else ty;
-                    try self.checkBindingFields(fields, binding_type, stmt.span);
-                    try self.facts.binding_record_types.put(self.arena, stmt, binding_type);
-                    try self.declareBindingFields(fields, l.mutable, self.missingCollectionContract(l.value));
-                    return;
-                }
-                if (l.exported and self.facts.table.isOpen(ty)) {
-                    try self.requireClosedExport(stmt, l.value, ty);
-                    ty = .poison;
-                }
-                var inferred_nullable_payload: ?Type = null;
-                if (ty == .null and l.ty == null and l.mutable and l.name != null and self.ctx.func != null) {
-                    const payload = try self.solver.fresh(l.value.span);
-                    inferred_nullable_payload = payload;
-                    ty = try self.facts.table.optional(self.arena, payload);
-                    try self.facts.funcs[self.ctx.func.?].empty_collection_initializers.append(self.arena, .{ .item = payload, .span = l.value.span });
-                }
-                if (ty == .null and (l.mutable or l.fields != null)) try self.unsupported(l.value.span, "a binding whose only value is `null`");
-                if (l.name) |name| {
-                    const nonempty_list = !l.mutable and self.isList(ty) and self.knownNonemptyList(l.value);
-                    var proofs: std.ArrayList(Narrowing) = .empty;
-                    var false_proofs: std.ArrayList(Narrowing) = .empty;
-                    if (!l.mutable and ty == .bool) {
-                        try self.factsOf(l.value, true, &proofs);
-                        try self.factsOf(l.value, false, &false_proofs);
-                    }
-                    const entry_stream = self.ctx.kind == .entry and !l.mutable and self.typeContainsStream(ty, 0);
-                    const binding_span = self.terminatedStatementSpan(stmt.span);
-                    const process_error = !l.mutable and self.fromProcessRun(l.value);
-                    const ref = if (entry_stream) blk: {
-                        try self.checkBindingName(name, binding_span);
-                        const local: Ref = .{ .local = try self.newLocal(ty) };
-                        try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = name, .ref = local, .ty = ty, .mutable = false, .entry_stream = true, .declaration_span = binding_span });
-                        break :blk local;
-                    } else try self.declare(name, if (unproduced_pipeline_list and ty == .poison) .unit else ty, l.mutable, binding_span);
-                    try self.facts.bindings.put(self.arena, stmt, ref);
-                    const scope = &self.scopes.items[self.scopes.items.len - 1];
-                    const binding = &scope.items[scope.items.len - 1];
-                    binding.inferred_nullable_payload = inferred_nullable_payload;
-                    binding.process_error = process_error;
-                    if (stream_alias) |source| {
-                        binding.stream_may_fail = source.stream_may_fail or if (self.ctx.func) |function|
-                            source.ref.local < self.facts.funcs[function].params.len
-                        else
-                            false;
-                    }
-                    binding.known_nonerror_scalar = !l.mutable and self.knownNonerrorScalar(l.value);
-                    binding.unknown = l.ty == null and self.unknown_expressions.contains(unparen(l.value).id);
-                    binding.unproduced_pipeline_list = unproduced_pipeline_list and l.ty == null;
-                    binding.nonempty_list = nonempty_list;
-                    if (self.facts.table.desc(ty) == .nonempty and unparen(l.value).kind == .name) {
-                        if (self.lookup(unparen(l.value).kind.name)) |source| binding.nonempty_from_mutable = source.mutable or source.nonempty_from_mutable;
-                    }
-                    binding.missing_collection_contract = l.ty == null and !l.mutable and self.missingCollectionContract(l.value);
-                    binding.exported = l.exported;
-                    binding.generic_origin = if (l.ty) |annotation| try self.genericOrigin(annotation) else try self.expressionOrigin(l.value);
-                    binding.inferred_method_result = self.inferredMethodResult(l.value);
-                    if (!l.mutable and ty == .bool) {
-                        binding.proofs = try proofs.toOwnedSlice(self.arena);
-                        binding.false_proofs = try false_proofs.toOwnedSlice(self.arena);
-                    }
-                }
-            },
+            .let => try self.checkLet(stmt),
             .env_assign => |a| {
                 const at = self.terminatedStatementSpan(stmt.span);
                 try self.requireEffect(.env, at, "environment assignment requires the `env` effect");
@@ -7848,223 +7508,7 @@ const Checker = struct {
                     try self.err("check.env-value", message, a.value.span, message);
                 }
             },
-            .assign => |a| {
-                if (self.ctx.within_scope) |start| if (self.bindingInScopeFrom(a.name, start) == null and try self.withinStreamValue(a.value)) {
-                    const message = "a live producer or host handle cannot escape through an outer assignment";
-                    return self.err("check.context-scope-escape", message, a.value.span, message);
-                };
-                if (self.ctx.parallel_scope) |start| {
-                    if (self.bindingInScopeFrom(a.name, start) == null and self.bindingInScope(a.name) != null) {
-                        const message = try self.diags.fmt("a `par-map` callback cannot assign to `{s}`, which is declared outside it: each worker runs on its own copy, so the write would be lost", .{a.name});
-                        return self.err("check.par-map-captured-write", message, self.terminatedStatementSpan(stmt.span), message);
-                    }
-                }
-                if (self.ctx.pure_callback_scope) |start| {
-                    if (self.bindingInScopeFrom(a.name, start) == null) {
-                        if (self.bindingInScope(a.name)) |binding| if (binding.ref == .local and binding.mutable) {
-                            const message = "pure functions can assign only to local `var` bindings declared inside the same pure function";
-                            try self.err("check.pure-assignment", message, self.terminatedStatementSpan(stmt.span), message);
-                        };
-                    }
-                }
-                if (a.target) |target| {
-                    try self.checkPlaceAssignment(stmt, a.name, target, a.op, a.value);
-                    return;
-                }
-                if (self.lookup(a.name)) |binding| if (binding.mutable and binding.ref == .local and self.facts.table.desc(binding.ty) == .stream) {
-                    if (a.op != .set or self.ctx.loops != 0) return self.unsupported(stmt.span, "this mutable stream assignment");
-                    if (unparen(a.value).kind == .name) {
-                        const source = self.lookup(unparen(a.value).kind.name) orelse return self.unsupported(a.value.span, "this mutable stream writer");
-                        const function = self.ctx.func orelse return self.unsupported(a.value.span, "this mutable stream writer");
-                        if (source.ref != .local or source.ref.local >= self.facts.funcs[function].params.len or self.facts.table.desc(source.ty) != .stream) return self.unsupported(a.value.span, "this mutable stream writer");
-                        _ = try self.checkExprExpected(a.value, binding.ty);
-                        try self.mismatch(a.value.span, binding.ty, source.ty);
-                        self.mutableBindingInScope(a.name).?.stream_may_fail = true;
-                        try self.facts.bindings.put(self.arena, stmt, binding.ref);
-                        return;
-                    }
-                    if (binding.stream_may_fail) return self.unsupported(a.value.span, "replacing a potentially fallible mutable stream");
-                    const function = self.namedStreamProducer(a.value) orelse return self.unsupported(a.value.span, "this mutable stream writer");
-                    const stream = (try self.checkNamedStream(function, a.value, .value_pipeline)) orelse return;
-                    const producer = self.facts.funcs[function];
-                    for (producer.sites.items) |site| if (site == .call) return self.unsupported(a.value.span, "a mutable stream writer with inferred effects");
-                    if ((producer.declared orelse producer.effects).contains(.@"error")) self.mutableBindingInScope(a.name).?.stream_may_fail = true;
-                    try self.mismatch(a.value.span, binding.ty, stream.cursor);
-                    try self.facts.bindings.put(self.arena, stmt, binding.ref);
-                    try self.facts.stream_bindings.put(self.arena, stmt, stream);
-                    return;
-                };
-                var binding = self.lookup(a.name) orelse {
-                    try self.undeclaredAssignment(stmt.span, a.name, a.op == .set);
-                    if (a.op == .set) {
-                        const recovered = try self.checkExpr(a.value);
-                        _ = try self.declare(a.name, recovered, true, stmt.span);
-                    }
-                    return;
-                };
-                const target_type: ?Type = binding.ty;
-                var expected: ?Type = null;
-                if (target_type) |ty| {
-                    if (a.op != .set and self.facts.table.desc(ty) == .nonempty) return self.unsupported(stmt.span, "a compound assignment to NonEmpty");
-                    if (a.value.kind == .list or unparen(a.value).kind == .collect) {
-                        self.list_expected = if ((a.op == .add or a.op == .set) and self.isList(ty)) try self.solver.substitute(ty, &.{}, &.{}) else ty;
-                    }
-                    const kind = unparen(a.value).kind;
-                    if (a.op == .set and self.isResultType(ty) and contextualResultConstructor(a.value)) expected = ty;
-                    if (a.op == .set and (kind == .scalar_match or (kind == .record_spread and self.facts.table.view().isRecord(ty)) or (kind == .if_expr and (self.isList(ty) or self.facts.table.view().isRecord(ty))) or self.facts.table.desc(self.facts.table.view().present(ty)) == .callable)) expected = ty;
-                }
-                const saved_accumulator_operand = self.integer_accumulator_operand;
-                defer self.integer_accumulator_operand = saved_accumulator_operand;
-                if (a.op != .set and target_type == .int) self.integer_accumulator_operand = unparen(a.value).id;
-                var value_ty = if (a.op == .set and a.value.kind == .record and target_type != null and self.facts.table.view().isRecord(target_type.?)) blk: {
-                    const declared = target_type.?;
-                    const resolved = try self.solver.substitute(declared, &.{}, &.{});
-                    if (declared != resolved and !self.facts.table.isOpen(resolved)) {
-                        // Check fields against their established types, then report any
-                        // record-level conflict with its original inference sites.
-                        const found = try self.checkArgType(a.value, resolved, .inferred_record_store);
-                        if (!self.facts.table.view().recordUintConvertible(found, resolved)) {
-                            try self.unifyTypes(declared, found, a.value.span);
-                        }
-                        break :blk resolved;
-                    }
-                    try self.checkArgAs(a.value, declared);
-                    break :blk self.facts.types[a.value.id];
-                } else if (a.op == .set and a.value.kind == .record and target_type != null and self.facts.table.desc(target_type.?) == .map) blk: {
-                    try self.checkArgAs(a.value, target_type.?);
-                    break :blk self.facts.types[a.value.id];
-                } else if (a.op == .set) try self.checkBoundValue(a.value, expected) else try self.checkExprExpected(a.value, expected);
-                if (binding.inferred_nullable_payload) |payload| {
-                    if (a.op != .set) {
-                        const ty = try self.solver.substitute(binding.ty, &.{}, &.{});
-                        return self.rejectCompoundAssignment(stmt.span, a.op, ty);
-                    }
-                    if (value_ty != .null) {
-                        const value = self.facts.table.view().present(value_ty);
-                        if (value == .unit or (self.facts.table.isOpen(value) and self.facts.table.desc(value) != .variable)) return self.unsupported(a.value.span, "this inferred nullable assignment");
-                        if (self.solver.resolve(payload) == .rel_path and value == .path) {
-                            if (self.localAlreadyRead(binding.ref)) return self.unsupported(a.value.span, "widening an inferred relative path after it was read");
-                            self.solver.widen(payload, .path);
-                        }
-                        if (!(self.solver.resolve(payload) == .path and value == .rel_path)) {
-                            const reported = self.diags.items.items.len;
-                            try self.unifyTypes(payload, value, a.value.span);
-                            // The disagreement is the one diagnostic for this store.
-                            if (self.diags.items.items.len != reported) return;
-                        }
-                    }
-                }
-                binding.ty = try self.solver.substitute(binding.ty, &.{}, &.{});
-                if (!binding.mutable) {
-                    const message = try self.diags.fmt("cannot assign to `{s}`: it is not a `var`; declare with `var` to allow reassignment", .{a.name});
-                    return self.err("check.assign-let", message, stmt.span, message);
-                }
-                if (a.op != .set and binding.ty == .int and self.facts.table.desc(value_ty) == .variable) {
-                    if (try self.refineGuardedField(a.value, value_ty, .int)) {
-                        value_ty = .int;
-                    } else {
-                        try self.unifyTypes(.int, value_ty, a.value.span);
-                        value_ty = try self.solver.substitute(value_ty, &.{}, &.{});
-                    }
-                }
-                if (a.op == .set and value_ty == .null and binding.ref == .local and binding.mutable and self.facts.table.isOpen(binding.ty) and self.facts.table.view().isOptional(binding.ty)) {
-                    self.invalidate(binding.ref);
-                    try self.capture(binding.ref);
-                    try self.facts.bindings.put(self.arena, stmt, binding.ref);
-                    return;
-                }
-                if (self.facts.table.isOpen(binding.ty) or self.facts.table.isOpen(value_ty)) {
-                    if (a.op == .set and binding.ref == .local and self.facts.table.view().isOptional(binding.ty) and
-                        try self.recordNullableStore(.{ .destination = binding.ty, .value = value_ty, .span = a.value.span, .kind = .nullable_local }))
-                    {
-                        self.invalidate(binding.ref);
-                        try self.facts.bindings.put(self.arena, stmt, binding.ref);
-                        return;
-                    }
-                    const updated = unparen(a.value);
-                    if (a.op == .set and binding.ref == .local and updated.kind == .record_spread and value_ty == binding.ty and updated.kind.record_spread.len != 0 and updated.kind.record_spread[0] == .spread) {
-                        const source = unparen(updated.kind.record_spread[0].spread.value);
-                        if (source.kind == .name and std.meta.eql(self.facts.refs[source.id], binding.ref)) {
-                            self.invalidate(binding.ref);
-                            try self.facts.bindings.put(self.arena, stmt, binding.ref);
-                            return;
-                        }
-                    }
-                    if (a.op == .set and updated.kind == .method and value_ty == binding.ty and self.facts.inferred_methods.get(updated.id) == .list_push) {
-                        const source = unparen(updated.kind.method.receiver);
-                        if (source.kind == .name and std.meta.eql(self.facts.refs[source.id], binding.ref)) {
-                            self.invalidate(binding.ref);
-                            try self.facts.bindings.put(self.arena, stmt, binding.ref);
-                            return;
-                        }
-                    }
-                    if (a.op == .set and try self.checkCopiedStore(stmt, binding, value_ty)) return;
-                    const list_append = a.op == .add and binding.ref == .local and self.isList(value_ty) and
-                        (self.facts.table.desc(binding.ty) == .variable or self.isList(binding.ty));
-                    const same_item = if (a.op == .set and binding.ref == .local and !try self.inferredPresence(a.value)) item: {
-                        if (self.solver.resolve(binding.ty) == self.solver.resolve(value_ty)) break :item true;
-                        const function = self.ctx.func orelse break :item false;
-                        const info = &self.facts.funcs[function];
-                        break :item info.signature == .active and self.sameIndexedLoopItem(info, binding.ty, value_ty);
-                    } else false;
-                    const set_replacement = a.op == .set and binding.ref == .local and self.facts.table.desc(binding.ty) == .set and self.facts.table.desc(value_ty) == .set;
-                    const list_replacement = a.op == .set and binding.ref == .local and self.isList(binding.ty) and self.isList(value_ty);
-                    const closed_target = a.op == .set and binding.ref == .local and !self.facts.table.isOpen(binding.ty) and
-                        !self.facts.table.view().isOptional(binding.ty) and self.facts.table.desc(self.solver.resolve(value_ty)) == .variable and
-                        self.declaredSignature();
-                    if (!list_append and !same_item and !set_replacement and !list_replacement and !closed_target) {
-                        self.invalidate(binding.ref);
-                        return self.unsupported(stmt.span, "a var store involving an inferred type");
-                    }
-
-                    const before = self.diags.items.items.len;
-                    try self.unifyTypes(binding.ty, value_ty, a.value.span);
-                    if (self.diags.items.items.len != before) return;
-                    binding.ty = try self.solver.substitute(binding.ty, &.{}, &.{});
-                    value_ty = try self.solver.substitute(value_ty, &.{}, &.{});
-                }
-                if (self.ctx.kind == .pure and binding.ref == .global) {
-                    return self.unsupported(stmt.span, "assignment to a module binding from a pure function");
-                }
-                if (binding.ty == .uint) {
-                    if (value_ty != .int and value_ty != .uint) try self.mismatch(a.value.span, .uint, value_ty);
-                    self.invalidate(binding.ref);
-                    try self.capture(binding.ref);
-                    try self.facts.bindings.put(self.arena, stmt, binding.ref);
-                    return;
-                }
-                if (binding.ty == .float and a.op == .rem) {
-                    return self.err("check.operator-type", "`%=` is not defined for Float", stmt.span, "compound assignment requires Int or Float operands");
-                }
-                if (binding.ty == .duration and a.op != .set) {
-                    const want: Type = switch (a.op) {
-                        .add, .sub => .duration,
-                        .mul, .div => .int,
-                        else => return self.unsupported(stmt.span, "this Duration compound assignment"),
-                    };
-                    try self.mismatch(a.value.span, want, value_ty);
-                    self.invalidate(binding.ref);
-                    try self.capture(binding.ref);
-                    try self.facts.bindings.put(self.arena, stmt, binding.ref);
-                    return;
-                }
-                if ((a.op == .add and self.facts.table.desc(binding.ty) == .map) or (a.op != .set and self.facts.table.view().isOptional(binding.ty)))
-                    return self.rejectCompoundAssignment(stmt.span, a.op, binding.ty);
-                if (a.op != .set and !(binding.ty == .int or (binding.ty == .float and a.op != .rem) or (a.op == .add and (binding.ty == .str or self.isList(binding.ty))))) {
-                    if (binding.ty == .path or binding.ty == .rel_path) return self.rejectCompoundAssignment(stmt.span, a.op, binding.ty);
-                    return self.unsupported(stmt.span, "this compound assignment");
-                }
-                const found = try self.pathLiteralAs(a.value, value_ty, binding.ty);
-                const view = self.facts.table.view();
-                if (a.op != .set and binding.ty == .int and (view.isOptional(found) or found == .null)) {
-                    const message = "compound assignment requires Int operands";
-                    return self.err("check.operator-type", message, a.value.span, message);
-                }
-                if (!view.recordUintConvertible(found, binding.ty) and !(a.op == .set and found == .int and view.present(binding.ty) == .uint)) try self.mismatch(a.value.span, binding.ty, found);
-                self.invalidate(binding.ref);
-                try self.capture(binding.ref);
-                try self.facts.bindings.put(self.arena, stmt, binding.ref);
-            },
+            .assign => try self.checkAssignment(stmt),
             .command => |cmd| {
                 try self.checkCommand(stmt.span, cmd, .statement);
                 if (cmd.try_operand != null and cmd.kind != .run) {
@@ -8460,6 +7904,568 @@ const Checker = struct {
     /// Checks a `guard` that ends a function whose declared value its `else`
     /// block may complete. XSH expands the guard to `if COND {} else { ... }`,
     /// a value `if` whose empty success branch stands at the `guard` word.
+    noinline fn checkLet(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
+        const l = stmt.kind.let;
+        if (l.pipeline_input) {
+            const ty = try self.checkExpr(l.value);
+            const desc = self.facts.table.desc(ty);
+            if (desc == .result or desc == .typed_result or ty == .unit) return self.unsupported(l.value.span, "this value pipeline input");
+            const ref = try self.declare(l.name.?, ty, false, l.name_span);
+            try self.facts.bindings.put(self.arena, stmt, ref);
+            return;
+        }
+        if (l.exported and self.scopes.items.len > 1) {
+            const message = "declarations are allowed only at the top level of a script or module";
+            return self.err("check.nested-declaration", message, stmt.span, message);
+        }
+        if (l.exported and l.fields != null) return self.err("check.export-destructure", "destructured exports are not supported", stmt.span, "destructured exports are not supported");
+        if (l.constant) return self.checkConstant(stmt);
+        if (l.name == null and l.fields == null and l.ty == null and try self.discardEmptyMap(l.value)) return;
+        if (!l.mutable and l.ty == null and l.fields == null) if (self.envTypedNamespace(l.value)) |namespace| {
+            const message = try self.diags.fmt("standard module `env` has no function `{s}`", .{namespace});
+            try self.err("check.module-member", message, l.value.kind.field.target.span, "standard module members are functions, not values");
+            if (self.ctx.kind == .pure) try self.refusePureEnvLookup(l.value.span);
+            if (l.name) |name| _ = try self.declare(name, .poison, false, l.name_span);
+            return;
+        };
+        if (try self.bindCallableAlias(stmt)) return;
+        if (try self.bindPolyCallable(stmt)) return;
+        const saved_stream_annotation = self.stream_annotation;
+        defer self.stream_annotation = saved_stream_annotation;
+        self.stream_annotation = self.ctx.kind == .entry and !l.mutable and !l.exported and l.name != null and l.fields == null and
+            if (l.ty) |annotation| streamResultAnnotation(annotation) else false;
+        const in_proc = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .proc or self.facts.funcs[index].decl.kind == .@"test" else false;
+        const any_annotation = if (l.ty) |annotation| annotation.module == null and !annotation.optional and annotation.args.len == 0 and annotation.record == null and std.mem.eql(u8, annotation.name, "Any") and try self.resolveType(annotation) == .any else false;
+        const can_bind_stream = (in_proc or (self.ctx.kind == .entry and !l.mutable)) and !l.exported and l.fields == null and (l.ty == null or (any_annotation and !l.mutable and l.name != null));
+        const initializer = unparen(l.value);
+        const stream_alias: ?Binding = alias: {
+            if (!can_bind_stream or l.mutable or l.name == null or initializer.kind != .name) break :alias null;
+            const source = self.lookup(initializer.kind.name) orelse break :alias null;
+            if (source.ref != .local or source.mutable or self.facts.table.desc(source.ty) != .stream) break :alias null;
+            break :alias source;
+        };
+        if (can_bind_stream and (l.value.kind == .call or l.value.kind == .method)) {
+            if (self.namedStreamProducer(l.value)) |_| {
+                const item = try self.forItemType(null, l.value.id, l.value);
+                if (item == .poison) {
+                    if (l.name) |name| _ = try self.declare(name, .poison, false, stmt.span);
+                    return;
+                }
+                const stream = self.facts.collected_streams.fetchRemove(l.value.id).?.value;
+                if (l.mutable) {
+                    const producer = self.facts.funcs[stream.function];
+                    for (producer.sites.items) |site| if (site == .call) return self.unsupported(l.value.span, "a mutable stream writer with inferred effects");
+                }
+                if (l.ty != null) {
+                    const cursor: Ref = .{ .local = try self.newLocal(stream.cursor) };
+                    try self.facts.bindings.put(self.arena, stmt, cursor);
+                    try self.facts.stream_bindings.put(self.arena, stmt, stream);
+                    try self.facts.any_stream_bindings.put(self.arena, stmt, try self.declare(l.name.?, .any, false, stmt.span));
+                    return;
+                }
+                if (l.name) |name| {
+                    const ref = if (self.ctx.kind == .entry) blk: {
+                        try self.checkBindingName(name, stmt.span);
+                        const local: Ref = .{ .local = try self.newLocal(stream.cursor) };
+                        try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = name, .ref = local, .ty = stream.cursor, .mutable = false, .entry_stream = true, .declaration_span = stmt.span });
+                        break :blk local;
+                    } else try self.declare(name, stream.cursor, l.mutable, stmt.span);
+                    const producer = self.facts.funcs[stream.function];
+                    if ((producer.declared orelse producer.effects).contains(.@"error")) self.mutableBindingInScope(name).?.stream_may_fail = true;
+                    try self.facts.bindings.put(self.arena, stmt, ref);
+                }
+                try self.facts.stream_bindings.put(self.arena, stmt, stream);
+                return;
+            }
+        }
+        if (l.ty) |annotation| {
+            const namespace = if (annotation.module) |alias| blk: {
+                const binding = self.lookup(alias) orelse break :blk null;
+                break :blk if (binding.ref == .module and binding.contract == null) binding.ref.module else null;
+            } else self.module;
+            if (namespace) |module| if (self.module_types[module].get(annotation.name)) |index| {
+                const syntax = self.type_decls.items[index].stmt.kind.type_decl.value;
+                if (syntax.module_contract != null and l.value.kind == .name) {
+                    if (annotation.module != null and !self.type_decls.items[index].exported) {
+                        try self.err("check.unknown-type", "unknown exported type", annotation.span, "unknown exported type");
+                        return;
+                    }
+                    if (annotation.optional or annotation.args.len != 0) return self.unsupported(annotation.span, "this module type");
+                    const actual = self.lookup(l.value.kind.name);
+                    if (actual != null and actual.?.ref == .module) {
+                        _ = try self.resolveDecl(index, annotation.span);
+                        try self.bindStaticContract(stmt, index, actual.?);
+                        return;
+                    }
+                }
+            };
+        }
+        // A list literal takes its type from the annotation, so an
+        // empty one has a type.
+        const constructor = resultConstructor(l.value) and l.ty != null and
+            std.mem.eql(u8, l.ty.?.name, "Result") and (l.ty.?.args.len == 1 or l.ty.?.args.len == 2);
+        const context_call = unparen(l.value).kind == .call and l.ty != null and l.ty.?.module == null and
+            std.mem.eql(u8, l.ty.?.name, "List") and l.ty.?.args.len == 1 and l.ty.?.args[0].optional;
+        var resolved_annotation: ?Type = null;
+        const pure_context = if (l.ty) |annotation| blk: {
+            const value = unparen(l.value);
+            if ((value.kind != .name and value.kind != .field) or self.callableAliasTarget(value) == null) break :blk false;
+            const wanted = try self.resolveType(annotation);
+            resolved_annotation = wanted;
+            const present = self.facts.table.view().present(wanted);
+            break :blk present == .pure_handle or present == .proc_handle or self.facts.table.desc(present) == .callable;
+        } else false;
+        const result_context = switch (initializer.kind) {
+            .method => |method| std.mem.eql(u8, method.name, "context") or std.mem.eql(u8, method.name, "get") or
+                (method.args.len == 0 and method.named.len == 0 and ast.SchemaPolicy.fromMethod(method.name) != null),
+            else => false,
+        };
+        const arithmetic_context = l.ty != null and initializer.kind == .binary and isArithmeticOperator(initializer.kind.binary.op);
+        const record_literal = initializer.kind == .record or initializer.kind == .record_spread;
+        const record_literal_context = if (l.ty != null and record_literal) blk: {
+            const wanted = resolved_annotation orelse try self.resolveType(l.ty.?);
+            resolved_annotation = wanted;
+            break :blk opaqueRecordLiteralMessage(wanted) != null or (initializer.kind == .record_spread and
+                (self.facts.table.view().isRecord(wanted) or self.facts.table.desc(wanted) == .map));
+        } else false;
+        const context_value = pure_context or context_call or result_context or arithmetic_context or record_literal_context or l.value.kind == .if_expr or l.value.kind == .block or unparen(l.value).kind == .if_let_expr or
+            unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .scalar_match or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays or setExpression(l.value) or freshListPush(l.value) or freshMapSet(l.value) or emptyMapValue(l.value);
+        var empty_set = false;
+        var early: ?Type = if (l.ty != null and (constructor or context_value or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .variant_payload or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) resolved_annotation orelse try self.resolveType(l.ty.?) else null;
+        if (self.ctx.sorted_initializer != null and self.ctx.sorted_initializer.?.binding == stmt) {
+            early = self.ctx.sorted_initializer.?.list;
+        } else if (l.ty == null and l.name == null and l.fields == null and l.value.kind == .list and l.value.kind.list.len == 0) {
+            early = try self.listOf(.any);
+        } else if (l.ty == null and l.name != null and l.value.kind == .list and l.value.kind.list.len == 0) {
+            if (self.ctx.func) |function| {
+                const info = &self.facts.funcs[function];
+                if (info.signature == .active or l.mutable) {
+                    const item = try self.solver.fresh(l.value.span);
+                    try info.empty_collection_initializers.append(self.arena, .{ .item = item, .span = l.value.span });
+                    early = try self.listOf(item);
+                }
+            }
+        } else if (l.ty == null and l.name != null and l.mutable and setConstructor(l.value) == .empty and self.lookup("set") == null and !self.module_types[self.module].contains("set")) {
+            if (self.ctx.func) |function| if (!self.ctx.in_default) {
+                const set = try self.facts.table.set(self.arena, try self.solver.fresh(l.value.span));
+                try self.facts.funcs[function].empty_collection_initializers.append(self.arena, .{ .item = set, .span = l.value.span });
+                early = set;
+                empty_set = true;
+            };
+        }
+        if (l.ty == null and l.name != null) switch (l.value.kind) {
+            .method => try self.inferEmptyMapInitializer(l.value, null),
+            .record => |fields| for (fields) |field| try self.inferEmptyMapInitializer(field.value, l.value.span),
+            else => {},
+        };
+        if (l.ty) |annotation| try self.provideSchemaContext(l.value, try self.annotationContext(annotation, self.module));
+        if (l.ty == null and early == null) early = try self.selectedCallable(l.value);
+        self.list_expected = if (context_value and !empty_set) null else early;
+        if (l.value.kind == .variant or l.value.kind == .variant_payload) self.variant_expected = early;
+        const diagnostics_start = self.diags.items.items.len;
+        const inference_start = self.inference_conflicts.items.len;
+        const record_expected = if (early) |expected| self.facts.table.view().present(expected) else Type.poison;
+        const aggregate_initializer = self.aggregate_initializer;
+        if (l.ty == null and l.name != null and (l.value.kind == .record or l.value.kind == .list) and freshEmptyListWithin(l.value, null)) self.aggregate_initializer = l.value;
+        var ty = if (l.value.kind == .record and early != null and (self.facts.table.view().isRecord(record_expected) or early.? == .erased_record or self.facts.table.desc(early.?) == .map)) blk: {
+            self.list_expected = null;
+            const found = try self.checkArgType(l.value, if (self.facts.table.view().isRecord(record_expected)) record_expected else early.?, .expression);
+            break :blk if (l.fields != null) found else self.facts.types[l.value.id];
+        } else value: {
+            const expected = if (stream_alias) |source| source.ty else if (constructor or context_value) early else null;
+            break :value try self.checkBoundValue(l.value, expected);
+        };
+        self.aggregate_initializer = aggregate_initializer;
+        if (ty == .poison and l.ty == null and l.name != null and
+            initializer.kind == .field and initializer.kind.field.target.kind == .field and
+            self.diags.items.items.len == diagnostics_start + 1)
+        {
+            const diagnostic = self.diags.items.items[diagnostics_start];
+            if (std.mem.eql(u8, diagnostic.code, "check.module-member")) try self.diags.add(diagnostic);
+        }
+        if (l.ty == null and l.value.kind == .call) {
+            if (self.facts.generic_calls.get(l.value.id)) |call| {
+                const callee = self.facts.funcs[call.callee];
+                if (callee.ambiguous_lines) |origin| {
+                    if (callee.decl.ret == null and self.solver.occurs(origin.receiver, callee.ret)) {
+                        try self.diags.add(.{
+                            .code = "check.local-inference",
+                            .message = "material type needs an annotation",
+                            .span = l.value.span,
+                            .label = "no unique concrete type is established for this value",
+                            .secondary = try self.arena.dupe(diag.Secondary, &.{.{ .span = origin.span, .label = "type inference started here" }}),
+                        });
+                    }
+                }
+            }
+        }
+        const materialized = l.value.materializedSource();
+        const unproduced_pipeline_list = if (self.facts.map_pipelines.get(materialized.id)) |pipeline|
+            pipeline.mode == .complete and materialized.kind.pipeline.suffix != .count
+        else
+            false;
+        if (ty == .poison and early == .erased_record) return;
+        if (l.ty == null and l.fields == null and l.name != null and !std.mem.eql(u8, l.name.?, "_") and
+            (initializer.kind != .call or resultConstructor(l.value)) and initializer.kind != .method and self.facts.table.exceedsTypeSize(ty))
+        {
+            try self.reportUnpublishableInference(stmt.span);
+            ty = .poison;
+        }
+        const binding_source_type = ty;
+        if (l.ty) |annotation| {
+            const declared = early orelse resolved_annotation orelse try self.resolveType(annotation);
+            if (unproduced_pipeline_list and declared != .poison and declared != .any and !self.isList(declared)) {
+                const label = try self.diags.fmt("expected {s}, found List[<unknown>]", .{try self.typeName(declared)});
+                try self.err("check.type-mismatch", "type mismatch", l.value.span, label);
+                return;
+            }
+            const declared_desc = self.facts.table.desc(declared);
+            if (ty == .unit and declared_desc == .result and declared_desc.result == .unit) {
+                ty = (try self.liftImplicitUnitResult(l.value)) orelse ty;
+            }
+            ty = try self.pathLiteralAs(l.value, ty, declared);
+            const found_result = self.facts.table.desc(ty);
+            if (declared_desc == .typed_result and found_result == .result and
+                declared_desc.typed_result.item == found_result.result and
+                try self.reportFreshCopiedResultAnnotation(l.value, declared_desc.typed_result.failure)) return;
+            if (annotation.module == null and annotation.args.len != 0 and self.facts.table.view().isRecord(declared) and self.facts.table.view().isRecord(ty) and !self.facts.table.assignable(ty, declared)) {
+                if (self.module_types[self.module].get(annotation.name)) |index| {
+                    if (self.type_decls.items[index].stmt.kind.type_decl.value.record) |fields| for (fields) |field| {
+                        if (field.default != null) {
+                            if (try self.genericOrigin(annotation)) |expected| if (try self.expressionOrigin(l.value)) |found| {
+                                const label = try self.diags.fmt("expected {s}, found {s}", .{ try self.genericOriginName(expected), try self.genericOriginName(found) });
+                                try self.diags.add(.{ .code = "check.type-mismatch", .message = "type mismatch", .span = l.value.span, .label = label });
+                                return;
+                            };
+                            try self.unsupported(l.value.span, "a mismatch between generic record applications");
+                            return;
+                        }
+                    };
+                }
+            }
+            if (self.facts.builtins[unparen(l.value).id] == .construct and self.facts.table.view().recordWidthFits(ty, self.facts.table.view().present(declared))) {
+                const message = "expected Record, found Record";
+                try self.err("check.type-mismatch", message, l.value.span, message);
+                if (l.name) |name| _ = try self.declare(name, declared, l.mutable, stmt.span);
+                return;
+            }
+            if (self.facts.table.isOpen(ty)) {
+                if (self.facts.table.view().isOptional(declared)) {
+                    if (!try self.recordNullableStore(.{ .destination = declared, .value = ty, .span = l.value.span, .kind = .nullable_local })) {
+                        try self.unsupported(l.value.span, "an inferred value in nullable storage");
+                    }
+                } else if (!try self.refineGuardedField(l.value, ty, declared) and (declared != .uint or !try self.recordUnsignedStore(ty, l.value.span))) {
+                    try self.unifyTypes(declared, ty, l.value.span);
+                }
+            } else if (!(self.facts.table.view().present(declared) == .uint and ty == .int) and !self.facts.table.view().recordUintConvertible(ty, declared) and !self.facts.table.view().recordWidthFits(ty, self.facts.table.view().present(declared))) {
+                const failed_nominal_inference = self.facts.table.view().nominal(declared) != null and for (self.inference_conflicts.items[inference_start..]) |conflict| {
+                    if (conflict.start >= l.value.span.start and conflict.end <= l.value.span.end) break true;
+                } else false;
+                // A destructured record literal was already checked against
+                // the annotation, which reported its mismatch.
+                const reported_by_literal = l.fields != null and l.value.kind == .record and self.diags.items.items.len != diagnostics_start;
+                if (!failed_nominal_inference and !reported_by_literal) {
+                    const at = valueBlockMismatchSpan(l.value);
+                    const value = unparen(l.value);
+                    const binding = if (value.kind == .name) self.lookup(value.kind.name) else null;
+                    if (!self.facts.table.assignable(ty, declared) and binding != null and
+                        self.solver.earlyAnnotationConflict(binding.?.ty, declared))
+                    {
+                        try self.refuseEarlyFixConflict(at);
+                    } else {
+                        if (self.facts.host_calls.get(value.id) == .fs_sync and !self.isResultType(declared)) try self.mismatch(at, declared, .unit);
+                        try self.mismatch(at, declared, ty);
+                    }
+                }
+            }
+            ty = declared;
+            self.facts.types[l.value.id] = try self.solver.substitute(self.facts.types[l.value.id], &.{}, &.{});
+        }
+        if (l.fields) |fields| {
+            if (self.facts.table.isOpen(ty)) return self.unsupported(l.value.span, "destructuring an inferred type");
+            const binding_type = if (self.diags.items.items.len != diagnostics_start) binding_source_type else ty;
+            try self.checkBindingFields(fields, binding_type, stmt.span);
+            try self.facts.binding_record_types.put(self.arena, stmt, binding_type);
+            try self.declareBindingFields(fields, l.mutable, self.missingCollectionContract(l.value));
+            return;
+        }
+        if (l.exported and self.facts.table.isOpen(ty)) {
+            try self.requireClosedExport(stmt, l.value, ty);
+            ty = .poison;
+        }
+        var inferred_nullable_payload: ?Type = null;
+        if (ty == .null and l.ty == null and l.mutable and l.name != null and self.ctx.func != null) {
+            const payload = try self.solver.fresh(l.value.span);
+            inferred_nullable_payload = payload;
+            ty = try self.facts.table.optional(self.arena, payload);
+            try self.facts.funcs[self.ctx.func.?].empty_collection_initializers.append(self.arena, .{ .item = payload, .span = l.value.span });
+        }
+        if (ty == .null and (l.mutable or l.fields != null)) try self.unsupported(l.value.span, "a binding whose only value is `null`");
+        if (l.name) |name| {
+            const nonempty_list = !l.mutable and self.isList(ty) and self.knownNonemptyList(l.value);
+            var proofs: std.ArrayList(Narrowing) = .empty;
+            var false_proofs: std.ArrayList(Narrowing) = .empty;
+            if (!l.mutable and ty == .bool) {
+                try self.factsOf(l.value, true, &proofs);
+                try self.factsOf(l.value, false, &false_proofs);
+            }
+            const entry_stream = self.ctx.kind == .entry and !l.mutable and self.typeContainsStream(ty, 0);
+            const binding_span = self.terminatedStatementSpan(stmt.span);
+            const process_error = !l.mutable and self.fromProcessRun(l.value);
+            const ref = if (entry_stream) blk: {
+                try self.checkBindingName(name, binding_span);
+                const local: Ref = .{ .local = try self.newLocal(ty) };
+                try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = name, .ref = local, .ty = ty, .mutable = false, .entry_stream = true, .declaration_span = binding_span });
+                break :blk local;
+            } else try self.declare(name, if (unproduced_pipeline_list and ty == .poison) .unit else ty, l.mutable, binding_span);
+            try self.facts.bindings.put(self.arena, stmt, ref);
+            const scope = &self.scopes.items[self.scopes.items.len - 1];
+            const binding = &scope.items[scope.items.len - 1];
+            binding.inferred_nullable_payload = inferred_nullable_payload;
+            binding.process_error = process_error;
+            if (stream_alias) |source| {
+                binding.stream_may_fail = source.stream_may_fail or if (self.ctx.func) |function|
+                    source.ref.local < self.facts.funcs[function].params.len
+                else
+                    false;
+            }
+            binding.known_nonerror_scalar = !l.mutable and self.knownNonerrorScalar(l.value);
+            binding.unknown = l.ty == null and self.unknown_expressions.contains(unparen(l.value).id);
+            binding.unproduced_pipeline_list = unproduced_pipeline_list and l.ty == null;
+            binding.nonempty_list = nonempty_list;
+            if (self.facts.table.desc(ty) == .nonempty and unparen(l.value).kind == .name) {
+                if (self.lookup(unparen(l.value).kind.name)) |source| binding.nonempty_from_mutable = source.mutable or source.nonempty_from_mutable;
+            }
+            binding.missing_collection_contract = l.ty == null and !l.mutable and self.missingCollectionContract(l.value);
+            binding.exported = l.exported;
+            binding.generic_origin = if (l.ty) |annotation| try self.genericOrigin(annotation) else try self.expressionOrigin(l.value);
+            binding.inferred_method_result = self.inferredMethodResult(l.value);
+            if (!l.mutable and ty == .bool) {
+                binding.proofs = try proofs.toOwnedSlice(self.arena);
+                binding.false_proofs = try false_proofs.toOwnedSlice(self.arena);
+            }
+        }
+    }
+
+    noinline fn checkAssignment(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
+        const a = stmt.kind.assign;
+        if (self.ctx.within_scope) |start| if (self.bindingInScopeFrom(a.name, start) == null and try self.withinStreamValue(a.value)) {
+            const message = "a live producer or host handle cannot escape through an outer assignment";
+            return self.err("check.context-scope-escape", message, a.value.span, message);
+        };
+        if (self.ctx.parallel_scope) |start| {
+            if (self.bindingInScopeFrom(a.name, start) == null and self.bindingInScope(a.name) != null) {
+                const message = try self.diags.fmt("a `par-map` callback cannot assign to `{s}`, which is declared outside it: each worker runs on its own copy, so the write would be lost", .{a.name});
+                return self.err("check.par-map-captured-write", message, self.terminatedStatementSpan(stmt.span), message);
+            }
+        }
+        if (self.ctx.pure_callback_scope) |start| {
+            if (self.bindingInScopeFrom(a.name, start) == null) {
+                if (self.bindingInScope(a.name)) |binding| if (binding.ref == .local and binding.mutable) {
+                    const message = "pure functions can assign only to local `var` bindings declared inside the same pure function";
+                    try self.err("check.pure-assignment", message, self.terminatedStatementSpan(stmt.span), message);
+                };
+            }
+        }
+        if (a.target) |target| {
+            try self.checkPlaceAssignment(stmt, a.name, target, a.op, a.value);
+            return;
+        }
+        if (self.lookup(a.name)) |binding| if (binding.mutable and binding.ref == .local and self.facts.table.desc(binding.ty) == .stream) {
+            if (a.op != .set or self.ctx.loops != 0) return self.unsupported(stmt.span, "this mutable stream assignment");
+            if (unparen(a.value).kind == .name) {
+                const source = self.lookup(unparen(a.value).kind.name) orelse return self.unsupported(a.value.span, "this mutable stream writer");
+                const function = self.ctx.func orelse return self.unsupported(a.value.span, "this mutable stream writer");
+                if (source.ref != .local or source.ref.local >= self.facts.funcs[function].params.len or self.facts.table.desc(source.ty) != .stream) return self.unsupported(a.value.span, "this mutable stream writer");
+                _ = try self.checkExprExpected(a.value, binding.ty);
+                try self.mismatch(a.value.span, binding.ty, source.ty);
+                self.mutableBindingInScope(a.name).?.stream_may_fail = true;
+                try self.facts.bindings.put(self.arena, stmt, binding.ref);
+                return;
+            }
+            if (binding.stream_may_fail) return self.unsupported(a.value.span, "replacing a potentially fallible mutable stream");
+            const function = self.namedStreamProducer(a.value) orelse return self.unsupported(a.value.span, "this mutable stream writer");
+            const stream = (try self.checkNamedStream(function, a.value, .value_pipeline)) orelse return;
+            const producer = self.facts.funcs[function];
+            for (producer.sites.items) |site| if (site == .call) return self.unsupported(a.value.span, "a mutable stream writer with inferred effects");
+            if ((producer.declared orelse producer.effects).contains(.@"error")) self.mutableBindingInScope(a.name).?.stream_may_fail = true;
+            try self.mismatch(a.value.span, binding.ty, stream.cursor);
+            try self.facts.bindings.put(self.arena, stmt, binding.ref);
+            try self.facts.stream_bindings.put(self.arena, stmt, stream);
+            return;
+        };
+        var binding = self.lookup(a.name) orelse {
+            try self.undeclaredAssignment(stmt.span, a.name, a.op == .set);
+            if (a.op == .set) {
+                const recovered = try self.checkExpr(a.value);
+                _ = try self.declare(a.name, recovered, true, stmt.span);
+            }
+            return;
+        };
+        const target_type: ?Type = binding.ty;
+        var expected: ?Type = null;
+        if (target_type) |ty| {
+            if (a.op != .set and self.facts.table.desc(ty) == .nonempty) return self.unsupported(stmt.span, "a compound assignment to NonEmpty");
+            if (a.value.kind == .list or unparen(a.value).kind == .collect) {
+                self.list_expected = if ((a.op == .add or a.op == .set) and self.isList(ty)) try self.solver.substitute(ty, &.{}, &.{}) else ty;
+            }
+            const kind = unparen(a.value).kind;
+            if (a.op == .set and self.isResultType(ty) and contextualResultConstructor(a.value)) expected = ty;
+            if (a.op == .set and (kind == .scalar_match or (kind == .record_spread and self.facts.table.view().isRecord(ty)) or (kind == .if_expr and (self.isList(ty) or self.facts.table.view().isRecord(ty))) or self.facts.table.desc(self.facts.table.view().present(ty)) == .callable)) expected = ty;
+        }
+        const saved_accumulator_operand = self.integer_accumulator_operand;
+        defer self.integer_accumulator_operand = saved_accumulator_operand;
+        if (a.op != .set and target_type == .int) self.integer_accumulator_operand = unparen(a.value).id;
+        var value_ty = if (a.op == .set and a.value.kind == .record and target_type != null and self.facts.table.view().isRecord(target_type.?)) blk: {
+            const declared = target_type.?;
+            const resolved = try self.solver.substitute(declared, &.{}, &.{});
+            if (declared != resolved and !self.facts.table.isOpen(resolved)) {
+                // Check fields against their established types, then report any
+                // record-level conflict with its original inference sites.
+                const found = try self.checkArgType(a.value, resolved, .inferred_record_store);
+                if (!self.facts.table.view().recordUintConvertible(found, resolved)) {
+                    try self.unifyTypes(declared, found, a.value.span);
+                }
+                break :blk resolved;
+            }
+            try self.checkArgAs(a.value, declared);
+            break :blk self.facts.types[a.value.id];
+        } else if (a.op == .set and a.value.kind == .record and target_type != null and self.facts.table.desc(target_type.?) == .map) blk: {
+            try self.checkArgAs(a.value, target_type.?);
+            break :blk self.facts.types[a.value.id];
+        } else if (a.op == .set) try self.checkBoundValue(a.value, expected) else try self.checkExprExpected(a.value, expected);
+        if (binding.inferred_nullable_payload) |payload| {
+            if (a.op != .set) {
+                const ty = try self.solver.substitute(binding.ty, &.{}, &.{});
+                return self.rejectCompoundAssignment(stmt.span, a.op, ty);
+            }
+            if (value_ty != .null) {
+                const value = self.facts.table.view().present(value_ty);
+                if (value == .unit or (self.facts.table.isOpen(value) and self.facts.table.desc(value) != .variable)) return self.unsupported(a.value.span, "this inferred nullable assignment");
+                if (self.solver.resolve(payload) == .rel_path and value == .path) {
+                    if (self.localAlreadyRead(binding.ref)) return self.unsupported(a.value.span, "widening an inferred relative path after it was read");
+                    self.solver.widen(payload, .path);
+                }
+                if (!(self.solver.resolve(payload) == .path and value == .rel_path)) {
+                    const reported = self.diags.items.items.len;
+                    try self.unifyTypes(payload, value, a.value.span);
+                    // The disagreement is the one diagnostic for this store.
+                    if (self.diags.items.items.len != reported) return;
+                }
+            }
+        }
+        binding.ty = try self.solver.substitute(binding.ty, &.{}, &.{});
+        if (!binding.mutable) {
+            const message = try self.diags.fmt("cannot assign to `{s}`: it is not a `var`; declare with `var` to allow reassignment", .{a.name});
+            return self.err("check.assign-let", message, stmt.span, message);
+        }
+        if (a.op != .set and binding.ty == .int and self.facts.table.desc(value_ty) == .variable) {
+            if (try self.refineGuardedField(a.value, value_ty, .int)) {
+                value_ty = .int;
+            } else {
+                try self.unifyTypes(.int, value_ty, a.value.span);
+                value_ty = try self.solver.substitute(value_ty, &.{}, &.{});
+            }
+        }
+        if (a.op == .set and value_ty == .null and binding.ref == .local and binding.mutable and self.facts.table.isOpen(binding.ty) and self.facts.table.view().isOptional(binding.ty)) {
+            self.invalidate(binding.ref);
+            try self.capture(binding.ref);
+            try self.facts.bindings.put(self.arena, stmt, binding.ref);
+            return;
+        }
+        if (self.facts.table.isOpen(binding.ty) or self.facts.table.isOpen(value_ty)) {
+            if (a.op == .set and binding.ref == .local and self.facts.table.view().isOptional(binding.ty) and
+                try self.recordNullableStore(.{ .destination = binding.ty, .value = value_ty, .span = a.value.span, .kind = .nullable_local }))
+            {
+                self.invalidate(binding.ref);
+                try self.facts.bindings.put(self.arena, stmt, binding.ref);
+                return;
+            }
+            const updated = unparen(a.value);
+            if (a.op == .set and binding.ref == .local and updated.kind == .record_spread and value_ty == binding.ty and updated.kind.record_spread.len != 0 and updated.kind.record_spread[0] == .spread) {
+                const source = unparen(updated.kind.record_spread[0].spread.value);
+                if (source.kind == .name and std.meta.eql(self.facts.refs[source.id], binding.ref)) {
+                    self.invalidate(binding.ref);
+                    try self.facts.bindings.put(self.arena, stmt, binding.ref);
+                    return;
+                }
+            }
+            if (a.op == .set and updated.kind == .method and value_ty == binding.ty and self.facts.inferred_methods.get(updated.id) == .list_push) {
+                const source = unparen(updated.kind.method.receiver);
+                if (source.kind == .name and std.meta.eql(self.facts.refs[source.id], binding.ref)) {
+                    self.invalidate(binding.ref);
+                    try self.facts.bindings.put(self.arena, stmt, binding.ref);
+                    return;
+                }
+            }
+            if (a.op == .set and try self.checkCopiedStore(stmt, binding, value_ty)) return;
+            const list_append = a.op == .add and binding.ref == .local and self.isList(value_ty) and
+                (self.facts.table.desc(binding.ty) == .variable or self.isList(binding.ty));
+            const same_item = if (a.op == .set and binding.ref == .local and !try self.inferredPresence(a.value)) item: {
+                if (self.solver.resolve(binding.ty) == self.solver.resolve(value_ty)) break :item true;
+                const function = self.ctx.func orelse break :item false;
+                const info = &self.facts.funcs[function];
+                break :item info.signature == .active and self.sameIndexedLoopItem(info, binding.ty, value_ty);
+            } else false;
+            const set_replacement = a.op == .set and binding.ref == .local and self.facts.table.desc(binding.ty) == .set and self.facts.table.desc(value_ty) == .set;
+            const list_replacement = a.op == .set and binding.ref == .local and self.isList(binding.ty) and self.isList(value_ty);
+            const closed_target = a.op == .set and binding.ref == .local and !self.facts.table.isOpen(binding.ty) and
+                !self.facts.table.view().isOptional(binding.ty) and self.facts.table.desc(self.solver.resolve(value_ty)) == .variable and
+                self.declaredSignature();
+            if (!list_append and !same_item and !set_replacement and !list_replacement and !closed_target) {
+                self.invalidate(binding.ref);
+                return self.unsupported(stmt.span, "a var store involving an inferred type");
+            }
+
+            const before = self.diags.items.items.len;
+            try self.unifyTypes(binding.ty, value_ty, a.value.span);
+            if (self.diags.items.items.len != before) return;
+            binding.ty = try self.solver.substitute(binding.ty, &.{}, &.{});
+            value_ty = try self.solver.substitute(value_ty, &.{}, &.{});
+        }
+        if (self.ctx.kind == .pure and binding.ref == .global) {
+            return self.unsupported(stmt.span, "assignment to a module binding from a pure function");
+        }
+        if (binding.ty == .uint) {
+            if (value_ty != .int and value_ty != .uint) try self.mismatch(a.value.span, .uint, value_ty);
+            self.invalidate(binding.ref);
+            try self.capture(binding.ref);
+            try self.facts.bindings.put(self.arena, stmt, binding.ref);
+            return;
+        }
+        if (binding.ty == .float and a.op == .rem) {
+            return self.err("check.operator-type", "`%=` is not defined for Float", stmt.span, "compound assignment requires Int or Float operands");
+        }
+        if (binding.ty == .duration and a.op != .set) {
+            const want: Type = switch (a.op) {
+                .add, .sub => .duration,
+                .mul, .div => .int,
+                else => return self.unsupported(stmt.span, "this Duration compound assignment"),
+            };
+            try self.mismatch(a.value.span, want, value_ty);
+            self.invalidate(binding.ref);
+            try self.capture(binding.ref);
+            try self.facts.bindings.put(self.arena, stmt, binding.ref);
+            return;
+        }
+        if ((a.op == .add and self.facts.table.desc(binding.ty) == .map) or (a.op != .set and self.facts.table.view().isOptional(binding.ty)))
+            return self.rejectCompoundAssignment(stmt.span, a.op, binding.ty);
+        if (a.op != .set and !(binding.ty == .int or (binding.ty == .float and a.op != .rem) or (a.op == .add and (binding.ty == .str or self.isList(binding.ty))))) {
+            if (binding.ty == .path or binding.ty == .rel_path) return self.rejectCompoundAssignment(stmt.span, a.op, binding.ty);
+            return self.unsupported(stmt.span, "this compound assignment");
+        }
+        const found = try self.pathLiteralAs(a.value, value_ty, binding.ty);
+        const view = self.facts.table.view();
+        if (a.op != .set and binding.ty == .int and (view.isOptional(found) or found == .null)) {
+            const message = "compound assignment requires Int operands";
+            return self.err("check.operator-type", message, a.value.span, message);
+        }
+        if (!view.recordUintConvertible(found, binding.ty) and !(a.op == .set and found == .int and view.present(binding.ty) == .uint)) try self.mismatch(a.value.span, binding.ty, found);
+        self.invalidate(binding.ref);
+        try self.capture(binding.ref);
+        try self.facts.bindings.put(self.arena, stmt, binding.ref);
+    }
+
     fn checkTailGuard(self: *Checker, stmt: *const ast.Stmt, ret: Type) error{OutOfMemory}!void {
         const g = stmt.kind.guard;
         try self.condition(g.cond, "check.if-condition");

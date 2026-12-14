@@ -9142,6 +9142,13 @@ test "Linux CLI preserves the inherited stack limit" {
     try testing.expectEqualStrings("", result.stderr);
     try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
     try testing.expectEqualStrings("4194304\n", result.stdout);
+    const limited = try std.process.run(arena, testing.io, .{
+        .argv = &.{ "/bin/sh", "-c", "ulimit -S -s 256 && exec \"$1\" child.xsh", "sh", candidate },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqualStrings("", limited.stderr);
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, limited.term);
+    try testing.expectEqualStrings("262144\n", limited.stdout);
 }
 
 test "nested scripts keep the runner working directory and a sanitized temporary path" {

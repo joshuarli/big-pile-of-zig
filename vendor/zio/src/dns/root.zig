@@ -73,7 +73,7 @@ pub fn lookup(
         } else |_| {}
     }
     if (runtime.getCurrentExecutorOrNull()) |exec| {
-        if (exec.runtime.resolver) |*resolver| {
+        if (exec.runtime.resolver) |resolver| {
             if (resolver.lookup(storage, options)) |n| {
                 return n;
             } else |err| switch (err) {

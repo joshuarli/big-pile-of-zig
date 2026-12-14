@@ -94,14 +94,16 @@ pub const Cache = struct {
     /// The freelist threads node indices, so — unlike the old inline layout —
     /// a zeroed Cache is not a valid empty one.
     pub fn init() Cache {
-        var cache: Cache = .{
-            .slots = undefined,
-            .nodes = undefined,
-            .free_head = 0,
-            .free_count = node_count,
-            .sweep_cursor = 0,
-        };
-        for (&cache.slots) |*slot| {
+        var cache: Cache = undefined;
+        cache.initInPlace();
+        return cache;
+    }
+
+    pub fn initInPlace(self: *Cache) void {
+        self.free_head = 0;
+        self.free_count = node_count;
+        self.sweep_cursor = 0;
+        for (&self.slots) |*slot| {
             slot.* = .{
                 .key = std.mem.zeroes(CacheKey),
                 .head = none,
@@ -109,10 +111,9 @@ pub const Cache = struct {
                 .expiry = .{ .value = 0 },
             };
         }
-        for (&cache.nodes, 0..) |*node, i| {
+        for (&self.nodes, 0..) |*node, i| {
             node.next = if (i + 1 < node_count) @intCast(i + 1) else none;
         }
-        return cache;
     }
 
     /// Copies the cached addresses for key into `out`, if present and not
