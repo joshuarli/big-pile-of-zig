@@ -6178,6 +6178,24 @@ test "try captures a process status" {
     try runUnderAllocator(testing.allocator, program, 0);
 }
 
+test "a recovered process timeout matches its qualified error variant" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "timeout-pattern.xsh",
+        \\let command = process.command_argv("/bin/sleep", ["sleep", "1"], timeout: 25ms)
+        \\let ran = try { process.run(command)? }
+        \\match ran {
+        \\  Ok(_) => assert false
+        \\  Err(cause) => assert match cause {
+        \\    ProcessError.Timeout {..} => true
+        \\    else => false
+        \\  }
+        \\}
+    , .run);
+    try testing.expect(program == .program);
+    try runUnderAllocator(testing.allocator, program, 0);
+}
+
 test "spawn releases the handle and its operands after allocation failures" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

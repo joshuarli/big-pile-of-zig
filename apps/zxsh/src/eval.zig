@@ -21735,10 +21735,10 @@ const Machine = struct {
         defer result.deinit(self.host.gpa);
         if (result.timed_out and plan_bounded) {
             _ = child.killGroup(self.host.io) catch {
-                self.store(&s[inst.a], try self.failureValue("timed out process could not be stopped", "timeout", inst.span));
+                self.store(&s[inst.a], try self.processErrorValue("timed out process could not be stopped", "timeout", inst.span));
                 return;
             };
-            self.store(&s[inst.a], try self.failureValue("process timed out", "timeout", inst.span));
+            self.store(&s[inst.a], try self.processErrorValue("process timed out", "timeout", inst.span));
             return;
         }
         if (result.timed_out) {

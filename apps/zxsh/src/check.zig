@@ -6623,7 +6623,8 @@ const Checker = struct {
             const index = self.facts.table.view().field(wider, field.name).?;
             try self.unifyTypes(field.ty, source[index].ty, span);
         }
-        return try self.solver.substitute(optional, &.{}, &.{});
+        const joined = try self.solver.substitute(optional, &.{}, &.{});
+        return joined;
     }
 
     fn rejectProcCompletion(self: *Checker, prior: Type, other: Type, span: Span) error{OutOfMemory}!Type {
@@ -9726,6 +9727,7 @@ const Checker = struct {
         const value = unparen(receiver);
         const index = switch (value.kind) {
             .name => |name| self.module_types[self.module].get(name) orelse {
+                if (std.mem.eql(u8, name, "ProcessError")) return try self.facts.table.processError(self.arena);
                 if (std.mem.eql(u8, name, "AssertionError")) return try self.facts.table.assertionError(self.arena);
                 if (std.mem.eql(u8, name, "CodecError")) return try @import("host_codec_sequence.zig").errorType(&self.facts.table, self.arena);
                 if (std.mem.eql(u8, name, host_net.family_name)) return try host_net.family(&self.facts.table, self.arena);

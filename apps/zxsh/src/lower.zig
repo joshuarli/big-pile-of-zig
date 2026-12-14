@@ -7290,9 +7290,11 @@ const Lowerer = struct {
             if (self.facts.scalar_match_aliases.get(arm)) |ref| try self.write(ref, subject);
             if (self.facts.scalar_error_fields.get(arm)) |fields| {
                 if (self.facts.scalar_failure_variants.get(arm.pattern.?)) |tag| {
-                    const typed = try self.temp(tag.family);
-                    try self.emit(.{ .op = .result_error_value, .a = typed, .b = subject, .span = try self.span(match.subject.span) });
-                    try self.bindErrorFields(fields.bindings, typed, fields.variant);
+                    if (fields.bindings.len != 0) {
+                        const typed = try self.temp(tag.family);
+                        try self.emit(.{ .op = .result_error_value, .a = typed, .b = subject, .span = try self.span(match.subject.span) });
+                        try self.bindErrorFields(fields.bindings, typed, fields.variant);
+                    }
                 } else if (arm.alternatives.len == 0) {
                     try self.bindErrorFields(fields.bindings, subject, fields.variant);
                 } else {
