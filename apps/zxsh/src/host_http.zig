@@ -1154,15 +1154,14 @@ pub fn transfer(client: *Client, agent: *Agent, arena: Allocator, request: Reque
             },
             .final, .returned => {},
         }
-        const failed_status = request.fail_status and step == .final and (status < 200 or status >= 300);
+        if (request.fail_status and step == .final and (status < 200 or status >= 300)) {
+            response.body.abort();
+            return .{ .failure = try statusFailure(arena, status, reason) };
+        }
         const reported = try responseHeaders(arena, response.head.headers);
         var collected: CollectedBody = .{ .bytes = "" };
         var bytes: u64 = 0;
         if (output) |*staged| {
-            if (failed_status) {
-                if (try discardBody(&exchange, &response)) |refused| return .{ .failure = refused };
-                return .{ .failure = try statusFailure(arena, status, reason) };
-            }
             if (try staged.acquire(arena, request.transfer.download.overwrite)) |refused| {
                 response.body.abort();
                 return .{ .failure = refused };
@@ -1176,10 +1175,6 @@ pub fn transfer(client: *Client, agent: *Agent, arena: Allocator, request: Reque
                 if (try staged.publish(arena, download.dest, download.overwrite)) |refused| return .{ .failure = refused };
             } else staged.keep();
         } else {
-            if (failed_status) {
-                response.body.abort();
-                return .{ .failure = try statusFailure(arena, status, reason) };
-            }
             collected = switch (try collectBody(&exchange, &response, request.max_body_bytes, request.truncate_body)) {
                 .body => |value| value,
                 .failure => |refused| return .{ .failure = refused },
