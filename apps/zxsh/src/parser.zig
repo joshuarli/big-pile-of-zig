@@ -2054,6 +2054,18 @@ const Parser = struct {
         };
     }
 
+    fn appendScalarMatchPattern(self: *Parser, patterns: *std.ArrayList(*ast.Expr), pattern: *ast.Expr) Error!void {
+        switch (pattern.kind) {
+            .paren => |inner| try self.appendScalarMatchPattern(patterns, inner),
+            .binary => |binary| {
+                if (binary.op != .set_union) return patterns.append(self.arena, pattern);
+                try self.appendScalarMatchPattern(patterns, binary.lhs);
+                try self.appendScalarMatchPattern(patterns, binary.rhs);
+            },
+            else => try patterns.append(self.arena, pattern),
+        }
+    }
+
     fn parseScalarMatchArms(self: *Parser, start: Span, subject: *ast.Expr, context: MatchArmContext) Error!*ast.Expr {
         var arms: std.ArrayList(ast.ScalarMatchArm) = .empty;
         var saw_else = false;
@@ -2182,7 +2194,7 @@ const Parser = struct {
                             }
                             break :pattern parsed;
                         } else return self.unsupported(self.tok.span, "this match pattern");
-                        try patterns.append(self.arena, pattern);
+                        try self.appendScalarMatchPattern(&patterns, pattern);
                     }
                     if (self.tok.tag != .pipe) break;
                     self.advance();

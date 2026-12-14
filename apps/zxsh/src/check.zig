@@ -3045,7 +3045,7 @@ const Checker = struct {
             for (info.sites.items) |site| switch (site) {
                 .direct => |d| if (!d.reported and !allows(declared, d.effect)) {
                     try self.diags.add(.{ .code = "check.effect-violation", .message = d.message, .span = d.span, .label = d.message, .note = d.note });
-                    if (d.needs_result) try self.err("check.try-context", "`?` requires a Result-returning context", d.span, "`?` requires a Result-returning context");
+                    if (d.needs_result) try self.diags.add(.{ .code = "check.try-context", .message = "`?` requires a Result-returning context", .span = d.span, .label = "`?` requires a Result-returning context", .note = d.note });
                 },
                 .erased_call => |erased| {
                     const message = try self.diags.fmt("callable `{s}` has an unknown or unrestricted effect contract; use a named callable with checked effects or establish an explicit checked contract at its declaration", .{erased.name});
@@ -3360,6 +3360,10 @@ const Checker = struct {
         return self.requireResultPropagation(span, "`?` requires the `error` effect", null);
     }
 
+    fn requireMethodPropagation(self: *Checker, span: Span, conversion: bool) error{OutOfMemory}!void {
+        return self.requireResultPropagation(span, "`?` requires the `error` effect", if (conversion) "`as` fails the enclosing function when the conversion fails, as `?` does" else null);
+    }
+
     fn requireResultPropagation(self: *Checker, span: Span, message: []const u8, note: ?[]const u8) error{OutOfMemory}!void {
         if (self.ctx.retry_attempt != null) return self.unsupported(span, "implicit errors in a retry attempt");
         if (self.ctx.parallel_worker and self.ctx.kind == .proc and self.ctx.ret != .unit and !self.ctx.in_recovery and self.facts.table.desc(self.ctx.ret) != .result) return self.unsupported(span, "Result propagation from a worker without a Result-returning enclosing function");
@@ -3374,7 +3378,7 @@ const Checker = struct {
                 const function = self.ctx.func orelse return self.err("check.try-context", message_text, span, message_text);
                 const name = self.facts.funcs[function].decl.name;
                 const help = try self.diags.fmt("or declare `proc {s}(...)`: a proc's failures propagate to its caller", .{name});
-                try self.diags.add(.{ .code = "check.try-context", .message = message_text, .span = span, .label = message_text, .help = help });
+                try self.diags.add(.{ .code = "check.try-context", .message = message_text, .span = span, .label = message_text, .note = note, .help = help });
             }
         }
         try self.recordEffect(.{ .effect = .@"error", .span = span, .message = message, .needs_result = needs_result, .note = note });
@@ -16062,11 +16066,16 @@ const Checker = struct {
         }
         const diagnostics_start = self.diags.items.items.len;
         const ty = try self.plainMethodType(e, m, propagated, expected);
-        if (self.facts.types[m.receiver.id] == .str) {
+        const receiver = self.solver.resolve(self.facts.types[m.receiver.id]);
+        if (receiver == .str) {
             if (propagated and ty == .int and self.facts.builtins[e.id] == .str_parse_uint) return .uint;
             return ty;
         }
         self.diags.items.shrinkRetainingCapacity(diagnostics_start);
+        if (receiver == .int and std.mem.eql(u8, m.name, "parse_uint")) {
+            self.facts.builtins[e.id] = .any_require;
+            return if (propagated) .uint else self.facts.table.result(self.arena, .uint);
+        }
         return self.unsupportedTypeExpr(e, "the `as` operator");
     }
 
@@ -20559,7 +20568,7 @@ const Checker = struct {
         const ty = try self.methodType(inner, inner.kind.method, true, expected);
         self.facts.types[inner.id] = ty;
         if (self.facts.builtins[inner.id] == .any_require) {
-            try self.requirePropagation(e.span);
+            try self.requireMethodPropagation(e.span, inner.kind.method.conversion);
             return ty;
         }
         if (ty == .any and self.facts.builtins[inner.id] == .json_get) {
@@ -20601,7 +20610,7 @@ const Checker = struct {
         if (sqlite_adapter.resultItem(self.facts.table.view(), ty) != null) {
             return self.checkPropagationType(ty, e.span);
         }
-        try self.requirePropagation(e.span);
+        try self.requireMethodPropagation(e.span, inner.kind.method.conversion);
         if (self.facts.table.desc(ty) == .result) return self.facts.table.desc(ty).result;
         return ty;
     }

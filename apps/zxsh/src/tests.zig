@@ -545,7 +545,7 @@ test "a rejected zero exit remains a successful Status in the error payload" {
 test "as Int on a value that is not Str is named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    for ([_][]const u8{ "let n = 5\nlet v = n as Int\n", "let n = 5\nlet v = n as UInt\n" }) |source| {
+    for ([_][]const u8{ "let n = 5\nlet v = n as Int\n", "let n = 5.0\nlet v = n as UInt\n" }) |source| {
         switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
             .program => return error.TestUnexpectedResult,
             .rejected => |r| {
