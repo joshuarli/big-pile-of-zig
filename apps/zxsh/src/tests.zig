@@ -13016,6 +13016,8 @@ test "explicit-file nested xsht tests prepare while unsupported tooling forms ar
         "let out = run.capture --text xsht check f.xsh\n",
         "run xsht trace --raw f.xsh\n",
         "let out = run.capture --text xsht test --help\n",
+        "let out = run.capture --text xsht test --list test_name\n",
+        "let out = run.capture --text xsht test --list-json --exact tests/main.xsh::test_name\n",
         "let out = run.capture --text \"xsht\" test \"tests/example.xsh\"\n",
     }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
         .program => {},
