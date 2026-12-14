@@ -16372,10 +16372,6 @@ const Checker = struct {
             self.facts.builtins[e.id] = .int_bitset;
             return .int;
         }
-        if (std.mem.eql(u8, m.name, "format")) legacy_format: {
-            if (try self.checkOperand(m.receiver) != .float) break :legacy_format;
-            return self.unsupportedTypeExpr(e, "`Float.format`");
-        }
         if (std.mem.eql(u8, m.name, "format_number") or (!propagated and (std.mem.eql(u8, m.name, "atan2") or std.mem.eql(u8, m.name, "pow")))) {
             const receiver = try self.checkOperand(m.receiver);
             if (receiver == .float) {

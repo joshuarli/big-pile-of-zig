@@ -18873,9 +18873,6 @@ const Machine = struct {
                     else blk: {
                         const typed = failure.typed orelse return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
                         if (typed.family != ty) return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
-                        if (failure.annotations) |annotations| {
-                            if (annotations.cause != null) return self.fail(.{ .dynamic_unsupported = .{ .message = "extracting a nominal error with an attached cause is not supported by zxsh yet", .span = inst.span, .report_to_parent = true } });
-                        }
                         break :blk .{ .typed_error = typed };
                     };
                     self.store(&s[inst.a], share(value));
