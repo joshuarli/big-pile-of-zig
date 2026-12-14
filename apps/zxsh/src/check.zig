@@ -6623,7 +6623,8 @@ const Checker = struct {
             const index = self.facts.table.view().field(wider, field.name).?;
             try self.unifyTypes(field.ty, source[index].ty, span);
         }
-        return try self.solver.substitute(optional, &.{}, &.{});
+        const joined = try self.solver.substitute(optional, &.{}, &.{});
+        return joined;
     }
 
     fn rejectProcCompletion(self: *Checker, prior: Type, other: Type, span: Span) error{OutOfMemory}!Type {
