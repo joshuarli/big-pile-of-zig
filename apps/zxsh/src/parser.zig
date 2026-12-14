@@ -2020,7 +2020,9 @@ const Parser = struct {
         const depth = self.bracket_depth;
         self.bracket_depth += 1;
         defer self.bracket_depth = depth;
+        self.skipNewlines();
         const selected = try self.parseExpr();
+        self.skipNewlines();
         if (self.tok.tag != .rparen) return self.unsupported(on, "retry selection patterns");
         self.bracket_depth = depth;
         self.advance();
@@ -6004,6 +6006,7 @@ const Parser = struct {
                         }
                     }
                     const args = try self.parseArgs(name_span);
+                    if (e.kind == .@"try" and e.propagation_span != null) e.guarded_method_span = e.span.join(args.close);
                     e = try self.newExpr(e.span.join(args.close), .{ .method = .{
                         .receiver = e,
                         .name = self.text(name_span),

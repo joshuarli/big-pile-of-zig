@@ -22545,8 +22545,8 @@ const Machine = struct {
             errdefer if (observation) |file| file.close(io);
             const relayed = if (relaying) try self.relayObservation(allocator, &environment.?) else null;
             if (i == 0) if (clock) |active| if (!active.beginWorkerLaunch()) return self.failTestDeadline(active);
-            argv[0] = executable.path;
             const launched = process.Child.spawn(self.host.gpa, io, .{
+                .executable = executable.path,
                 .argv = argv,
                 .cwd = self.childCwd(),
                 .environ_map = env,
@@ -22558,7 +22558,6 @@ const Machine = struct {
                 .process_group = if (i == 0) .new else .{ .join = stages[0].child.status.pid },
                 .foreground_tty = if (i == 0) foreground else null,
             });
-            argv[0] = target;
             const child = launched catch |err| {
                 if (i == 0) if (clock) |active| active.finishWorkerLaunch(null);
                 return self.launchFailed(s, inst, kind, err, argv);
@@ -22743,8 +22742,8 @@ const Machine = struct {
         const own = timeoutDeadline(io, limit);
         const scope = self.nearestWithin();
         const foreground = if (self.parallel_worker == null) foregroundTerminal() else null;
-        argv[0] = executable.path;
         const launched = process.Child.spawn(self.host.gpa, io, .{
+            .executable = executable.path,
             .argv = argv,
             .sigpipe_ignored = sigpipeIgnored(),
             .cwd = self.childCwd(),
@@ -22756,7 +22755,6 @@ const Machine = struct {
             .process_group = .new,
             .foreground_tty = foreground,
         });
-        argv[0] = target;
         var child = launched catch |err| {
             if (worker_clock) |supervisor| supervisor.finishWorkerLaunch(null);
             if (launch_clock) |active| active.cancelChildLaunch();

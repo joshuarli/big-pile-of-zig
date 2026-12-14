@@ -305,6 +305,7 @@ pub const Expr = struct {
     span: Span,
     kind: Kind,
     propagation_span: ?Span = null,
+    guarded_method_span: ?Span = null,
     stage_spread_parameter: ?StageParameter = null,
     grouped_stage_input: bool = false,
     shorthand_span: ?Span = null,

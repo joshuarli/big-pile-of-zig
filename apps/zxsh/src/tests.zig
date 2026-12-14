@@ -267,6 +267,37 @@ test "constructor patterns diagnose a call with an unknown return type without o
     try testing.expectEqual(@as(usize, 2), patterns);
 }
 
+test "constructor patterns on plain values report the subject type without cascading to arm bindings" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const result = try zxsh.prepare(state.allocator(), "plain-match.xsh",
+        \\proc f() -> Int { 3 }
+        \\match f() {
+        \\  Ok(value) => print f"{value}"
+        \\  Err(problem) => print f"{problem.message}"
+        \\}
+    , .check);
+    try testing.expect(result == .rejected);
+    try testing.expectEqual(@as(usize, 2), result.rejected.diagnostics.len);
+    for (result.rejected.diagnostics) |finding| {
+        try testing.expectEqualStrings("check.pattern-type", finding.code);
+        try testing.expectEqualStrings("the matched value has type Int, not Result", finding.label);
+    }
+}
+
+test "guarded method calls diagnose plain Path receivers at the full access" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const result = try zxsh.prepare(state.allocator(), "guarded-path.xsh",
+        \\let entry = p"/data/sub.txt"
+        \\let name = entry.relative_to(p"/data")?.display()
+    , .check);
+    try testing.expect(result == .rejected);
+    const finding = result.rejected.diagnostics[0];
+    try testing.expectEqualStrings("check.null-safe-field", finding.code);
+    try testing.expectEqualStrings("entry.relative_to(p\"/data\")?.display()", result.rejected.source.slice(finding.span));
+}
+
 test "stream pulls cannot propagate Error from a narrow Result procedure" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -5449,6 +5480,8 @@ test "retry selectors name the whole failure family and allow inferred error-fre
     try testing.expectEqual(@as(u8, 0), ran.status);
     try testing.expectEqualStrings("done\n2\n", ran.stdout);
     try expectFirstCode(state.allocator(), "error Other = Failed(message: Str)\nlet r: Result[Unit, AssertionError] = retry [] on (Other) { assert false }\n", "check.pattern-type");
+    try expectFirstCode(state.allocator(), "error Other = Failed(message: Str)\nlet r: Result[Unit, AssertionError] = retry [] on (\n  Other\n) { assert false }\n", "check.pattern-type");
+    try expectRefusedSource(state.allocator(), "error F = Busy | Gone\nlet r = retry [] on (\n  F.Busy {..} |\n  F.Gone {..}\n) { 5 }\n");
     try expectRefusedSource(state.allocator(), "proc fails() -> Int { let value = \"x\".parse_int()?; value }\nlet r = retry [] { fails() }\n");
 }
 
@@ -6537,6 +6570,19 @@ test "captured run pipelines stream bytes and collect all stage stderr" {
         \\assert captured.stdout == b"ab"
         \\assert captured.stderr == b"firstsecond"
         \\assert captured.status.exited_with(7)
+    , &.{.{ "PATH", "/usr/bin:/bin" }});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "run and byte pipelines preserve the supplied argv zero after resolving the executable" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let direct = run.text sh -c "printf '%s' \"$0\""
+        \\let piped = run.text sh -c "printf '%s' \"$0\"" | run cat
+        \\assert direct == "sh"
+        \\assert piped == "sh"
     , &.{.{ "PATH", "/usr/bin:/bin" }});
     try testing.expectEqualStrings("", ran.stderr);
     try testing.expectEqual(@as(u8, 0), ran.status);

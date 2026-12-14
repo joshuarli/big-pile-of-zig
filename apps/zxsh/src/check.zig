@@ -8852,15 +8852,25 @@ const Checker = struct {
                 return self.unsupported(match.value.span, "this match subject"),
             else => {
                 if (result_type == .any or result_type == .poison or self.facts.table.isOpen(result_type)) return self.unsupported(match.value.span, "this match subject");
-                const Arm = struct { span: ?Span, body: *ast.Stmt };
-                const ok: Arm = .{ .span = match.success_pattern_span, .body = match.success };
-                const err_arm: Arm = .{ .span = match.failure_pattern_span, .body = match.failure };
+                const Arm = struct { span: ?Span, body: *ast.Stmt, binding: ?ast.ErrorBinding, success: bool };
+                const ok: Arm = .{ .span = match.success_pattern_span, .body = match.success, .binding = .{ .name = match.success_name, .span = match.success_span }, .success = true };
+                const err_arm: Arm = .{ .span = match.failure_pattern_span, .body = match.failure, .binding = match.error_binding, .success = false };
                 const arms: [2]Arm = if (match.success_span.start < match.failure_pattern_span.start) .{ ok, err_arm } else .{ err_arm, ok };
+                const name = try self.typeName(result_type);
                 for (arms) |arm| {
-                    const message = "constructor patterns require a Result value";
-                    if (arm.span) |span| try self.err("check.pattern-type", message, span, message);
+                    if (arm.span) |span| try self.diags.add(.{
+                        .code = "check.pattern-type",
+                        .message = "constructor patterns require a Result value",
+                        .span = span,
+                        .label = try self.diags.fmt("the matched value has type {s}, not Result", .{name}),
+                        .note = try self.diags.fmt("the rule: `Ok(...)` and `Err(...)` match the two cases of a Result; a value of type {s} is always the plain value, so match it directly or bind it", .{name}),
+                        .help = if (arm.success) "match the value directly: bind it with a name or match a literal" else try self.diags.fmt("remove this arm: a value of type {s} is never an error", .{name}),
+                    });
                     try self.pushScope();
                     defer self.popScope();
+                    if (arm.binding) |binding| if (!std.mem.eql(u8, binding.name, "_")) {
+                        _ = try self.declare(binding.name, .poison, false, binding.span);
+                    };
                     try self.checkStmt(arm.body);
                 }
                 return;
@@ -20569,6 +20579,11 @@ const Checker = struct {
         }
         if (self.facts.host_calls.get(inner.id)) |call| {
             if (!call.signature().fallible) {
+                if (e.guarded_method_span != null and !self.facts.table.view().isOptional(ty)) {
+                    const message = "`?.` requires an Optional or Result value";
+                    try self.err("check.null-safe-field", message, e.guarded_method_span.?, message);
+                    return .poison;
+                }
                 const message = "`?` can be applied only to Result values";
                 try self.err("check.try-result", message, e.span, message);
                 return .poison;
