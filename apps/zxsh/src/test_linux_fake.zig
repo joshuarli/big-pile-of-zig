@@ -251,13 +251,6 @@ pub fn boolText(value: bool) []const u8 {
 
 /// XSH's check of a sysctl key: not empty, no NUL, no `..`, and no empty
 /// dotted part or part containing `/`.
-pub fn validSysctlKey(key: []const u8) bool {
-    if (key.len == 0 or std.mem.indexOfScalar(u8, key, 0) != null or std.mem.indexOf(u8, key, "..") != null) return false;
-    var parts = std.mem.splitScalar(u8, key, '.');
-    while (parts.next()) |part| if (part.len == 0 or std.mem.indexOfScalar(u8, part, '/') != null) return false;
-    return true;
-}
-
 /// XSH's check of `linux.mknod`'s kind and device numbers.
 pub fn mknodFailure(kind: []const u8, major: i64, minor: i64) ?Failure {
     for ([_][]const u8{ "block", "char", "fifo" }) |known| {
@@ -281,6 +274,7 @@ test "a log line sorts its keys and escapes as XSH's JSON encoder" {
 }
 
 test "sysctl keys and mknod arguments follow XSH's checks" {
+    const validSysctlKey = @import("host_process_control.zig").validSysctlKey;
     try std.testing.expect(validSysctlKey("kernel.pid_max"));
     for ([_][]const u8{ "", "a..b", ".a", "a.", "a/b.c", "a\x00b" }) |key| try std.testing.expect(!validSysctlKey(key));
     try std.testing.expectEqual(null, mknodFailure("fifo", 0, 4294967295));

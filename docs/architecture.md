@@ -52,7 +52,7 @@ These rules came from the consolidation and still govern changes:
 `./zig build graph` prints the canonical catalog and production edges. The graph is
 derived from the imported `build.zig.zon` manifests; all active manifests use local
 `.path` dependencies and pin Zig 0.17.1. There is one copy of each shared package
-(`stdx`, `testingx`, TLS, compression), so dependency diamonds resolve to one module
+(`stdx`, `testingx`, `crypto`, TLS, compression), so dependency diamonds resolve to one module
 instance per complete build configuration.
 
 Key production edges (test-only `testingx` omitted here):
@@ -65,17 +65,19 @@ http -> tls, quic, stdx, cli
 image -> compress
 pg -> stdx
 protobuf -> stdx
-quic -> tls
+quic -> stdx, tls
 text -> ucd
-tls -> stdx
+tls -> crypto, stdx
 websocket -> http
 zigdoc -> ziglint
+ziglint -> cli, stdx
 docgen -> cli, stdx
 ```
 
 The generated root build passes one `crypto` backend to `tls`, `quic`, `http` and
 `grpc`, keeping those four on the same TLS package identity. The default is
-`native`; `-Dcrypto=auto`, `openssl`, `aws-lc` and `boringssl` select test
+`native`. TLS passes that backend and the approved-only policy to `libs/crypto`.
+`-Dcrypto=auto`, `openssl`, `aws-lc` and `boringssl` select test
 oracles and are refused when the root build configures a release profile.
 
 `./zig build qualification-all` runs the native qualification lanes: Wycheproof
@@ -91,7 +93,7 @@ cost. The Rust oracle is imported at a pinned commit under
 | Bundled compiler execution | verified | verified on the native CI runner; Rosetta cannot run `zig build` (see below) | verified native in an OrbStack alpine container |
 | Native unit/component/e2e | verified | CI runs the eight `qualify` profiles | container gate run: unit/component/integration/e2e lanes executed |
 | io_uring (`uring`) | skipped, Linux-only | declared Linux lane | 31 tests passed in the native aarch64 container |
-| fastmem C bench/export checks | skipped, Linux + llvm-objdump | host prerequisites declared | libc resolution case fails (tracked in BPOZ-22) |
+| fastmem C bench/export checks | skipped, Linux + llvm-objdump | host prerequisites declared | libc resolution checks pass with a glibc evidence fixture; the benchmark itself requires glibc |
 | TLS crypto | auto-detected host OpenSSL used in tests | OpenSSL/AWS-LC prerequisite | OpenSSL/AWS-LC prerequisite |
 
 Under OrbStack Rosetta the vendored x86_64 compiler reports its version and

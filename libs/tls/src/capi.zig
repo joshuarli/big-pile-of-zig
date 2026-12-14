@@ -21,10 +21,12 @@ const std = @import("std");
 const assert = std.debug.assert;
 const testing = std.testing;
 
+const fuzz_compat = @import("fuzz_compat.zig");
 const tls = @import("root.zig");
 const ClientHandshake = tls.ClientHandshake;
 const ServerHandshake = tls.ServerHandshake;
 const Config = ClientHandshake.Config;
+const alert = tls.alert;
 const frame = tls.frame;
 
 // C-facing types
@@ -39,6 +41,7 @@ pub const BaskingspotTlsResult = enum(c_int) {
     err_identity_element = 7,
     err_invalid_state = 8,
     err_internal = 9,
+    err_unknown_alert = 10,
 };
 
 pub const BaskingspotTlsEventType = enum(c_int) {
@@ -48,10 +51,47 @@ pub const BaskingspotTlsEventType = enum(c_int) {
     closed = 3,
 };
 
+/// RFC 8446 §6 — the alert descriptions this engine can name, with their wire
+/// values. `none` is the C ABI's own "send nothing" value, not a description.
+/// A test keeps this list identical to `alert.Description`.
+pub const BaskingspotTlsAlert = enum(c_int) {
+    none = -1,
+    close_notify = 0,
+    unexpected_message = 10,
+    bad_record_mac = 20,
+    record_overflow = 22,
+    handshake_failure = 40,
+    bad_certificate = 42,
+    unsupported_certificate = 43,
+    certificate_revoked = 44,
+    certificate_expired = 45,
+    certificate_unknown = 46,
+    illegal_parameter = 47,
+    unknown_ca = 48,
+    access_denied = 49,
+    decode_error = 50,
+    decrypt_error = 51,
+    protocol_version = 70,
+    insufficient_security = 71,
+    internal_error = 80,
+    inappropriate_fallback = 86,
+    user_canceled = 90,
+    missing_extension = 109,
+    unsupported_extension = 110,
+    unrecognized_name = 112,
+    bad_certificate_status_response = 113,
+    unknown_psk_identity = 115,
+    certificate_required = 116,
+    no_application_protocol = 120,
+};
+
 pub const BaskingspotTlsEvent = extern struct {
     type: BaskingspotTlsEventType,
     data: ?[*]const u8,
     data_len: usize,
+    /// Set when the call failed: the alert to send before closing
+    /// (RFC 8446 §6.2), or `none` when the peer's own alert forbids a reply.
+    reply_alert: BaskingspotTlsAlert,
 };
 
 // Version
@@ -142,6 +182,15 @@ fn mapError(err: anyerror) BaskingspotTlsResult {
     };
 }
 
+/// RFC 8446 §6.2 — the alert a C caller should send for a failed call. The
+/// engine's own mapping, not a re-derivation from the coarse result enum: a
+/// wrong ServerHello cipher suite must answer `illegal_parameter`, which the
+/// result code alone cannot say.
+fn replyAlertFor(err: anyerror) BaskingspotTlsAlert {
+    const description = alert.alertForError(err) orelse return .none;
+    return @fromBackingInt(@intCast(@backingInt(description)));
+}
+
 // Client lifecycle
 // Public only so the name-convention test below can see it: Zig 0.17 hides
 // private declarations from @hasDecl.
@@ -151,6 +200,7 @@ pub fn clientInitInsecureImpl(
     x25519_sec: ?[*]const u8,
     host_name: ?[*:0]const u8,
     random: ?[*]const u8,
+    now_sec: i64,
 ) callconv(.c) BaskingspotTlsResult {
     if (client == null) return .err_null_parameter;
     if (x25519_pub == null or x25519_sec == null or random == null) return .err_null_parameter;
@@ -183,12 +233,17 @@ pub fn clientInitInsecureImpl(
     // A backend that cannot produce the P-256 half is a failure this ABI
     // reports rather than one it retries past (#88).
     const keypairs = ClientHandshake.KeyPairs.init(keypair) catch |err| return mapError(err);
+    // No chain anchor, but not no policy: the leaf's X.509v3, KeyUsage, EKU,
+    // and TLS 1.3 signature-algorithm checks stay on. They run against the
+    // leaf before any issuer does, and a self-issued leaf never reaches
+    // verifyChainCertificateSignatureAlgorithms, so clearing them would accept
+    // a clientAuth-only certificate served by a TLS server.
     // The exported name makes this explicit until verified init lands in #30.
     c.handshake = ClientHandshake.init(.{
         .keypairs = keypairs,
         // Installed below, pointing at handle-owned storage.
         .host_name = null,
-        .now_sec = 0,
+        .now_sec = now_sec,
         .random = .{ .data = random_bytes },
         .insecure_no_chain_anchor = true,
     });
@@ -218,6 +273,9 @@ fn clientStartImpl(
     const c = asClient(client) orelse return .err_null_parameter;
     if (out == null and out_len > 0) return .err_null_parameter;
     if (out_len == 0) return .err_buffer_too_short;
+    // C callers get a status for lifecycle misuse; the Zig engine's assertion
+    // is an internal precondition and must not become a foreign-caller trap.
+    if (ClientHandshake.state(c) != .start) return .err_invalid_state;
 
     const out_slice = out.?[0..out_len];
     const record = ClientHandshake.start(c, out_slice) catch |err| return mapError(err);
@@ -243,44 +301,33 @@ fn clientHandleRecordImpl(
     const empty_out: [0]u8 = .{};
     const out_slice: []u8 = if (out) |o| o[0..out_len] else &empty_out;
 
-    const ev = ClientHandshake.handleRecord(c, record_slice, out_slice) catch |err|
-        return mapError(err);
-
     const e = event.?;
+    e.* = .{ .type = .none, .data = null, .data_len = 0, .reply_alert = .none };
+    const ev = ClientHandshake.handleRecord(c, record_slice, out_slice) catch |err| {
+        e.reply_alert = replyAlertFor(err);
+        return mapError(err);
+    };
+    // The event starts as .none with no reply alert; only a case with bytes to
+    // surface touches it, and a failure returns before this switch.
     switch (ev) {
         .application_data => |data| {
-            e.* = .{
-                .type = .application_data,
-                .data = data.ptr,
-                .data_len = data.len,
-            };
+            e.type = .application_data;
+            e.data = data.ptr;
+            e.data_len = data.len;
         },
         .write => |data| {
-            e.* = .{
-                .type = .write,
-                .data = data.ptr,
-                .data_len = data.len,
-            };
+            e.type = .write;
+            e.data = data.ptr;
+            e.data_len = data.len;
         },
-        .closed => {
-            e.* = .{ .type = .closed, .data = null, .data_len = 0 };
-        },
-        .none => {
-            e.* = .{ .type = .none, .data = null, .data_len = 0 };
-        },
+        .closed => e.type = .closed,
+        .none, .new_session_ticket => {},
         .key_update => |key_update| {
             if (key_update.response) |response| {
-                e.* = .{
-                    .type = .write,
-                    .data = response.ptr,
-                    .data_len = response.len,
-                };
-            } else {
-                e.* = .{ .type = .none, .data = null, .data_len = 0 };
+                e.type = .write;
+                e.data = response.ptr;
+                e.data_len = response.len;
             }
-        },
-        .new_session_ticket => {
-            e.* = .{ .type = .none, .data = null, .data_len = 0 };
         },
     }
     return .ok;
@@ -315,6 +362,35 @@ fn clientSendApplicationDataImpl(
     return .ok;
 }
 
+fn clientSendAlertImpl(
+    client: ?*anyopaque,
+    description: c_int,
+    out: ?[*]u8,
+    out_len: usize,
+    out_written: ?*usize,
+) callconv(.c) BaskingspotTlsResult {
+    const c = asClient(client) orelse return .err_null_parameter;
+    if (out == null and out_len > 0) return .err_null_parameter;
+    if (out_len == 0) return .err_buffer_too_short;
+    const requested = std.enums.fromInt(BaskingspotTlsAlert, description) orelse
+        return .err_unknown_alert;
+    if (requested == .none) return .err_unknown_alert;
+    const wire_value: u8 = @intCast(@backingInt(requested));
+    const wire: alert.Description = @fromBackingInt(wire_value);
+
+    const record = ClientHandshake.sendAlert(c, wire, out.?[0..out_len]) catch |err|
+        return mapError(err);
+    if (out_written) |w| w.* = record.len;
+    return .ok;
+}
+
+/// Largest TLS record, in bytes. Mirrors `BASKINGSPOT_TLS_MAX_RECORD_LEN` in
+/// the header; `examples/c_client.c` asserts the two agree on every build, so
+/// a change to `frame.max_wire_record_len` cannot leave C consumers behind.
+fn maxRecordLenImpl() callconv(.c) usize {
+    return frame.max_wire_record_len;
+}
+
 fn clientIsConnectedImpl(client: ?*anyopaque) callconv(.c) bool {
     const c = asClient(client) orelse return false;
     return ClientHandshake.isConnected(c);
@@ -347,8 +423,10 @@ comptime {
     @export(&clientSendApplicationDataImpl, .{
         .name = "baskingspot_tls_client_send_application_data",
     });
+    @export(&clientSendAlertImpl, .{ .name = "baskingspot_tls_client_send_alert" });
     @export(&clientIsConnectedImpl, .{ .name = "baskingspot_tls_client_is_connected" });
     @export(&clientSelectedAlpnImpl, .{ .name = "baskingspot_tls_client_selected_alpn" });
+    @export(&maxRecordLenImpl, .{ .name = "baskingspot_tls_max_record_len" });
 }
 
 // Tests
@@ -380,6 +458,29 @@ test "capi: size and alignment are non-zero and sane" {
     try testing.expect(al & (al - 1) == 0);
 }
 
+// C ABI invariant: a second start is a lifecycle error, not a Zig assertion.
+test "capi: start twice returns invalid state" {
+    var storage: [@sizeOf(CapiClient)]u8 align(@alignOf(CapiClient)) = undefined;
+    const keypair: tls.x25519.KeyPair = .generate();
+    const random: tls.Random = .{ .data = @splat(0x42) };
+    try testing.expectEqual(.ok, clientInitInsecureImpl(
+        &storage,
+        &keypair.public_key.data,
+        &keypair.secret_key.data,
+        "ztls.server.test",
+        &random.data,
+        0,
+    ));
+    defer _ = clientDeinitImpl(&storage);
+    var out: [2048]u8 = undefined;
+    var written: usize = 0;
+    try testing.expectEqual(.ok, clientStartImpl(&storage, &out, out.len, &written));
+    try testing.expectEqual(
+        .err_invalid_state,
+        clientStartImpl(&storage, &out, out.len, &written),
+    );
+}
+
 test "capi: NULL parameters are rejected" {
     // baskingspot_tls_client_init_insecure with NULL client
     var dummy: [32]u8 = @splat(0);
@@ -389,6 +490,7 @@ test "capi: NULL parameters are rejected" {
         &dummy,
         "test",
         &dummy,
+        0,
     ));
 
     // baskingspot_tls_client_start with NULL client
@@ -433,6 +535,7 @@ test "capi: full client handshake through the C ABI" {
         &client_keypair.secret_key.data,
         "ztls.server.test",
         &client_random.data,
+        0,
     );
     try testing.expectEqual(.ok, init_result);
 
@@ -443,14 +546,13 @@ test "capi: full client handshake through the C ABI" {
 
     // Server setup (native Zig)
     var server: ServerHandshake = .init(
-        .{},
+        .{ .credentials = .{ .single = try .init(.init(&.{cert_der}), signer_api) } },
         .{
             .keypairs = try .init(server_keypair),
             .random = server_random,
         },
     );
     defer server.deinit();
-    try server.setCredentials(&.{cert_der}, signer_api);
 
     var server_out: ServerHandshake.OutBuffer = .empty;
     var flight: ServerHandshake.FlightBuffer = .empty;
@@ -606,6 +708,7 @@ test "capi: send_application_data before connected fails" {
         &kp.secret_key.data,
         "x",
         &rand.data,
+        0,
     );
     defer _ = clientDeinitImpl(&client_storage);
 
@@ -640,6 +743,7 @@ fn connectClientAndServerForTest(
         &client_keypair.secret_key.data,
         "ztls.server.test",
         &client_random.data,
+        0,
     );
     try testing.expectEqual(.ok, init_result);
 
@@ -650,7 +754,10 @@ fn connectClientAndServerForTest(
             .random = .{ .data = @splat(0x37) },
         },
     );
-    try server.setCredentials(&.{&fixtures.server_ecdsa_cert_der}, signer.signer());
+    server.server_credentials = .{ .single = try .init(
+        .init(&.{&fixtures.server_ecdsa_cert_der}),
+        signer.signer(),
+    ) };
 
     var client_out: [frame.max_wire_record_len]u8 = undefined;
     var client_written: usize = 0;
@@ -878,7 +985,7 @@ fn expectCapiClientConnects(client_storage: anytype) !void {
         },
     );
     defer server.deinit();
-    try server.setCredentials(&.{cert_der}, signer.signer());
+    server.server_credentials = .{ .single = try .init(.init(&.{cert_der}), signer.signer()) };
 
     var server_out: ServerHandshake.OutBuffer = .empty;
     var flight: ServerHandshake.FlightBuffer = .empty;
@@ -946,6 +1053,7 @@ test "capi: host_name is copied at init; caller storage may be overwritten" {
         &client_keypair.secret_key.data,
         host_buf[0..name.len :0].ptr,
         &client_random.data,
+        0,
     ));
     defer _ = clientDeinitImpl(&client_storage);
 
@@ -968,6 +1076,7 @@ test "capi: empty host_name disables SNI and still connects" {
         &client_keypair.secret_key.data,
         "",
         &client_random.data,
+        0,
     ));
     defer _ = clientDeinitImpl(&client_storage);
 
@@ -990,5 +1099,240 @@ test "capi: host_name longer than 253 bytes is rejected" {
         &client_keypair.secret_key.data,
         host_buf[0..254 :0].ptr,
         &client_random.data,
+        0,
     ));
+}
+
+fn fuzzCapiCall(storage: *[@sizeOf(CapiClient)]u8, input: []const u8) !void {
+    var record_buf: [frame.max_wire_record_len]u8 = undefined;
+    const record_len = @min(input.len, record_buf.len);
+    @memcpy(record_buf[0..record_len], input[0..record_len]);
+    var out: [frame.max_wire_record_len]u8 = undefined;
+    var written: usize = 0;
+    var event: BaskingspotTlsEvent = undefined;
+    const selector = if (input.len == 0) 0 else input[0] % 7;
+    switch (selector) {
+        0 => {
+            _ = clientStartImpl(storage, &out, out.len, &written);
+        },
+        1 => {
+            _ = clientStartImpl(storage, &out, out.len, &written);
+            _ = clientCompleteWriteImpl(storage);
+            _ = clientHandleRecordImpl(storage, &record_buf, record_len, &out, out.len, &event);
+        },
+        2 => {
+            try testing.expectEqual(.err_null_parameter, clientHandleRecordImpl(
+                storage,
+                null,
+                1,
+                null,
+                1,
+                &event,
+            ));
+        },
+        3 => {
+            const result = clientSendApplicationDataImpl(
+                storage,
+                &record_buf,
+                record_len,
+                &out,
+                out.len,
+                &written,
+            );
+            try testing.expect(result != .ok);
+        },
+        4 => {
+            try testing.expectEqual(.err_null_parameter, clientSelectedAlpnImpl(
+                storage,
+                null,
+                &written,
+            ));
+        },
+        5 => {
+            const description: c_int = if (input.len == 0) 0 else input[0];
+            _ = clientSendAlertImpl(storage, description, &out, out.len, &written);
+            _ = clientSendAlertImpl(null, description, &out, out.len, &written);
+            try testing.expectEqual(
+                .err_unknown_alert,
+                clientSendAlertImpl(storage, 9999, &out, out.len, &written),
+            );
+        },
+        else => {
+            _ = clientCompleteWriteImpl(storage);
+            _ = clientStartImpl(storage, &out, out.len, &written);
+            const result = clientStartImpl(storage, &out, out.len, &written);
+            try testing.expect(result != .ok);
+        },
+    }
+}
+
+fn fuzzCapi(_: void, input: []const u8) !void {
+    try testing.expectEqual(.err_null_parameter, clientStartImpl(null, null, 1, null));
+    try testing.expectEqual(.err_null_parameter, clientDeinitImpl(null));
+    var storage: [@sizeOf(CapiClient)]u8 align(@alignOf(CapiClient)) = undefined;
+    const public_key: [32]u8 = @splat(0x11);
+    const secret_key: [32]u8 = @splat(0x22);
+    const random: [32]u8 = @splat(0x33);
+    const initialized = clientInitInsecureImpl(
+        &storage,
+        &public_key,
+        &secret_key,
+        "fuzz.invalid",
+        &random,
+        0,
+    );
+    if (initialized != .ok) return error.FuzzSetupFailed;
+    defer _ = clientDeinitImpl(&storage);
+    try fuzzCapiCall(&storage, input);
+}
+
+// C ABI invariant (#30): null pointers, zero/bogus lengths, and calls in the
+// wrong lifecycle state return an error without panicking; record bytes remain
+// bounded by caller-owned storage. Arbitrary non-null addresses are outside the
+// ABI contract and cannot be made safe by a shim.
+test "fuzz: C ABI input boundaries and call order" {
+    try fuzz_compat.fuzzBytes(fuzzCapi, {}, .{
+        .corpus = &.{
+            &.{ 0x01, 0x16, 0x03, 0x03, 0x00, 0x00 },
+            &.{0x00},
+            &.{0x02},
+            &.{ 0x03, 0x01 },
+            &.{0x04},
+            &.{0x05},
+            &.{},
+        },
+    });
+}
+
+// #256 — the ABI never reads the clock, and "insecure" means no chain anchor:
+// the leaf purpose policy survives. Both are visible in the handle's policy,
+// which a C caller cannot inspect from the header.
+test "capi: init installs the caller's clock and keeps the leaf purpose policy" {
+    var storage: [@sizeOf(CapiClient)]u8 align(@alignOf(CapiClient)) = undefined;
+    const keypair: tls.x25519.KeyPair = .generate();
+    const random: tls.Random = .{ .data = @splat(0x42) };
+    const now_sec = 1_800_000_000;
+    try testing.expectEqual(.ok, clientInitInsecureImpl(
+        &storage,
+        &keypair.public_key.data,
+        &keypair.secret_key.data,
+        "ztls.server.test",
+        &random.data,
+        now_sec,
+    ));
+    defer _ = clientDeinitImpl(&storage);
+
+    const policy = asClient(&storage).?.policy;
+    try testing.expectEqual(@as(i64, now_sec), policy.now_sec);
+    try testing.expectEqual(.server_auth, policy.leaf_usage);
+    try testing.expect(policy.insecure_no_chain_anchor);
+}
+
+// RFC 8446 §6 — the C enum and the engine's description enum are one list with
+// two spellings; a drift here sends a different alert than the Zig API would.
+test "capi: baskingspot_tls_alert mirrors alert.Description" {
+    const wire = @typeInfo(alert.Description).@"enum";
+    const c = @typeInfo(BaskingspotTlsAlert).@"enum";
+    // Every wire description plus the C ABI's own none.
+    try testing.expectEqual(wire.field_names.len + 1, c.field_names.len);
+    inline for (wire.field_names, wire.field_values) |name, value| {
+        try testing.expectEqual(@as(c_int, value), @backingInt(@field(BaskingspotTlsAlert, name)));
+    }
+}
+
+// RFC 8446 §6.1 — a close_notify is a warning-level alert with a two-byte
+// body, plaintext before the handshake keys exist.
+test "capi: send_alert writes a plaintext alert record before the handshake" {
+    var storage: [@sizeOf(CapiClient)]u8 align(@alignOf(CapiClient)) = undefined;
+    const keypair: tls.x25519.KeyPair = .generate();
+    const random: tls.Random = .{ .data = @splat(0x42) };
+    try testing.expectEqual(.ok, clientInitInsecureImpl(
+        &storage,
+        &keypair.public_key.data,
+        &keypair.secret_key.data,
+        "ztls.server.test",
+        &random.data,
+        0,
+    ));
+    defer _ = clientDeinitImpl(&storage);
+
+    var out: [64]u8 = undefined;
+    var written: usize = 0;
+    try testing.expectEqual(.ok, clientSendAlertImpl(
+        &storage,
+        @backingInt(BaskingspotTlsAlert.close_notify),
+        &out,
+        out.len,
+        &written,
+    ));
+    const expected = [_]u8{ 0x15, 0x03, 0x03, 0x00, 0x02, 0x01, 0x00 };
+    try testing.expectEqualSlices(u8, &expected, out[0..written]);
+    _ = clientCompleteWriteImpl(&storage);
+
+    // The wire value is the description; none is not a description.
+    try testing.expectEqual(.err_unknown_alert, clientSendAlertImpl(
+        &storage,
+        @backingInt(BaskingspotTlsAlert.none),
+        &out,
+        out.len,
+        &written,
+    ));
+    try testing.expectEqual(.err_unknown_alert, clientSendAlertImpl(
+        &storage,
+        300,
+        &out,
+        out.len,
+        &written,
+    ));
+}
+
+// RFC 8446 §6.2 — a peer alert forbids a reply, so the C caller is told to
+// send nothing; every other engine failure names its own alert.
+test "capi: a failed handle_record carries the alert to send" {
+    var storage: [@sizeOf(CapiClient)]u8 align(@alignOf(CapiClient)) = undefined;
+    const keypair: tls.x25519.KeyPair = .generate();
+    const random: tls.Random = .{ .data = @splat(0x42) };
+    try testing.expectEqual(.ok, clientInitInsecureImpl(
+        &storage,
+        &keypair.public_key.data,
+        &keypair.secret_key.data,
+        "ztls.server.test",
+        &random.data,
+        0,
+    ));
+    defer _ = clientDeinitImpl(&storage);
+
+    var out: [frame.max_wire_record_len]u8 = undefined;
+    var written: usize = 0;
+    try testing.expectEqual(.ok, clientStartImpl(&storage, &out, out.len, &written));
+    _ = clientCompleteWriteImpl(&storage);
+
+    var outgoing: [frame.max_wire_record_len]u8 = undefined;
+    var event: BaskingspotTlsEvent = undefined;
+
+    // A fatal handshake_failure from the peer: the engine reports the alert and
+    // the C ABI must not ask for a second one.
+    var peer_alert = [_]u8{ 0x15, 0x03, 0x03, 0x00, 0x02, 0x02, 0x28 };
+    try testing.expectEqual(.err_peer_alert, clientHandleRecordImpl(
+        &storage,
+        &peer_alert,
+        peer_alert.len,
+        &outgoing,
+        outgoing.len,
+        &event,
+    ));
+    try testing.expectEqual(BaskingspotTlsAlert.none, event.reply_alert);
+
+    // A message the client cannot place names the alert the Zig API would send.
+    var unknown_message = [_]u8{ 0x16, 0x03, 0x03, 0x00, 0x04, 0x7f, 0x00, 0x00, 0x00 };
+    try testing.expect(clientHandleRecordImpl(
+        &storage,
+        &unknown_message,
+        unknown_message.len,
+        &outgoing,
+        outgoing.len,
+        &event,
+    ) != .ok);
+    try testing.expectEqual(replyAlertFor(error.UnexpectedMessage), event.reply_alert);
+    try testing.expect(event.reply_alert != .none);
 }

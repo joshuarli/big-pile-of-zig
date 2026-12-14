@@ -92,7 +92,8 @@ pub fn build(b: *std.Build) void {
     gate_z0_run.setCwd(b.path("."));
     gate_z0_step.dependOn(&gate_z0_run.step);
 
-    const zxsh_dep = b.dependency("zxsh", .{ .target = target, .optimize = optimize });
+    const zxsh_native_tests = b.option(bool, "zxsh-native-tests", "Build zxsh with native verification fixture support") orelse false;
+    const zxsh_dep = b.dependency("zxsh", .{ .target = target, .optimize = optimize, .@"native-tests" = zxsh_native_tests });
     const zxsh_exe = zxsh_dep.artifact("zxsh");
     const zxsht_exe = zxsh_dep.artifact("zxsht");
     const test_helper_exe = zxsh_dep.artifact("xsh-test-helper");
@@ -112,11 +113,13 @@ pub fn build(b: *std.Build) void {
     check.dependOn(zxsh_cross);
 
     const parity_step = b.step("zxsh-parity", "Compare zxsh with Rust XSH at the compatibility target on the selected cases");
+    const parity_dep = b.dependency("zxsh", .{ .target = target, .optimize = optimize, .@"native-tests" = true });
+    const parity_exe = parity_dep.artifact("zxsh");
     // zxsht runs nested scripts with the zxsh installed beside it.
     const zxsh_bin = b.addWriteFiles();
-    const zxsh = zxsh_bin.addCopyFile(zxsh_exe.getEmittedBin(), "zxsh");
-    const zxsht = zxsh_bin.addCopyFile(zxsht_exe.getEmittedBin(), "zxsht");
-    _ = zxsh_bin.addCopyFile(test_helper_exe.getEmittedBin(), "xsh-test-helper");
+    const zxsh = zxsh_bin.addCopyFile(parity_exe.getEmittedBin(), "zxsh");
+    const zxsht = zxsh_bin.addCopyFile(parity_dep.artifact("zxsht").getEmittedBin(), "zxsht");
+    _ = zxsh_bin.addCopyFile(parity_dep.artifact("xsh-test-helper").getEmittedBin(), "xsh-test-helper");
     const parity_controls = b.addSystemCommand(&.{ "python3", "-I", "./scripts/zxsh-parity.py", "--self-test", "--candidate-from-build", "--native" });
     parity_controls.setCwd(b.path("."));
     parity_controls.addFileArg(zxsht);
@@ -212,7 +215,6 @@ pub fn build(b: *std.Build) void {
     run_xsh_contract.setCwd(b.graph.cwdRelativePath("."));
     xsh_contract.dependOn(&run_xsh_contract.step);
 
-    const qual_std_dep = b.dependency("stdx", .{ .target = target, .optimize = optimize });
     const qual_tls_dep = b.dependency("tls", .{
         .target = target,
         .optimize = optimize,
@@ -234,13 +236,8 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
         }),
     });
-    const qual_api = b.createModule(.{
-        .root_source_file = b.path("libs/tls/src/qualification.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-    qual_api.addImport("stdx", qual_std_dep.module("stdx"));
-    qual_primitives.root_module.addImport("tls_qualification", qual_api);
+    qual_primitives.root_module.addImport("tls", qual_tls_dep.module("tls"));
+    qual_primitives.root_module.addImport("crypto", qual_tls_dep.module("tls").import_table.get("crypto").?);
 
     const qual_handshake = b.addExecutable(.{
         .name = "qualification-handshake",
@@ -280,7 +277,7 @@ pub fn build(b: *std.Build) void {
     while (lint_dependencies.next()) |dependency| {
         addLintImports(lint_run, dependency.*);
     }
-    for ([_][]const u8{ "Z007", "Z010", "Z014", "Z015", "Z017", "Z018", "Z022", "Z025", "Z026", "Z027", "Z030", "Z034" }) |rule| {
+    for ([_][]const u8{ "Z002", "Z005", "Z007", "Z010", "Z014", "Z015", "Z017", "Z018", "Z022", "Z025", "Z026", "Z027", "Z029", "Z030", "Z031", "Z034" }) |rule| {
         lint_run.addArgs(&.{ "--only", rule });
     }
     lint_run.addArg("build.zig");
@@ -300,14 +297,21 @@ pub fn build(b: *std.Build) void {
     const zigdoc_exe = b.dependency("zigdoc", tool_args).artifact("zigdoc");
     docs.dependOn(&zigdoc_exe.step);
 
-    for ([_][]const u8{ "stdx", "aho-corasick", "bencode", "http" }) |name| {
+    const DocSource = struct { name: []const u8, rev: []const u8 };
+    for ([_]DocSource{
+        .{ .name = "stdx", .rev = "1e0886d26e542bfa6f5ceb0493abe42851b8291c" },
+        .{ .name = "aho-corasick", .rev = "6ce6555115db9144eada2997ffec672b3228819a" },
+        .{ .name = "bencode", .rev = "25e2510b8ab00ba63905a3eee6eaee7c2f62ca39" },
+        .{ .name = "http", .rev = "1ad7acbaf9d37f335b72b961b509a314344e2f5e" },
+    }) |source| {
+        const name = source.name;
         const doc_run = b.addRunArtifact(docgen_exe);
         doc_run.setCwd(b.path("."));
         doc_run.addArgs(&.{
             "--root", b.fmt("libs/{s}/src/root.zig", .{name}),
             "--title", name,
-            "--repo-url", b.fmt("https://example.invalid/{s}", .{name}),
-            "--rev", "integration",
+            "--repo-url", b.fmt("https://github.com/baskingspot/{s}", .{name}),
+            "--rev", source.rev,
             "--format", "json",
             "--out",
         });

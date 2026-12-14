@@ -91,7 +91,7 @@ run_child python3 "$snapshot/scripts/export.py"
 diff -r "$work/first-export" "$snapshot/zig-out/export"
 rm -rf "$work/first-export"
 
-for pkg in aho-corasick bencode fastmem pg quic stdx tls tracy zio; do
+for pkg in aho-corasick bencode fastmem pg quic stdx tls crypto tracy zio; do
     source_dir="$snapshot/libs/$pkg"
     [ -d "$source_dir" ] || source_dir="$snapshot/vendor/$pkg"
     cp -R "$snapshot/zig-out/export/$pkg" "$work/packages/$pkg"
@@ -100,7 +100,7 @@ done
 cp -R "$snapshot/tests/consumer" "$work/consumer"
 
 mkdir -p "$work/packages-http"
-for pkg in http stdx tls; do
+for pkg in http stdx tls crypto; do
     cp -R "$snapshot/zig-out/export/$pkg" "$work/packages-http/$pkg"
 done
 

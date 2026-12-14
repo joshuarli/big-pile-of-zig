@@ -53,7 +53,7 @@ fn readAll(stream: quic_io.Stream, io: Io, buffer: []u8) (quic_io.Stream.ReadErr
     }
 }
 
-/// Write all of `bytes` with `write` itself. They must fit the send buffer.
+/// Write all of `bytes` with `write` itself, waiting for ring space as needed.
 fn writeAll(stream: quic_io.Stream, io: Io, bytes: []const u8) quic_io.Stream.WriteError!void {
     var sent: usize = 0;
     while (sent < bytes.len) sent += try stream.write(io, bytes[sent..]);
@@ -65,7 +65,15 @@ var test_server: Endpoint = undefined;
 
 /// A server listening and a client to connect, over the endpoints `client` and
 /// `server`, which are file-scope variables because an endpoint must not move.
-fn PairOf(comptime E: type, comptime client: *E, comptime server: *E) type {
+/// `options` is what both ends advertise: a test that wants a different idle
+/// timeout names it per pair rather than changing `parameters` under every
+/// other test.
+fn PairOf(
+    comptime E: type,
+    comptime client: *E,
+    comptime server: *E,
+    comptime options: quic.TransportParameters,
+) type {
     return struct {
         const Self = @This();
 
@@ -106,7 +114,7 @@ fn PairOf(comptime E: type, comptime client: *E, comptime server: *E) type {
                 .certificate = @embedFile("tls_server_crt"),
                 .key = @embedFile("tls_server_key"),
                 .alpn = &.{alpn},
-                .parameters = parameters,
+                .parameters = options,
             });
         }
 
@@ -128,7 +136,7 @@ fn PairOf(comptime E: type, comptime client: *E, comptime server: *E) type {
                 .peer = peer,
                 .alpn = &.{alpn},
                 .trust = .insecure,
-                .parameters = parameters,
+                .parameters = options,
             });
         }
 
@@ -148,7 +156,7 @@ fn PairOf(comptime E: type, comptime client: *E, comptime server: *E) type {
     };
 }
 
-const Pair = PairOf(Endpoint, &test_client, &test_server);
+const Pair = PairOf(Endpoint, &test_client, &test_server, parameters);
 
 /// The server half of an exchange: accept, read the request to its FIN,
 /// answer, and wait for the client to close.
@@ -352,6 +360,138 @@ test "RFC 9000 §19.4, a RESET_STREAM fails a Stream.Reader, and err says so" {
     try serving.await(io);
 }
 
+// -- Application error codes --------------------------------------------------
+//
+// QUIC carries these and does not interpret them. HTTP/3 puts them on
+// RESET_STREAM and STOP_SENDING; `baskingspot/http#41` needs a malformed
+// request's reset to carry H3_MESSAGE_ERROR rather than 0.
+
+const h3_message_error: u64 = 0x10e;
+const h3_request_cancelled: u64 = 0x10c;
+
+/// Write until the peer's STOP_SENDING lands: `write` is `error.StreamReset`
+/// from then on. A full send ring parks in `write` until the stop or an
+/// acknowledgment wakes it.
+fn waitForStop(stream: quic_io.Stream, io: Io) !void {
+    const start = Io.Timestamp.now(io, .awake);
+    while (true) {
+        _ = stream.write(io, "x") catch |err| switch (err) {
+            error.StreamReset => return,
+            else => |e| return e,
+        };
+        const elapsed = start.durationTo(Io.Timestamp.now(io, .awake));
+        if (elapsed.nanoseconds > 5 * std.time.ns_per_s) return error.TestUnexpectedResult;
+    }
+}
+
+/// Accept, read the request to its FIN, and reset the send half with `code`.
+fn resetWithCode(io: Io) !void {
+    const connection = try test_server.accept(io);
+    const stream = try connection.acceptStream(io);
+    defer stream.close(io);
+    var request: [64]u8 = undefined;
+    _ = try readAll(stream, io, &request);
+    try stream.reset(io, h3_message_error);
+    try testing.expectError(error.ConnectionClosed, connection.acceptStream(io));
+}
+
+test "RFC 9000 §19.4, Stream.reset carries the application error code" {
+    var pair: Pair = undefined;
+    try pair.init();
+    defer pair.deinit();
+    const io = pair.io;
+
+    var serving = try io.concurrent(resetWithCode, .{io});
+    defer serving.cancel(io) catch {};
+    const connection = try pair.connect();
+    const stream = try sendRequest(connection, io);
+
+    var buffer: [64]u8 = undefined;
+    var vector = [_][]u8{&buffer};
+    try testing.expectError(error.StreamReset, stream.read(io, &vector));
+    const peer = connection.core.conn.stream(stream.id) orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(@as(?u64, h3_message_error), peer.recv.reset_code);
+
+    stream.close(io);
+    connection.close(io);
+    try serving.await(io);
+}
+
+/// A client stream carrying the request but no FIN: the server's receive half
+/// is still taking bytes when it stops.
+fn sendOpenRequest(connection: quic_io.Connection, io: Io) !quic_io.Stream {
+    const stream = try connection.openStream(io, .bidi);
+    try writeAll(stream, io, "GET /index.html\r\n");
+    return stream;
+}
+
+/// Accept, and stop receiving with `code` before the request's FIN: a stop
+/// after the receive half is over has nothing to send (§3.5).
+fn stopWithCode(io: Io) !void {
+    const connection = try test_server.accept(io);
+    const stream = try connection.acceptStream(io);
+    try stream.stopSending(io, h3_request_cancelled);
+    // The handler's `defer stream.close(io)` must not rewrite the code or
+    // queue a second STOP_SENDING.
+    stream.close(io);
+    try testing.expectError(error.ConnectionClosed, connection.acceptStream(io));
+}
+
+test "RFC 9000 §19.5, Stream.stopSending carries the application error code" {
+    var pair: Pair = undefined;
+    try pair.init();
+    defer pair.deinit();
+    const io = pair.io;
+
+    var serving = try io.concurrent(stopWithCode, .{io});
+    defer serving.cancel(io) catch {};
+    const connection = try pair.connect();
+    const stream = try sendOpenRequest(connection, io);
+
+    var response: [8]u8 = undefined;
+    var vector = [_][]u8{&response};
+    try testing.expectEqual(@as(usize, 0), try stream.read(io, &vector));
+    try waitForStop(stream, io);
+    const peer = connection.core.conn.stream(stream.id) orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(@as(?u64, h3_request_cancelled), peer.send.stop_sending_code);
+
+    stream.close(io);
+    connection.close(io);
+    try serving.await(io);
+}
+
+/// Accept, and close before the request's FIN: a FIN back, and STOP_SENDING
+/// with code 0.
+fn closeWithFin(io: Io) !void {
+    const connection = try test_server.accept(io);
+    const stream = try connection.acceptStream(io);
+    stream.close(io);
+    try testing.expectError(error.ConnectionClosed, connection.acceptStream(io));
+}
+
+test "RFC 9000 §3.1, Stream.close ends the send half with FIN and stops the peer with code 0" {
+    var pair: Pair = undefined;
+    try pair.init();
+    defer pair.deinit();
+    const io = pair.io;
+
+    var serving = try io.concurrent(closeWithFin, .{io});
+    defer serving.cancel(io) catch {};
+    const connection = try pair.connect();
+    const stream = try sendOpenRequest(connection, io);
+
+    var response: [8]u8 = undefined;
+    var vector = [_][]u8{&response};
+    try testing.expectEqual(@as(usize, 0), try stream.read(io, &vector));
+    try waitForStop(stream, io);
+    const peer = connection.core.conn.stream(stream.id) orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(@as(?u64, 0), peer.send.stop_sending_code);
+
+    stream.close(io);
+    connection.close(io);
+    try serving.await(io);
+}
+
 // -- Forged first datagrams ----------------------------------------------------
 //
 // §8.1: an endpoint has one connection to give, so what a stranger can do with
@@ -391,8 +531,8 @@ fn bindStranger(io: Io) !Io.net.Socket {
 fn expectUncommitted(io: Io) !void {
     try io.sleep(.fromMilliseconds(settle_ms), .awake);
     const nowhere: Io.net.IpAddress = .{ .ip4 = .{ .bytes = .{ 0, 0, 0, 0 }, .port = 0 } };
-    try testing.expectEqual(.listening, test_server.core.phase);
-    try testing.expect(test_server.core.peer.eql(&nowhere));
+    try testing.expectEqual(.listening, test_server.cores[0].phase);
+    try testing.expect(test_server.cores[0].peer.eql(&nowhere));
 }
 
 /// The client's request and the server's answer, and the server's peer is the
@@ -401,7 +541,7 @@ fn expectExchange(connection: quic_io.Connection, io: Io) !void {
     const stream = try sendRequest(connection, io);
     var response: [64]u8 = undefined;
     try testing.expectEqualStrings(body, try readAll(stream, io, &response));
-    try testing.expect(test_server.core.peer.eql(&test_client.core.socket.address));
+    try testing.expect(test_server.cores[0].peer.eql(&test_client.cores[0].socket.socket.address));
     stream.close(io);
     connection.close(io);
 }
@@ -488,7 +628,7 @@ const LossSizing = quic_io.Sizing(.{ .stream_ring = 16384 });
 const LossEndpoint = quic_io.Endpoint(LossSizing);
 var loss_client: LossEndpoint = undefined;
 var loss_server: LossEndpoint = undefined;
-const LossPair = PairOf(LossEndpoint, &loss_client, &loss_server);
+const LossPair = PairOf(LossEndpoint, &loss_client, &loss_server, parameters);
 
 /// What the server answers under loss: the whole stream ring, and no byte
 /// equal to its neighbor, so a range delivered twice or at the wrong offset
@@ -506,12 +646,25 @@ const loss_body: [LossSizing.limits.stream_ring]u8 = bytes: {
 /// CONNECTION_CLOSE) are tens of bytes.
 const bulk = 1000;
 
+/// One datagram the relay saw, kept so a failed run can print what crossed
+/// and when.
+const Trace = struct {
+    index: u32,
+    len: u16,
+    first_byte: u8,
+    dropped: bool,
+    at_ms: u32,
+};
+
 /// What one direction of the relay passed on and dropped.
 const Tally = struct {
     forwarded: u32 = 0,
     dropped: u32 = 0,
     /// Dropped datagrams that were one 1-RTT packet of at least `bulk` bytes.
     dropped_bulk: u32 = 0,
+    /// Each direction's own task is the only writer of its trace.
+    trace: [512]Trace = undefined,
+    trace_len: usize = 0,
 };
 
 /// A UDP relay between the client and the server: the client talks to
@@ -524,6 +677,7 @@ const Relay = struct {
     upstream: Tally = .{},
     downstream: Tally = .{},
     group: Io.Group = .init,
+    started: Io.Timestamp,
 
     fn bind(io: Io, drop: []const bool) !Relay {
         // A pattern that drops everything is a partition, not loss.
@@ -532,7 +686,7 @@ const Relay = struct {
         const client_side = try any.bind(io, .{ .mode = .dgram });
         errdefer client_side.close(io);
         const server_side = try any.bind(io, .{ .mode = .dgram });
-        return .{ .client_side = client_side, .server_side = server_side, .drop = drop };
+        return .{ .client_side = client_side, .server_side = server_side, .drop = drop, .started = .now(io, .awake) };
     }
 
     /// Forward both directions between `client` and `server` until `stop`.
@@ -542,6 +696,20 @@ const Relay = struct {
         errdefer self.group.cancel(io);
         const down = .{ self, io, self.server_side, self.client_side, server, client, &self.downstream };
         try self.group.concurrent(io, forward, down);
+    }
+
+    fn printTrace(self: *const Relay) void {
+        inline for (.{ .{ "up", &self.upstream }, .{ "down", &self.downstream } }) |direction| {
+            const tally = direction[1];
+            for (tally.trace[0..tally.trace_len]) |seen| std.debug.print("relay {s} #{d} len={d} first=0x{x} {s} at {d} ms\n", .{
+                direction[0],
+                seen.index,
+                seen.len,
+                seen.first_byte,
+                if (seen.dropped) "DROP" else "pass",
+                seen.at_ms,
+            });
+        }
     }
 
     /// Stop both tasks, then close both sockets. The tallies stay readable.
@@ -571,7 +739,19 @@ const Relay = struct {
             // A stranger's datagram is not the pair's to count.
             if (!message.from.eql(&source)) continue;
             const index = tally.forwarded + tally.dropped;
-            if (self.drop[index % self.drop.len]) {
+            const dropped = self.drop[index % self.drop.len];
+            if (tally.trace_len < tally.trace.len) {
+                const elapsed = self.started.durationTo(Io.Timestamp.now(io, .awake));
+                tally.trace[tally.trace_len] = .{
+                    .index = index,
+                    .len = @intCast(message.data.len),
+                    .first_byte = message.data[0],
+                    .dropped = dropped,
+                    .at_ms = @intCast(@divTrunc(elapsed.toNanoseconds(), std.time.ns_per_ms)),
+                };
+                tally.trace_len += 1;
+            }
+            if (dropped) {
                 tally.dropped += 1;
                 // §17.3.1: the header form bit is outside header protection.
                 if (message.data.len >= bulk and message.data[0] & 0x80 == 0) tally.dropped_bulk += 1;
@@ -625,7 +805,7 @@ fn exchangeThrough(pair: *LossPair, relay: *Relay) !void {
     var response: [loss_body.len + 1]u8 = undefined;
     try testing.expectEqualSlices(u8, &loss_body, try readAll(stream, io, &response));
     // The server's peer is the relay, which is where all its packets went.
-    try testing.expect(loss_server.core.peer.eql(&relay.server_side.address));
+    try testing.expect(loss_server.cores[0].peer.eql(&relay.server_side.address));
     stream.close(io);
     connection.close(io);
     serving.cancel(io) catch |err| switch (err) {
@@ -641,6 +821,7 @@ fn expectRecovery(drop: []const bool) !void {
     try pair.init();
     defer pair.deinit();
     var relay: Relay = try .bind(pair.io, drop);
+    errdefer relay.printTrace();
     {
         defer relay.stop(pair.io);
         try exchangeThrough(&pair, &relay);
@@ -662,6 +843,101 @@ test "RFC 9002 §6 and RFC 9000 §13.3, the exchange survives every seventh data
     try expectRecovery(&.{ false, false, false, false, false, false, true });
 }
 
+// -- Send-ring reuse -------------------------------------------------------------
+
+/// More than four send rings, and more than the connection's initial window.
+const streaming_body: [4 * LossSizing.limits.stream_ring + 257]u8 = bytes: {
+    var bytes: [4 * LossSizing.limits.stream_ring + 257]u8 = undefined;
+    @setEvalBranchQuota(4 * bytes.len);
+    for (&bytes, 0..) |*byte, index| byte.* = @truncate(index % 251);
+    break :bytes bytes;
+};
+
+fn serveStreaming(io: Io, queued: *std.atomic.Value(bool), completed: *std.atomic.Value(bool)) !void {
+    const connection = try loss_server.accept(io);
+    const stream = try connection.acceptStream(io);
+    defer stream.close(io);
+    var request: [64]u8 = undefined;
+    try testing.expectEqualStrings("GET /index.html\r\n", try readAll(stream, io, &request));
+    queued.store(true, .release);
+    const accepted = try stream.tryWrite(io, &streaming_body);
+    try testing.expectEqual(LossSizing.limits.stream_ring, accepted);
+    try testing.expectError(error.NoSpace, stream.tryWrite(io, streaming_body[accepted..]));
+    try writeAll(stream, io, streaming_body[accepted..]);
+    try stream.shutdown(io, .send);
+    completed.store(true, .release);
+    try testing.expectError(error.ConnectionClosed, connection.acceptStream(io));
+}
+
+test "RFC 9000 §13.3, one stream carries more than its send ring as acknowledgments free it" {
+    var pair: LossPair = undefined;
+    try pair.init();
+    defer pair.deinit();
+    const io = pair.io;
+    var queued: std.atomic.Value(bool) = .init(false);
+    var completed: std.atomic.Value(bool) = .init(false);
+    var serving = try io.concurrent(serveStreaming, .{ io, &queued, &completed });
+    defer serving.cancel(io) catch {};
+    const connection = try pair.connect();
+    const stream = try sendRequest(connection, io);
+
+    // Let the server fill the ring while this reader stays silent. It cannot
+    // finish until reads open flow control and ACKs free retransmission storage.
+    for (0..1000) |_| {
+        if (queued.load(.acquire)) break;
+        try io.sleep(.fromMilliseconds(1), .awake);
+    }
+    try testing.expect(queued.load(.acquire));
+    try io.sleep(.fromMilliseconds(25), .awake);
+    try testing.expect(!completed.load(.acquire));
+
+    var response: [streaming_body.len + 1]u8 = undefined;
+    try testing.expectEqualSlices(u8, &streaming_body, try readAll(stream, io, &response));
+    try testing.expect(completed.load(.acquire));
+    stream.close(io);
+    connection.close(io);
+    try serving.await(io);
+}
+
+fn acceptSilentlyLoss(io: Io) !void {
+    const connection = try loss_server.accept(io);
+    _ = try connection.acceptStream(io);
+    try io.sleep(.fromSeconds(10), .awake);
+}
+
+test "a local send shutdown wakes a writer blocked by flow control" {
+    var pair: LossPair = undefined;
+    try pair.init();
+    defer pair.deinit();
+    const io = pair.io;
+    var serving = try io.concurrent(acceptSilentlyLoss, .{io});
+    defer serving.cancel(io) catch {};
+    const connection = try pair.connect();
+    const stream = try connection.openStream(io, .bidi);
+    var writing = try io.concurrent(writeAll, .{ stream, io, &streaming_body });
+
+    // The first ring is acknowledged and reused. The second fills the peer's
+    // stream window, so the next write waits with no response reader.
+    for (0..1000) |_| {
+        loss_client.cores[0].socket.mutex.lockUncancelable(io);
+        const entry = loss_client.cores[0].held(stream.index, stream.generation) catch unreachable;
+        const written = entry.send.written;
+        loss_client.cores[0].socket.mutex.unlock(io);
+        if (written >= 2 * LossSizing.limits.stream_ring) break;
+        try io.sleep(.fromMilliseconds(1), .awake);
+    }
+    try stream.shutdown(io, .send);
+    try testing.expectError(error.StreamClosed, writing.await(io));
+    stream.close(io);
+
+    const second = try connection.openStream(io, .bidi);
+    var second_writing = try io.concurrent(writeAll, .{ second, io, &streaming_body });
+    try io.sleep(.fromMilliseconds(25), .awake);
+    second.close(io);
+    try testing.expectError(error.StreamClosed, second_writing.await(io));
+    connection.close(io);
+}
+
 // -- Pooled streams --------------------------------------------------------------
 //
 // A stream's buffers come from its endpoint's pool, which takes them from the
@@ -672,17 +948,17 @@ test "RFC 9002 §6 and RFC 9000 §13.3, the exchange survives every seventh data
 
 /// The streams `endpoint`'s machine holds open, read under its mutex.
 fn openStreams(endpoint: *Endpoint, io: Io) usize {
-    endpoint.core.mutex.lockUncancelable(io);
-    defer endpoint.core.mutex.unlock(io);
+    endpoint.cores[0].socket.mutex.lockUncancelable(io);
+    defer endpoint.cores[0].socket.mutex.unlock(io);
     var count: usize = 0;
-    for (endpoint.core.storage.streams) |*entry| count += @intFromBool(entry.isOpen());
+    for (endpoint.cores[0].storage.streams) |*entry| count += @intFromBool(entry.isOpen());
     return count;
 }
 
 /// How many slots `endpoint`'s pool has taken from its allocator.
 fn poolCapacity(endpoint: *Endpoint, io: Io) u32 {
-    endpoint.core.mutex.lockUncancelable(io);
-    defer endpoint.core.mutex.unlock(io);
+    endpoint.cores[0].socket.mutex.lockUncancelable(io);
+    defer endpoint.cores[0].socket.mutex.unlock(io);
     return endpoint.pool_capacity;
 }
 
@@ -961,4 +1237,176 @@ test "RFC 9000 §4.6, a peer that opens what it may and closes nothing cannot ma
     try io.sleep(.fromMilliseconds(settle_ms), .awake);
     try testing.expectEqual(@as(u32, 3), poolCapacity(&test_server, io));
     connection.close(io);
+}
+
+// -- The idle timeout ----------------------------------------------------------
+//
+// §10.1: a connection with nothing to send ends after its idle timeout, counted
+// from the last packet that opened. The symptom in `baskingspot/quic#8` was the
+// opposite: two endpoints that had nothing to say acknowledged each other's
+// ACK-only packets, every one of those answers restarted the peer's timer, and
+// the application waited on a connection that would never end.
+
+/// A few hundred milliseconds, for the whole test. The handshake over loopback
+/// finishes in a few, so this leaves it two orders of magnitude of room and
+/// still costs the suite a third of a second.
+const idle_ms = 300;
+
+/// Both ends, because the effective timeout is the smaller of the two nonzero
+/// ones: naming it on one end would measure the other.
+const idle_parameters: quic.TransportParameters = .{ .max_idle_timeout = idle_ms };
+
+/// Five idle timeouts, so both timers have fired with room to spare. Closing
+/// the connections turns a regression into a failed assertion rather than a
+/// test job that never returns.
+const idle_watchdog_ms = 5 * idle_ms;
+
+const IdlePair = PairOf(Endpoint, &test_client, &test_server, idle_parameters);
+
+/// The http driver's watchdog, for the reason it exists there: a wait on a
+/// connection that is kept alive forever still looks like a passing test.
+/// Closing both ends returns `error.ConnectionClosed` to the waiters, which is
+/// not `error.IdleTimeout`, so the test fails in bounded time.
+fn idleWatchdog(io: Io, connections: []const quic_io.Connection) Io.Cancelable!void {
+    try io.sleep(.fromMilliseconds(idle_watchdog_ms), .awake);
+    for (connections) |connection| connection.close(io);
+}
+
+test "RFC 9000 §10.1, two endpoints with nothing to say reach the idle timeout" {
+    var pair: IdlePair = undefined;
+    try pair.init();
+    defer pair.deinit();
+    const io = pair.io;
+
+    var accepting = try io.concurrent(Endpoint.accept, .{ &test_server, io });
+    defer _ = accepting.cancel(io) catch {};
+    const client = try pair.connect();
+    const server = try accepting.await(io);
+
+    // From here neither application writes, reads, opens, or closes anything:
+    // the only packets either endpoint can compose are acknowledgments.
+    const connections = [_]quic_io.Connection{ client, server };
+    var guard = try io.concurrent(idleWatchdog, .{ io, &connections });
+    defer guard.cancel(io) catch {};
+
+    // §10.1 is the application's failure, not a quiet stop: every waiter on
+    // the connection gets what `Core.onTimers` recorded. With the ACK-only
+    // regression, each acknowledgment is answered with another, `received_at`
+    // moves every few milliseconds, and these waits end only on the watchdog's
+    // `error.ConnectionClosed`.
+    try testing.expectError(error.IdleTimeout, client.acceptStream(io));
+    try testing.expectError(error.IdleTimeout, server.acceptStream(io));
+}
+
+// -- The connection pool ------------------------------------------------------
+
+const PoolSizing = quic_io.Sizing(.{ .connections = 4, .preheat = 4 });
+const PoolEndpoint = quic_io.Endpoint(PoolSizing);
+var test_pool_server: PoolEndpoint = undefined;
+var test_client_b: Endpoint = undefined;
+var test_client_c: Endpoint = undefined;
+
+/// Accept one pooled connection and answer its request with the same bytes.
+fn servePool(io: Io) !quic_io.Connection {
+    const connection = try test_pool_server.accept(io);
+    const stream = try connection.acceptStream(io);
+    defer stream.close(io);
+    var request: [64]u8 = undefined;
+    const bytes = try readAll(stream, io, &request);
+    try writeAll(stream, io, bytes);
+    try stream.shutdown(io, .send);
+    try testing.expectError(error.ConnectionClosed, connection.acceptStream(io));
+    return connection;
+}
+
+fn connectPool(endpoint: *Endpoint, io: Io, peer: Io.net.IpAddress) !quic_io.Connection {
+    const local: Io.net.IpAddress = .{ .ip4 = .loopback(0) };
+    return endpoint.connect(testing.allocator, .{
+        .io = io,
+        .socket = try local.bind(io, .{ .mode = .dgram }),
+        .peer = peer,
+        .alpn = &.{alpn},
+        .trust = .insecure,
+        .parameters = parameters,
+    });
+}
+
+fn awaitPoolClosed(io: Io, index: usize) !void {
+    try test_pool_server.socket.mutex.lock(io);
+    defer test_pool_server.socket.mutex.unlock(io);
+    while (test_pool_server.cores[index].phase != .closed) {
+        try test_pool_server.socket.changed.wait(io, &test_pool_server.socket.mutex);
+    }
+}
+
+test "two connections share a socket, one closes, and a third reuses its core" {
+    var threaded: Io.Threaded = .init(testing.allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    const any: Io.net.IpAddress = .{ .ip4 = .loopback(0) };
+    const socket = try any.bind(io, .{ .mode = .dgram });
+    const address = socket.address;
+    try test_pool_server.listen(testing.allocator, .{
+        .io = io,
+        .socket = socket,
+        .certificate = @embedFile("tls_server_crt"),
+        .key = @embedFile("tls_server_key"),
+        .alpn = &.{alpn},
+        .parameters = parameters,
+    });
+    defer test_pool_server.deinit(io);
+
+    var first = try io.concurrent(servePool, .{io});
+    defer _ = first.cancel(io) catch {};
+    var second = try io.concurrent(servePool, .{io});
+    defer _ = second.cancel(io) catch {};
+    var third = try io.concurrent(servePool, .{io});
+    defer _ = third.cancel(io) catch {};
+
+    const one = try connectPool(&test_client, io, address);
+    defer test_client.deinit(io);
+    const two = try connectPool(&test_client_b, io, address);
+    defer test_client_b.deinit(io);
+
+    const one_stream = try one.openStream(io, .bidi);
+    try writeAll(one_stream, io, "one");
+    try one_stream.shutdown(io, .send);
+    var response: [64]u8 = undefined;
+    try testing.expectEqualStrings("one", try readAll(one_stream, io, &response));
+    one_stream.close(io);
+    one.close(io);
+    try awaitPoolClosed(io, 0);
+
+    // The other live connection still answers after the first one closes.
+    const two_stream = try two.openStream(io, .bidi);
+    try writeAll(two_stream, io, "two");
+    try two_stream.shutdown(io, .send);
+    try testing.expectEqualStrings("two", try readAll(two_stream, io, &response));
+    two_stream.close(io);
+
+    // Core 0 is free now. A later connection reuses it, and the old handle
+    // cannot open on or close that later connection.
+    const three = try connectPool(&test_client_c, io, address);
+    defer test_client_c.deinit(io);
+    try testing.expectError(error.ConnectionClosed, one.openStream(io, .bidi));
+    one.close(io);
+    const three_stream = try three.openStream(io, .bidi);
+    try writeAll(three_stream, io, "three");
+    try three_stream.shutdown(io, .send);
+    try testing.expectEqualStrings("three", try readAll(three_stream, io, &response));
+    three_stream.close(io);
+
+    two.close(io);
+    three.close(io);
+    const server_connections = [_]quic_io.Connection{ try first.await(io), try second.await(io), try third.await(io) };
+    var server_one = server_connections[0];
+    for (server_connections) |candidate| {
+        if (candidate.core == &test_pool_server.cores[0] and candidate.generation == 0) {
+            server_one = candidate;
+        }
+    }
+    try testing.expect(server_one.core == &test_pool_server.cores[0]);
+    try testing.expectEqual(@as(u64, 0), server_one.generation);
+    try testing.expectError(error.ConnectionClosed, server_one.openStream(io, .bidi));
+    server_one.close(io);
 }

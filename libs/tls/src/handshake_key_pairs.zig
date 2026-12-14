@@ -6,10 +6,12 @@ const std = @import("std");
 const stdx = @import("stdx");
 const mem = std.mem;
 const testing = std.testing;
+const assert = std.debug.assert;
 
 const NamedGroup = @import("kex.zig").NamedGroup;
-const p256 = @import("p256.zig");
-const p384 = @import("p384.zig");
+const ec_kex = @import("ec_kex.zig");
+const p256 = ec_kex.p256;
+const p384 = ec_kex.p384;
 const x25519 = @import("x25519.zig");
 
 pub const KeyPairs = struct {
@@ -19,13 +21,14 @@ pub const KeyPairs = struct {
     p256: p256.KeyPair,
     p384: ?p384.KeyPair,
     /// The public keys that hold their scalar's point. A server can defer
-    /// one: it stays all zero until `deriveFor` fills it. Every byte zero
-    /// reads as nothing derived, so a wiped keypair cannot pass for one
-    /// whose all-zero keys are real. P-384 is never deferred.
+    /// any of them: a deferred key stays all zero until `deriveFor` fills it.
+    /// Every byte zero reads as nothing derived, so a wiped keypair cannot
+    /// pass for one whose all-zero keys are real. A null `p384` has nothing
+    /// to derive and is never inserted.
     derived: std.EnumSet(Public),
 
-    pub const Public = enum { x25519, p256 };
-    pub const DeriveError = x25519.Error || p256.Error;
+    pub const Public = enum { x25519, p256, p384 };
+    pub const DeriveError = x25519.Error || p256.Error || p384.Error;
 
     /// Fallible because generating the P-256 half is: the backend can
     /// refuse, and a refusal it would repeat is the caller's to handle
@@ -36,7 +39,10 @@ pub const KeyPairs = struct {
             .x25519 = x25519_keypair,
             .p256 = try .generate(),
             .p384 = null,
-            .derived = .full,
+            // Every key this pair has is eager. `.full` would claim a P-384
+            // key that does not exist, and `allPublicKeysDerived` is the
+            // question callers actually ask.
+            .derived = .init(.{ .x25519 = true, .p256 = true }),
         };
     }
 
@@ -48,7 +54,7 @@ pub const KeyPairs = struct {
             .x25519 = x25519_keypair,
             .p256 = p256_keypair,
             .p384 = null,
-            .derived = .full,
+            .derived = .init(.{ .x25519 = true, .p256 = true }),
         };
     }
 
@@ -82,6 +88,39 @@ pub const KeyPairs = struct {
         };
     }
 
+    /// Server only: defer all three public keys, so a server can offer
+    /// SecP384r1MLKEM1024 without paying a P-384 fixed-base multiplication on
+    /// every connection that selects another group (#247). Same client rule as
+    /// the other deferred constructors.
+    pub fn initDeferredWithP384(
+        x25519_secret: x25519.SecretKey,
+        p256_secret: p256.SecretKey,
+        p384_secret: p384.SecretKey,
+    ) KeyPairs {
+        return .{
+            .x25519 = .{ .secret_key = x25519_secret, .public_key = .init(@splat(0)) },
+            .p256 = .{ .secret_key = p256_secret, .public_key = .init(@splat(0)) },
+            .p384 = .{ .secret_key = p384_secret, .public_key = .init(@splat(0)) },
+            .derived = .empty,
+        };
+    }
+
+    /// Attach a P-384 keypair and mark it derived, so `derived` keeps meaning
+    /// what it says. Prefer this over assigning `p384` directly.
+    pub fn useP384(self: *KeyPairs, keypair: p384.KeyPair) void {
+        assert(self.p384 == null);
+        self.p384 = keypair;
+        self.derived.insert(.p384);
+    }
+
+    /// True when every key this pair can put on the wire is derived: both
+    /// mandatory classical keys, plus P-384 when one is configured. A null
+    /// `p384` has nothing to derive, so it does not count against the answer.
+    pub fn allPublicKeysDerived(self: *const KeyPairs) bool {
+        if (!self.derived.contains(.x25519) or !self.derived.contains(.p256)) return false;
+        return self.p384 == null or self.derived.contains(.p384);
+    }
+
     /// Derive the deferred public key that `group` puts on the wire: its own
     /// for a classical group, its classical component's for a hybrid. No-op
     /// for a key that was never deferred or is derived already.
@@ -90,8 +129,8 @@ pub const KeyPairs = struct {
         switch (classical) {
             .x25519 => try self.deriveX25519(),
             .secp256r1 => try self.deriveP256(),
-            // Only X25519 and P-256 can be deferred (`Public`). P-384 is
-            // always eager, and selection requires its keypair. A new
+            .secp384r1 => try self.deriveP384(),
+            // A group with no ECDHE component has nothing to derive. A new
             // deferrable group needs its own arm here.
             else => {},
         }
@@ -123,6 +162,23 @@ pub const KeyPairs = struct {
         std.crypto.secureZero(u8, mem.asBytes(&self.p256));
         self.p256 = fresh;
         self.derived.insert(.p256);
+    }
+
+    /// A P-384 keypair that was never configured has nothing to derive.
+    /// Selection requires the keypair itself (`Server.supportsClassicalGroup`,
+    /// `capabilities.requiresP384`), so this only runs on a pair that has one.
+    fn deriveP384(self: *KeyPairs) p384.Error!void {
+        if (self.derived.contains(.p384)) return;
+        const key: *p384.KeyPair = if (self.p384) |*pair| pair else return;
+        var fresh = p384.KeyPair.fromSecret(key.secret_key) catch |err| switch (err) {
+            error.IdentityElement => try p384.KeyPair.generate(),
+            error.LibcryptoFailed => return err,
+        };
+        defer fresh.secureZero();
+        // A redrawn keypair replaces a rejected caller scalar: wipe it first.
+        std.crypto.secureZero(u8, mem.asBytes(key));
+        key.* = fresh;
+        self.derived.insert(.p384);
     }
 
     pub fn initWithP256P384(
@@ -210,13 +266,54 @@ test "deriveFor derives the selected group's key and no other" {
     }
 }
 
+// RFC 8446 §4.2.8.2 — a deferred P-384 key derives the same SEC1 point the
+// eager constructor computes, once, and only for a group that uses it (#247).
+test "deriveFor secp384r1 matches the eager keypair and is idempotent" {
+    const seed: p384.SecretKey = .init(@splat(0x42));
+    const eager = try p384.KeyPair.fromSecret(seed);
+    var kp: KeyPairs = .initDeferredWithP384(
+        .init(@splat(0x11)),
+        .init(@splat(0x22)),
+        seed,
+    );
+    defer kp.secureZero();
+    try testing.expect(kp.derived.eql(.empty));
+    try kp.deriveFor(.secp384r1_mlkem1024);
+    try testing.expect(kp.derived.eql(.init(.{ .p384 = true })));
+    try testing.expectEqualSlices(u8, &eager.public_key.data, &kp.p384.?.public_key.data);
+    try testing.expectEqualSlices(u8, &seed.data, &kp.p384.?.secret_key.data);
+    try kp.deriveFor(.secp384r1);
+    try testing.expectEqualSlices(u8, &eager.public_key.data, &kp.p384.?.public_key.data);
+}
+
+// SEC 1 §3.2.1 — the zero scalar is invalid, and P-384 follows the same
+// redraw rule as P-256 (#88).
+test "deriveFor secp384r1 replaces an invalid scalar with a fresh draw" {
+    var kp: KeyPairs = .initDeferredWithP384(
+        .init(@splat(0x11)),
+        .init(@splat(0x22)),
+        .init(@splat(0)),
+    );
+    defer kp.secureZero();
+    try kp.deriveFor(.secp384r1);
+    try testing.expect(!mem.allEqual(u8, &kp.p384.?.secret_key.data, 0));
+    const check = try p384.KeyPair.fromSecret(kp.p384.?.secret_key);
+    try testing.expectEqualSlices(u8, &check.public_key.data, &kp.p384.?.public_key.data);
+}
+
 // RFC 8446 §4.2.8 — a wiped keypair carries no secret, and it reads as
 // nothing derived, so its all-zero public keys can never pass as real.
 test "secureZero zeroes all secret material" {
     var eager: KeyPairs = .initWithP256P384(.generate(), try .generate(), try .generate());
     var deferred: KeyPairs = .initDeferred(.init(@splat(0x11)), .init(@splat(0x42)));
+    var deferred_p384: KeyPairs = .initDeferredWithP384(
+        .init(@splat(0x11)),
+        .init(@splat(0x42)),
+        .init(@splat(0x43)),
+    );
     try deferred.deriveFor(.x25519);
-    for ([_]*KeyPairs{ &eager, &deferred }) |kp| {
+    try deferred_p384.deriveFor(.secp384r1);
+    for ([_]*KeyPairs{ &eager, &deferred, &deferred_p384 }) |kp| {
         kp.secureZero();
         try testing.expect(mem.allEqual(u8, mem.asBytes(kp), 0));
         // Every byte zero must also leave the optional readable as null, not

@@ -113,6 +113,11 @@ pub fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
                     return install(arena, io, cwd, err, path, original, formatted);
                 }
                 for (r.diagnostics) |finding| {
+                    if (std.mem.eql(u8, finding.code, "check.unsupported-api") and
+                        (std.mem.startsWith(u8, finding.message, "`fs.root_mkdir`") or std.mem.startsWith(u8, finding.message, "`fs.root_write`")))
+                    {
+                        return .{ .unsupported = "lint fixes for removed FsRoot module calls are not supported by zxsh yet" };
+                    }
                     const help = finding.help orelse continue;
                     if (std.mem.indexOf(u8, help, " -> ") != null) return .{ .unsupported = "lint fixes beyond guard error-handler headers are not supported by zxsh yet" };
                 }

@@ -3,7 +3,7 @@
 # damaged checksum surfaces once the listing reads to the end of the stream.
 fp"src/dir".mkdir()
 fp"src/dir/a.txt".write("payload payload payload\n")
-run sh -c "cd src && COPYFILE_DISABLE=1 tar --format ustar -czf ../pkg.tgz dir && COPYFILE_DISABLE=1 tar --format ustar -cjf ../pkg.tbz dir"
+run sh -c "cd src && touch -t 200001010000 dir dir/a.txt && COPYFILE_DISABLE=1 tar --format ustar -cf ../pkg.tar dir && gzip -n -c ../pkg.tar > ../pkg.tgz && COPYFILE_DISABLE=1 tar --format ustar -cjf ../pkg.tbz dir"
 for entry in archive.list(p"pkg.tgz", .Tar)? {
   print (entry.path.display())
 }

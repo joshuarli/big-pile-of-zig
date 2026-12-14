@@ -40,6 +40,7 @@ pub const Argv0 = enum { supplied, resolved_executable };
 pub const SpawnOptions = struct {
     argv0: Argv0 = .supplied,
     argv: []const []const u8,
+    executable: ?[]const u8 = null,
     environ_map: ?*const std.process.Environ.Map = null,
     cwd: ?[]const u8 = null,
     stdin: Stream = .inherit,
@@ -251,7 +252,10 @@ pub const Child = struct {
             _ = c.close(report_ends[0]);
             _ = c.close(report_ends[1]);
         }
-        setCloexec(report_ends[1]);
+        for (report_ends) |fd| {
+            const rc = c.fcntl(fd, c.F.SETFD, @as(c_int, c.FD_CLOEXEC));
+            if (rc < 0) return mapErrno(c.errno(rc));
+        }
 
         var previous_mask: posix.sigset_t = undefined;
         const all_signals = posix.sigfillset();
@@ -290,6 +294,8 @@ pub const Child = struct {
             .previous_mask = previous_mask,
         };
 
+        const status = try gpa.create(Status);
+        errdefer gpa.destroy(status);
         const pid = c.fork();
         if (pid < 0) return mapErrno(c.errno(@as(c_int, -1)));
         if (pid == 0) post_fork.run(&setup);
@@ -305,8 +311,6 @@ pub const Child = struct {
             return spawnFailure(status_record);
         }
 
-        const status = gpa.create(Status) catch return error.OutOfMemory;
-        errdefer gpa.destroy(status);
         status.* = .{
             .io = io,
             .pid = pid,
@@ -325,17 +329,29 @@ pub const Child = struct {
         };
     }
 
-    pub fn deinit(self: *Child, io: Io) void {
+    /// Transfers responsibility for waiting to the caller. No concurrent waiters may remain.
+    pub fn releasePid(self: *Child, io: Io) Pid {
+        const pid = self.status.pid;
+        self.releaseResources(io);
+        self.* = undefined;
+        return pid;
+    }
+
+    fn releaseResources(self: *Child, io: Io) void {
         if (self.stdin) |file| file.close(io);
         if (self.stdout) |file| file.close(io);
         if (self.stderr) |file| file.close(io);
+        self.gpa.destroy(self.status);
+    }
+
+    pub fn deinit(self: *Child, io: Io) void {
         _ = self.status.signal(@intFromEnum(posix.SIG.KILL));
         var raw: c_int = 0;
         while (c.waitpid(self.status.pid, &raw, 0) < 0 and c.errno(@as(c_int, -1)) == .INTR) {}
         self.status.mutex.lockUncancelable(io);
         self.status.term = self.status.term orelse .{ .exited = 127 };
         self.status.mutex.unlock(io);
-        self.gpa.destroy(self.status);
+        self.releaseResources(io);
         self.* = undefined;
     }
 
@@ -344,6 +360,20 @@ pub const Child = struct {
             file.close(io);
             self.stdin = null;
         }
+    }
+
+    pub fn releaseToReaper(self: *Child, input: []const u8) !void {
+        std.debug.assert(self.stdout == null);
+        std.debug.assert(self.stderr == null);
+        std.debug.assert(self.stdin != null or input.len == 0);
+        const owned = try std.heap.page_allocator.dupe(u8, input);
+        errdefer std.heap.page_allocator.free(owned);
+        if (self.stdin) |*file| try setNonblocking(file);
+        const fd = if (self.stdin) |file| file.handle else null;
+        const thread = try std.Thread.spawn(.{}, reapDetached, .{ self.status.pid, fd, owned });
+        thread.detach();
+        self.gpa.destroy(self.status);
+        self.* = undefined;
     }
 
     pub fn takeStdout(self: *Child) ?Io.File {
@@ -415,6 +445,47 @@ pub const Child = struct {
         return collect(gpa, io, self, options, input);
     }
 };
+
+fn reapDetached(pid: pid_t, stdin: ?fd_t, input: []const u8) void {
+    defer std.heap.page_allocator.free(input);
+    var pending = stdin;
+    defer if (pending) |fd| {
+        _ = c.close(fd);
+    };
+    if (pending != null) {
+        const signals = job.SignalMask.empty().adding(@intFromEnum(posix.SIG.PIPE)) catch unreachable;
+        _ = signals.apply(posix.SIG.BLOCK);
+    }
+    var offset: usize = 0;
+    var status: c_int = 0;
+    while (true) {
+        if (pending) |fd| {
+            const waited = c.waitpid(pid, &status, @intCast(c.W.NOHANG));
+            if (waited > 0 or (waited < 0 and c.errno(waited) != .INTR)) return;
+            if (offset < input.len) {
+                const count = c.write(fd, input[offset..].ptr, input.len - offset);
+                if (count > 0) {
+                    offset += @intCast(count);
+                    continue;
+                }
+                switch (c.errno(count)) {
+                    .INTR => continue,
+                    .AGAIN => {
+                        var writable = [1]posix.pollfd{.{ .fd = fd, .events = posix.POLL.OUT, .revents = 0 }};
+                        _ = c.poll(&writable, writable.len, 10);
+                        continue;
+                    },
+                    else => {},
+                }
+            }
+            _ = c.close(fd);
+            pending = null;
+        } else {
+            const waited = c.waitpid(pid, &status, 0);
+            if (waited >= 0 or c.errno(waited) != .INTR) return;
+        }
+    }
+}
 
 /// One captured output pipe. Bytes beyond `max_bytes` are read into
 /// `discard`, so a child is never blocked on a full pipe the caller stopped
@@ -686,6 +757,7 @@ fn collect(gpa: Allocator, io: Io, child: *Child, options: CollectOptions, input
 
 fn refuseNul(options: SpawnOptions) error{ContainsNul}!void {
     for (options.argv) |argument| try refuseNulIn(argument);
+    if (options.executable) |name| try refuseNulIn(name);
     if (options.cwd) |directory| try refuseNulIn(directory);
     if (options.environ_map) |map| {
         for (map.keys(), map.values()) |key, value| {
@@ -700,7 +772,7 @@ fn refuseNulIn(bytes: []const u8) error{ContainsNul}!void {
 }
 
 fn resolveCandidates(arena: Allocator, options: SpawnOptions) ![]const [*:0]const u8 {
-    const name = options.argv[0];
+    const name = options.executable orelse options.argv[0];
     if (std.mem.indexOfScalar(u8, name, '/') != null) {
         const single = try arena.alloc([*:0]const u8, 1);
         single[0] = (try arena.dupeSentinel(u8, name, 0)).ptr;

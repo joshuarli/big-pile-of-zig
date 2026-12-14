@@ -1,6 +1,6 @@
 let exe = applet.current_exe()?
 p"stream-idle-child.xsh".write(r"""defer { print "cleanup" }
-let rows = run.stream --text sh -c "echo \$\$ > ready; sleep 0.5; touch late"
+let rows = run.stream --text sh -c "echo \$\$ > ready.tmp && mv ready.tmp ready; sleep 5; touch late"
 while !p"ready".exists() { time.sleep(5ms) }
 process.kill(process.current_pid()?, "TERM")?
 for row in rows { print $row }

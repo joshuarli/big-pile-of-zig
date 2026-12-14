@@ -44,6 +44,7 @@
         .testingx = .{ .path = "libs/testingx" },
         .text = .{ .path = "libs/text" },
         .tls = .{ .path = "libs/tls" },
+        .crypto = .{ .path = "libs/crypto" },
         .toml = .{ .path = "libs/toml" },
         .tracy = .{ .path = "libs/tracy" },
         .trust = .{ .path = "libs/trust" },

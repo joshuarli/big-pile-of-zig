@@ -10,6 +10,7 @@ const crypto_libs = @import("crypto_libs.zig");
 pub fn addNativeSteps(b: *Build, opts: struct {
     test_mod: *Build.Module,
     core_test_mod: *Build.Module,
+    interop_test_mod: *Build.Module,
     fuzz: bool,
     testingx: ?*Build.Dependency,
 }) void {
@@ -35,13 +36,28 @@ pub fn addNativeSteps(b: *Build, opts: struct {
             },
         });
         const run_core_tests = b.addRunArtifact(core_tests);
-    run_core_tests.setCwd(b.path("."));
+        run_core_tests.setCwd(b.path("."));
         run_core_tests.has_side_effects = true;
         const filter =
             "--filter=CertificateRequest offer,ClientHello parse failures," ++
             "signature_algorithms_cert";
         run_core_tests.addArg(filter);
         test_step.dependOn(&run_core_tests.step);
+
+        // Native runs the Ed25519 and ML-DSA socket interop cases here; the
+        // remaining interop lanes stay libcrypto-only.
+        const interop_tests = b.addTest(.{
+            .root_module = opts.interop_test_mod,
+            .test_runner = .{
+                .path = opts.testingx.?.path("src/runner.zig"),
+                .mode = .simple,
+            },
+        });
+        const run_interop_tests = b.addRunArtifact(interop_tests);
+        run_interop_tests.setCwd(b.path("."));
+        run_interop_tests.has_side_effects = true;
+        run_interop_tests.addArg("--filter=Ed25519,ML-DSA");
+        test_step.dependOn(&run_interop_tests.step);
     }
 
     const install_tests = b.addInstallArtifact(mod_tests, .{});

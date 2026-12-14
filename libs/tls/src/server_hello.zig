@@ -2,7 +2,6 @@
 //!
 //! RFC 8446 §4.1.3
 const std = @import("std");
-const compat = @import("compat.zig");
 const testing = std.testing;
 const fuzz_compat = @import("fuzz_compat.zig");
 const mem = std.mem;
@@ -13,8 +12,9 @@ const extension_type = @import("extension_type.zig");
 const ExtensionType = extension_type.ExtensionType;
 const handshake = @import("handshake.zig");
 const NamedGroup = @import("kex.zig").NamedGroup;
-const p256 = @import("p256.zig");
-const p384 = @import("p384.zig");
+const ec_kex = @import("ec_kex.zig");
+const p256 = ec_kex.p256;
+const p384 = ec_kex.p384;
 const ProtocolVersion = @import("protocol_version.zig").ProtocolVersion;
 const wire = @import("wire.zig");
 const stdx = @import("stdx");
@@ -164,7 +164,7 @@ pub fn parseHelloRetryRequestWithSessionIdEcho(
     // selects TLS 1.3. Reject SSLv3-or-lower unconditionally (Appendix D.5); any
     // value above 0x0300 is otherwise accepted.
     const legacy_version = r.assumeRead(ProtocolVersion);
-    if (compat.enumToInt(legacy_version) <= 0x0300) return error.UnsupportedTlsVersion;
+    if (@backingInt(legacy_version) <= 0x0300) return error.UnsupportedTlsVersion;
     const random = r.assumeReadSlice(32);
     if (!mem.eql(u8, random, &hello_retry_request_random)) return error.NotHelloRetryRequest;
 
@@ -267,14 +267,15 @@ pub fn parseHelloRetryRequestWithSessionIdEcho(
 
 pub const encoded_len = 4 + 2 + 32 + 1 + 2 + 1 + 2 + (4 + 2 + 2 + 32) + (4 + 2);
 
-/// RFC 10024 §4 — maximum client or server hybrid key_share size.
+/// Maximum hybrid or standalone KEM key_share size (RFC 10024 §4 and
+/// draft-ietf-tls-mlkem §4).
 pub const max_kem_share_len = 1665;
 
 pub const KeyShare = union(enum) {
     x25519: x25519.PublicKey,
     secp256r1: p256.PublicKey,
     secp384r1: p384.PublicKey,
-    /// RFC 10024 §4.2 hybrid server share. Component order is group-specific.
+    /// RFC 10024 hybrid or draft-ietf-tls-mlkem standalone server share.
     kem: struct {
         group: NamedGroup,
         data: buffer.Array(u8, max_kem_share_len),
@@ -466,7 +467,7 @@ pub fn parseWithSessionIdEcho(
     // when supported_versions selects TLS 1.3; the version field is validated
     // after extensions are parsed.
     const legacy_version = r.assumeRead(ProtocolVersion);
-    if (compat.enumToInt(legacy_version) <= 0x0300) return error.UnsupportedTlsVersion;
+    if (@backingInt(legacy_version) <= 0x0300) return error.UnsupportedTlsVersion;
     const random = r.assumeReadSlice(32);
     if (mem.eql(u8, random, &hello_retry_request_random)) return error.HelloRetryRequest;
 
@@ -540,6 +541,20 @@ pub fn parseWithSessionIdEcho(
                         const key = r.assumeReadSlice(p384.public_length);
                         if (key[0] != 0x04) return error.UnsupportedKeyShareGroup;
                         key_share = .{ .secp384r1 = .init(key[0..p384.public_length].*) };
+                    },
+                    // draft-ietf-tls-mlkem §4.2 — the server share is exactly
+                    // the selected parameter set's ciphertext.
+                    .mlkem768, .mlkem1024 => {
+                        if (key_len != group.serverKeyShareLen().?)
+                            return error.MalformedKeyShare;
+                        if (ext_end - r.end < key_len) return error.InvalidExtensionLength;
+                        const key = r.assumeReadSlice(key_len);
+                        var kem_data: buffer.Array(u8, max_kem_share_len) = .empty;
+                        kem_data.appendSliceAssumeCapacity(key);
+                        key_share = .{ .kem = .{
+                            .group = group,
+                            .data = kem_data,
+                        } };
                     },
                     // RFC 10024 §4.2 — server shares have role-specific exact
                     // lengths; NIST-curve components are uncompressed points.

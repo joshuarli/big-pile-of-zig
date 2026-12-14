@@ -69,7 +69,7 @@ const Ring = struct {
                 @memcpy(dst[g.r..][0..pl.w], src);
                 for (0..g.r) |i| {
                     dst[g.r - 1 - i] = src[mirror(-1 - @as(isize, @intCast(i)), pl.w)];
-                    dst[g.r + pl.w + i] = src[mirror(@as(isize, @intCast(pl.w + i)), pl.w)];
+                    dst[g.r + pl.w + i] = src[mirror(@intCast(pl.w + i), pl.w)];
                 }
             } else {
                 @memcpy(dst, g.slot(c, @intCast(m)));

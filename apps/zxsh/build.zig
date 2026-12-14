@@ -25,7 +25,11 @@ fn cpuFloor(b: *std.Build, target: std.Build.ResolvedTarget) std.Build.ResolvedT
 pub fn build(b: *std.Build) void {
     const target = cpuFloor(b, b.standardTargetOptions(.{}));
     const optimize = b.standardOptimizeOption(.{});
+    const native_tests = b.option(bool, "native-tests", "Enable fixture account paths in the native verification build") orelse false;
+    const build_options = b.addOptions();
+    build_options.addOption(bool, "native_tests", native_tests);
     const args = .{ .target = target, .optimize = optimize };
+    const sys = b.dependency("sys", args).module("sys");
     const process = b.dependency("process", args).module("process");
     const zio = b.dependency("zio", args).module("zio");
     const sqlite = b.dependency("sqlite", args).module("sqlite");
@@ -48,6 +52,9 @@ pub fn build(b: *std.Build) void {
     const tls = b.dependency("tls", args).module("tls");
     const patch = b.dependency("patch", args).module("patch");
     const ini = b.dependency("ini", args).module("ini");
+    const csv = b.dependency("csv", args).module("csv");
+    const yaml = b.dependency("yaml", args).module("yaml");
+    const toml = b.dependency("toml", args).module("toml");
     const imports: []const std.Build.Module.Import = &.{
         .{ .name = "compress", .module = compress },
         .{ .name = "archive", .module = archive },
@@ -55,6 +62,9 @@ pub fn build(b: *std.Build) void {
         .{ .name = "datetime", .module = datetime },
         .{ .name = "digest", .module = digest },
         .{ .name = "ini", .module = ini },
+        .{ .name = "csv", .module = csv },
+        .{ .name = "yaml", .module = yaml },
+        .{ .name = "toml", .module = toml },
         .{ .name = "json", .module = json },
         .{ .name = "net", .module = net },
         .{ .name = "patch", .module = patch },
@@ -62,6 +72,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "stdx", .module = stdx },
         .{ .name = "tls", .module = tls },
         .{ .name = "posix-regex", .module = posix_regex },
+        .{ .name = "sys", .module = sys },
         .{ .name = "process", .module = process },
         .{ .name = "regex", .module = regex },
         .{ .name = "rootfs", .module = rootfs },
@@ -71,6 +82,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "text", .module = text },
         .{ .name = "trust", .module = trust },
         .{ .name = "walk", .module = walk },
+        .{ .name = "zxsh_options", .module = build_options.createModule() },
         .{ .name = "xsh_api", .module = b.createModule(.{ .root_source_file = b.path("compat/inventory/api.tsv") }) },
     };
 
@@ -81,6 +93,7 @@ pub fn build(b: *std.Build) void {
         .imports = imports,
     });
     const exe = b.addExecutable(.{ .name = "zxsh", .root_module = root });
+    if (target.result.os.tag == .linux) exe.stack_size = 0;
     b.installArtifact(exe);
 
     const tool = b.addExecutable(.{ .name = "zxsht", .root_module = b.createModule(.{

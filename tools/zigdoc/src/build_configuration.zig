@@ -43,6 +43,7 @@ pub const Project = struct {
 };
 
 pub const CollectOptions = struct {
+    zig_exe: []const u8,
     /// The project to configure. Null is the current directory.
     build_root: ?[]const u8 = null,
     /// The compiler's local cache for the configure run. Null leaves the
@@ -62,7 +63,7 @@ pub fn collect(io: std.Io, arena: *std.heap.ArenaAllocator, options: CollectOpti
         root_buf[0..try std.process.currentPath(io, &root_buf)];
 
     var argv: std.ArrayList([]const u8) = .empty;
-    try argv.appendSlice(allocator, &.{ "zig", "build", "--print-configuration-path" });
+    try argv.appendSlice(allocator, &.{ options.zig_exe, "build", "--print-configuration-path" });
     if (options.cache_dir) |cache_dir| {
         try argv.appendSlice(allocator, &.{ "--cache-dir", cache_dir });
     }

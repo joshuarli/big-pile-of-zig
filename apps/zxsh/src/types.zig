@@ -61,6 +61,12 @@ pub const Type = enum(u32) {
     }
 };
 
+pub fn isFilesystemAuthorityUnion(members: []const Type) bool {
+    if (members.len != 2) return false;
+    return std.mem.indexOfScalar(Type, members, .path) != null and
+        std.mem.indexOfScalar(Type, members, .fs_root) != null;
+}
+
 pub const RelativePathProblem = enum { empty, absolute, escapes_start };
 
 pub fn relativePathProblem(path: []const u8) ?RelativePathProblem {
@@ -623,6 +629,8 @@ pub const Table = struct {
     }
 };
 
+const ModuleCallType = enum { int, str, bool, int_list };
+
 /// Type queries over a table's descriptors, which the indexed program
 /// carries. A view borrows the descriptors: results that are slices, such as
 /// a record's fields, point into them and live as long as they do.
@@ -737,9 +745,14 @@ fn ViewFor(comptime Descriptor: type) type {
                 },
                 .result => |t| if (!earlier(t, i) or self.descs[@intFromEnum(t)] == .failure or (self.descs[@intFromEnum(t)] == .optional and self.desc(self.descs[@intFromEnum(t)].optional) == .callable)) return "a result of an invalid type",
                 .typed_result => |r| {
-                    if (!earlier(r.item, i) or !earlier(r.failure, i) or
-                        (r.failure != .str and self.descs[@intFromEnum(r.failure)] != .error_family and
-                            !(self.descs[@intFromEnum(r.failure)] == .optional and self.descs[@intFromEnum(r.failure)].optional == .str))) return "a typed result of invalid types";
+                    if (!earlier(r.item, i) or !earlier(r.failure, i)) return "a typed result of invalid types";
+                    const failure = self.desc(r.failure);
+                    const supported_failure = switch (failure) {
+                        .error_family, .result, .typed_result => true,
+                        .optional => |inner| inner == .str,
+                        else => r.failure == .str or r.failure == .null,
+                    };
+                    if (!supported_failure) return "a typed result of invalid types";
                     if (self.isOpaqueReference(r.item)) return "a typed result of invalid types";
                 },
                 .error_family => |family| {
@@ -780,8 +793,13 @@ fn ViewFor(comptime Descriptor: type) type {
                 },
                 .@"union" => |members| {
                     if (members.len < 2) return "a union of fewer than two members";
+                    var has_record = false;
                     for (members, 0..) |m, mi| {
-                        if (!m.isScalar()) return "a union member that is not scalar";
+                        if (!earlier(m, i)) return "invalid union member";
+                        if (!m.isScalar() and !isFilesystemAuthorityUnion(members)) {
+                            if (has_record or self.nominal(m) == null) return "invalid non-scalar union member";
+                            has_record = true;
+                        }
                         if (std.mem.indexOfScalar(Type, members[0..mi], m) != null) return "a union lists a member twice";
                     }
                 },
@@ -998,6 +1016,16 @@ fn ViewFor(comptime Descriptor: type) type {
         };
     }
 
+    pub fn moduleCallType(self: Self, t: Type) ?ModuleCallType {
+        if (!self.valid(t)) return null;
+        return switch (t) {
+            .int => .int,
+            .str => .str,
+            .bool => .bool,
+            else => if (self.rawDesc(t) == .list and self.rawDesc(t).list == .int) .int_list else null,
+        };
+    }
+
     pub fn supportsModuleValue(self: Self, t: Type) bool {
         return switch (self.present(t)) {
             .int, .str, .bool, .path => true,
@@ -1110,6 +1138,7 @@ fn ViewFor(comptime Descriptor: type) type {
         const wanted = if (target == .optional) self.desc(target.optional) else target;
         if (from == .null and target == .optional) return true;
         if (source == .result and target == .result) {
+            if (target.result == .any and self.assignable(source.result, .any)) return true;
             if (self.desc(target.result) == .optional and self.desc(target.result).optional == source.result) return true;
             if (target.result == .erased_record and self.isRecord(source.result) and !self.containsTypedError(source.result)) return true;
         }
@@ -1129,7 +1158,7 @@ fn ViewFor(comptime Descriptor: type) type {
             }
             return true;
         }
-        if (self.desc(from) == .error_family and self.desc(to) == .failure) return true;
+        if (source == .error_family and wanted == .failure) return true;
         if (source == .failure and target == .optional and wanted == .failure) return true;
         if (to == .any and self.desc(from) == .loaded_module) return true;
         if (self.isOpaqueReference(from) or self.isOpaqueReference(to)) return false;
@@ -1304,7 +1333,7 @@ fn ViewFor(comptime Descriptor: type) type {
         return self.formatWithFamilyNames(w, t, null);
     }
 
-    pub fn formatWithFamilyNames(self: Self, w: *std.Io.Writer, t: Type, names: ?struct { current: u32, modules: []const []const u8, paths: []const []const u8 = &.{} }) std.Io.Writer.Error!void {
+    pub fn formatWithFamilyNames(self: Self, w: *std.Io.Writer, t: Type, names: ?struct { current: u32, modules: []const []const u8, paths: []const []const u8 = &.{}, summarize_records: bool = false }) std.Io.Writer.Error!void {
         const Part = union(enum) { ty: Type, text: []const u8, byte: u8, effects: u8 };
         var nodes: usize = 1;
         for ([_][]const Descriptor{ self.descs, self.open_descs }) |descs| {
@@ -1420,6 +1449,10 @@ fn ViewFor(comptime Descriptor: type) type {
                             pending.append(allocator, .{ .ty = inner }) catch return error.WriteFailed;
                         },
                         .record => |fields| {
+                            if (names != null and names.?.summarize_records) {
+                                try w.writeAll("Record");
+                                continue;
+                            }
                             try w.writeByte('{');
                             pending.append(allocator, .{ .byte = '}' }) catch return error.WriteFailed;
                             var i = fields.len;

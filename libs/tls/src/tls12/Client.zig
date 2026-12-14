@@ -7,12 +7,12 @@
 const std = @import("std");
 const testing = std.testing;
 
-const Certificate = @import("../certificate_parser.zig");
-const backend = @import("../crypto/backend.zig");
+const Certificate = @import("../CertificateParser.zig");
+const backend = @import("crypto");
 const certificate = @import("../certificate.zig");
 const kex = @import("../kex.zig");
-const p256 = @import("../p256.zig");
-const p384 = @import("../p384.zig");
+const p256 = @import("../ec_kex.zig").p256;
+const p384 = @import("../ec_kex.zig").p384;
 const prf = @import("prf.zig");
 const suite_mod = @import("suite.zig");
 const wire = @import("../wire.zig");
@@ -65,6 +65,8 @@ pub const Config = struct {
     alpn_protocols: []const []const u8 = &.{},
     /// Test and demo escape hatch. Never set this for a production peer.
     insecure_no_chain_anchor: bool = false,
+    explicit_anchors: bool = false,
+    admission: ?certificate.Admission = null,
 };
 
 pub const Error = error{
@@ -117,13 +119,13 @@ const State = enum {
 };
 
 const Transcript = union(suite_mod.Hash) {
-    sha256: suite_mod.hashType(.sha256),
-    sha384: suite_mod.hashType(.sha384),
+    sha256: suite_mod.HashType(.sha256),
+    sha384: suite_mod.HashType(.sha384),
 
     fn init(hash: suite_mod.Hash) Transcript {
         return switch (hash) {
-            .sha256 => .{ .sha256 = suite_mod.hashType(.sha256).init(.{}) },
-            .sha384 => .{ .sha384 = suite_mod.hashType(.sha384).init(.{}) },
+            .sha256 => .{ .sha256 = suite_mod.HashType(.sha256).init(.{}) },
+            .sha384 => .{ .sha384 = suite_mod.HashType(.sha384).init(.{}) },
         };
     }
 
@@ -158,9 +160,9 @@ const NonceLayout = enum {
     implicit,
 
     fn fromSuite(selected: Suite) NonceLayout {
-        return switch (selected.aeadSuite()) {
-            .aes_128_gcm_sha256, .aes_256_gcm_sha384 => .explicit,
-            .chacha20_poly1305_sha256 => .implicit,
+        return switch (selected.aeadAlgorithm()) {
+            .aes_128_gcm, .aes_256_gcm => .explicit,
+            .chacha20_poly1305 => .implicit,
         };
     }
 };
@@ -219,7 +221,7 @@ pub const Client = struct {
     transcript: Transcript = undefined,
     handshake: [max_handshake_len]u8 = undefined,
     handshake_len: usize = 0,
-    first_flight: [2048]u8 = undefined,
+    first_flight: [max_record_len]u8 = undefined,
     first_flight_len: usize = 0,
     certificate_msg: [max_handshake_len + 64]u8 = undefined,
     leaf_pub_key: [1024]u8 = undefined,
@@ -302,12 +304,18 @@ pub const Client = struct {
         var w: Writer = .init(&msg);
         try buildClientHello(&w, self.cfg);
         const hello = w.buffered();
+        const record = try plainRecord(record_handshake, hello, out);
+        try self.startOffered(hello);
+        return record;
+    }
+
+    /// Retain the exact handshake bytes sent in a joint TLS 1.3/1.2 offer.
+    pub fn startOffered(self: *Client, hello: []const u8) Error!void {
+        if (self.state != .start) return error.UnexpectedMessage;
         if (hello.len > self.first_flight.len) return error.BufferTooShort;
         @memcpy(self.first_flight[0..hello.len], hello);
         self.first_flight_len = hello.len;
-        const record = try plainRecord(record_handshake, hello, out);
         self.state = .wait_server_hello;
-        return record;
     }
 
     /// Feed one whole TLS record; a handshake message may span records.
@@ -583,6 +591,8 @@ pub const Client = struct {
 
         var policy: certificate.Policy = .init;
         policy.bundle = self.cfg.root_ca;
+        policy.explicit_anchors = self.cfg.explicit_anchors;
+        policy.admission = self.cfg.admission;
         policy.insecure_no_chain_anchor = self.cfg.insecure_no_chain_anchor;
         policy.now_sec = self.cfg.now_sec;
         policy.host_name = if (self.cfg.host_name.len == 0) null else self.cfg.host_name;
@@ -604,7 +614,7 @@ pub const Client = struct {
 
         try checkScheme(scheme, self.suite.?);
         var signed: [32 + 32 + 256]u8 = undefined;
-        if (64 + params_end + sig.len > signed.len) return error.BufferTooShort;
+        if (64 + params_end > signed.len) return error.BufferTooShort;
         @memcpy(signed[0..32], &self.cfg.client_random);
         @memcpy(signed[32..64], &self.server_random);
         @memcpy(signed[64..][0..params_end], body[0..params_end]);
@@ -706,14 +716,14 @@ pub const Client = struct {
             self.directions_ready = false;
         }
         self.write_key = .{
-            .ctx = try backend.aead.init(selected.aeadSuite(), client_key),
+            .ctx = try backend.aead.init(selected.aeadAlgorithm(), client_key),
             .fixed_iv = client_fixed,
             .iv_len = iv_len,
             .layout = layout,
         };
         write_key_ready = true;
         self.read_key = .{
-            .ctx = try backend.aead.init(selected.aeadSuite(), server_key),
+            .ctx = try backend.aead.init(selected.aeadAlgorithm(), server_key),
             .fixed_iv = server_fixed,
             .iv_len = iv_len,
             .layout = layout,
@@ -933,7 +943,7 @@ fn testDirection(selected: Suite, key: []const u8, iv: []const u8) Error!Directi
     var fixed: [12]u8 = @splat(0);
     @memcpy(fixed[0..iv.len], iv);
     return .{
-        .ctx = try backend.aead.init(selected.aeadSuite(), key),
+        .ctx = try backend.aead.init(selected.aeadAlgorithm(), key),
         .fixed_iv = fixed,
         .iv_len = iv.len,
         .layout = NonceLayout.fromSuite(selected),

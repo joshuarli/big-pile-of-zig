@@ -31,10 +31,12 @@ pub const Options = struct {
     stdout_file: ?std.Io.File = null,
     stderr_file: ?std.Io.File = null,
     stdin_closed: bool = false,
+    stderr_closed: bool = false,
     checked_stdout: ?*@import("CheckedStdout.zig") = null,
     preparation_observation: ?std.Io.File = null,
     brief_preparation_refusal: bool = false,
     linux_fake: ?@import("test_linux_fake.zig").Fake = null,
+    unix_fake: ?@import("test_unix_fake.zig").Fake = null,
 };
 
 pub const Prepared = union(enum) {
@@ -201,7 +203,8 @@ fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, purpos
     var facts = try check.check(arena, source, modules, loaded.order, next_id, &diags, switch (purpose) {
         .lint_dead_code => .lint_dead_code,
         .module => .module,
-        .run, .check, .tests => .check,
+        .run, .tests => .run,
+        .check => .check,
     });
     if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
     if (purpose != .check and purpose != .lint_dead_code and facts.reveals.count() != 0) {
@@ -384,11 +387,13 @@ pub fn runScript(options: Options) !u8 {
                 .stdout_file = options.stdout_file,
                 .stderr_file = options.stderr_file,
                 .stdin_closed = options.stdin_closed,
+                .stderr_closed = options.stderr_closed,
                 .checked_stdout = options.checked_stdout,
                 .preparation_observation = options.preparation_observation,
                 .source = p.source,
                 .compile_module = prepareModule,
                 .linux_fake = options.linux_fake,
+                .unix_fake = options.unix_fake,
             }, p.ir);
         },
     }

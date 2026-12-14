@@ -111,11 +111,8 @@ pub fn main() !void {
     // NOW WE HAVE THE BUILD GRAPH!
     // Instead of executing it, let's dump information about it
 
-    // Use a separate allocator for our module collection to avoid interfering with build graph
-    const our_allocator = std.heap.page_allocator;
-
     var thread_pool: std.Thread.Pool = undefined;
-    try thread_pool.init(.{ .allocator = our_allocator });
+    try thread_pool.init(.{ .allocator = allocator });
     defer thread_pool.deinit();
 
     // Buffer output to avoid version-specific writer APIs
@@ -123,7 +120,7 @@ pub fn main() !void {
     const stdout = stdout_buf.writer(arena);
 
     // Collect all modules - from builder.modules and compile steps
-    var all_modules = std.StringHashMap(*std.Build.Module).init(our_allocator);
+    var all_modules = std.StringHashMap(*std.Build.Module).init(allocator);
 
     // Add global modules
     var global_iter = builder.modules.iterator();
@@ -132,7 +129,7 @@ pub fn main() !void {
     }
 
     // Walk compile steps to find their root modules and imports
-    var visited_steps = std.AutoHashMap(*std.Build.Step, void).init(our_allocator);
+    var visited_steps = std.AutoHashMap(*std.Build.Step, void).init(allocator);
     var step_iter = builder.top_level_steps.iterator();
     while (step_iter.next()) |entry| {
         const tls = entry.value_ptr.*;
@@ -142,7 +139,7 @@ pub fn main() !void {
     // Materialize generated root source files by executing the steps that
     // produce them. A step that fails (or whose dependency fails) leaves
     // its root invisible rather than failing the dump.
-    var make_results = std.AutoHashMap(*std.Build.Step, bool).init(our_allocator);
+    var make_results = std.AutoHashMap(*std.Build.Step, bool).init(allocator);
     var materialize_iter = all_modules.iterator();
     while (materialize_iter.next()) |mod_entry| {
         materializeGeneratedRoots(arena, mod_entry.value_ptr.*, &thread_pool, &make_results);

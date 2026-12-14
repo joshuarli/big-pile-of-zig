@@ -91,7 +91,7 @@ pub fn record(comptime Field: type, table: *types.Table, arena: std.mem.Allocato
     return (try table.record(arena, &fields)).?;
 }
 
-pub fn matchesRecord(comptime Field: type, view: types.RuntimeView, ty: types.Type) bool {
+pub fn matchesRecord(comptime Field: type, view: anytype, ty: types.Type) bool {
     const result = view.desc(ty);
     if (result != .record or result.record.len != std.meta.tags(Field).len) return false;
     for (std.meta.tags(Field), result.record) |field, entry| {

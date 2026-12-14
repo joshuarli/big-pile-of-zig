@@ -31,6 +31,12 @@ fn hostOf(bytes: []const u8) !?[]const u8 {
 
 The library is pre-1.0 and the API is not frozen; a consumer pins a version.
 
+The HTTPS connector's `offer_tls12` adds the engine's TLS 1.2 suites to
+the TLS 1.3 offer. Its `explicit_anchors` option applies webpki issuer
+semantics to configured roots. Both options default to false. A borrowed
+`admission` callback can further restrict each peer certificate and the
+selected anchor. Its context must outlive the connector and its connections.
+
 ## What is in it
 
 - [Field values](https://baskingspot.dev/http/#field-values): `content_length.parse`, `encoding.negotiate`, `token_list.contains`, and `transfer_encoding.summarize` read one field family each, and `Cursor` is the byte position all of them walk.
@@ -45,6 +51,7 @@ The library is pre-1.0 and the API is not frozen; a consumer pins a version.
 - [The client](https://baskingspot.dev/http/#the-client): `client.Client.send` dials and sends in one call, `attached` takes a socket you already own, and `client.transport.Connector` is the seam that keeps TLS behind `http.tls`.
 - Multiplexed h2 over TLS: `h2.client.tls_mux.Mux` takes the transport from `http.tls.client.Connector` and returns a stream handle per request. One owner task drives `h2.client.Connection` and `h2.client.Driver` and owns every TLS call; other tasks submit, cancel, write, and read bodies through the handles.
 - [Running a server](https://baskingspot.dev/http/#running-a-server): `engine.Handler(Exchange)` is the one vtable every engine calls, and `http.tls` adds TLS; the h1 and h2 engines import no TLS.
+- [HTTP/3](https://baskingspot.dev/http/#http-3): `h3.Session` runs one connection over numbered QUIC streams, `qpack` reads the field sections, `h3.engine.quic` serves it on `quic-io`, and `h3.engine.quic_client` asks for one document.
 - [Performance](https://baskingspot.dev/http/#performance): head-parser time on four heads, measured over the corpus in `bench/h1_bench.zig`, with the table as the only place the numbers live.
 - [The origin pool](https://baskingspot.dev/http/#the-origin-pool): `client.pool.Pool` keeps idle h1 connections per origin and shares one h2-over-TLS mux for concurrent requests to the same origin, with bounded idle and active counts.
 
@@ -64,7 +71,8 @@ Not implemented:
 - Routing: `h1.targetForm` classifies the target and stops. There is no router and no method dispatch.
 - Middleware: `engine.Handler` is one vtable with four entries, and nothing chains around it.
 - Server push: a received `PUSH_PROMISE` is a connection error `PROTOCOL_ERROR`.
-- HTTP/3: `h3.frame`, `h3.head`, `h3.control`, and `h3.Session` cover framing, heads, the control stream, and one connection; `qpack` handles field sections and `varint` the QUIC integer. There is no QUIC driver yet.
+- HTTP/3 connection reuse: `h3.engine.quic` serves one connection per call from a `quic-io` endpoint that holds several, and `h3.engine.quic_client` runs one request at a time on one connection; a concurrent second request is `error.RequestInProgress`.
+- Server push, priorities, datagrams, and 0-RTT on HTTP/3: a received push stream or `PUSH_PROMISE` is an error, `PRIORITY_UPDATE` is ignored, and RFC 9221 and 0-RTT have no code.
 
 ## Install
 
@@ -104,7 +112,7 @@ just ci
 runs what CI runs: the unit tests, lint, the Go interop server, the example
 builds, and h2spec in strict mode against the readiness and TLS examples.
 
-`just bench` runs the benchmarks at `ReleaseFast`, `just fuzz 50M` drives the
+`just bench` runs the benchmarks in fast mode, `just fuzz 50M` drives the
 fuzz targets, and `just example` starts the HTTP/1.1 server on 127.0.0.1:8080.
 `just conformance-run` starts the h2c example and runs h2spec against it.
 `just doc` builds the site into `zig-out/site/http/`, and `just guide` serves it

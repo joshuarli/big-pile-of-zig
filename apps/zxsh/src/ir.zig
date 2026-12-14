@@ -13,6 +13,7 @@ pub const types = struct {
     pub const View = source.RuntimeView;
 };
 pub const Type = types.Type;
+pub const SchemaPolicy = @import("ast.zig").SchemaPolicy;
 
 pub const none: u32 = std.math.maxInt(u32);
 pub const main_call_arity: u32 = 1 << 31;
@@ -53,6 +54,7 @@ pub const Op = enum(u16) {
     require_uint,
     require_uint_schema,
     require_uint_list,
+    require_fs_entry_list,
     require_uint_record,
     result_ok,
     result_fail,
@@ -291,6 +293,7 @@ pub const Op = enum(u16) {
     /// a = dst, b = extra index laid out as `run`'s, c = RunFlags,
     /// d = ast.RunForm
     run_capture,
+    run_pipeline_capture,
     /// a = dst Bool, b = Status, c = StatusTest, d = the Int exit code for
     /// `exited_with`
     status_test,
@@ -302,6 +305,9 @@ pub const Op = enum(u16) {
     /// lowering reaches it only on the path where the condition was false.
     assert,
     assert_capture,
+    assert_compare_detail,
+    assert_join_detail,
+    assert_skip_detail,
     /// b = message string index. Always fails with a runtime `type-error`;
     /// XSH reports these operand combinations when the statement runs.
     /// a = status (Int)
@@ -323,6 +329,7 @@ pub const Op = enum(u16) {
     /// d = list_index_from_end for a negative literal. An out-of-range index fails.
     list_index,
     list_place_get,
+    /// d = list_set_extend for indexed List compound assignment, otherwise none.
     list_set,
     map_set,
     map_remove,
@@ -399,6 +406,7 @@ pub const Op = enum(u16) {
     extrema_choose,
     empty_stream,
     failure_message,
+    failure_kind,
     stream_limit,
     stream_propagate,
     within_begin,
@@ -538,6 +546,32 @@ pub const ProcessCall = enum(u32) { pid, cancel, kill, kill_group, current_pid, 
 pub const process_signal_given: u32 = 1;
 pub const process_grace_given: u32 = 2;
 
+pub const SchemaCheck = enum(u32) {
+    require = 0,
+    type_pattern = 1,
+    require_exact = 2,
+    require_stripped = 3,
+
+    pub fn fromPolicy(policy: SchemaPolicy) SchemaCheck {
+        return switch (policy) {
+            .preserve => .require,
+            .exact => .require_exact,
+            .stripped => .require_stripped,
+        };
+    }
+
+    pub fn unknownFields(self: SchemaCheck) SchemaPolicy {
+        return switch (self) {
+            .require, .type_pattern => .preserve,
+            .require_exact => .exact,
+            .require_stripped => .stripped,
+        };
+    }
+};
+pub const schema_unwrapped: u32 = 0;
+
+pub const list_set_extend: u32 = 0;
+
 pub const Inst = struct {
     op: Op,
     checkpoint: bool = false,
@@ -579,7 +613,7 @@ pub const Function = struct {
     /// the caller by index. Only the par-map instruction invokes this function.
     worker_slots: ?Range = null,
     /// Into extra: call targets for the supported arities in ascending order.
-    pure_entrypoints: ?Range = null,
+    call_entrypoints: ?Range = null,
     callable_names: []const []const u8 = &.{},
     callable_effects: ?u8 = null,
     /// Return type of the enclosing function, for worker propagation.
@@ -638,36 +672,10 @@ pub const Assertion = struct {
 
 pub const AssertionOperands = struct { left: u32, right: u32 };
 
-pub const AssertionComparison = struct {
-    operands: AssertionOperands,
-    operator: u32,
-    kind: enum { equality, ordering, membership },
-};
-
 pub const AssertionDetail = union(enum) {
     condition,
     operands: AssertionOperands,
-    comparison: AssertionComparison,
-    short_circuit: struct { comparison: ?AssertionComparison, skipped: usize },
-    alternatives: struct { left: AssertionComparison, right: ?AssertionComparison },
-
-    pub fn comparisons(self: AssertionDetail) [2]?AssertionComparison {
-        return switch (self) {
-            .condition, .operands => .{ null, null },
-            .comparison => |detail| .{ detail, null },
-            .short_circuit => |detail| .{ detail.comparison, null },
-            .alternatives => |detail| .{ detail.left, detail.right },
-        };
-    }
-
-    pub fn operandPairs(self: AssertionDetail) [2]?AssertionOperands {
-        if (self == .operands) return .{ self.operands, null };
-        const entries = self.comparisons();
-        return .{
-            if (entries[0]) |entry| entry.operands else null,
-            if (entries[1]) |entry| entry.operands else null,
-        };
-    }
+    reached: u32,
 };
 
 pub const CliForm = union(enum) {

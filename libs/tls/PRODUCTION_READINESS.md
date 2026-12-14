@@ -17,14 +17,16 @@ consumers run it. The TLS 1.2 addition is not part of that qualification.
 Qualification is per commit and per profile. It does not travel to a later
 commit because the branch moved.
 
-**Warning: the default `native` backend is for development and iteration. It is
-not yet for production use.** No performance measurement against libcrypto or
-independent security review exists for native. Production builds must select
-`-Dcrypto=openssl` or `-Dcrypto=aws-lc`.
+The monorepo uses the native backend for release profiles. OpenSSL and
+other libcrypto variants remain available as Debug test oracles. The
+recorded native qualification in `QUALIFICATION_EVIDENCE.md` applies to
+its pinned revision.
 
-Native does not support RSA signing, encrypted PEM, or ML-KEM-1024. A native
-server needs an ECDSA P-256 or P-384 credential. Native loads Ed25519 keys and
-verifies Ed25519 chain signatures, but it does not support Ed25519 CertificateVerify.
+Native supports ML-KEM-768 and ML-KEM-1024 through the imported crypto provider. A native
+server needs an ECDSA P-256/P-384, Ed25519, or ML-DSA credential. Native loads
+Ed25519 keys, verifies Ed25519 chain signatures, and signs and verifies
+Ed25519 CertificateVerify. It loads ML-DSA keys from a seed-only PKCS#8, signs
+and verifies ML-DSA CertificateVerify, and hedges with the entropy seam.
 
 ## What works, and how it is known
 
@@ -32,23 +34,27 @@ verifies Ed25519 chain signatures, but it does not support Ed25519 CertificateVe
 |---|---|---|
 | TLS 1.3 handshake, client and server | Proven | In-memory handshakes and OpenSSL interop in both directions, in CI |
 | Record layer, framing, alerts, `close_notify` | Proven | RFC 8446 §5 tests, fuzz targets, and tlsfuzzer |
+| Client and server RFC 8449 `record_size_limit` | Proven | ClientHello/EncryptedExtensions boundary tests, inbound/outbound and KeyUpdate enforcement in both roles, 64/512-byte flight fragmentation and retry, resumption-epoch early data, and OpenSSL interop |
 | Certificate chains, hostname verification, leaf policy | Proven | Chain and policy tests, name-constraint fixtures, and TLS-Anvil |
-| ML-DSA authentication (#245) | Partial | Certificate-chain signatures: ML-DSA-44/65/87 AlgorithmIdentifiers parse, map to `mldsa44/65/87`, and verify through `crypto.mldsa.verify` on native, OpenSSL, AWS-LC, and BoringSSL. `signature_algorithms_cert` advertises the sets the backend can verify. A client completes an in-memory handshake against an OpenSSL-issued ML-DSA-65 root over an ECDSA leaf, and a flipped signature byte returns `CertificateSignatureInvalid`. ML-DSA CertificateVerify, ML-DSA server credentials, and interop against a peer that presents an ML-DSA chain remain unimplemented |
 | AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305 | Proven | Record tests and OpenSSL interop for each |
-| Default `native` crypto backend | Partial | ECDH, ECDSA, ML-KEM-768, RSA PKCS#1 v1.5 and RSA-PSS chain verification, and RSA-PSS CertificateVerify match libcrypto. Native client/server examples exchange application data in memory and over TCP. The in-memory server loads its P-256 key from a PKCS#8 PEM file. Native loads unencrypted P-256/P-384 PKCS#8 and SEC1 keys from PEM and DER, and Ed25519 seeds from PKCS#8. Native/OpenSSL tests cover verified chains, hostname rejection, untrusted anchors, RSA-signed ECDSA chains, RSA-PSS-signed RSA chains, RSA-PSS CertificateVerify with SHA-256/384/512, P-384 ECDH, P-384 CertificateVerify, and `x25519_mlkem768`. Captured Google, Cloudflare, and example.com chains verify through their RSA issuer roots. All 777 RSA PKCS#1 v1.5 and 428 RSA-PSS Wycheproof cases match the expected results. Captured signatures match libcrypto on acceptance and tamper rejection. Both excluded capabilities have wire-level failure controls. Native ECDH and ECDSA reject malformed P-256 and P-384 points. A foreign ServerHello with those points receives an exact `illegal_parameter` alert. ML-KEM-1024, RSA signing, and encrypted PEM remain unsupported. A native TLS-Anvil client run disabled all 65 RFC 8446 cases after feature extraction failed to detect TLS 1.3. No native TLS-Anvil mutation result exists |
+| Default `native` crypto backend | Partial | ECDH, ECDSA, ML-KEM-768, RSA PKCS#1 v1.5 and RSA-PSS chain verification, and RSA-PSS CertificateVerify match libcrypto. Native client/server examples exchange application data in memory and over TCP. The in-memory server loads its P-256 key from a PKCS#8 PEM file. Native loads unencrypted P-256/P-384 PKCS#8 and SEC1 keys from PEM and DER, and Ed25519 seeds from PKCS#8. Native/OpenSSL tests cover verified chains, hostname rejection, untrusted anchors, RSA-signed ECDSA chains, RSA-PSS-signed RSA chains, RSA-PSS CertificateVerify with SHA-256/384/512, Ed25519 CertificateVerify in memory and against OpenSSL in both directions, P-384 ECDH, P-384 CertificateVerify, and `x25519_mlkem768`. Captured Google, Cloudflare, and example.com chains verify through their RSA issuer roots. All 777 RSA PKCS#1 v1.5 and 428 RSA-PSS Wycheproof cases match the expected results. Captured signatures match libcrypto on acceptance and tamper rejection. Both excluded capabilities have wire-level failure controls. Native ECDH and ECDSA reject malformed P-256 and P-384 points. A foreign ServerHello with those points receives an exact `illegal_parameter` alert. RSA signing and encrypted PEM remain unsupported on native. Local end-to-end tests complete a handshake over a `ServerHello` whose `legacy_version` reads 0x0301 while `supported_versions` selects 0x0304, and feed an unknown extension inside a post-handshake `NewSessionTicket` while application data keeps flowing. Native TLS-Anvil client feature extraction detects TLS 1.3. A targeted RFC 8446 client run finished all 65 test runs: 35 strictly succeeded, 2 conceptually succeeded, 2 partially failed, 26 disabled, and 0 fully failed, with zero unexpected results. The partial classes were `SupportedVersions.invalidLegacyVersion` and `NewSessionTicket.ignoresUnknownNewSessionTicketExtension`, and all twelve failing cases across them carried `CERTIFICATE.ROOT = DSA`; the RSA-root and ECDH_ECDSA-root combinations in those same rows, including `RSA_PSS_RSAE_SHA512`, strictly succeeded (#52). The matching native server run finished all 73 test runs: 43 strictly succeeded, 30 disabled, 0 partially or fully failed, and 0 unexpected results across 247 executed cases. |
 | X25519 and P-256 key exchange | Proven | Handshake tests and OpenSSL interop |
 | P-384 key exchange | Proven, opt-in | Bidirectional OpenSSL interop on every non-FIPS libcrypto backend. Native adds client-side OpenSSL interop to its primitive differential evidence |
-| RFC 10024 hybrid groups | Proven, opt-in | Provider-backed ML-KEM on OpenSSL, AWS-LC, and BoringSSL; OpenSSL interop and the upstream tlsfuzzer matrix. Native ML-KEM-768 adds client-side OpenSSL negotiation and classical fallback to its key-exchange differentials and server-side upstream tlsfuzzer coverage |
+| RFC 10024 hybrid groups | Proven, default on | `ClientHandshake` shares `x25519_mlkem768` and `ServerConfig` answers both ML-KEM-768 hybrids (the P-384 hybrid is opt-in because it requires a P-384 keypair); an in-memory default-policy handshake reaches application data over the hybrid group. Provider-backed ML-KEM on OpenSSL, AWS-LC, and BoringSSL; OpenSSL interop and the upstream tlsfuzzer matrix. Native ML-KEM-768 adds client-side OpenSSL negotiation and classical fallback to its key-exchange differentials and server-side upstream tlsfuzzer coverage. Both roles report `negotiatedGroup()` once connected, and the server's group survives `extractEstablished()` as `EstablishedSession.negotiatedGroup()`; the C ABI does not expose it. A server also reports the groups a ClientHello advertised through `peerOfferedGroup()`, including after a `KeyExchangePolicyRejected` refusal rolled the handshake back (#261). A resumed handshake reports the group it used. A client with `classical_fallback = .reject` fails a classical ServerHello with `ClassicalKeyExchangeRejected` and `handshake_failure` before key derivation. An approved-only build ships no hybrid group, so both defaults resolve to classical there One in-memory test (#260) completes an authenticated handshake over every PQ group the build's capability row lists, with both roles restricted to that group, so a lane whose linked provider cannot answer a listed group fails; the capability queries themselves remain build policy, not a provider probe. |
+| Standalone ML-KEM groups (#258) | Partial, opt-in | `mlkem768` (`0x0201`) and `mlkem1024` (`0x0202`) use the draft-ietf-tls-mlkem §4 raw KEM secret, exact `pk`/`ct` share lengths, and `illegal_parameter` for a wrong-length server ciphertext. In-memory client/server handshakes cover both groups where supported, pure-KEM preference ahead of hybrids, and ML-KEM-1024 HelloRetryRequest. OpenSSL `s_server`/`s_client` interop covers both groups in both engine roles on OpenSSL, AWS-LC, and BoringSSL. Native standalone evidence covers both parameter sets in memory. The full `just ci` gate, including integration footprint checks and Memcheck, passes. No TLS-Anvil or tlsfuzzer run exercises these groups. Approved-only capability rows carry both groups: `crypto.supportsParameterSet` now answers about the primitive rather than the RFC 10024 composition, and FIPS 203 approves ML-KEM, so the standalone groups belong there while the hybrids stay out. Empty `kem_groups` defaults keep the client's existing ClientHello bytes unchanged (wire goldens); a default server now recognizes the standalone codepoints and refuses an ML-KEM-only offer with `KeyExchangePolicyRejected`. |
+| Server group policy | Proven | `ServerConfig.classical_groups` sets the classical groups a server accepts and their preference order; null keeps the build default, an empty slice refuses classical key exchange, and HelloRetryRequest follows the same list. Standalone KEM, hybrid, then classical is the cross-family preference order. A ClientHello whose implemented groups are all excluded fails with `KeyExchangePolicyRejected` and `handshake_failure`, with `out` untouched and the engine left in `wait_ch` (#257). In-memory record-adapter tests cover the default, an empty classical list, hybrid exclusion, explicit P-384 with and without a keypair, per-ClientHello validation, HRR and ClientHello2 completion, refusal, and two-share ordering. All three lists empty is rejected with `NoKeyExchangeGroups`. No interop or tlsfuzzer run exercises an explicit classical or hybrid list. Capability rows remain a build claim, so a group can be listed for a provider that cannot answer it (#260). |
+| ML-DSA authentication (#245) | Partial | Chain signatures, CertificateVerify, and signing: ML-DSA-44/65/87 AlgorithmIdentifiers parse, map to `mldsa44/65/87`, verify through `crypto.mldsa` on native, OpenSSL, AWS-LC, and BoringSSL, and `PrivateKey` signs from a seed-only PKCS#8. `signature_algorithms` and `signature_algorithms_cert` advertise the sets the backend supports. Evidence in both directions: a client completes a handshake against an OpenSSL-issued ML-DSA-65 root over an ECDSA leaf; a client completes a handshake and HTTP exchange against `openssl s_server` holding an ML-DSA-65 leaf key; a server with an ML-DSA-65 credential completes an in-memory handshake and is driven by `openssl s_client`; required client auth is proven in both directions, in memory and against `openssl s_server -Verify` / `s_client -cert` with ML-DSA credentials; a tlsfuzzer conversation offers only ML-DSA-65 and tlslite verifies the CertificateVerify signature with `dilithium-py`; and Wycheproof ML-DSA verify vectors run against `crypto.mldsa.verify`. Flipped signature bytes return `CertificateSignatureInvalid` for chains and `SignatureVerificationFailed` for CertificateVerify. Not proven: TLS-Anvil cannot exercise ML-DSA (v1.5.3 excludes the scheme constants from its implemented lists, so its client never offers them), and no FIPS-validated provider with ML-DSA is available here, so an approved-only run is algorithm policy, not a validated-module claim (`docs/research/PQC_FIPS_PROVIDER.md`) |
 | KeyUpdate | Proven | Both directions and both roles, with a flood bound |
-| HelloRetryRequest | Proven | Both roles in memory and in TLS-Anvil; forced-HRR OpenSSL interop is not gated |
-| Session resumption | Partial | The engine side is proven; persistence, expiry, rotation, replay, and SNI partitioning are yours |
-| 0-RTT early data | Partial | Offer, accept, and reject are proven; accept is gated on the RFC 8446 §4.2.10 exact-suite, ALPN, and first-identity checks; ticket-age and anti-replay policy are yours, and the engine default is off |
-| Caller-driven readiness server | Proven | `tls_nonblocking.Server` has byte-stream and OpenSSL tests on Linux. `http` runs `just conformance-run-tls-readiness` in `just ci`, and `h2spec` over TLS passes on ubuntu-26.04 and macos-26 (run 44221027341, `503515f`, against `tls` v0.4.4 at `3ba8fbd`). |
+| HelloRetryRequest | Proven | Both roles in memory and in TLS-Anvil; forced-HRR OpenSSL interop in both directions runs in CI |
+| External PSK | Proven | In-memory client/server handshakes with no server certificate, application data in both directions, certificate fallback, exact `psk_dhe_ke` encoding, and binder-tamper rejection |
+| Session resumption | Partial | The engine, `tls.ticket` stateless AES-256-GCM sealer/opener/`KeyRing`, and `tls_nonblocking` client and server flows are proven in byte-stream tests covering issuance, resumption without server certificates, ticket age encoding, unknown-key and expiry fallbacks, key rotation, pipelined application data, unanswered ticket discard, and small `record_size_limit` skipping (#244). Persistence, key-rotation scheduling, and replay policy remain yours. |
+| 0-RTT early data | Partial | Offer, accept, and reject are proven; native and auto tlsfuzzer conversations gate bounded decline skipping, skip-budget exhaustion, missing EndOfEarlyData, and ALPN/exact-suite mismatch; accept is gated on the RFC 8446 §4.2.10 exact-suite, ALPN, and first-identity checks; ticket-age and anti-replay policy are yours, and the engine default is off |
+| Caller-driven readiness server | Proven | `tls_nonblocking.Server` has byte-stream and OpenSSL tests on Linux. It validates credential DER once at `Credentials.init`, selects pre-validated credentials by SNI, and extracts `EstablishedSession` at `handshake_complete`; tests destroy retired DER and private-key storage before application data and a KeyUpdate round-trip while a replacement generation handshakes. The footprint gate reports the compact connection separately from pooled `HandshakeScratch`, including full-sized, 8 KiB ring, transient-TX, and detached-idle layouts. Byte-stream tests transfer 64 KiB through 8 KiB permanent and transient TX buffers, detach and reattach idle storage, and exercise caller-owned overflow slots for 16 KiB application records and large ClientHellos, including pool exhaustion and reuse. `http` runs `just conformance-run-tls-readiness` in `just ci`, and `h2spec` over TLS passes on ubuntu-26.04 and macos-26 (run 44221027341, `503515f`, against `tls` v0.4.4 at `3ba8fbd`). |
 | Caller-driven readiness client | Proven | `tls_nonblocking.Client` has in-memory handshake, ALPN, partial-write, and close_notify tests against `tls_nonblocking.Server`. `SocketClient` retains its loopback coverage. OpenSSL `s_server` tests run in the integration gate. Seven-byte reads and three-byte writes fragment the handshake and application data. The exchange verifies the generated certificate and hostname, negotiates `h2`, and transfers data in both directions. It also transfers data before and after a KeyUpdate. The request arrives while inbound plaintext remains partially consumed. OpenSSL's trace must contain the client's `update_not_requested` response. A disjoint ALPN test requires the exact OpenSSL `no_application_protocol` peer alert. Both directions send authenticated `close_notify`. `zig build footprint` reports the `Client` and `SocketClient` storage. HTTP's consumer evidence remains bound to its recorded dependency revision, not this commit. |
 | kTLS | Proven | Linux only; key export and the kernel data plane |
-| C ABI | Partial | Client lifecycle only; see `include/baskingspot_tls.h` |
 | TLS 1.2 client | Partial, native backend | Narrow ECDHE/AEAD client in `src/tls12/`: extended master secret required, secure renegotiation signalled and post-handshake renegotiation refused, downgrade sentinel rejected, no static RSA suites. Rustls interop on two suites, a Docker-hosted TLS 1.2-only server, and policy tests pass. RFC 7905 §2 ChaCha20-Poly1305 record protection and pre-dispatch authentication of protected records repaired in this lane. TLSfuzzer client-mode conversations: 6 passed, 0 skipped, 0 failed; no BoGo run and no TLS 1.2 server; see below |
 | DTLS, Windows | Out of scope | Not coming |
+| C ABI | Partial | Client lifecycle: init, start, handle_record, complete_write, send_application_data, send_alert, deinit, plus the flattened event and the alert mapping; see `include/baskingspot_tls.h`. `conformance/src/anvil_client_c.c` drives a full handshake, application-data echo, KeyUpdate, and close_notify through the published `libbaskingspot_tls.a`, and the `anvil-client-c` job in `.github/workflows/tls-anvil-client.yml` is wired to grade it with the same strict TLS-Anvil client parent report as the Zig harness on OpenSSL, AWS-LC, and BoringSSL. That lane has not run in CI: no TLS-Anvil capture of the C ABI exists, and the C ABI's evidence is the in-memory C ABI tests. `just conformance/ci` compiles the harness through the conformance build, so a broken symbol surface fails the PR gate even though the lane has not run. The Zig harness imports the engine directly, so a layout or `callconv(.c)` mistake is invisible to it (#256). Server shims, record-buffer access, and certificate verification are still absent from C. |
 
 The default build selects `native` and links no libcrypto. `-Dcrypto=auto`
 retains header detection. OpenSSL, AWS-LC, and BoringSSL are each CI-gated and
@@ -57,32 +63,48 @@ and native/OpenSSL handshakes through the evidence in the table. Its facade
 caller owns all primitive buffers. The C ABI stays libcrypto-only and rejects
 `-Dcapi -Dcrypto=native`.
 
-Native verifies RSA PKCS#1 v1.5 and RSA-PSS certificate-chain signatures and
-RSA-PSS CertificateVerify with SHA-256/384/512, and loads unencrypted
-P-256/P-384 PKCS#8 and SEC1 keys from PEM and DER, plus Ed25519 seeds from
-PKCS#8. RSA signing and encrypted PEM remain unsupported (#215, #216).
+Native verifies RSA PKCS#1 v1.5 and RSA-PSS certificate-chain signatures,
+RSA-PSS CertificateVerify with SHA-256/384/512, and Ed25519 CertificateVerify.
+It signs Ed25519 CertificateVerify and loads unencrypted P-256/P-384 PKCS#8 and
+SEC1 keys from PEM and DER, plus Ed25519 seeds from PKCS#8. RSA signing and
+encrypted PEM remain unsupported (#215, #216, #237).
 RSASSA-PSS SubjectPublicKeyInfo issuer keys return
 `CertificateSignatureAlgorithmUnsupported` because `rsa_pss_pss_*` is
 unsupported (#219).
 
 The engine itself, meaning parsing, framing, transcript, and record sequencing,
-allocates nothing. The libcrypto backends allocate during setup and inside their
+allocates nothing. `rules/no-tls-owned-allocations.yml` scans every engine file
+under `src/` outside `src/test/` and `src/bench/`, and it carries no per-file
+exception: the harnesses that do allocate are test-only and live in `src/test/`.
+The libcrypto backends allocate during setup and inside their
 own routines, and that is stated rather than hidden.
 
-Certificate signature verification and ECDSA signature arithmetic are not
-part of that seam. CertificateVerify and certificate-chain signatures verify
-in-tree:
+CertificateVerify and classical certificate-chain signatures verify in-tree:
 ECDSA through `std.crypto`, RSA-PSS and RSA PKCS#1 v1.5 through the module in
-`certificate_parser.zig`, and Ed25519 chain signatures through `std.crypto`.
-ML-DSA chain signatures are the exception (#245): they call `crypto.mldsa.verify`,
+`CertificateParser.zig`, and Ed25519 chain signatures through `std.crypto`.
+ML-DSA is the exception (#245): verification and signing call `crypto.mldsa`,
 which runs in the linked provider on OpenSSL, AWS-LC, and BoringSSL, and in
-`std.crypto.sign.mldsa` on native.
-ECDSA P-256/P-384 signing uses `crypto/ecdsa.zig` over `std.crypto` curve
-arithmetic, with RFC 6979 nonces on every backend (#82, #183).
-CertificateVerify accepts ECDSA P-256/P-384 and RSA-PSS only. Ed25519 is a
-chain-signature scheme here. The libcrypto backend covers AEAD, SHA-2, key
-exchange, ML-KEM, and RSA-PSS signing (#183). Native advertises RSA PKCS#1 v1.5 and RSA-PSS certificate-chain signatures and
-RSA-PSS CertificateVerify, but no RSA signing.
+`std.crypto.sign.mldsa` on native. It is the only signature family tls runs
+inside the module for both signing and verification; RSA-PSS signing already
+used the module. #183's "verification is in tree" statement now holds for
+every algorithm except ML-DSA.
+ECDSA P-256/P-384 signing uses `libs/crypto/src/ecdsa.zig` over `std.crypto` curve
+arithmetic, with RFC 6979 nonces on every backend (#82, #183). Ed25519 signing
+and verification use `std.crypto.sign.Ed25519` on every backend; libcrypto only
+loads the key and exports its raw seed for the in-tree signer. CertificateVerify
+accepts ECDSA P-256/P-384, RSA-PSS, and Ed25519 in non-approved profiles (#237).
+Approved-only negotiation excludes Ed25519 CertificateVerify because these
+operations run outside the linked FIPS module.
+
+P-521 CertificateVerify remains unsupported on every backend. Zig 0.17
+`std.crypto` has no P-521 curve arithmetic, and the pinned `baskingspot/crypto`
+revision exposes only P-256/P-384 ECDSA arithmetic. Libcrypto can load a P-521
+key, but implementing its CertificateVerify signature would require a new curve
+implementation or a wider provider signing seam (#237).
+
+The libcrypto backend covers AEAD, SHA-2, key exchange, ML-KEM, and RSA-PSS
+signing (#183). Native advertises RSA PKCS#1 v1.5 and RSA-PSS certificate-chain
+signatures and RSA-PSS CertificateVerify, but no RSA signing.
 
 ## How a claim gets proven
 
@@ -102,6 +124,13 @@ role on each backend with zero unexpected results. The expected failures are the
 DSA-root cases in #52, and the not-attempted rows are endpoint-mode cases the
 harness did not exercise. The #91 series captures, with per-case results and
 provenance, are committed under `docs/research/TLS_ANVIL_91_CHAIN_FIXTURE/`.
+The native role runs are narrower (strength 1, the RFC 8446 package for one
+endpoint) and also carry zero unexpected results: 65 of 65 client tests and 73
+of 73 server tests finished. In the client run the only failing cases, six in
+each of the two partial classes, were DSA-root certificate combinations, while
+every RSA-root and ECDH_ECDSA-root combination in those same rows strictly
+succeeded. That is the attribution #52 predicted, checked case by case rather
+than inferred from the alert text.
 
 **tlsfuzzer** drives the server over a real socket with an independently
 maintained TLS test suite. The conformance suite also connects the built client
@@ -122,10 +151,20 @@ of malformed input.
 No performance measurement compares native against libcrypto. The captures
 below measure libcrypto builds.
 
-Three n=10 captures, on an Intel `c7i.2xlarge`, a Graviton `c7g.2xlarge`, and
-an Apple M1 Max. On every comparable application-data row, tls is faster than
-OpenSSL libssl. Against rustls it wins every AES-GCM row and loses on small
-ChaCha20 records, where rustls's ring path beats OpenSSL EVP.
+Three host-native n=10 captures, on an Intel `c7i.2xlarge` (`sapphirerapids`),
+a Graviton3 `c7g.2xlarge` (`neoverse_v1`), and an Apple M1 Max (`apple_m1`). On
+every comparable application-data row, tls is faster than OpenSSL libssl.
+Against rustls it wins every AES-GCM row on x86_64 and macOS and 26 of 30
+AES-GCM rows on `c7g.2xlarge` (trailing by 0.7–5.6% on 16B and 128B
+server-to-client rows), wins large ChaCha20 records on all three platforms, and
+loses on small ChaCha20 records where rustls's ring path beats OpenSSL EVP.
+
+The canonical aarch64 `c7g.2xlarge` capture at
+`docs/research/perf/20261202-215006-ec2-c7g-2xlarge/` (`cpu: neoverse_v1`,
+revision `52bd282`) supersedes the earlier `apple_m1`-pinned capture from
+before #229 (#233). A second host-native aarch64 capture on `launchpad`
+(`neoverse_v3`) is committed at
+`docs/research/perf/20261127-060603-launchpad-neoverse-v3/`.
 
 The row-by-row accounting, including which rows are not comparable across
 implementations and why, is in `docs/research/PERFORMANCE.md`. The raw captures
@@ -235,16 +274,21 @@ candidate's TLS 1.3 conformance or consumer evidence.
 - **No FIPS 140-3 claim, and the approved-only build cannot support one.**
   `-Dcrypto-approved-only=true` narrows negotiation to approved algorithms; it
   is an algorithm policy, not a validation. These operations run outside the
-  linked module in every build: ECDSA signing and signature verification for
-  certificate chains and CertificateVerify (#183), the TLS key schedule
+  linked module in every build: ECDSA and Ed25519 signing and signature
+  verification for certificate chains and CertificateVerify (#183, #237), the
+  TLS key schedule
   (`hmac.zig`, `hkdf.zig`),
+  stateless ticket sealing in `ticket.zig` (`std.crypto` AES-256-GCM, #244),
   all randomness (`entropy.zig` fills ephemeral scalars and Hello randoms from
   the OS, so the module's DRBG is never used), and on OpenSSL the transcript
   hash (`SHA*_Init` bypasses the provider) and EC key construction
-  (`EC_POINT_mul`, `EC_KEY_*`). A consumer that must use only validated
-  cryptography should use a stack whose whole policy is inside the module. What
-  the flag does buy is negotiation that an approved-mode peer accepts: AES-GCM
-  suites, P-256/P-384 groups, and no X25519.
+  (`EC_POINT_mul`, `EC_KEY_*`). The one exception is ML-DSA verification and
+  signing, which run inside the provider on the libcrypto backends (#245) and
+  in `std.crypto` on native. A consumer that must use only validated cryptography
+  should use a stack whose whole policy is inside the module. What the flag
+  does buy is negotiation that an approved-mode peer accepts: AES-GCM suites,
+  P-256/P-384 groups, and no X25519. Standalone ML-KEM remains excluded by the
+  backend's hybrid-era `supportsParameterSet` predicate, not by FIPS 203.
 
 - **No external audit.** The security work here is an internal adversarial pass,
   not a third-party audit. Say so if you are evaluating it for a decision.
@@ -256,13 +300,12 @@ candidate's TLS 1.3 conformance or consumer evidence.
 - **Caller obligations.** Ticket storage, expiry, rotation, replay rejection,
   SNI partitioning, 0-RTT anti-replay, trust anchors, and the drive loop belong
   to you. The engine documents the seam; it does not enforce your policy.
-- **The hardware matrix.** AMD, Graviton3, and Intel Macs are not measured. The
-  claims cover the three captures named above.
-- **The C ABI.** Client lifecycle only. Server shims, record-buffer access, and
-  certificate verification do not exist in C yet.
-- **Forced-HRR interop.** HelloRetryRequest is proven in memory and in
-  TLS-Anvil. The harness does not yet force OpenSSL into HRR, so that path is
-  not gated.
+- **The hardware matrix.** AMD, Graviton4, and Intel Macs are not measured. The
+  claims cover the three captures named above (plus the `launchpad`
+  Neoverse-V3 re-take).
+- **The C ABI.** Client lifecycle only, and only the client direction is graded
+  (by the TLS-Anvil client parent report). Server shims, record-buffer access,
+  and certificate verification do not exist in C yet.
 - **HTTP readiness client's dependency revision.** The caller-driven server
   clears its consumer gate: HTTP runs `just conformance-run-tls-readiness` in
   `just ci`, and `h2spec` over TLS passes on ubuntu-26.04 and macos-26 (run

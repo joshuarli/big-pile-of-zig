@@ -218,37 +218,70 @@ pub fn compressFile(io: std.Io, gpa: Allocator, source: []const u8, dest: []cons
 
 /// Decodes the file at source into dest.
 pub fn decompressFile(io: std.Io, gpa: Allocator, source: []const u8, dest: []const u8, compression: Compression, collision: Collision, canceled: *const fn () bool) error{OutOfMemory}!Outcome(void) {
-    const input = switch (try readSource(gpa, source, canceled)) {
-        .ok => |bytes| bytes,
+    const fd = switch (try openSource(gpa, source, canceled)) {
+        .ok => |fd| fd,
         .failed => |failure| return .{ .failed = failure },
     };
-    defer gpa.free(input);
-    const codec = resolveRead(compression, input, source) orelse return .{ .failed = refuse("compression format required") };
+    defer _ = std.c.close(fd);
+    var input: FileInput = undefined;
+    input.init(fd, &.{}, canceled);
+    const prefix = switch (input.prefix(13)) {
+        .ok => |prefix| prefix,
+        .failed => |failure| return .{ .failed = failure },
+    };
+    const codec = resolveRead(compression, prefix, source) orelse return .{ .failed = refuse("compression format required") };
     const leaf = finalName(dest) orelse return .{ .failed = refuse("destination has no final name") };
     var pending = switch (Pending.open(io, dest, leaf)) {
         .ok => |value| value,
         .failed => |failure| return .{ .failed = failure },
     };
-    const decoded = switch (try decode(gpa, codec, input, default_file_limit)) {
-        .ok => |bytes| bytes,
-        .failed => |failure| {
-            pending.discard(io);
-            return .{ .failed = failure };
-        },
-    };
-    defer gpa.free(decoded);
-    return pending.finish(io, decoded, collision);
+    defer pending.discard(io);
+    var buffer: [16384]u8 = undefined;
+    var output = pending.file.writerStreaming(io, &buffer);
+    if (try decodeTo(gpa, codec, &input.reader, &output.interface, default_file_limit, canceled)) |failure| {
+        if (input.failure) |cause| {
+            failure.deinit(gpa);
+            return .{ .failed = cause };
+        }
+        if (output.err) |cause| {
+            failure.deinit(gpa);
+            return .{ .failed = .{ .kind = .Io, .os = cause } };
+        }
+        return .{ .failed = failure };
+    }
+    output.interface.flush() catch return .{ .failed = .{ .kind = .Io, .os = output.err orelse error.WriteFailed } };
+    if (canceled()) return .{ .failed = canceledFailure() };
+    return pending.publish(io, collision);
 }
 
-/// Decodes the file at source into memory, failing once the output passes limit.
 pub fn decompressBytes(gpa: Allocator, source: []const u8, compression: Compression, limit: u64, canceled: *const fn () bool) error{OutOfMemory}!Outcome([]u8) {
-    const input = switch (try readSource(gpa, source, canceled)) {
-        .ok => |bytes| bytes,
+    const fd = switch (try openSource(gpa, source, canceled)) {
+        .ok => |fd| fd,
         .failed => |failure| return .{ .failed = failure },
     };
-    defer gpa.free(input);
-    const codec = resolveRead(compression, input, source) orelse return .{ .failed = refuse("compression format required") };
-    return decode(gpa, codec, input, limit);
+    defer _ = std.c.close(fd);
+    var input: FileInput = undefined;
+    input.init(fd, &.{}, canceled);
+    const prefix = switch (input.prefix(13)) {
+        .ok => |prefix| prefix,
+        .failed => |failure| return .{ .failed = failure },
+    };
+    const codec = resolveRead(compression, prefix, source) orelse return .{ .failed = refuse("compression format required") };
+    var output: std.Io.Writer.Allocating = .init(gpa);
+    defer output.deinit();
+    if (try decodeTo(gpa, codec, &input.reader, &output.writer, limit, canceled)) |failure| {
+        if (input.failure) |cause| {
+            failure.deinit(gpa);
+            return .{ .failed = cause };
+        }
+        if (failure.os) |cause| if (cause == error.WriteFailed) return error.OutOfMemory;
+        return .{ .failed = failure };
+    }
+    return .{ .ok = try output.toOwnedSlice() };
+}
+
+fn canceledFailure() Failure {
+    return .{ .kind = .Canceled, .message = "operation canceled" };
 }
 
 fn resolveRead(compression: Compression, input: []const u8, source: []const u8) ?Codec {
@@ -259,14 +292,22 @@ fn resolveRead(compression: Compression, input: []const u8, source: []const u8) 
 /// Reads with blocking reads: the source may be a FIFO, which std.Io's
 /// readiness wait does not see reach end of file. canceled is polled
 /// between reads.
-fn readSource(gpa: Allocator, path: []const u8, canceled: *const fn () bool) error{OutOfMemory}!Outcome([]u8) {
+fn openSource(gpa: Allocator, path: []const u8, canceled: *const fn () bool) error{OutOfMemory}!Outcome(std.posix.fd_t) {
     const path_z = try gpa.dupeSentinel(u8, path, 0);
     defer gpa.free(path_z);
-    const fd = while (true) {
+    while (!canceled()) {
         const rc = std.c.open(path_z, .{ .ACCMODE = .RDONLY, .CLOEXEC = true });
-        if (rc >= 0) break rc;
+        if (rc >= 0) return .{ .ok = rc };
         const code = std.posix.errno(rc);
         if (code != .INTR) return .{ .failed = .{ .kind = .Open, .os = errnoError(code) } };
+    }
+    return .{ .failed = canceledFailure() };
+}
+
+fn readSource(gpa: Allocator, path: []const u8, canceled: *const fn () bool) error{OutOfMemory}!Outcome([]u8) {
+    const fd = switch (try openSource(gpa, path, canceled)) {
+        .ok => |fd| fd,
+        .failed => |failure| return .{ .failed = failure },
     };
     defer _ = std.c.close(fd);
     var bytes: std.ArrayList(u8) = .empty;
@@ -290,6 +331,66 @@ fn readSource(gpa: Allocator, path: []const u8, canceled: *const fn () bool) err
     }
     return .{ .ok = try bytes.toOwnedSlice(gpa) };
 }
+
+pub const FileInput = struct {
+    reader: std.Io.Reader,
+    buffer: [16384]u8,
+    fd: std.posix.fd_t,
+    canceled: *const fn () bool,
+    failure: ?Failure = null,
+    errno: ?std.posix.E = null,
+
+    pub fn init(self: *FileInput, fd: std.posix.fd_t, prefetched: []const u8, canceled: *const fn () bool) void {
+        self.* = .{
+            .reader = .{ .vtable = &.{ .stream = stream, .readVec = readVec }, .buffer = &self.buffer, .seek = 0, .end = prefetched.len },
+            .buffer = undefined,
+            .fd = fd,
+            .canceled = canceled,
+        };
+        @memcpy(self.buffer[0..prefetched.len], prefetched);
+    }
+
+    fn prefix(self: *FileInput, len: usize) Outcome([]const u8) {
+        self.reader.fill(len) catch |err| switch (err) {
+            error.EndOfStream => {},
+            error.ReadFailed => return .{ .failed = self.failure.? },
+        };
+        return .{ .ok = self.reader.buffered() };
+    }
+
+    fn readInto(self: *FileInput, out: []u8) std.Io.Reader.Error!usize {
+        while (!self.canceled()) {
+            const rc = std.c.read(self.fd, out.ptr, out.len);
+            const code = std.posix.errno(rc);
+            if (code == .INTR) continue;
+            if (code != .SUCCESS) {
+                self.errno = code;
+                self.failure = .{ .kind = .Io, .os = errnoError(code) };
+                return error.ReadFailed;
+            }
+            if (rc == 0) return error.EndOfStream;
+            return @intCast(rc);
+        }
+        self.failure = canceledFailure();
+        return error.ReadFailed;
+    }
+
+    fn stream(reader: *std.Io.Reader, writer: *std.Io.Writer, limit: std.Io.Limit) std.Io.Reader.StreamError!usize {
+        const self: *FileInput = @fieldParentPtr("reader", reader);
+        if (limit == .nothing) return 0;
+        const out = limit.slice(try writer.writableSliceGreedy(1));
+        const count = try self.readInto(out);
+        writer.advance(count);
+        return count;
+    }
+
+    fn readVec(reader: *std.Io.Reader, all: [][]u8) std.Io.Reader.Error!usize {
+        const self: *FileInput = @fieldParentPtr("reader", reader);
+        for (all) |out| if (out.len != 0) return self.readInto(out);
+        reader.end += try self.readInto(reader.buffer[reader.end..]);
+        return 0;
+    }
+};
 
 fn errnoError(code: std.posix.E) anyerror {
     return switch (code) {
@@ -344,26 +445,27 @@ const Pending = struct {
     }
 
     fn removeTemp(pending: *Pending, io: std.Io) void {
+        if (pending.temp_len == 0) return;
         // ziglint-ignore: Z026 -- as in XSH, a temporary file it cannot remove is left behind and the original failure is reported
         pending.dir.deleteFile(io, pending.temp()) catch {};
     }
 
     fn finish(pending: *Pending, io: std.Io, bytes: []const u8, collision: Collision) Outcome(void) {
-        pending.file.writeStreamingAll(io, bytes) catch |err| {
-            pending.discard(io);
-            return .{ .failed = .{ .kind = .Io, .os = err } };
-        };
-        pending.file.close(io);
-        defer pending.dir.close(io);
+        defer pending.discard(io);
+        pending.file.writeStreamingAll(io, bytes) catch |err| return .{ .failed = .{ .kind = .Io, .os = err } };
+        return pending.publish(io, collision);
+    }
+
+    fn publish(pending: *Pending, io: std.Io, collision: Collision) Outcome(void) {
         const renamed = switch (collision) {
             .Replace => pending.dir.rename(pending.temp(), pending.dir, pending.leaf, io),
             .Refuse => pending.dir.renamePreserve(pending.temp(), pending.dir, pending.leaf, io),
         };
         renamed catch |err| {
-            pending.removeTemp(io);
             if (err == error.PathAlreadyExists) return .{ .failed = .{ .kind = .Collision, .message = "destination exists" } };
             return .{ .failed = .{ .kind = .Io, .os = err } };
         };
+        pending.temp_len = 0;
         return .{ .ok = {} };
     }
 };
@@ -383,7 +485,46 @@ pub const Encoder = struct {
         whole: *Whole,
     };
 
-    const Gzip = struct { writer: codecs.gzip.Writer, buffer: codecs.gzip.Writer.Buffer };
+    const Gzip = struct {
+        writer: codecs.gzip.Writer,
+        buffer: codecs.gzip.Writer.Buffer,
+        interface: std.Io.Writer,
+        streaming: bool,
+
+        fn drain(interface: *std.Io.Writer, data: []const []const u8, splat: usize) std.Io.Writer.Error!usize {
+            const self: *Gzip = @alignCast(@fieldParentPtr("interface", interface));
+            if (!self.streaming) {
+                self.streaming = true;
+                self.writer.writer.end = interface.end;
+                interface.end = 0;
+                interface.buffer = &.{};
+            }
+            return self.writer.writer.writeSplat(data, splat);
+        }
+
+        fn finish(self: *Gzip) std.Io.Writer.Error!void {
+            if (self.streaming) return self.writer.finish();
+            const input = self.interface.buffered();
+            if (input.len == 0 or self.writer.options.level != .@"6") {
+                self.writer.writer.end = input.len;
+                return self.writer.finish();
+            }
+
+            const flate = codecs.flate.encode;
+            var bits: flate.BitWriter = .init(&self.buffer.scratch);
+            const inner = &self.writer.inner;
+            inner.finder = .{ .lazy = undefined };
+            flate.lazy.compressMedium(input, &bits, &inner.finder.lazy, &self.buffer.tokens, &inner.emitter) catch return error.WriteFailed;
+            const framing = codecs.gzip.encode;
+            var header: [framing.header_len]u8 = undefined;
+            framing.writeHeader(&header, self.writer.options.level);
+            var trailer: [framing.trailer_len]u8 = undefined;
+            framing.writeTrailer(&trailer, std.hash.Crc32.hash(input), @intCast(input.len));
+            try self.writer.output.writeAll(&header);
+            try self.writer.output.writeAll(self.buffer.scratch[0..bits.pos]);
+            try self.writer.output.writeAll(&trailer);
+        }
+    };
     const Whole = struct { codec: Codec, level: i32, input: std.Io.Writer.Allocating };
 
     /// The message Rust XSH's Encode::new refuses a level with, before
@@ -405,6 +546,11 @@ pub const Encoder = struct {
             .gzip => gzip: {
                 const gzip = try gpa.create(Gzip);
                 gzip.writer.initInPlace(output, &gzip.buffer, .{ .level = @enumFromInt(wanted) });
+                gzip.streaming = false;
+                gzip.interface = .{
+                    .buffer = gzip.writer.writer.buffer,
+                    .vtable = &.{ .drain = Gzip.drain, .flush = std.Io.Writer.noopFlush },
+                };
                 break :gzip .{ .gzip = gzip };
             },
             .xz => .{ .xz = Resumable(codecs.xz.Compress).create(gpa, .{ .lzma = .preset(@intCast(wanted), false) }, output) catch |err| return encoderFailure(err) },
@@ -425,7 +571,7 @@ pub const Encoder = struct {
 
     pub fn writer(e: *Encoder) *std.Io.Writer {
         return switch (e.state) {
-            .gzip => |gzip| &gzip.writer.writer,
+            .gzip => |gzip| &gzip.interface,
             .xz => |xz| &xz.interface,
             .lzma => |lzma| &lzma.interface,
             .whole => |whole| &whole.input.writer,
@@ -435,7 +581,7 @@ pub const Encoder = struct {
     /// Ends the compressed stream and flushes output.
     pub fn finish(e: *Encoder) std.Io.Writer.Error!void {
         switch (e.state) {
-            .gzip => |gzip| try gzip.writer.finish(),
+            .gzip => |gzip| try gzip.finish(),
             .xz => |xz| try xz.finish(),
             .lzma => |lzma| try lzma.finish(),
             .whole => |whole| {
@@ -577,187 +723,312 @@ fn limitFailure(gpa: Allocator, limit: u64) error{OutOfMemory}!Failure {
     return .{ .kind = .Limit, .message = try std.fmt.allocPrint(gpa, "decoded output exceeds {d} bytes", .{limit}), .owned = true };
 }
 
-fn room(limit: u64, used: usize) std.Io.Limit {
-    return .limited(@intCast(limit - used + 1));
-}
+pub const StreamDecoder = struct {
+    const Io = std.Io;
+    const Gzip = struct { reader: codecs.gzip.Reader, buffer: codecs.gzip.Reader.Buffer };
+    const Zstd = struct { reader: codecs.zstd.Reader, buffer: codecs.zstd.Reader.DefaultBuffer };
+    const Xz = struct { reader: codecs.xz.Decompress.Reader, buffer: [16384]u8 };
+    const Lzma = struct { reader: codecs.lzma.Decompress.Reader, buffer: [16384]u8, window: []u8 };
+    const Decoder = union(enum) { gzip: *Gzip, zstd: *Zstd, xz: *Xz, lzma: *Lzma, bzip2: *codecs.bzip2.Reader.Decoder };
 
-/// What an archive reader sees of a compressed stream: the bytes decoded
-/// before the decoder failed, then that failure.
-pub const Prefix = struct { bytes: []u8, failure: ?Failure };
+    gpa: Allocator,
+    input: *Io.Reader,
+    decoder: Decoder,
+    member_done: bool = true,
+    first: bool = true,
 
-pub fn decodePrefix(gpa: Allocator, compression: Compression, input: []const u8, limit: u64) error{OutOfMemory}!Prefix {
-    const codec = Codec.of(compression).?;
-    var out: std.ArrayList(u8) = .empty;
-    errdefer out.deinit(gpa);
-    const failure = switch (codec) {
-        .gzip => try decodeGzip(gpa, input, limit, &out),
-        .zstd => try decodeZstd(gpa, input, limit, &out),
-        .bzip2 => try decodeBzip2(gpa, input, limit, &out),
-        .xz => try decodeXz(gpa, input, limit, &out),
-        .lzma => try decodeLzma(gpa, input, limit, &out),
-    };
-    if (failure != null and codec != .gzip and codec != .zstd) out.clearRetainingCapacity();
-    return .{ .bytes = try out.toOwnedSlice(gpa), .failure = failure };
-}
+    pub fn open(gpa: Allocator, input: *Io.Reader, compression: Compression) error{OutOfMemory}!Outcome(StreamDecoder) {
+        const decoder: Decoder = switch (compression) {
+            .Gzip => .{ .gzip = try gpa.create(Gzip) },
+            .Zstd => .{ .zstd = try gpa.create(Zstd) },
+            .Xz => xz: {
+                const state = try gpa.create(Xz);
+                state.reader = .init(gpa, input, &state.buffer, 1 << 30, .{});
+                break :xz .{ .xz = state };
+            },
+            .Lzma => lzma: {
+                const header = input.peek(13) catch |err| return .{ .failed = switch (err) {
+                    error.EndOfStream => decodeFailure(.Truncated, "failed to fill whole buffer"),
+                    error.ReadFailed => .{ .kind = .Io, .os = err },
+                } };
+                if (header[0] >= 225) return .{ .failed = decodeFailure(.Corrupt, "end reached but not decoder finished") };
+                const dictionary = std.mem.readInt(u32, header[1..5], .little);
+                if (dictionary > 1 << 30) return .{ .failed = decodeFailure(.Io, "needed memory too big for mem_limit_kb") };
 
-fn decode(gpa: Allocator, codec: Codec, input: []const u8, limit: u64) error{OutOfMemory}!Outcome([]u8) {
-    var out: std.ArrayList(u8) = .empty;
-    errdefer out.deinit(gpa);
-    const failure = switch (codec) {
-        .gzip => try decodeGzip(gpa, input, limit, &out),
-        .zstd => try decodeZstd(gpa, input, limit, &out),
-        .bzip2 => try decodeBzip2(gpa, input, limit, &out),
-        .xz => try decodeXz(gpa, input, limit, &out),
-        .lzma => try decodeLzma(gpa, input, limit, &out),
-    };
-    if (failure) |value| {
-        out.deinit(gpa);
-        return .{ .failed = value };
+                const state = try gpa.create(Lzma);
+                errdefer gpa.destroy(state);
+                state.window = try gpa.alloc(u8, codecs.lzma.Decompress.windowLength(dictionary));
+                state.reader = .init(input, &state.buffer, state.window, .alone, .{});
+                break :lzma .{ .lzma = state };
+            },
+            .Bzip2 => bzip2: {
+                const state = try gpa.create(codecs.bzip2.Reader.Decoder);
+                errdefer gpa.destroy(state);
+                state.* = try .init(gpa, input);
+                break :bzip2 .{ .bzip2 = state };
+            },
+            .Auto, .Plain => unreachable,
+        };
+        return .{ .ok = .{ .gpa = gpa, .input = input, .decoder = decoder } };
     }
-    return .{ .ok = try out.toOwnedSlice(gpa) };
-}
 
-fn decodeGzip(gpa: Allocator, input: []const u8, limit: u64, out: *std.ArrayList(u8)) error{OutOfMemory}!?Failure {
-    const gzip = codecs.gzip;
-    const buffer = try gpa.create(gzip.Reader.Buffer);
-    defer gpa.destroy(buffer);
-    const reader = try gpa.create(gzip.Reader);
-    defer gpa.destroy(reader);
-    var in: std.Io.Reader = .fixed(input);
-    var first = true;
-    while (first or in.seek < in.end) : (first = false) {
-        if (in.end - in.seek < 10) return decodeFailure(.Truncated, "unexpected end of file");
-        reader.* = .init(&in, buffer);
-        reader.reader.appendRemaining(gpa, out, room(limit, out.items.len)) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            error.StreamTooLong => return try limitFailure(gpa, limit),
-            error.ReadFailed => return switch (reader.err orelse error.Truncated) {
+    pub fn deinit(self: *StreamDecoder) void {
+        switch (self.decoder) {
+            .gzip => |state| self.gpa.destroy(state),
+            .zstd => |state| self.gpa.destroy(state),
+            .xz => |state| {
+                state.reader.deinit();
+                self.gpa.destroy(state);
+            },
+            .lzma => |state| {
+                self.gpa.free(state.window);
+                self.gpa.destroy(state);
+            },
+            .bzip2 => |state| {
+                state.deinit();
+                self.gpa.destroy(state);
+            },
+        }
+        self.* = undefined;
+    }
+
+    pub fn read(self: *StreamDecoder, out: []u8, canceled: *const fn () bool) error{OutOfMemory}!Outcome(usize) {
+        if (out.len == 0) return .{ .ok = 0 };
+        while (!canceled()) {
+            if (self.decoder == .bzip2) {
+                const count = self.decoder.bzip2.read(out) catch |err| return .{ .failed = switch (err) {
+                    error.UnexpectedEof => decodeFailure(.Truncated, "decompression not finished but EOF reached"),
+                    error.InvalidMagic, error.TrailingData => decodeFailure(.Corrupt, "bzip2: bz2 header missing"),
+                    else => decodeFailure(.Corrupt, "bzip2: invalid data"),
+                } };
+                return .{ .ok = count };
+            }
+            if (self.member_done) {
+                if (!self.first) switch (self.decoder) {
+                    .xz, .lzma => return .{ .ok = 0 },
+                    .bzip2 => unreachable,
+                    .gzip, .zstd => _ = self.input.peek(1) catch |err| return switch (err) {
+                        error.EndOfStream => .{ .ok = 0 },
+                        error.ReadFailed => .{ .failed = .{ .kind = .Io, .os = err } },
+                    },
+                };
+                switch (self.decoder) {
+                    .gzip => |state| {
+                        _ = self.input.peek(10) catch |err| return .{ .failed = switch (err) {
+                            error.EndOfStream => decodeFailure(.Truncated, "unexpected end of file"),
+                            error.ReadFailed => .{ .kind = .Io, .os = err },
+                        } };
+                        state.reader = .init(self.input, &state.buffer);
+                    },
+                    .zstd => |state| state.reader = .init(codecs.zstd.Reader.default_window_len, self.input, &state.buffer, null),
+                    .xz => {
+                        const header = self.input.peek(12) catch |err| return .{ .failed = switch (err) {
+                            error.EndOfStream => decodeFailure(.Truncated, "premature eof"),
+                            error.ReadFailed => .{ .kind = .Io, .os = err },
+                        } };
+                        if (!std.mem.startsWith(u8, header, &xz_magic)) return .{ .failed = decodeFailure(.Corrupt, "stream/file format not recognized") };
+                    },
+                    .lzma => {},
+                    .bzip2 => unreachable,
+                }
+                self.member_done = false;
+                self.first = false;
+            }
+            const reader = switch (self.decoder) {
+                .gzip => |state| &state.reader.reader,
+                .zstd => |state| &state.reader.reader,
+                .xz => |state| &state.reader.interface,
+                .lzma => |state| &state.reader.interface,
+                .bzip2 => unreachable,
+            };
+            const data = reader.buffered();
+            if (data.len != 0) {
+                const count = @min(data.len, out.len);
+                @memcpy(out[0..count], data[0..count]);
+                reader.toss(count);
+                return .{ .ok = count };
+            }
+            var slices = [_][]u8{out};
+            const count = reader.readVec(&slices) catch |err| switch (err) {
+                error.ReadFailed => return .{ .failed = try self.failure() },
+                error.EndOfStream => {
+                    self.member_done = true;
+                    continue;
+                },
+            };
+            if (count != 0) return .{ .ok = count };
+        }
+        return .{ .failed = canceledFailure() };
+    }
+
+    fn failure(self: *const StreamDecoder) error{OutOfMemory}!Failure {
+        return switch (self.decoder) {
+            .gzip => |state| switch (state.reader.err orelse error.Truncated) {
                 error.Truncated => decodeFailure(.Truncated, "unexpected end of file"),
                 error.BadHeader, error.HeaderTooLong, error.WrongHeaderChecksum => decodeFailure(.Corrupt, "invalid gzip header"),
                 error.WrongChecksum, error.WrongSize => decodeFailure(.Corrupt, "corrupt gzip stream does not have a matching checksum"),
                 else => decodeFailure(.Corrupt, "corrupt deflate stream"),
             },
-        };
-    }
-    return null;
-}
-
-fn decodeZstd(gpa: Allocator, input: []const u8, limit: u64, out: *std.ArrayList(u8)) error{OutOfMemory}!?Failure {
-    const zstd = codecs.zstd;
-    const window = zstd.Reader.default_window_len;
-    const buffer = try gpa.create(zstd.Reader.Buffer(window));
-    defer gpa.destroy(buffer);
-    const reader = try gpa.create(zstd.Reader);
-    defer gpa.destroy(reader);
-    var in: std.Io.Reader = .fixed(input);
-    var first = true;
-    while (first or in.seek < in.end) : (first = false) {
-        reader.* = .init(window, &in, buffer, null);
-        reader.reader.appendRemaining(gpa, out, room(limit, out.items.len)) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            error.StreamTooLong => return try limitFailure(gpa, limit),
-            error.ReadFailed => return switch (reader.err orelse error.Truncated) {
+            .zstd => |state| switch (state.reader.err orelse error.Truncated) {
                 error.Truncated => decodeFailure(.Truncated, "incomplete frame"),
                 error.BadMagic => decodeFailure(.Io, "Unknown frame descriptor"),
                 error.WrongChecksum => decodeFailure(.Io, "Restored data doesn't match checksum"),
                 error.WindowTooLarge => decodeFailure(.Io, "Frame requires too much memory for decoding"),
                 else => decodeFailure(.Io, "Corrupted block detected"),
             },
+            .xz => |state| switch (state.reader.err() orelse error.Truncated) {
+                error.OutOfMemory => error.OutOfMemory,
+                error.Truncated => decodeFailure(.Truncated, "premature eof"),
+                error.WorkspaceExceeded, error.WindowTooLarge => decodeFailure(.Limit, "xz decoder workspace exceeded"),
+                error.InvalidStream, error.ChecksumMismatch => decodeFailure(.Corrupt, "lzma data error"),
+            },
+            .lzma => |state| switch (state.reader.err() orelse error.Truncated) {
+                error.Truncated => decodeFailure(.Truncated, "failed to fill whole buffer"),
+                else => decodeFailure(.Corrupt, "end reached but not decoder finished"),
+            },
+            .bzip2 => unreachable,
         };
     }
-    return null;
+};
+
+fn writeFailure() Failure {
+    return .{ .kind = .Io, .os = error.WriteFailed };
 }
 
-fn decodeBzip2(gpa: Allocator, input: []const u8, limit: u64, out: *std.ArrayList(u8)) error{OutOfMemory}!?Failure {
-    const truncated = decodeFailure(.Truncated, "decompression not finished but EOF reached");
-    if (input.len == 0) return truncated;
-    const decoded = codecs.bzip2.decode.decompress(gpa, input, .{}) catch |err| return switch (err) {
-        error.OutOfMemory => error.OutOfMemory,
-        error.UnexpectedEof => truncated,
-        error.InvalidMagic, error.TrailingData => decodeFailure(.Corrupt, "bzip2: bz2 header missing"),
-        else => decodeFailure(.Corrupt, "bzip2: invalid data"),
+fn decodeTo(gpa: Allocator, codec: Codec, input: *std.Io.Reader, out: *std.Io.Writer, limit: u64, canceled: *const fn () bool) error{OutOfMemory}!?Failure {
+    const compression: Compression = switch (codec) {
+        .gzip => .Gzip,
+        .zstd => .Zstd,
+        .xz => .Xz,
+        .lzma => .Lzma,
+        .bzip2 => .Bzip2,
     };
-    out.* = .fromOwnedSlice(decoded);
-    if (decoded.len > limit) {
-        const failure = try limitFailure(gpa, limit);
-        return failure;
-    }
-    return null;
-}
-
-/// The output of one whole-buffer decode doubles until it fits or passes
-/// the budget; decodeOne returns null when the output was too small.
-fn decodeGrowing(gpa: Allocator, input: []const u8, limit: u64, out: *std.ArrayList(u8), context: anytype) error{OutOfMemory}!union(enum) { done: usize, failed: Failure } {
-    const base = out.items.len;
-    const ceiling: usize = @intCast(limit + 1);
-    var size: usize = @min(ceiling - base, @max(64 << 10, input.len *| 4));
+    var decoder = switch (try StreamDecoder.open(gpa, input, compression)) {
+        .ok => |decoder| decoder,
+        .failed => |failure| return failure,
+    };
+    defer decoder.deinit();
+    var buffer: [16384]u8 = undefined;
+    var written: u64 = 0;
     while (true) {
-        try out.resize(gpa, base + size);
-        switch (context.decodeOne(input, out.items[base..])) {
-            .written => |result| {
-                if (base + result.out_len > limit) return .{ .failed = try limitFailure(gpa, limit) };
-                out.shrinkRetainingCapacity(base + result.out_len);
-                return .{ .done = result.in_len };
-            },
-            .failed => |failure| return .{ .failed = failure },
-            .too_small => {},
-        }
-        if (base + size >= ceiling) return .{ .failed = try limitFailure(gpa, limit) };
-        size = @min(ceiling - base, size *| 2);
-    }
-}
-
-const Step = union(enum) { written: struct { in_len: usize, out_len: usize }, too_small, failed: Failure };
-
-fn decodeLzma(gpa: Allocator, input: []const u8, limit: u64, out: *std.ArrayList(u8)) error{OutOfMemory}!?Failure {
-    if (input.len >= 5 and input[0] < 225 and std.mem.readInt(u32, input[1..5], .little) > 1 << 30)
-        return decodeFailure(.Io, "needed memory too big for mem_limit_kb");
-    const Context = struct {
-        fn decodeOne(_: @This(), in: []const u8, target: []u8) Step {
-            var decoder: codecs.lzma.Decompressor = .init;
-            const result = decoder.decompressAlone(in, target, .{}) catch |err| return switch (err) {
-                error.OutputTooSmall => .too_small,
-                error.Truncated => .{ .failed = decodeFailure(.Truncated, "failed to fill whole buffer") },
-                else => .{ .failed = decodeFailure(.Corrupt, "end reached but not decoder finished") },
-            };
-            return .{ .written = .{ .in_len = result.in_len, .out_len = result.out_len } };
-        }
-    };
-    return switch (try decodeGrowing(gpa, input, limit, out, Context{})) {
-        .done => null,
-        .failed => |failure| failure,
-    };
-}
-
-/// liblzma reads streams and four-byte zero padding while input remains.
-fn decodeXz(gpa: Allocator, input: []const u8, limit: u64, out: *std.ArrayList(u8)) error{OutOfMemory}!?Failure {
-    const truncated = decodeFailure(.Truncated, "premature eof");
-    const Context = struct {
-        fn decodeOne(_: @This(), in: []const u8, target: []u8) Step {
-            var decoder: codecs.xz.Decompressor = .init;
-            const result = decoder.decompress(in, target, .{ .streams = .one }) catch |err| return switch (err) {
-                error.OutputTooSmall => .too_small,
-                error.Truncated => .{ .failed = decodeFailure(.Truncated, "premature eof") },
-                error.WorkspaceExceeded => .{ .failed = decodeFailure(.Limit, "xz decoder workspace exceeded") },
-                error.InvalidStream, error.ChecksumMismatch => .{ .failed = decodeFailure(.Corrupt, "lzma data error") },
-            };
-            return .{ .written = .{ .in_len = result.in_len, .out_len = result.out_len } };
-        }
-    };
-    var rest = input;
-    var first = true;
-    while (true) : (first = false) {
-        if (!first) {
-            const zeros = std.mem.findNone(u8, rest, &.{0}) orelse rest.len;
-            if (zeros % 4 != 0) return decodeFailure(.Corrupt, "lzma data error");
-            rest = rest[zeros..];
-            if (rest.len == 0) return null;
-        }
-        if (rest.len < 12) return truncated;
-        if (!std.mem.startsWith(u8, rest, &xz_magic)) return decodeFailure(.Corrupt, "stream/file format not recognized");
-        switch (try decodeGrowing(gpa, rest, limit, out, Context{})) {
-            .done => |taken| rest = rest[taken..],
+        const wanted: usize = @intCast(@min(buffer.len, (limit - written) +| 1));
+        const count = switch (try decoder.read(buffer[0..wanted], canceled)) {
+            .ok => |count| count,
             .failed => |failure| return failure,
+        };
+        if (count == 0) return null;
+        if (count > limit - written) {
+            const failure = try limitFailure(gpa, limit);
+            return failure;
         }
+        out.writeAll(buffer[0..count]) catch return writeFailure();
+        written += count;
     }
+}
+
+fn neverCancel() bool {
+    return false;
+}
+
+threadlocal var decode_checks_left: u8 = 0;
+
+fn cancelDuringDecode() bool {
+    if (decode_checks_left == 0) return true;
+    decode_checks_left -= 1;
+    return false;
+}
+
+fn expectNoPendingOutput(dir: std.Io.Dir) !void {
+    var entries = dir.iterate();
+    while (try entries.next(std.testing.io)) |entry| {
+        try std.testing.expect(!std.mem.startsWith(u8, entry.name, ".xsh-archive-out-"));
+    }
+}
+
+fn exerciseDecodeAllocation(gpa: Allocator, source: []const u8, dest: []const u8, dir: std.Io.Dir) !void {
+    const io = std.testing.io;
+    const result = decompressFile(io, gpa, source, dest, .Gzip, .Refuse, neverCancel) catch |err| {
+        try expectNoPendingOutput(dir);
+        return err;
+    };
+    if (result == .failed) result.failed.deinit(gpa);
+    try std.testing.expect(result == .ok);
+    try dir.deleteFile(io, "decoded");
+    try expectNoPendingOutput(dir);
+}
+
+test "gzip preserves the last archive block across flush and streaming boundaries" {
+    const gpa = std.testing.allocator;
+    const limit = codecs.flate.encode.max_block_size;
+    const input = try gpa.alloc(u8, limit + 1);
+    defer gpa.free(input);
+    const decoded = try gpa.alloc(u8, input.len);
+    defer gpa.free(decoded);
+    var prng = std.Random.DefaultPrng.init(1);
+    prng.random().bytes(input);
+    for ([_]usize{ 0, 1, 261, 262, 263, 2048, limit, limit + 1 }) |len| {
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        var encoder = switch (try Encoder.open(gpa, .Gzip, null, &out.writer)) {
+            .ok => |value| value,
+            .failed => return error.TestUnexpectedResult,
+        };
+        defer encoder.deinit();
+        try encoder.writer().writeAll(input[0 .. len / 2]);
+        try encoder.writer().flush();
+        try encoder.writer().writeAll(input[len / 2 .. len]);
+        try encoder.finish();
+        const written = try codecs.gzip.decode.decompress(out.written(), decoded);
+        try std.testing.expectEqualSlices(u8, input[0..len], decoded[0..written]);
+    }
+}
+
+test "archive decompress bounds working memory and discards unpublished output" {
+    const gpa = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+
+    const base = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(base);
+    const source = try std.fs.path.join(gpa, &.{ base, "source.gz" });
+    defer gpa.free(source);
+    const dest = try std.fs.path.join(gpa, &.{ base, "decoded" });
+    defer gpa.free(dest);
+
+    const size = 8 * 1024 * 1024;
+    {
+        const file = try tmp.dir.createFile(io, "source.gz", .{});
+        defer file.close(io);
+        var buffer: [8192]u8 = undefined;
+        var writer = file.writerStreaming(io, &buffer);
+        var encoder = switch (try Encoder.open(gpa, .Gzip, null, &writer.interface)) {
+            .ok => |value| value,
+            .failed => return error.TestUnexpectedResult,
+        };
+        defer encoder.deinit();
+        const chunk: [8192]u8 = @splat(0);
+        for (0..size / chunk.len) |_| try encoder.writer().writeAll(&chunk);
+        try encoder.finish();
+    }
+
+    const scratch = try gpa.alloc(u8, 1024 * 1024);
+    defer gpa.free(scratch);
+    var bounded: std.heap.FixedBufferAllocator = .init(scratch);
+    const decoded = try decompressFile(io, bounded.allocator(), source, dest, .Auto, .Refuse, neverCancel);
+    try std.testing.expect(decoded == .ok);
+    try std.testing.expectEqual(@as(u64, size), (try tmp.dir.statFile(io, "decoded", .{})).size);
+    try tmp.dir.deleteFile(io, "decoded");
+
+    try std.testing.checkAllAllocationFailures(gpa, exerciseDecodeAllocation, .{ source, dest, tmp.dir });
+
+    try tmp.dir.writeFile(io, .{ .sub_path = "decoded", .data = "original" });
+    decode_checks_left = 16;
+    const canceled = try decompressFile(io, gpa, source, dest, .Auto, .Replace, cancelDuringDecode);
+    try std.testing.expect(canceled == .failed);
+    try std.testing.expectEqual(ErrorKind.Canceled, canceled.failed.kind);
+    const kept = try tmp.dir.readFileAlloc(io, "decoded", gpa, .limited("original".len + 1));
+    defer gpa.free(kept);
+    try std.testing.expectEqualStrings("original", kept);
+    try expectNoPendingOutput(tmp.dir);
 }

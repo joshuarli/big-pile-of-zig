@@ -10,7 +10,10 @@ const Error = error{OutOfMemory};
 pub fn run(facts: *const check.Facts, diags: *diag.List, modules: []const check.Module) error{OutOfMemory}!void {
     if (!hasResources(facts)) return;
     var analyzer: Analyzer = .{ .facts = facts, .diags = diags };
-    for (modules) |module| try analyzer.scope(module.program.stmts, null);
+    for (modules) |module| {
+        analyzer.entry_module = module.entry;
+        try analyzer.scope(module.program.stmts, null);
+    }
     std.mem.sort(Report, analyzer.reports.items, {}, Report.lessThan);
     for (analyzer.reports.items) |report| try diags.add(report.diagnostic);
 }
@@ -47,6 +50,7 @@ const Report = struct {
 const Analyzer = struct {
     facts: *const check.Facts,
     diags: *diag.List,
+    entry_module: bool = false,
     function: ?u32 = null,
     locals: std.AutoHashMapUnmanaged(Local, Resource) = .empty,
     declarations: std.ArrayList(Local) = .empty,
@@ -162,6 +166,7 @@ const Analyzer = struct {
         if (entry.found_existing) return;
         const diagnostic: diag.Diagnostic = .{
             .code = "check.use-after-release",
+            .phase = if (self.entry_module and self.function == null) check.phase_entry else 4,
             .message = try self.diags.fmt("`{s}` is used after it was released", .{name}),
             .span = span,
             .label = "released local used here",

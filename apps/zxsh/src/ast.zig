@@ -4,6 +4,19 @@
 const std = @import("std");
 const Span = @import("source.zig").Span;
 
+pub const SchemaPolicy = enum(u32) {
+    preserve,
+    exact,
+    stripped,
+
+    pub fn fromMethod(name: []const u8) ?SchemaPolicy {
+        if (std.mem.eql(u8, name, "require")) return .preserve;
+        if (std.mem.eql(u8, name, "require_exact")) return .exact;
+        if (std.mem.eql(u8, name, "require_stripped")) return .stripped;
+        return null;
+    }
+};
+
 pub const TypeExpr = struct {
     name: []const u8,
     span: Span,
@@ -216,7 +229,7 @@ pub const PipelineStage = enum {
         };
     }
 };
-pub const AggregateStage = enum { sum, min, max, first };
+pub const AggregateStage = enum { sum, min, max, first, last };
 pub const ReduceMode = enum { sum, min, max };
 
 /// A mode a `configured` reduce-by may run. A `literal` mode was written
@@ -247,6 +260,7 @@ pub const ReduceOptions = union(enum) {
         possible_modes: []const ReduceCandidate,
     },
     invalid_literal: ?*Expr,
+    spread: *Expr,
 };
 
 pub const ReduceArgument = struct { option: ReduceOption, value: *Expr };
@@ -264,7 +278,7 @@ pub const ShapeStage = union(enum) {
     batch: BatchStage,
     drop: *Expr,
     repeat: *Expr,
-    range: []const RangeBound,
+    range: union(enum) { bounds: [2]RangeBound, spread: *Expr },
     shuffle: ?*Expr,
     zip: *Expr,
     enumerate,
@@ -272,9 +286,11 @@ pub const ShapeStage = union(enum) {
 
 pub const BatchOption = enum { count, max_bytes, max_argv };
 pub const BatchArgument = struct { option: BatchOption, value: *Expr };
-pub const BatchStage = struct { arguments: []const BatchArgument, configured: bool };
+pub const BatchStage = union(enum) { arguments: []const BatchArgument, spread: *Expr };
 
-pub const RangeBound = struct { kind: enum { start, end }, value: *Expr };
+pub const RangeEndpoint = enum { start, end };
+pub const RangeBound = struct { kind: RangeEndpoint, value: *Expr };
+pub const StageParameter = enum { columns, count, desc, init, jobs, other, seed, size };
 
 pub const PipelineSuffix = union(enum) {
     none,
@@ -288,6 +304,8 @@ pub const Expr = struct {
     span: Span,
     kind: Kind,
     propagation_span: ?Span = null,
+    stage_spread_parameter: ?StageParameter = null,
+    grouped_stage_input: bool = false,
 
     pub fn materializedSource(self: *const Expr) *const Expr {
         return if (self.kind == .collect_stream) self.kind.collect_stream else self;
@@ -390,7 +408,7 @@ pub const Expr = struct {
         named_spread: *Expr,
         /// `receiver.name(args)`: a method, or a module function when the
         /// receiver names a standard module.
-        method: struct { receiver: *Expr, name: []const u8, name_span: Span, args: []const *Expr, named: []const NamedArg = &.{}, pipeline_count: bool = false, indexed_call: bool = false, conversion: bool = false },
+        method: struct { receiver: *Expr, name: []const u8, name_span: Span, args: []const *Expr, named: []const NamedArg = &.{}, pipeline_count: bool = false, indexed_call: bool = false, conversion: bool = false, removed_fs_command: bool = false },
         /// Postfix `?`.
         @"try": *Expr,
         /// `run.FORM WORDS`, or `run WORDS` in value position.
@@ -465,8 +483,10 @@ pub const ResultValueArm = struct {
 pub const ResultConstructor = struct { side: enum { ok, err }, span: Span };
 
 pub const ScalarMatchArm = struct {
+    arm_span: ?Span = null,
     constructor: ?ResultConstructor = null,
     pattern: ?*Expr,
+    structural_pattern: ?StructuralPattern = null,
     alternatives: []const *Expr = &.{},
     wildcard: bool = false,
     binding: ?ErrorBinding = null,
@@ -477,6 +497,11 @@ pub const ScalarMatchArm = struct {
     error_literals: []const ErrorFieldLiteral = &.{},
     guard: ?*Expr = null,
     value: *Expr,
+};
+
+pub const StructuralPattern = union(enum) {
+    list: ListPattern,
+    record: struct { span: Span, fields: []const ErrorFieldLiteral },
 };
 
 pub const BindingField = struct {
@@ -515,6 +540,7 @@ pub const Block = struct {
     exclusion_head: ?Span = null,
     deferred_call: enum { none, implicit, propagated } = .none,
     fallback_handler: bool = false,
+    atomic_replacement: bool = false,
     fallback_binding: ?struct { name: []const u8, span: Span, used: bool } = null,
 };
 
@@ -550,6 +576,7 @@ pub const Spawn = union(enum) {
 
 pub const Command = struct {
     kind: CommandKind,
+    try_operand: ?Span = null,
     words: []const Word,
     grouped: bool = false,
     propagation: ?Span = null,
@@ -570,6 +597,7 @@ pub const Command = struct {
 pub const Overlay = struct { name: []const u8, value: Word };
 
 pub const Redirect = struct {
+    span: Span,
     stream: Stream,
     append: bool = false,
     target: Word,
@@ -580,7 +608,7 @@ pub const Redirect = struct {
 /// What a value-position run produces.
 pub const RunForm = enum { status, text, bytes, capture_text, capture_bytes };
 
-pub const RunCapture = struct { form: RunForm, command: Command, captured: bool = false };
+pub const RunCapture = struct { form: RunForm, command: Command, tail: []const Command = &.{}, captured: bool = false };
 
 pub const Param = struct {
     name: []const u8,
@@ -636,7 +664,12 @@ pub const ListPattern = struct {
     tail: ?struct { name: Span, pattern: Span },
     span: Span,
 
-    pub const Element = union(enum) { literal: *Expr, binding: Span, discard };
+    pub const Element = union(enum) {
+        literal: *Expr,
+        binding: Span,
+        result: struct { constructor: ResultConstructor, binding: ?Span },
+        discard,
+    };
 };
 
 pub const IfPattern = union(enum) {
@@ -703,6 +736,7 @@ pub const Stmt = struct {
             otherwise: ?*Block,
             continuation: bool = false,
             list_match: bool = false,
+            record_match: bool = false,
             ty: ?*TypeExpr = null,
         },
         @"while": While,

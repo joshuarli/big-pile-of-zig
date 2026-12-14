@@ -22,8 +22,6 @@
 //! fault by name, the way `zurl_net.tcp.DialOptions.no_delay_error` holds
 //! a fault the dial does not stop for.
 
-const std = @import("std");
-
 /// Why a signature was not made.
 pub const Error = error{
     /// The signer holds the key and the signature itself did not come

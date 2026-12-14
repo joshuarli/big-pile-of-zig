@@ -6,22 +6,25 @@ const Io = std.Io;
 const Sha256 = std.crypto.hash.sha2.Sha256;
 const Sha384 = std.crypto.hash.sha2.Sha384;
 const Sha512 = std.crypto.hash.sha2.Sha512;
+const Ed25519 = std.crypto.sign.Ed25519;
 const testing = std.testing;
 const print = std.debug.print;
 const mem = std.mem;
 const assert = std.debug.assert;
 const fixtures = @import("fixtures");
 const fuzz_compat = @import("fuzz_compat.zig");
-const compat = @import("compat.zig");
 
 const stdx = @import("stdx");
 const buffer = stdx.buffer;
+const capabilities = @import("capabilities.zig");
 const certificate_policy = @import("certificate_policy.zig");
 pub const LeafUsage = certificate_policy.LeafUsage;
 pub const Policy = certificate_policy.Policy;
+pub const Admission = certificate_policy.Admission;
 pub const PolicyError = certificate_policy.PolicyError;
-const Certificate = @import("certificate_parser.zig");
-const ecdsa = @import("crypto/ecdsa.zig");
+const Certificate = @import("CertificateParser.zig");
+const ecdsa = @import("crypto").ecdsa;
+const mldsa = @import("crypto").mldsa;
 const extension_type = @import("extension_type.zig");
 const ExtensionType = extension_type.ExtensionType;
 const handshake = @import("handshake.zig");
@@ -84,34 +87,26 @@ pub const VerifiedClientChain = struct {
     leaf_der: []const u8,
 };
 
-pub fn encodedLen(certs_der: []const []const u8) usize {
-    return encodedLenWithRequestContext(0, certs_der);
-}
-
-pub fn encodedLenWithRequestContext(
-    request_context_len: usize,
-    certs_der: []const []const u8,
-) usize {
+/// Encoded size of a TLS 1.3 Certificate message carrying `certs_der` and the
+/// `request_context` that `encode` will echo. Both functions take the context
+/// in the same position so a caller cannot size a frame with a different
+/// context than the one it encodes. RFC 8446 §4.4.2.
+pub fn encodedLen(request_context: []const u8, certs_der: []const []const u8) usize {
     var list_len: usize = 0;
     for (certs_der) |cert_der| list_len += 3 + cert_der.len + 2;
-    return 4 + 1 + request_context_len + 3 + list_len;
+    return 4 + 1 + request_context.len + 3 + list_len;
 }
 
-/// Encode a TLS 1.3 Certificate handshake message with empty request_context
-/// and empty per-certificate extensions. RFC 8446 §4.4.2.
-pub fn encode(out: []u8, certs_der: []const []const u8) EncodeError![]const u8 {
-    return encodeWithRequestContext(out, &.{}, certs_der);
-}
-
-/// Encode a TLS 1.3 Certificate handshake message with the request_context
-/// echoed from CertificateRequest. RFC 8446 §4.4.2.
-pub fn encodeWithRequestContext(
+/// Encode a TLS 1.3 Certificate handshake message with empty per-certificate
+/// extensions. `request_context` is empty for a server Certificate and echoes
+/// the CertificateRequest context for a client Certificate. RFC 8446 §4.4.2.
+pub fn encode(
     out: []u8,
     request_context: []const u8,
     certs_der: []const []const u8,
 ) EncodeError![]const u8 {
     if (request_context.len > std.math.maxInt(u8)) return error.RequestContextTooLong;
-    const len = encodedLenWithRequestContext(request_context.len, certs_der);
+    const len = encodedLen(request_context, certs_der);
     if (out.len < len) return error.BufferTooShort;
     var w: wire.Writer = .init(out);
     const list_len = len - 4 - 1 - request_context.len - 3;
@@ -218,6 +213,11 @@ pub fn parseClientChain(
         const cert: Certificate = .{ .buffer = cert_der, .index = 0 };
         const parsed = try cert.parse();
         chain.append(parsed) catch return error.CertificateChainTooLong;
+        if (policy.admission) |gate| {
+            if (!gate.accepts(gate.context, cert_der, false)) return error.CertificateKeyUsageRejected;
+        }
+        if (policy.explicit_anchors and cert_index == 0 and parsed.is_ca)
+            return error.CertificateKeyUsageRejected;
 
         if (cert_index == 0) {
             leaf_pub_key = parsed.pubKey();
@@ -254,7 +254,7 @@ pub fn parseClientChain(
             bundle,
             chain.constSlice(),
             policy.now_sec,
-            policy.leaf_usage,
+            policy,
         );
         try verifyChainPathLength(chain.constSlice(), anchored.anchor, anchored.top);
         try verifyChainNameConstraints(chain.constSlice(), anchored.anchor);
@@ -296,20 +296,26 @@ fn anchorChain(
     bundle: *const Certificate.Bundle,
     chain: []const Certificate.Parsed,
     now_sec: i64,
-    leaf_usage: LeafUsage,
+    policy: Policy,
 ) certificate_policy.VerifyAgainstBundleError!AnchoredChain {
     var i = chain.len;
     while (i > 0) {
         i -= 1;
-        const anchor = certificate_policy.findVerifiedIssuerInBundle(
+        const anchor = certificate_policy.verifyAnchor(
             bundle,
             chain[i],
             now_sec,
-            leaf_usage,
+            policy.leaf_usage,
+            policy.explicit_anchors,
         ) catch |err| switch (err) {
             error.CertificateIssuerNotFound => continue,
             else => return err,
         };
+        if (policy.admission) |gate| {
+            const cert = anchor.certificate;
+            const bytes = cert.buffer[cert.index..anchor.signature_slice.end];
+            if (!gate.accepts(gate.context, bytes, true)) return error.CertificateKeyUsageRejected;
+        }
         return .{ .anchor = anchor, .top = i };
     }
     return error.CertificateIssuerNotFound;
@@ -403,6 +409,11 @@ pub fn parse(msg: []const u8, policy: Policy) ParseError![]const u8 {
         const cert: Certificate = .{ .buffer = cert_der, .index = 0 };
         const parsed = try cert.parse();
         chain.append(parsed) catch return error.CertificateChainTooLong;
+        if (policy.admission) |gate| {
+            if (!gate.accepts(gate.context, cert_der, false)) return error.CertificateKeyUsageRejected;
+        }
+        if (policy.explicit_anchors and cert_index == 0 and parsed.is_ca)
+            return error.CertificateKeyUsageRejected;
 
         if (cert_index == 0) {
             leaf_pub_key = parsed.pubKey();
@@ -438,7 +449,7 @@ pub fn parse(msg: []const u8, policy: Policy) ParseError![]const u8 {
             bundle,
             chain.constSlice(),
             policy.now_sec,
-            policy.leaf_usage,
+            policy,
         );
         try verifyChainPathLength(chain.constSlice(), anchored.anchor, anchored.top);
         try verifyChainNameConstraints(chain.constSlice(), anchored.anchor);
@@ -568,12 +579,14 @@ fn verifyIssuerNameConstraints(
 /// Verify a signature over the CertificateVerify signed content.
 ///
 /// `pub_key` is the leaf certificate's SubjectPublicKey bits: a SEC1 point for
-/// ECDSA, an RSAPublicKey for RSA. Every scheme tls accepts for CertificateVerify
-/// verifies here, on in-tree primitives rather than the crypto backend:
-/// std.crypto for ECDSA, and the RSA module in `certificate_parser.zig` for
-/// RSASSA-PSS. That module's PSS verifier had no caller before this path, so
-/// #183 is where it starts to run. No libcrypto call is reachable from here,
-/// so a peer cannot exercise the C backend through a signature. RFC 8446 §4.4.3.
+/// ECDSA, an RSAPublicKey for RSA, or a raw FIPS 204 key for ML-DSA. Classical
+/// schemes verify on in-tree primitives rather than the crypto backend:
+/// std.crypto for ECDSA and Ed25519, and the RSA module in
+/// `CertificateParser.zig` for RSASSA-PSS. That module's PSS verifier had no
+/// caller before this path, so #183 is where it starts to run. ML-DSA is the
+/// one scheme that leaves the process for verification: `crypto.mldsa.verify`
+/// runs in the linked provider on libcrypto backends, so a peer does exercise
+/// the C backend through an ML-DSA CertificateVerify (#245). RFC 8446 §4.4.3.
 fn verifySignedContent(
     scheme: SignatureScheme,
     pub_key: []const u8,
@@ -583,30 +596,40 @@ fn verifySignedContent(
     const P256 = std.crypto.ecc.P256;
     const P384 = std.crypto.ecc.P384;
     return switch (scheme) {
-        .ed25519 => verifyEd25519(pub_key, signed_content, sig),
         .ecdsa_secp256r1_sha256 => verifyEcdsa(P256, Sha256, pub_key, signed_content, sig),
         .ecdsa_secp384r1_sha384 => verifyEcdsa(P384, Sha384, pub_key, signed_content, sig),
         .rsa_pss_rsae_sha256 => verifyRsaPss(Sha256, pub_key, signed_content, sig),
         .rsa_pss_rsae_sha384 => verifyRsaPss(Sha384, pub_key, signed_content, sig),
         .rsa_pss_rsae_sha512 => verifyRsaPss(Sha512, pub_key, signed_content, sig),
+        .ed25519 => verifyEd25519(pub_key, signed_content, sig),
+        // draft-ietf-tls-mldsa-06 §3.2 — pure ML-DSA over the RFC 8446 §4.4.3
+        // content, empty FIPS 204 context.
+        .mldsa44 => verifyMlDsa(.mldsa44, pub_key, signed_content, sig),
+        .mldsa65 => verifyMlDsa(.mldsa65, pub_key, signed_content, sig),
+        .mldsa87 => verifyMlDsa(.mldsa87, pub_key, signed_content, sig),
         else => error.UnsupportedSignatureScheme,
     };
 }
 
-/// RFC 8446 §4.2.3 and RFC 8032 §5.1.7 — Ed25519 signs the 64-byte context
-/// plus transcript hash directly, with no prehash. The certificate's
-/// SubjectPublicKey bits are the raw 32-byte key.
-fn verifyEd25519(pub_key: []const u8, signed_content: []const u8, sig: []const u8) VerifyError!void {
-    if (pub_key.len != std.crypto.sign.Ed25519.PublicKey.encoded_length or
-        sig.len != std.crypto.sign.Ed25519.Signature.encoded_length)
-        return error.InvalidEncoding;
-    const key = std.crypto.sign.Ed25519.PublicKey.fromBytes(
-        pub_key[0..std.crypto.sign.Ed25519.PublicKey.encoded_length].*,
-    ) catch return error.InvalidEncoding;
-    const parsed = std.crypto.sign.Ed25519.Signature.fromBytes(
-        sig[0..std.crypto.sign.Ed25519.Signature.encoded_length].*,
-    );
-    parsed.verify(signed_content, key) catch return error.SignatureVerificationFailed;
+/// draft-ietf-tls-mldsa-06 §3.2 — the scheme fixes the parameter set, and the
+/// key and signature lengths must be one FIPS 204 encoding. Verification runs
+/// in the linked provider on libcrypto backends and in `std.crypto` on native.
+fn verifyMlDsa(
+    comptime parameter_set: mldsa.ParameterSet,
+    pub_key: []const u8,
+    signed_content: []const u8,
+    sig: []const u8,
+) VerifyError!void {
+    return mldsa.verify(
+        parameter_set,
+        pub_key,
+        signed_content,
+        sig,
+    ) catch |err| switch (err) {
+        error.InvalidEncoding => error.InvalidEncoding,
+        error.SignatureVerificationFailed => error.SignatureVerificationFailed,
+        error.LibcryptoFailed => error.LibcryptoFailed,
+    };
 }
 
 /// RFC 8446 §4.2.3 — ECDSA over the curve the scheme names. The key is the
@@ -627,6 +650,26 @@ fn verifyEcdsa(
     sig: []const u8,
 ) VerifyError!void {
     return ecdsa.Ecdsa(Curve, Hash).verify(pub_key, signed_content, sig);
+}
+
+/// RFC 8032 §5.1.7 — Ed25519 verifies PureEdDSA over the complete RFC 8446
+/// §4.4.3 content. TLS carries exactly a 32-byte raw public key and a 64-byte
+/// signature; malformed encodings fail before signature verification.
+fn verifyEd25519(
+    pub_key: []const u8,
+    signed_content: []const u8,
+    sig: []const u8,
+) VerifyError!void {
+    if (pub_key.len != Ed25519.PublicKey.encoded_length) return error.InvalidEncoding;
+    if (sig.len != Ed25519.Signature.encoded_length) return error.InvalidEncoding;
+    const public_key = Ed25519.PublicKey.fromBytes(
+        pub_key[0..Ed25519.PublicKey.encoded_length].*,
+    ) catch return error.InvalidEncoding;
+    const signature = Ed25519.Signature.fromBytes(
+        sig[0..Ed25519.Signature.encoded_length].*,
+    );
+    signature.verify(signed_content, public_key) catch
+        return error.SignatureVerificationFailed;
 }
 
 /// RFC 8446 §4.2.3 — rsa_pss_rsae_* is RSASSA-PSS with MGF1 over the same
@@ -715,9 +758,9 @@ fn verifyRsaPssForScheme(
 }
 
 pub const server_certificate_verify_context =
-    compat.repeatString(" ", 64) ++ "TLS 1.3, server CertificateVerify\x00";
+    @as([64]u8, @splat(' ')) ++ "TLS 1.3, server CertificateVerify\x00";
 pub const client_certificate_verify_context =
-    compat.repeatString(" ", 64) ++ "TLS 1.3, client CertificateVerify\x00";
+    @as([64]u8, @splat(' ')) ++ "TLS 1.3, client CertificateVerify\x00";
 
 pub fn certificateVerifyEncodedLen(signature: []const u8) usize {
     return 4 + 2 + 2 + signature.len;
@@ -751,57 +794,53 @@ pub const VerifyError = error{
     SignatureVerificationFailed,
     UnexpectedEof,
     UnsupportedSignatureScheme,
+    /// The provider failed inside an ML-DSA verification call. The handshake
+    /// reports this as `internal_error`, not as a verdict on the peer.
+    LibcryptoFailed,
 };
 
-/// Verify a server CertificateVerify handshake message.
+/// Handshake endpoint that sent the CertificateVerify message. The role picks
+/// the context string RFC 8446 §4.4.3 prepends to the transcript hash, so one
+/// signature can never satisfy both roles.
+pub const Role = capabilities.Role;
+
+/// Verify a CertificateVerify handshake message sent by `role`.
 ///
 /// `pub_key` is a slice into the caller's Certificate message buffer.
 /// `transcript_hash` covers all messages up to and including Certificate.
+/// A non-null `offered_schemes` requires the message's scheme to be one the
+/// peer offered (RFC 8446 §4.4.3); null skips that filter for callers that
+/// verify a raw frame against a key they already trust.
 ///
 /// RFC 8446 §4.4.3
-pub fn verifyServerSignature(
+pub fn verifyCertificateVerify(
+    role: Role,
     msg: []const u8,
     pub_key: []const u8,
     transcript_hash: []const u8,
+    offered_schemes: ?[]const SignatureScheme,
 ) VerifyError!void {
-    return verifySignature(server_certificate_verify_context, msg, pub_key, transcript_hash);
-}
-
-pub fn verifyServerSignatureWithSchemes(
-    msg: []const u8,
-    pub_key: []const u8,
-    transcript_hash: []const u8,
-    offered_schemes: []const SignatureScheme,
-) VerifyError!void {
-    const scheme = try certificateVerifyScheme(msg);
-    if (mem.findScalar(SignatureScheme, offered_schemes, scheme) == null)
-        return error.UnsupportedSignatureScheme;
-    return verifyServerSignature(msg, pub_key, transcript_hash);
-}
-
-/// Verify a client CertificateVerify handshake message. RFC 8446 §4.4.3.
-pub fn verifyClientSignature(
-    msg: []const u8,
-    pub_key: []const u8,
-    transcript_hash: []const u8,
-) VerifyError!void {
-    return verifySignature(client_certificate_verify_context, msg, pub_key, transcript_hash);
-}
-
-/// Verify a client CertificateVerify and require the scheme to be one the
-/// server offered in the CertificateRequest. RFC 8446 §4.4.3: the signature
-/// algorithm MUST be one offered in the signature_algorithms extension of the
-/// CertificateRequest. `offered_schemes` is the set the server sent.
-pub fn verifyClientSignatureWithSchemes(
-    msg: []const u8,
-    pub_key: []const u8,
-    transcript_hash: []const u8,
-    offered_schemes: []const SignatureScheme,
-) VerifyError!void {
-    const scheme = try certificateVerifyScheme(msg);
-    if (mem.findScalar(SignatureScheme, offered_schemes, scheme) == null)
-        return error.UnsupportedSignatureScheme;
-    return verifyClientSignature(msg, pub_key, transcript_hash);
+    if (offered_schemes) |schemes| {
+        const scheme = try certificateVerifyScheme(msg);
+        if (mem.findScalar(SignatureScheme, schemes, scheme) == null)
+            return error.UnsupportedSignatureScheme;
+    }
+    // Each arm passes a comptime context so verifySignature sizes its
+    // signed-content buffer exactly, with no runtime-selected length.
+    return switch (role) {
+        .server => verifySignature(
+            server_certificate_verify_context,
+            msg,
+            pub_key,
+            transcript_hash,
+        ),
+        .client => verifySignature(
+            client_certificate_verify_context,
+            msg,
+            pub_key,
+            transcript_hash,
+        ),
+    };
 }
 
 fn certificateVerifyScheme(msg: []const u8) VerifyError!SignatureScheme {
@@ -859,6 +898,18 @@ fn fixtureCvSig() []const u8 {
 fn fixtureRsaPssCertDer() []const u8 {
     // ziglint-ignore: Z028
     return &@import("fixtures").rsa_pss_cert_der;
+}
+fn fixtureMldsaLeafDer() []const u8 {
+    // ziglint-ignore: Z028
+    return &@import("fixtures").mldsa65_leaf_mldsa_der;
+}
+fn fixtureMldsaCvSig() []const u8 {
+    // ziglint-ignore: Z028
+    return &@import("fixtures").mldsa65_cv_sig;
+}
+fn fixtureMldsaCvHash() []const u8 {
+    // ziglint-ignore: Z028
+    return &@import("fixtures").mldsa65_cv_transcript_hash;
 }
 fn fixtureRsaPssCvSig() []const u8 {
     // ziglint-ignore: Z028
@@ -1111,7 +1162,7 @@ fn buildCertMsg(buf: []u8, cert_der: []const u8) []const u8 {
 }
 
 fn buildCertChainMsg(buf: []u8, certs_der: []const []const u8) []const u8 {
-    return encode(buf, certs_der) catch unreachable;
+    return encode(buf, &.{}, certs_der) catch unreachable;
 }
 
 fn buildCvMsg(buf: []u8, sig: []const u8) []const u8 {
@@ -1224,9 +1275,9 @@ test "parse: rejects mismatched Certificate handshake body length" {
 
 // RFC 8446 §4.4.2 — client Certificate echoes CertificateRequest context
 // and may carry an empty certificate_list when no suitable certificate exists.
-test "encodeWithRequestContext: encodes empty client certificate list" {
+test "encode: encodes empty client certificate list" {
     var buf: [32]u8 = undefined;
-    const encoded = try encodeWithRequestContext(&buf, &.{ 0xaa, 0xbb }, &.{});
+    const encoded = try encode(&buf, &.{ 0xaa, 0xbb }, &.{});
     try testing.expectEqualSlices(u8, &.{
         0x0b, 0x00, 0x00, 0x06,
         0x02, 0xaa, 0xbb, 0x00,
@@ -1235,12 +1286,12 @@ test "encodeWithRequestContext: encodes empty client certificate list" {
 }
 
 // RFC 8446 §4.4.2 — Certificate request_context is uint8 length-prefixed.
-test "encodeWithRequestContext: rejects oversized request context" {
+test "encode: rejects oversized request context" {
     var buf: [512]u8 = undefined;
     const context: [256]u8 = @splat(0xaa);
     try testing.expectError(
         error.RequestContextTooLong,
-        encodeWithRequestContext(&buf, &context, &.{}),
+        encode(&buf, &context, &.{}),
     );
 }
 
@@ -1248,7 +1299,7 @@ test "encodeWithRequestContext: rejects oversized request context" {
 // CertificateRequest echoes the request_context and may carry an empty list.
 test "parseClientCertificate: accepts empty certificate with matching context" {
     var out: [64]u8 = undefined;
-    const encoded = try encodeWithRequestContext(&out, &.{}, &.{});
+    const encoded = try encode(&out, &.{}, &.{});
     try testing.expectEqual(.empty, try parseClientCertificate(encoded, &.{}));
 }
 
@@ -1256,7 +1307,7 @@ test "parseClientCertificate: accepts empty certificate with matching context" {
 // CertificateRequest context byte-for-byte.
 test "parseClientCertificate: rejects mismatched request context" {
     var out: [64]u8 = undefined;
-    const encoded = try encodeWithRequestContext(&out, &.{0x01}, &.{});
+    const encoded = try encode(&out, &.{0x01}, &.{});
     try testing.expectError(
         error.UnexpectedCertificateRequestContext,
         parseClientCertificate(encoded, &.{}),
@@ -1280,8 +1331,8 @@ test "parse: rejects non-empty server certificate request context" {
 // RFC 8446 §4.4.2.4 — server Certificate certificate_list must be non-empty.
 test "parse: rejects empty certificate list" {
     const msg = [_]u8{
-        compat.enumToInt(handshake.Type.certificate), 0x00, 0x00, 0x04,
-        0x00,                                         0x00, 0x00, 0x00,
+        @backingInt(handshake.Type.certificate), 0x00, 0x00, 0x04,
+        0x00,                                    0x00, 0x00, 0x00,
     };
     try testing.expectError(error.EmptyCertificateList, parse(&msg, .init));
 }
@@ -1305,8 +1356,11 @@ test "parse: rejects certificate list length shorter than entries" {
 
 test "encode: round trips certificate chain" {
     var buf: [4096]u8 = undefined;
-    const msg = try encode(&buf, &.{ chainLeafDer(), chainIntermediateDer() });
-    try testing.expectEqual(encodedLen(&.{ chainLeafDer(), chainIntermediateDer() }), msg.len);
+    const msg = try encode(&buf, &.{}, &.{ chainLeafDer(), chainIntermediateDer() });
+    try testing.expectEqual(
+        encodedLen(&.{}, &.{ chainLeafDer(), chainIntermediateDer() }),
+        msg.len,
+    );
     const pub_key = try parse(msg, testPolicy(.{
         .host_name = "chain.test",
         .now_sec = 1_780_300_000,
@@ -1883,6 +1937,16 @@ test "parse: rejects signed SAN with an invalid wrapper" {
                 .bundle = &bundle,
                 .now_sec = 1_800_000_000,
                 .host_name = "critical.test",
+            }),
+        ));
+        // RFC 5280 §4.2.1.6 — malformed SAN must also fail when host_name is
+        // null (for example, mTLS client-certificate verification).
+        try testing.expectError(error.CertificateFieldHasWrongDataType, parse(
+            buildCertChainMsg(&buf, &.{cert}),
+            testPolicy(.{
+                .bundle = &bundle,
+                .now_sec = 1_800_000_000,
+                .host_name = null,
             }),
         ));
     }
@@ -2477,7 +2541,7 @@ test "certificate_policy.verifyServerAuth: RSA PKCS1 SHA-256 certificate signatu
 // RFC 8446 §4.4.2.2 vs §4.4.3 — the certificate-chain signature algorithm
 // (signature_algorithms_cert) is independent of the CertificateVerify scheme.
 // Ed25519 chain signatures are verified via std.crypto.sign.Ed25519 in
-// certificate_parser.zig, so .ed25519 is advertised in the backend's
+// CertificateParser.zig, so .ed25519 is advertised in the backend's
 // certificate_signature_schemes even though certificate_verify_schemes omits it.
 test "certificate_policy: Ed25519 chain signature algorithm accepted when advertised" {
     const schemes = [_]SignatureScheme{.ed25519};
@@ -2503,7 +2567,7 @@ test "parse: Ed25519 self-signed certificate verified via std.crypto" {
     var buf: [1024]u8 = undefined;
     const pub_key = try parse(buildCertMsg(&buf, ed25519CertDer()), testPolicy(.{
         .insecure_no_chain_anchor = true,
-        .now_sec = 1_790_000_000,
+        .now_sec = 1_796_300_000,
         .host_name = "ed25519.server.test",
     }));
     try testing.expect(pub_key.len > 0);
@@ -2765,41 +2829,83 @@ test "encodeCertificateVerify: wraps signature" {
     try testing.expectEqualSlices(u8, fixtureCvSig(), msg[8..]);
 }
 
-test "verifySignature: valid ECDSA P-256 signature" {
-    var cert_buf: [1024]u8 = undefined;
-    const pub_key = try parse(buildCertMsg(&cert_buf, fixtureCertDer()), testPolicy(.{
-        .insecure_no_chain_anchor = true,
-    }));
-    var cv_buf: [512]u8 = undefined;
-    try verifyServerSignature(buildCvMsg(&cv_buf, fixtureCvSig()), pub_key, &test_transcript_hash);
+/// RFC 8446 §4.4.3 and RFC 8032 §5.1.6 — sign the exact role context and
+/// transcript hash with the Ed25519 fixture seed, without a pre-hash.
+fn buildEd25519CvMsg(
+    buf: []u8,
+    comptime role: Role,
+    transcript_hash: []const u8,
+) []const u8 {
+    const context = switch (role) {
+        .server => server_certificate_verify_context,
+        .client => client_certificate_verify_context,
+    };
+    assert(transcript_hash.len <= 64);
+    var content: [context.len + 64]u8 = undefined;
+    @memcpy(content[0..context.len], context);
+    @memcpy(content[context.len..][0..transcript_hash.len], transcript_hash);
+    var key_pair = Ed25519.KeyPair.generateDeterministic(fixtures.ed25519_seed) catch
+        unreachable;
+    defer std.crypto.secureZero(u8, mem.asBytes(&key_pair));
+    const signature = key_pair.sign(content[0 .. context.len + transcript_hash.len], null) catch
+        unreachable;
+    return encodeCertificateVerify(
+        buf,
+        .ed25519,
+        &signature.toBytes(),
+    ) catch unreachable;
 }
 
-// RFC 8446 §4.4.3 and RFC 8032 §5.1.7 — Ed25519 CertificateVerify signs the
-// context octets plus transcript hash directly. The production native backend
-// advertises the scheme; the libcrypto backends do not, so the case skips
-// there rather than asserting a capability they deliberately omit.
-test "verifySignature: Ed25519 CertificateVerify accepts a genuine signature and rejects a tamper" {
-    if (comptime !@import("crypto/backend.zig").supportsCertificateVerifyScheme(.ed25519))
-        return error.SkipZigTest;
-    const native_sign = @import("crypto/backend_native.zig");
-    var key = try native_sign.privateKeyFromPem(@import("fixtures").ed25519_key_pem);
-    defer native_sign.freeEcKey(&key);
-    try testing.expectEqual(
-        SignatureScheme.ed25519,
-        try native_sign.keyScheme(key),
+// RFC 8446 §4.4.3 and RFC 8032 §5.1.7 — both role contexts accept their own
+// valid Ed25519 CertificateVerify signatures.
+// draft-ietf-tls-mldsa-06 §3.2 — CertificateVerify is pure ML-DSA over the
+// RFC 8446 §4.4.3 content with the empty FIPS 204 context. The message names
+// the set, and the peer's key must be the same set.
+test "verifyCertificateVerify: ML-DSA-65 accepts a provider signature" {
+    const pub_key = blk: {
+        const parsed = try (Certificate{
+            .buffer = fixtureMldsaLeafDer(),
+            .index = 0,
+        }).parse();
+        break :blk parsed.pubKey();
+    };
+    var buf: [4096]u8 = undefined;
+    const msg = try encodeCertificateVerify(&buf, .mldsa65, fixtureMldsaCvSig());
+    try verifyCertificateVerify(
+        .server,
+        msg,
+        pub_key,
+        fixtureMldsaCvHash(),
+        &.{.mldsa65},
     );
 
-    var content: [server_certificate_verify_context.len + 32]u8 = undefined;
-    @memcpy(content[0..server_certificate_verify_context.len], server_certificate_verify_context);
-    @memcpy(content[server_certificate_verify_context.len..], &test_transcript_hash);
-    var signature_buffer: [64]u8 = undefined;
-    const signature = try native_sign.signatureSign(
-        key,
-        .ed25519,
-        &content,
-        &signature_buffer,
-        .random,
+    // A digest that was never signed is a verification failure.
+    var other_hash: [32]u8 = fixtureMldsaCvHash()[0..32].*;
+    other_hash[0] ^= 1;
+    try testing.expectError(
+        error.SignatureVerificationFailed,
+        verifyCertificateVerify(.server, msg, pub_key, &other_hash, &.{.mldsa65}),
     );
+
+    // The peer must have offered the scheme in signature_algorithms.
+    try testing.expectError(
+        error.UnsupportedSignatureScheme,
+        verifyCertificateVerify(
+            .server,
+            msg,
+            pub_key,
+            fixtureMldsaCvHash(),
+            &.{.ecdsa_secp256r1_sha256},
+        ),
+    );
+}
+
+test "verifyCertificateVerify: the local Ed25519 fixture rejects a tampered signature" {
+    if (capabilities.approved_only) return error.SkipZigTest;
+    const PrivateKey = @import("signature.zig").PrivateKey;
+    var key = try PrivateKey.fromPemAuto(@import("fixtures").ed25519_cv_key_pem);
+    defer key.deinit();
+    try key.pairsWith(ed25519CvCertDer());
 
     var cert_buf: [1024]u8 = undefined;
     const pub_key = try parse(buildCertMsg(&cert_buf, ed25519CvCertDer()), testPolicy(.{
@@ -2807,21 +2913,98 @@ test "verifySignature: Ed25519 CertificateVerify accepts a genuine signature and
         .now_sec = 1_795_686_883,
         .host_name = "ed25519.server.test",
     }));
+    const content = server_certificate_verify_context ++ test_transcript_hash;
+    var sig_buf: [64]u8 = undefined;
+    const sig = try key.sign(content, &sig_buf);
     var cv_buf: [128]u8 = undefined;
-    const cv = try encodeCertificateVerify(&cv_buf, .ed25519, signature);
-    try verifyServerSignatureWithSchemes(cv, pub_key, &test_transcript_hash, &.{.ed25519});
+    const cv = try encodeCertificateVerify(&cv_buf, .ed25519, sig);
+    try verifyCertificateVerify(.server, cv, pub_key, &test_transcript_hash, &.{.ed25519});
+    cv_buf[cv.len - 1] ^= 1;
+    try testing.expectError(error.SignatureVerificationFailed,
+        verifyCertificateVerify(.server, cv, pub_key, &test_transcript_hash, &.{.ed25519}));
+}
 
-    const tampered = cv_buf[0..cv.len];
-    tampered[tampered.len - 1] ^= 1;
+test "verifyCertificateVerify: Ed25519 accepts valid server and client signatures" {
+    var cert_buf: [1024]u8 = undefined;
+    const pub_key = try parse(buildCertMsg(&cert_buf, ed25519CertDer()), testPolicy(.{
+        .insecure_no_chain_anchor = true,
+        .now_sec = 1_796_300_000,
+    }));
+    var server_buf: [128]u8 = undefined;
+    const server_cv = buildEd25519CvMsg(&server_buf, .server, &test_transcript_hash);
+    try verifyCertificateVerify(.server, server_cv, pub_key, &test_transcript_hash, null);
+
+    var client_buf: [128]u8 = undefined;
+    const client_cv = buildEd25519CvMsg(&client_buf, .client, &test_transcript_hash);
+    try verifyCertificateVerify(.client, client_cv, pub_key, &test_transcript_hash, null);
+}
+
+// RFC 8446 §4.4.3 — Ed25519 rejects tampering, the wrong role or key, and
+// malformed key/signature lengths without accepting a prefix.
+test "verifyCertificateVerify: Ed25519 rejects tampering and malformed inputs" {
+    var cert_buf: [1024]u8 = undefined;
+    const pub_key = try parse(buildCertMsg(&cert_buf, ed25519CertDer()), testPolicy(.{
+        .insecure_no_chain_anchor = true,
+        .now_sec = 1_796_300_000,
+    }));
+    var cv_buf: [128]u8 = undefined;
+    const cv = buildEd25519CvMsg(&cv_buf, .server, &test_transcript_hash);
     try testing.expectError(
         error.SignatureVerificationFailed,
-        verifyServerSignatureWithSchemes(tampered, pub_key, &test_transcript_hash, &.{.ed25519}),
+        verifyCertificateVerify(.client, cv, pub_key, &test_transcript_hash, null),
+    );
+
+    cv_buf[cv.len - 1] ^= 1;
+    try testing.expectError(
+        error.SignatureVerificationFailed,
+        verifyCertificateVerify(.server, cv, pub_key, &test_transcript_hash, null),
+    );
+    cv_buf[cv.len - 1] ^= 1;
+    const other = try Ed25519.KeyPair.generateDeterministic(@splat(0x42));
+    try testing.expectError(
+        error.SignatureVerificationFailed,
+        verifyCertificateVerify(
+            .server,
+            cv,
+            &other.public_key.toBytes(),
+            &test_transcript_hash,
+            null,
+        ),
+    );
+
+    var truncated_buf: [128]u8 = undefined;
+    const truncated = try encodeCertificateVerify(&truncated_buf, .ed25519, cv[8 .. cv.len - 1]);
+    try testing.expectError(
+        error.InvalidEncoding,
+        verifyCertificateVerify(.server, truncated, pub_key, &test_transcript_hash, null),
+    );
+    try testing.expectError(
+        error.InvalidEncoding,
+        verifyCertificateVerify(.server, truncated, pub_key[0..31], &test_transcript_hash, null),
     );
 }
 
-// RFC 8446 §4.2.3 — rsa_pss_rsae_sha256 uses RSASSA-PSS with SHA-256,
-// MGF1(SHA-256), and salt length equal to the digest length.
-test "verifySignature: valid RSA-PSS SHA-256 signature" {
+test "verifyCertificateVerify: valid ECDSA P-256 signature" {
+    var cert_buf: [1024]u8 = undefined;
+    const pub_key = try parse(buildCertMsg(&cert_buf, fixtureCertDer()), testPolicy(.{
+        .insecure_no_chain_anchor = true,
+    }));
+    var cv_buf: [512]u8 = undefined;
+    try verifyCertificateVerify(
+        .server,
+        buildCvMsg(&cv_buf, fixtureCvSig()),
+        pub_key,
+        &test_transcript_hash,
+        null,
+    );
+}
+
+// RFC 8446 §4.4.3 and RFC 8032 §5.1.7 — Ed25519 CertificateVerify signs the
+// context octets plus transcript hash directly. The production native backend
+// advertises the scheme; the libcrypto backends do not, so the case skips
+// there rather than asserting a capability they deliberately omit.
+
+test "verifyCertificateVerify: valid RSA-PSS SHA-256 signature" {
     var cert_buf: [2048]u8 = undefined;
     const pub_key = try parse(buildCertMsg(&cert_buf, fixtureRsaPssCertDer()), testPolicy(.{
         .insecure_no_chain_anchor = true,
@@ -2832,12 +3015,12 @@ test "verifySignature: valid RSA-PSS SHA-256 signature" {
         .rsa_pss_rsae_sha256,
         fixtureRsaPssCvSig(),
     );
-    try verifyServerSignature(cv, pub_key, &test_transcript_hash);
+    try verifyCertificateVerify(.server, cv, pub_key, &test_transcript_hash, null);
 }
 
 // RFC 8446 §4.2.3 — RSA-PSS CertificateVerify salt length is the hash output
 // length, not an arbitrary PSS salt length accepted by generic RSA-PSS.
-test "verifySignature: rejects RSA-PSS signature with wrong salt length" {
+test "verifyCertificateVerify: rejects RSA-PSS signature with wrong salt length" {
     var cert_buf: [2048]u8 = undefined;
     const pub_key = try parse(buildCertMsg(&cert_buf, fixtureRsaPssCertDer()), testPolicy(.{
         .insecure_no_chain_anchor = true,
@@ -2850,11 +3033,11 @@ test "verifySignature: rejects RSA-PSS signature with wrong salt length" {
     );
     try testing.expectError(
         error.SignatureVerificationFailed,
-        verifyServerSignature(cv, pub_key, &test_transcript_hash),
+        verifyCertificateVerify(.server, cv, pub_key, &test_transcript_hash, null),
     );
 }
 
-test "verifySignature: wrong transcript hash" {
+test "verifyCertificateVerify: wrong transcript hash" {
     var cert_buf: [1024]u8 = undefined;
     const pub_key = try parse(buildCertMsg(&cert_buf, fixtureCertDer()), testPolicy(.{
         .insecure_no_chain_anchor = true,
@@ -2863,13 +3046,19 @@ test "verifySignature: wrong transcript hash" {
     const bad_hash: [32]u8 = @splat(0);
     try testing.expectError(
         error.SignatureVerificationFailed,
-        verifyServerSignature(buildCvMsg(&cv_buf, fixtureCvSig()), pub_key, &bad_hash),
+        verifyCertificateVerify(
+            .server,
+            buildCvMsg(&cv_buf, fixtureCvSig()),
+            pub_key,
+            &bad_hash,
+            null,
+        ),
     );
 }
 
 // RFC 8446 §4.4.3 — CertificateVerify must use a scheme from the client's
 // signature_algorithms extension, not just any scheme tls globally supports.
-test "verifySignature: rejects scheme absent from offered list" {
+test "verifyCertificateVerify: rejects scheme absent from offered list" {
     var cert_buf: [1024]u8 = undefined;
     const pub_key = try parse(buildCertMsg(&cert_buf, fixtureCertDer()), testPolicy(.{
         .insecure_no_chain_anchor = true,
@@ -2878,7 +3067,8 @@ test "verifySignature: rejects scheme absent from offered list" {
     const offered = [_]SignatureScheme{.rsa_pss_rsae_sha256};
     try testing.expectError(
         error.UnsupportedSignatureScheme,
-        verifyServerSignatureWithSchemes(
+        verifyCertificateVerify(
+            .server,
             buildCvMsg(&cv_buf, fixtureCvSig()),
             pub_key,
             &test_transcript_hash,
@@ -2891,7 +3081,7 @@ test "verifySignature: rejects scheme absent from offered list" {
 // server's CertificateRequest signature_algorithms is rejected with
 // UnsupportedSignatureScheme (maps to illegal_parameter). This is the
 // defensive guard the server uses against malicious client CVs.
-test "verifySignature: client CV rejects scheme absent from offered list" {
+test "verifyCertificateVerify: client CV rejects scheme absent from offered list" {
     var cert_buf: [1024]u8 = undefined;
     const pub_key = try parse(buildCertMsg(&cert_buf, fixtureCertDer()), testPolicy(.{
         .insecure_no_chain_anchor = true,
@@ -2900,7 +3090,8 @@ test "verifySignature: client CV rejects scheme absent from offered list" {
     const offered = [_]SignatureScheme{.rsa_pss_rsae_sha256};
     try testing.expectError(
         error.UnsupportedSignatureScheme,
-        verifyClientSignatureWithSchemes(
+        verifyCertificateVerify(
+            .client,
             buildCvMsg(&cv_buf, fixtureCvSig()),
             pub_key,
             &test_transcript_hash,
@@ -2915,27 +3106,27 @@ test "verifySignature: client CV rejects scheme absent from offered list" {
 // loader must reject the degenerate key before the public operation runs,
 // failing closed with InvalidEncoding. The 1024-bit odd modulus satisfies the
 // loader's size policy, so the exponent check alone is what rejects this key.
-test "verifySignature: rejects RSA leaf key with exponent 1" {
+test "verifyCertificateVerify: rejects RSA leaf key with exponent 1" {
     // RSAPublicKey (PKCS#1, RFC 8017 §A.1.1): n = 2^1023 + 1, e = 1.
     const e1_pub_key = stdx.fmt.comptimeHex(
-        "308187" ++ "02818100" ++ "80" ++ compat.repeatString("00", 126) ++ "01" ++ "020101",
+        "308187" ++ "02818100" ++ "80" ++ @as([252]u8, @splat('0')) ++ "01" ++ "020101",
     );
     const sig: [128]u8 = @splat(0x42);
     var cv_buf: [512]u8 = undefined;
     const cv = try encodeCertificateVerify(&cv_buf, .rsa_pss_rsae_sha256, &sig);
     try testing.expectError(
         error.InvalidEncoding,
-        verifyServerSignature(cv, &e1_pub_key, &test_transcript_hash),
+        verifyCertificateVerify(.server, cv, &e1_pub_key, &test_transcript_hash, null),
     );
     try testing.expectError(
         error.InvalidEncoding,
-        verifyClientSignature(cv, &e1_pub_key, &test_transcript_hash),
+        verifyCertificateVerify(.client, cv, &e1_pub_key, &test_transcript_hash, null),
     );
 }
 
 // RFC 8446 §4.4.3 — RSASSA-PKCS1-v1_5 schemes are certificate-signature-only
 // in TLS 1.3 and must not be accepted for CertificateVerify.
-test "verifySignature: rejects RSA PKCS1 CertificateVerify scheme" {
+test "verifyCertificateVerify: rejects RSA PKCS1 CertificateVerify scheme" {
     var cert_buf: [1024]u8 = undefined;
     const pub_key = try parse(buildCertMsg(&cert_buf, fixtureCertDer()), testPolicy(.{
         .insecure_no_chain_anchor = true,
@@ -2944,13 +3135,13 @@ test "verifySignature: rejects RSA PKCS1 CertificateVerify scheme" {
     const cv = try encodeCertificateVerify(&cv_buf, .rsa_pkcs1_sha256, fixtureCvSig());
     try testing.expectError(
         error.UnsupportedSignatureScheme,
-        verifyServerSignature(cv, pub_key, &test_transcript_hash),
+        verifyCertificateVerify(.server, cv, pub_key, &test_transcript_hash, null),
     );
 }
 
 // RFC 8446 §4.2.3, §4.4.3 — the CertificateVerify scheme must be compatible
 // with the certificate public key parameters.
-test "verifySignature: rejects certificate key and scheme mismatch" {
+test "verifyCertificateVerify: rejects certificate key and scheme mismatch" {
     var cert_buf: [1024]u8 = undefined;
     const pub_key = try parse(buildCertMsg(&cert_buf, fixtureCertDer()), testPolicy(.{
         .insecure_no_chain_anchor = true,
@@ -2959,12 +3150,12 @@ test "verifySignature: rejects certificate key and scheme mismatch" {
     const cv = try encodeCertificateVerify(&cv_buf, .ecdsa_secp384r1_sha384, fixtureCvSig());
     try testing.expectError(
         error.InvalidEncoding,
-        verifyServerSignature(cv, pub_key, &test_transcript_hash),
+        verifyCertificateVerify(.server, cv, pub_key, &test_transcript_hash, null),
     );
 }
 
 // RFC 8446 §4.4.3 — CertificateVerify context string binds the endpoint role.
-test "verifySignature: server signature is not valid for client context" {
+test "verifyCertificateVerify: server signature is not valid for client context" {
     var cert_buf: [1024]u8 = undefined;
     const pub_key = try parse(buildCertMsg(&cert_buf, fixtureCertDer()), testPolicy(.{
         .insecure_no_chain_anchor = true,
@@ -2972,11 +3163,17 @@ test "verifySignature: server signature is not valid for client context" {
     var cv_buf: [512]u8 = undefined;
     try testing.expectError(
         error.SignatureVerificationFailed,
-        verifyClientSignature(buildCvMsg(&cv_buf, fixtureCvSig()), pub_key, &test_transcript_hash),
+        verifyCertificateVerify(
+            .client,
+            buildCvMsg(&cv_buf, fixtureCvSig()),
+            pub_key,
+            &test_transcript_hash,
+            null,
+        ),
     );
 }
 
-test "verifySignature: wrong handshake type" {
+test "verifyCertificateVerify: wrong handshake type" {
     var cert_buf: [1024]u8 = undefined;
     const pub_key = try parse(buildCertMsg(&cert_buf, fixtureCertDer()), testPolicy(.{
         .insecure_no_chain_anchor = true,
@@ -2986,7 +3183,7 @@ test "verifySignature: wrong handshake type" {
     cv_buf[0] = 0x01;
     try testing.expectError(
         error.InvalidHandshakeType,
-        verifyServerSignature(&cv_buf, pub_key, &test_transcript_hash),
+        verifyCertificateVerify(.server, &cv_buf, pub_key, &test_transcript_hash, null),
     );
 }
 
@@ -3133,7 +3330,7 @@ test "verifySignedContent: RSA key with a 1023-bit modulus is rejected" {
     // it. Every repo fixture and interop key is >= 2048 bits; the chain
     // verifier keeps its lower 512-bit floor for legacy issuers.
     const der = stdx.fmt.comptimeHex(rsaPubKeyDerHex(
-        "7f" ++ compat.repeatString("00", 126) ++ "01",
+        "7f" ++ @as([252]u8, @splat('0')) ++ "01",
         "0203010001",
     ));
     const sig: [128]u8 = @splat(0x42);
@@ -3196,14 +3393,14 @@ test "verifySignedContent: exponent-3 RSA key is accepted and fails on the signa
 // RFC 8017 §8.1.2 step 2c — when modBits ≡ 1 (mod 8), which for a full-width
 // modulus means a leading octet of 0x01, emLen is one less than the modulus
 // length and I2OSP must drop a zero octet. The modulus is the peer's choice, so
-// without that a 2041-bit leaf key panics a Debug or ReleaseSafe build from the
+// without that a 2041-bit leaf key panics a debug or safe build from the
 // network.
 test "verifySignedContent: RSA-PSS rejects a short-leading-octet modulus without panicking" {
     // 256-byte odd modulus with a 0x01 leading octet: 2041 bits, which clears
     // the 1024-bit floor. The signature leads with 0x00 so the public
     // operation yields an integer below the modulus and reaches EMSA-PSS.
     const der = stdx.fmt.comptimeHex(rsaPubKeyDerHex(
-        "01" ++ compat.repeatString("00", 254) ++ "01",
+        "01" ++ @as([508]u8, @splat('0')) ++ "01",
         "0203010001",
     ));
     var sig: [256]u8 = @splat(0x42);
@@ -3349,8 +3546,8 @@ test "fuzz: parse handles arbitrary input" {
 // handles arbitrary input` target above.
 //
 // Every full handshake takes a peer-chosen key, scheme, signature, and
-// transcript hash through `verifyServerSignature` or `verifyClientSignature`,
-// so all four are fuzz
+// transcript hash through `verifyCertificateVerify` for both roles, so all
+// four are fuzz
 // dimensions and a mutation in one leaves the framing of the others intact:
 //
 //   byte 0     scheme tag, indexing `fuzz_verify_schemes`
@@ -3369,12 +3566,14 @@ const fuzz_verify_schemes = [_]SignatureScheme{
     .rsa_pss_rsae_sha384,
     .rsa_pss_rsae_sha512,
     .ed25519,
+    .mldsa44,
+    .mldsa65,
+    .mldsa87,
 };
 
 /// Largest signature the target frames into a CertificateVerify message. The
-/// widest signature any accepted scheme produces is a 512-octet RSA-4096 PSS
-/// signature; anything longer is past every key the verifier takes.
-const fuzz_verify_sig_max = 1024;
+/// widest signature any accepted scheme produces is ML-DSA-87's 4,627 octets.
+const fuzz_verify_sig_max = mldsa.ParameterSet.max_signature_len;
 const fuzz_verify_header_len = 5;
 /// The CertificateVerify frame `certificateVerifyEncodedLen` reports for a
 /// signature of `fuzz_verify_sig_max` octets.
@@ -3437,8 +3636,10 @@ fn fuzzVerifyCertificateVerify(_: void, input: []const u8) anyerror!void {
     // neither role panics on any of the four fuzzed fields. One invariant does
     // hold — RFC 8446 §4.4.3 puts a different context string in front of each
     // role's signed content, so one signature cannot satisfy both.
-    const as_server = verifyServerSignature(cv, fields.pub_key, fields.transcript_hash);
-    const as_client = verifyClientSignature(cv, fields.pub_key, fields.transcript_hash);
+    const as_server =
+        verifyCertificateVerify(.server, cv, fields.pub_key, fields.transcript_hash, null);
+    const as_client =
+        verifyCertificateVerify(.client, cv, fields.pub_key, fields.transcript_hash, null);
     const server_ok = if (as_server) |_| true else |_| false;
     const client_ok = if (as_client) |_| true else |_| false;
     assert(!(server_ok and client_ok));
@@ -3450,7 +3651,7 @@ fn verifyFuzzSeed(input: []const u8) VerifyError!void {
     const fields = decodeFuzzVerifyInput(input) orelse return error.UnexpectedEof;
     var cv_buf: [fuzz_verify_frame_max]u8 = undefined;
     const cv = encodeCertificateVerify(&cv_buf, fields.scheme, fields.sig) catch unreachable;
-    return verifyServerSignature(cv, fields.pub_key, fields.transcript_hash);
+    return verifyCertificateVerify(.server, cv, fields.pub_key, fields.transcript_hash, null);
 }
 
 // RFC 8446 §4.4.3 — the CertificateVerify verifier must reject arbitrary
@@ -3463,12 +3664,19 @@ fn verifyFuzzSeed(input: []const u8) VerifyError!void {
 test "fuzz: CertificateVerify verification only with well-formed messages" {
     var cert_buf: [2048]u8 = undefined;
     var rsa_cert_buf: [2048]u8 = undefined;
+    var ed_cert_buf: [1024]u8 = undefined;
     const p256_pub = try parse(buildCertMsg(&cert_buf, fixtureCertDer()), testPolicy(.{
         .insecure_no_chain_anchor = true,
     }));
     const rsa_pub = try parse(buildCertMsg(&rsa_cert_buf, fixtureRsaPssCertDer()), testPolicy(.{
         .insecure_no_chain_anchor = true,
     }));
+    const ed_pub = try parse(buildCertMsg(&ed_cert_buf, ed25519CertDer()), testPolicy(.{
+        .insecure_no_chain_anchor = true,
+        .now_sec = 1_796_300_000,
+    }));
+    var ed_cv_buf: [128]u8 = undefined;
+    const ed_cv = buildEd25519CvMsg(&ed_cv_buf, .server, &test_transcript_hash);
 
     const cv_sig = fixtureCvSig();
     const rsa_sig = fixtureRsaPssCvSig();
@@ -3485,15 +3693,15 @@ test "fuzz: CertificateVerify verification only with well-formed messages" {
     // EMSA-PSS-VERIFY's emLen is one octet shorter than the modulus (#183).
     // The signature below the modulus is what keeps the RSA operation running
     // far enough to reach that slice: the fixture signature starts above n.
-    const mod_2041_hex = comptime "01" ++ compat.repeatString("ff", 255);
+    const mod_2041_hex = comptime "01" ++ @as([510]u8, @splat('f'));
     const short_emlen_key = stdx.fmt.comptimeHex(rsaPubKeyDerHex(mod_2041_hex, "0203010001"));
     var short_emlen_sig: [256]u8 = @splat(0);
     @memcpy(short_emlen_sig[1..], rsa_sig[1..]);
     var off_curve_key: [65]u8 = @splat(0);
     off_curve_key[0] = 0x04;
 
-    var seed_buf: [8][1200]u8 = undefined;
-    var corpus: [8][]const u8 = undefined;
+    var seed_buf: [9][1200]u8 = undefined;
+    var corpus: [9][]const u8 = undefined;
     const Seed = struct {
         scheme: SignatureScheme,
         pub_key: []const u8,
@@ -3512,6 +3720,7 @@ test "fuzz: CertificateVerify verification only with well-formed messages" {
         .{ .scheme = .rsa_pss_rsae_sha256, .pub_key = &exponent_one_key, .sig = rsa_sig },
         .{ .scheme = .rsa_pss_rsae_sha256, .pub_key = &short_emlen_key, .sig = &short_emlen_sig },
         .{ .scheme = .ecdsa_secp256r1_sha256, .pub_key = &off_curve_key, .sig = cv_sig },
+        .{ .scheme = .ed25519, .pub_key = ed_pub, .sig = ed_cv[8..] },
     };
     for (seeds, &seed_buf, &corpus) |seed, *buf, *corpus_entry| {
         corpus_entry.* = encodeFuzzVerifyInput(
@@ -3533,6 +3742,7 @@ test "fuzz: CertificateVerify verification only with well-formed messages" {
     try testing.expectError(error.InvalidEncoding, verifyFuzzSeed(corpus[5]));
     try testing.expectError(error.SignatureVerificationFailed, verifyFuzzSeed(corpus[6]));
     try testing.expectError(error.InvalidEncoding, verifyFuzzSeed(corpus[7]));
+    try verifyFuzzSeed(corpus[8]);
 
     try fuzz_compat.fuzzBytes(fuzzVerifyCertificateVerify, {}, .{ .corpus = &corpus });
 }

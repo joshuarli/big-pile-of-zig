@@ -44,6 +44,8 @@ pub const Options = struct {
     max_items: usize = 1_000_000,
     max_events: usize = 4_000_000,
     input_limit: usize = 64 * 1024 * 1024,
+    /// Report syntax and consumed-byte positions expected by XSH codec streams.
+    xsh_stream_diagnostics: bool = false,
 };
 
 /// One token handed to a `Sink`. Strings are borrowed from the reader's

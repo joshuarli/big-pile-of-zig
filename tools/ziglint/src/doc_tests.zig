@@ -5,10 +5,13 @@
 //!
 //! Code blocks with `// expect: Z001` comments should trigger that rule.
 //! Code blocks without expect comments should produce no diagnostics.
-const build_options = @import("build_options");
 
 const std = @import("std");
-const meta_compat = @import("meta_compat.zig");
+const build_options = @import("build_options");
+const testing = std.testing;
+const Allocator = std.mem.Allocator;
+const print = std.debug.print;
+const stdx = @import("stdx");
 const Linter = @import("Linter.zig");
 const ModuleGraph = @import("ModuleGraph.zig");
 const TypeResolver = @import("TypeResolver.zig");
@@ -28,7 +31,7 @@ const ParsedDoc = struct {
 };
 
 /// Parses a markdown file and extracts code blocks with their expectations.
-fn parseMarkdown(allocator: std.mem.Allocator, content: []const u8) !ParsedDoc {
+fn parseMarkdown(allocator: Allocator, content: []const u8) !ParsedDoc {
     var tests: std.ArrayList(DocTest) = .empty;
     var rule: ?rules.Rule = null;
 
@@ -40,7 +43,7 @@ fn parseMarkdown(allocator: std.mem.Allocator, content: []const u8) !ParsedDoc {
             while (lines.next()) |line| {
                 if (std.mem.startsWith(u8, line, "rule: ")) {
                     const rule_code = line[6..];
-                    rule = std.meta.stringToEnum(rules.Rule, rule_code);
+                    rule = stdx.enums.stringToEnum(rules.Rule, rule_code);
                 }
             }
         }
@@ -71,7 +74,7 @@ fn parseMarkdown(allocator: std.mem.Allocator, content: []const u8) !ParsedDoc {
                     var expects = std.mem.splitSequence(u8, expect_str, ",");
                     while (expects.next()) |e| {
                         const trimmed = std.mem.trim(u8, e, " ");
-                        if (std.meta.stringToEnum(rules.Rule, trimmed)) |r| {
+                        if (stdx.enums.stringToEnum(rules.Rule, trimmed)) |r| {
                             try expected.append(allocator, r);
                         }
                     }
@@ -105,19 +108,19 @@ fn parseMarkdown(allocator: std.mem.Allocator, content: []const u8) !ParsedDoc {
     };
 }
 
-fn runDocTest(allocator: std.mem.Allocator, doc_path: []const u8, doc_test: DocTest, tmp_dir: *std.testing.TmpDir) !void {
+fn runDocTest(allocator: Allocator, doc_path: []const u8, doc_test: DocTest, tmp_dir: *testing.TmpDir) !void {
     // Linter expects sentinel-terminated source
     const source = try allocator.allocSentinel(u8, doc_test.code.len, 0);
     defer allocator.free(source);
     @memcpy(source, doc_test.code);
 
     // Write to temp file for semantic analysis
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "doc_test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "doc_test.zig", allocator);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "doc_test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "doc_test.zig", allocator);
     defer allocator.free(path);
 
     // Try to create ModuleGraph for semantic analysis (may fail for invalid code)
-    var graph: ?ModuleGraph = ModuleGraph.init(allocator, std.testing.io, path, null) catch null;
+    var graph: ?ModuleGraph = ModuleGraph.init(allocator, testing.io, path, null) catch null;
     defer if (graph) |*g| g.deinit();
 
     var resolver: ?TypeResolver = if (graph) |*g| TypeResolver.init(allocator, g) else null;
@@ -134,12 +137,12 @@ fn runDocTest(allocator: std.mem.Allocator, doc_path: []const u8, doc_test: DocT
     for (doc_test.expected_rules) |expected_rule| {
         const count = linter.diagnosticCount(expected_rule);
         if (count == 0) {
-            std.debug.print("\n{s}:{d}: expected {s} but got no diagnostic\n", .{
+            print("\n{s}:{d}: expected {s} but got no diagnostic\n", .{
                 doc_path,
                 doc_test.line_in_doc,
                 expected_rule.code(),
             });
-            std.debug.print("Code:\n{s}\n", .{doc_test.code});
+            print("Code:\n{s}\n", .{doc_test.code});
             return error.MissingExpectedDiagnostic;
         }
     }
@@ -148,34 +151,35 @@ fn runDocTest(allocator: std.mem.Allocator, doc_path: []const u8, doc_test: DocT
     if (doc_test.expected_rules.len == 0) {
         const total = linter.diagnostics.items.len;
         if (total > 0) {
-            std.debug.print("\n{s}:{d}: expected no diagnostics but got {d}\n", .{
+            print("\n{s}:{d}: expected no diagnostics but got {d}\n", .{
                 doc_path,
                 doc_test.line_in_doc,
                 total,
             });
-            std.debug.print("Code:\n{s}\n", .{doc_test.code});
+            print("Code:\n{s}\n", .{doc_test.code});
             for (linter.diagnostics.items) |d| {
-                std.debug.print("  - {s}: {s}\n", .{ d.rule.code(), d.context });
+                print("  - {s}: {s}\n", .{ d.rule.code(), d.context });
             }
             return error.UnexpectedDiagnostic;
         }
     }
 
     if (doc_test.compile_probe) |probe| {
-        const compile_source = try allocator.print(\\{s}
+        const compile_source = try allocator.print(
+            \\{s}
             \\
             \\comptime {{
             \\    {s}
             \\}}
         , .{ doc_test.code, probe });
         defer allocator.free(compile_source);
-        try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "doc_test.zig", .data = compile_source });
+        try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "doc_test.zig", .data = compile_source });
 
-        try tmp_dir.dir.createDirPath(std.testing.io, "zig-cache");
-        const cache_path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "zig-cache", allocator);
+        try tmp_dir.dir.createDirPath(testing.io, "zig-cache");
+        const cache_path = try tmp_dir.dir.realPathFileAlloc(testing.io, "zig-cache", allocator);
         defer allocator.free(cache_path);
 
-        const result = try std.process.run(allocator, std.testing.io, .{
+        const result = try std.process.run(allocator, testing.io, .{
             .argv = &.{ build_options.zig_exe, "test", path, "--cache-dir", cache_path },
             .stderr_limit = .limited(1024 * 1024),
             .stdout_limit = .limited(1024 * 1024),
@@ -188,52 +192,53 @@ fn runDocTest(allocator: std.mem.Allocator, doc_path: []const u8, doc_test: DocT
             else => false,
         };
         if (!compiled) {
-            std.debug.print("\n{s}:{d}: documented replacement does not compile\n", .{
+            print("\n{s}:{d}: documented replacement does not compile\n", .{
                 doc_path,
                 doc_test.line_in_doc,
             });
-            std.debug.print("Compiler output:\n{s}{s}\n", .{ result.stdout, result.stderr });
+            print("Compiler output:\n{s}{s}\n", .{ result.stdout, result.stderr });
             return error.DocumentedReplacementDoesNotCompile;
         }
     }
 }
 
-pub fn runAllDocTests(allocator: std.mem.Allocator) !void {
+pub fn runAllDocTests(allocator: Allocator) !void {
     // Create temp directory for semantic analysis
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
     // Docs are embedded at compile time, so a rule without a doc file fails the
     // build and no doc can be skipped at test time.
-    inline for (meta_compat.enumFields(rules.Rule)) |field| {
-        const doc = try parseMarkdown(allocator, rule_docs.get(field.name));
+    const info = @typeInfo(rules.Rule).@"enum";
+    inline for (info.field_names) |name| {
+        const doc = try parseMarkdown(allocator, rule_docs.get(name));
         defer {
             for (doc.tests) |t| allocator.free(t.expected_rules);
             allocator.free(doc.tests);
         }
 
         for (doc.tests) |doc_test| {
-            try runDocTest(allocator, rule_docs.path(field.name), doc_test, &tmp_dir);
+            try runDocTest(allocator, rule_docs.path(name), doc_test, &tmp_dir);
         }
     }
 }
 
 test "parse compile test probe" {
-    const doc = try parseMarkdown(std.testing.allocator,
+    const doc = try parseMarkdown(testing.allocator,
         \\```zig
         \\fn example() void {}
         \\```
         \\<!-- compile-test: example(); -->
     );
     defer {
-        for (doc.tests) |doc_test| std.testing.allocator.free(doc_test.expected_rules);
-        std.testing.allocator.free(doc.tests);
+        for (doc.tests) |doc_test| testing.allocator.free(doc_test.expected_rules);
+        testing.allocator.free(doc.tests);
     }
 
-    try std.testing.expectEqual(1, doc.tests.len);
-    try std.testing.expectEqualStrings("example();", doc.tests[0].compile_probe.?);
+    try testing.expectEqual(1, doc.tests.len);
+    try testing.expectEqualStrings("example();", doc.tests[0].compile_probe.?);
 }
 
 test "doc tests" {
-    try runAllDocTests(std.testing.allocator);
+    try runAllDocTests(testing.allocator);
 }

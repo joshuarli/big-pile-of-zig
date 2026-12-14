@@ -168,7 +168,7 @@ const Window = struct {
             @memcpy(dst[2..][0..w], s);
             for (0..2) |i| {
                 dst[1 - i] = s[mirror(-1 - @as(isize, @intCast(i)), w)];
-                dst[2 + w + i] = s[mirror(@as(isize, @intCast(w + i)), w)];
+                dst[2 + w + i] = s[mirror(@intCast(w + i), w)];
             }
         }
     }

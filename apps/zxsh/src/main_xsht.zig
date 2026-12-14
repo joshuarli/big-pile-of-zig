@@ -16,6 +16,8 @@ const zio = @import("zio");
 const cli = @import("cli.zig");
 const handler_tools = @import("handler_tools.zig");
 const process = @import("process");
+const Root = @import("rootfs").Root;
+const Walk = @import("walk").xsh.Walker;
 const test_select = @import("test_select.zig");
 const xsht_annotate = @import("xsht_annotate.zig");
 const Discovery = @import("xsht_discovery.zig").Discovery;
@@ -303,7 +305,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
                 std.mem.sort([]const u8, files.items, {}, pathLessThan);
             }
         } else |cause| switch (cause) {
-            error.FileNotFound => discoverTests(arena, io, &files) catch |failure| {
+            error.FileNotFound => discoverTests(gpa, arena, io, &files) catch |failure| {
                 try err.interface.print("xsht: cannot discover tests: {s}\n", .{@errorName(failure)});
                 return 2;
             },
@@ -990,25 +992,48 @@ fn selectExact(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
     return null;
 }
 
-fn discoverTests(arena: std.mem.Allocator, io: std.Io, files: *std.ArrayList([]const u8)) !void {
-    const root = std.Io.Dir.cwd().openDir(io, "tests", .{ .iterate = true }) catch |err| switch (err) {
+fn discoverTests(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, files: *std.ArrayList([]const u8)) !void {
+    const cwd = std.Io.Dir.cwd();
+    const tests = cwd.statFile(io, "tests", .{}) catch |err| switch (err) {
         error.FileNotFound, error.NotDir => return,
         else => return err,
     };
-    defer root.close(io);
+    if (tests.kind != .directory) return;
 
-    var walker = try root.walk(arena);
-    defer walker.deinit();
-    while (try walker.next(io)) |entry| {
+    const absolute = try cwd.realPathFileAlloc(io, ".", arena);
+    var ancestor: []const u8 = absolute;
+    while (std.fs.path.dirname(ancestor)) |parent| {
+        const git = try std.fs.path.join(arena, &.{ ancestor, ".git" });
+        const jj = try std.fs.path.join(arena, &.{ ancestor, ".jj" });
+        if (try markerExists(cwd, io, git) or try markerExists(cwd, io, jj)) break;
+        ancestor = parent;
+    }
+    const cwd_relative = std.mem.trimStart(u8, absolute[ancestor.len..], "/");
+    const tests_path = try std.fs.path.join(arena, &.{ cwd_relative, "tests" });
+    const root = try Root.open(ancestor);
+    defer root.close();
+
+    var walker = try Walk.initSubtree(gpa, io, root, tests_path, .{ .skip_git_dir = false });
+    defer walker.deinit(gpa, io);
+    const prefix = if (cwd_relative.len == 0) 0 else cwd_relative.len + 1;
+    while (try walker.next(gpa, io)) |entry| {
         if (zxsh.eval.native_interrupt_signal.load(.acquire) != 0) return;
-        if (entry.kind != .file or !std.mem.eql(u8, std.fs.path.extension(entry.basename), ".xsh")) continue;
-        try files.append(arena, try std.fs.path.join(arena, &.{ "tests", entry.path }));
+        if (entry.kind != .file or !std.mem.eql(u8, std.fs.path.extension(entry.name), ".xsh")) continue;
+        try files.append(arena, try arena.dupe(u8, entry.path[prefix..]));
     }
     std.mem.sort([]const u8, files.items, {}, struct {
         fn lessThan(_: void, lhs: []const u8, rhs: []const u8) bool {
             return std.mem.lessThan(u8, lhs, rhs);
         }
     }.lessThan);
+}
+
+fn markerExists(dir: std.Io.Dir, io: std.Io, path: []const u8) !bool {
+    dir.access(io, path, .{}) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => return err,
+    };
+    return true;
 }
 
 /// Prepares each file and reports its diagnostics. Exit 1 for lint warnings,
@@ -1150,6 +1175,14 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
         };
         const stage: CheckStage, const source: zxsh.Source, const shown: []const zxsh.diag.Diagnostic = switch (prepared) {
             .rejected => |r| blk: {
+                if (tool == .lint) {
+                    for (r.diagnostics) |finding| {
+                        if (finding.severity == .err) break;
+                    } else {
+                        linted = true;
+                        break :blk .{ .lint, r.source, &.{} };
+                    }
+                }
                 status = 2;
                 if (r.hasUnsupported()) refused = true;
                 if (tool == .lint and handler_tools.migrationOnly(r.diagnostics)) {

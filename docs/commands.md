@@ -104,7 +104,7 @@ Formatting is deliberately not a required gate.
 compatible work fail. The unfiltered build includes the root cross-module
 tests. HTTP also provides filtered integration and end-to-end lanes.
 `test-unit -Dmodule=http` builds `libs/http/tests/h2_tls_mux.zig` as a standalone
-consumer of the exported `http`, `tls`, `tls_std` and `stdx` packages. It drives
+consumer of the exported `crypto`, `http`, `tls`, `tls_std` and `stdx` packages. It drives
 twenty concurrent streams, cancellation, a peer reset and a stalled reader over
 one h2 connection against an in-process loopback TLS server. It also builds
 `libs/http/tests/pool.zig`: scripted h1 connections prove sequential and
@@ -125,8 +125,8 @@ standalone exported-package consumer that makes an h2 request over TLS against
 an in-process loopback server on the zio runtime. It rejects unknown milestone
 arguments with exit 2. The gate archives committed `HEAD` into a temporary
 workspace outside the checkout, exports packages from that snapshot, copies
-only `http`, `stdx`, `tls` and `zio` plus a consumer-owned compiler, and runs
-the consumer twice with empty caches: once in place and once after relocating
+only `crypto`, `http`, `stdx`, `tls` and `zio` plus a consumer-owned compiler.
+It runs the consumer twice with empty caches: once in place and once after relocating
 the whole workspace. A macOS network sandbox denies egress except loopback,
 and a sentinel `PATH` fails any external fetch tool. Like `offline-check`, this
 network isolation is macOS-only: on a host without `sandbox-exec` the gate
@@ -215,9 +215,9 @@ staging checkpoints must publish nothing. Its one success line must appear once
 in each run. Unknown milestone arguments exit 2.
 `./scripts/gate.sh M3` (or `./zig build gate-m3`) runs the M3 gate with the
 same snapshot isolation, sandbox, sentinel and fresh/relocated cache proof. It
-copies the exported `archive`, `compress`, `digest`, `extract`, `fastmem`,
-`http`, `net`, `rootfs`, `shakedown`, `stdx`, `tls`, `trust` and `zio` packages,
-and restores `compress`'s private `donor/aegis` snapshot as in M2. The single
+copies the exported `archive`, `compress`, `crypto`, `digest`, `extract`,
+`fastmem`, `http`, `net`, `rootfs`, `shakedown`, `stdx`, `tls`, `trust` and `zio`
+packages, then restores `compress`'s private `donor/aegis` snapshot as in M2. The single
 consumer under `tests/gates/M3/downloader` drives one zio runtime and one
 threaded I/O runtime: a loopback UDP fixture answers an A query through `net`'s
 bounded runtime while a second name proves a shared deadline times out and a
@@ -291,15 +291,23 @@ It builds that XSH in `.work/tmp/xsh-oracle/rev-TARGET` from `$XSH_REPO`
 (default `~/repos/laputa-systems/xsh`).
 
 For a lane install, run these commands from the repository root. The install
-and progress gate build `zxsh`, `zxsht`, and `xsh-test-helper` together.
+enables the same account-file fixtures as the parity and progress gates.
+These gates build `zxsh`, `zxsht`, and `xsh-test-helper` together.
 Native tests find the helper beside the interpreter. Keep the
 cache, target and optimization options the same across commands.
 
 ```sh
-./zig build zxsh-build --prefix .work/tmp/zxsh-build
+./zig build zxsh-build -Dzxsh-native-tests=true --prefix .work/tmp/zxsh-build
 python3 -I scripts/zxsh-parity.py --candidate .work/tmp/zxsh-build/bin/zxsh
 ./zig build zxsh-progress
 ```
+
+Ordinary installs default to production account paths. The lane flag enables
+`applet.test_host()` and permits `XSH_PASSWD_FILE`, `XSH_GROUP_FILE`, and
+`XSH_SHADOW_FILE` fixture paths for the account applets.
+
+For parity runs in an isolated worktree, pass `--run-root "$TMPDIR"` to
+stage test executions inside that worktree.
 
 Run the app suite with `(cd apps/zxsh && ../../zig build test --summary all)`.
 The macOS arm64 profile measured about one minute of test execution.
@@ -394,13 +402,16 @@ parser is resolved by per-algorithm validation frames;
 parser suite in Debug and ReleaseSafe, and the M4 consumer also runs in both
 modes.
 
-The TLS 1.2 interop tests require owned Python 3.15 with Rustls on `PATH` as
-`python3.15`; set `TLS_INTEROP_PYTHON` to its executable when needed. Linux
+Before the first full `test-unit` run from a fresh checkout, run
+`./scripts/fetch-rustls-python.sh` to provision the locked Rustls Python 3.15
+peer. The tests resolve the cached launcher; set `TLS_INTEROP_PYTHON` to an
+explicit Rustls Python executable only when needed. Linux
 container qualification mounts this Python read-only; set `BPOZ_LINUX_PYTHON_ROOT`
 to the target Linux installation for cross-architecture runs. The M3 downloader
 uses the same interpreter. OpenSSL reference tests require an executable that
 supports the tested TLS 1.3 suites and groups, plus the development libraries
-located by `pkg-config`.
+located by `pkg-config`. The ML-DSA-65 interop tests report a skip when the
+OpenSSL peer does not advertise the TLS signature scheme.
 
 `test-unit -Dmodule=csv` also replays the recorded `tests/xsh-contract/csv`
 cases against `libs/csv`'s streaming API.
@@ -476,6 +487,14 @@ macOS arm64 (Darwin 27.2.0), Zig 0.17.1 from the bundled `zig-aarch64-macos` arc
 | --- | --- | --- | --- |
 | Corpus replay | `./zig build fuzz -Dmodule=http --summary all` | None | 600 tests passed |
 | Mutation | `./zig build fuzz -Dmodule=http -Doptimize=ReleaseSafe --fuzz=10K --summary all` | 10,000 iterations | Corpus passed. Mutation found an HTTP/3 frame model mismatch (expected 54, found 42). The build summary still printed success. |
+
+The mutation failure was the frame model, not the parser: `parse` permits
+bytes after one frame and the model required the frame to end the input. The
+model now accepts trailing input, and unit tests pin trailing bytes after DATA
+and after an extension frame. The pinned compiler can still report a successful
+build after a mutation failure (laputa-systems/zig-build#13): inspect the
+mutation output for failures as well as the exit status until its fuzz runner
+is fixed.
 
 ## XSH behavior oracle
 

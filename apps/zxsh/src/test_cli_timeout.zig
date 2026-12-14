@@ -245,7 +245,7 @@ test "zxsht still rejects a file zxsh refuses as unsupported" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
-    const output = try runFixture(arena, tmp.dir, "test refused { |ctx|\n  let plan = process.command_argv(\"true\", [\"true\"], detach: true)\n}\n", .{
+    const output = try runFixture(arena, tmp.dir, "test refused { |ctx|\n  let plan = process.command_argv(\"true\", [\"true\"], accept: [0])\n}\n", .{
         .watchdog = .fromSeconds(3),
         .status = 2,
     });
@@ -320,6 +320,32 @@ test "native parity ends a FIFO write when a spawned child refuses its script" {
     const reader = try std.json.parseFromSliceLeaky(CaseOutcome, arena, rows.next().?, .{});
     try testing.expectEqualDeep(CaseOutcome{ .case_id = "fixture.xsh::refused_reader", .outcome = "failed", .detail = "err[zxsh.unsupported]: this regex pattern is not supported by zxsh yet\n" }, reader);
     try testing.expectEqualStrings("", rows.rest());
+}
+
+test "native parity ends a polling sleep when a spawned child refuses its script" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\test refused_writer { |ctx|
+        \\  test.timeout(ctx, 10s)
+        \\  let script = test.temp_file(ctx, contents: b"let report = rx\"(?i)a{100001}\"\n")?
+        \\  let log = fp"{ctx.temp_root}/err"
+        \\  let child = spawn process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, script], ctx.temp_root, {}, b"", log, log)?
+        \\  while ! fp"{ctx.temp_root}/never".exists()? {
+        \\    time.sleep(100ms)
+        \\  }
+        \\  p"continued-after-refusal".write("unexpected")
+        \\}
+        \\
+    ;
+    _ = try runFixture(arena, tmp.dir, source, .{ .watchdog = .fromSeconds(20), .stop_on_refusal = true });
+    try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "continued-after-refusal", .{}));
+    try expectOutcomes(arena, tmp.dir, &.{
+        .{ .case_id = "fixture.xsh::refused_writer", .outcome = "failed", .detail = "err[zxsh.unsupported]: this regex pattern is not supported by zxsh yet\n" },
+    });
 }
 
 const FixtureRun = struct {

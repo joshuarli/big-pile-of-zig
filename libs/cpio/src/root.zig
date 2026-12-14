@@ -5,12 +5,12 @@
 //! CRC-newc payload is summed as it is read. Writers emit newc to a
 //! `std.Io.Writer`. No other runtime is required. Reading stops at the first
 //! error; entries already returned remain the caller's responsibility.
-pub const Reader = @import("reader.zig").Reader;
-pub const ReadError = @import("reader.zig").ReadError;
-pub const ContentError = @import("reader.zig").ContentError;
-pub const Options = @import("reader.zig").Options;
-pub const Writer = @import("writer.zig").Writer;
-pub const WriteError = @import("writer.zig").WriteError;
+pub const Reader = @import("Reader.zig").Reader;
+pub const ReadError = @import("Reader.zig").ReadError;
+pub const ContentError = @import("Reader.zig").ContentError;
+pub const Options = @import("Reader.zig").Options;
+pub const Writer = @import("Writer.zig").Writer;
+pub const WriteError = @import("Writer.zig").WriteError;
 pub const Entry = @import("entry.zig").Entry;
 pub const Kind = @import("entry.zig").Kind;
 pub const Format = @import("entry.zig").Format;
@@ -19,6 +19,6 @@ pub const format = @import("format.zig");
 
 test {
     _ = @import("format.zig");
-    _ = @import("reader.zig");
-    _ = @import("writer.zig");
+    _ = @import("Reader.zig");
+    _ = @import("Writer.zig");
 }
