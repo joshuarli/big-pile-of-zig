@@ -8215,6 +8215,16 @@ const Machine = struct {
         return @bitCast(flags);
     }
 
+    const direct_io_alignment = std.mem.Alignment.fromByteUnits(4096);
+
+    fn isDirectDescriptor(fd: std.posix.fd_t) bool {
+        if (comptime builtin.os.tag != .linux) return false;
+        const status = std.c.fcntl(fd, std.c.F.GETFL);
+        if (status < 0) return false;
+        const flags: std.c.O = @bitCast(@as(u32, @bitCast(status)));
+        return flags.DIRECT;
+    }
+
     /// A descriptor argument XSH checks against the standard streams that
     /// were absent at startup.
     fn hostDescriptor(self: *Machine, fd: i64, range_kind: []const u8, range_message: []const u8, startup_kind: []const u8, span: u32) Error!union(enum) { fd: std.posix.fd_t, failure: Slot } {
@@ -11515,7 +11525,10 @@ const Machine = struct {
                     .unix_read_fd => {
                         const limit = args.int(1);
                         if (limit <= 0) return self.failureValue("max_bytes must be positive", kind, span);
-                        const data = try scratch.alloc(u8, @intCast(limit));
+                        const data = if (isDirectDescriptor(fd))
+                            try scratch.alignedAlloc(u8, direct_io_alignment, @intCast(limit))
+                        else
+                            try scratch.alloc(u8, @intCast(limit));
                         while (true) {
                             const count = std.c.read(fd, data.ptr, data.len);
                             const code = std.posix.errno(count);
@@ -11525,10 +11538,15 @@ const Machine = struct {
                         }
                     },
                     .unix_write_fd => {
-                        const data = args.get(1).?.bytes.bytes;
-                        const length = @min(data.len, std.math.maxInt(isize));
+                        const original = args.get(1).?.bytes.bytes;
+                        const length = @min(original.len, std.math.maxInt(isize));
+                        const data = if (length != 0 and isDirectDescriptor(fd)) blk: {
+                            const aligned = try scratch.alignedAlloc(u8, direct_io_alignment, length);
+                            @memcpy(aligned, original[0..length]);
+                            break :blk aligned;
+                        } else original[0..length];
                         while (true) {
-                            const count = std.c.write(fd, data.ptr, length);
+                            const count = std.c.write(fd, data.ptr, data.len);
                             const code = std.posix.errno(count);
                             if (code == .INTR) continue;
                             if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
