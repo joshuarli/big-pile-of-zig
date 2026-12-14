@@ -23833,10 +23833,13 @@ const Machine = struct {
                 call_path = true;
             },
             .stream_exit => |x| {
-                const message = try std.fmt.allocPrint(self.arena, "`{s}` exited with status {d}", .{ x.name, x.code });
-                try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[x.span], .label = "" });
+                if (self.streamFailureNeedsExcerpt()) {
+                    const message = try std.fmt.allocPrint(self.arena, "`{s}` exited with status {d}", .{ x.name, x.code });
+                    try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[x.span], .label = "" });
+                }
                 try w.print("err: `{s}` exited {d}\n", .{ x.name, x.code });
                 span = x.span;
+                call_path = true;
             },
             .process => |p| {
                 if (crossed or p.show_detail) {
@@ -23979,7 +23982,7 @@ const Machine = struct {
         try w.writeByte('\n');
         if (call_path and worker == null) {
             var listed: u32 = 0;
-            const show_producer = failure == .stream_producer or failure == .propagated or failure == .command;
+            const show_producer = failure == .stream_producer or failure == .propagated or failure == .command or failure == .stream_exit;
             const last_frame = self.frames.items.len - 1;
             for (self.frames.items[1..], 1..) |frame, index| {
                 const f = self.p.functions[frame.func];
