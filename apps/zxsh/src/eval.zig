@@ -12237,6 +12237,10 @@ const Machine = struct {
                 if (std.mem.indexOfScalar(u8, data, 0) != null) return self.failureValue("paths cannot contain NUL bytes", "nul-path", span);
                 return self.successValue(try self.ownPath(try self.heap.dupe(u8, data)));
             },
+            .path_absolute => {
+                const absolute = try self.hostPath(scratch, args.path(0));
+                return self.successValue(try self.ownPath(try normalizePath(self.heap, absolute)));
+            },
             .fs_install => return self.installFile(scratch, args, span),
             .path_executable => {
                 const path = try self.hostPath(scratch, args.path(0));
