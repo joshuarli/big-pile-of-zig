@@ -5586,3 +5586,4 @@ local/bpoz266/tls12-anchor-rejections	local:cases/bpoz277/anchor-rejections.xsh	
 local/bpoz277/gzip-length	local:cases/bpoz277/gzip-length.xsh	[]
 local/bpoz180-keyword-postfix-increment	local:cases/bpoz180/keyword-postfix-increment.xsh	[]
 local/bpoz180-hyphenated-postfix-increment	local:cases/bpoz180/hyphenated-postfix-increment.xsh	[]
+local/net-truncated-body	local:cases/net-truncated-body.xsh	[]

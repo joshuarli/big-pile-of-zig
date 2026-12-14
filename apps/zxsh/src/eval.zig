@@ -8040,13 +8040,13 @@ const Machine = struct {
         request.fail_status = try self.netBool(record, "fail_status", false, span);
         const limit = try self.netCount(record, "max_body_bytes", span);
         request.max_body_bytes = limit orelse if (call == .net_download) std.math.maxInt(u64) else host_http.default_max_body_bytes;
+        if (call == .net_request) request.truncate_body = try self.netBool(record, "truncate_body", false, span);
         switch (request.transfer) {
             .download => |*download| {
                 download.atomic = try self.netBool(record, "atomic", true, span);
                 download.overwrite = try self.netBool(record, "overwrite", false, span);
             },
-            .request => request.truncate_body = try self.netBool(record, "truncate_body", false, span),
-            .upload => {},
+            .request, .upload => {},
         }
         const invalid = if (call == .net_download)
             host_http.validateDownload(request.url, request.headers)

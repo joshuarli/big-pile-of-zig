@@ -49,6 +49,7 @@ let response: NetResponse = {
   effective_url: url,
   redirect_count: 0,
   body: b"hi",
+  truncated: false,
 }
 let refused = net.request({method: "GET", url: "ftp://example.test/refused"})
 test.mock(ctx, "net.request_many", {pool: "mocked"}, Ok([Ok(response), refused]))
@@ -62,7 +63,7 @@ report("unmatched", net.request_many({requests: [], pool: "other"}))
 print f"request calls {test.calls(ctx, "net.request_many").len()}"
 assert json.get(test.calls(ctx, "net.request_many")[0].args, ["requests", 1, "url"])? == "not even checked"
 
-let saved: NetResponse = {status: 200, reason: "OK", bytes: 4, headers: [], url: url, effective_url: url, redirect_count: 1, body: b""}
+let saved: NetResponse = {status: 200, reason: "OK", bytes: 4, headers: [], url: url, effective_url: url, redirect_count: 1, body: b"", truncated: false}
 test.mock(ctx, "net.download_many", {}, Ok([Ok(saved)]), times: 2)
 let fetched = net.download_many({downloads: [{url: url, dest: p"out.bin"}]})?
 print f"download {fetched.len()} {fetched[0]?.redirect_count}"

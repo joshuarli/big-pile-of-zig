@@ -1,7 +1,7 @@
 # Origin: BPOZ-258, XSH 2c92eebef tests/xsh/resource-ownership.xsh:89-114: a defer sees its scope's activities stopped but its root usable, and a child or root it creates is released with that scope.
 let ctx = {name: "case", file: p"case.xsh", temp_root: p".", core_dir: p".", xsh_bin: p"."}
 let url = "https://example.test/resource"
-let response: NetResponse = {status: 200, reason: "OK", bytes: 2, headers: [], url: url, effective_url: url, redirect_count: 0, body: b"ok"}
+let response: NetResponse = {status: 200, reason: "OK", bytes: 2, headers: [], url: url, effective_url: url, redirect_count: 0, body: b"ok", truncated: false}
 test.mock(ctx, "net.start", {url: url}, Ok(response))
 proc scenario(url: Str) [fs, process, net, error] {
   var usable_in_defer = false

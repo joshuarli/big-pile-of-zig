@@ -4527,7 +4527,7 @@ const Parser = struct {
     fn parseExpr(self: *Parser) Error!*ast.Expr {
         try self.enter(self.tok.span);
         defer self.leave();
-        return self.parseBinary(1);
+        return self.parseBinary(0);
     }
 
     fn binaryOp(self: *Parser) ?ast.BinaryOp {
@@ -4670,7 +4670,7 @@ const Parser = struct {
                 self.fold_item = saved_fold;
                 self.shorthand_pipeline_depth = saved_depth;
             }
-            const value = try self.parseBinary(1);
+            const value = try self.parseBinary(0);
             end = value.span;
             break :blk ast.KeyCallback{
                 .binding = binding, .binding_span = start,
@@ -5207,7 +5207,7 @@ const Parser = struct {
                 self.fold_item = saved_fold;
                 self.shorthand_pipeline_depth = saved_depth;
             }
-            const value = try self.parseBinary(1);
+            const value = try self.parseBinary(0);
             end.* = value.span;
             return .{
                 .binding = binding, .binding_span = stage,
@@ -5368,7 +5368,7 @@ const Parser = struct {
                     .help = try self.diags.fmt("replace with `{s}` -> {s}", .{ word, word }),
                 });
                 if (!operator.joined) return lhs;
-            } else if (self.isIdent("then") and min_level == 1) {
+            } else if (self.isIdent("then") and min_level <= 1) {
                 try self.diags.add(.{
                     .code = "parse.unsupported-then",
                     .message = "the `then` keyword is not used in XSH",
@@ -5379,7 +5379,7 @@ const Parser = struct {
             }
             if (self.tok.tag == .pipe_gt) {
                 if (self.shorthand_pipeline_depth != null and self.shorthand_pipeline_depth.? == self.depth) return lhs;
-                if (min_level != 1) return lhs;
+                if (min_level != 0) return lhs;
                 const input = lhs;
                 var structured_stage = true;
                 defer if (structured_stage and input.kind == .paren) {

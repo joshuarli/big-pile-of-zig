@@ -3183,6 +3183,12 @@ const Lowerer = struct {
                         try self.emit(.{ .op = .list_len, .a = limit, .b = entries });
                         break :iterable .{ .list = entries };
                     }
+                    if (self.facts.table.desc(value_type) == .set) {
+                        const items = try self.temp(self.shapeListType(self.facts.table.desc(value_type).set));
+                        try self.emit(.{ .op = .set_to_list, .a = items, .b = value });
+                        try self.emit(.{ .op = .list_len, .a = limit, .b = items });
+                        break :iterable .{ .list = items };
+                    }
                     const list_slot = try self.temp(value_type);
                     try self.copyInto(list_slot, value);
                     if (value_type == .bytes or value_type == .str) {

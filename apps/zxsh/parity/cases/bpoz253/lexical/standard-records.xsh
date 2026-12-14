@@ -9,6 +9,7 @@ proc main() [error] {
     effective_url: url,
     redirect_count: 0,
     body: b"",
+    truncated: false,
   }
   print ${response.status}
   print ${response.headers.len()}
