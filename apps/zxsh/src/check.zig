@@ -898,6 +898,7 @@ pub const Reveal = struct {
 
 pub const Facts = struct {
     dead_code: []const Span = &.{},
+    top_level_expressions: []const u32 = &.{},
     reveals: std.AutoArrayHashMapUnmanaged(u32, Reveal) = .empty,
     types: []Type,
     assertion_error: ?Type = null,
@@ -1286,6 +1287,7 @@ pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, 
         }.less);
         c.facts.dead_code = dead_spans;
     }
+    c.facts.top_level_expressions = c.entry_operands.items;
     return c.facts;
 }
 

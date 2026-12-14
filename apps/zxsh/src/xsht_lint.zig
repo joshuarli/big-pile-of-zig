@@ -26,6 +26,54 @@ pub const Findings = struct {
         return collectWithOptions(arena, source, analysis, infer_returns, false);
     }
 
+    pub fn collectReachability(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis) ![]zxsh.diag.Diagnostic {
+        var self: Findings = .{ .arena = arena, .source = source, .analysis = analysis, .infer_returns = false, .visited = &.{} };
+        const facts = &analysis.facts;
+        const reachable = try arena.alloc(bool, facts.funcs.len);
+        @memset(reachable, false);
+        var pending: std.ArrayList(u32) = .empty;
+        for (facts.funcs, 0..) |info, index| {
+            const decl = info.decl;
+            if (decl.exported or (decl.kind == .proc and std.mem.eql(u8, decl.name, "main")) or
+                (info.module == 0 and (decl.kind == .@"test" or decl.signal != null)))
+            {
+                try markCallable(arena, &pending, reachable, @intCast(index));
+            }
+        }
+        try self.visitCalls(&pending, reachable, facts.top_level_expressions);
+        while (pending.pop()) |index| try self.visitCalls(&pending, reachable, facts.funcs[index].expressions.items);
+        for (facts.funcs, reachable) |info, used| {
+            const decl = info.decl;
+            if (used or decl.signal != null or decl.kind == .@"test") continue;
+            try self.add("lint.unused-callable", try std.fmt.allocPrint(arena, "unused callable `{s}`", .{decl.name}), "this unexported callable is not reachable from a bundle entry point", decl.span, null);
+        }
+        return self.diagnostics.items;
+    }
+
+    fn markCallable(arena: std.mem.Allocator, pending: *std.ArrayList(u32), reachable: []bool, index: u32) !void {
+        if (index >= reachable.len or reachable[index]) return;
+        reachable[index] = true;
+        try pending.append(arena, index);
+    }
+
+    fn visitCalls(self: Findings, pending: *std.ArrayList(u32), reachable: []bool, expressions: []const u32) !void {
+        const facts = &self.analysis.facts;
+        for (expressions) |id| {
+            try markCallable(self.arena, pending, reachable, facts.calls[id]);
+            if (facts.refs[id] == .callable) try markCallable(self.arena, pending, reachable, facts.refs[id].callable);
+            if (facts.closed_calls.get(id)) |reference| {
+                if (reference == .callable) try markCallable(self.arena, pending, reachable, reference.callable);
+            }
+            if (facts.function_handles.get(id)) |target| try markCallable(self.arena, pending, reachable, target);
+            if (facts.pure_values.get(id)) |value| try markCallable(self.arena, pending, reachable, value.target);
+            if (facts.proc_values.get(id)) |target| try markCallable(self.arena, pending, reachable, target);
+            if (facts.closed_values.get(id)) |target| try markCallable(self.arena, pending, reachable, target);
+            if (facts.poly_calls.get(id)) |call| {
+                for (call.alternatives) |alternative| try markCallable(self.arena, pending, reachable, alternative.callee);
+            }
+        }
+    }
+
     pub fn collectConversions(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis) ![]zxsh.diag.Diagnostic {
         return collectWithOptions(arena, source, analysis, false, true);
     }

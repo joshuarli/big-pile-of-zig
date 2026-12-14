@@ -1419,7 +1419,10 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                         },
                         else => return failure,
                     };
-                    const findings = try xsht_lint.Findings.collect(arena, p.source, &analysis, infer_returns);
+                    const findings = try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{
+                        try xsht_lint.Findings.collect(arena, p.source, &analysis, infer_returns),
+                        try xsht_lint.Findings.collectReachability(arena, p.source, &analysis),
+                    });
                     stage_nanos.getPtr(.lint).* += elapsedNanos(io, lint_started);
                     for (findings) |finding| if (xsht_lint.blocksLint(finding)) {
                         status = @max(status, 1);
