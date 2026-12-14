@@ -306,8 +306,10 @@ Ordinary installs default to production account paths. The lane flag enables
 `applet.test_host()` and permits `XSH_PASSWD_FILE`, `XSH_GROUP_FILE`, and
 `XSH_SHADOW_FILE` fixture paths for the account applets.
 
-For parity runs in an isolated worktree, pass `--run-root "$TMPDIR"` to
-stage test executions inside that worktree.
+Linux native parity stages under a short directory in the main checkout's
+`.work/`. An explicit `--run-root` must also be inside that checkout, on the
+same filesystem, and short enough for the Unix socket fixtures. Other parity
+modes can use `--run-root "$TMPDIR"` for isolated staging.
 
 Run the app suite with `(cd apps/zxsh && ../../zig build test --summary all)`.
 The macOS arm64 profile measured about one minute of test execution.

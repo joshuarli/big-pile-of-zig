@@ -4940,6 +4940,12 @@ const Machine = struct {
         if (op == .matches) {
             if (try self.legacyRegexMatch(pattern, text)) |found| return .{ .boolean = found };
         }
+        if (op == .captures) {
+            var groups: [3]?regex.Span = undefined;
+            if (@import("regex_literal.zig").prefixCaptures(pattern, text, &groups)) |found| {
+                return self.regexCaptureList(text, if (found) &groups else &.{});
+            }
+        }
         const search = try self.cachedRegexSearch(pattern, span);
         if (op == .matches) {
             const found = search.compiled.isMatch(&search.cache, text) catch return self.propagate("RegexError", "regular expression input is too large", span);
@@ -4948,13 +4954,17 @@ const Machine = struct {
         const groups = try self.heap.alloc(?regex.Span, search.compiled.captureCount());
         defer self.heap.free(groups);
         const found = search.compiled.captures(&search.cache, text, groups) catch return self.propagate("RegexError", "regular expression input is too large", span);
-        const list = try self.newList(&.{}, if (found) groups.len else 0);
+        return self.regexCaptureList(text, if (found) groups else &.{});
+    }
+
+    fn regexCaptureList(self: *Machine, text: []const u8, groups: []const ?regex.Span) Error!Slot {
+        const list = try self.newList(&.{}, groups.len);
         errdefer self.release(.{ .list = list });
-        if (found) for (groups) |group| {
+        for (groups) |group| {
             const bytes = if (group) |range| text[range.start..range.end] else "";
             const value = try self.ownStr(try self.heap.dupe(u8, bytes));
             list.items.appendAssumeCapacity(value);
-        };
+        }
         return .{ .list = list };
     }
 

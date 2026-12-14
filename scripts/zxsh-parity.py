@@ -1348,6 +1348,45 @@ def new_run_dir(directory: Path | None) -> Path:
     return Path(tempfile.mkdtemp(prefix='run.', dir=root))
 
 
+NC_NATIVE_FILE = 'core/tests/test-nc.xsh'
+
+
+def native_file_dir(run_dir: Path, path: str, label: str) -> Path:
+    return run_dir / ('nc' if path == NC_NATIVE_FILE else label)
+
+
+def check_native_socket_path(run_dir: Path) -> None:
+    base = native_file_dir(run_dir, NC_NATIVE_FILE, '')
+    # The pinned nc fixture skips paths over 100 bytes. Include its longest
+    # suffix, Linux's maximum PID width and the staged reference rerun.
+    socket = base / 'recorded-failure' / 'tmp' / 'nc-4194304-stream'
+    size = len(os.fsencode(socket))
+    if size > 100:
+        raise ValueError(f'native staging path cannot fit Unix sockets ({size} bytes, limit 100): {socket}; '
+                         'use a shorter checkout path or --run-root inside it')
+
+
+def new_native_run_dir(directory: Path | None, platform: str) -> Path:
+    if platform != LINUX:
+        return new_run_dir(directory)
+    common = Path(git(ROOT, 'rev-parse', '--path-format=absolute', '--git-common-dir'))
+    checkout = (common.parent if common.name == '.git' else ROOT).resolve()
+    override = os.environ.get('ZXSH_PARITY_RUN_ROOT')
+    parent = (directory or (Path(override) if override else checkout / '.work')).resolve()
+    if not parent.is_relative_to(checkout):
+        raise ValueError(f'native staging must be inside the Git checkout {checkout}: {parent}')
+    parent.mkdir(parents=True, exist_ok=True)
+    if parent.stat().st_dev != checkout.stat().st_dev:
+        raise ValueError(f'native staging must be on the checkout filesystem: {parent}')
+    run_dir = Path(tempfile.mkdtemp(prefix='', dir=parent))
+    try:
+        check_native_socket_path(run_dir)
+    except ValueError:
+        run_dir.rmdir()
+        raise
+    return run_dir
+
+
 def print_outcome(label: str, outcome: Outcome) -> None:
     tag = {'match': 'ok  ', 'differ': 'FAIL', 'invalid': 'INVALID', 'unsupported': 'unsupported',
            'needs_environment': 'SKIP'}[outcome.verdict]
@@ -1969,7 +2008,7 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
     for path in paths:
         expected = recorded[path]
         counts['tests'] += len(expected)
-        base = run_dir / path.replace('/', '__')
+        base = native_file_dir(run_dir, path, path.replace('/', '__')) if scope.platform == LINUX else run_dir / path.replace('/', '__')
         files = tree.native_files(path)
         missing = missing_fixture_tools(fixture_tools_needed(files, fixture_tools()), fixture_tools())
         run = observe_native_file(reference, path, files, base, tools, NATIVE_TIMEOUT)
@@ -2156,7 +2195,8 @@ def witness_report(tool: Path, target: str, run_dir: Path, receipt: Receipt, mil
         verdicts: dict[str, str] = {}
         files = tree.native_files(file)
         for index, witness in enumerate(listed):
-            base = run_dir / f'witness__{file.replace("/", "__")}__{index}'
+            label = f'witness__{file.replace("/", "__")}__{index}'
+            base = native_file_dir(run_dir, file, label) if receipt.data['native_platform'] == LINUX else run_dir / label
             verdicts.update(witness_file_verdicts(reference_tool, tools, file, [witness], files, base, dict(os.environ)))
             discard(base)
         matched += sum(1 for w in listed if verdicts.get(w.case_id) == 'match')
@@ -3597,7 +3637,22 @@ def native_scope_controls(target: str, directory: Path, reference: Path) -> tupl
             ok = False
         print(f'{"ok  " if ok else "FAIL"} control native-scope-{label}')
         failures += not ok
-    return len(controls), failures
+    staging = (
+        ('socket-path-too-long', lambda: check_native_socket_path(directory / ('a' * 100)),
+         'native staging path cannot fit Unix sockets'),
+        ('outside-checkout', lambda: new_native_run_dir(ROOT.parent, LINUX),
+         'native staging must be inside the Git checkout'),
+    )
+    for label, check, expected in staging:
+        try:
+            check()
+        except ValueError as error:
+            ok = str(error).startswith(expected)
+        else:
+            ok = False
+        print(f'{"ok  " if ok else "FAIL"} control native-staging-{label}')
+        failures += not ok
+    return len(controls) + len(staging), failures
 
 
 def main() -> int:
@@ -3709,7 +3764,10 @@ def main() -> int:
         receipt = Receipt('native', target, reference, provenance, tool, case_set,
                           'build' if options.candidate_from_build else 'supplied')
         receipt.data['native_platform'] = scope.platform
-        run_dir = new_run_dir(options.run_root)
+        try:
+            run_dir = new_native_run_dir(options.run_root, scope.platform)
+        except (OSError, ValueError) as error:
+            die(f'native: {error}')
         try:
             if options.witnesses is not None:
                 return native_witnesses(tool, target, run_dir, receipt, options.witnesses, tests)

@@ -10073,6 +10073,44 @@ test "Linux CLI preserves the inherited stack limit" {
     try testing.expectEqualStrings("262144\n", limited.stdout);
 }
 
+test "Linux CLI handles legacy head option captures under an address-space cap" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "startup.xsh", .data = "assert true\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data =
+        \\let pattern = rx"^-([0-9]+)(.*)$"
+        \\assert pattern.captures("--bytes=-9223372036854775807").is_empty()
+        \\assert pattern.captures("-42c") == ["-42c", "42", "c"]
+        \\
+    });
+    const candidate = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ "/bin/sh", "-c",
+            \\ulimit -c 0
+            \\if ! (ulimit -v 100000); then exit 77; fi
+            \\for limit in 50000 100000 150000 200000 250000 300000 350000 400000 450000 500000; do
+            \\  if timeout -k 1 2 /bin/sh -c 'ulimit -v "$1" && exec "$2" startup.xsh' sh "$limit" "$1" >/dev/null 2>&1; then
+            \\    ulimit -v "$((limit + 8000))" || exit
+            \\    for i in 1 2 3 4 5 6 7 8 9 10; do
+            \\      timeout -k 1 2 "$1" child.xsh || exit
+            \\    done
+            \\    exit 0
+            \\  fi
+            \\done
+            \\exit 1
+        , "sh", candidate },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    if (result.term == .exited and result.term.exited == 77) return error.SkipZigTest;
+    try testing.expectEqualStrings("", result.stderr);
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    try testing.expectEqualStrings("", result.stdout);
+}
+
 test "nested scripts keep the runner working directory and a sanitized temporary path" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
