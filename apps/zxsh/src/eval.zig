@@ -8566,8 +8566,38 @@ const Machine = struct {
                 return self.unixUnimplemented(call, span);
             },
             .unix_fadvise => {
-                if (builtin.os.tag == .linux) return self.unixUnimplemented(call, span);
-                return self.hostFailure("unix-fadvise", null, .NOSYS, span);
+                const kind = "unix-fadvise";
+                if (comptime builtin.os.tag != .linux) return self.hostFailure(kind, null, .NOSYS, span);
+                const fd = switch (try self.hostDescriptor(args.int(0), kind, "fd must be non-negative", kind, span)) {
+                    .fd => |fd| fd,
+                    .failure => |failure| return failure,
+                };
+                const linux = std.os.linux;
+                const names = std.StaticStringMap(usize).initComptime(.{
+                    .{ "normal", linux.POSIX_FADV.NORMAL },
+                    .{ "sequential", linux.POSIX_FADV.SEQUENTIAL },
+                    .{ "random", linux.POSIX_FADV.RANDOM },
+                    .{ "noreuse", linux.POSIX_FADV.NOREUSE },
+                    .{ "willneed", linux.POSIX_FADV.WILLNEED },
+                    .{ "dontneed", linux.POSIX_FADV.DONTNEED },
+                });
+                const advice_name = args.get(3).?.str.bytes;
+                const advice = names.get(advice_name) orelse return self.failureValue(
+                    try std.fmt.allocPrint(scratch, "advice must be normal, sequential, random, noreuse, willneed or dontneed, found `{s}`", .{advice_name}),
+                    "invalid-argument",
+                    span,
+                );
+                const offset = args.int(1);
+                const length = args.int(2);
+                if (offset < 0 or length < 0) return self.failureValue("offset and length must be non-negative", kind, span);
+                const mode = switch (host_stat.descriptor(fd)) {
+                    .stat => |stat| stat.mode & std.posix.S.IFMT,
+                    .errno => |code| return self.hostFailure(kind, null, code, span),
+                };
+                if (mode != std.posix.S.IFREG and mode != std.posix.S.IFBLK) return self.hostFailure(kind, null, .SPIPE, span);
+                const code = linux.errno(linux.fadvise(fd, offset, length, advice));
+                if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+                return self.successValue(.unit);
             },
             .unix_load_average => {
                 var load: [3]f64 = undefined;
@@ -11823,7 +11853,22 @@ const Machine = struct {
                 return self.successValue(try self.ownStr(hashed));
             },
             .fs_umask => return self.successValue(.{ .int = host_identity.umask() }),
-            .linux_file_attrs, .linux_set_file_attrs, .linux_file_version, .linux_set_file_version, .linux_file_project, .linux_set_file_project, .linux_partition_table, .linux_write_partition_table, .linux_open_files, .linux_chroot, .linux_root_device, .linux_meminfo, .linux_modules, .linux_dmesg, .linux_is_mountpoint, .linux_disk_usage, .linux_sysctl_get, .linux_sysctl_set, .linux_mknod, .linux_insmod, .linux_rmmod, .linux_pivot_root, .linux_switch_root, .linux_hwclock, .linux_set_hwclock, .linux_set_system_clock, .linux_modinfo, .linux_module_plan, .linux_modprobe, .linux_depmod, .linux_halt, .linux_poweroff, .linux_reboot => return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span),
+            .linux_is_mountpoint => {
+                if (comptime builtin.os.tag != .linux) return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span);
+                const kind = "linux-mountpoint";
+                const target = try self.hostPath(scratch, args.path(0));
+                const metadata = switch (host_stat.at(std.c.AT.FDCWD, target, true)) {
+                    .stat => |stat| stat,
+                    .errno => |code| return self.hostFailure(kind, null, code, span),
+                };
+                const parent = try scratch.dupeSentinel(u8, pathParent(target), 0);
+                const parent_stat = switch (host_stat.at(std.c.AT.FDCWD, parent, true)) {
+                    .stat => |stat| stat,
+                    .errno => |code| return self.hostFailure(kind, null, code, span),
+                };
+                return self.successValue(.{ .boolean = metadata.device != parent_stat.device or metadata.inode == parent_stat.inode });
+            },
+            .linux_file_attrs, .linux_set_file_attrs, .linux_file_version, .linux_set_file_version, .linux_file_project, .linux_set_file_project, .linux_partition_table, .linux_write_partition_table, .linux_open_files, .linux_chroot, .linux_root_device, .linux_meminfo, .linux_modules, .linux_dmesg, .linux_disk_usage, .linux_sysctl_get, .linux_sysctl_set, .linux_mknod, .linux_insmod, .linux_rmmod, .linux_pivot_root, .linux_switch_root, .linux_hwclock, .linux_set_hwclock, .linux_set_system_clock, .linux_modinfo, .linux_module_plan, .linux_modprobe, .linux_depmod, .linux_halt, .linux_poweroff, .linux_reboot => return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span),
             .linux_kill_all => {
                 if (args.get(0)) |signal| _ = host_process.parseSignal(signal.str.bytes) catch |err| return self.fail(.{ .runtime_error = .{ .kind = "invalid-signal", .message = host_process.signalMessage(err), .span = span } });
                 return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span);
@@ -14739,6 +14784,7 @@ const Machine = struct {
             error.PathAlreadyExists => .{ .message = "File exists", .errno = .EXIST },
             error.SymLinkLoop => .{ .message = "Too many levels of symbolic links", .errno = .LOOP },
             error.NameTooLong => .{ .message = "File name too long", .errno = .NAMETOOLONG },
+            error.NoSpaceLeft => .{ .message = "No space left on device", .errno = .NOSPC },
             error.BadPathName => .{ .message = std.mem.span(strerror(@intFromEnum(std.posix.E.ILSEQ))), .errno = .ILSEQ },
             else => return .{ .message = @errorName(err), .errno = null },
         };

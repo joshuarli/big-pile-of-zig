@@ -11808,3 +11808,59 @@ test "Linux privileges reports ordered capability sets" {
     try testing.expectEqualStrings("", ran.stderr);
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
+
+test "Linux fadvise rejects unseekable descriptors and validates advice first" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let fd = unix.open_fd(p"/dev/null")?
+        \\defer unix.close_fd(fd)?
+        \\if let Err(failure) = unix.fadvise(fd, 0, 0, "sequential") {
+        \\  assert (failure.errno ?? -1) == 29
+        \\} else { assert false }
+        \\if let Err(failure) = unix.fadvise(fd, 0, 0, "invalid") {
+        \\  assert failure.message.ends_with("found `invalid`")
+        \\} else { assert false }
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "Linux mountpoint observation compares the device and inode with the parent" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "file", .data = "" });
+    const file = try tmp.dir.realPathFileAlloc(testing.io, "file", arena);
+    const ran = try runCounted(arena, try std.fmt.allocPrint(arena,
+        \\assert linux.is_mountpoint(p"/")?
+        \\assert ! linux.is_mountpoint(Path("{s}"))?
+        \\if let Err(failure) = linux.is_mountpoint(Path("{s}/missing")) {{
+        \\  assert (failure.errno ?? -1) == 20
+        \\}} else {{ assert false }}
+        \\
+    , .{ file, file }), &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "Linux path write to a full device preserves errno" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    std.Io.Dir.cwd().access(testing.io, "/dev/full", .{}) catch return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\if let Err(failure) = p"/dev/full".write(b"x") {
+        \\  assert (failure.errno ?? -1) == 28
+        \\  assert failure.message.ends_with(": No space left on device (os error 28)")
+        \\} else { assert false }
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
