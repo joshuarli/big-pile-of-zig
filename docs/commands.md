@@ -303,7 +303,7 @@ export ZXSH_PARITY_FIXTURE_CONTAINER=bpoz-linux-fixtures
 docker run -d --init --platform linux/amd64 --name "$ZXSH_PARITY_FIXTURE_CONTAINER" \
   -v "$PWD:$PWD" -v "$XSH_REPO:$XSH_REPO:ro" -w "$PWD" "$image" \
   sh -ec 'apk add --no-cache openssl=3.5.10-r0; exec tail -f /dev/null'
-./zig build zxsh-parity -Dtarget=x86_64-linux-musl -Dzxsh-milestone=Z5
+./zig build zxsh-parity -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -Dzxsh-milestone=Z5
 ```
 
 Use a short checkout path on the workspace filesystem. Keep Docker's
@@ -314,6 +314,10 @@ or util-linux. The launcher serializes parity processes in the same
 checkout; don't overlap it with direct full-suite invocations. For a manual
 phase, replace `python3 -I scripts/zxsh-parity.py` with
 `sh scripts/zxsh-parity-gate.sh` and keep the runner arguments.
+The parity and progress gates always build their candidate in ReleaseSafe.
+For a standalone Linux qualification phase, build the same artifacts with
+`./zig build zxsh-build -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -Dzxsh-native-tests=true --prefix .work/tmp/zxsh-build`.
+Unit tests still default to Debug.
 
 For a lane install, run these commands from the repository root. The install
 enables the same account-file fixtures as the parity and progress gates.
@@ -322,7 +326,7 @@ Native tests find the helper beside the interpreter. Keep the
 cache, target and optimization options the same across commands.
 
 ```sh
-./zig build zxsh-build -Dzxsh-native-tests=true --prefix .work/tmp/zxsh-build
+./zig build zxsh-build -Doptimize=ReleaseSafe -Dzxsh-native-tests=true --prefix .work/tmp/zxsh-build
 python3 -I scripts/zxsh-parity.py --candidate .work/tmp/zxsh-build/bin/zxsh
 ./zig build zxsh-progress
 ```

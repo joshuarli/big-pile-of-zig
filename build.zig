@@ -115,7 +115,7 @@ pub fn build(b: *std.Build) void {
     const parity_step = b.step("zxsh-parity", "Compare zxsh with Rust XSH at the compatibility target on the selected cases");
     const parity_milestone = b.option([]const u8, "zxsh-milestone", "Require this ZXSH closing set and its witnesses in the native parity gate");
     const parity_command: []const []const u8 = &.{ "sh", "./scripts/zxsh-parity-gate.sh" };
-    const parity_dep = b.dependency("zxsh", .{ .target = target, .optimize = optimize, .@"native-tests" = true });
+    const parity_dep = b.dependency("zxsh", .{ .target = target, .optimize = .ReleaseSafe, .@"native-tests" = true });
     const parity_exe = parity_dep.artifact("zxsh");
     // zxsht runs nested scripts with the zxsh installed beside it.
     const zxsh_bin = b.addWriteFiles();
