@@ -12345,6 +12345,28 @@ test "Linux privileges reports ordered capability sets" {
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "Linux drop bounding capability validates its range and preserves errno" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let state = linux.privileges()?
+        \\for number in [-1, 64] {
+        \\  if let Err(failure) = linux.drop_bounding_capability(number) {
+        \\    assert failure.message == "capability must be between 0 and 63"
+        \\  } else { assert false }
+        \\}
+        \\if ! (8 in state.effective) {
+        \\  if let Err(failure) = linux.drop_bounding_capability(0) {
+        \\    assert failure.errno == 1
+        \\  } else { assert false }
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "Linux fadvise rejects unseekable descriptors and validates advice first" {
     if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
