@@ -36,6 +36,7 @@ const host_identity = @import("host_identity.zig");
 const host_accounts = @import("host_accounts.zig");
 const host_system = @import("host_system.zig");
 const host_tui = @import("host_tui.zig");
+const host_terminal = @import("host_terminal.zig");
 const host_process_control = @import("host_process_control.zig");
 const host_linux_privileges = @import("host_linux_privileges.zig");
 const host_linux_modinfo = @import("host_linux_modinfo.zig");
@@ -8579,8 +8580,8 @@ const Machine = struct {
             .fd => |fd| fd,
             .failure => |failure| return failure,
         };
-        var attrs: std.c.termios = undefined;
-        const code = std.c.errno(std.c.tcgetattr(fd, &attrs));
+        var attrs: TerminalAttrs = undefined;
+        const code = getTerminalAttrs(fd, &attrs);
         if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
         const chars = try self.newList(&.{}, attrs.cc.len);
         defer self.release(.{ .list = chars });
@@ -8593,11 +8594,11 @@ const Machine = struct {
             .{ .boolean = input.ICRNL },
             .{ .boolean = local.ECHO },
             .{ .int = flagWord(input) },
-            .{ .int = ttySpeed(cfgetispeed(&attrs)) },
+            .{ .int = if (builtin.os.tag == .linux) attrs.ispeed else @intCast(cfgetispeed(&attrs)) },
             .{ .int = flagWord(local) },
             .{ .int = if (@hasField(std.c.termios, "line")) attrs.line else 0 },
             .{ .int = flagWord(attrs.oflag) },
-            .{ .int = ttySpeed(cfgetospeed(&attrs)) },
+            .{ .int = if (builtin.os.tag == .linux) attrs.ospeed else @intCast(cfgetospeed(&attrs)) },
             .{ .boolean = !(local.ICANON or local.ECHO or local.ISIG) and !(input.ICRNL or input.IXON) },
         };
         return self.rootObservationRecord(result_type, &values);
@@ -8843,6 +8844,13 @@ const Machine = struct {
         return std.posix.errno(std.c.ioctl(fd, @as(c_int, @bitCast(request)), arg));
     }
 
+    const TerminalAttrs = if (builtin.os.tag == .linux) host_terminal.LinuxAttrs else std.c.termios;
+
+    fn getTerminalAttrs(fd: std.posix.fd_t, attrs: *TerminalAttrs) std.posix.E {
+        if (builtin.os.tag == .linux) return terminalIoctl(fd, std.os.linux.T.CGETS2, attrs);
+        return std.c.errno(std.c.tcgetattr(fd, attrs));
+    }
+
     fn ttyNameOf(self: *Machine, fd: std.posix.fd_t, kind: []const u8, span: u32) Error!Slot {
         var name: [1024]u8 = undefined;
         const code: std.posix.E = @enumFromInt(ttyname_r(fd, &name, name.len));
@@ -8952,24 +8960,24 @@ const Machine = struct {
                 return self.ttyNameOf(fd, kind, span);
             },
             .unix_tty_table => {
-                if (builtin.os.tag != .macos) return self.unixUnimplemented(call, span);
+                if (builtin.os.tag != .macos and builtin.os.tag != .linux) return self.unixUnimplemented(call, span);
                 const view: ir.types.View = .{ .descs = self.p.types };
                 const fields = view.desc(result_type).record;
                 const char_fields = view.desc(view.desc(fields[0].ty).list).record;
                 const flag_fields = view.desc(view.desc(fields[1].ty).list).record;
-                const chars = try self.newList(&.{}, darwin_tty_chars.len);
+                const chars = try self.newList(&.{}, tty_chars.len);
                 defer self.release(.{ .list = chars });
-                for (darwin_tty_chars) |char| chars.items.appendAssumeCapacity(.{ .record = try self.newRecord(char_fields, &.{ .{ .int = char.index }, staticText(char.name), .{ .int = char.sane } }) });
-                const flags = try self.newList(&.{}, darwin_tty_flags.len);
+                for (tty_chars) |char| chars.items.appendAssumeCapacity(.{ .record = try self.newRecord(char_fields, &.{ .{ .int = char.index }, staticText(char.name), .{ .int = char.sane } }) });
+                const flags = try self.newList(&.{}, tty_flags.len);
                 defer self.release(.{ .list = flags });
-                for (darwin_tty_flags) |flag| flags.items.appendAssumeCapacity(.{ .record = try self.newRecord(flag_fields, &.{ staticText(@tagName(flag.field)), .{ .int = @intCast(flag.mask) }, staticText(flag.name), .{ .boolean = flag.sane }, .{ .int = @intCast(flag.value) } }) });
-                const speeds = try self.newList(&.{}, darwin_tty_speeds.len);
+                for (tty_flags) |flag| flags.items.appendAssumeCapacity(.{ .record = try self.newRecord(flag_fields, &.{ staticText(@tagName(flag.field)), .{ .int = @intCast(flag.mask) }, staticText(flag.name), .{ .boolean = flag.sane }, .{ .int = @intCast(flag.value) } }) });
+                const speeds = try self.newList(&.{}, tty_speeds.len);
                 defer self.release(.{ .list = speeds });
-                for (darwin_tty_speeds) |speed| speeds.items.appendAssumeCapacity(.{ .int = speed });
+                for (tty_speeds) |speed| speeds.items.appendAssumeCapacity(.{ .int = speed });
                 return .{ .record = try self.newRecord(fields, &.{ .{ .list = chars }, .{ .list = flags }, .{ .list = speeds } }) };
             },
             .unix_tty_mode => {
-                if (builtin.os.tag != .macos) return self.unixUnimplemented(call, span);
+                if (builtin.os.tag != .macos and builtin.os.tag != .linux) return self.unixUnimplemented(call, span);
                 const invalid = "invalid-argument";
                 const record = args.get(0).?.record;
                 const mode = args.get(1).?.str.bytes;
@@ -8992,7 +9000,7 @@ const Machine = struct {
                 for (combination.flags) |spec| {
                     const on = spec[0] != '-';
                     const name = if (on) spec else spec[1..];
-                    const flag = for (darwin_tty_flags) |candidate| {
+                    const flag = for (tty_flags) |candidate| {
                         if (std.mem.eql(u8, candidate.name, name)) break candidate;
                     } else continue;
                     const word = &words[@intFromEnum(flag.field)];
@@ -9000,10 +9008,10 @@ const Machine = struct {
                 }
                 for (combination.chars) |entry| {
                     const disabled = entry[1] == 0 and (std.mem.eql(u8, entry[0], "eol") or std.mem.eql(u8, entry[0], "eol2"));
-                    const char = for (darwin_tty_chars) |candidate| {
+                    const char = for (tty_chars) |candidate| {
                         if (std.mem.eql(u8, candidate.name, entry[0])) break candidate;
                     } else continue;
-                    if (char.index < chars.len) chars[char.index] = if (disabled) std.math.maxInt(u8) else entry[1];
+                    if (char.index < chars.len) chars[char.index] = if (disabled and builtin.os.tag == .macos) std.math.maxInt(u8) else entry[1];
                 }
                 const list = try self.newList(&.{}, chars.len);
                 defer self.release(.{ .list = list });
@@ -9016,12 +9024,12 @@ const Machine = struct {
                 }.int;
                 const iflag = words[@intFromEnum(TtyWord.iflag)];
                 const lflag = words[@intFromEnum(TtyWord.lflag)];
-                const echo = lflag & darwin_echo != 0;
-                const raw = lflag & (darwin_icanon | darwin_echo | darwin_isig) == 0 and iflag & (darwin_icrnl | darwin_ixon) == 0;
+                const echo = lflag & tty_local_echo != 0;
+                const raw = lflag & tty_local_cooked == 0 and iflag & tty_input_cooked == 0;
                 return self.rootObservationRecord(result_type, &.{
                     .{ .int = @intCast(words[@intFromEnum(TtyWord.cflag)]) },
                     .{ .list = list },
-                    .{ .boolean = iflag & darwin_icrnl != 0 },
+                    .{ .boolean = iflag & tty_input_crnl != 0 },
                     .{ .boolean = echo },
                     .{ .int = @intCast(iflag) },
                     kept(record, "ispeed"),
@@ -9033,7 +9041,7 @@ const Machine = struct {
                 });
             },
             .unix_set_tty_attrs => {
-                if (builtin.os.tag != .macos) return self.unixUnimplemented(call, span);
+                if (builtin.os.tag != .macos and builtin.os.tag != .linux) return self.unixUnimplemented(call, span);
                 const kind = "unix-tty-attrs";
                 const record = args.get(0).?.record;
                 const when_text = if (args.get(2)) |value| value.str.bytes else "now";
@@ -9043,8 +9051,8 @@ const Machine = struct {
                     .fd => |fd| fd,
                     .failure => |failure| return failure,
                 };
-                var attrs: std.c.termios = undefined;
-                const got = std.c.errno(std.c.tcgetattr(fd, &attrs));
+                var attrs: TerminalAttrs = undefined;
+                const got = getTerminalAttrs(fd, &attrs);
                 if (got != .SUCCESS) return self.hostFailure(kind, null, got, span);
                 const previous_extproc = flagWord(attrs.lflag) & darwin_extproc != 0;
                 storeFlagWord(&attrs.iflag, try self.ttyRecordWord(record, "iflag", span));
@@ -9059,10 +9067,24 @@ const Machine = struct {
                         attrs.cc[index] = std.math.cast(u8, item.int) orelse return self.fail(.{ .runtime_error = .{ .kind = kind, .message = "control character values must be between 0 and 255", .span = span } });
                     }
                 }
-                if (netField(record, "line")) |line| if (line == .int and std.math.cast(u8, line.int) == null)
-                    return self.failureValue("line must be between 0 and 255", "invalid-argument", span);
+                if (netField(record, "line")) |line| if (line == .int) {
+                    const value = std.math.cast(u8, line.int) orelse return self.failureValue("line must be between 0 and 255", "invalid-argument", span);
+                    if (builtin.os.tag == .linux) attrs.line = value;
+                };
                 const ispeed: u32 = @truncate(try self.ttyRecordWord(record, "ispeed", span));
                 const ospeed: u32 = @truncate(try self.ttyRecordWord(record, "ospeed", span));
+                if (builtin.os.tag == .linux) {
+                    host_terminal.setLinuxSpeeds(&attrs, ispeed, ospeed);
+                    const request = switch (when) {
+                        .NOW => std.os.linux.T.CSETS2,
+                        .DRAIN => std.os.linux.T.CSETSW2,
+                        .FLUSH => std.os.linux.T.CSETSF2,
+                        else => unreachable,
+                    };
+                    const set = terminalIoctl(fd, request, &attrs);
+                    if (set != .SUCCESS) return self.hostFailure(kind, null, set, span);
+                    return self.successValue(.unit);
+                }
                 if ((ispeed != ospeed and cfsetispeed(&attrs, ispeed) != 0) or cfsetospeed(&attrs, ospeed) != 0) return self.hostFailure(kind, null, .INVAL, span);
                 const set = std.posix.errno(std.c.tcsetattr(fd, when, &attrs));
                 if (set != .SUCCESS) return self.hostFailure(kind, null, set, span);
@@ -10578,15 +10600,6 @@ const Machine = struct {
 
     fn flagWord(word: anytype) i64 {
         return @intCast(@as(@Int(.unsigned, @bitSizeOf(@TypeOf(word))), @bitCast(word)));
-    }
-
-    fn ttySpeed(code: SpeedCode) i64 {
-        if (builtin.os.tag != .linux) return @intCast(code);
-        const speeds = @typeInfo(std.c.speed_t).@"enum";
-        inline for (speeds.field_names, speeds.field_values) |name, value| {
-            if (code == value) return std.fmt.parseInt(i64, name[1..], 10) catch @intCast(code);
-        }
-        return @intCast(code);
     }
 
     fn startDaemon(self: *Machine, scratch: std.mem.Allocator, args: HostOperands, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
@@ -17307,7 +17320,7 @@ const Machine = struct {
         if (self.nearestWithin()) |scope| if (deadlineReached(self.host.io, scope.when)) return error.WithinExpired;
     }
 
-    fn sleepDuration(self: *Machine, millis: u64, span: u32) error{Failed, WithinExpired}!void {
+    fn sleepDuration(self: *Machine, millis: u64, span: u32) (Error || error{Failed, WithinExpired})!void {
         if (millis == 0) return;
         const io = self.host.io;
         const delay: std.Io.Clock.Duration = .{
@@ -17340,6 +17353,7 @@ const Machine = struct {
             const next = earlierDeadline(io, timeoutDeadline(io, 10), .{ .deadline = wake }).deadline;
             next.wait(io) catch return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "retry delay was canceled", .span = span } });
             try self.checkWorkerStop();
+            try self.checkSpawnRefusals(span);
             if (next.compare(.eq, wake)) break;
         }
         try self.checkWithin();
@@ -23869,9 +23883,16 @@ const darwin_icanon: u64 = 0x100;
 const darwin_extproc: u64 = 0x800;
 const darwin_icrnl: u64 = 0x100;
 const darwin_ixon: u64 = 0x200;
-const TtyWord = enum { iflag, oflag, cflag, lflag };
-const TtyFlag = struct { name: []const u8, field: TtyWord, mask: u64, value: u64, sane: bool };
-const TtyChar = struct { name: []const u8, index: u8, sane: u8 };
+const TtyWord = host_terminal.Word;
+const TtyFlag = host_terminal.Flag;
+const TtyChar = host_terminal.Char;
+const tty_chars: []const TtyChar = if (builtin.os.tag == .linux) &host_terminal.linux_chars else &darwin_tty_chars;
+const tty_flags: []const TtyFlag = if (builtin.os.tag == .linux) &host_terminal.linux_flags else &darwin_tty_flags;
+const tty_speeds: []const i64 = if (builtin.os.tag == .linux) &host_terminal.linux_speeds else &darwin_tty_speeds;
+const tty_local_echo: u64 = if (builtin.os.tag == .linux) @as(u32, @bitCast(std.os.linux.tc_lflag_t{ .ECHO = true })) else darwin_echo;
+const tty_local_cooked: u64 = if (builtin.os.tag == .linux) @as(u32, @bitCast(std.os.linux.tc_lflag_t{ .ICANON = true, .ECHO = true, .ISIG = true })) else darwin_icanon | darwin_echo | darwin_isig;
+const tty_input_crnl: u64 = if (builtin.os.tag == .linux) @as(u32, @bitCast(std.os.linux.tc_iflag_t{ .ICRNL = true })) else darwin_icrnl;
+const tty_input_cooked: u64 = if (builtin.os.tag == .linux) @as(u32, @bitCast(std.os.linux.tc_iflag_t{ .ICRNL = true, .IXON = true })) else darwin_icrnl | darwin_ixon;
 
 /// Darwin's termios flag and control-character values, as its libc defines
 /// them; XSH's `unix.tty_table` lists them in this order.

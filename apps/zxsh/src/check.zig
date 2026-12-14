@@ -1315,6 +1315,7 @@ const Binding = struct {
     inferred_method_result: bool = false,
     entry_stream: bool = false,
     stream_may_fail: bool = false,
+    host_stream_result: bool = false,
     copied_storage_projection: ?usize = null,
     unknown: bool = false,
     schema_context: ?*const SchemaContext = null,
@@ -8242,6 +8243,7 @@ const Checker = struct {
             const binding = &scope.items[scope.items.len - 1];
             binding.inferred_nullable_payload = inferred_nullable_payload;
             binding.process_error = process_error;
+            binding.host_stream_result = !l.mutable and self.isHostStreamResult(initializer);
             if (stream_alias) |source| {
                 binding.stream_may_fail = source.stream_may_fail or if (self.ctx.func) |function|
                     source.ref.local < self.facts.funcs[function].params.len
@@ -20464,7 +20466,7 @@ const Checker = struct {
         const result_binding = branch.pattern == .ok or
             (branch.continuation and branch.pattern == .present and self.isResultType(subject));
         if (self.facts.table.desc(item) == .stream and
-            (!result_binding or branch.name == null or position != .statement or self.ctx.func == null or self.hostStreamCall(unparen(branch.value)) == null))
+            (!result_binding or branch.name == null or position != .statement or self.ctx.func == null or !self.isHostStreamResult(unparen(branch.value))))
             return self.unsupportedTypeExpr(branch.value, "binding a stream with `if let`");
         if (branch.continuation) {
             const failure = branch.otherwise.?;
@@ -22140,6 +22142,13 @@ const Checker = struct {
         const item = self.facts.table.desc(cursor).stream;
         try self.facts.aggregate_stream_next.put(self.arena, cursor, try self.facts.table.optional(self.arena, item));
         return item;
+    }
+
+    fn isHostStreamResult(self: *Checker, expression: *const ast.Expr) bool {
+        if (self.hostStreamCall(expression) != null) return true;
+        if (expression.kind != .name) return false;
+        const binding = self.lookup(expression.kind.name) orelse return false;
+        return binding.ref == .local and binding.host_stream_result;
     }
 
     fn hostStreamCall(self: *Checker, expression: *const ast.Expr) ?host.Call {

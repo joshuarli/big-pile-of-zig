@@ -2176,8 +2176,8 @@ pub fn verifyFile(label: []const u8) ?Call {
 
 pub fn find(owner: Owner, module: []const u8, name: []const u8) ?Call {
     for (std.enums.values(Call)) |call| {
-        const entry = call.signature();
-        if (entry.owner == owner and std.mem.eql(u8, entry.module, module) and std.mem.eql(u8, entry.name, name)) return call;
+        const entry = signatures.getPtrConst(call);
+        if (entry.owner == owner and std.mem.eql(u8, entry.name, name) and std.mem.eql(u8, entry.module, module)) return call;
     }
     return null;
 }
@@ -3331,6 +3331,15 @@ const linux_records = [_]struct { name: []const u8, fields: []const ShapeField }
 };
 
 pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!?types.Type {
+    if (std.mem.eql(u8, name, "UnixPty")) {
+        const record = try shapeType(&unix_pty_fields, table, arena);
+        return record;
+    }
+    const tty_shape: ?[]const ShapeField = if (std.mem.eql(u8, name, "UnixTtyTable")) &unix_tty_table_fields else if (std.mem.eql(u8, name, "UnixTtyFlag")) &unix_tty_flag_fields else if (std.mem.eql(u8, name, "UnixTtyChar")) &unix_tty_char_fields else null;
+    if (tty_shape) |fields| {
+        const record = try shapeType(fields, table, arena);
+        return record;
+    }
     if (std.mem.eql(u8, name, "UnixUtmp")) {
         const record = try shapeType(&unix_utmp_fields, table, arena);
         return record;

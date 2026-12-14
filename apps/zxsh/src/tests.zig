@@ -3763,6 +3763,34 @@ test "membership in an empty local collection fixes its element type" {
     try expectRefusedSource(arena, "proc f() -> Int { var v = []; if null in v { return 1 }; v += [\"a\"]; v.len() }\n");
 }
 
+test "Linux tty modes use native flag and character indexes" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let table: UnixTtyTable = unix.tty_table()
+        \\let first: UnixTtyFlag = table.flags[0]
+        \\let intr: UnixTtyChar = table.chars[0]
+        \\assert first.name == "ignbrk" and first.mask == 1
+        \\assert intr.name == "intr" and intr.sane == 3
+        \\assert 4000000 in table.speeds
+        \\let tty = unix.open_pty()?
+        \\let prior = unix.tty_attrs(tty.replica)?
+        \\let raw = unix.tty_mode(prior, "raw")?
+        \\assert raw.raw and !raw.echo and !raw.crnl
+        \\unix.set_tty_attrs({...raw, ispeed: 9600, ospeed: 19200}, tty.replica)?
+        \\let changed = unix.tty_attrs(tty.replica)?
+        \\assert changed.raw and changed.ispeed == 9600 and changed.ospeed == 19200
+        \\let sane = unix.tty_mode(changed, "sane")?
+        \\assert sane.echo and sane.crnl and !sane.raw
+        \\assert sane.control_chars[intr.index] == intr.sane
+        \\unix.close_fd(tty.replica)?
+        \\unix.close_fd(tty.master)?
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "contextual record spreads accept nullable replacements in if let arms" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -12028,6 +12056,44 @@ test "guard let binds and collects a directory stream only after success" {
     , &.{.{ "CHILDREN_DIR", directory }});
     try testing.expectEqual(@as(u8, 0), ran.status);
     try testing.expectEqualStrings("", ran.stderr);
+}
+
+test "guard let unwraps a stored directory stream result and binds its error" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "child", .data = "" });
+    const arena = state.allocator();
+    const directory = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const ran = try runCounted(arena,
+        \\proc entries(dir: Path) [fs, error] -> Int {
+        \\  let opened = fs.children(dir, stat: false)
+        \\  guard let children = opened else { |failure|
+        \\    assert failure.errno != null
+        \\    return -1
+        \\  }
+        \\  children.collect().len()
+        \\}
+        \\let dir = env.get("CHILDREN_DIR")? as Path
+        \\assert entries(dir) == 1
+        \\assert entries(fp"{dir}/missing") == -1
+    , &.{.{ "CHILDREN_DIR", directory }});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("", ran.stderr);
+}
+
+test "UnixPty names the open_pty result record" {
+    if (@import("builtin").os.tag != .linux and @import("builtin").os.tag != .macos) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let pair: UnixPty = unix.open_pty()?
+        \\assert pair.master != pair.replica
+        \\unix.close_fd(pair.replica)?
+        \\unix.close_fd(pair.master)?
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
 test "Path.starts_with, Error? null check, and inferred match-tail proc Result" {
