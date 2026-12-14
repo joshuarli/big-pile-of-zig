@@ -688,6 +688,41 @@ test "CLI stdout discards broken pipes but preserves other write failures" {
     try testing.expectError(error.WriteFailed, failed.interface.writeAll("longer than the buffer"));
 }
 
+test "checked stderr flush reports an absent descriptor only when output is pending" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const script = try zxsh.prepare(arena, "t.xsh",
+        \\io.flush_stderr()?
+        \\io.write_stderr("pending")?
+        \\if let Err(failure) = io.flush_stderr() {
+        \\  assert failure.errno == 9
+        \\} else { assert false }
+        \\io.flush_stderr()?
+        \\
+    , .run);
+    try testing.expect(script == .program);
+    const program = script.program;
+    var env: std.process.Environ.Map = .init(arena);
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err_buffer: [256]u8 = undefined;
+    var err: std.Io.Writer = .fixed(&err_buffer);
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = testing.allocator,
+        .io = testing.io,
+        .out = &out.writer,
+        .err = &err,
+        .stderr_file = .stderr(),
+        .stderr_closed = true,
+        .executable = "zxsh",
+        .args = &.{},
+        .env = &env,
+        .source = program.source,
+    }, program.ir);
+    try testing.expectEqualStrings("", err.buffered());
+    try testing.expectEqual(@as(u8, 0), status);
+}
+
 const sample =
     \\pure add(a: Int, b: Int) -> Int {
     \\  return a + b
@@ -2466,6 +2501,26 @@ test "regex captures are released on reuse and allocation failure" {
     var heap = test_heap.init();
     defer _ = heap.deinit();
     try testing.checkAllAllocationFailures(heap.allocator(), runUnderAllocator, .{ program, 0 });
+}
+
+test "repeated regex captures reuse compiled search storage" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var allocated: [2]u64 = undefined;
+    for ([_]usize{ 1, 32 }, &allocated) |count, *bytes| {
+        const ran = try runCounted(arena, try std.fmt.allocPrint(arena,
+            \\for _ in range({d}) {{
+            \\  assert rx"^([0-9]*)(.*)$".captures("12B") == ["12B", "12", "B"]
+            \\}}
+            \\assert rx"^(a)$".captures("a") == ["a", "a"]
+            \\
+        , .{count}), &.{});
+        try testing.expectEqualStrings("", ran.stderr);
+        try testing.expectEqual(@as(u8, 0), ran.status);
+        bytes.* = ran.stats.allocated_bytes;
+    }
+    try testing.expect(allocated[1] < 2 * allocated[0]);
 }
 
 test "entry stream captures are refused" {

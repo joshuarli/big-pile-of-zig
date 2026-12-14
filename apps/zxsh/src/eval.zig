@@ -2265,6 +2265,7 @@ const Machine = struct {
     /// Reuse one released success box for the next result.
     spare_success: ?*ResultSuccess = null,
     legacy_matches: std.StringHashMapUnmanaged(?bool) = .empty,
+    regex_search: ?*RegexSearch = null,
     net_runtime: ?*net_transport.Transport = null,
     test_mocks: test_mock.Registry(Slot) = .{},
     net_jobs: NetJobs = .{},
@@ -2324,6 +2325,7 @@ const Machine = struct {
         var legacy_keys = self.legacy_matches.keyIterator();
         while (legacy_keys.next()) |key| self.heap.free(key.*);
         self.legacy_matches.deinit(self.heap);
+        self.clearRegexSearch();
         if (self.net_runtime) |transport| transport.destroy();
         self.test_mocks.deinit(self.heap, self, release);
         self.* = undefined;
@@ -4825,24 +4827,52 @@ const Machine = struct {
         return value;
     }
 
+    const RegexSearch = struct {
+        pattern: []const u8,
+        compiled: regex.Regex,
+        cache: regex.Cache,
+    };
+
+    fn clearRegexSearch(self: *Machine) void {
+        const previous = self.regex_search orelse return;
+        self.regex_search = null;
+        previous.cache.deinit();
+        previous.compiled.deinit();
+        self.heap.free(previous.pattern);
+        self.heap.destroy(previous);
+    }
+
+    fn cachedRegexSearch(self: *Machine, pattern: []const u8, span: u32) (Error || error{Failed})!*RegexSearch {
+        if (self.regex_search) |previous| {
+            if (std.mem.eql(u8, previous.pattern, pattern)) return previous;
+        }
+        self.clearRegexSearch();
+        const search = try self.heap.create(RegexSearch);
+        errdefer self.heap.destroy(search);
+        search.pattern = try self.heap.dupe(u8, pattern);
+        errdefer self.heap.free(search.pattern);
+        search.compiled = regex.Regex.compile(self.heap, search.pattern, .{}) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Invalid, error.Unsupported, error.TooLarge => return self.propagate("RegexError", "could not compile regular expression", span),
+        };
+        errdefer search.compiled.deinit();
+        search.cache = try search.compiled.cache(self.heap);
+        self.regex_search = search;
+        return search;
+    }
+
     fn regexSearch(self: *Machine, op: enum { matches, captures }, pattern: []const u8, text: []const u8, span: u32) (Error || error{Failed})!Slot {
         if (op == .matches) {
             if (try self.legacyRegexMatch(pattern, text)) |found| return .{ .boolean = found };
         }
-        var compiled = regex.Regex.compile(self.heap, pattern, .{}) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            error.Invalid, error.Unsupported, error.TooLarge => return self.propagate("RegexError", "could not compile regular expression", span),
-        };
-        defer compiled.deinit();
-        var cache = try compiled.cache(self.heap);
-        defer cache.deinit();
+        const search = try self.cachedRegexSearch(pattern, span);
         if (op == .matches) {
-            const found = compiled.isMatch(&cache, text) catch return self.propagate("RegexError", "regular expression input is too large", span);
+            const found = search.compiled.isMatch(&search.cache, text) catch return self.propagate("RegexError", "regular expression input is too large", span);
             return .{ .boolean = found };
         }
-        const groups = try self.heap.alloc(?regex.Span, compiled.captureCount());
+        const groups = try self.heap.alloc(?regex.Span, search.compiled.captureCount());
         defer self.heap.free(groups);
-        const found = compiled.captures(&cache, text, groups) catch return self.propagate("RegexError", "regular expression input is too large", span);
+        const found = search.compiled.captures(&search.cache, text, groups) catch return self.propagate("RegexError", "regular expression input is too large", span);
         const list = try self.newList(&.{}, if (found) groups.len else 0);
         errdefer self.release(.{ .list = list });
         if (found) for (groups) |group| {
@@ -8242,6 +8272,7 @@ const Machine = struct {
         const writer = self.host.err;
         var remaining = writer.buffered();
         defer _ = writer.consumeAll();
+        if (remaining.len != 0 and self.host.stderr_closed) return self.hostFailure(kind, null, .BADF, span);
         while (remaining.len != 0) {
             try self.checkInputWait();
             const count = std.c.write(file.handle, remaining.ptr, remaining.len);
