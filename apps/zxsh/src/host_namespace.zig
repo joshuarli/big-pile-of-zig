@@ -36,6 +36,7 @@ pub const Plan = struct {
     stdin_fd: ?std.posix.fd_t = null,
     stdout_fd: ?std.posix.fd_t = null,
     stderr_fd: ?std.posix.fd_t = null,
+    inherited_fd: ?std.posix.fd_t = null,
     sigpipe_ignored: bool = false,
     unshare_flags: u32 = 0,
     join: []const []const u8 = &.{},
@@ -201,6 +202,9 @@ fn runLinux(scratch: std.mem.Allocator, plan: Plan) error{OutOfMemory}!Outcome {
 
     if (pid == 0) {
         _ = std.c.close(err_pipe[0]);
+        if (plan.inherited_fd) |fd| {
+            if (fd < 3 or std.c.fcntl(fd, std.c.F.SETFD, @as(c_int, 0)) < 0) sendChildError(err_pipe[1], .exec, @intFromEnum(std.posix.E.BADF));
+        }
         childApplyAndExec(
             err_pipe[1],
             exec_z.ptr,

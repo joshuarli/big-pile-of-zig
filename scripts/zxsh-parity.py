@@ -1576,6 +1576,17 @@ def native_case_verdict(expected: str, event: dict | None, preparation_refusals:
 TEST_ROOT = re.compile(r"""(?<![^\s"'])/(?:[^/\s"']+/)*xsh-test-\d+-\d+-\d+-[^/\s"']+""")
 
 LINUX_MOLD_RECORDED_SKIP = 'dev/tests/test-lifecycle.xsh::test_docker_image_and_container_failures_are_staged'
+# Recorded as skipped because the recording host refused unprivileged user or
+# pid namespaces; a host that allows them is scored by the live reference.
+LINUX_NAMESPACE_RECORDED_SKIPS = frozenset({
+    'tests/xsh/process-failure-ownership.xsh::test_released_handle_cannot_signal_a_recycled_pid',
+    'tests/xsh/stdlib/linux_namespaces.xsh::test_linux_namespaces_reports_a_bound_namespace_file',
+    'tests/xsh/stdlib/linux_namespaces.xsh::test_linux_network_state_follows_the_network_namespace',
+    'tests/xsh/stdlib/linux_namespaces.xsh::test_linux_run_in_namespaces_fork_relays_the_status_and_signal',
+    'tests/xsh/stdlib/linux_namespaces.xsh::test_linux_run_in_namespaces_joins_namespace_files_in_order',
+    'tests/xsh/stdlib/linux_namespaces.xsh::test_linux_run_in_namespaces_maps_the_caller_to_root',
+    'tests/xsh/stdlib/linux_namespaces.xsh::test_linux_run_in_namespaces_unshares_each_kind',
+})
 
 
 def failure_detail(event: dict) -> str:
@@ -1600,6 +1611,12 @@ LINUX_ENVIRONMENT_FAILURES = {
     'core/tests/test-uu-who.xsh::test_uu_who_runlevel':
         ('unexpected default utmp records of type run_level',
          'host utmp contains run_level records; the fixture requires none'),
+    'tests/xsh/stdlib/mime.xsh::test_mime_lookup_ext_normalizes_the_query_spelling':
+        ('assertion failed: plain.exts.join(",") == "txt,text,log"',
+         'host /etc/mime.types overrides the built-in text/plain extensions'),
+    'tests/xsh/stdlib/mime.xsh::test_mime_lookup_path_tries_longest_suffix_first':
+        ('assertion failed: (mime.lookup_path(p"a/b/package.tgz") ?? missing_info()).mime == "application/tar+gzip"',
+         'host /etc/mime.types overrides the built-in .tgz type'),
 }
 
 MOUNTPOINT_SHOW_FAILURES = {
@@ -1723,7 +1740,7 @@ def live_reference_needed(case_id: str, expected: str | None, verdict: str,
         return True
     if platform != LINUX:
         return False
-    if case_id == LINUX_MOLD_RECORDED_SKIP and expected == 'skipped':
+    if (case_id == LINUX_MOLD_RECORDED_SKIP or case_id in LINUX_NAMESPACE_RECORDED_SKIPS) and expected == 'skipped':
         return bool(candidate and candidate['outcome'] == 'passed')
     fixture = (LINUX_ENVIRONMENT_FAILURES.get(case_id, (None, None))[0]
                or MOUNTPOINT_SHOW_FAILURES.get(case_id) or CARGO_MUSL_FAILURES.get(case_id))
@@ -1762,6 +1779,12 @@ def recorded_failure_controls() -> tuple[int, int]:
         ('mold-failure', LINUX_MOLD_RECORDED_SKIP, 'skipped', failed('assertion failed'), LINUX, False),
         ('mold-other-platform', LINUX_MOLD_RECORDED_SKIP, 'skipped', passed, DARWIN, False),
         ('unrelated-skip', 'other.xsh::test', 'skipped', passed, LINUX, False),
+        *((f'namespace-skip-{case_id.rsplit("::", 1)[1]}-{suffix}', case_id, 'skipped', candidate, platform, expected)
+          for case_id in sorted(LINUX_NAMESPACE_RECORDED_SKIPS)
+          for suffix, candidate, platform, expected in (
+              ('now-passes', passed, LINUX, True),
+              ('failure', failed('assertion failed'), LINUX, False),
+              ('other-platform', passed, DARWIN, False))),
     ):
         needed = live_reference_needed(case_id, recorded, 'differ', candidate, platform)
         print(f'{"ok  " if needed == expected else "FAIL"} control {label}: {needed}')

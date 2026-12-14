@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const process = @import("process");
 const test_paths = @import("test_paths");
 
@@ -432,6 +433,30 @@ test "native parity ends a polling sleep when a spawned child refuses its script
     try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "continued-after-refusal", .{}));
     try expectOutcomes(arena, tmp.dir, &.{
         .{ .case_id = "fixture.xsh::refused_writer", .outcome = "failed", .detail = "err[zxsh.unsupported]: this regex pattern is not supported by zxsh yet\n" },
+    });
+}
+
+test "native parity reports a namespace child's refused Linux primitive as unsupported" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\test refused_in_namespace { |ctx|
+        \\  test.timeout(ctx, 10s)
+        \\  let script = test.temp_file(ctx, contents: b"let dump = linux.network_dump()?\n")?
+        \\  let log = fp"{ctx.temp_root}/err"
+        \\  let status = linux.run_in_namespaces(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, script], ctx.temp_root, {}, b"", log, log), unshare: [])?
+        \\  p"continued-after-refusal".write("unexpected")
+        \\}
+        \\
+    ;
+    _ = try runFixture(arena, tmp.dir, source, .{ .watchdog = .fromSeconds(20), .stop_on_refusal = true });
+    try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "continued-after-refusal", .{}));
+    try expectOutcomes(arena, tmp.dir, &.{
+        .{ .case_id = "fixture.xsh::refused_in_namespace", .outcome = "failed", .detail = "err[zxsh.unsupported]: `linux.network_dump` on Linux is not supported by zxsh yet\n" },
     });
 }
 

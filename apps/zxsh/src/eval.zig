@@ -10623,7 +10623,7 @@ const Machine = struct {
     }
 
     fn linuxUnavailable(self: *Machine, call: host_api.Call, message: []const u8, kind: []const u8, span: u32) (Error || error{Failed})!Slot {
-        if (builtin.os.tag == .linux) return self.fail(.{ .dynamic_unsupported = .{ .message = try std.fmt.allocPrint(self.arena, "`linux.{s}` on Linux is not supported by zxsh yet", .{call.signature().name}), .span = span } });
+        if (builtin.os.tag == .linux) return self.fail(.{ .dynamic_unsupported = .{ .message = try std.fmt.allocPrint(self.arena, "`linux.{s}` on Linux is not supported by zxsh yet", .{call.signature().name}), .span = span, .report_to_parent = true } });
         return self.failureValue(message, kind, span);
     }
 
@@ -10839,6 +10839,9 @@ const Machine = struct {
             try self.host.out.flush();
             try self.host.err.flush();
         }
+        const observing = if (self.host.scripts) |host| host.records != null else false;
+        const observation = if (observing and try self.startsZxsh(scratch, resolution.path)) try self.runObservation(&environment, span) else null;
+        defer if (observation) |file| file.close(self.host.io);
 
         const outcome = try host_namespace.run(scratch, .{
             .executable = resolution.path,
@@ -10848,6 +10851,7 @@ const Machine = struct {
             .stdin_fd = input_fd,
             .stdout_fd = output_fd,
             .stderr_fd = if (error_fd) |fd| fd else if (shared_err) output_fd else null,
+            .inherited_fd = if (observation) |file| file.handle else null,
             .sigpipe_ignored = sigpipeIgnored(),
             .unshare_flags = unshare_flags,
             .join = join_paths.items,
@@ -10861,6 +10865,10 @@ const Machine = struct {
             .uid = uid,
             .gid = gid,
         });
+        if (observation) |file| switch (outcome) {
+            .exited, .signaled => try self.notePreparationRefusal(file, argv, span),
+            else => {},
+        };
         switch (outcome) {
             .exited => |code| return self.successValue(.{ .process_status = .{ .exited = code } }),
             .signaled => |sig| return self.successValue(.{ .process_status = .{ .signal = sig } }),
