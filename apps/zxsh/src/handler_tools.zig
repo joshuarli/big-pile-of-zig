@@ -72,6 +72,15 @@ pub fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
     }
     var analysis: zxsh.Analysis = undefined;
     const prepared = (try prepareAnalyzed(arena, io, env, err, path, original, &analysis)) orelse return .{ .status = .rejected };
+    var discovery = try Discovery.init(arena, io, err);
+    const source = switch (prepared) {
+        .program => |p| p.source,
+        .rejected => |r| r.source,
+    };
+    discovery.validateLintConfigs(source) catch |failure| switch (failure) {
+        error.DiscoveryFailed => return .{ .status = .rejected },
+        else => return failure,
+    };
     const edits = switch (prepared) {
         .rejected => |r| legacy: {
             if (unportedMigrationOnly(r.diagnostics)) return .{ .unsupported = "lint fixes for removed `type` enum declarations and `record.require` calls are not supported by zxsh yet" };
@@ -84,9 +93,7 @@ pub fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
                 } else if (checker_edits.items.len != 0) {
                     const changed = (try applyEdits(arena, original, checker_edits.items)) orelse
                         return .{ .unsupported = "overlapping checker fixes are not supported by zxsh yet" };
-                    const discovery = @import("xsht_discovery.zig").Discovery;
-                    var config = try discovery.init(arena, io, err);
-                    const width = try config.lineWidth(path);
+                    const width = try discovery.lineWidth(path);
                     const patched = try zxsh.Source.init(arena, path, changed);
                     const formatted = (try @import("xsht_format.zig").format(arena, patched, width)) orelse return unsupported_format;
                     const checked = (try prepare(arena, io, env, err, path, formatted)) orelse return .{ .status = .rejected };
@@ -119,7 +126,7 @@ pub fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
             }
             break :legacy legacy_edits.items;
         },
-        .program => |p| return lintChecked(arena, io, env, err, path, original, p.source, &analysis),
+        .program => |p| return lintChecked(arena, io, env, err, path, original, p.source, &analysis, &discovery),
     };
     var rewritten = (try applyEdits(arena, original, edits)) orelse {
         return .{ .unsupported = "overlapping block-header edits are not supported by zxsh yet" };
@@ -145,8 +152,7 @@ pub fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
     return install(arena, io, cwd, err, path, original, rewritten);
 }
 
-fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, original: []const u8, source: zxsh.Source, analysis: *const zxsh.Analysis) !Result {
-    var discovery = try Discovery.init(arena, io, err);
+fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, original: []const u8, source: zxsh.Source, analysis: *const zxsh.Analysis, discovery: *Discovery) !Result {
     const infer_returns = discovery.inferPureReturns(path) catch |failure| switch (failure) {
         error.DiscoveryFailed => return .{ .status = .rejected },
         else => return failure,

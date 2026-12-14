@@ -4758,6 +4758,7 @@ local/bpoz302/bool-statement	local:cases/bpoz302/bool-statement.xsh	[]	{}	xsht-c
 local/bpoz302/lint-bool-statement	local:cases/bpoz302/lint-bool-statement.xsh	[]	{}	xsht-lint
 local/bpoz302/lint-read-only	local:cases/bpoz302/lint-read-only.xsh	[]	{}	xsht-lint
 local/bpoz302/lint-path-constructor	local:cases/bpoz302/lint-path-constructor.xsh	[]	{}	xsht-lint
+local/bpoz302/lint-invalid-config	local:cases/bpoz302/lint-invalid-config/entry.xsh	["lint","{file}"]	{}	xsht-cli
 local/bpoz302/lint-imported-errors-once	local:cases/bpoz302/imported-errors-once/main.xsh	["cases/bpoz302/imported-errors-once/other.xsh"]	{}	xsht-lint
 local/bpoz302/regex-large-count	local:cases/bpoz302/regex-large-count.xsh	[]
 local/bpoz302/spaced-call	local:cases/bpoz302/spaced-call.xsh	[]

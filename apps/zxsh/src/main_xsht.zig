@@ -937,6 +937,13 @@ fn lintOptions(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
         try err.writeAll("xsht: `xsht lint --format` requires --list\n");
         return 2;
     }
+    if (!unknown_option) {
+        var discovery = try Discovery.init(arena, io, err);
+        discovery.validateCwdLintConfig() catch |failure| switch (failure) {
+            error.DiscoveryFailed => return 2,
+            else => return failure,
+        };
+    }
     if (!unknown_option and only.items.len != 0) scoped: {
         for (only.items) |rule| {
             if (!std.mem.eql(u8, rule, "check.bool-statement") and !std.mem.eql(u8, rule, "check.ignored-result") and
@@ -995,6 +1002,17 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
             .prepared => {},
         }
         const lint_started = std.Io.Clock.Timestamp.now(io, .awake);
+        const checked_source = switch (preparation.prepared) {
+            .program => |p| p.source,
+            .rejected => |r| r.source,
+        };
+        discovery.validateLintConfigs(checked_source) catch |failure| switch (failure) {
+            error.DiscoveryFailed => {
+                status = @max(status, 2);
+                continue;
+            },
+            else => return failure,
+        };
         var edits: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
         if (preparation.prepared == .program) {
             if (prefer_conversion) {
@@ -1358,6 +1376,19 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
             },
             .prepared => |prepared| prepared,
         };
+        if (tool != .check) {
+            const source = switch (prepared) {
+                .program => |p| p.source,
+                .rejected => |r| r.source,
+            };
+            discovery.validateLintConfigs(source) catch |failure| switch (failure) {
+                error.DiscoveryFailed => {
+                    status = @max(status, 2);
+                    continue;
+                },
+                else => return failure,
+            };
+        }
         const stage: CheckStage, const source: zxsh.Source, const shown: []const zxsh.diag.Diagnostic = switch (prepared) {
             .rejected => |r| blk: {
                 if (tool == .lint) {
