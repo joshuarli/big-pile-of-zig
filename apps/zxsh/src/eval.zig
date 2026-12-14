@@ -8359,8 +8359,38 @@ const Machine = struct {
                 return self.unixUnimplemented(call, span);
             },
             .unix_fadvise => {
-                if (builtin.os.tag == .linux) return self.unixUnimplemented(call, span);
-                return self.hostFailure("unix-fadvise", null, .NOSYS, span);
+                const kind = "unix-fadvise";
+                if (comptime builtin.os.tag != .linux) return self.hostFailure(kind, null, .NOSYS, span);
+                const fd = switch (try self.hostDescriptor(args.int(0), kind, "fd must be non-negative", kind, span)) {
+                    .fd => |fd| fd,
+                    .failure => |failure| return failure,
+                };
+                const linux = std.os.linux;
+                const names = std.StaticStringMap(usize).initComptime(.{
+                    .{ "normal", linux.POSIX_FADV.NORMAL },
+                    .{ "sequential", linux.POSIX_FADV.SEQUENTIAL },
+                    .{ "random", linux.POSIX_FADV.RANDOM },
+                    .{ "noreuse", linux.POSIX_FADV.NOREUSE },
+                    .{ "willneed", linux.POSIX_FADV.WILLNEED },
+                    .{ "dontneed", linux.POSIX_FADV.DONTNEED },
+                });
+                const advice_name = args.get(3).?.str.bytes;
+                const advice = names.get(advice_name) orelse return self.failureValue(
+                    try std.fmt.allocPrint(scratch, "advice must be normal, sequential, random, noreuse, willneed or dontneed, found `{s}`", .{advice_name}),
+                    "invalid-argument",
+                    span,
+                );
+                const offset = args.int(1);
+                const length = args.int(2);
+                if (offset < 0 or length < 0) return self.failureValue("offset and length must be non-negative", kind, span);
+                const mode = switch (host_stat.descriptor(fd)) {
+                    .stat => |stat| stat.mode & std.posix.S.IFMT,
+                    .errno => |code| return self.hostFailure(kind, null, code, span),
+                };
+                if (mode != std.posix.S.IFREG and mode != std.posix.S.IFBLK) return self.hostFailure(kind, null, .SPIPE, span);
+                const code = linux.errno(linux.fadvise(fd, offset, length, advice));
+                if (code != .SUCCESS) return self.hostFailure(kind, null, code, span);
+                return self.successValue(.unit);
             },
             .unix_load_average => {
                 var load: [3]f64 = undefined;
@@ -14511,6 +14541,7 @@ const Machine = struct {
             error.PathAlreadyExists => .{ .message = "File exists", .errno = .EXIST },
             error.SymLinkLoop => .{ .message = "Too many levels of symbolic links", .errno = .LOOP },
             error.NameTooLong => .{ .message = "File name too long", .errno = .NAMETOOLONG },
+            error.NoSpaceLeft => .{ .message = "No space left on device", .errno = .NOSPC },
             error.BadPathName => .{ .message = std.mem.span(strerror(@intFromEnum(std.posix.E.ILSEQ))), .errno = .ILSEQ },
             else => return .{ .message = @errorName(err), .errno = null },
         };
