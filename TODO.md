@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 318
+Next: 320
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -192,6 +192,24 @@ Next: 318
 - **Recommendation:** Verify range discovery on the target filesystem and distinguish the environment-sensitive expectations without counting an unexercised environment as a pass.
 - **Fix with:** Record a filesystem-qualified sparse copy observation without replacing the foundation evidence.
 - **Effort:** S
+
+### BPOZ-318 · P2 · Investigate zxsht discovery crash in staged Linux musl tests
+
+- **Area:** zxsh parity
+- **Where:** apps/zxsh/src/main_xsht.zig and libs/walk
+- **Problem:** At XSH 065c8f9889fd66af89a88f73cb46bd0fcc00a312, paired Linux musl selection reports candidate signal 6 and General protection exception in Matcher.deinit for local/bpoz284-skip-proc and local/bpoz284-skip-caught. A targeted paired skip-caught run reproduces it; direct invocation from the BPOZ root passes 2/2.
+- **Recommendation:** Compare the staged fixture root with direct discovery; identify the allocator lifetime before treating this as a retarget regression.
+- **Fix with:** A staged Linux discovery reproduction and a verified fix
+- **Effort:** M
+
+### BPOZ-319 · P2 · Triage Linux musl paired selection differences at the new XSH pin
+
+- **Area:** zxsh parity
+- **Where:** .work/zxsh-linux-selection.log and apps/zxsh/parity/selection.tsv
+- **Problem:** Interrupted pairing against XSH 065c8f9889fd66af89a88f73cb46bd0fcc00a312 recorded 73 failures and 1 invalid case before a final verdict. Examples include parse.not-prefix versus parse.expected-expression for 02-not-negation, and invalid 69-validated-widening. These are not yet attributed to the retarget.
+- **Recommendation:** Finish the paired selection after the native setup is corrected; separate genuine target changes, environment effects and existing candidate gaps. Keep the gate unchanged.
+- **Fix with:** Case-level tickets and a verified paired selection at the pin
+- **Effort:** M
 
 ### BPOZ-17 · P3 · Curated lint-rule backlog for imported sources is unfinished
 

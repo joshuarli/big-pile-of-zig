@@ -14,8 +14,15 @@ build passed static ELF verification for both executables; app tests passed
 550/550, and the root check and lint passed. Two exact-pin Rust contract
 replays each reproduced 154 of 156 foundation observations. BPOZ-316 tracks
 the intentional TOML calendar-value change; BPOZ-317 tracks the sparse-copy
-filesystem difference. The foundation observations are unchanged. The Linux
-native inventory, paired qualification and Z5 integration are not complete.
+filesystem difference. The foundation observations are unchanged. The Rust
+native run was interrupted after recording 11,889 passes, 278 skips, 26
+failures and 3 cancellations out of 17,166 selected tests. It has no closing
+event and is not an inventory baseline. The build omitted `xsh-test-helper`,
+which the failing `px` tests resolve beside `xsh`; build it before repeating
+the full suite. The paired selection was also interrupted (4,612 matches,
+73 differences and 1 invalid result observed). BPOZ-318 tracks a reproducible
+staged `zxsht` discovery crash; BPOZ-319 tracks triage of the selection
+differences. Sweep, Linux ratchets and Z5 integration are not qualified.
 **Needs environment:** Rust native tests reported that this VM's container
 cannot create the required private mount, IPC, PID or network namespaces.
 Those skips do not qualify the corresponding fixtures.
