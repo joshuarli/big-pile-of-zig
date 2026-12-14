@@ -9098,8 +9098,8 @@ const Machine = struct {
             .unix_uptime_seconds => {
                 if (builtin.os.tag == .linux) {
                     const path = "/proc/uptime";
-                    const data = std.Io.Dir.cwd().readFileAlloc(self.host.io, path, scratch, .unlimited) catch |err| switch (err) {
-                        error.OutOfMemory, error.Canceled => |failure| return failure,
+                    const data = readStreamingFile(scratch, path) catch |err| switch (err) {
+                        error.OutOfMemory => return error.OutOfMemory,
                         else => {
                             const detail = try fileErrorDetail(scratch, err);
                             return self.hostRefusal("unix-uptime", path, detail.message, span);
@@ -20778,9 +20778,8 @@ const Machine = struct {
         for (args, to[0..args.len]) |arg, *slot| slot.* = share(from[arg]);
     }
 
-    // Rust XSH's lowered evaluator stores a {blanks, blobs, code, comments}
-    // record built inside a function as a stats value, which its erased
-    // Record and Map checks reject; the top level keeps plain records.
+    // Rust XSH's lowered evaluator stores this record shape as Stats inside
+    // functions. Stats is a Record but does not participate in Map coercion.
     fn statsShaped(record: *const RecordObj) bool {
         const names = [_][]const u8{ "blanks", "blobs", "code", "comments" };
         if (record.names.len != names.len) return false;
@@ -20841,7 +20840,7 @@ const Machine = struct {
             .pure_handle => v == .pure_handle,
             .proc_handle => v == .proc_handle,
             .env_path_list => v == .list,
-            .erased_record => v == .record and !self.erasedStats(v),
+            .erased_record => v == .record,
             .poison => false,
             .sqlite_db => v == .database,
             .ssh_session => v == .ssh_session,

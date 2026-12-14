@@ -3819,6 +3819,28 @@ test "map types with Unit values are named as unsupported" {
     }
 }
 
+test "lowered stats values satisfy erased Record but are not maps" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure stats(blobs: Map[Int]) -> Any {
+        \\  {blanks: 1, blobs: blobs, code: 2, comments: 3}
+        \\}
+        \\pure verify(blobs: Map[Int]) -> Bool {
+        \\  let value = stats(blobs)
+        \\  let record = value is Record
+        \\  let map = value is Map[Any]
+        \\  let required = value.require(Record) is Ok(_)
+        \\  record and !map and required
+        \\}
+        \\let empty: Map[Int] = {}
+        \\assert verify(empty)
+        \\assert verify({x: 1})
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("", ran.stderr);
+}
+
 test "record schema requirements accept nested selected types" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -4538,6 +4560,20 @@ test "run.bytes and run --timeout= prepare, and a refused part of run.bytes name
             },
         }
     }
+}
+
+test "Linux uptime reads the zero-sized procfs file" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let before = p"/proc/uptime".read_text()?.words()[0].split(".")[0] as Int
+        \\let uptime = unix.uptime_seconds()?
+        \\let after = p"/proc/uptime".read_text()?.words()[0].split(".")[0] as Int
+        \\assert before <= uptime and uptime <= after
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
 test "Linux run validates cpumax and arguments before refusing the limit" {
