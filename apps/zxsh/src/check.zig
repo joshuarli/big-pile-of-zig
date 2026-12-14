@@ -27122,6 +27122,7 @@ const Checker = struct {
             .paren => |inner| inner,
             else => return self.ambiguousGrouping(e, position),
         };
+        if (e.grouped_stage_input and isStructuredPipeline(unparen(inner))) return;
         if (position == .none and self.ctx.statement_root == e.id and (unparen(inner).kind == .name or inner.kind == .if_expr or inner.kind == .if_let_expr)) return;
         if (self.grouped_command_target == e.id) return;
         if (parensRequired(inner, position)) return;
@@ -27465,6 +27466,14 @@ fn isValueCallPipeline(expr: *const ast.Expr) bool {
     if (expr.kind != .block or expr.kind.block.stmts.len != 2) return false;
     const binding = expr.kind.block.stmts[0];
     return binding.kind == .let and binding.kind.let.pipeline_input;
+}
+
+fn isStructuredPipeline(expr: *const ast.Expr) bool {
+    return switch (expr.kind) {
+        .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter => true,
+        .method => |method| method.pipeline_count,
+        else => false,
+    };
 }
 
 fn commandTargetNeedsParens(target: *const ast.Expr) bool {

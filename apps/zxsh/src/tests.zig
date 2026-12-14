@@ -137,6 +137,34 @@ test "negated Result conditions in a proc propagate and branch on the value" {
     try testing.expectEqualStrings("no\ndone\n", ran.stdout);
 }
 
+test "one grouping pair separates two structured pipelines" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_][]const u8{
+        "let rows = ([1] |> map .) |> zip([2])\n",
+        "let rows = ([1] |> sort()) |> map .\n",
+        "let rows = ([1] |> enumerate()) |> map .\n",
+    }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
+        .program => {},
+        .rejected => return error.TestUnexpectedResult,
+    };
+    const rejected = [_]struct { source: []const u8, grouping: []const u8 }{
+        .{ .source = "let rows = (([1] |> sort())) |> map .\n", .grouping = "([1] |> sort())" },
+        .{ .source = "let rows = ([1]) |> sort()\n", .grouping = "([1])" },
+        .{ .source = "let rows = ([1] |> sort())\n", .grouping = "([1] |> sort())" },
+        .{ .source = "let count = ([1] |> sort()) |> len()\n", .grouping = "([1] |> sort())" },
+    };
+    for (rejected) |case| switch (try zxsh.prepare(arena, "t.xsh", case.source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expectEqual(@as(usize, 1), result.diagnostics.len);
+            try testing.expectEqualStrings("check.redundant-parens", result.diagnostics[0].code);
+            try testing.expectEqualStrings(case.grouping, result.source.slice(result.diagnostics[0].span));
+        },
+    };
+}
+
 test "a method call on a parenthesized command argument is rejected like XSH" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

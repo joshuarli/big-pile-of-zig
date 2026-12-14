@@ -292,6 +292,7 @@ pub const Expr = struct {
     kind: Kind,
     propagation_span: ?Span = null,
     stage_spread_parameter: ?StageParameter = null,
+    grouped_stage_input: bool = false,
 
     pub fn materializedSource(self: *const Expr) *const Expr {
         return if (self.kind == .collect_stream) self.kind.collect_stream else self;
