@@ -2753,7 +2753,7 @@ const Checker = struct {
             if (actual == .inferred) return self.unsupported(stmt.span, "an inferred function in a module contract");
             if (actual == .callable) {
                 const found = actual.callable;
-                var matches = found.syntax.kind == entry.syntax.kind and found.params.len == entry.params.len and self.facts.table.assignable(found.ret, entry.ret);
+                var matches = found.syntax.kind == entry.syntax.kind and found.params.len == entry.params.len and self.contractReturnFits(found.ret, entry.ret);
                 if (matches) for (found.params, entry.params, found.syntax.params, entry.syntax.params) |got, want, got_param, want_param| {
                     if (!self.facts.table.assignable(got, want) or got_param.rest != want_param.rest) matches = false;
                 };
@@ -8512,17 +8512,37 @@ const Checker = struct {
         }
     }
 
+    /// Pinned XSH's `contract_return_fits`: a record return may carry more
+    /// fields than the contract promises, also inside a result.
+    fn contractReturnFits(self: *Checker, actual: Type, expected: Type) bool {
+        if (self.facts.table.assignable(actual, expected)) return true;
+        const view = self.facts.table.view();
+        return switch (view.desc(actual)) {
+            .result => |ok| view.desc(expected) == .result and self.contractReturnFits(ok, view.desc(expected).result),
+            .record => view.recordWidthFits(actual, expected),
+            else => false,
+        };
+    }
+
     /// Pinned XSH's `contract_signature_mismatch` reasons that depend only on
     /// how the parameters are written: count, rest markers, names and defaults.
     fn contractParameterMismatch(self: *Checker, found: []const ast.Param, expected: []const ast.Param) error{OutOfMemory}!?[]const u8 {
         if (found.len != expected.len) {
-            return try self.diags.fmt("the contract declares {d} parameter{s}, the export takes {d} parameter{s}", .{ expected.len, if (expected.len == 1) "" else "s", found.len, if (found.len == 1) "" else "s" });
+            const reason = try self.diags.fmt("the contract declares {d} parameter{s}, the export takes {d} parameter{s}", .{ expected.len, if (expected.len == 1) "" else "s", found.len, if (found.len == 1) "" else "s" });
+            return reason;
         }
         for (found, expected, 1..) |got, want, position| {
-            if (got.rest != want.rest) return try self.diags.fmt("parameter {d} is a rest parameter on one side only", .{position});
-            if (!std.mem.eql(u8, got.name, want.name)) return try self.diags.fmt("parameter {d} is named `{s}`, expected `{s}`", .{ position, got.name, want.name });
-            if (got.default == null and want.default != null) return try self.diags.fmt("parameter {d} has a default in the contract, the export has none", .{position});
-            if (got.default != null and want.default == null) return try self.diags.fmt("parameter {d} has a default in the export, the contract declares none", .{position});
+            const reason = if (got.rest != want.rest)
+                try self.diags.fmt("parameter {d} is a rest parameter on one side only", .{position})
+            else if (!std.mem.eql(u8, got.name, want.name))
+                try self.diags.fmt("parameter {d} is named `{s}`, expected `{s}`", .{ position, got.name, want.name })
+            else if (got.default == null and want.default != null)
+                try self.diags.fmt("parameter {d} has a default in the contract, the export has none", .{position})
+            else if (got.default != null and want.default == null)
+                try self.diags.fmt("parameter {d} has a default in the export, the contract declares none", .{position})
+            else
+                continue;
+            return reason;
         }
         return null;
     }
@@ -16279,6 +16299,7 @@ const Checker = struct {
                 };
                 return self.moduleCall(e, m, propagated, expected);
             };
+            if (binding.ref == .module and std.mem.eql(u8, m.name, "require")) return self.unsupportedTypeExpr(e, "`.require` on a statically imported module");
             if (binding.ref == .callable and std.mem.eql(u8, m.name, "call")) {
                 self.facts.builtins[e.id] = .module_call;
                 return self.checkCall(e, binding.ref.callable, m.args, m.named, null, expected);
