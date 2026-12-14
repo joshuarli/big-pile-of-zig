@@ -12775,6 +12775,9 @@ const Checker = struct {
                         missing.* = true;
                         return .poison;
                     }
+                    if (std.mem.eql(u8, name, "ARGV")) {
+                        return self.argvMigration(e);
+                    }
                     const message = try self.diags.fmt("unresolved name `{s}`", .{name});
                     const literal: ?[]const u8 = if (std.mem.eql(u8, name, "None") or std.mem.eql(u8, name, "Null") or
                         std.mem.eql(u8, name, "NULL") or std.mem.eql(u8, name, "nil") or std.mem.eql(u8, name, "undefined"))
@@ -13462,6 +13465,13 @@ const Checker = struct {
             },
             .field => |f| {
                 if (f.access == .guarded) return self.checkGuardedSelection(e, f.target);
+                if (f.target.kind == .name and std.mem.eql(u8, f.target.kind.name, "fs") and
+                    std.mem.eql(u8, f.name, "ls") and self.lookup("fs") == null)
+                {
+                    try self.removedVocabulary(f.name_span, f.name_span, "ls", "children", null,
+                        "Use the standard module call `fs.children(...)`; standard API members are not first-class callable values.");
+                    return .poison;
+                }
                 try self.checkShadowedModuleRead(f.target, f.name, e.span);
                 if (self.envTypedNamespace(e)) |namespace| return self.checkEnvTypedRead(e, namespace);
                 if (f.target.kind == .name) {
@@ -16340,7 +16350,7 @@ const Checker = struct {
                 return self.dynamicPureCall(e, m);
             };
         }
-        if (m.receiver.kind == .name) {
+        if (m.receiver.kind == .name) named_receiver: {
             if (self.module_types[self.module].get(m.receiver.kind.name)) |declaration| {
                 const syntax = self.type_decls.items[declaration].stmt.kind.type_decl.value;
                 if (syntax.error_variants.len != 0) {
@@ -16354,6 +16364,11 @@ const Checker = struct {
                 }
             }
             const binding = self.lookup(m.receiver.kind.name) orelse {
+                if (std.mem.eql(u8, m.receiver.kind.name, "ARGV") and self.forward_missing == null and
+                    !self.module_funcs[self.module].contains("ARGV"))
+                {
+                    break :named_receiver;
+                }
                 if (std.mem.eql(u8, m.receiver.kind.name, host_net.family_name))
                     return self.typedErrorConstructor(e, m, propagated, try host_net.family(&self.facts.table, self.arena));
                 if (std.mem.eql(u8, m.receiver.kind.name, "AssertionError"))
@@ -16700,6 +16715,7 @@ const Checker = struct {
         if (m.named.len != 0) {
             const receiver_type = try self.checkExprAt(m.receiver, null, .postfix);
             const receiver = self.facts.table.view().methodReceiver(receiver_type);
+            if (try self.byteLengthMigration(m, receiver)) |ret| return ret;
             if (try self.unknownListUpdate(e, m.name, receiver)) return .poison;
             if (receiver == .fs_root) return self.checkRootMethod(e, m);
             if (receiver == .path) if (host.find(.path_method, "Path", m.name)) |call| return self.checkHostCall(e, call, m.args, m.named);
@@ -16869,6 +16885,17 @@ const Checker = struct {
         try self.redundantParens(m.receiver, .postfix);
         const receiver_type = try self.checkOperandExpected(m.receiver, if (freshMapSet(e)) expected else null);
         var receiver = self.facts.table.view().methodReceiver(receiver_type);
+        if (try self.byteLengthMigration(m, receiver)) |ret| return ret;
+        if (!propagated and m.args.len == 0 and std.mem.eql(u8, m.name, "byte_len")) {
+            if (guardedBuiltinReceiver(m)) |source| {
+                const view = self.facts.table.view();
+                if (view.isOptional(receiver) and view.present(receiver) == .str) {
+                    self.facts.builtins[e.id] = .str_byte_len;
+                    try self.facts.guarded_method_receivers.put(self.arena, e.id, source);
+                    return self.facts.table.optional(self.arena, .int);
+                }
+            }
+        }
         if (self.facts.table.desc(receiver) == .callable) {
             const message = try self.diags.fmt("a value of type `{s}` is called directly, as `name(...)`; it has no `.{s}` method", .{ try self.typeName(receiver), m.name });
             try self.err("check.unknown-method", message, e.span, message);
@@ -17497,6 +17524,52 @@ const Checker = struct {
         return .poison;
     }
 
+    fn byteLengthMigration(self: *Checker, m: anytype, receiver: Type) error{OutOfMemory}!?Type {
+        if (!std.mem.eql(u8, m.name, "count_bytes")) return null;
+        const guarded = guardedBuiltinReceiver(m) != null and self.facts.table.view().isOptional(receiver);
+        const present = if (guarded) self.facts.table.view().present(receiver) else receiver;
+        if (present != .str) return null;
+        try self.removedVocabulary(m.name_span, m.name_span, "count_bytes", "byte_len", "byte_len", null);
+        for (m.args) |arg| _ = try self.checkExpr(arg);
+        for (m.named) |arg| _ = try self.checkExpr(arg.value);
+        if (m.args.len != 0 or m.named.len != 0) {
+            const span = if (m.args.len != 0) m.args[0].span else m.named[0].span;
+            const message = if (m.args.len != 0) "too many positional arguments" else "unexpected named parameter";
+            try self.err(if (m.args.len != 0) "check.arity" else "check.named-arg", message, span, message);
+        }
+        if (guarded) {
+            const optional = try self.facts.table.optional(self.arena, .int);
+            return optional;
+        }
+        return .int;
+    }
+
+    fn argvMigration(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!Type {
+        const canonical = self.bindingInScope("args");
+        const shadowed = canonical == null or canonical.?.ref != .global or canonical.?.ref.global != args_global;
+        const span: Span = .{ .start = e.span.end - @as(u32, "ARGV".len), .end = e.span.end };
+        const replacement: ?[]const u8 = if (shadowed) null else if (e.shorthand_span != null) "ARGV: args" else "args";
+        try self.removedVocabulary(span, e.shorthand_span orelse span, "ARGV", "args", replacement, if (shadowed)
+            "A local `args` binding shadows script arguments; rename it or capture script arguments before entering that scope."
+        else
+            null);
+        self.facts.refs[e.id] = .{ .global = args_global };
+        return self.facts.globals.items[args_global];
+    }
+
+    fn removedVocabulary(self: *Checker, span: Span, edit_span: Span, old: []const u8, canonical: []const u8, replacement: ?[]const u8, note: ?[]const u8) error{OutOfMemory}!void {
+        const message = try self.diags.fmt("`{s}` was removed; use `{s}`", .{ old, canonical });
+        try self.diags.add(.{
+            .code = "check.compatibility-vocabulary",
+            .message = message,
+            .span = span,
+            .label = message,
+            .note = note,
+            .help = if (replacement) |text| try self.diags.fmt("use the canonical spelling -> {s}", .{text}) else null,
+            .migration_edit = if (replacement) |text| .{ .span = edit_span, .replacement = text } else null,
+        });
+    }
+
     fn rejectUnknownStrMethod(self: *Checker, span: Span, name: []const u8) error{OutOfMemory}!bool {
         const length = std.mem.eql(u8, name, "len") or std.mem.eql(u8, name, "length");
         var methods = ApiNames.init("method.Str.");
@@ -17809,7 +17882,8 @@ const Checker = struct {
 
     fn guardedBuiltinReceiver(method: anytype) ?*const ast.Expr {
         if (method.receiver.kind != .@"try") return null;
-        if (!std.mem.eql(u8, method.name, "replace") and !std.mem.eql(u8, method.name, "parse_int") and !std.mem.eql(u8, method.name, "parse_uint") and !std.mem.eql(u8, method.name, "join") and !std.mem.eql(u8, method.name, "len") and !std.mem.eql(u8, method.name, "display")) return null;
+        const byte_length = std.mem.eql(u8, method.name, "byte_len") or std.mem.eql(u8, method.name, "count_bytes");
+        if (!byte_length and !std.mem.eql(u8, method.name, "replace") and !std.mem.eql(u8, method.name, "parse_int") and !std.mem.eql(u8, method.name, "parse_uint") and !std.mem.eql(u8, method.name, "join") and !std.mem.eql(u8, method.name, "len") and !std.mem.eql(u8, method.name, "display")) return null;
         if (method.name_span.start <= method.receiver.span.end or method.name_span.start - method.receiver.span.end != 1) return null;
         return method.receiver.kind.@"try";
     }
@@ -19073,6 +19147,10 @@ const Checker = struct {
 
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, result_expected: ?Type) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
+        if (std.mem.eql(u8, module, "fs") and std.mem.eql(u8, m.name, "ls")) {
+            try self.removedVocabulary(m.name_span, m.name_span, "ls", "children", "children", null);
+            return self.checkHostCall(e, .fs_children, m.args, m.named);
+        }
         if (std.mem.eql(u8, module, "template") and std.mem.eql(u8, m.name, "render")) {
             if (self.template_module) |index| {
                 const target = self.exportedFunc(index, m.name).?;
