@@ -5980,6 +5980,25 @@ test "the verifier refuses malformed list and environment instructions" {
     }
 }
 
+test "try runs proc calls and spawn argv splices before exit" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "spawn.xsh",
+        \\proc stop(code: Int) [io] -> Int { print reached; code }
+        \\let argv = ["/bin/sh", "-c"]
+        \\let tail = ["test \"\$1\" = 'two words'", "sh", "two words"]
+        \\let _: Result[Unit] = try {
+        \\  let child = spawn run @argv @tail ?
+        \\  let status = wait child?
+        \\  assert status.exited_with(0)
+        \\  exit stop(7)
+        \\}
+        \\exit 8
+    , .run);
+    try testing.expect(program == .program);
+    try runUnderAllocator(testing.allocator, program, 7);
+}
+
 test "spawn releases the handle and its operands after allocation failures" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

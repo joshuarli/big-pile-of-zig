@@ -3682,7 +3682,13 @@ const Lowerer = struct {
                 redirect_slots.set(redirect.stream, slot);
                 redirects = redirects[1..];
             } else {
-                try args.append(self.arena, try self.checkedSpawnWord(words[0], try self.argvWord(words[0])));
+                const word = words[0];
+                if (word.splice) {
+                    const slot = try self.expr(word.parts[0].value);
+                    const validation: ir.SpawnOperandCheck = if (args.items.len == 0) .command_splice else .argv_splice;
+                    try self.emit(.{ .op = .spawn_operand_check, .a = slot, .b = @intFromEnum(validation), .span = try self.span(word.span) });
+                    try args.append(self.arena, slot);
+                } else try args.append(self.arena, try self.checkedSpawnWord(word, try self.argvWord(word)));
                 words = words[1..];
             }
         }

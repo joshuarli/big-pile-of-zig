@@ -7436,7 +7436,7 @@ const Checker = struct {
         };
         if (self.ctx.in_recovery) switch (stmt.kind) {
             .let, .assign, .env_assign, .assert, .expr, .env_scope, .command => {},
-            .@"if", .@"while", .result_match, .@"break", .break_value, .@"continue" => {},
+            .@"if", .@"while", .result_match, .@"break", .break_value, .@"continue", .exit => {},
             .deferred => {},
             .@"for" => {},
             .yield => if (self.ctx.collect == null) return self.unsupported(stmt.span, "this statement in a try block"),
@@ -11836,9 +11836,8 @@ const Checker = struct {
 
     fn eagerRecoveryExpr(self: *Checker, e: *const ast.Expr) bool {
         return switch (e.kind) {
-            .collect => |body| !self.recoveryBlockCallsProcDepth(body, 0, true),
-            .method => |method| if (method.receiver.kind != .name) true else if (self.lookup(method.receiver.kind.name)) |binding| binding.ref != .module else isStandardModule(method.receiver.kind.name),
-            .pipeline, .parallel_pipeline, .fold_pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .reduce_by, .table_print, .buffer_adapter, .value_loop, .map_collect, .if_let_expr, .retry_delays => false,
+            .collect => |body| !body.comprehension or !self.recoveryBlockCallsProcDepth(body, 0, true),
+            .pipeline, .parallel_pipeline, .fold_pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .reduce_by, .table_print, .buffer_adapter, .value_loop, .map_collect, .retry_delays => false,
             else => true,
         };
     }
@@ -12759,7 +12758,6 @@ const Checker = struct {
                         const saved = self.command_spawned;
                         self.command_spawned = true;
                         defer self.command_spawned = saved;
-                        for (segments) |segment| if (try self.refuseSplices(segment.command)) return .poison;
                         for (segments) |segment| try self.checkCommand(e.span, segment.command, .statement);
                         const first = segments[0];
                         if (segments.len != 1) {

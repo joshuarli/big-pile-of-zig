@@ -368,7 +368,8 @@ fn recoveryRanges(p: ir.Program, f: ir.Function) ?u32 {
                         const action_ends_inside = member.b > i and member.b < inst.b;
                         if (inside != action_starts_inside or inside != action_ends_inside) return @intCast(j);
                     },
-                    .ret, .halt, .exit, .stream_yield => if (inside) return @intCast(j),
+                    .ret, .halt, .stream_yield => if (inside) return @intCast(j),
+                    .exit => if (inside and inst.c == ir.retry_recovery) return @intCast(j),
                     else => {},
                 }
             }

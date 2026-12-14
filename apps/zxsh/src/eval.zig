@@ -20770,16 +20770,23 @@ const Machine = struct {
         const flags: ir.RunFlags = @bitCast(inst.c);
         const args = items[0 .. items.len - flags.trailing()];
         var trailing = items[args.len..];
-        const target = switch (s[args[0]]) {
-            .str => |word| word,
-            .path => |word| word,
-            else => unreachable,
+        var scratch = std.heap.ArenaAllocator.init(self.heap);
+        defer scratch.deinit();
+        const allocator = scratch.allocator();
+        var argv: std.ArrayList([]const u8) = .empty;
+        for (args) |slot| switch (s[slot]) {
+            .list => |list| for (list.items.items) |item| try argv.append(allocator, try argvItemBytes(allocator, item)),
+            else => try argv.append(allocator, commandWordBytes(s[slot])),
         };
+        if (argv.items.len == 0) return self.fail(.{ .runtime_error = .{ .kind = "empty-command", .message = "spliced command is empty: its first element names the program to run", .span = inst.span } });
+        const target = argv.items[0];
         const timeout = if (flags.timeout) s[takeOperand(&trailing)].duration else null;
-        const accept: ?SpawnAccept = if (flags.accept) .{
-            .target = target,
-            .codes = try self.acceptedExitCodes(s[takeOperand(&trailing)], inst.span),
+        const accept: ?SpawnAccept = if (flags.accept) accept: {
+            const codes = try self.acceptedExitCodes(s[takeOperand(&trailing)], inst.span);
+            const text = try self.ownStr(try self.heap.dupe(u8, target));
+            break :accept .{ .target = text.str, .codes = codes };
         } else null;
+        defer if (accept) |policy| self.release(.{ .str = policy.target });
         if (flags.cpumax) try self.checkSpawnOperand(s[takeOperand(&trailing)], .cpumax, inst.span);
         const stdin_slot = if (flags.stdin != .none) s[takeOperand(&trailing)] else .none;
         const input = if (flags.stdin == .bytes) stdin_slot.bytes else null;
@@ -20801,16 +20808,12 @@ const Machine = struct {
         const env = if (environment) |*map| map else self.activeEnv();
         try self.host.out.flush();
         try self.host.err.flush();
-        var scratch = std.heap.ArenaAllocator.init(self.heap);
-        defer scratch.deinit();
-        const resolution = try self.resolveExec(scratch.allocator(), self.cwd, target.bytes, env.get("PATH"));
+        const resolution = try self.resolveExec(allocator, self.cwd, target, env.get("PATH"));
         if (resolution != .path) {
-            self.store(&s[inst.a], try self.execResolutionFailure(scratch.allocator(), resolution, target.bytes, inst.span));
+            self.store(&s[inst.a], try self.execResolutionFailure(allocator, resolution, target, inst.span));
             return;
         }
-        const argv = try scratch.allocator().alloc([]const u8, args.len);
-        argv[0] = resolution.path;
-        for (args[1..], argv[1..]) |slot, *arg| arg.* = commandWordBytes(s[slot]);
+        argv.items[0] = resolution.path;
 
         var files: std.EnumArray(ir.RunFlags.Stream, ?std.Io.File) = .initFill(null);
         defer for (files.values) |file| if (file) |open| open.close(self.host.io);
@@ -20835,7 +20838,7 @@ const Machine = struct {
             files.set(stream, file);
         }
         return self.launchHandle(s, inst, .{
-            .argv = argv,
+            .argv = argv.items,
             .environ_map = env,
             .cwd = self.childCwd(),
             .stdin = if (files.get(.stdin)) |file| .{ .file = file } else if (flags.stdin == .bytes) .pipe else .inherit,
