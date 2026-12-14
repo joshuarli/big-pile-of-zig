@@ -5858,6 +5858,22 @@ test "stream propagation reports the error excerpt and retains the producer call
     }
 }
 
+test "process stream exits report the consuming procedure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const run = "let rows = run.stream --text /bin/sh -c \"echo row; exit 2\"\nfor row in rows { print $row }\n";
+    const script = try runCounted(arena, run, &.{});
+    try testing.expect(std.mem.startsWith(u8, script.stderr, "err[runtime.error]: `/bin/sh` exited with status 2\n"));
+    const proc = try runCounted(arena, try std.mem.concat(arena, u8, &.{
+        "proc consume() -> Result[Unit] {\n", run, "return Ok()\n}\nconsume()?\n",
+    }), &.{});
+    try testing.expectEqual(@as(u8, 3), proc.status);
+    try testing.expectEqualStrings("row\n", proc.stdout);
+    try testing.expect(std.mem.startsWith(u8, proc.stderr, "err: `/bin/sh` exited 2\n"));
+    try testing.expect(std.mem.indexOf(u8, proc.stderr, "call path:\n  1. proc consume at ") != null);
+}
+
 test "scalar comprehension retains its collection contract" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
