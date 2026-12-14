@@ -400,13 +400,16 @@ parser is resolved by per-algorithm validation frames;
 parser suite in Debug and ReleaseSafe, and the M4 consumer also runs in both
 modes.
 
-The TLS 1.2 interop tests require owned Python 3.15 with Rustls on `PATH` as
-`python3.15`; set `TLS_INTEROP_PYTHON` to its executable when needed. Linux
+Before the first full `test-unit` run from a fresh checkout, run
+`./scripts/fetch-rustls-python.sh` to provision the locked Rustls Python 3.15
+peer. The tests resolve the cached launcher; set `TLS_INTEROP_PYTHON` to an
+explicit Rustls Python executable only when needed. Linux
 container qualification mounts this Python read-only; set `BPOZ_LINUX_PYTHON_ROOT`
 to the target Linux installation for cross-architecture runs. The M3 downloader
 uses the same interpreter. OpenSSL reference tests require an executable that
 supports the tested TLS 1.3 suites and groups, plus the development libraries
-located by `pkg-config`.
+located by `pkg-config`. The ML-DSA-65 interop tests report a skip when the
+OpenSSL peer does not advertise the TLS signature scheme.
 
 `test-unit -Dmodule=csv` also replays the recorded `tests/xsh-contract/csv`
 cases against `libs/csv`'s streaming API.

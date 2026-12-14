@@ -385,6 +385,7 @@ test "OpenSSL s_server with Ed25519 interoperates with tls client" {
 // CertificateVerify through the provider seam.
 test "OpenSSL s_server with ML-DSA-65 interoperates with tls client" {
     if (tls.capabilities.approved_only) return error.SkipZigTest;
+    try requireOpenSslMldsa65();
     var arena_allocator: heap.ArenaAllocator = .init(testing.allocator);
     defer arena_allocator.deinit();
     const arena = arena_allocator.allocator();
@@ -429,6 +430,7 @@ test "OpenSSL s_client interoperates with tls Ed25519 server" {
 // the leaf key to finish.
 test "OpenSSL s_client interoperates with tls ML-DSA-65 server" {
     if (tls.capabilities.approved_only) return error.SkipZigTest;
+    try requireOpenSslMldsa65();
     var arena_allocator: heap.ArenaAllocator = .init(testing.allocator);
     defer arena_allocator.deinit();
     const arena = arena_allocator.allocator();
@@ -529,6 +531,7 @@ test "OpenSSL s_client with -cert interoperates with tls server (required client
 // path against a foreign verifier.
 test "OpenSSL s_server -Verify accepts a tls ML-DSA-65 client certificate" {
     if (tls.capabilities.approved_only) return error.SkipZigTest;
+    try requireOpenSslMldsa65();
     var arena_allocator: heap.ArenaAllocator = .init(testing.allocator);
     defer arena_allocator.deinit();
     const arena = arena_allocator.allocator();
@@ -556,6 +559,7 @@ test "OpenSSL s_server -Verify accepts a tls ML-DSA-65 client certificate" {
 // client verification path against a foreign signer.
 test "OpenSSL s_client presents an ML-DSA-65 client certificate to a tls server" {
     if (tls.capabilities.approved_only) return error.SkipZigTest;
+    try requireOpenSslMldsa65();
     var arena_allocator: heap.ArenaAllocator = .init(testing.allocator);
     defer arena_allocator.deinit();
     const arena = arena_allocator.allocator();
@@ -882,6 +886,45 @@ fn runClientSuite(
     const stream = try connectWithRetry(port);
     defer stream.close(testing.io);
     try clientInterop(stream, null, null);
+}
+
+fn requireOpenSslMldsa65() !void {
+    if (try opensslSupportsMldsa65()) return;
+    std.debug.print("TLS interop: skipped; OpenSSL peer does not advertise TLS mldsa65\n", .{});
+    return error.SkipZigTest;
+}
+
+fn opensslSupportsMldsa65() !bool {
+    const allocator = testing.allocator;
+    const result = std.process.run(allocator, testing.io, .{
+        .argv = &.{ "openssl", "list", "-tls-signature-algorithms" },
+    }) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => return err,
+    };
+    defer allocator.free(result.stdout);
+    defer allocator.free(result.stderr);
+    if (!exitedZero(result.term)) return false;
+    return parseOpenSslMldsa65(result.stdout);
+}
+
+fn parseOpenSslMldsa65(output: []const u8) error{InvalidOpenSslSignatureList}!bool {
+    var algorithms = mem.splitScalar(u8, mem.trim(u8, output, "\r\n"), ':');
+    var has_mldsa65 = false;
+    while (algorithms.next()) |name| {
+        if (name.len == 0) return error.InvalidOpenSslSignatureList;
+        for (name) |byte| {
+            if (!std.ascii.isAlphanumeric(byte) and byte != '_') return error.InvalidOpenSslSignatureList;
+        }
+        has_mldsa65 = has_mldsa65 or mem.eql(u8, name, "mldsa65");
+    }
+    return has_mldsa65;
+}
+
+test "OpenSSL TLS signature list detects the exact ML-DSA-65 scheme" {
+    try testing.expect(try parseOpenSslMldsa65("ed25519:mldsa44:mldsa65:mldsa87\n"));
+    try testing.expect(!try parseOpenSslMldsa65("ed25519:mldsa44:mldsa87\n"));
+    try testing.expectError(error.InvalidOpenSslSignatureList, parseOpenSslMldsa65("Signature algorithms: ed25519\n"));
 }
 
 /// OpenSSL 3.5 exposes `-tls-groups`; older versions reject the query, which

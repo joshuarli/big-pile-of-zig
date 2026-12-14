@@ -11,6 +11,10 @@ const TestError = error{TestFailed};
 pub fn main(init: std.process.Init) !void {
     const arena = init.arena;
     const io = init.io;
+    var args = try init.minimal.args.iterateAllocator(init.gpa);
+    defer args.deinit();
+    _ = args.skip();
+    const zig_exe = args.next() orelse return error.MissingZigArgument;
 
     var root_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
     const root = root_buf[0..try std.process.currentPath(io, &root_buf)];
@@ -21,6 +25,7 @@ pub fn main(init: std.process.Init) !void {
     defer test_project.remove(io, project_path);
 
     const project = try build_configuration.collect(io, arena, .{
+        .zig_exe = zig_exe,
         .build_root = project_path,
         .cache_dir = cache_path,
     });
