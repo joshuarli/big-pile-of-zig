@@ -542,7 +542,7 @@ test "a rejected zero exit remains a successful Status in the error payload" {
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
-test "as Int on a value that is not Str is named as unsupported" {
+test "numeric as conversion rejects unsupported type pairs" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     for ([_][]const u8{ "let n = 5\nlet v = n as Int\n", "let n = 5.0\nlet v = n as UInt\n" }) |source| {
@@ -550,7 +550,7 @@ test "as Int on a value that is not Str is named as unsupported" {
             .program => return error.TestUnexpectedResult,
             .rejected => |r| {
                 try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
-                try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+                try testing.expectEqualStrings("check.conversion", r.diagnostics[0].code);
             },
         }
     }
@@ -4376,7 +4376,7 @@ test "a rejected literal, sigil or operator is named by its form" {
         .{ .source = "let d = b\"\"\"abc\"\"\"\n", .message = "this `b\"\"\"` string literal is not supported by zxsh yet" },
         .{ .source = "let x = fp\"\"\"abc\"\"\"\n", .message = "this `fp\"\"\"` string literal is not supported by zxsh yet" },
         .{ .source = "let a = @args\n", .message = "this `@` expression is not supported by zxsh yet" },
-        .{ .source = "let a = 1\nlet b = a as Int\n", .message = "the `as` operator is not supported by zxsh yet" },
+        .{ .source = "let a = 1\nlet b = a as Int\n", .code = "check.conversion", .message = "no conversion from Int to Int" },
         .{ .source = "let a = 1\nlet b = a |> f\n", .message = "the `|>` operator is not supported by zxsh yet" },
         .{ .source = "let a = [1] | [2]\n", .message = "`|` requires two sets, not List[Int]", .code = "check.set-operator" },
         .{ .source = "let a = [1] & [2]\n", .message = "`&` requires two sets, not List[Int]", .code = "check.set-operator" },

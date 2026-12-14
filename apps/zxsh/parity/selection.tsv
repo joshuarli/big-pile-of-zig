@@ -21,6 +21,7 @@ local/bpoz315/pattern-alias	local:cases/bpoz315-pattern-alias.xsh	[]
 local/bpoz315/check-as-uint	local:cases/bpoz315-as-uint.xsh	[]	{}	xsht-check
 local/bpoz315/check-pattern-alias	local:cases/bpoz315-pattern-alias.xsh	[]	{}	xsht-check
 local/bpoz315/conversion-context	local:cases/bpoz315/conversion-context.xsh	[]	{}	xsht-check
+local/bpoz315/invalid-numeric-conversion	local:cases/bpoz315/invalid-numeric-conversion.xsh	[]	{}	xsht-check
 xsh/bench/codemode/contexts/checks/candidate/bare-print	xsh:bench/codemode/contexts/checks/candidate/bare-print.xsh	[]
 xsh/bench/codemode/contexts/checks/candidate/implicit-conversion	xsh:bench/codemode/contexts/checks/candidate/implicit-conversion.xsh	[]
 xsh/bench/codemode/contexts/checks/candidate/inline-record	xsh:bench/codemode/contexts/checks/candidate/inline-record.xsh	[]

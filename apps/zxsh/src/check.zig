@@ -16065,19 +16065,25 @@ const Checker = struct {
             try self.checkShadowedModuleRead(m.receiver, m.name, m.receiver.span.join(m.name_span));
             return self.plainMethodType(e, m, propagated, expected);
         }
-        const diagnostics_start = self.diags.items.items.len;
-        const ty = try self.plainMethodType(e, m, propagated, expected);
-        const receiver = self.solver.resolve(self.facts.types[m.receiver.id]);
+        const target: Type = if (std.mem.eql(u8, m.name, "parse_uint")) .uint else if (std.mem.eql(u8, m.name, "parse_float")) .float else .int;
+        const receiver = self.solver.resolve(try self.checkOperand(m.receiver));
+        if (receiver == .poison) return .poison;
+        if (self.facts.table.isOpen(receiver)) return self.unsupportedTypeExpr(e, "an inferred numeric conversion operand");
         if (receiver == .str) {
-            if (propagated and ty == .int and self.facts.builtins[e.id] == .str_parse_uint) return .uint;
-            return ty;
+            self.facts.builtins[e.id] = switch (target) {
+                .int => .str_parse_int,
+                .uint => .str_parse_uint,
+                .float => .str_parse_float,
+                else => unreachable,
+            };
+            return if (propagated and target != .float) target else self.facts.table.result(self.arena, target);
         }
-        self.diags.items.shrinkRetainingCapacity(diagnostics_start);
-        if (receiver == .int and std.mem.eql(u8, m.name, "parse_uint")) {
+        if (receiver == .int and target == .uint) {
             self.facts.builtins[e.id] = .any_require;
             return if (propagated) .uint else self.facts.table.result(self.arena, .uint);
         }
-        return self.unsupportedTypeExpr(e, "the `as` operator");
+        try self.rejectConversion(receiver, target, e.span);
+        return .poison;
     }
 
     /// Path.mkdir with its optional `parents`, positional or named.
@@ -19671,6 +19677,12 @@ const Checker = struct {
         const desc = self.facts.table.desc(from);
         const note: ?[]const u8 = if (from == to)
             "the value already has this type"
+        else if (from == .uint and to == .int)
+            "a `UInt` is already an `Int` wherever one is expected"
+        else if (from == .float and (to == .int or to == .uint))
+            "choose the rounding: `.floor()`, `.ceil()`, or `.round()` return a `Result[Int]`"
+        else if ((from == .int or from == .uint) and to == .float)
+            "use `.float()`, which is exact only up to 9007199254740992"
         else if (from == .path and to == .str)
             "use `.display()`, which replaces bytes that are not UTF-8, or `.bytes().utf8()` to fail on them"
         else if (from == .any)
@@ -20568,6 +20580,7 @@ const Checker = struct {
         }
         const ty = try self.methodType(inner, inner.kind.method, true, expected);
         self.facts.types[inner.id] = ty;
+        if (ty == .poison and inner.kind.method.conversion) return .poison;
         if (self.facts.builtins[inner.id] == .any_require) {
             try self.requireMethodPropagation(e.span, inner.kind.method.conversion);
             return ty;
