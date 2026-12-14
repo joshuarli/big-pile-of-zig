@@ -77,7 +77,7 @@ test "native parity reports requests for prepared images and frontend statistics
         \\}
         \\test statistics { |ctx|
         \\  let script = test.temp_file(ctx, contents: b"print hello\n")?
-        \\  let ran = process.run(process.command_argv(ctx.xsht_bin, [ctx.xsht_bin, "frontend-stats", "--json", script], ctx.temp_root, {}, b""))?
+        \\  let ran = process.run(process.command_argv(p"zxsht", [p"zxsht", "frontend-stats", "--json", script], ctx.temp_root, {}, b""))?
         \\}
     ;
     _ = try runFixture(arena, tmp.dir, source, .{ .watchdog = .fromSeconds(20), .stop_on_refusal = true, .jobs = "1" });
@@ -458,6 +458,7 @@ fn runFixture(arena: std.mem.Allocator, dir: std.Io.Dir, source: []const u8, opt
     try dir.writeFile(io, .{ .sub_path = "fixture.xsh", .data = source });
     var env: std.process.Environ.Map = .init(arena);
     try env.put("TMPDIR", cwd);
+    if (options.stop_on_refusal) try env.put("PATH", cwd);
 
     var args: std.ArrayList([]const u8) = .empty;
     try args.appendSlice(arena, &.{ zxsht, "test", "--timeout", "1s", "--events-jsonl", options.sink, "fixture.xsh" });

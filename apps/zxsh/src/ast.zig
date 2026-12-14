@@ -32,6 +32,7 @@ pub const TypeExpr = struct {
     variant_spans: []const Span = &.{},
     variant_payloads: ?[]const []const *TypeExpr = null,
     wire_values: ?[]const []const u8 = null,
+    wire_expressions: []const *Expr = &.{},
     error_variants: []const ErrorVariant = &.{},
     module_contract: ?ModuleContract = null,
     callable_type: ?CallableType = null,
@@ -391,7 +392,7 @@ pub const Expr = struct {
         },
         recovery: *Block,
         within_scope: struct { limit: *Expr, body: *Block },
-        retry_delays: struct { delays: *Expr, selector: ?Span = null, body: *Block },
+        retry_delays: struct { delays: *Expr, selector: ?*Expr = null, body: *Block },
         pipeline: struct {
             stage: PipelineStage,
             stage_span: Span,

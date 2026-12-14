@@ -13,7 +13,8 @@ pub const Result = union(enum) { status: Exit, unsupported: []const u8 };
 pub fn migrationOnly(diagnostics: []const diag.Diagnostic) bool {
     if (diagnostics.len == 0) return false;
     for (diagnostics) |finding| {
-        if (!std.mem.eql(u8, finding.code, "parse.block-header-migration")) return false;
+        if (!std.mem.eql(u8, finding.code, "parse.block-header-migration") and
+            !std.mem.eql(u8, finding.code, "parse.compatibility-vocabulary")) return false;
     }
     return true;
 }
@@ -58,7 +59,7 @@ pub fn renderMigrationWarnings(err: *std.Io.Writer, source: zxsh.Source, diagnos
     for (diagnostics, 0..) |finding, i| {
         if (i != 0) try err.writeByte('\n');
         var warning = finding;
-        warning.code = "lint.block-header";
+        warning.code = if (std.mem.eql(u8, finding.code, "parse.compatibility-vocabulary")) "lint.compatibility-vocabulary" else "lint.block-header";
         warning.severity = .warn;
         warning.primary_marker = '^';
         try diag.render(err, source, warning);

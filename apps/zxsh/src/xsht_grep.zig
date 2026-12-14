@@ -41,8 +41,34 @@ fn supported(node: *const ast.Expr) bool {
         .list => |items| supportedItems(items),
         .paren, .@"try" => |inner| supported(inner),
         .unary => |unary| supported(unary.operand),
+        .scalar_match => |m| m.pattern_test and supported(m.subject) and supportedPatternArms(m.arms),
+        .retry_delays => |r| supported(r.delays) and
+            (if (r.selector) |s| supported(s) else true) and
+            (if (singleExpression(r.body)) |e| supported(e) else false),
         else => false,
     };
+}
+
+fn singleExpression(block: *const ast.Block) ?*const ast.Expr {
+    if (block.stmts.len != 1 or block.stmts[0].kind != .expr) return null;
+    return block.stmts[0].kind.expr;
+}
+
+fn supportedPatternArms(arms: []const ast.ScalarMatchArm) bool {
+    for (arms) |arm| {
+        if (arm.wildcard) continue;
+        if (arm.pattern) |pattern| {
+            if (!supported(pattern) or arm.error_fields != null or arm.error_literals.len != 0 or arm.alternatives.len != 0) return false;
+        } else if (arm.structural_pattern) |pattern| {
+            if (pattern != .list or pattern.list.tail != null) return false;
+            for (pattern.list.elements) |element| switch (element) {
+                .literal => |literal| if (!supported(literal)) return false,
+                .discard => {},
+                else => return false,
+            };
+        } else return false;
+    }
+    return true;
 }
 
 fn supportedItems(items: []const *ast.Expr) bool {
@@ -50,7 +76,9 @@ fn supportedItems(items: []const *ast.Expr) bool {
     return true;
 }
 
-pub fn matches(arena: std.mem.Allocator, pattern: Pattern, source: zxsh.Source) ![]const u32 {
+const Match = struct { span: @import("source.zig").Span, bindings: Bindings };
+
+fn find(arena: std.mem.Allocator, pattern: Pattern, source: zxsh.Source) ![]Match {
     var diagnostics: zxsh.diag.List = .{ .arena = arena };
     const program = try zxsh.parser.parseFile(arena, source, source.files[0], 0, &diagnostics);
     if (diagnostics.has()) return &.{};
@@ -58,24 +86,63 @@ pub fn matches(arena: std.mem.Allocator, pattern: Pattern, source: zxsh.Source) 
     @memset(nodes, null);
     var loops: std.ArrayList(*const ast.Stmt) = .empty;
     try visit(arena, program.stmts, nodes, if (pattern == .loop) &loops else null);
-    var found: std.ArrayList(u32) = .empty;
+    var found: std.ArrayList(Match) = .empty;
     var bindings: Bindings = .empty;
     switch (pattern) {
         .expression => |query| for (nodes) |maybe_expr| {
             const expr = maybe_expr orelse continue;
             bindings.clearRetainingCapacity();
-            if (try matchNode(arena, &bindings, query, expr)) try found.append(arena, expr.span.start);
+            if (try matchNode(arena, &bindings, query, expr)) try found.append(arena, .{ .span = expr.span, .bindings = try bindings.clone(arena) });
         },
         .loop => |query| for (loops.items) |statement| {
             const loop = statement.kind.@"for";
             if (!metaName(query.name) and (loop.binding != .name or !std.mem.eql(u8, query.name, loop.binding.name))) continue;
             bindings.clearRetainingCapacity();
-            if (try matchNode(arena, &bindings, query.iterable, loop.iterable)) try found.append(arena, statement.span.start);
+            if (try matchNode(arena, &bindings, query.iterable, loop.iterable)) try found.append(arena, .{ .span = statement.span, .bindings = .empty });
         },
         else => unreachable,
     }
-    std.mem.sort(u32, found.items, {}, std.sort.asc(u32));
+    std.mem.sort(Match, found.items, {}, struct {
+        fn lessThan(_: void, a: Match, b: Match) bool {
+            return a.span.start < b.span.start or (a.span.start == b.span.start and a.span.end > b.span.end);
+        }
+    }.lessThan);
     return found.items;
+}
+
+pub fn matches(arena: std.mem.Allocator, pattern: Pattern, source: zxsh.Source) ![]const u32 {
+    const found = try find(arena, pattern, source);
+    const offsets = try arena.alloc(u32, found.len);
+    for (found, offsets) |m, *offset| offset.* = m.span.start;
+    return offsets;
+}
+
+pub fn replacements(arena: std.mem.Allocator, pattern: Pattern, template: []const u8, source: zxsh.Source) ![]zxsh.diag.SourceEdit {
+    const prefix = "let _x = ";
+    const text = try std.fmt.allocPrint(arena, "{s}{s}", .{ prefix, template });
+    const replacement = try zxsh.Source.init(arena, "<replacement>", text);
+    var diagnostics: zxsh.diag.List = .{ .arena = arena };
+    const program = try zxsh.parser.parse(arena, replacement, &diagnostics);
+    if (diagnostics.has()) return &.{};
+    const nodes = try arena.alloc(?*const ast.Expr, program.expr_count);
+    @memset(nodes, null);
+    try visit(arena, program.stmts, nodes, null);
+    var edits: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
+    var end: u32 = 0;
+    for (try find(arena, pattern, source)) |m| {
+        if (m.span.start < end) continue;
+        var splice: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
+        for (nodes) |maybe_expr| {
+            const expr = maybe_expr orelse continue;
+            if (expr.kind != .name) continue;
+            const bound = m.bindings.get(expr.kind.name) orelse continue;
+            try splice.append(arena, .{ .span = expr.span, .replacement = source.slice(bound.span) });
+        }
+        const substituted = (try @import("handler_tools.zig").applyEdits(arena, text, splice.items)) orelse continue;
+        try edits.append(arena, .{ .span = m.span, .replacement = substituted[prefix.len..] });
+        end = m.span.end;
+    }
+    return edits.items;
 }
 
 fn visit(arena: std.mem.Allocator, value: anytype, nodes: []?*const ast.Expr, loops: ?*std.ArrayList(*const ast.Stmt)) std.mem.Allocator.Error!void {
@@ -155,8 +222,38 @@ fn matchNode(arena: std.mem.Allocator, bindings: ?*Bindings, pattern: *const ast
             try matchNode(arena, bindings, binary.lhs, target.kind.binary.lhs) and
             try matchNode(arena, bindings, binary.rhs, target.kind.binary.rhs),
         .list => |items| try matchItems(arena, bindings, items, target.kind.list),
+        .scalar_match => |m| target.kind.scalar_match.pattern_test and
+            try matchNode(arena, bindings, m.subject, target.kind.scalar_match.subject) and
+            try matchPatternArms(arena, bindings, m.arms, target.kind.scalar_match.arms),
+        .retry_delays => |r| blk: {
+            const other = target.kind.retry_delays;
+            if ((r.selector == null) != (other.selector == null)) break :blk false;
+            if (r.selector) |s| if (!try matchNode(arena, bindings, s, other.selector.?)) break :blk false;
+            break :blk try matchNode(arena, bindings, r.delays, other.delays) and
+                try matchNode(arena, bindings, singleExpression(r.body) orelse return false, singleExpression(other.body) orelse return false);
+        },
         else => false,
     };
+}
+
+fn matchPatternArms(arena: std.mem.Allocator, bindings: ?*Bindings, left: []const ast.ScalarMatchArm, right: []const ast.ScalarMatchArm) std.mem.Allocator.Error!bool {
+    if (left.len != right.len or !supportedPatternArms(right)) return false;
+    for (left, right) |a, b| {
+        if (a.wildcard != b.wildcard) return false;
+        if (a.wildcard) continue;
+        if (a.pattern) |pattern| {
+            if (!try matchNode(arena, bindings, pattern, b.pattern orelse return false)) return false;
+        } else {
+            const other = b.structural_pattern orelse return false;
+            const list = a.structural_pattern.?.list;
+            if (list.rest != other.list.rest or list.elements.len != other.list.elements.len) return false;
+            for (list.elements, other.list.elements) |x, y| {
+                if (std.meta.activeTag(x) != std.meta.activeTag(y)) return false;
+                if (x == .literal and !try matchNode(arena, bindings, x.literal, y.literal)) return false;
+            }
+        }
+    }
+    return true;
 }
 
 fn matchItems(arena: std.mem.Allocator, bindings: ?*Bindings, left: []const *ast.Expr, right: []const *ast.Expr) std.mem.Allocator.Error!bool {

@@ -12938,7 +12938,8 @@ const Checker = struct {
             .retry_delays => |retry| {
                 const result = try self.checkRetryDelays(e, retry.delays, retry.body, result_expected);
                 const selector = retry.selector orelse return result;
-                return self.checkRetrySelector(result, selector);
+                if (selector.kind != .name) return self.unsupportedTypeExpr(selector, "retry selection patterns");
+                return self.checkRetrySelector(result, selector.span);
             },
             .recovery => |body| {
                 if (self.ctx.retry_attempt != null) return self.unsupportedTypeExpr(e, "try blocks inside retry attempts");
