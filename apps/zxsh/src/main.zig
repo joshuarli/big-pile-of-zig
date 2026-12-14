@@ -10,6 +10,8 @@ const test_unix_fake = @import("test_unix_fake.zig");
 
 pub const std_options: std.Options = .{ .log_level = .err };
 
+const min_main_stack = 2 * 1024 * 1024;
+
 const help =
     \\xsh 0.0.1
     \\
@@ -83,10 +85,33 @@ fn run(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: std.me
     return runScript(argv_source, env, gpa, false);
 }
 
+const ScriptThread = struct {
+    result: anyerror!u8 = undefined,
+
+    fn run(self: *ScriptThread, argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: std.mem.Allocator, faked: bool) void {
+        self.result = runScriptInner(argv_source, env, gpa, faked);
+    }
+};
+
 /// Runs a script as `zxsh` does. With `faked`, argv is
 /// `zxsht __test-fake-run [--fake linux | --fake linux.KEY=VALUE]... SCRIPT -- [ARG...]`
 /// and the script runs with the `linux` test fake installed.
 pub fn runScript(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: std.mem.Allocator, faked: bool) !u8 {
+    if (comptime @import("builtin").os.tag == .linux) {
+        if (std.posix.getrlimit(.STACK)) |limit| {
+            // Leave the inherited limit intact for the script and its subprocesses.
+            if (limit.cur < min_main_stack) {
+                var script: ScriptThread = .{};
+                const thread = try std.Thread.spawn(.{}, ScriptThread.run, .{ &script, argv_source, env, gpa, faked });
+                thread.join();
+                return script.result;
+            }
+        } else |_| {}
+    }
+    return runScriptInner(argv_source, env, gpa, faked);
+}
+
+noinline fn runScriptInner(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: std.mem.Allocator, faked: bool) !u8 {
     installShutdownHandlers();
     const stdin_closed = try descriptorClosed(0);
     if (stdin_closed and std.c.open("/dev/null", .{ .ACCMODE = .RDONLY }) != 0) return error.Unexpected;
@@ -106,13 +131,13 @@ pub fn runScript(argv_source: std.process.Args, env: *std.process.Environ.Map, g
 
     const argv = try argv_source.toSlice(arena);
 
-    var out_buffer: [64 * 1024]u8 = undefined;
-    var err_buffer: [16 * 1024]u8 = undefined;
-    var out = std.Io.File.stdout().writerStreaming(io, &out_buffer);
+    const out_buffer = try arena.alloc(u8, 64 * 1024);
+    const err_buffer = try arena.alloc(u8, 16 * 1024);
+    var out = std.Io.File.stdout().writerStreaming(io, out_buffer);
     var ordinary_out: @import("cli_stdout.zig") = .{ .file = &out };
     var script_out: @import("CheckedStdout.zig") = .{ .allocator = gpa, .ordinary = &ordinary_out.interface, .absent = stdout_absent };
     defer script_out.deinit();
-    var err = std.Io.File.stderr().writerStreaming(io, &err_buffer);
+    var err = std.Io.File.stderr().writerStreaming(io, err_buffer);
 
     var rest: []const [:0]const u8 = argv[@min(argv.len, @as(usize, if (faked) 2 else 1))..];
     var linux_fake: ?test_linux_fake.Fake = null;

@@ -96,10 +96,16 @@ pub const Resolver = struct {
     dedup_buckets: [num_dedup_buckets]Bucket,
 
     pub fn init(allocator: std.mem.Allocator) Resolver {
+        var resolver: Resolver = undefined;
+        resolver.initInPlace(allocator);
+        return resolver;
+    }
+
+    pub fn initInPlace(self: *Resolver, allocator: std.mem.Allocator) void {
         const now = getCurrentTime();
         var prng = std.Random.DefaultPrng.init(now.value);
         const hash_seed = prng.random().int(u64);
-        return .{
+        self.* = .{
             .allocator = allocator,
             .lock = .init,
             .hosts = .{ .arena = .init(allocator), .by_name = .empty },
@@ -114,12 +120,13 @@ pub const Resolver = struct {
             .conf_reloading = .init(false),
             .loaded = .init(false),
             .load_mutex = .init,
-            .cache = .init(),
+            .cache = undefined,
             .hash_seed = hash_seed,
             .prng_mutex = .init,
             .prng = prng,
             .dedup_buckets = @splat(.{}),
         };
+        self.cache.initInPlace();
     }
 
     fn getDedupBucket(self: *Resolver, key: *const CacheKey) *Bucket {

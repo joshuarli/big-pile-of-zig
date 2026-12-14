@@ -1834,7 +1834,7 @@ pub const Runtime = struct {
     metrics_stop: std.atomic.Value(u32) = .init(0),
     own_self: bool = false,
 
-    resolver: ?dns.Resolver = null,
+    resolver: ?*dns.Resolver = null,
 
     /// Runtime-wide work-stealing state; empty unless tasks migrate.
     const Stealing = if (migrates) struct {
@@ -1873,16 +1873,25 @@ pub const Runtime = struct {
         const num_executors = options.executors.resolve();
         const num_workers = if (options.enable_main_executor) num_executors - 1 else num_executors;
 
-        self.* = .{
-            .allocator = allocator,
-            .options = options,
+        const initial: Runtime = .{
+            .allocator = undefined,
+            .options = undefined,
             .thread_pool = undefined,
             .main_executor = undefined,
-            .stack_pool = .init(options.stack_pool),
-            .task_pool = .init(allocator),
-            .resolver = if (options.dns.custom_resolver) dns.Resolver.init(allocator) else null,
+            .stack_pool = undefined,
+            .task_pool = undefined,
         };
-        errdefer if (self.resolver) |*r| r.deinit();
+        @memcpy(std.mem.asBytes(self), std.mem.asBytes(&initial));
+        self.allocator = allocator;
+        self.options = options;
+        self.stack_pool = .init(options.stack_pool);
+        self.task_pool = .init(allocator);
+        if (options.dns.custom_resolver) {
+            const resolver = try allocator.create(dns.Resolver);
+            resolver.initInPlace(allocator);
+            self.resolver = resolver;
+        }
+        errdefer self.deinitResolver();
 
         // Carve the requested number of stack slots up front (no-op when
         // prewarm is 0 or slab allocation is compiled out). The errdefer
@@ -2125,13 +2134,20 @@ pub const Runtime = struct {
         // Clean up task pool
         self.task_pool.deinit();
 
-        if (self.resolver) |*r| r.deinit();
+        self.deinitResolver();
 
         if (comptime have_sig_pipe) sig_pipe_guard.release();
 
         // Free the Runtime allocation
         if (self.own_self) {
             allocator.destroy(self);
+        }
+    }
+
+    fn deinitResolver(self: *Runtime) void {
+        if (self.resolver) |resolver| {
+            resolver.deinit();
+            self.allocator.destroy(resolver);
         }
     }
 
