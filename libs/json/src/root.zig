@@ -99,6 +99,26 @@ test "duplicate names are rejected at every level with the offending name" {
     }
 }
 
+test "XSH JSON syntax errors take precedence over duplicate keys in unfinished values" {
+    const cases = [_]struct { source: []const u8, failure: Error, message: []const u8 }{
+        .{ .source = "{\"x\":1,\"x\":2 x", .failure = error.Syntax, .message = "expected a comma" },
+        .{ .source = "{\"x\":1,\"x\":2}", .failure = error.DuplicateKey, .message = "duplicate key `x`" },
+        .{ .source = "{\"x\":1,\"x\":[2", .failure = error.Syntax, .message = "unexpected end of file" },
+        .{ .source = "01", .failure = error.Syntax, .message = "only a single leading 0 is allowed" },
+        .{ .source = "[[]]", .failure = error.Limit, .message = "recursion limit exceeded" },
+    };
+    for (cases) |case| {
+        var diagnostics: Diagnostics = .{};
+        try std.testing.expectError(case.failure, parseToEvents(
+            std.testing.allocator,
+            case.source,
+            .{ .xsh_stream_diagnostics = true, .max_depth = if (case.failure == error.Limit) 1 else 128 },
+            &diagnostics,
+        ));
+        try std.testing.expectEqualStrings(case.message, diagnostics.message);
+    }
+}
+
 test "distinct sibling objects may reuse a name" {
     var events = try eventsFor("[{\"x\":1},{\"x\":2}]", .{});
     defer events.deinit();
