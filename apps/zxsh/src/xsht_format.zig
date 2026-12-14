@@ -126,7 +126,9 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
                 try out.writeByte(' ');
             } else if (body.len != 0) {
                 try out.writeByte('\n');
-                for (body) |nested| {
+                for (body, 0..) |nested, index| {
+                    if (index > 0 and body[index - 1].kind == .expr and
+                        body[index - 1].kind.expr.kind == .scalar_match) try out.writeByte('\n');
                     try out.splatByteAll(' ', indent + 2);
                     if (!try writeStmt(arena, out, source, nested, width, indent + 2)) return false;
                     try out.writeByte('\n');
@@ -280,20 +282,16 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
         .record => |fields| if (!try writeRecord(arena, out, source, expr, fields, width, indent, false)) return false,
         .if_let_expr => |branch| if (!try writeStmt(arena, out, source, branch, width, indent)) return false,
         .scalar_match => |m| {
-            if (m.pattern_condition or m.arms.len != 2) return false;
-            const first = m.arms[0];
-            const second = m.arms[1];
-            const constructor = first.constructor orelse return false;
-            if (!second.wildcard or first.guard != null or second.guard != null or first.structural_pattern != null or
-                first.error_fields != null or first.error_literals.len != 0 or first.alias != null or first.alternatives.len != 0) return false;
-            const first_span = first.arm_span orelse return false;
-            const second_span = second.arm_span orelse return false;
+            if (m.pattern_condition or m.arms.len == 0) return false;
             const multiline = std.mem.indexOfScalar(u8, source.slice(expr.span), '\n') != null;
             try out.writeAll("match ");
             if (!try writeExpr(arena, out, source, m.subject, width, indent)) return false;
             try out.writeAll(" {");
             var cursor = m.subject.span.end;
-            for ([_]@TypeOf(first){ first, second }, [_]@TypeOf(first_span){ first_span, second_span }, 0..) |arm, span, i| {
+            for (m.arms, 0..) |arm, i| {
+                const span = arm.arm_span orelse return false;
+                if (span.start < cursor or arm.guard != null or arm.structural_pattern != null or arm.type_pattern != null or arm.facet != null or
+                    arm.error_fields != null or arm.error_literals.len != 0 or arm.alias != null or arm.alternatives.len != 0) return false;
                 const gap = source.text[cursor..span.start];
                 if (multiline) {
                     try out.writeByte('\n');
@@ -301,9 +299,26 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
                     try out.splatByteAll(' ', indent + 2);
                 } else try out.writeAll(if (i == 0) " " else ", ");
                 if (containsComment(source.text[span.start..arm.value.span.start])) return false;
-                try out.print("{s} => ", .{if (i == 0) source.slice(constructor.span) else "else"});
-                if (!try writeExpr(arena, out, source, arm.value, width, if (multiline) indent + 2 else indent)) return false;
-                if (multiline) try out.writeByte(',');
+                const head = if (arm.constructor) |constructor| source.slice(constructor.span) else if (arm.pattern) |pattern|
+                    source.slice(pattern.span)
+                else if (arm.wildcard) blk: {
+                    const raw = source.slice(span);
+                    break :blk if (std.mem.startsWith(u8, raw, "else")) "else" else "_";
+                } else return false;
+                try out.print("{s} => ", .{head});
+                const arm_indent = if (multiline) indent + 2 else indent;
+                if (arm.value.kind == .block) {
+                    const block = arm.value.kind.block;
+                    const explicit = std.mem.startsWith(u8, source.slice(block.span), "{");
+                    if (!explicit or (block.stmts.len == 1 and block.stmts[0].kind == .assert and
+                        !containsComment(source.slice(block.span))))
+                    {
+                        if (block.stmts.len != 1 or !try writeStmt(arena, out, source, block.stmts[0], width, arm_indent)) return false;
+                    } else if (!try writeBranch(arena, out, source, block, width, arm_indent)) return false;
+                } else {
+                    if (!try writeExpr(arena, out, source, arm.value, width, arm_indent)) return false;
+                    if (multiline) try out.writeByte(',');
+                }
                 cursor = span.end;
             }
             if (multiline) {
