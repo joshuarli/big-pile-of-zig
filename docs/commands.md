@@ -290,6 +290,31 @@ receipt, and evidence for every case that did not match, under
 It builds that XSH in `.work/tmp/xsh-oracle/rev-TARGET` from `$XSH_REPO`
 (default `~/repos/laputa-systems/xsh`).
 
+For Linux x86-64, use the same fixture profile for the build gate and
+standalone runs. Use the image built from the pinned XSH verification
+worktree's `Dockerfile.test` (not the current upstream branch). From the BPOZ
+root, with `XSH_REPO` set to the absolute path of the mounted XSH clone:
+
+```sh
+pin=$(python3 -I -c 'import json; print(json.load(open("apps/zxsh/compat/pins.json"))["target"])')
+oracle="$PWD/.work/tmp/xsh-oracle/rev-$pin"
+image=$(docker build --quiet --platform linux/amd64 -f "$oracle/Dockerfile.test" "$oracle")
+export ZXSH_PARITY_FIXTURE_CONTAINER=bpoz-linux-fixtures
+docker run -d --init --platform linux/amd64 --name "$ZXSH_PARITY_FIXTURE_CONTAINER" \
+  -v "$PWD:$PWD" -v "$XSH_REPO:$XSH_REPO:ro" -w "$PWD" "$image" \
+  sh -ec 'apk add --no-cache openssl=3.5.10-r0; exec tail -f /dev/null'
+./zig build zxsh-parity -Dtarget=x86_64-linux-musl -Dzxsh-milestone=Z5
+```
+
+Use a short checkout path on the workspace filesystem. Keep Docker's
+default confinement. Reuse the running, prepared container; the launcher
+runs as the calling UID, with the container's fixture tools and `PATH`, and
+records its name in the receipts. Do not substitute host Python, OpenSSL
+or util-linux. The launcher serializes parity processes in the same
+checkout; don't overlap it with direct full-suite invocations. For a manual
+phase, replace `python3 -I scripts/zxsh-parity.py` with
+`sh scripts/zxsh-parity-gate.sh` and keep the runner arguments.
+
 For a lane install, run these commands from the repository root. The install
 enables the same account-file fixtures as the parity and progress gates.
 These gates build `zxsh`, `zxsht`, and `xsh-test-helper` together.
