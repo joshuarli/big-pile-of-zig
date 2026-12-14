@@ -2012,15 +2012,17 @@ const Parser = struct {
         return self.newExpr(span, .{ .if_let_expr = matched });
     }
 
-    fn parseRetrySelector(self: *Parser) Error!Span {
+    fn parseRetrySelector(self: *Parser) Error!*ast.Expr {
         const on = self.tok.span;
         self.advance();
         if (self.tok.tag != .lparen) return self.unsupported(on, "retry selection patterns");
         self.advance();
-        if (self.tok.tag != .ident) return self.unsupported(on, "retry selection patterns");
-        const selected = self.tok.span;
-        self.advance();
+        const depth = self.bracket_depth;
+        self.bracket_depth += 1;
+        defer self.bracket_depth = depth;
+        const selected = try self.parseExpr();
         if (self.tok.tag != .rparen) return self.unsupported(on, "retry selection patterns");
+        self.bracket_depth = depth;
         self.advance();
         return selected;
     }

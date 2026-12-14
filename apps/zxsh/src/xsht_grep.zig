@@ -42,8 +42,16 @@ fn supported(node: *const ast.Expr) bool {
         .paren, .@"try" => |inner| supported(inner),
         .unary => |unary| supported(unary.operand),
         .scalar_match => |m| m.pattern_test and supported(m.subject) and supportedPatternArms(m.arms),
+        .retry_delays => |r| supported(r.delays) and
+            (if (r.selector) |s| supported(s) else true) and
+            (if (singleExpression(r.body)) |e| supported(e) else false),
         else => false,
     };
+}
+
+fn singleExpression(block: *const ast.Block) ?*const ast.Expr {
+    if (block.stmts.len != 1 or block.stmts[0].kind != .expr) return null;
+    return block.stmts[0].kind.expr;
 }
 
 fn supportedPatternArms(arms: []const ast.ScalarMatchArm) bool {
@@ -68,7 +76,9 @@ fn supportedItems(items: []const *ast.Expr) bool {
     return true;
 }
 
-pub fn matches(arena: std.mem.Allocator, pattern: Pattern, source: zxsh.Source) ![]const u32 {
+const Match = struct { span: @import("source.zig").Span, bindings: Bindings };
+
+fn find(arena: std.mem.Allocator, pattern: Pattern, source: zxsh.Source) ![]Match {
     var diagnostics: zxsh.diag.List = .{ .arena = arena };
     const program = try zxsh.parser.parseFile(arena, source, source.files[0], 0, &diagnostics);
     if (diagnostics.has()) return &.{};
@@ -76,24 +86,63 @@ pub fn matches(arena: std.mem.Allocator, pattern: Pattern, source: zxsh.Source) 
     @memset(nodes, null);
     var loops: std.ArrayList(*const ast.Stmt) = .empty;
     try visit(arena, program.stmts, nodes, if (pattern == .loop) &loops else null);
-    var found: std.ArrayList(u32) = .empty;
+    var found: std.ArrayList(Match) = .empty;
     var bindings: Bindings = .empty;
     switch (pattern) {
         .expression => |query| for (nodes) |maybe_expr| {
             const expr = maybe_expr orelse continue;
             bindings.clearRetainingCapacity();
-            if (try matchNode(arena, &bindings, query, expr)) try found.append(arena, expr.span.start);
+            if (try matchNode(arena, &bindings, query, expr)) try found.append(arena, .{ .span = expr.span, .bindings = try bindings.clone(arena) });
         },
         .loop => |query| for (loops.items) |statement| {
             const loop = statement.kind.@"for";
             if (!metaName(query.name) and (loop.binding != .name or !std.mem.eql(u8, query.name, loop.binding.name))) continue;
             bindings.clearRetainingCapacity();
-            if (try matchNode(arena, &bindings, query.iterable, loop.iterable)) try found.append(arena, statement.span.start);
+            if (try matchNode(arena, &bindings, query.iterable, loop.iterable)) try found.append(arena, .{ .span = statement.span, .bindings = .empty });
         },
         else => unreachable,
     }
-    std.mem.sort(u32, found.items, {}, std.sort.asc(u32));
+    std.mem.sort(Match, found.items, {}, struct {
+        fn lessThan(_: void, a: Match, b: Match) bool {
+            return a.span.start < b.span.start or (a.span.start == b.span.start and a.span.end > b.span.end);
+        }
+    }.lessThan);
     return found.items;
+}
+
+pub fn matches(arena: std.mem.Allocator, pattern: Pattern, source: zxsh.Source) ![]const u32 {
+    const found = try find(arena, pattern, source);
+    const offsets = try arena.alloc(u32, found.len);
+    for (found, offsets) |m, *offset| offset.* = m.span.start;
+    return offsets;
+}
+
+pub fn replacements(arena: std.mem.Allocator, pattern: Pattern, template: []const u8, source: zxsh.Source) ![]zxsh.diag.SourceEdit {
+    const prefix = "let _x = ";
+    const text = try std.fmt.allocPrint(arena, "{s}{s}", .{ prefix, template });
+    const replacement = try zxsh.Source.init(arena, "<replacement>", text);
+    var diagnostics: zxsh.diag.List = .{ .arena = arena };
+    const program = try zxsh.parser.parse(arena, replacement, &diagnostics);
+    if (diagnostics.has()) return &.{};
+    const nodes = try arena.alloc(?*const ast.Expr, program.expr_count);
+    @memset(nodes, null);
+    try visit(arena, program.stmts, nodes, null);
+    var edits: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
+    var end: u32 = 0;
+    for (try find(arena, pattern, source)) |m| {
+        if (m.span.start < end) continue;
+        var splice: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
+        for (nodes) |maybe_expr| {
+            const expr = maybe_expr orelse continue;
+            if (expr.kind != .name) continue;
+            const bound = m.bindings.get(expr.kind.name) orelse continue;
+            try splice.append(arena, .{ .span = expr.span, .replacement = source.slice(bound.span) });
+        }
+        const substituted = (try @import("handler_tools.zig").applyEdits(arena, text, splice.items)) orelse continue;
+        try edits.append(arena, .{ .span = m.span, .replacement = substituted[prefix.len..] });
+        end = m.span.end;
+    }
+    return edits.items;
 }
 
 fn visit(arena: std.mem.Allocator, value: anytype, nodes: []?*const ast.Expr, loops: ?*std.ArrayList(*const ast.Stmt)) std.mem.Allocator.Error!void {
@@ -176,6 +225,13 @@ fn matchNode(arena: std.mem.Allocator, bindings: ?*Bindings, pattern: *const ast
         .scalar_match => |m| target.kind.scalar_match.pattern_test and
             try matchNode(arena, bindings, m.subject, target.kind.scalar_match.subject) and
             try matchPatternArms(arena, bindings, m.arms, target.kind.scalar_match.arms),
+        .retry_delays => |r| blk: {
+            const other = target.kind.retry_delays;
+            if ((r.selector == null) != (other.selector == null)) break :blk false;
+            if (r.selector) |s| if (!try matchNode(arena, bindings, s, other.selector.?)) break :blk false;
+            break :blk try matchNode(arena, bindings, r.delays, other.delays) and
+                try matchNode(arena, bindings, singleExpression(r.body) orelse return false, singleExpression(other.body) orelse return false);
+        },
         else => false,
     };
 }

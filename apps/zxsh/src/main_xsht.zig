@@ -102,7 +102,7 @@ fn isHelp(arg: []const u8) bool {
 }
 
 fn unsupportedCommand(command: []const u8) bool {
-    const commands = [_][]const u8{ "desugar", "profile", "runtime-stats", "api", "ir-tags", "refactor" };
+    const commands = [_][]const u8{ "profile", "runtime-stats", "api", "ir-tags" };
     for (commands) |name| if (std.mem.eql(u8, command, name)) return true;
     return false;
 }
@@ -177,7 +177,8 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
     if (std.mem.eql(u8, command, "grammar")) return xsht_reference.grammar(arena, &out.interface, &err.interface, args);
     if (std.mem.eql(u8, command, "highlight")) return highlight(arena, io, &out.interface, &err.interface, args);
     if (std.mem.eql(u8, command, "ast")) return astDump(arena, io, env, &out.interface, &err.interface, args);
-    if (std.mem.eql(u8, command, "grep")) return grep(arena, io, env, &out.interface, &err.interface, args);
+    if (std.mem.eql(u8, command, "grep") or std.mem.eql(u8, command, "refactor")) return searchScripts(arena, io, env, &out.interface, &err.interface, args, std.mem.eql(u8, command, "refactor"));
+    if (std.mem.eql(u8, command, "desugar")) return desugar(arena, io, env, &out.interface, &err.interface, args);
     if (std.mem.eql(u8, command, "lint")) {
         if (try lintOptions(arena, io, env, &out.interface, &err.interface, args)) |status| return status;
     }
@@ -562,29 +563,48 @@ fn astDump(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
     return refuse(io, env, err, "`xsht ast` arena output is not supported by zxsh yet");
 }
 
-fn grep(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, out: *std.Io.Writer, err: *std.Io.Writer, args: []const [:0]const u8) !u8 {
+fn searchScripts(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, out: *std.Io.Writer, err: *std.Io.Writer, args: []const [:0]const u8, refactor: bool) !u8 {
     const search = @import("xsht_grep.zig");
+    const tool = if (refactor) "xsht refactor" else "xsht grep";
     var paths: std.ArrayList([]const u8) = .empty;
     var pattern_arg: ?[]const u8 = null;
+    var replacement: ?[]const u8 = null;
+    var dry_run = false;
     for (args) |arg| {
+        if (refactor and std.mem.eql(u8, arg, "--dry-run")) {
+            dry_run = true;
+            continue;
+        }
         if (std.mem.startsWith(u8, arg, "-")) {
-            try err.print("xsht: unknown `xsht grep` option '{s}'\n", .{arg});
+            try err.print("xsht: unknown `{s}` option '{s}'\n", .{ tool, arg });
             return 2;
         }
-        if (pattern_arg == null) pattern_arg = arg else try paths.append(arena, arg);
+        if (pattern_arg == null) pattern_arg = arg else if (refactor and replacement == null) replacement = arg else try paths.append(arena, arg);
     }
     const pattern_text = pattern_arg orelse {
-        try err.writeAll("xsht: `xsht grep` requires PATTERN\n");
+        try err.print("xsht: `{s}` requires PATTERN\n", .{tool});
         return 2;
     };
     const pattern = try search.parse(arena, pattern_text);
     switch (pattern) {
         .expression, .loop => {},
         .invalid => |message| {
-            try err.print("xsht grep: failed to parse pattern '{s}': {s}\n", .{ pattern_text, message });
+            try err.print("{s}: failed to parse pattern '{s}': {s}\n", .{ tool, pattern_text, message });
             return 2;
         },
-        .unsupported => return refuse(io, env, err, "this `xsht grep` pattern is not supported by zxsh yet"),
+        .unsupported => return refuse(io, env, err, try std.fmt.allocPrint(arena, "this `{s}` pattern is not supported by zxsh yet", .{tool})),
+    }
+    if (refactor) {
+        const template = replacement orelse {
+            try err.writeAll("xsht: `xsht refactor` requires REPLACEMENT\n");
+            return 2;
+        };
+        const parsed = try search.parse(arena, template);
+        if (parsed == .invalid) {
+            try err.print("{s}: failed to parse pattern '{s}': {s}\n", .{ tool, template, parsed.invalid });
+            return 2;
+        }
+        if (pattern != .expression or parsed != .expression) return refuse(io, env, err, "this `xsht refactor` replacement is not supported by zxsh yet");
     }
     var discovery = try Discovery.init(arena, io, err);
     const found = discovery.scripts(paths.items, .scripts) catch |failure| switch (failure) {
@@ -599,24 +619,72 @@ fn grep(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Ma
     for (files) |path| {
         if ((try seen.getOrPut(arena, path)).found_existing) continue;
         const text = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes)) catch |failure| {
-            try writeReadFailure(err, "xsht grep", path, failure);
+            try writeReadFailure(err, tool, path, failure);
             status = 2;
             continue;
         };
         if (!std.unicode.utf8ValidateSlice(text)) {
-            try err.print("xsht grep: failed to read '{s}': stream did not contain valid UTF-8\n", .{path});
+            try err.print("{s}: failed to read '{s}': stream did not contain valid UTF-8\n", .{ tool, path });
             status = 2;
             continue;
         }
         const source = try zxsh.Source.init(arena, path, text);
+        if (replacement) |template| {
+            const edits = try search.replacements(arena, pattern, template, source);
+            for (edits) |edit| {
+                const offset = edit.span.start;
+                try out.print("{s}:{d}: {s}\n      -> {s}\n", .{ path, source.position(offset).line, source.lineText(source.lineIndex(offset)), edit.replacement });
+            }
+            count += edits.len;
+            if (!dry_run and edits.len != 0) {
+                const rewritten = (try handler_tools.applyEdits(arena, text, edits)) orelse unreachable;
+                const installed = try handler_tools.install(arena, io, .cwd(), err, path, text, rewritten);
+                if (installed.status != .ok) status = 4;
+            }
+            continue;
+        }
         for (try search.matches(arena, pattern, source)) |offset| {
             const line = source.position(offset).line;
             try out.print("{s}:{d}:{s}\n", .{ path, line, source.lineText(source.lineIndex(offset)) });
             count += 1;
         }
     }
-    try out.print("{d} match{s}\n", .{ count, if (count == 1) "" else "es" });
+    if (refactor) {
+        try out.print("{d} change{s}{s}\n", .{ count, if (count == 1) "" else "s", if (dry_run) " (dry run)" else "" });
+    } else try out.print("{d} match{s}\n", .{ count, if (count == 1) "" else "es" });
     return @max(status, @as(u8, @intFromBool(count == 0)));
+}
+
+fn desugar(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, out: *std.Io.Writer, err: *std.Io.Writer, args: []const [:0]const u8) !u8 {
+    if (args.len != 1) {
+        try err.writeAll("xsht: `xsht desugar` requires SCRIPT\n");
+        return 2;
+    }
+    const path = args[0];
+    const text = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes)) catch |failure| {
+        try writeReadFailure(err, "xsht", path, failure);
+        return 2;
+    };
+    if (!std.unicode.utf8ValidateSlice(text)) {
+        try err.print("xsht: failed to read '{s}': stream did not contain valid UTF-8\n", .{path});
+        return 2;
+    }
+    const source = try zxsh.Source.init(arena, path, text);
+    var diagnostics: zxsh.diag.List = .{ .arena = arena };
+    _ = try zxsh.parser.parse(arena, source, &diagnostics);
+    if (diagnostics.has()) {
+        try zxsh.diag.renderAll(err, source, diagnostics.ordered());
+        return 1;
+    }
+    var discovery = try Discovery.init(arena, io, err);
+    const width = discovery.lineWidth(path) catch |failure| switch (failure) {
+        error.DiscoveryFailed => return 2,
+        else => return failure,
+    };
+    const formatted = (try @import("xsht_format.zig").format(arena, source, width)) orelse
+        return refuse(io, env, err, "desugaring this syntax is not supported by zxsh yet");
+    try out.writeAll(formatted);
+    return 0;
 }
 
 const FormatEdit = struct { path: []const u8, original: []const u8, formatted: []const u8 };

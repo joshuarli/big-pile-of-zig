@@ -392,7 +392,7 @@ pub const Expr = struct {
         },
         recovery: *Block,
         within_scope: struct { limit: *Expr, body: *Block },
-        retry_delays: struct { delays: *Expr, selector: ?Span = null, body: *Block },
+        retry_delays: struct { delays: *Expr, selector: ?*Expr = null, body: *Block },
         pipeline: struct {
             stage: PipelineStage,
             stage_span: Span,
