@@ -1450,7 +1450,7 @@ const empty_trace_summary =
     \\│ none   │
     \\└────────┘
     \\
-    \\hot commands (top 10 by total ms)
+    \\hot commands (top 10 by total µs)
     \\┌────────┐
     \\│ status │
     \\├────────┤
