@@ -72,12 +72,12 @@ test "native parity reports requests for prepared images and frontend statistics
     const source =
         \\test prepared { |ctx|
         \\  let script = test.temp_file(ctx, contents: b"print hello\n")?
-        \\  let cache = p"{ctx.temp_root}/cache"
-        \\  let ran = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, script], ctx.temp_root, {"XSH_PREPARED_CACHE": cache.to_str()}, b""))?
+        \\  let cache = fp"{ctx.temp_root}/cache"
+        \\  let ran = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, script], ctx.temp_root, {XSH_PREPARED_CACHE: cache.display()}, b""))?
         \\}
         \\test statistics { |ctx|
         \\  let script = test.temp_file(ctx, contents: b"print hello\n")?
-        \\  let ran = process.run(process.command_argv(p"zxsht", [p"zxsht", "frontend-stats", "--json", script], ctx.temp_root, {}, b""))?
+        \\  let report = run.capture --text "zxsht" "frontend-stats" "--json" script
         \\}
     ;
     _ = try runFixture(arena, tmp.dir, source, .{ .watchdog = .fromSeconds(20), .stop_on_refusal = true, .jobs = "1" });

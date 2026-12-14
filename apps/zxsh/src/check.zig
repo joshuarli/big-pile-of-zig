@@ -22845,8 +22845,9 @@ const Checker = struct {
     fn rejectStreamPullBoundary(self: *Checker, span: Span, may_fail: bool) error{OutOfMemory}!bool {
         const returned = self.facts.table.desc(self.ctx.ret);
         if (!may_fail or self.ctx.in_recovery or self.ctx.retry_attempt != null or returned != .typed_result or
-            self.facts.table.isOpen(returned.typed_result.failure) or
-            self.facts.table.assignable(try self.facts.table.errorValue(self.arena), returned.typed_result.failure)) return false;
+            self.facts.table.isOpen(returned.typed_result.failure)) return false;
+        const failure = try self.facts.table.errorValue(self.arena);
+        if (self.facts.table.assignable(failure, returned.typed_result.failure)) return false;
         const label = try self.diags.fmt("cannot propagate Error from function returning {s}", .{try self.typeName(returned.typed_result.failure)});
         try self.err("check.try-error", "incompatible propagated error", span, label);
         return true;
