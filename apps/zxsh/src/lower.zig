@@ -2168,7 +2168,7 @@ const Lowerer = struct {
             for (info.decl.params) |parameter| if (parameter.default == default) break :owner target.owner;
             break :owner null;
         } else null;
-        const can_frame = if (has_locals or self.default_depth >= 32) try self.canFrameDefault(default) else false;
+        const can_frame = if (has_locals or self.default_depth >= 8) try self.canFrameDefault(default) else false;
         if (has_locals and (owner == null or !can_frame)) {
             try self.diags.add(.{ .code = "zxsh.unsupported", .message = "local bindings in this parameter default are not supported by zxsh yet", .span = default.span, .label = "unsupported" });
             return error.Reported;

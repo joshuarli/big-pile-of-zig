@@ -10160,6 +10160,31 @@ test "Linux CLI handles legacy head option captures under an address-space cap" 
     try testing.expectEqualStrings("", result.stdout);
 }
 
+test "Linux CLI lowers deep conditional and compound defaults on the standard stack" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var source: std.Io.Writer.Allocating = .init(arena);
+    try source.writer.writeAll("pure step_0() -> Int { 7 }\n");
+    for (1..81) |i| try source.writer.print(
+        "pure step_{d}(value = if true {{ step_{d}() + 1 }} else {{ 0 }}) -> Int {{ value }}\n",
+        .{ i, i - 1 },
+    );
+    try source.writer.writeAll("print step_80()\n");
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data = source.written() });
+    const candidate = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ "/bin/sh", "-c", "ulimit -c 0 && ulimit -S -s 8192 && exec \"$1\" child.xsh", "sh", candidate },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqualStrings("", result.stderr);
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    try testing.expectEqualStrings("87\n", result.stdout);
+}
+
 test "nested scripts keep the runner working directory and a sanitized temporary path" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
