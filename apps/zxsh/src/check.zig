@@ -1318,6 +1318,7 @@ const Binding = struct {
     entry_stream: bool = false,
     stream_may_fail: bool = false,
     host_stream_result: bool = false,
+    result_initializer: ?*const ast.Expr = null,
     copied_storage_projection: ?usize = null,
     unknown: bool = false,
     schema_context: ?*const SchemaContext = null,
@@ -8391,6 +8392,7 @@ const Checker = struct {
             binding.inferred_nullable_payload = inferred_nullable_payload;
             binding.process_error = process_error;
             binding.host_stream_result = !l.mutable and self.isHostStreamResult(initializer);
+            if (!l.mutable and self.resultItem(ty) != null) binding.result_initializer = initializer;
             if (stream_alias) |source| {
                 binding.stream_may_fail = source.stream_may_fail or if (self.ctx.func) |function|
                     source.ref.local < self.facts.funcs[function].params.len
@@ -9365,6 +9367,7 @@ const Checker = struct {
             if (arm.type_pattern) |pattern| {
                 const ty = try self.resolveType(pattern);
                 if (ty == .poison) return .poison;
+                if (try self.rejectNominalPattern(subject, ty, pattern.span)) return .poison;
                 if (enum_desc == .@"union") {
                     const index = std.mem.indexOfScalar(Type, enum_desc.@"union", ty) orelse return self.unsupportedTypeExpr(expression, "this match type pattern");
                     if (arm.guard == null) covered[index] = true;
@@ -9372,7 +9375,7 @@ const Checker = struct {
                     const view = self.facts.table.view();
                     const desc = view.desc(ty);
                     const schema = ty == .erased_record or desc == .list or desc == .map;
-                    if (constructed != null or subject != .any or (!ty.isScalar() and ty != .null and !schema) or (schema and heldNominal(view, ty, 0) != null)) {
+                    if (constructed != null or subject != .any or (!ty.isScalar() and ty != .null and !schema)) {
                         return self.unsupportedTypeExpr(expression, "this match type pattern");
                     }
                     if (schema) try self.facts.scalar_type_schema_tests.put(self.arena, arm, try self.facts.table.result(self.arena, ty));
@@ -13211,20 +13214,7 @@ const Checker = struct {
                 self.signature_stream_span = saved_stream_span;
                 if (value == .poison or tested == .poison) return .bool;
                 const view = self.facts.table.view();
-                if (heldNominal(view, tested, 0)) |nominal| {
-                    const subject = if (value_desc == .optional) value_desc.optional else value;
-                    const vouched = switch (view.desc(subject)) {
-                        .@"union" => |members| std.mem.indexOfScalar(Type, members, tested) != null,
-                        else => subject == tested,
-                    };
-                    if (!vouched) {
-                        const nominal_name = view.nominal(nominal).?.name;
-                        const message = try self.diags.fmt("`{s}` cannot be tested on a value of type {s}: `{s}` is a nominal type, and a value does not carry that identity at run time", .{ try self.typeName(tested), try self.typeName(value), nominal_name });
-                        const note = try self.diags.fmt("convert the value with `.require({s})?`, which checks the fields and returns a `{s}`", .{ nominal_name, nominal_name });
-                        try self.diags.add(.{ .code = "check.pattern-type", .message = message, .span = x.pattern_span orelse x.ty.span, .label = "this test could only compare fields", .note = note });
-                        return .bool;
-                    }
-                }
+                if (try self.rejectNominalPattern(value, tested, x.pattern_span orelse x.ty.span)) return .bool;
                 if (view.desc(tested) == .nonempty) return self.unsupportedTypeExpr(e, "a NonEmpty type pattern");
                 if (x.error_variant orelse bare_variant) |name| {
                     const result = view.desc(value);
@@ -13519,6 +13509,21 @@ const Checker = struct {
                 }
                 if (target == .path) return self.unknownFixedField(e.span, "Path", f.name);
                 const message = "field access requires a record-like value";
+                if (self.resultItem(target)) |item| {
+                    const subject = self.operandSubject(unparen(f.target).span);
+                    const shown = if (view.desc(target) == .result and view.isRecord(item)) "Result[Record, Error]" else try self.typeName(target);
+                    var finding: diag.Diagnostic = .{
+                        .code = "check.field-access",
+                        .message = message,
+                        .span = e.span,
+                        .label = try self.diags.fmt("`{s}` is a {s}, not a record", .{ subject, shown }),
+                        .note = "the rule: a field is read from a record; a Result holds a record or an error, so unwrap it first",
+                    };
+                    if (!try self.attachNestedResultTail(&finding, unparen(f.target).span))
+                        finding.help = try self.resultUnwrapHelp(subject, item);
+                    try self.diags.add(finding);
+                    return .poison;
+                }
                 try self.err("check.field-access", message, e.span, message);
                 return .poison;
             },
@@ -17276,10 +17281,18 @@ const Checker = struct {
         if (receiver != .poison) {
             if (self.facts.table.view().isOptional(receiver)) return self.rejectOptionalMethod(e, m.name, receiver);
             if (receiver == .str and try self.rejectUnknownStrMethod(e.span, m.name)) return .poison;
-            if (self.isResultType(receiver) and std.mem.eql(u8, m.name, "is_ok")) {
+            if (self.isResultType(receiver)) {
                 const name = try self.typeName(receiver);
-                try self.err("check.unknown-method", try self.diags.fmt("unknown method `{s}` on {s}", .{ m.name, name }), e.span, try self.diags.fmt("`{s}` is not defined for {s}", .{ m.name, name }));
-                return .poison;
+                var finding: diag.Diagnostic = .{
+                    .code = "check.unknown-method",
+                    .message = try self.diags.fmt("unknown method `{s}` on {s}", .{ m.name, name }),
+                    .span = e.span,
+                    .label = try self.diags.fmt("`{s}` is not defined for {s}", .{ m.name, name }),
+                };
+                if (try self.attachNestedResultTail(&finding, unparen(m.receiver).span) or std.mem.eql(u8, m.name, "is_ok")) {
+                    try self.diags.add(finding);
+                    return .poison;
+                }
             }
             try self.unsupported(e.span, "this method");
         }
@@ -21718,11 +21731,12 @@ const Checker = struct {
             }
             if (lhs != .duration and rhs != .duration) {
                 if (try self.rejectArithmeticDomain(b.op, lhs, lhs_span)) return .poison;
+                if (lhs == .int and try self.reportResultOperand(rhs, lhs, rhs_span)) return .poison;
             }
         }
         if ((b.op.isOrdering() or (b.op.isEquality() and !view.assignable(lhs, rhs) and
             !view.resultPathEquality(lhs, rhs) and !view.resultOptionalTextEquality(lhs, rhs))) and
-            (try self.reportResultComparison(lhs, rhs, lhs_span) or try self.reportResultComparison(rhs, lhs, rhs_span))) return .bool;
+            (try self.reportResultOperand(lhs, rhs, lhs_span) or try self.reportResultOperand(rhs, lhs, rhs_span))) return .bool;
         const fallback_payload = view.fallbackPayload(lhs);
         if (b.op == .fallback) rhs = try self.pathLiteralAs(b.rhs, rhs, if (proven_fallback) lhs else fallback_payload orelse .poison);
         const typed_fallback = b.op == .fallback and (fallback_payload == rhs or (fallback_payload == .uint and rhs == .int));
@@ -21899,17 +21913,33 @@ const Checker = struct {
         };
     }
 
-    fn reportResultComparison(self: *Checker, result: Type, other: Type, span: Span) error{OutOfMemory}!bool {
+    fn reportResultOperand(self: *Checker, result: Type, other: Type, span: Span) error{OutOfMemory}!bool {
         const item = self.resultItem(result) orelse return false;
         const table = self.facts.table;
         if (other == .poison or self.isResultType(other) or table.isOpen(result) or table.isOpen(other)) return false;
         if (other != .null and !table.assignable(other, item)) return false;
-        const subject = std.mem.trimStart(u8, std.mem.trim(u8, self.source.slice(span), " \t\r\n"), "$");
+        const subject = self.operandSubject(span);
         const shown_result = try self.typeName(result);
         const message = if (other == .null)
             try self.diags.fmt("`{s}` is a {s}, not an optional", .{ subject, shown_result })
         else
             try self.diags.fmt("`{s}` is a {s}, not a plain {s}", .{ subject, shown_result, try self.typeName(item) });
+        var finding: diag.Diagnostic = .{
+            .code = "check.type-mismatch",
+            .message = message,
+            .span = span,
+            .label = if (other == .null) "a Result is never null; it holds a value or an error" else "this is a Result, not its value",
+        };
+        if (!try self.attachNestedResultTail(&finding, span)) finding.help = try self.resultUnwrapHelp(subject, item);
+        try self.diags.add(finding);
+        return true;
+    }
+
+    fn operandSubject(self: *Checker, span: Span) []const u8 {
+        return std.mem.trimStart(u8, std.mem.trim(u8, self.source.slice(span), " \t\r\n"), "$");
+    }
+
+    fn resultUnwrapHelp(self: *Checker, subject: []const u8, item: Type) error{OutOfMemory}![]const u8 {
         const fallback = switch (item) {
             .int => "0",
             .float => "0.0",
@@ -21917,13 +21947,63 @@ const Checker = struct {
             .bool => "false",
             else => "fallback",
         };
-        try self.diags.add(.{
-            .code = "check.type-mismatch",
-            .message = message,
-            .span = span,
-            .label = if (other == .null) "a Result is never null; it holds a value or an error" else "this is a Result, not its value",
-            .help = try self.diags.fmt("unwrap it with `{s}?` (propagate), `{s} ?? {s}` (recover), or `match`", .{ subject, subject, fallback }),
-        });
+        return self.diags.fmt("unwrap it with `{s}?` (propagate), `{s} ?? {s}` (recover), or `match`", .{ subject, subject, fallback });
+    }
+
+    fn attachNestedResultTail(self: *Checker, finding: *diag.Diagnostic, receiver: Span) error{OutOfMemory}!bool {
+        const binding = self.lookup(self.operandSubject(receiver)) orelse return false;
+        const value = binding.result_initializer orelse return false;
+        const initializer = if (value.kind == .@"try") unparen(value.kind.@"try") else value;
+        const outer: []const u8, const body: *const ast.Block = switch (initializer.kind) {
+            .scope => |scope| blk: {
+                if (scope.kind != .env_scope or !scope.kind.env_scope.propagated) return false;
+                const env = scope.kind.env_scope;
+                break :blk .{ contextScopeWord(env.kind), env.body };
+            },
+            .within_scope => |within| if (value.kind == .@"try") .{ "within", within.body } else return false,
+            else => return false,
+        };
+        if (body.stmts.len == 0) return false;
+        const tail = body.stmts[body.stmts.len - 1];
+        const at = if (scopeAtTail(tail)) |scope| blk: {
+            if (scope.kind != .env_scope or scope.kind.env_scope.propagated) return false;
+            finding.help = try self.diags.fmt("the `{s}` scope is the tail of the `{s}` body, so its Result is the body's value; add `?` after its `}}`", .{ contextScopeWord(scope.kind.env_scope.kind), outer });
+            break :blk scope.kind.env_scope.body.span.end;
+        } else blk: {
+            if (tail.kind != .expr) return false;
+            const written = self.source.slice(tail.kind.expr.span);
+            if (written.len == 0 or written.len > 40 or std.mem.indexOfScalar(u8, written, '\n') != null) return false;
+            finding.help = try self.diags.fmt("`{s}` is the tail of the `{s}` body, so its Result is the body's value; add `?` after it", .{ written, outer });
+            break :blk tail.kind.expr.span.end;
+        };
+        const secondary = try self.arena.alloc(diag.Secondary, 1);
+        secondary[0] = .{ .span = .{ .start = at - 1, .end = at }, .label = "add `?` here" };
+        finding.secondary = secondary;
+        finding.fix_edit = .{ .span = .{ .start = at, .end = at }, .replacement = "?" };
+        return true;
+    }
+
+    fn contextScopeWord(scope: ast.ContextScope) []const u8 {
+        return switch (scope) {
+            .cwd => "cd",
+            .env => "env",
+            .tempdir => "tempdir",
+        };
+    }
+
+    fn rejectNominalPattern(self: *Checker, value: Type, tested: Type, span: Span) error{OutOfMemory}!bool {
+        const view = self.facts.table.view();
+        const nominal = heldNominal(view, tested, 0) orelse return false;
+        const subject = view.present(value);
+        const vouched = switch (view.desc(subject)) {
+            .@"union" => |members| std.mem.indexOfScalar(Type, members, tested) != null,
+            else => subject == tested,
+        };
+        if (vouched) return false;
+        const nominal_name = view.nominal(nominal).?.name;
+        const message = try self.diags.fmt("`{s}` cannot be tested on a value of type {s}: `{s}` is a nominal type, and a value does not carry that identity at run time", .{ try self.typeName(tested), try self.typeName(value), nominal_name });
+        const note = try self.diags.fmt("convert the value with `.require({s})?`, which checks the fields and returns a `{s}`", .{ nominal_name, nominal_name });
+        try self.diags.add(.{ .code = "check.pattern-type", .message = message, .span = span, .label = "this test could only compare fields", .note = note });
         return true;
     }
 
@@ -21958,13 +22038,15 @@ const Checker = struct {
             desc == .set or desc == .map or desc == .record;
         if (!invalid) return false;
         const shown = try self.typeName(left);
-        try self.diags.add(.{
+        var finding: diag.Diagnostic = .{
             .code = "check.operator-type",
             .message = try self.diags.fmt("`{s}` is not defined for {s}", .{ op.text(), shown }),
             .span = span,
             .label = try self.diags.fmt("this operand is {s}", .{shown}),
             .note = domain_note,
-        });
+        };
+        if (self.resultItem(left) != null) _ = try self.attachNestedResultTail(&finding, span);
+        try self.diags.add(finding);
         return true;
     }
 
