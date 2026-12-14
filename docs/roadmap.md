@@ -47,6 +47,14 @@ reference diagnostics in focused native Linux musl comparisons. The qualified
 sweep at that revision also matched `29-condition-propagation-rejected`,
 leaving 27 divergences, no invalid cases and six unmeasured
 (receipt `20261214T102813Z-sweep-107438`).
+At `7cdf40ad`, an exploratory paired Linux musl run matched 5,253 of 5,349
+selection cases (95 differ, 0 invalid, 1 needs environment) and reported
+11 sweep divergences, no invalid cases, and six unmeasured. Local bindings
+are now diagnosed at standard-module reads, while declarations such as
+`proc path()` are still rejected. The 16 affected sweep witnesses match.
+`89475a49` also implements `Bytes.find`; all ten native tests in
+`tests/xsh/absence-lookups.xsh` pass on each implementation. The qualifying
+paired rerun after the z5-tls merge is pending; the ratchet is not derived.
 The Darwin-only kernel rejection witness reports **Needs environment** on
 Linux, not a pass or an invalid case: it assumes those calls are unsupported,
 but Linux can execute them. Its Darwin coverage is unchanged; Linux coverage
