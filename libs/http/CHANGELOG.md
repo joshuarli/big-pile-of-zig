@@ -7,6 +7,8 @@ All notable changes to http are recorded here. The format follows
 
 ### Added
 
+- `client.ResponseHead.reason` holds the h1 reason phrase the server sent,
+  empty for h2 and h3.
 - `RequestOptions.handshake_timeout` gives TLS negotiation its own budget
   after the TCP connection opens. The TLS connector reports
   `error.HandshakeTimedOut` when that budget expires first.

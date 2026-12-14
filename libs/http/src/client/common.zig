@@ -84,6 +84,9 @@ pub const Request = struct {
 pub const ResponseHead = struct {
     protocol: Protocol,
     status: Status,
+    /// The h1 status line's reason phrase as sent, possibly empty; h2 and h3
+    /// have none. Same lifetime as `headers`.
+    reason: []const u8 = "",
     /// Client-owned snapshot, valid until `Body.close` or the next request.
     headers: Headers,
 };
