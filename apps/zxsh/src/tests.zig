@@ -11785,6 +11785,22 @@ test "Linux fadvise rejects unseekable descriptors and validates advice first" {
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "x86-64 CPU features report supported instructions in reference order" {
+    const builtin = @import("builtin");
+    if (builtin.cpu.arch != .x86_64 or builtin.abi.isAndroid()) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let features = unix.cpu_features()
+        \\assert features[features.len() - 1] == "sse2"
+        \\assert "avx2" not in features or "avx" in features
+        \\assert "avx512" not in features or features[0] == "avx512"
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "Linux mountpoint observation compares the device and inode with the parent" {
     if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
     var state: std.heap.ArenaAllocator = .init(testing.allocator);

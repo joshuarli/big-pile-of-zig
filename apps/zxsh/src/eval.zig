@@ -38,6 +38,7 @@ const host_system = @import("host_system.zig");
 const host_tui = @import("host_tui.zig");
 const host_process_control = @import("host_process_control.zig");
 const host_linux_privileges = @import("host_linux_privileges.zig");
+const host_cpu = @import("host_cpu.zig");
 const linux_net_constants = @import("linux_net_constants.zig");
 const host_scalar = @import("host_scalar.zig");
 const host_shlex = @import("host_shlex.zig");
@@ -8350,13 +8351,11 @@ const Machine = struct {
         const identity_message = "identity must be between 0 and 4294967294";
         switch (call) {
             .unix_cpu_features => {
-                if (builtin.cpu.arch == .aarch64 and builtin.cpu.arch.endian() == .little) {
-                    const list = try self.newList(&.{}, 2);
-                    list.items.appendAssumeCapacity(staticText("asimd"));
-                    list.items.appendAssumeCapacity(staticText("vmull"));
-                    return .{ .list = list };
-                }
-                return self.unixUnimplemented(call, span);
+                var buffer: [6][]const u8 = undefined;
+                const features = host_cpu.features(&buffer);
+                const list = try self.newList(&.{}, features.len);
+                for (features) |name| list.items.appendAssumeCapacity(staticText(name));
+                return .{ .list = list };
             },
             .unix_fadvise => {
                 const kind = "unix-fadvise";
