@@ -22704,7 +22704,6 @@ const Machine = struct {
         try self.host.out.flush();
         try self.host.err.flush();
         const unchecked_status = form == .status and accept == null;
-        const status_failure_slot = if (unchecked_status) &s[inst.a] else null;
         const launch_form = if (form == .status and !unchecked_status) null else form;
         const stdin = if (flags.stdin != .none) s[takeOperand(&trailing)] else .none;
         const stdin_path = if (flags.stdin == .file) stdin.str.bytes else null;
@@ -22750,12 +22749,12 @@ const Machine = struct {
             const failure = try execResolutionError(self.arena, executable, target);
             return self.fail(.{ .process = .{ .kind = failure.kind, .message = failure.message, .span = inst.span } });
         }
-        const stdin_file = if (stdin_path) |path| try self.openRunRedirection(path, .none, inst.span, status_failure_slot) orelse return else null;
+        const stdin_file = if (stdin_path) |path| try self.openRunRedirection(path, .none, inst.span, null) orelse return else null;
         defer if (stdin_file) |file| file.close(io);
-        const stdout_file = if (stdout_path) |path| try self.openRunRedirection(path, flags.stdout, inst.span, status_failure_slot) orelse return else null;
+        const stdout_file = if (stdout_path) |path| try self.openRunRedirection(path, flags.stdout, inst.span, null) orelse return else null;
         defer if (stdout_file) |file| file.close(io);
         const shared = stdout_path != null and stderr_path != null and flags.stdout == flags.stderr and std.mem.eql(u8, stdout_path.?, stderr_path.?);
-        const stderr_file = if (stderr_path != null and !shared) try self.openRunRedirection(stderr_path.?, flags.stderr, inst.span, status_failure_slot) orelse return else null;
+        const stderr_file = if (stderr_path != null and !shared) try self.openRunRedirection(stderr_path.?, flags.stderr, inst.span, null) orelse return else null;
         defer if (stderr_file) |file| file.close(io);
         const captures_stdout = if (form) |kind| kind != .status else false;
         const captures_stderr = form == .capture_text or form == .capture_bytes;
@@ -22833,13 +22832,7 @@ const Machine = struct {
             if (output.stderr_truncated) return self.fail(.{ .process = .{ .kind = "capture-limit", .message = "captured stderr exceeded the capture limit", .span = inst.span } });
             if (output.timed_out) {
                 if (scope_first) return self.expireRun(&child, &relay, argv, inst.span);
-                if (deadlineReached(io, own)) {
-                    if (!capturing) if (status_failure_slot) |slot| {
-                        self.store(slot, try self.failureValue("process timed out", "timeout", inst.span));
-                        return;
-                    };
-                    return self.commandTimedOut(inst.span);
-                }
+                if (deadlineReached(io, own)) return self.commandTimedOut(inst.span);
                 if (clock) |active| return self.failTestCommandDeadline(active);
                 return self.commandFailed(.{ .spawn = error.Canceled }, argv, inst.span);
             }
@@ -22876,10 +22869,6 @@ const Machine = struct {
             }
             if (deadlineReached(io, own)) {
                 _ = child.killGroup(io) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span);
-                if (status_failure_slot) |slot| {
-                    self.store(slot, try self.failureValue("process timed out", "timeout", inst.span));
-                    return;
-                }
                 return self.commandTimedOut(inst.span);
             }
             if (clock) |active| active.expired.store(true, .release);
@@ -23823,7 +23812,8 @@ const Machine = struct {
                     const trimmed = std.mem.trimEnd(u8, body, "\n");
                     const message = try self.contextMessage(trimmed, 0);
                     const ending = body[trimmed.len..];
-                    if (crossed) {
+                    const during_exit = if (self.activeAction()) |index| self.unwinds.items[index].mode == .exit else false;
+                    if (crossed or during_exit) {
                         try w.print("err[runtime.error]: {s}{s}", .{ message, ending });
                         try diag.excerpt(w, source, self.p.spans[a.span], "");
                     }

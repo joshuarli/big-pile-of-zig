@@ -13124,8 +13124,10 @@ const Checker = struct {
                     .status => if (written_try) .status_try else .status,
                     .text, .bytes, .capture_text, .capture_bytes => if (written_try) .capture_try else .capture,
                 };
+                var captures_status_failure = statusRunCanFail(run_form.command);
                 try self.checkCommand(e.span, run_form.command, propagation);
                 for (run_form.tail) |segment| {
+                    captures_status_failure = captures_status_failure or statusRunCanFail(segment);
                     for (segment.redirects) |redirect| if (redirect.stream == .stdin) {
                         const message = "stdin redirection is only valid on the first byte pipeline segment";
                         try self.err("check.pipeline-stdin", message, e.span, message);
@@ -13136,7 +13138,7 @@ const Checker = struct {
                     }
                     try self.checkCommand(e.span, segment, propagation);
                 }
-                if (run_form.captured and run_form.form == .status) {
+                if (run_form.captured and run_form.form == .status and !captures_status_failure) {
                     const message = "`try` captures a run form that can fail, and this one yields `Status`";
                     try self.err("check.try-result", message, e.span, message);
                     return .poison;
@@ -28936,6 +28938,10 @@ fn propagatingRunStatement(stmt: *const ast.Stmt) bool {
         .@"return" => |value| if (value) |expression| propagatingRunExpression(expression) else false,
         else => false,
     };
+}
+
+fn statusRunCanFail(command: ast.Command) bool {
+    return command.accept != null or command.timeout != null or command.redirects.len != 0;
 }
 
 fn propagatingRunValue(expression: *const ast.Expr) bool {
