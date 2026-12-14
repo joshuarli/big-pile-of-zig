@@ -2575,6 +2575,20 @@ test "a dynamic GNU descriptor carries the configured usage status through propa
     try testing.expectEqualStrings("demo: invalid option -- 'q'\nTry 'demo --help' for more information.\n", ran.stderr);
 }
 
+test "GNU conflicts reset both the value and its source" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\const schema = {gnu: {}, brief: {form: "--brief", default: false, conflicts: ["verbose"]}, verbose: {form: "--verbose", default: false, conflicts: ["brief"]}}
+        \\let parsed = cli.parse_full(["--brief", "--verbose"], schema)?
+        \\assert !parsed.values.brief and parsed.values.verbose
+        \\assert parsed.sources.get("brief")? == "default"
+        \\assert parsed.sources.get("verbose")? == "argv"
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "cli calls release their records and failures on allocation failure" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -12400,6 +12414,9 @@ test "rejected programs report one diagnostic per Rust diagnostic" {
         // An unchecked Any in Path membership is a dynamic boundary.
         .{ .source = "let a: Any = \"a\"\nlet r = a in p\"/a\"\n", .code = "check.dynamic-boundary", .count = 1 },
         .{ .source = "let a: Any = \"a\"\nlet r = a in env.PATH\n", .code = "check.dynamic-boundary", .count = 1 },
+        .{ .source = "let a: List[Any] = [7]\nlet r: List[Int] = a\n", .code = "check.dynamic-boundary", .count = 1 },
+        .{ .source = "let a: Map[Any] = {count: 7}\nlet r: Map[Int] = a\n", .code = "check.dynamic-boundary", .count = 1 },
+        .{ .source = "let a: Any = {}\nlet r: Record = a.require()?\n", .code = "check.require-target", .count = 1 },
     };
     for (cases) |case| {
         const result = try zxsh.prepare(arena, "rejected.xsh", case.source, .run);
@@ -12407,6 +12424,19 @@ test "rejected programs report one diagnostic per Rust diagnostic" {
         try testing.expectEqual(case.count, result.rejected.diagnostics.len);
         try testing.expectEqualStrings(case.code, result.rejected.diagnostics[0].code);
     }
+}
+
+test "list membership compares dynamic needles without requiring a schema" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let found: Any = 7
+        \\let absent: Any = "7"
+        \\assert found in [7]
+        \\assert absent not in [7]
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
 test "byte comprehensions and list growth do not allocate a list for each element" {

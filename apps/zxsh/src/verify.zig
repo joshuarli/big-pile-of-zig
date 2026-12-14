@@ -1922,7 +1922,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 if (!s.table().setMembershipFits(needle, s.table().desc(haystack).set)) return "contains of a wrong set item type";
             } else if (s.table().desc(haystack) == .map) {
                 if (!s.flows(inst.b, s.table().desc(haystack).map.key)) return "contains of a wrong map key type";
-            } else if (!s.list(inst.c) or !(s.flows(inst.b, s.item(inst.c)) or (s.item(inst.c) == .uint and s.is(inst.b, .int)))) return "bad contains";
+            } else if (!s.list(inst.c) or !(s.is(inst.b, .any) or s.flows(inst.b, s.item(inst.c)) or (s.item(inst.c) == .uint and s.is(inst.b, .int)))) return "bad contains";
         },
         .is_null => {
             _ = s.typeOf(inst.b) orelse return "bad is_null";

@@ -3745,9 +3745,6 @@ const Checker = struct {
             try self.diags.add(.{ .code = "check.dynamic-boundary", .message = message, .span = span, .label = message, .help = help });
             return;
         }
-        if (view.desc(found) == .result and uncheckedAnyTarget(view, found, expected, 0) != null) {
-            return self.reportUncheckedBoundary(span, expected, found);
-        }
         if (view.isList(expected) and view.isList(found) and view.isRecord(view.item(expected)) and
             (view.item(found) == .any or (view.isRecord(view.item(found)) and containsAny(self.facts.table, view.item(found), 0)))) {
             const actual = if (view.item(found) == .any) "Any" else "Record";
@@ -3766,6 +3763,9 @@ const Checker = struct {
         if (view.isRecord(expected) and (found == .erased_record or (view.isRecord(found) and containsAny(self.facts.table, found, 0)))) {
             const message = "unchecked Record cannot establish Record; validate with `.require(Type)` or use a checked type pattern";
             return self.err("check.dynamic-boundary", message, span, message);
+        }
+        if (uncheckedAnyTarget(view, found, expected, 0) != null) {
+            return self.reportUncheckedBoundary(span, expected, found);
         }
         if (view.isRecord(expected) and view.isRecord(found) and !sameFieldNames(view, expected, found)) {
             // XSH reports these field by field as schema errors.
@@ -17033,11 +17033,16 @@ const Checker = struct {
         }
         if (schema_method and receiver != .unit and receiver != .poison and (self.facts.table.assignable(receiver, .any) or self.facts.table.desc(receiver) == .failure or self.facts.table.desc(receiver) == .error_family)) {
             const wanted = switch (m.args.len) {
-                0 => (if (propagated) expected else self.resultItem(expected)) orelse return self.unsupportedTypeExpr(e, "this method"),
+                0 => (if (propagated) expected else self.resultItem(expected)) orelse .any,
                 1 => (try self.schemaArgument(m.args[0])) orelse return self.unsupportedTypeExpr(m.args[0], "this schema argument"),
                 else => return self.unsupportedTypeExpr(e, "this method"),
             };
             if (wanted == .poison) return .poison;
+            if (m.args.len == 0 and (wanted == .any or wanted == .erased_record or self.facts.table.isOpen(wanted))) {
+                const message = "cannot infer require target; supply a schema or an independently typed boundary";
+                try self.err("check.require-target", message, e.span, message);
+                return .poison;
+            }
             if (self.facts.table.view().isOpaqueReference(wanted)) return self.unsupportedTypeExpr(e, "a schema containing callable values");
             const present = self.facts.table.view().present(wanted);
             if (present != .null and present != .any and present != .erased_record and present != .env_path_list and present != .pure_handle and !present.isOwnedHandle() and !self.facts.table.view().isRecord(present) and self.facts.table.desc(present) != .list and self.facts.table.desc(present) != .enumeration and !present.isScalar() and !self.genericSchema(m.args, present)) {
@@ -21781,6 +21786,7 @@ const Checker = struct {
                 const collection = view.desc(rhs);
                 if (collection == .list or collection == .set) {
                     const item = if (collection == .list) collection.list else collection.set;
+                    if (lhs == .any and collection == .list) return .bool;
                     const fits = view.setMembershipFits(try self.pathLiteralAs(b.lhs, lhs, item), item);
                     if (!fits) try self.mismatch(lhs_span, item, lhs);
                     return .bool;
