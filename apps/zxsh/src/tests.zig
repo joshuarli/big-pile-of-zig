@@ -4,6 +4,7 @@ const types = @import("types.zig");
 const ir = zxsh.ir;
 const verify = zxsh.verify;
 const process = @import("process");
+const cli = @import("cli.zig");
 const test_heap = @import("test_heap.zig");
 
 const testing = std.testing;
@@ -2476,6 +2477,24 @@ test "cli descriptors reject malformed GNU configuration and unsupported path co
             },
         }
     }
+}
+
+test "grouped CLI help caps padding without truncating long commands" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var stdout: std.Io.Writer.Allocating = .init(arena);
+    var stderr: std.Io.Writer.Allocating = .init(arena);
+    const entries: []const ir.CliEntry = &.{
+        .{ .path = &.{"status"}, .params = .{ .start = 0, .len = 0 }, .description = "Show status.", .name = null, .help = null },
+        .{ .path = &.{"rebuild_everything_from_source"}, .params = .{ .start = 0, .len = 0 }, .description = "Rebuild.", .name = null, .help = null },
+    };
+    const routed = try cli.route(arena, &.{}, entries, "", "tool.xsh", &.{"--help"}, &stdout.writer, &stderr.writer);
+    try testing.expectEqual(@as(u8, 0), routed.status);
+    try testing.expectEqualStrings("", stderr.written());
+    try testing.expect(std.mem.indexOf(u8, stdout.written(),
+        "  status                    Show status.\n  rebuild-everything-from-source  Rebuild.\n",
+    ) != null);
 }
 
 test "a later cli command takes over an earlier alias" {
@@ -12839,14 +12858,18 @@ test "Path.write_lines writes a newline for each line and truncates existing con
     defer tmp.cleanup();
     const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
     const path = try std.fs.path.join(arena, &.{ root, "lines" });
+    const absent = try std.fs.path.join(arena, &.{ root, "missing", "lines" });
     const ran = try runCounted(arena,
+        \\let absent = env.get("ABSENT_PATH")? as Path
+        \\assert absent.write_lines(["alpha"]) is Err(is NotFound)
+        \\assert absent.write("alpha\n") is Err(is NotFound)
         \\let path = env.get("LINES_PATH")? as Path
         \\path.write_lines(["alpha", "", "β"])?
         \\assert path.read_text()? == "alpha\n\nβ\n"
         \\let empty: List[Str] = []
         \\path.write_lines(empty)?
         \\assert path.read_bytes()? == b""
-    , &.{.{ "LINES_PATH", path }});
+    , &.{ .{ "LINES_PATH", path }, .{ "ABSENT_PATH", absent } });
     try testing.expectEqualStrings("", ran.stderr);
     try testing.expectEqual(@as(u8, 0), ran.status);
 }

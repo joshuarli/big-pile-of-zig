@@ -53,7 +53,7 @@ fn groupUsage(arena: std.mem.Allocator, entries: []const ir.CliEntry, path: []co
         if (entry.path.len <= words.len or !pathPrefix(entry.path, words)) continue;
         var length: usize = entry.path.len - words.len - 1;
         for (entry.path[words.len..]) |word| length += word.len;
-        width = @max(width, length);
+        width = @min(@max(width, length), 24);
     }
     for (entries) |entry| {
         if (entry.path.len <= words.len or !pathPrefix(entry.path, words)) continue;
@@ -66,7 +66,7 @@ fn groupUsage(arena: std.mem.Allocator, entries: []const ir.CliEntry, path: []co
         }
         const summary = entry.description[0..(std.mem.indexOfScalar(u8, entry.description, '\n') orelse entry.description.len)];
         if (summary.len != 0) {
-            for (0..width - length + 2) |_| try w.writeByte(' ');
+            for (0..(width -| length) + 2) |_| try w.writeByte(' ');
             try w.writeAll(summary);
         }
         try w.writeByte('\n');

@@ -16010,6 +16010,7 @@ const Machine = struct {
         const detail = try fileErrorDetail(scratch, err);
         const failure = try self.failureValue(try std.fmt.allocPrint(scratch, "{s}: {s}", .{ try lossyUtf8(scratch, shown), detail.message }), kind, span);
         failure.result_fail.errno = detail.errno;
+        if (err == error.FileNotFound) failure.result_fail.facets.insert(.not_found);
         return failure;
     }
 
