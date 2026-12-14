@@ -21524,8 +21524,7 @@ const Machine = struct {
         defer if (observation) |file| file.close(self.host.io);
         const relayed = relay: {
             if (background != null or observation != null or self.host.scripts != null) break :relay null;
-            const resolved = executable orelse break :relay null;
-            break :relay try self.relayObservation(scratch.allocator(), &environment, resolved);
+            break :relay try self.relayObservation(scratch.allocator(), &environment);
         };
         const options: process.SpawnOptions = .{
             .argv = argv.items,
@@ -22112,7 +22111,7 @@ const Machine = struct {
             defer if (stderr_file) |file| file.close(io);
             const observation = if (observing) try self.runObservation(&environment.?, inst.span) else null;
             errdefer if (observation) |file| file.close(io);
-            const relayed = if (relaying) try self.relayObservation(allocator, &environment.?, executable.path) else null;
+            const relayed = if (relaying) try self.relayObservation(allocator, &environment.?) else null;
             if (i == 0) if (clock) |active| if (!active.beginWorkerLaunch()) return self.failTestDeadline(active);
             argv[0] = executable.path;
             const launched = process.Child.spawn(self.host.gpa, io, .{
@@ -22291,7 +22290,7 @@ const Machine = struct {
         const capturing = stdout == .pipe or stderr == .pipe;
         const observation = if (observing) try self.runObservation(&environment.?, inst.span) else null;
         defer if (observation) |file| file.close(io);
-        const relayed = if (relaying) try self.relayObservation(scratch.allocator(), &environment.?, executable.path) else null;
+        const relayed = if (relaying) try self.relayObservation(scratch.allocator(), &environment.?) else null;
         const clock = if (self.host.scripts) |scripts| scripts.clock else null;
         const worker_clock = if (self.parallel_worker != null) clock else null;
         const launch_clock = if (self.parallel_worker == null) clock else null;
@@ -22616,9 +22615,8 @@ const Machine = struct {
         return file;
     }
 
-    fn relayObservation(self: *Machine, scratch: std.mem.Allocator, environment: *std.process.Environ.Map, executable: [:0]const u8) Error!?std.Io.File {
+    fn relayObservation(self: *Machine, scratch: std.mem.Allocator, environment: *std.process.Environ.Map) Error!?std.Io.File {
         const file = self.host.preparation_observation orelse return null;
-        if (!try self.startsZxsh(scratch, executable)) return null;
         const header = readPreparationHeader(self.host.io, file) orelse return null;
         const saved = try scratch.alloc(u8, header.size - preparation_observation_prefix.len);
         const count = file.readPositionalAll(self.host.io, saved, preparation_observation_prefix.len) catch return null;
@@ -22630,12 +22628,6 @@ const Machine = struct {
         if (!inherited) return null;
         try environment.put(preparation_observation_env, try std.fmt.allocPrint(self.arena, "fd:{d}", .{file.handle}));
         return file;
-    }
-
-    fn startsZxsh(self: *const Machine, scratch: std.mem.Allocator, executable: [:0]const u8) Error!bool {
-        if (try self.isSelfExecutable(scratch, executable)) return true;
-        const directory = std.fs.path.dirname(self.host.executable) orelse return false;
-        return sameExecutable(scratch, try std.fs.path.join(scratch, &.{ directory, "zxsht" }), executable);
     }
 
     fn notePreparationRefusal(self: *Machine, file: std.Io.File, argv: []const []const u8, span: u32) (Error || error{Failed})!void {
