@@ -53,8 +53,12 @@ selection cases (95 differ, 0 invalid, 1 needs environment) and reported
 are now diagnosed at standard-module reads, while declarations such as
 `proc path()` are still rejected. The 16 affected sweep witnesses match.
 `89475a49` also implements `Bytes.find`; all ten native tests in
-`tests/xsh/absence-lookups.xsh` pass on each implementation. The qualifying
-paired rerun after the z5-tls merge is pending; the ratchet is not derived.
+`tests/xsh/absence-lookups.xsh` pass on each implementation. At that revision,
+the qualifying paired run after the z5-tls merge matched 5,261 of 5,356
+selection cases (94 differ, 0 invalid, 1 needs environment; receipt
+`20261214T104449Z-selection-152911`). The sweep had 10 divergences, no
+invalid cases, and six unmeasured (receipt `20261214T104449Z-sweep-152906`).
+The ratchet is not derived.
 The Darwin-only kernel rejection witness reports **Needs environment** on
 Linux, not a pass or an invalid case: it assumes those calls are unsupported,
 but Linux can execute them. Its Darwin coverage is unchanged; Linux coverage
