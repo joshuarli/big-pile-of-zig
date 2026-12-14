@@ -3396,7 +3396,11 @@ const Lowerer = struct {
             },
             .func => |func| if (func.signal) |signal| {
                 const target = self.facts.func_index.get(func).?;
-                try self.emit(.{ .op = .register_hook, .a = @intFromEnum(signal), .b = self.facts.function_instances[target] + 1, .span = try self.span(func.span) });
+                const pre_cancel = if (func.pre_cancel_ms) |ms| index: {
+                    try self.ints.append(self.arena, @bitCast(ms));
+                    break :index @as(u32, @intCast(self.ints.items.len - 1));
+                } else ir.none;
+                try self.emit(.{ .op = .register_hook, .a = @intFromEnum(signal), .b = self.facts.function_instances[target] + 1, .d = pre_cancel, .span = try self.span(func.span) });
             },
             .use, .type_decl => {},
             .@"break" => {

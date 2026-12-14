@@ -1297,12 +1297,25 @@ const Parser = struct {
             else if (self.isIdent("TERM") or self.isIdent("SIGTERM")) .terminate
             else return self.unsupported(name, "this signal hook");
         self.advance();
-        if (self.tok.tag == .minus) {
-            const option = if (std.mem.startsWith(u8, self.source.text[self.tok.span.start..], "--pre-cancel="))
-                "the `--pre-cancel` signal hook option"
-            else
-                "signal hook options";
-            return self.unsupported(self.tok.span, option);
+        var pre_cancel_ms: ?u64 = null;
+        while (self.tok.tag == .minus) {
+            const option = self.tok.span;
+            self.advance();
+            _ = try self.expect(.minus, "`-` in the signal hook option");
+            if (!self.isIdent("pre")) return self.unsupported(option, "this signal hook option");
+            const pre = self.tok.span;
+            self.advance();
+            if (self.tok.tag != .minus or self.tok.span.start != pre.end) return self.unsupported(option, "this signal hook option");
+            const dash = self.tok.span;
+            self.advance();
+            if (!self.isIdent("cancel") or self.tok.span.start != dash.end) return self.unsupported(option, "this signal hook option");
+            self.advance();
+            _ = try self.expect(.eq, "`=` after `--pre-cancel`");
+            const message = "`--pre-cancel` expects a duration literal";
+            if (self.tok.tag != .number_other) return self.fail("parse.signal-hook", message, self.tok.span, message);
+            const duration = try self.parsePrimary();
+            if (duration.kind != .duration) return self.fail("parse.signal-hook", message, duration.span, message);
+            pre_cancel_ms = duration.kind.duration;
         }
         if (self.tok.tag != .lbracket) {
             const message = "signal hooks require an effect list";
@@ -1315,7 +1328,7 @@ const Parser = struct {
         const body = try self.parseBlock();
         const func = try self.arena.create(ast.Func);
         func.* = .{
-            .kind = .proc, .signal = signal, .name = try std.fmt.allocPrint(self.arena, "on {s} at {d}", .{ self.text(name), start.start }),
+            .kind = .proc, .signal = signal, .pre_cancel_ms = pre_cancel_ms, .name = try std.fmt.allocPrint(self.arena, "on {s} at {d}", .{ self.text(name), start.start }),
             .name_span = name, .params = &.{}, .ret = null, .effects = effects, .body = body, .span = start.join(body.span),
         };
         return self.newStmt(func.span, .{ .func = func });
