@@ -23582,6 +23582,17 @@ const Machine = struct {
         try w.writeAll("cause chain truncated\n");
     }
 
+    fn streamFailureNeedsExcerpt(self: *const Machine) bool {
+        var frames = std.mem.reverseIterator(self.frames.items);
+        while (frames.next()) |frame| {
+            if (frame.stream != null) continue;
+            const function = self.p.functions[frame.func];
+            return function.kind != .proc or
+                (!self.returnsResult(frame) and (function.ret != .unit or function.explicit_plain_return));
+        }
+        return true;
+    }
+
     fn reportFailure(self: *Machine, w: *std.Io.Writer, failure: Failure, worker: ?*const WorkerFault) Error!void {
         const source = if (worker) |fault| fault.source else self.host.source;
         const crossed = if (worker) |fault| fault.crossed_call else self.crossedFailureCall(failure);
@@ -23867,7 +23878,7 @@ const Machine = struct {
                 const plain_text = e.typed_string and e.annotations == null;
                 const hook_span = if (self.hook_frame) |depth| self.frames.items[depth - 1].call_span else null;
                 const report_site = call_site orelse hook_span;
-                if (!plain_text and (in_producer or report_site != null or crossed)) {
+                if (!plain_text and (if (in_producer) self.streamFailureNeedsExcerpt() else report_site != null or crossed)) {
                     const header_span = if (in_producer) e.origin.? else e.payload_span orelse report_site orelse e.origin.?;
                     try w.print("err[runtime.error]: {s}\n", .{message});
                     try diag.excerpt(w, source, self.p.spans[header_span], "");
@@ -23938,7 +23949,10 @@ const Machine = struct {
                 } else {
                     const message = try self.contextMessage(e.message, 0);
                     const in_producer = self.frames.items[self.frames.items.len - 1].stream != null;
-                    const report_site = if (in_producer) e.span else e.result_call_span orelse (if (crossed) e.span else null);
+                    const report_site = if (in_producer)
+                        (if (self.streamFailureNeedsExcerpt()) e.span else null)
+                    else
+                        e.result_call_span orelse (if (crossed) e.span else null);
                     if (report_site) |header_span| {
                         try w.print("err[runtime.error]: {s}\n", .{message});
                         try diag.excerpt(w, source, self.p.spans[header_span], "");
@@ -23951,8 +23965,10 @@ const Machine = struct {
             },
             .stream_producer => |e| {
                 const message = try self.contextMessage(e.message orelse "", 0);
-                try w.print("err[runtime.error]: {s}\n", .{if (message.len != 0) message else e.kind});
-                try diag.excerpt(w, source, self.p.spans[e.span + 1], "");
+                if (self.streamFailureNeedsExcerpt()) {
+                    try w.print("err[runtime.error]: {s}\n", .{if (message.len != 0) message else e.kind});
+                    try diag.excerpt(w, source, self.p.spans[e.span + 1], "");
+                }
                 try w.print("err: {s}", .{e.kind});
                 if (message.len != 0) try w.print(": {s}", .{message});
                 try w.writeByte('\n');
