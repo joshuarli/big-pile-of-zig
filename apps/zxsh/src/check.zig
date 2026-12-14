@@ -3824,7 +3824,10 @@ const Checker = struct {
             const member = try self.typeName(expected);
             break :blk try self.diags.fmt("a union value is a {s} only after `value is {s}` or a `name is {s}` match arm proves it", .{ member, member, member });
         } else null;
-        try self.diags.add(.{ .code = "check.type-mismatch", .message = "type mismatch", .span = span, .label = label, .note = note });
+        const help: ?[]const u8 = if (self.isResultType(expected)) null else if (self.resultItem(found)) |item|
+            if (!self.facts.table.isOpen(found) and self.facts.table.assignable(expected, item)) try self.resultUnwrapHelp("", item) else null
+        else null;
+        try self.diags.add(.{ .code = "check.type-mismatch", .message = "type mismatch", .span = span, .label = label, .note = note, .help = help });
     }
 
     // Scopes -----------------------------------------------------------------
@@ -7801,10 +7804,7 @@ const Checker = struct {
             .assign => try self.checkAssignment(stmt),
             .command => |cmd| {
                 try self.checkCommand(stmt.span, cmd, .statement);
-                if (cmd.try_operand != null and cmd.kind != .run) {
-                    const message = "`?` can be applied only to Result values";
-                    try self.err("check.try-result", message, stmt.span, message);
-                }
+                if (cmd.try_operand != null and cmd.kind != .run) try self.rejectTryOnPlainValue(stmt.span, .unit, null, false);
             },
             .deferred => |cleanup| {
                 const block = cleanup.body;
@@ -17527,7 +17527,7 @@ const Checker = struct {
             if (self.facts.table.view().isOptional(receiver)) return self.rejectOptionalMethod(e, m.name, receiver);
             if (receiver == .str and try self.rejectUnknownStrMethod(e.span, m.name)) return .poison;
             if (self.isResultType(receiver)) {
-                const name = try self.typeName(receiver);
+                const name = try self.valueTypeName(receiver);
                 var finding: diag.Diagnostic = .{
                     .code = "check.unknown-method",
                     .message = try self.diags.fmt("unknown method `{s}` on {s}", .{ m.name, name }),
@@ -20006,6 +20006,7 @@ const Checker = struct {
             &.{ "ctx", "source", "xsh_args", "script_args", "env", "stdin", "name" }
         else
             &.{ "ctx", "source", "args", "env", "stdin", "name" };
+        if (try self.rejectMissingScriptParameter(m, names, if (expect) 3 else 2)) return .poison;
         var values: [9]?*const ast.Expr = @splat(null);
         const list_str = try self.facts.table.list(self.arena, .str);
         var pi: usize = 0;
@@ -20085,6 +20086,42 @@ const Checker = struct {
         if (expect and !propagated) self.facts.assertion_error = try self.facts.table.assertionError(self.arena);
         const output = try self.scriptOutput();
         return if (propagated) output else self.facts.table.result(self.arena, output);
+    }
+
+    /// Binds a test-script call's arguments to `names` before any is checked
+    /// and reports the first omitted required parameter at the first argument.
+    fn rejectMissingScriptParameter(self: *Checker, m: anytype, names: []const []const u8, required: usize) error{OutOfMemory}!bool {
+        var occupied: [9]bool = @splat(false);
+        var next: usize = 0;
+        var first: ?Span = null;
+        var pi: usize = 0;
+        var ni: usize = 0;
+        while (pi < m.args.len or ni < m.named.len) {
+            const positional = ni == m.named.len or (pi < m.args.len and m.args[pi].span.start < m.named[ni].span.start);
+            if (first == null) first = if (positional) m.args[pi].span else m.named[ni].span;
+            const slot = if (positional) blk: {
+                while (next < names.len and occupied[next]) next += 1;
+                if (next == names.len) return false;
+                break :blk next;
+            } else for (names, 0..) |name, i| {
+                if (std.mem.eql(u8, name, m.named[ni].name)) break i;
+            } else return false;
+            if (occupied[slot]) return false;
+            occupied[slot] = true;
+            if (positional) {
+                next = slot + 1;
+                pi += 1;
+            } else ni += 1;
+        }
+        const at = first orelse return false;
+        for (occupied[0..required], 0..) |supplied, i| {
+            if (supplied) continue;
+            const message = try self.diags.fmt("missing required parameter `{s}`", .{names[i]});
+            const code = if (m.args.len + m.named.len < required) "check.arity" else "check.named-arg";
+            try self.err(code, message, at, message);
+            return true;
+        }
+        return false;
     }
 
     fn argvListType(self: *Checker) error{OutOfMemory}!Type {
@@ -20215,8 +20252,7 @@ const Checker = struct {
                 .result => |value| value,
                 .typed_result => |value| value.item,
                 else => {
-                    const message = "`?` can be applied only to Result values";
-                    try self.err("check.try-result", message, at, message);
+                    try self.rejectTryOnPlainValue(at, ty, null, true);
                     return .poison;
                 },
             };
@@ -20324,8 +20360,7 @@ const Checker = struct {
             return .poison;
         }
         if (ty != .poison and ((isSetMethod(inner.kind.method.name) and self.facts.table.desc(self.facts.types[inner.kind.method.receiver.id]) == .set) or self.facts.builtins[inner.id] == .int_bitset)) {
-            const message = "`?` can be applied only to Result values";
-            try self.err("check.try-result", message, at, message);
+            try self.rejectTryOnPlainValue(at, ty, inner, true);
             return .poison;
         }
         if (ty == .unit) if (try self.liftImplicitUnitResult(inner)) |result| return result;
@@ -20463,8 +20498,7 @@ const Checker = struct {
                 self.facts.types[inner.id] = result;
                 const descriptor = self.facts.table.desc(result);
                 if (result != .poison and result != .any and descriptor != .result and descriptor != .typed_result and !self.facts.table.isOpen(result)) {
-                    const message = "`?` can be applied only to Result values";
-                    try self.diags.add(.{ .code = "check.try-result", .message = message, .span = e.span, .label = message, .help = "drop the `?`" });
+                    try self.rejectTryOnPlainValue(e.span, result, inner, true);
                     return .poison;
                 }
                 return self.checkPropagationType(result, e.span);
@@ -20576,8 +20610,7 @@ const Checker = struct {
         }
         if (ty == .any and self.facts.builtins[inner.id] != .any_require) return self.checkPropagationType(ty, e.span);
         if (ty != .poison and ((isSetMethod(inner.kind.method.name) and self.facts.table.desc(self.facts.types[inner.kind.method.receiver.id]) == .set) or self.facts.builtins[inner.id] == .int_bitset)) {
-            const message = "`?` can be applied only to Result values";
-            try self.err("check.try-result", message, e.span, message);
+            try self.rejectTryOnPlainValue(e.span, ty, inner, true);
             return .poison;
         }
         if (self.facts.builtins[inner.id] == .module_load or self.facts.builtins[inner.id] == .module_check) {
@@ -20594,8 +20627,7 @@ const Checker = struct {
                     try self.err("check.null-safe-field", message, e.guarded_method_span.?, message);
                     return .poison;
                 }
-                const message = "`?` can be applied only to Result values";
-                try self.err("check.try-result", message, e.span, message);
+                try self.rejectTryOnPlainValue(e.span, ty, inner, true);
                 return .poison;
             }
             if (self.facts.table.desc(ty) == .typed_result) return self.checkPropagationType(ty, e.span);
@@ -22312,6 +22344,37 @@ const Checker = struct {
         return true;
     }
 
+    /// `check.try-result`: `?` on a value of type `ty`. A written `?` offers
+    /// dropping it, as an edit unless its operand is parenthesized.
+    fn rejectTryOnPlainValue(self: *Checker, span: Span, ty: Type, inner: ?*const ast.Expr, written: bool) error{OutOfMemory}!void {
+        const message = "`?` can be applied only to Result values";
+        const shown = try self.typeName(ty);
+        const called = if (inner) |operand| operand.kind == .call else false;
+        var finding: diag.Diagnostic = .{
+            .code = "check.try-result",
+            .message = message,
+            .span = span,
+            .label = try self.diags.fmt("this {s} has type {s}, not Result", .{ if (called) "call" else "value", shown }),
+            .note = try self.diags.fmt("the rule: `?` unwraps a Result, giving its value or handing its error to the caller; a value of type {s} holds no failure to unwrap", .{shown}),
+        };
+        const text = self.source.slice(span);
+        if (written and text.len > 1 and text[text.len - 1] == '?') {
+            const question: Span = .{ .start = span.end - 1, .end = span.end };
+            finding.help = "drop the `?`";
+            if (!std.mem.startsWith(u8, std.mem.trimStart(u8, text, " \t"), "(")) {
+                finding.fix_edit = .{ .span = question, .replacement = "" };
+                const line_index = self.source.lineIndex(span.start);
+                const line = self.source.lineText(line_index);
+                const start = self.source.line_starts[line_index];
+                if (question.end <= start + line.len) {
+                    const edited = std.mem.trim(u8, try self.diags.fmt("{s}{s}", .{ line[0 .. question.start - start], line[question.end - start ..] }), " \t\r\n");
+                    if (edited.len != 0) finding.additional_help = try self.arena.dupe([]const u8, &.{try self.diags.fmt("the line becomes: `{s}`", .{edited})});
+                }
+            }
+        }
+        try self.diags.add(finding);
+    }
+
     fn operandSubject(self: *Checker, span: Span) []const u8 {
         return std.mem.trimStart(u8, std.mem.trim(u8, self.source.slice(span), " \t\r\n"), "$");
     }
@@ -22324,6 +22387,7 @@ const Checker = struct {
             .bool => "false",
             else => "fallback",
         };
+        if (subject.len == 0) return self.diags.fmt("unwrap it with `?` (propagate), `?? {s}` (recover), or `match`", .{fallback});
         return self.diags.fmt("unwrap it with `{s}?` (propagate), `{s} ?? {s}` (recover), or `match`", .{ subject, subject, fallback });
     }
 

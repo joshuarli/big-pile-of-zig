@@ -15435,6 +15435,24 @@ const Machine = struct {
         return result;
     }
 
+    /// A deferred action that fails while `exit` unwinds a called frame is
+    /// reported at the entry statement whose call the exit is leaving.
+    fn exitCleanupFailure(self: *Machine, failure: CleanupFailure, owner: usize) error{OutOfMemory}!CleanupFailure {
+        const rendered = failure.rendered orelse return failure;
+        if (failure.entry_defer or owner == 0 or self.frames.items.len < 2 or failure.failure != .rendered) return failure;
+        const call_span = self.frames.items[1].call_span;
+        if (call_span == ir.none or !std.mem.startsWith(u8, rendered, "err: ")) return failure;
+        const line = rendered["err: ".len .. std.mem.indexOfScalar(u8, rendered, '\n') orelse rendered.len];
+        const message = line[(std.mem.indexOf(u8, line, ": ") orelse return failure) + 2 ..];
+        var buffer: std.Io.Writer.Allocating = .init(self.arena);
+        diag.render(&buffer.writer, self.host.source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[call_span], .label = "" }) catch return error.OutOfMemory;
+        buffer.writer.writeAll(rendered) catch return error.OutOfMemory;
+        var updated = failure;
+        updated.rendered = buffer.written();
+        updated.failure = .{ .rendered = updated.rendered.? };
+        return updated;
+    }
+
     fn entryDeferSpan(self: *Machine) ?u32 {
         const index = self.activeAction() orelse return null;
         return self.unwinds.items[index].entry_defer_span;
@@ -17579,8 +17597,8 @@ const Machine = struct {
                     .halt, .exit => |status| {
                         if (job.failure) |secondary| {
                             const expired_stream = secondary.from_stream_close and secondary.failure == .process and secondary.failure.process.show_detail;
-                            if (job.mode == .halt and (secondary.entry_defer or expired_stream)) {
-                                try self.beginFailure(secondary);
+                            if (job.mode == .exit or secondary.entry_defer or expired_stream) {
+                                try self.beginFailure(if (job.mode == .exit) try self.exitCleanupFailure(secondary, job.owner) else secondary);
                                 continue;
                             }
                             try self.host.err.writeAll(secondary.secondary);

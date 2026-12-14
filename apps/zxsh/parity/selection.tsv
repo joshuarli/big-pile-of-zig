@@ -5592,3 +5592,20 @@ local/full-scope-unit-tail	local:cases/bpoz-full/scope-unit-tail.xsh	[]
 local/full-temp-sibling-long-name	local:cases/bpoz-full/temp-sibling-long-name.xsh	[]
 local/full-fmt-undocumented-exports	local:cases/bpoz-full/fmt/undocumented.xsh	["fmt","--check","{file}"]	{}	xsht-cli
 local/full-optional-stream-assign	local:cases/bpoz-full/optional-stream-assign.xsh	[]
+local/bpoz188/try-var-fstring	local:cases/bpoz188/try-var-fstring.xsh	[]
+local/bpoz188/try-var-fstring-proc	local:cases/bpoz188/try-var-fstring-proc.xsh	[]
+local/bpoz236/defer-exit-called	local:cases/bpoz236/defer-exit-called.xsh	[]
+local/bpoz236/defer-exit-called-outer	local:cases/bpoz236/defer-exit-called-outer.xsh	[]
+local/bpoz236/defer-exit-multiple	local:cases/bpoz236/defer-exit-multiple.xsh	[]
+local/bpoz272/unknown-run-form-value	local:cases/bpoz272/unknown-run-form-value.xsh	[]
+local/bpoz272/unknown-run-form-call	local:cases/bpoz272/unknown-run-form-call.xsh	[]
+local/bpoz272/result-record-method	local:cases/bpoz272/result-record-method.xsh	[]
+local/bpoz272/test-expect-positional	local:cases/bpoz272/test-expect-positional.xsh	[]
+local/bpoz272/accept-continuation-value	local:cases/bpoz272/accept-continuation-value.xsh	[]
+local/bpoz272/dollar-call-span	local:cases/bpoz272/dollar-call-span.xsh	[]
+local/bpoz272/dollar-method-span	local:cases/bpoz272/dollar-method-span.xsh	[]
+local/bpoz286/table-print-bare	local:cases/bpoz286/table-print-bare.xsh	[]	{"COLUMNS": "80"}
+local/bpoz286/table-print-bare-let	local:cases/bpoz286/table-print-bare-let.xsh	[]	{"COLUMNS": "80"}
+local/bpoz286/table-print-bare-scalar	local:cases/bpoz286/table-print-bare-scalar.xsh	[]	{"COLUMNS": "80"}
+local/bpoz286/side-effects-list	local:cases/bpoz286/side-effects-list.xsh	[]	{"COLUMNS": "80"}
+local/bpoz286/side-effects-stream	local:cases/bpoz286/side-effects-stream.xsh	[]	{"COLUMNS": "80"}
