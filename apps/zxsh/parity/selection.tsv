@@ -5123,6 +5123,7 @@ local/bpoz302-annotate-import	local:cases/bpoz302-annotate-import/entry.xsh	["ch
 local/bpoz302-unscoped-check-fix	local:cases/bpoz302-fixes/unscoped-check-fix.xsh	["lint","--fix","{file}"]	{}	xsht-cli
 local/bpoz302-lint-prefer-const	local:cases/bpoz302-fixes/prefer-const.xsh	["lint","--only","lint.prefer-const","{file}"]	{}	xsht-cli
 local/bpoz302-compare-type-drift	local:cases/bpoz302-compare-drift/entry.xsh	["check","--compare-with","original","--candidate-root","candidate","candidate/main.xsh"]	{}	xsht-cli
+local/bpoz302-compare-imported-type-drift	local:cases/bpoz302-compare-imported-drift/entry.xsh	["check","--compare-with","original","--candidate-root","candidate","candidate/event.xsh","candidate/model.xsh"]	{}	xsht-cli
 local/bpoz291-fmt-command-expr	local:cases/bpoz291-fmt/command-expr.xsh	["fmt","{file}"]	{}	xsht-cli
 local/bpoz302-annotate-leading-doc	local:cases/bpoz302-fixes/annotate-leading-doc.xsh	["check","--annotate","{file}"]	{}	xsht-cli
 local/bpoz302-annotate-config-line-width	local:cases/bpoz302-width/main.xsh	["check","--annotate","{file}"]	{}	xsht-cli

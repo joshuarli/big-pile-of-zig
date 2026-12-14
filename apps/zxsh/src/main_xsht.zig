@@ -2578,13 +2578,13 @@ fn compareQualification(arena: std.mem.Allocator, io: std.Io, env: *const std.pr
         if (!std.mem.eql(u8, old, new)) try changed_sources.put(arena, resolved, new);
     }
     const changed_message = "qualification of changed checked bodies is not supported by zxsh yet";
-    if (changed_sources.count() != 0 and (changed_sources.count() != 1 or paths.len != 1)) return refuse(io, env, err, changed_message);
     const working_dir = try std.process.currentPathAlloc(io, arena);
     const spelling = try std.fs.path.resolveAlloc(arena, &.{ working_dir, candidate_arg });
     var entries: std.StringHashMapUnmanaged(void) = .empty;
     var files: std.StringHashMapUnmanaged(void) = .empty;
     var callables: usize = 0;
     var cli_entries: usize = 0;
+    var failures: std.Io.Writer.Allocating = .init(arena);
     for (paths) |path| {
         const absolute = try std.fs.path.resolveAlloc(arena, &.{ working_dir, path });
         const relative = insideRoot(spelling, absolute) orelse insideRoot(candidate, absolute) orelse
@@ -2610,10 +2610,17 @@ fn compareQualification(arena: std.mem.Allocator, io: std.Io, env: *const std.pr
             },
         };
         if (changed_sources.count() != 0) {
-            const new = changed_sources.get(original_entry) orelse return refuse(io, env, err, changed_message);
-            if (source.files.len != 1) return refuse(io, env, err, changed_message);
-            if (try compareExportedTypeNames(arena, err, old_relative, source, new)) |status| return status;
-            return refuse(io, env, err, changed_message);
+            const candidate_text = try cwd.readFileAlloc(io, candidate_entry, arena, .limited(zxsh.max_source_bytes));
+            const checked = try zxsh.prepareScript(arena, io, env, candidate_entry, candidate_text, .check);
+            const candidate_source = switch (checked) {
+                .project_error => |message| return comparisonFailure(err, message),
+                .prepared => |prepared| switch (prepared) {
+                    .program => |program| program.source,
+                    .rejected => return refuse(io, env, err, changed_message),
+                },
+            };
+            try compareExportedTypeNames(arena, &failures, old_relative, original, source, candidate, candidate_source);
+            continue;
         }
         for (source.files) |file| {
             const relative_file = insideRoot(original, file.path) orelse continue;
@@ -2631,55 +2638,49 @@ fn compareQualification(arena: std.mem.Allocator, io: std.Io, env: *const std.pr
             }
         }
     }
+    if (failures.written().len != 0) return comparisonFailure(err, failures.written());
+    if (changed_sources.count() != 0) return refuse(io, env, err, changed_message);
     if (callables == 0 and cli_entries == 0) return comparisonFailure(err, "selected programs must contain callable declarations on both sides");
     try out.print("xsht check interface qualification: {d} callable, {d} CLI\n", .{ callables, cli_entries });
     return 0;
 }
 
-fn compareExportedTypeNames(arena: std.mem.Allocator, err: *std.Io.Writer, relative: []const u8, old: zxsh.Source, new_text: []const u8) !?u8 {
-    const checked = try zxsh.prepare(arena, old.path, new_text, .check);
-    if (checked != .program) return null;
-    const new = checked.program.source;
-    var diagnostics: zxsh.diag.List = .{ .arena = arena };
-    const lhs = try zxsh.parser.parseFile(arena, old, old.files[0], 0, &diagnostics);
-    const rhs = try zxsh.parser.parseFile(arena, new, new.files[0], 0, &diagnostics);
-    if (diagnostics.has() or lhs.stmts.len != rhs.stmts.len) return null;
-    var old_names: std.StringArrayHashMapUnmanaged(void) = .empty;
-    var new_names: std.StringArrayHashMapUnmanaged(void) = .empty;
-    var a_end: u32 = 0;
-    var b_end: u32 = 0;
-    var callable = false;
-    for (lhs.stmts, rhs.stmts) |a, b| {
-        if (a.kind != .type_decl or b.kind != .type_decl) {
-            if (a.kind == .func and a.kind.func.kind != .@"test") callable = true;
-            continue;
+const ExportedType = struct {
+    path: []const u8,
+    name: []const u8,
+
+    fn lessThan(_: void, a: ExportedType, b: ExportedType) bool {
+        if (std.mem.eql(u8, a.path, b.path)) return std.mem.lessThan(u8, a.name, b.name);
+        return pathLessThan({}, a.path, b.path);
+    }
+};
+
+fn exportedTypes(arena: std.mem.Allocator, root: []const u8, source: zxsh.Source) ![]const ExportedType {
+    var names: std.ArrayList(ExportedType) = .empty;
+    for (source.files) |file| {
+        const relative = insideRoot(root, file.path) orelse continue;
+        var diagnostics: zxsh.diag.List = .{ .arena = arena };
+        const parsed = try zxsh.parser.parseFile(arena, source, file, 0, &diagnostics);
+        for (parsed.stmts) |statement| {
+            if (statement.kind == .type_decl and statement.kind.type_decl.exported) {
+                try names.append(arena, .{ .path = relative, .name = statement.kind.type_decl.name });
+            }
         }
-        const before = a.kind.type_decl;
-        const after = b.kind.type_decl;
-        if (!before.exported or !after.exported or before.nominal or after.nominal) continue;
-        if (!std.mem.eql(u8, old.text[a_end..before.name_span.start], new.text[b_end..after.name_span.start])) return null;
-        a_end = before.name_span.end;
-        b_end = after.name_span.end;
-        try old_names.put(arena, before.name, {});
-        try new_names.put(arena, after.name, {});
     }
-    if (!callable or !std.mem.eql(u8, old.text[a_end..old.files[0].end], new.text[b_end..new.files[0].end])) return null;
-    const original_names = try arena.dupe([]const u8, old_names.keys());
-    const candidate_names = try arena.dupe([]const u8, new_names.keys());
-    std.mem.sort([]const u8, original_names, {}, pathLessThan);
-    std.mem.sort([]const u8, candidate_names, {}, pathLessThan);
-    var failures: std.Io.Writer.Allocating = .init(arena);
-    for (original_names) |name| {
-        if (new_names.contains(name)) continue;
-        if (failures.written().len != 0) try failures.writer.writeByte('\n');
-        try failures.writer.print("entry {s}: {s}: public type name contract mismatch: missing candidate exported type {s}", .{ relative, relative, name });
+    std.mem.sort(ExportedType, names.items, {}, ExportedType.lessThan);
+    return names.items;
+}
+
+fn compareExportedTypeNames(arena: std.mem.Allocator, failures: *std.Io.Writer.Allocating, entry: []const u8, original_root: []const u8, original: zxsh.Source, candidate_root: []const u8, candidate: zxsh.Source) !void {
+    const original_names = try exportedTypes(arena, original_root, original);
+    const candidate_names = try exportedTypes(arena, candidate_root, candidate);
+    for ([_][]const ExportedType{ original_names, candidate_names }, [_][]const ExportedType{ candidate_names, original_names }, [_][]const u8{ "missing", "extra" }) |names, others, kind| {
+        var next: usize = 0;
+        for (names) |name| {
+            while (next < others.len and ExportedType.lessThan({}, others[next], name)) next += 1;
+            if (next < others.len and !ExportedType.lessThan({}, name, others[next])) continue;
+            if (failures.written().len != 0) try failures.writer.writeByte('\n');
+            try failures.writer.print("entry {s}: {s}: public type name contract mismatch: {s} candidate exported type {s}", .{ entry, name.path, kind, name.name });
+        }
     }
-    for (candidate_names) |name| {
-        if (old_names.contains(name)) continue;
-        if (failures.written().len != 0) try failures.writer.writeByte('\n');
-        try failures.writer.print("entry {s}: {s}: public type name contract mismatch: extra candidate exported type {s}", .{ relative, relative, name });
-    }
-    if (failures.written().len == 0) return null;
-    const status = try comparisonFailure(err, failures.written());
-    return status;
 }
