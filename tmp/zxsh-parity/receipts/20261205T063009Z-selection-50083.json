@@ -1,0 +1,47 @@
+{
+ "run": "20261205T063009Z-selection-50083",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "f37ac42f08365ea2d2c633869fb2aed49e1a5a9c",
+  "dirty": true
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "68f69beae6d2c13a8d0746d25a071c4553d93ce97d2bf7901e4637703cb20915 restricted to local/int-bitset-methods,local/int-bitset-negative-mask",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/z2-bitset-build/bin/zxsh",
+  "sha256": "4bc7d07e8959c1fef831fb0ec84636a686701178c69f8dc4f0c90fe8a018a27e"
+ },
+ "counts": {
+  "match": 1,
+  "differ": 1,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/int-bitset-methods",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T063009Z-selection-50083/local__int-bitset-methods"
+  },
+  {
+   "id": "local/int-bitset-negative-mask",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-05T06:30:10.683866+00:00"
+}

@@ -1,0 +1,27 @@
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_terminal.xsh:13:31
+  export type Session = {attrs: UnixTtyAttrs}
+                                ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_terminal.xsh:45:31
+  export type Session = {attrs: UnixTtyAttrs, inputs: Inputs, capabilities: Capabilities}
+                                ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: calling a type alias is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_terminal.xsh:126:18
+    terminal.leave(terminal.Session(attrs: session.attrs))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.inferred-variant]: `.Braille` has no expected enum or error family type to select a variant from
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_graph.xsh:106:26
+    if capabilities.utf8 { .Braille } else { .Tty }
+                           ^^^^^^^^ target-typed variant
+note: give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block
+
+err[check.inferred-variant]: `.Tty` has no expected enum or error family type to select a variant from
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_graph.xsh:106:44
+    if capabilities.utf8 { .Braille } else { .Tty }
+                                             ^^^^ target-typed variant
+note: give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block
+xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.00s, check 0.03s)

@@ -1,0 +1,20 @@
+test
++- run test 445 pass, 1 fail (446 total)
+error: 'tests.test.an error fallback block on an inferred value is refused, not rejected' failed:
+       accepted source that must be refused:
+       pure handled(value, backup) { value ?? { |error| backup } }
+       let failure: Result[Int, Str] = Err("failure")
+       assert handled(failure, 9) == 9
+       
+       /Users/josh/repos/big-pile-of-zig/.work/wt/z2-inferred-handlers/apps/zxsh/src/tests.zig:9911:13: 0x1050eb933 in expectRefusedSource (test)
+                   return error.TestUnexpectedResult;
+                   ^
+       /Users/josh/repos/big-pile-of-zig/.work/wt/z2-inferred-handlers/apps/zxsh/src/tests.zig:3941:5: 0x105425b9b in test.an error fallback block on an inferred value is refused, not rejected (test)
+           try expectRefusedSource(state.allocator(),
+           ^
+failed command: ./.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/2c5ce29c32b817f1b86ab431a50ca446/test --cache-dir=./.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f --seed=0x750d9171 --listen=-
+
+Build Summary: 11/13 steps succeeded (1 failed); 445/446 tests passed (1 failed)
+test transitive failure
++- run test 445 pass, 1 fail (446 total)
+

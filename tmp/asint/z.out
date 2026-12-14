@@ -1,0 +1,6 @@
+err[check.redundant-parens]: parentheses do not change how this expression parses
+  m.xsh:1:9
+  let q = ("2" as Int) * 3
+          ^^^^^^^^^^^^ remove these parentheses
+help: remove the parentheses -> "2" as Int
+rc=2

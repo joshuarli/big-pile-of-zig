@@ -1,0 +1,1010 @@
+err[parse.module-load]: failed to load module
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/awk.xsh:2:1
+  use lib.awk as interpreter
+  ^^^^^^^^^^^^^^^^^^^^^^^^^^ `core/lib/awk.xsh` has parse errors
+
+err[zxsh.unsupported]: this `is` pattern is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:475:68
+        let changeable = after.program.expressions[args.value[2]] is (Variable(_) | Index(_, _) | Field(_) | Text(_) | Number(_))
+                                                                     ^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/awk.xsh:279:30
+      if option == "version" { settings.version = true } else if option == "help" { settings.help = true } else if option == "source" {
+                               ^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/awk.xsh:279:83
+      if option == "version" { settings.version = true } else if option == "help" { settings.help = true } else if option == "source" {
+                                                                                    ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/awk.xsh:281:7
+        settings.pieces += expanded.sources
+        ^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/awk.xsh:289:7
+        settings.pieces += expanded.sources
+        ^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/awk.xsh:298:9
+          settings.pieces += expanded.sources
+          ^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/awk.xsh:312:7
+        settings.assignments += [given]
+        ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/awk.xsh:315:7
+        settings.assignments += [if mode == 1 and given == "t" { "FS=\t" } else { f"FS={given}" }]
+        ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/awk.xsh:316:37
+      } else if option == "sandbox" { settings.sandbox = true } else if option == "bignum" {
+                                      ^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/awk.xsh:336:5
+      settings.pieces += expanded.sources
+      ^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:330:58
+  pure advance(parser: Parser) -> Parser { var p = parser; p.at += 1; p }
+                                                           ^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:407:26
+    while is_at(p, "\n") { p.at += 1 }
+                           ^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:412:43
+    while is_at(p, ";") or is_at(p, "\n") { p.at += 1 }
+                                            ^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:421:3
+    p.program.expressions += [node]
+    ^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:427:3
+    p.program.statements += [node]
+    ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:428:3
+    p.program.site += [label_here(p)]
+    ^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:469:7
+        after.program.uses += [Use(name: word, site: label_here(parser), call: true, argc: args.value.len())]
+        ^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:471:65
+          if is_regex_literal(after.program, args.value[index]) { after.program.notes += [f"{label_of(after, after.at - 1)}: warning: regexp constant for para…
+                                                                  ^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:486:3
+    noted.program.uses += [Use(name: word, site: label_of(parser, parser.at - 1), call: false, argc: 0)]
+    ^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:573:3
+    p.depth += 1
+    ^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:584:48
+        for warning in regex_warnings(pattern) { first.parser.program.notes += [f"{label_of(begin, begin.at)}: warning: {warning}"] }
+                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:608:9
+          p.printing = false
+          ^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:625:13
+              first.parser.program.grouped += [inner.value]
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:628:9
+          first.parser.printing = printing
+          ^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:709:7
+        after_right.errors += [f"{label_of(after_right, after_right.at - 1)}: error: division by zero attempted{tail}"]
+        ^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:712:7
+        after_right.program.notes += [f"{label_of(after_right, after_right.at - 1)}: warning: regular expression on left of `~' or `!~' operator"]
+        ^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:718:3
+    p.depth -= 1
+    ^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:731:3
+    p.errors += [f"{label_here(p)}: error: {message}"]
+    ^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:758:3
+    p.depth += 1
+    ^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:762:3
+    p.depth -= 1
+    ^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:763:3
+    p.program.site[next.value] = here
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:807:5
+      inner.loops += 1
+      ^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:810:5
+      after.loops -= 1
+      ^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:815:5
+      inner.loops += 1
+      ^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:818:5
+      after.loops -= 1
+      ^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:829:7
+        inner.loops += 1
+        ^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:832:7
+        after.loops -= 1
+        ^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:843:5
+      inner.loops += 1
+      ^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:846:5
+      after.loops -= 1
+      ^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:889:9
+          p.printing = true
+          ^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:892:9
+          p.printing = false
+          ^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:918:29
+    for note in lexed.notes { p.program.notes += [note] }
+                              ^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:919:43
+    if TokWord("ENVIRON") in lexed.tokens { p.program.environ = true }
+                                            ^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:925:7
+        p.errors += [f"{p.piece.label}:{lookahead_line(p)}: each rule must have a pattern or an action part"]
+        ^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:942:9
+          p.errors += [f"{location}: error: function name `{function_name.value}' previously defined"]
+          ^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:964:7
+        p.context = "function"
+        ^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:967:7
+        p.context = ""
+        ^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:968:55
+        if function_name.value in p.program.functions { p.errors += [f"{location}: error: function name `{function_name.value}' previously defined"] }
+                                                        ^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:969:7
+        p.program.functions = p.program.functions.set(function_name.value, Function(parameters:, body: body.value, site: location))
+        ^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:979:9
+          ahead.errors += [f"{p.piece.label}:{lookahead_line(ahead)}: {word} blocks must have an action part"]
+          ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:984:7
+        inner.context = word
+        ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:987:7
+        p.context = ""
+        ^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:988:28
+        if word == "BEGIN" { p.program.begin += [body.value] } else { p.program.end += [body.value] }
+                             ^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:988:69
+        if word == "BEGIN" { p.program.begin += [body.value] } else { p.program.end += [body.value] }
+                                                                      ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:997:9
+          p.context = "main"
+          ^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:1000:9
+          p.context = ""
+          ^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:1006:7
+        p.program.rules += [Rule(pattern:, end:, action: action.value, site:)]
+        ^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:1162:5
+      spec.argument = format.byte_slice(at, length: look - at).parse_int_decimal()?
+      ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:1167:22
+      if flag == "-" { spec.left = true } else if flag == "+" { spec.plus = true } else if flag == " " { spec.space = true } else if flag == "0" { spec.zero =…
+                       ^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:1167:63
+      if flag == "-" { spec.left = true } else if flag == "+" { spec.plus = true } else if flag == " " { spec.space = true } else if flag == "0" { spec.zero =…
+                                                                ^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:1167:104
+  … = true } else if flag == "+" { spec.plus = true } else if flag == " " { spec.space = true } else if flag == "0" { spec.zero = true } else if flag == "#" { …
+                                                                            ^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:1167:146
+  …= true } else if flag == " " { spec.space = true } else if flag == "0" { spec.zero = true } else if flag == "#" { spec.alternate = true } else if flag == "'…
+                                                                            ^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:1167:187
+  …g == " " { spec.space = true } else if flag == "0" { spec.zero = true } else if flag == "#" { spec.alternate = true } else if flag == "'" { } else { break }
+                                                                                                 ^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:1172:5
+      spec.width = integer(number(values[arg])?)?
+      ^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:1175:25
+      if spec.width < 0 { spec.left = true; spec.width = -spec.width }
+                          ^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:1175:43
+      if spec.width < 0 { spec.left = true; spec.width = -spec.width }
+                                            ^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:1179:21
+      if at > begin { spec.width = format.byte_slice(begin, length: at - begin).parse_int_decimal()? }
+                      ^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:1186:7
+        spec.precision = if precision < 0 { null } else { precision }
+        ^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:1192:7
+        spec.precision = if at == begin { 0 } else { format.byte_slice(begin, length: at - begin).parse_int_decimal()? }
+        ^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:1205:3
+    spec.conversion = if code == "i" { "d" } else { code }
+    ^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:1612:21
+      if byte < 128 { present[byte] = true }
+                      ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:1748:32
+      if shown.byte_len() == 1 { no_marks[shown.byte_at(0) ?? 0] = true }
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:1932:5
+      r.text = r.text.byte_slice(r.at)
+      ^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:1933:5
+      r.at = 0
+      ^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:1942:7
+        r.done = true
+        ^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:1944:9
+          r.text += decode_lossy(r.tail)?
+          ^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:1945:9
+          r.tail = b""
+          ^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:1946:9
+          r.lossy = true
+          ^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:1951:5
+      r.tail = decoded.tail
+      ^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:1952:24
+      if decoded.lossy { r.lossy = true }
+                         ^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:1954:5
+      r.text += decoded.text
+      ^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:2009:7
+        r.text = ""
+        ^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:2010:7
+        r.at = 0
+        ^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:2014:9
+          r.at = at + separator.byte_len()
+          ^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:2022:30
+    if terminator.is_empty() { r.at = r.text.byte_len() }
+                               ^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:2030:7
+        r.at = scanned.next
+        ^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:2097:37
+          for item in chains[index] { rehashed[codes[item] % bigger] = [item, @rehashed[codes[item] % bigger]] }
+                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:2102:5
+      chains[codes[at] % size] = [at, @chains[codes[at] % size]]
+      ^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:2131:76
+  …        if rehashed[slot].is_empty() or rehashed[slot][0].len() >= 2 { rehashed[slot] = [[item], @rehashed[slot]] } else { rehashed[slot][0] = [@rehashed[sl…
+                                                                          ^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:2131:128
+  …shed[slot].is_empty() or rehashed[slot][0].len() >= 2 { rehashed[slot] = [[item], @rehashed[slot]] } else { rehashed[slot][0] = [@rehashed[slot][0], item] }
+                                                                                                               ^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:2139:64
+      if chains[slot].is_empty() or chains[slot][0].len() >= 2 { chains[slot] = [[at], @chains[slot]] } else { chains[slot][0] = [@chains[slot][0], at] }
+                                                                 ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:2139:110
+      if chains[slot].is_empty() or chains[slot][0].len() >= 2 { chains[slot] = [[at], @chains[slot]] } else { chains[slot][0] = [@chains[slot][0], at] }
+                                                                                                               ^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:2236:5
+      slots[seq] = key
+      ^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:2237:5
+      present[seq] = true
+      ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:2862:7
+        writers[key].pending = ""
+        ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:2898:5
+      state.base = root.host_path()?
+      ^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:2899:5
+      state.root = root
+      ^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:2901:3
+    state.count += 1
+    ^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:2967:3
+    words[0] = word
+    ^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:2974:5
+      words[index] = value % 4294967296
+      ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:2979:5
+      words[front] = (words[front] + words[rear]) % 4294967296
+      ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:3204:7
+        state.reader = got.reader
+        ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:3207:7
+        state.active = false
+        ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:3213:7
+        state.index += 1
+        ^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:3219:7
+        state.opened = true
+        ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:3223:9
+          state.reader = stdin
+          ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:3224:9
+          state.active = true
+          ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:3240:11
+            state.reader = Reader(fd:, text: "", at: 0, done: false, tail: b"", pollable: false, lossy: false, job: null, name: argument, command: false)
+            ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:3241:11
+            state.active = true
+            ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:3250:7
+        state.stdin_used = true
+        ^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:3251:7
+        state.opened = true
+        ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:3253:7
+        state.reader = stdin
+        ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:3254:7
+        state.active = true
+        ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:3257:5
+      state.finished = true
+      ^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:3573:7
+        rest[index] = truncate(rest[index] / 2.0)
+        ^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:3762:3
+    globals["ARGC"] = Numeric((arguments.len() + 1).float())
+    ^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:3788:5
+      globals[variable] = input(decoded.content)?
+      ^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:3845:13
+              globals[variable_name] = Empty
+              ^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:3853:94
+            if aliases[slot] != "" and slots[slot] == Empty and ! (aliases[slot] in globals) { globals[aliases[slot]] = Empty }
+                                                                                               ^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:3869:17
+                  fields[index - 1] = result
+                  ^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:3880:44
+            if variable_name not in arrays { arrays[variable_name] = empty_table() }
+                                             ^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:3896:36
+            if array not in arrays { arrays[array] = empty_table() }
+                                     ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:3919:11
+            stack[sp - 1 - target.used] = pending_value
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:3931:11
+            stack[sp - 1 - target.used] = pending_value
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4081:11
+            globals[variable_name] = stack[sp - 1]
+            ^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4092:13
+              globals[variable_name] = Numeric(n + delta)
+              ^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4094:13
+              globals[variable_name] = Numeric(number(current)? + delta)
+              ^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4118:40
+          OpSetRange(index, active) => { ranges[index] = active }
+                                         ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4122:63
+            if target.kind == 5 and target.name not in arrays { arrays[target.name] = empty_table() }
+                                                                ^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4130:13
+              arrays[target.name].cells = arrays[target.name].cells.remove(target.key)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4131:55
+              if arrays[target.name].cells.is_empty() { arrays[target.name] = empty_table() }
+                                                        ^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4136:11
+            arrays[array] = empty_table()
+            ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4140:36
+            if array not in arrays { arrays[array] = empty_table() }
+                                     ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4147:13
+              iterators[top].at += 1
+              ^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4254:13
+              globals["FILENAME"] = String(got.filename)
+              ^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4255:13
+              globals["ARGIND"] = Numeric(got.argind.float())
+              ^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4256:13
+              globals["FNR"] = Numeric(0.0)
+              ^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4271:13
+              globals[variable] = input(decoded.content)?
+              ^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4274:13
+              globals["NR"] = Numeric(number(globals.get("NR") ?? Empty)? + 1.0)
+              ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4275:13
+              globals["FNR"] = Numeric(number(globals.get("FNR") ?? Empty)? + 1.0)
+              ^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4276:13
+              globals["RT"] = String(got.terminator)
+              ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4296:13
+              main.active = false
+              ^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4361:17
+                  writers[key] = started.writer
+                  ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4365:31
+                    Ok(fd) => { writers[key] = Writer(fd:, pending: "", job: null, name: destination, command: false) }
+                                ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4370:13
+              writers[key].pending += text
+              ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4374:15
+                writers[key].pending = ""
+                ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4392:13
+              globals["FILENAME"] = String(got.filename)
+              ^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4393:13
+              globals["ARGIND"] = Numeric(got.argind.float())
+              ^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4394:13
+              globals["FNR"] = Numeric(0.0)
+              ^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4409:13
+              globals[variable] = input(decoded.content)?
+              ^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4412:13
+              globals["NR"] = Numeric(number(globals.get("NR") ?? Empty)? + 1.0)
+              ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4413:13
+              globals["FNR"] = Numeric(number(globals.get("FNR") ?? Empty)? + 1.0)
+              ^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4414:13
+              globals["RT"] = String(got.terminator)
+              ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4438:33
+                  Ok(opened) => { readers[key] = opened }
+                                  ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4441:19
+                    globals["ERRNO"] = String(reason_of(failure))
+                    ^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4450:66
+                if uses_stdin { stdin_reader = got.reader } else { readers[f"<{input_name}"] = got.reader }
+                                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4454:17
+                  globals["RT"] = String(got.terminator)
+                  ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4477:13
+              readers[key] = started.reader
+              ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4483:13
+              readers[key] = got.reader
+              ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4487:15
+                globals["RT"] = String(got.terminator)
+                ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4555:13
+              rng.words[rng.front] = (rng.words[rng.front] + rng.words[rng.rear]) % 4294967296
+              ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4557:13
+              rng.front += 1
+              ^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4558:34
+              if rng.front >= 63 { rng.front = 0; rng.rear += 1 } else { rng.rear += 1; if rng.rear >= 63 { rng.rear = 0 } }
+                                   ^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4558:49
+              if rng.front >= 63 { rng.front = 0; rng.rear += 1 } else { rng.rear += 1; if rng.rear >= 63 { rng.rear = 0 } }
+                                                  ^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4558:72
+              if rng.front >= 63 { rng.front = 0; rng.rear += 1 } else { rng.rear += 1; if rng.rear >= 63 { rng.rear = 0 } }
+                                                                         ^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4558:107
+              if rng.front >= 63 { rng.front = 0; rng.rear += 1 } else { rng.rear += 1; if rng.rear >= 63 { rng.rear = 0 } }
+                                                                                                            ^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4559:13
+              rng.words[rng.front] = (rng.words[rng.front] + rng.words[rng.rear]) % 4294967296
+              ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4561:13
+              rng.front += 1
+              ^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4562:34
+              if rng.front >= 63 { rng.front = 0; rng.rear += 1 } else { rng.rear += 1; if rng.rear >= 63 { rng.rear = 0 } }
+                                   ^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4562:49
+              if rng.front >= 63 { rng.front = 0; rng.rear += 1 } else { rng.rear += 1; if rng.rear >= 63 { rng.rear = 0 } }
+                                                  ^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4562:72
+              if rng.front >= 63 { rng.front = 0; rng.rear += 1 } else { rng.rear += 1; if rng.rear >= 63 { rng.rear = 0 } }
+                                                                         ^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4562:107
+              if rng.front >= 63 { rng.front = 0; rng.rear += 1 } else { rng.rear += 1; if rng.rear >= 63 { rng.rear = 0 } }
+                                                                                                            ^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4607:34
+                        Ok(_) => { writers[key].pending = "" }
+                                   ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4701:48
+                    if ! (variable in globals) { globals[variable] = Empty }
+                                                 ^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4712:55
+                      if ! (aliases[slot] in globals) { globals[aliases[slot]] = Empty }
+                                                        ^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4797:15
+                arrays[array] = grown_table(cells, "1")
+                ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4800:15
+                arrays[seps_array] = grown_table(separator_cells, "1")
+                ^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4806:15
+                arrays[array] = grown_table(cells, "1")
+                ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4817:13
+              globals["RSTART"] = Numeric(start.float())
+              ^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4818:13
+              globals["RLENGTH"] = Numeric(length.float())
+              ^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4837:15
+                arrays[array] = grown_table(cells, "0")
+                ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4873:13
+              arrays[destination] = grown_table(cells, "1")
+              ^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4901:13
+              arrays[array] = grown_table(cells, "1")
+              ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4904:15
+                arrays[seps_array] = grown_table(separator_cells, "0")
+                ^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4915:9
+          stack[sp] = result
+          ^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4926:11
+            globals[pending_name] = pending_value
+            ^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4931:11
+            slots[pending_slot] = pending_value
+            ^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4933:43
+            if pending_name not in arrays { arrays[pending_name] = empty_table() }
+                                            ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4935:30
+            if cell.seq >= 0 { arrays[pending_name].cells[pending_key].value = pending_value } else {
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4937:15
+                arrays[pending_name].kind = subscript_kind(pending_key)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4938:15
+                arrays[pending_name].size = 0
+                ^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4939:15
+                arrays[pending_name].growths = []
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4942:51
+                if arrays[pending_name].size == 0 { arrays[pending_name].size = 13 }
+                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4944:17
+                  arrays[pending_name].size = next_table_size(arrays[pending_name].size)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4945:17
+                  arrays[pending_name].growths += [arrays[pending_name].next]
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4948:13
+              arrays[pending_name].cells[pending_key] = Cell(pending_value, arrays[pending_name].next)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4949:13
+              arrays[pending_name].next += 1
+              ^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4957:11
+            globals["NF"] = Numeric(count.float())
+            ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4966:11
+            globals["NF"] = Numeric(fields.len().float())
+            ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4970:11
+            fields[pending_slot - 1] = pending_value
+            ^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/awk.xsh:4972:11
+            globals["NF"] = Numeric(fields.len().float())
+            ^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.09s (thread time by stage: discover 0.00s, load 0.00s, check 0.09s)

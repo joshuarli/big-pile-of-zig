@@ -1,0 +1,24 @@
+chore(zxsh): record the z5-small batch's native progress
+
+Native run on the z5-small merge head 04927cca, ReleaseSafe with
+native-tests, oracle 2c92eebef, under the SSH and HTTP/2 fixtures:
+15,877 tests in 1,072 files, 7,272 passed and 862 skipped as recorded,
+7,743 unsupported, 0 differ, rejected, missing, extra or spurious. The
+ratchet holds 8,134 ids: 71 new, none lost. Z2 867/867, Z3 304/304,
+Z4 161/161, Z5 6,752/14,362 tests in 392/895 files.
+
+The first regeneration roll differed once, in
+core/tests/test-uu-tail-2.xsh::test_uu_tail_tail_obsolete_f_flag: the
+followed tail child exited within 500ms. That test passed in the lane's
+full run on the same tree, in 3 of 3 isolated file runs and in the
+second full roll; tail's follow path stats /dev/fd/1, the macOS EBADF
+race BPOZ-311 owns.
+
+Frontier: 857 check-clean files (from 850) and 1,413 gaps (from 1,444).
+One file gained gaps because the lane's atomically support lets the
+checker reach constructs it used to refuse at the first atomically:
+- tests/xsh/as-conversion.xsh: 1 -> 3; new: ERR check.set-operator on
+  the alias pattern (7 | 8) as lucky, ERR check.type-mismatch comparing
+  try { "-4" as UInt } with parse_uint(). Rust checks the file clean.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

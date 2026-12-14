@@ -1,0 +1,53 @@
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+    Finished `verification` profile [optimized] target(s) in 1.03s
+FAIL core/tests/test-bb-diff.xsh
+  core/tests/test-bb-diff.xsh::test_bb_diff_diff_always_takes_context_from_old_file_93415550: differ
+  core/tests/test-bb-diff.xsh::test_bb_diff_diff_of_stdin_twice_3a25d51e: differ
+FAIL core/tests/test-bb-find.xsh
+  core/tests/test-bb-find.xsh::test_bb_find_find_name_9fe1cb1f: differ
+FAIL core/tests/test-bb-grep.xsh
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_w_doesn_t_stop_on_1st_mismatch_cae47651: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_w_str_doesn_t_match_str_not_at_the_beginning_28444e7f: differ
+FAIL core/tests/test-gnu-fold.xsh
+  core/tests/test-gnu-fold.xsh::test_gnu_fold_fold_characters_log: rejected
+  core/tests/test-gnu-fold.xsh::test_gnu_fold_fold_nbsp_log: rejected
+  core/tests/test-gnu-fold.xsh::test_gnu_fold_fold_spaces_log: rejected
+  core/tests/test-gnu-fold.xsh::test_gnu_fold_multiple_files_log: rejected
+  core/tests/test-gnu-fold.xsh::test_gnu_fold_zero_width_full_output_log: rejected
+  core/tests/test-gnu-fold.xsh::test_gnu_fold_zero_width_nul_characters_log: rejected
+  core/tests/test-gnu-fold.xsh::test_gnu_fold_zero_width_nul_columns_log: rejected
+  core/tests/test-gnu-fold.xsh::test_gnu_fold_zero_width_unicode_characters_log: rejected
+  core/tests/test-gnu-fold.xsh::test_gnu_fold_zero_width_unicode_columns_log: rejected
+  timed out after 120s
+  killed by signal 9
+zxsh-parity: core/tests/test-gnu-head.xsh: slow in the reference (114.45s); candidate 146.06s, scaled limit 343.34s
+zxsh-parity: core/tests/test-gnu-od.xsh: slow in the reference (562.60s); candidate 317.39s, scaled limit 1687.80s
+FAIL core/tests/test-tty.xsh
+  core/tests/test-tty.xsh::test_tty_closed_output_obeys_the_inherited_sigpipe_action: differ
+FAIL core/tests/test-uu-tty.xsh
+  core/tests/test-uu-tty.xsh::test_uu_tty_stdout_fail: differ
+zxsh-parity: native tests at 2c92eebef38921a7177569b86d12e3c5a4bd7936, against recorded macOS outcomes: 15877 tests in 1072 files: 2415 passed as recorded, 31 skipped as recorded, 13415 unsupported, 7 differ, 9 in rejected files, 0 missing, 0 extra, 0 spurious
+zxsh-parity: nested reference runs: 8.41s wall time
+zxsh-parity: native files slow in the reference: 2 (core/tests/test-gnu-head.xsh, core/tests/test-gnu-od.xsh)
+zxsh-parity: ratchet: 1206 ids in the baseline, 0 lost, 1240 new
+zxsh-parity: Z2 closing set: 867 of 867 tests and 130 of 130 files match
+zxsh-parity: Z3 closing set: 314 of 315 tests and 30 of 31 files match
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261205T224545Z-native-16576.json
+real 2641.26
+user 1325.43
+sys 223.18
+native=1

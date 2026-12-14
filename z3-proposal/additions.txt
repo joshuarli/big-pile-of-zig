@@ -1,0 +1,10 @@
+core/tests/test-bb-cat.xsh
+core/tests/test-bb-head.xsh
+core/tests/test-echo.xsh
+core/tests/test-false.xsh
+core/tests/test-pwd.xsh
+core/tests/test-timeout.xsh
+core/tests/test-tr.xsh
+core/tests/test-true.xsh
+tests/xsh/error-resource-ownership.xsh
+tests/xsh/par-map-stop.xsh

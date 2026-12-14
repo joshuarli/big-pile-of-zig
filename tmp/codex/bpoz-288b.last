@@ -1,0 +1,64 @@
+BPOZ-288 second lane (campaign/bpoz-288b, base 858cf4f0): final report
+
+COMMITS (all pushed to origin/campaign/bpoz-288b)
+77af57e7 feat(zxsh): add Path.glob and Path.rglob and display inferred values in fp strings
+56636c4e fix(zxsh): parse a match arm's braces as a block before a for statement
+e8936d46 fix(zxsh): end a match arm at a bare return or a comma after a typed argument
+87f8d556 feat(zxsh): match alternatives that join Ok and Err constructor patterns
+40bf596f fix(zxsh): end a spawned or captured run command at a match subject's brace
+ebba1c23 feat(zxsh): test literal patterns with is
+133f22fd feat(zxsh): if-let variant and literal patterns, annotated guard let, return test.fail
+969bc668 feat(zxsh): literal record payloads, bare Ok, declared facets and List narrowing in is tests
+Each commit body ends "Refs BPOZ-288" and the Co-Authored-By trailer.
+
+WHAT CHANGED
+- Path.glob / Path.rglob host calls (fs_root_methods, csplit consumers).
+- Inferred and generic values display in f/fp strings (deferred display requirement).
+- match: arm blocks before for, bare return and comma ends, Ok|Err constructor alternatives, spawn/run-capture subjects ending at the brace.
+- is: literal patterns (int, float, string, bytes, negative, null, bool), literal record payloads in Ok(...), bare Ok/Err with Rust's check.pattern-arity, declared facets Err(is Facet) on any user error family, a true is List[...] test narrows Any.
+- if let: .Variant(payload), literal patterns, guard let name: Type = ... (mismatch reported), the narrowed-subject irrefutable message.
+- Test bodies: return of a typed Result[Unit, E] (return test.fail(...)) checked and lowered.
+
+PROOF (worktree /Users/josh/repos/big-pile-of-zig/.work/wt/bpoz-288b, ZIG_LOCAL_CACHE_DIR=/Users/josh/repos/big-pile-of-zig/.zig-cache, HEAD 969bc668)
+- cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-288b-build -> exit 0
+- cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-288b-build --summary all -> exit 0, "Build Summary: 17/17 steps succeeded; 534/534 tests passed"
+- ./zig build check lint -> exit 0
+- python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-288b-build/bin/zxsh --case <id> --diagnostics exact, for every local/bpoz288-* row (62 rows, including the 26 this lane added) -> each "1 of 1 case(s) matched; 0 differ, 0 invalid", exit 0
+- python3 -I scripts/zxsh-parity.py --native .work/bpoz-288b-build/bin/zxsht --native-only <file>, each: 0 differ, 0 rejected, 0 spurious, ratchet 0 lost.
+
+NATIVE COUNTS (before -> after; P passed, S skipped as recorded, U unsupported)
+core/tests/test-uu-csplit-1.xsh        80U -> 78P 2S 0U (80 new ratchet ids)
+core/tests/test-uu-mktemp.xsh          46U -> 6S 40U (6 new)
+tests/xsh/pattern-tests.xsh            26U -> 12P 14U (12 new)
+tests/xsh/optional-binding.xsh         15U -> 12P 3U (12 new)
+tests/xsh/record-constructors.xsh      after 5P 7U (not re-measured at base; this lane made no constructor change)
+tests/xsh/imported-enum-diagnostics.xsh after 1P 1U (0 new)
+Unchanged, still all unsupported, 0 differ: test-dig 4, test-nslookup 2, test-uu-cp-2 1P 79U, test-nc 27, test-sys-ipc 6, test-webp-dir 2, stdlib/unix 22, stdlib/process 36, stdlib/fs_root_methods 23, opaque-any 9, match-else 11, nominal-types 9, inferred-require 11, typed-map-keys 21, bounded-types 15, error-families 26.
+
+LEFT OPEN (file, label, count, owner)
+- test-uu-mktemp (40): env.path (BPOZ-299); "this Unit and Result[Unit] type join" in core/mktemp.xsh (BPOZ-289).
+- test-dig (4), test-nslookup (2): cli.tokens (BPOZ-299), then an open argument to a nullable parameter (BPOZ-289).
+- test-uu-cp-2 (79): FsStat, fs.copy_file named arguments (BPOZ-294).
+- test-nc (27): linux.setsockopt_int, linux.recvfrom (BPOZ-300); bytes.unpack_le (BPOZ-295).
+- test-sys-ipc (6): "this try success type", "a proc call in a try block" (BPOZ-289); false check.type-mismatch at core/lib/sys_ipc.xsh:119:80 `return Err(...)?` (BPOZ-287).
+- test-webp-dir (2): cpu.count (BPOZ-299).
+- stdlib/unix (22): unix.* (BPOZ-292/293), test.unix_fake (BPOZ-300).
+- stdlib/process (36): ProcessError variant patterns "this error match pattern" (BPOZ-236), ProcessHandle fields, typed stdin redirect "this command argument type", process.* (BPOZ-299), test.run_xsht_trace (BPOZ-291).
+- stdlib/fs_root_methods (23): FsRoot chmod/write_atomic/children/filesystem_stats/remove/read_regular/stat/rename (BPOZ-288, not done); fs.root_install_file* (BPOZ-294); hash.sha256 (BPOZ-297); test.run_xsht_trace (BPOZ-291); pipeline count (BPOZ-286).
+- pattern-tests (14): nested-script refusals: `is {answer}` record pattern test, qualified `p.Ready` constructor tests (BPOZ-288); 4 tests run xsht lint/fmt (BPOZ-291).
+- optional-binding (3): not individually classified.
+- opaque-any (9): "this `if let` pattern" (`if let name is Str`). Enabling it exposes false check.dynamic-boundary errors on Any (`is RecordType` narrowing, `raw not in [null]`, `get(0)? == raw`) that reject the file (BPOZ-287).
+- match-else (11): list-pattern match arms with guards `[0, _] =>`, "`match`" (BPOZ-288).
+- nominal-types (9): record pattern arms `{id: "a", ..}`, "`match`" (BPOZ-288).
+- inferred-require (11): "this list pattern binding" `if let [Err(left), Err(right)] = ...` (BPOZ-288).
+- typed-map-keys (21): "this constant form" for unannotated and UInt-keyed constant maps (BPOZ-288). A fix exists (scratch .work/tmp/typed-map-keys-const.patch: infer the map type of an unannotated constant map, convert non-negative Int keys to UInt) and gives 8 passed, but it exposes 2-3 differs: Int keys on Map[UInt] in .get inside functions with an inferred return, where zxsh fails fatally with "schema check failed" and Rust gives a recoverable error or "UInt map key validation error is outside the callable Result contract" (owner BPOZ-289, inferred callables). Not committed.
+- bounded-types (15): validated types and `as Port` (BPOZ-288, not done).
+- record-constructors (7): nested scripts (BPOZ-288, not done).
+- error-families (26): BPOZ-184.
+- wc, checker-modules: Path.write_lines is still disabled. Enabling it makes checker-modules differ on unrelated checker gaps (check.module-top-level, orphan doc comments, standard-module shadow/alias, duplicate module docs; xsht CLI option, BPOZ-302/263/291) and a wc FIFO test time out (BPOZ-156). Case kept in scratch .work/tmp/path-write-lines.xsh.
+- rmdir, bb-rmdir, uu-rmdir: binding a stream with if let (BPOZ-288, not done).
+- grep: sha1().hex() (BPOZ-297). cpio: an operator on a typed error (unowned). gnu-mkdir: fs.umask, open nullable argument (BPOZ-289). Codec files: BPOZ-298.
+
+Ticket scope not finished: list/record match arms, list pattern binding, constant typed-map-keys, validated types and `as`, record constructor scripts, FsRoot methods, Path.write_lines, stream if-let.
+
+ACCEPTANCE: not met

@@ -1,0 +1,9 @@
+Your O7a work is integrated: spike/ownership was fast-forwarded to f78be0d, and the parent verified the pilot README recipe end to end on the coordinator Mac (exit 0). Master's Status update is laputa-systems/zig-build PR #16 (parent-owned).
+
+Next gate, same rules as before (ZXSH keeps priority on this Mac; heavy work on Lisa only; private captures only; no master push; never force-push):
+
+O7b facts. On Lisa, build the version 19 Stage 1 from spike/o7-export-v19 at 0c1b5d7cbab6c29ebc8f0479bf811552bcb79774 using the recipe your pilot README documents (pinned offline x86-64 Linux container, 10 GiB, zero swap, --maxrss 9663676416). Use a separate checkout on Lisa for that revision. Before you start, check Lisa's free disk (it had about 45 GiB) and stop if the build would leave under 16 GiB. If an input the recipe needs is missing, stop and report exactly which, with its expected identity; do not substitute.
+
+With the printed Stage 1, capture both live matrices (fixtures and clients) into new directories with the 4 GiB process cap. Keep capture-v18 immutable. Archive the v19 bundle next to v18 on Lisa and on the coordinator Mac with SHA-256 digests (check agent-disk-pressure status on the Mac first). Then compare v19 against v18 with your compare recipe and classify every difference: correction, regression, or unresolved. Record the v19 identities, digests, and comparison in a versioned addition under spike/ownership/pilot (do not rewrite v1.json; add a new version if the inventory or inputs change), commit on spike/o7a-baseline (now based at f78be0d), and push that branch.
+
+Report as before: candidate identities, pilot acceptance, known wrong acceptances, unproven reasons, trust and cost, the next smallest gate, proof commands with exit codes, and ACCEPTANCE: met or not met.

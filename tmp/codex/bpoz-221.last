@@ -1,0 +1,23 @@
+Merged `c56d3646` into `campaign/bpoz-221` as `3e5cd13b` and pushed it. The worktree is clean, and both ratchet files match the integration head.
+
+The merge uses one regex-lite mode and preserves both lanes’ scalar matching, ASCII character rules, syntax guards, and tests. The BPOZ-221 diagnostic fix is intact.
+
+| Proof | Exit | Decisive output |
+|---|---:|---|
+| `(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-221-build)` | 0 | Built `zxsh` and `zxsht` |
+| Paired runner with `--candidate .work/bpoz-221-build/bin/zxsh` | 0 | **69/69 matched**, including all 29 BPOZ-215, 18 BPOZ-216, and 4 BPOZ-221 cases, plus `local/try-retry-module-proc` and the focused regex cases |
+| Three BPOZ-215 uname pairs with `--diagnostics exact` | 0 | 3/3 matched |
+| `--native .work/bpoz-221-build/bin/zxsht --native-only tests/xsh/assertions.xsh` | 1 | 22 passed, 0 spurious, 0 lost, 9 new |
+| `--native .work/bpoz-221-build/bin/zxsht --native-only tests/xsh/ceremonial-propagation.xsh` | 1 | Deferred-result test passed, 5 unsupported, 0 differ, 0 lost, 1 new |
+| Parity runner `--self-test` | 0 | All 100 controls produced their expected verdicts |
+| `(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-221-build --summary all)` | 0 | 481/481 passed |
+| `./zig build test-unit -Dmodule=regex --summary all` | 0 | 12 passed, 0 failed |
+| `./zig build check lint` | 0 | `check: static gate passed` |
+| `standards select --base dc4a92ba` | 0 | Selected Zig and error-model standards, reviewed directly |
+| `git push -u origin campaign/bpoz-221` | 0 | Local and upstream HEAD both at `3e5cd13b` |
+
+All parity runs used `python3 -I scripts/zxsh-parity.py` with the prebuilt Rust XSH oracle at `2c92eebef`. The first paired run hit Rust’s intermittent `Interrupted system call` in the broken-pipe case. It passed in isolation and in the complete focused rerun.
+
+The native exit codes reflect new matches against the existing ratchet. The five ceremonial refusals remain under BPOZ-171 and Z5 tooling. The full gate and ratchet regeneration belong to integration.
+
+ACCEPTANCE: met

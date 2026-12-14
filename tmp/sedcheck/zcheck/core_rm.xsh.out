@@ -1,0 +1,30 @@
+err[zxsh.unsupported]: binding a stream with `if let` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/rm.xsh:128:26
+      guard let children = fs.children(target, stat: false) else { |failure|
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.unresolved-name]: unresolved name `children`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/rm.xsh:146:19
+      let entries = children.collect()
+                    ^^^^^^^^ unresolved name
+
+err[zxsh.unsupported]: a value conditional with no completing branch is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/rm.xsh:152:29
+        let result: Removal = if opts.force and ! opts.one_file_system and ! interactive and ! opts.verbose and ! opts.progress and child.kind != "dir" {
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an operator on a typed error or Result is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/rm.xsh:195:14
+            if write_error == null { write_error = failure }
+               ^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an operator on a typed error or Result is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/rm.xsh:200:14
+            if write_error == null { write_error = failure }
+               ^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an operator on a typed error or Result is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/rm.xsh:344:48
+    if let Err(failure) = io.flush_stdout() { if write_error == null { write_error = failure } }
+                                                 ^^^^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.04s (thread time by stage: discover 0.00s, load 0.00s, check 0.04s)

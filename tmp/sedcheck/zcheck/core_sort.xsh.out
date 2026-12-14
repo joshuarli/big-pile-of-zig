@@ -1,0 +1,75 @@
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/sort.xsh:1384:63
+            if let Ok(n) = key.parse_int_decimal() { n } else { null }
+                                                                ^^^^ expected Int, found Null
+
+err[zxsh.unsupported]: a record field of this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/sort.xsh:1449:32
+      {...reader, current_order: null}
+                                 ^^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/sort.xsh:1446:3
+    if let current = reader.current {
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected {current: {bytes: Bytes, text: Str?}?, current_order: Str?, eof: Bool, fd: Int, name: Bytes, pending: Bytes, pending_at: Int}, found {current: {bytes: Bytes, text: Str?}?, current_order: Str, eof: Bool, fd: Int, name: Bytes, pending: Bytes, pending_at: Int}
+
+err[zxsh.unsupported]: `csv.decode` with named arguments is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/sort.xsh:1935:17
+      let table = csv.decode(text, headers: false, delimiter:) ?? { |_| return null }
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.fallback-block-result]: error fallback block requires a Result value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/sort.xsh:1935:17
+      let table = csv.decode(text, headers: false, delimiter:) ?? { |_| return null }
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ error fallback block requires a Result value
+
+err[check.fallback-block-result]: error fallback block requires a Result value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/sort.xsh:1936:16
+      let rows = table.require(List[List[Str]]) ?? { |_| return null }
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ error fallback block requires a Result value
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/sort.xsh:1991:35
+              let current = sources[current_index][positions[current_index]]
+                                    ^^^^^^^^^^^^^ expected Int, found <type needs an annotation>
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/sort.xsh:1991:60
+              let current = sources[current_index][positions[current_index]]
+                                                             ^^^^^^^^^^^^^ expected Int, found <type needs an annotation>
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/sort.xsh:2100:39
+            let current_order = readers[current_index].current_order ?? ""
+                                        ^^^^^^^^^^^^^ expected Int, found <type needs an annotation>
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/sort.xsh:2312:3
+    root.chmod(name, 0o600)
+    ^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/sort.xsh:2351:5
+      root.chmod(relative, 0o600)
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/sort.xsh:2363:5
+      {name: plain.bytes(), path: plain, stdin: false, compressed: null}
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected {compressed: Str?, name: Bytes, path: Path, stdin: Bool}, found {compressed: Null, name: Bytes, path: Path, stdin: Bool}
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/sort.xsh:2375:5
+      input
+      ^^^^^ expected {compressed: Null, name: Bytes, path: Path, stdin: Bool}, found {compressed: Str?, name: Bytes, path: Path, stdin: Bool}
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/sort.xsh:2369:3
+    if let program = input.compressed {
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected {compressed: Str?, name: Bytes, path: Path, stdin: Bool}, found {compressed: Null, name: Bytes, path: Path, stdin: Bool}
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/sort.xsh:2462:39
+            let current_order = readers[current_index].current_order ?? ""
+                                        ^^^^^^^^^^^^^ expected Int, found <type needs an annotation>
+xsht check: 1 file in 0.16s (thread time by stage: discover 0.00s, load 0.00s, check 0.16s)

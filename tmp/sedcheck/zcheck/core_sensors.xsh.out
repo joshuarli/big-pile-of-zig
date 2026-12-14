@@ -1,0 +1,70 @@
+err[parse.module-load]: failed to load module
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/sensors.xsh:3:1
+  use lib.hardware
+  ^^^^^^^^^^^^^^^^ `core/lib/hardware.xsh` has parse errors
+
+err[zxsh.unsupported]: `match` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/hardware.xsh:358:3
+    match column {
+    ^^^^^ unsupported
+
+err[zxsh.unsupported]: the `|>` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/hardware.xsh:448:58
+      {field: "On-line CPU(s) list:", data: section.online |> map { |id| f"{id}" }.join(",")}]
+                                                           ^^ unsupported
+
+err[zxsh.unsupported]: the `|>` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/hardware.xsh:449:101
+    if ! section.offline.is_empty() { rows += [{field: "Off-line CPU(s) list:", data: section.offline |> map { |id| f"{id}" }.join(",")}] }
+                                                                                                      ^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/hardware.xsh:60:7
+        labels[f"c:{base_class}"] = raw.byte_slice(1).trim().byte_slice(parts[1].byte_len()).trim()
+        ^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/hardware.xsh:65:25
+        if vendor != "" { labels[f"{vendor}:{id}"] = raw.byte_slice(1).trim().byte_slice(parts[0].byte_len()).trim() } else if base_class != "" { labels[f"c:{…
+                          ^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/hardware.xsh:65:145
+  …slice(parts[0].byte_len()).trim() } else if base_class != "" { labels[f"c:{base_class}{id}"] = raw.byte_slice(1).trim().byte_slice(parts[0].byte_len()).trim…
+                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/hardware.xsh:71:9
+          labels[vendor] = raw.byte_slice(parts[0].byte_len()).trim()
+          ^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/hardware.xsh:332:35
+        if key not in ids.sockets { ids.sockets[key] = ids.sockets.len() }
+                                    ^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/hardware.xsh:335:36
+          if core not in ids.cores { ids.cores[core] = ids.cores.len() }
+                                     ^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/hardware.xsh:339:34
+          if die not in ids.dies { ids.dies[die] = ids.dies.len() }
+                                   ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/hardware.xsh:344:33
+        if key not in ids.nodes { ids.nodes[key] = ids.nodes.len() }
+                                  ^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/hardware.xsh:351:5
+      cache_group[f"{index}"] = cache_group.len()
+      ^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/hardware.xsh:352:5
+      ids.caches[key] = cache_group
+      ^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.11s (thread time by stage: discover 0.00s, load 0.00s, check 0.11s)

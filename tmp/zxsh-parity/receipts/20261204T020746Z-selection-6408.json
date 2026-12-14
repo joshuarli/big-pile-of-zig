@@ -1,0 +1,46 @@
+{
+ "run": "20261204T020746Z-selection-6408",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "e29445f4758e1fb8ca0edf2037f883a7f24c7df6",
+  "dirty": true
+ },
+ "target": "389b6ab570f1ac8dd39645d4c909af0413895908",
+ "case_set": "8ebad8fb9c8d4534dfc1dd528bfbaddc7721bfdd478cf76a0a85e2321be444a8 restricted to local/map-grouped-invalid,local/map-grouped-updates",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "bd667c0ddf9be32956800fb96b6463c6e806b40700f98a3a5e751435ce19001c",
+  "provenance": {
+   "revision": "389b6ab570f1ac8dd39645d4c909af0413895908",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/apps/zxsh/zig-out/bin/zxsh",
+  "sha256": "1e5ca867df36f6624a7b2ea9e591d2d414d89165f397e08a92a2538b1301eaee"
+ },
+ "counts": {
+  "match": 2,
+  "differ": 0,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/map-grouped-invalid",
+   "verdict": "match"
+  },
+  {
+   "id": "local/map-grouped-updates",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-04T02:07:47.543882+00:00"
+}

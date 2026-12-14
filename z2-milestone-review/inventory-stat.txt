@@ -1,0 +1,8 @@
+ apps/zxsh/compat/inventory/api.jsonl    | 1046 ++++++++++++++
+ apps/zxsh/compat/inventory/api.tsv      | 2267 +++++++++++++++++++++----------
+ apps/zxsh/compat/inventory/delta.tsv    |    4 +-
+ apps/zxsh/compat/inventory/files.tsv    |   39 +-
+ apps/zxsh/compat/inventory/snippets.tsv |    1 +
+ apps/zxsh/compat/inventory/tests.tsv    |  248 +++-
+ apps/zxsh/compat/inventory/xsht.tsv     |    1 +
+ 7 files changed, 2875 insertions(+), 731 deletions(-)

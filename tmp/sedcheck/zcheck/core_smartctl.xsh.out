@@ -1,0 +1,30 @@
+err[parse.module-load]: failed to load module
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/smartctl.xsh:5:1
+  use lib.smart_json as j
+  ^^^^^^^^^^^^^^^^^^^^^^^ `core/lib/smart_json.xsh` has parse errors
+
+err[parse.module-load]: failed to load module
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/smart_ata.xsh:4:1
+  use smart_json as j
+  ^^^^^^^^^^^^^^^^^^^ `core/lib/smart_json.xsh` has parse errors
+
+err[parse.module-load]: failed to load module
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/smart_nvme.xsh:4:1
+  use smart_json as j
+  ^^^^^^^^^^^^^^^^^^^ `core/lib/smart_json.xsh` has parse errors
+
+err[parse.module-load]: failed to load module
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/smart_scsi.xsh:5:1
+  use smart_json as j
+  ^^^^^^^^^^^^^^^^^^^ `core/lib/smart_json.xsh` has parse errors
+
+err[zxsh.unsupported]: `match` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/smart_json.xsh:43:3
+    match value {
+    ^^^^^ unsupported
+
+err[zxsh.unsupported]: `match` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/smart_json.xsh:55:3
+    match value {
+    ^^^^^ unsupported
+xsht check: 1 file in 0.05s (thread time by stage: discover 0.00s, load 0.00s, check 0.05s)

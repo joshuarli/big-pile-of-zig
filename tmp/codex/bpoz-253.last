@@ -1,0 +1,167 @@
+BPOZ-253 lane report: branch campaign/bpoz-253, base aea76867, worktree .work/wt/bpoz-253
+
+COMMITS (pushed to origin campaign/bpoz-253)
+- 6c087b28 feat(zxsh): time.seconds and time.measure
+- daf9b460 fix(zxsh): end a spawned run command at `?`
+- a3e17dab feat(zxsh): qualified error variant patterns in if let
+- ed7c579f feat(zxsh): run effectful stream producers bound in tests, and infer empty list vars. This commit also adds the NetResponse, NetHeader and MeasuredCommand standard records and records the effects of streams created inside `without`.
+- 21a502fb chore(zxsh): record the BPOZ-253 outcome (empty commit with "Closes BPOZ-253")
+
+MERGE OF 691a8fd8 (coordinator follow-up): RESOLVED BUT NOT COMMITTED
+- `git merge 691a8fd8` conflicted only in apps/zxsh/src/host.zig, against BPOZ-240's DNS adapter (commit 4a28d4dc).
+- I kept both sides in both conflicts:
+  - The Output enum now holds duration, measured_command, dns_records and dns_hosts.
+  - measured_command_fields, dns_record_fields and dns_host_fields are all present.
+- The merge did not touch passing.txt or frontier.tsv. It adds main's new apps/zxsh/compat/progress/Z4.witnesses.txt unchanged.
+- Your second message said "no other work, no merges", so the resolved merge sits staged and uncommitted in the worktree. Finishing it takes `git commit --no-edit` followed by `git push`.
+- Proofs on the merged tree:
+  - Build: `cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-253-build` -> exit 0
+  - Paired cases: `python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-253-build/bin/zxsh --reference <rust verification xsh> --diagnostics exact --case <each local/bpoz253*, local/bpoz240*, local/bpoz238* row>` -> exit 0, "28 of 28 case(s) matched; 0 differ, 0 invalid"
+  - `python3 -I scripts/zxsh-parity.py --self-test` -> exit 0, "all 125 controls produced their expected verdicts"
+  - App tests: `cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-253-build --summary all` -> exit 0, "13/13 steps succeeded; 491/491 tests passed"
+  - `./zig build check lint` -> exit 0
+  - I did not re-run --native-only on the merged tree. Before the merge it gave 0 matching IDs for each of the four files.
+
+PROOFS BEFORE THE MERGE (on ed7c579f)
+- App tests -> exit 0, 487/487 passed. `./zig build check lint` -> exit 0.
+- The 19 local/bpoz253-* paired cases -> all matched with `--diagnostics exact`.
+- 150 related existing selection cases -> "150 of 150 case(s) matched".
+- `standards select --base aea76867` -> exit 0.
+- Native ratchet: 1206 baseline IDs, 0 lost, 0 new.
+- IDs matching with --native-only, before -> after:
+  - resource-ownership: 0 -> 0
+  - duration-arithmetic: 0 -> 0
+  - test-wait-for: 0 -> 0
+  - lexical-effect-bounds: 0 -> 0
+  Every test in these files is reported unsupported: 29, 10, 3 and 5 tests respectively.
+
+WHAT EACH FILE REFUSES NEXT
+How I produced this: I ran `zxsh <file>` (merged build) on each file in the Rust checkout and listed every diagnostic. Locations are relative to /Users/josh/.xsh-z2-2c92eebef. Each label is the zxsh.unsupported message without "is not supported by zxsh yet". Other diagnostic codes are shown in brackets.
+
+tests/xsh/duration-arithmetic.xsh (1 refusal)
+  tests/xsh/duration-arithmetic.xsh:158:19 | `net.request` | BPOZ-246
+
+tests/xsh/lexical-effect-bounds.xsh (4 refusals)
+  tests/xsh/lexical-effect-bounds.xsh:12:18 | `net.request` | BPOZ-246
+  tests/xsh/lexical-effect-bounds.xsh:98:3 | `test.mock` | BPOZ-247
+  tests/xsh/lexical-effect-bounds.xsh:101:10 | `test.calls` | BPOZ-247
+  tests/xsh/lexical-effect-bounds.xsh:108:10 | `test.calls` | BPOZ-247
+
+showcase/tests/test-wait-for.xsh (checks clean, then all 3 tests fail)
+- The tests run `xsh showcase/wait-for.xsh` as a child process.
+- zxsh refuses that applet at showcase/wait-for.xsh:47:27 with `net.request` (BPOZ-246) and exits 2.
+- The diagnostic goes to the child's output, so the test sees only a failing exit status and no diagnostic of its own.
+- Owner: BPOZ-246.
+
+tests/xsh/resource-ownership.xsh (61 diagnostics, including its fixture tests/fixtures/runtime/resource_producers.xsh)
+Correction: my previous report said 33. I had counted from a cut-off output, and 61 is the full list.
+  tests/fixtures/runtime/resource_producers.xsh:41:53 | [zxsh.unsupported] this type | BPOZ-248
+  tests/fixtures/runtime/resource_producers.xsh:22:10 | [zxsh.unsupported] a non-scalar stream item | UNOWNED
+  tests/fixtures/runtime/resource_producers.xsh:32:10 | [zxsh.unsupported] a non-scalar stream item | UNOWNED
+  tests/fixtures/runtime/resource_producers.xsh:42:9 | [zxsh.unsupported] `net.start` | BPOZ-248
+  tests/fixtures/runtime/resource_producers.xsh:43:9 | [zxsh.unsupported] `net.start` | BPOZ-248
+  tests/xsh/resource-ownership.xsh:19:39 | [zxsh.unsupported] a non-scalar error field | UNOWNED
+  tests/xsh/resource-ownership.xsh:54:41 | [check.inferred-variant] `.Owned` has no expected enum or error family type to select a variant from | UNOWNED
+  tests/xsh/resource-ownership.xsh:54:69 | [check.inferred-variant] `.Unavailable` has no expected enum or error family type to select a variant from | UNOWNED
+  tests/xsh/resource-ownership.xsh:90:3 | [zxsh.unsupported] `test.mock` | BPOZ-247
+  tests/xsh/resource-ownership.xsh:98:15 | [zxsh.unsupported] `net.start` | BPOZ-248
+  tests/xsh/resource-ownership.xsh:104:24 | [zxsh.unsupported] a command in a defer block | UNOWNED
+  tests/xsh/resource-ownership.xsh:151:28 | [zxsh.unsupported] a non-scalar schema argument | UNOWNED
+  tests/xsh/resource-ownership.xsh:152:9 | [zxsh.unsupported] this method | UNOWNED
+  tests/xsh/resource-ownership.xsh:153:42 | [zxsh.unsupported] a non-scalar schema argument | UNOWNED
+  tests/xsh/resource-ownership.xsh:154:9 | [zxsh.unsupported] this method | UNOWNED
+  tests/xsh/resource-ownership.xsh:160:3 | [zxsh.unsupported] `test.mock` with named arguments | BPOZ-247
+  tests/xsh/resource-ownership.xsh:162:35 | [zxsh.unsupported] calling a type alias | BPOZ-248 (cascade of the unsupported NetJob type)
+  tests/xsh/resource-ownership.xsh:164:15 | [zxsh.unsupported] `net.start` | BPOZ-248
+  tests/xsh/resource-ownership.xsh:165:7 | [zxsh.unsupported] a var store involving an inferred type | BPOZ-248 (cascade of the unsupported NetJob type)
+  tests/xsh/resource-ownership.xsh:166:21 | [zxsh.unsupported] `net.start` | BPOZ-248
+  tests/xsh/resource-ownership.xsh:167:7 | [zxsh.unsupported] assignment whose target type could not be checked | BPOZ-248 (cascade of the unsupported NetJob type)
+  tests/xsh/resource-ownership.xsh:169:26 | [check.unresolved-name] unresolved name `NetJob` | BPOZ-248 (cascade of the unsupported NetJob type)
+  tests/xsh/resource-ownership.xsh:169:13 | [zxsh.unsupported] method `require` on an inferred type | BPOZ-248 (cascade of the unsupported NetJob type)
+  tests/xsh/resource-ownership.xsh:161:14 | [check.local-inference] material type needs an annotation | BPOZ-248 (cascade of the unsupported NetJob type)
+  tests/xsh/resource-ownership.xsh:185:18 | [zxsh.unsupported] calling a stream before stream execution is supported | UNOWNED
+  tests/xsh/resource-ownership.xsh:185:49 | [zxsh.unsupported] calling a stream before stream execution is supported | UNOWNED
+  tests/xsh/resource-ownership.xsh:185:90 | [zxsh.unsupported] calling a stream before stream execution is supported | UNOWNED
+  tests/xsh/resource-ownership.xsh:188:13 | [zxsh.unsupported] this method | UNOWNED
+  tests/xsh/resource-ownership.xsh:192:18 | [zxsh.unsupported] calling a stream before stream execution is supported | UNOWNED
+  tests/xsh/resource-ownership.xsh:192:46 | [zxsh.unsupported] calling a stream before stream execution is supported | UNOWNED
+  tests/xsh/resource-ownership.xsh:202:74 | [zxsh.unsupported] the `|>` operator | UNOWNED
+  tests/xsh/resource-ownership.xsh:207:3 | [zxsh.unsupported] `test.mock` with named arguments | BPOZ-247
+  tests/fixtures/runtime/resource_producers.xsh:42:3 | [zxsh.unsupported] this stream yield | BPOZ-248
+  tests/xsh/resource-ownership.xsh:229:22 | [zxsh.unsupported] a proc call in a try block | UNOWNED
+  tests/xsh/resource-ownership.xsh:388:9 | [zxsh.unsupported] this match subject | UNOWNED
+  tests/xsh/resource-ownership.xsh:397:30 | [check.unresolved-name] unresolved name `FsRoot` | UNOWNED
+  tests/xsh/resource-ownership.xsh:397:14 | [zxsh.unsupported] method `require` on an inferred type | UNOWNED
+  tests/xsh/resource-ownership.xsh:387:17 | [check.local-inference] material type needs an annotation | UNOWNED
+  tests/xsh/resource-ownership.xsh:406:17 | [zxsh.unsupported] Result propagation from a worker without a Result-returning enclosing function | UNOWNED
+  tests/xsh/resource-ownership.xsh:411:24 | [zxsh.unsupported] `process.wait_any` | UNOWNED
+  tests/xsh/resource-ownership.xsh:412:26 | [zxsh.unsupported] `process.wait_ready` | UNOWNED
+  tests/xsh/resource-ownership.xsh:414:24 | [zxsh.unsupported] Result propagation from a worker without a Result-returning enclosing function | UNOWNED
+  tests/xsh/resource-ownership.xsh:422:3 | [zxsh.unsupported] `test.mock` | BPOZ-247
+  tests/xsh/resource-ownership.xsh:423:16 | [zxsh.unsupported] `net.start` | BPOZ-248
+  tests/xsh/resource-ownership.xsh:425:5 | [zxsh.unsupported] `test.mock` | BPOZ-247
+  tests/xsh/resource-ownership.xsh:426:17 | [zxsh.unsupported] `net.start` | BPOZ-248
+  tests/xsh/resource-ownership.xsh:426:17 | [zxsh.unsupported] Result propagation from a worker without a Result-returning enclosing function | UNOWNED
+  tests/xsh/resource-ownership.xsh:429:20 | [zxsh.unsupported] Result propagation from a worker without a Result-returning enclosing function | UNOWNED
+  tests/xsh/resource-ownership.xsh:443:22 | [zxsh.unsupported] Result propagation from a worker without a Result-returning enclosing function | UNOWNED
+  tests/xsh/resource-ownership.xsh:445:22 | [zxsh.unsupported] Result propagation from a worker without a Result-returning enclosing function | UNOWNED
+  tests/xsh/resource-ownership.xsh:449:24 | [zxsh.unsupported] Result propagation from a worker without a Result-returning enclosing function | UNOWNED
+  tests/xsh/resource-ownership.xsh:450:59 | [zxsh.unsupported] Result propagation from a worker without a Result-returning enclosing function | UNOWNED
+  tests/xsh/resource-ownership.xsh:459:17 | [zxsh.unsupported] the `|>` operator | UNOWNED
+  tests/xsh/resource-ownership.xsh:471:12 | [zxsh.unsupported] this method | UNOWNED
+  tests/xsh/resource-ownership.xsh:562:9 | [zxsh.unsupported] `==` on an inferred type | UNOWNED
+  tests/xsh/resource-ownership.xsh:562:30 | [check.unknown-field] unknown field `status` on known record type | UNOWNED
+  tests/xsh/resource-ownership.xsh:570:17 | [zxsh.unsupported] Result propagation from a worker without a Result-returning enclosing function | UNOWNED
+  tests/xsh/resource-ownership.xsh:586:9 | [zxsh.unsupported] `==` on an inferred type | UNOWNED
+  tests/xsh/resource-ownership.xsh:586:30 | [check.unknown-field] unknown field `status` on known record type | UNOWNED
+  tests/xsh/resource-ownership.xsh:594:17 | [zxsh.unsupported] Result propagation from a worker without a Result-returning enclosing function | UNOWNED
+  tests/xsh/resource-ownership.xsh:16:32 | [zxsh.unsupported] this type | BPOZ-248
+
+UNOWNED CONSTRUCTS IN resource-ownership, each with a one-line form that Rust accepts and zxsh refuses
+I ran each example with the Rust verification xsh (exit 0, prints the expected value) and with zxsh (refused with the label shown).
+- "a non-scalar stream item": resource_producers.xsh:22:10 and 32:10, `yield @children()` and `yield @roots()`.
+  Example: `stream inner() [process, error] -> Stream[ProcessHandle] { yield spawn run true ? }` and `stream outer() [process, error] -> Stream[ProcessHandle] { yield @inner() }`, consumed by a for loop that waits each child. Rust prints true; zxsh refuses at the `yield @inner()`.
+- "the `|>` operator": 202:74 `resource_producers.locks([...]) |> take(1)` and 459:17 `[1, 2] |> par-map(jobs: 2) { ... }`.
+  Example: `let got = locks([p"a.lock", p"b.lock"]) |> take(1)`, where `locks` is a local `Stream[FsLock]` that yields `fs.lock(lock_path)?`. Rust prints true for `got.len() == 1`; zxsh refuses at 5:46.
+  The `|>` operator works in zxsh on a plain list (`[1, 2, 3] |> take(2)`). It is refused only on a stream of resources.
+- "Result propagation from a worker without a Result-returning enclosing function": 406:17, 414:24, 426:17, 429:20, 443:22, 445:22, 449:24, 450:59, 570:17 and 594:17. Each is a `?` inside a `par-map` worker body.
+  Example: `let results = [1, 2] |> par-map(jobs: 2) { |_| let child = spawn run true ?  let status = wait child?  status.ok }`. Rust prints true for `results == [true, true]`; zxsh refuses at 3:17.
+- "calling a type alias" at 162:35, `ResourceJobHolder(null)`: this is not an independent construct.
+  The same call on an alias without NetJob works in zxsh: `type Holder = {child: ProcessHandle?}` then `var holder: Holder = Holder(null)` prints the same output as Rust.
+  The refusal comes from the alias's `NetJob?` field, which is refused as "this type" at 16:32. I filed it under BPOZ-248.
+- Other unowned constructs (I did not write examples for these):
+  - "a non-scalar error field" at 19:39, `Owned(root: FsRoot)`. It also causes the check.inferred-variant errors at 54:41 and 54:69.
+  - "a command in a defer block" at 104:24.
+  - "a non-scalar schema argument" at 151:28 and 153:42, `require(ProcessHandle)`.
+  - "this method" at 152:9, 154:9, 188:13 and 471:12, `cancel(kill_after:)` and `cancel(signal:, kill_after:)`.
+  - "calling a stream before stream execution is supported" at 185:18, 185:49, 185:90, 192:18 and 192:46. These are stream calls written as items of a list literal.
+  - "a proc call in a try block" at 229:22.
+  - "this match subject" at 388:9.
+  - check.unresolved-name `FsRoot` at 397:30, used as a `require` argument, with "method `require` on an inferred type" at 397:14 and check.local-inference at 387:17.
+  - `process.wait_any` at 411:24 and `process.wait_ready` at 412:26.
+  - "`==` on an inferred type" with check.unknown-field `status` on ProcessEntry at 562:9/562:30 and 586:9/586:30.
+
+STATUS OF THE CONSTRUCTS THIS TICKET NAMES
+- Cleared everywhere:
+  - `?` after a command (resource_producers.xsh:27:30)
+  - the `if let` pattern (230:10)
+  - time.measure and time.seconds
+  - in lexical-effect-bounds: check.local-inference, the inferred var store, the stream call and "this type"
+- Cleared in part: "assignment whose target type could not be checked" is cleared at 149:7 and 287:7.
+- Still appearing, but now caused by NetJob being unsupported (BPOZ-248):
+  - "assignment whose target type could not be checked" at 167:7
+  - "a var store involving an inferred type" at 165:7
+  - check.local-inference at 161:14
+- The ticket's wait-for item is answered: the cause is net.request in the applet, assigned to BPOZ-246.
+
+LEFT OPEN
+- The merge commit (see above).
+- The unowned resource-ownership constructs above need tickets.
+- Smaller differences I found and noted:
+  - In type-mismatch messages, zxsh shows a standard record by its field shape where Rust shows `Record`.
+  - zxsh gives 2 extra diagnostics in its parser recovery after `[f()?b]`.
+  - A std-record literal with a missing field gets zxsh's "record of a different shape" refusal.
+  - Top-level `var top = []` is still unsupported.
+- Merge risk: my NetResponse/NetHeader standard records may overlap with BPOZ-246's work.
+
+ACCEPTANCE: met

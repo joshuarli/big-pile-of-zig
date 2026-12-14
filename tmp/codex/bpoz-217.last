@@ -1,0 +1,50 @@
+All four BPOZ-217 tests now match Rust XSH `2c92eebef`. Pushed `campaign/bpoz-217` and verified that the clean worktree matches its upstream.
+
+- `dd970825` stages the pinned Python fixtures required by the two benchmark selector tests. A runner control exercises the real startup dry-run.
+- `145f92c9` applies Rust’s `Path` rules to `env.PATH` mutation.
+- `c70dc65d` preserves the runtime target when a typed proc is erased to `Proc`.
+
+**Proof commands and results**
+
+```zsh
+export TMPDIR="$PWD/.work/tmp"
+export ZIG_LOCAL_CACHE_DIR=/Users/josh/repos/big-pile-of-zig/.zig-cache
+oracle=/Users/josh/.xsh-z2-2c92eebef
+ref="$oracle/target/aarch64-apple-darwin/verification/xsh"
+parity=(/Users/josh/.local/bin/python3 -I scripts/zxsh-parity.py --reference "$ref")
+
+(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-217-build)
+# Exit 0. Installed zxsh and zxsht.
+
+"${parity[@]}" --self-test
+# Exit 0. All 100 controls produced their expected verdicts.
+
+case_args=()
+for id in $(awk -F '\t' '$1 ~ /^local\/(bpoz217-|env-path-)/ || $1 ~ /^local\/(closed-callable-result-proc|closed-callable-result-return|callable-optional-pure|indexed-closed-callables|bpoz206-erased-pure|bpoz206-erased-pure-default)$/ { print $1 }' apps/zxsh/parity/selection.tsv); do
+  case_args+=(--case "$id")
+done
+"${parity[@]}" --candidate .work/bpoz-217-build/bin/zxsh "${case_args[@]}"
+# Exit 0. 24 of 24 matched, 0 differ, 0 invalid.
+
+"${parity[@]}" --native .work/bpoz-217-build/bin/zxsht \
+  --native-only dev/tests/test-bench.xsh \
+  --native-only tests/xsh/operand-order-control-oracles.xsh \
+  --native-only tests/xsh/stdlib/path_sinks_argv.xsh
+# Exit 1 for ratchet gains. 10 passed, 3 unsupported, 0 differ,
+# 0 rejected, 0 missing, 0 extra, 0 spurious. 0 lost, 9 new.
+
+(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-217-build --summary all)
+# Exit 0. 480/480 tests passed.
+
+./zig build check lint
+# Exit 0. check: static gate passed.
+
+standards select --base 46a7e119
+git diff --check 46a7e119 HEAD
+git push -u origin campaign/bpoz-217
+# Each exited 0.
+```
+
+The three remaining refusals are in `tests/xsh/operand-order-control-oracles.xsh`: `this dynamic module signature` (BPOZ-147), `this statement in a try block` (BPOZ-176), and `this stream yield` (BPOZ-125). The integrator owns the full gate and ratchet update.
+
+ACCEPTANCE: met

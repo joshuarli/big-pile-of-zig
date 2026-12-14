@@ -1,0 +1,111 @@
+unmeasured tests/fixtures/runtime/exported-effect-union.xsh: imports a module its Rust test writes in memory
+unmeasured tests/fixtures/runtime/guarded-correspondence.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+unmeasured tests/fixtures/runtime/guarded-requirements-forwarding.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+unmeasured tests/fixtures/runtime/guarded-requirements-local-forwarding.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+unmeasured tests/fixtures/runtime/guarded-requirements-preload.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+unmeasured tests/fixtures/runtime/guarded-requirements-render.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+FAIL check core/cpio.xsh
+  termination exit 0 != exit 2
+  stderr differs:
+  --- reference
+  xsht check: 1 file in _s (thread time by stage: discover _s, load _s, check _s, lower _s)
+  --- candidate
+  err[check.pattern-type]: constructor patterns require a Result value
+    <cwd>/core/cpio.xsh:1775:18
+        if result is Err(_) and opts.make_dirs {
+                     ^^^^^^ constructor patterns require a Result value
+  
+  err[check.pattern-type]: constructor patterns require a Result value
+    <cwd>/core/cpio.xsh:1781:7
+          Ok(_) => {}
+          ^^^^^ constructor patterns require a Result value
+  
+  err[check.pattern-type]: constructor patterns require a Result value
+    <cwd>/core/cpio.xsh:1782:7
+          Err(failure) => {
+          ^^^^^^^^^^^^ constructor patterns require a Result value
+  
+  err[check.unresolved-name]: unresolved name `failure`
+    <cwd>/core/cpio.xsh:1783:25
+            guard gnu.errno(failure) == 17 else {
+                            ^^^^^^^ unresolved name
+  
+  err[check.unresolved-name]: unresolved name `failure`
+    <cwd>/core/cpio.xsh:1784:68
+              return {name: name, st: call_error(state, "mkdir", name, failure)}
+                                                                       ^^^^^^^ unresolved name
+  
+  err[check.pattern-type]: constructor patterns require a Result value
+    <cwd>/core/cpio.xsh:1922:16
+        if made is Err(_) and opts.make_dirs {
+                   ^^^^^^ constructor patterns require a Result value
+  
+  err[check.pattern-type]: constructor patterns require a Result value
+    <cwd>/core/cpio.xsh:1928:7
+          Ok(_) => {}
+          ^^^^^ constructor patterns require a Result value
+  
+  err[check.pattern-type]: constructor patterns require a Result value
+    <cwd>/core/cpio.xsh:1929:7
+          Err(failure) => { return call_error(state, "open", name, failure) }
+          ^^^^^^^^^^^^ constructor patterns require a Result value
+  
+  err[check.unresolved-name]: unresolved name `failure`
+    <cwd>/core/cpio.xsh:1929:64
+          Err(failure) => { return call_error(state, "open", name, failure) }
+                                                                   ^^^^^^^ unresolved name
+  
+  err[check.pattern-type]: constructor patterns require a Result value
+    <cwd>/core/cpio.xsh:2022:18
+        if result is Err(_) and opts.make_dirs {
+                     ^^^^^^ constructor patterns require a Result value
+  
+  err[check.pattern-type]: constructor patterns require a Result value
+    <cwd>/core/cpio.xsh:2028:7
+          Ok(_) => {
+          ^^^^^ constructor patterns require a Result value
+  
+  err[check.pattern-type]: constructor patterns require a Result value
+    <cwd>/core/cpio.xsh:2031:7
+          Err(failure) => { state = call_error(state, "open", waiting.name, failure) }
+          ^^^^^^^^^^^^ constructor patterns require a Result value
+  
+  err[check.unresolved-name]: unresolved name `failure`
+    <cwd>/core/cpio.xsh:2031:73
+          Err(failure) => { state = call_error(state, "open", waiting.name, failure) }
+                                                                            ^^^^^^^ unresolved name
+  
+  err[check.effect-violation]: path operation requires the `error` effect
+    <cwd>/core/cpio.xsh:1774:18
+        var result = file.mkdir(parents: false)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^ path operation requires the `error` effect
+  
+  err[check.effect-violation]: path operation requires the `error` effect
+    <cwd>/core/cpio.xsh:1778:16
+          result = file.mkdir(parents: false)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^ path operation requires the `error` effect
+  
+  err[check.effect-violation]: path operation requires the `error` effect
+    <cwd>/core/cpio.xsh:1921:16
+        var made = file.write(b"", 0)
+                   ^^^^^^^^^^^^^^^^^^ path operation requires the `error` effect
+  
+  err[check.effect-violation]: path operation requires the `error` effect
+    <cwd>/core/cpio.xsh:1925:14
+          made = file.write(b"", 0)
+                 ^^^^^^^^^^^^^^^^^^ path operation requires the `error` effect
+  
+  err[check.effect-violation]: path operation requires the `error` effect
+    <cwd>/core/cpio.xsh:2021:18
+        var result = file.write(b"", 384)
+                     ^^^^^^^^^^^^^^^^^^^^ path operation requires the `error` effect
+  
+  err[check.effect-violation]: path operation requires the `error` effect
+    <cwd>/core/cpio.xsh:2025:16
+          result = file.write(b"", 384)
+                   ^^^^^^^^^^^^^^^^^^^^ path operation requires the `error` effect
+  xsht check: 1 file in _s (thread time by stage: discover _s, load _s, check _s)
+  
+zxsh-parity: sweep of 1569 XSH files at 2c92eebef38921a7177569b86d12e3c5a4bd7936: 315 executed and matched, 93 rejected as the reference rejects them, 745 native test files matched as scripts (no test body runs), 410 refused as unsupported, 1 divergent, 0 invalid, 6 unmeasured; of 387 core commands and libraries, 160 check as the reference checks them and 226 are refused as unsupported
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261212T031402Z-sweep-74254.json
+exit=1

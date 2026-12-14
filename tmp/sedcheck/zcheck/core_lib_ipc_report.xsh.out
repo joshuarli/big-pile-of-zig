@@ -1,0 +1,10 @@
+err[zxsh.unsupported]: `tui.cell_width` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/ipc_report.xsh:194:18
+      if first and tui.cell_width("x" + character) == 1 { leading_zero = true }
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_width` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/ipc_report.xsh:200:3
+    tui.cell_width(measured) + extra - (if leading_zero and !measured.is_empty() { 1 } else { 0 })
+    ^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.04s (thread time by stage: discover 0.00s, load 0.00s, check 0.04s)

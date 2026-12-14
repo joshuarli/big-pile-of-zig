@@ -1,0 +1,62 @@
+thread 19135001 panic: reached unreachable code
+/Users/josh/repos/big-pile-of-zig/.work/toolchain/darwin-arm64-de95c09fc7219f07bd263d99cd4090c29b95c9f141dede6426989949e6a9618d/lib/zig/std/debug.zig:442:14: 0x1011b1313 in assert (zxsh)
+    if (!ok) unreachable; // assertion failure
+             ^
+/Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:211:21: 0x1019de35b in irType (zxsh)
+    std.debug.assert(t != .poison);
+                    ^
+/Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:2323:22: 0x1019d4ddb in typeOf (zxsh)
+        return irType(ty);
+                     ^
+/Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:4251:93: 0x1018ef803 in exprValue (zxsh)
+                const source_type = self.facts.uint_list_inputs.get(e.id) orelse self.typeOf(e);
+                                                                                            ^
+/Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:3430:80: 0x1018d0a4f in expr (zxsh)
+        if (!self.facts.result_conditions.contains(e.id)) return self.exprValue(e);
+                                                                               ^
+/Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:3303:61: 0x10198aeb3 in commandOperands (zxsh)
+        const accept = if (cmd.accept) |codes| try self.expr(codes) else null;
+                                                            ^
+/Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:5053:64: 0x10190ea17 in exprValue (zxsh)
+                    .run => |segments| try self.commandOperands(segments[0].command),
+                                                               ^
+/Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:3430:80: 0x1018d0a4f in expr (zxsh)
+        if (!self.facts.result_conditions.contains(e.id)) return self.exprValue(e);
+                                                                               ^
+/Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:5124:48: 0x101911c8b in exprValue (zxsh)
+                    const value = try self.expr(inner);
+                                               ^
+/Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:3430:80: 0x1018d0a4f in expr (zxsh)
+        if (!self.facts.result_conditions.contains(e.id)) return self.exprValue(e);
+                                                                               ^
+/Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:2652:42: 0x10192b723 in stmt (zxsh)
+                var value = try self.expr(l.value);
+                                         ^
+/Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:438:26: 0x1019e4157 in lowerEntry (zxsh)
+            try self.stmt(s);
+                         ^
+/Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:37:21: 0x1018ca4d3 in lower (zxsh)
+    try l.lowerEntry(top.items, if (entry.len != 0) entry[0] else null);
+                    ^
+/Users/josh/repos/big-pile-of-zig/apps/zxsh/src/zxsh.zig:175:32: 0x10185c3a3 in prepareLoaded (zxsh)
+    const lowered = lower.lower(arena, source, modules, loaded.order, &facts, &diags, purpose == .module) catch |err| switch (err) {
+                               ^
+/Users/josh/repos/big-pile-of-zig/apps/zxsh/src/zxsh.zig:76:61: 0x101e260f3 in prepareScript (zxsh)
+        .loaded => |loaded| .{ .prepared = try prepareLoaded(arena, loaded, purpose) },
+                                                            ^
+/Users/josh/repos/big-pile-of-zig/apps/zxsh/src/zxsh.zig:252:35: 0x1012c203b in runScript (zxsh)
+    const prepared = prepareScript(options.arena, options.io, options.env, options.path, text, .run) catch |err| switch (err) {
+                                  ^
+/Users/josh/repos/big-pile-of-zig/apps/zxsh/src/main.zig:90:26: 0x1012c4ecf in run (zxsh)
+    return zxsh.runScript(.{
+                         ^
+/Users/josh/repos/big-pile-of-zig/apps/zxsh/src/cli_main.zig:21:17: 0x1012bdd1f in run__func_848 (zxsh)
+    return entry(init.args, &env, gpa);
+                ^
+/Users/josh/repos/big-pile-of-zig/apps/zxsh/src/main.zig:30:39: 0x1012bde0f in main (zxsh)
+    return @import("cli_main.zig").run(init, run);
+                                      ^
+/Users/josh/repos/big-pile-of-zig/.work/toolchain/darwin-arm64-de95c09fc7219f07bd263d99cd4090c29b95c9f141dede6426989949e6a9618d/lib/zig/std/start.zig:789:88: 0x1012be0f7 in callMain (zxsh)
+    if (fn_info.param_types[0].? == std.process.Init.Minimal) return wrapMain(root.main(.{
+                                                                                       ^
+???:?:?: 0x18d3bcd7b in start (/usr/lib/dyld)

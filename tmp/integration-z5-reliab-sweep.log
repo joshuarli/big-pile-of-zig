@@ -1,0 +1,8 @@
+unmeasured tests/fixtures/runtime/exported-effect-union.xsh: imports a module its Rust test writes in memory
+unmeasured tests/fixtures/runtime/guarded-correspondence.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+unmeasured tests/fixtures/runtime/guarded-requirements-forwarding.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+unmeasured tests/fixtures/runtime/guarded-requirements-local-forwarding.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+unmeasured tests/fixtures/runtime/guarded-requirements-preload.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+unmeasured tests/fixtures/runtime/guarded-requirements-render.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+zxsh-parity: sweep of 1569 XSH files at 2c92eebef38921a7177569b86d12e3c5a4bd7936: 325 executed and matched, 93 rejected as the reference rejects them, 790 native test files matched as scripts (no test body runs), 355 refused as unsupported, 0 divergent, 0 invalid, 6 unmeasured; of 387 core commands and libraries, 184 check as the reference checks them and 203 are refused as unsupported
+zxsh-parity: qualifying run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261213T122801Z-sweep-54525.json

@@ -1,0 +1,50 @@
+{
+ "run": "20261204T175558Z-selection-22755",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "700cc63bf737d84eff3137ef2a3f84d8fca943c4",
+  "dirty": true
+ },
+ "target": "389b6ab570f1ac8dd39645d4c909af0413895908",
+ "case_set": "50f5571e5eaf713c6afe16695bad4d044682650f3c79bb89548f53301392af43 restricted to local/module-dynamic-callable-contract-value,local/module-dynamic-callable-contract-value-mismatch,local/module-dynamic-callable-contract-value-renamed",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "bd667c0ddf9be32956800fb96b6463c6e806b40700f98a3a5e751435ce19001c",
+  "provenance": {
+   "revision": "389b6ab570f1ac8dd39645d4c909af0413895908",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/apps/zxsh/zig-out/bin/zxsh",
+  "sha256": "4aa7a8ad821c517be2f1bdce90be96e9c5f26ded425a28fe3991d32b1efdaf3c"
+ },
+ "counts": {
+  "match": 3,
+  "differ": 0,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/module-dynamic-callable-contract-value",
+   "verdict": "match"
+  },
+  {
+   "id": "local/module-dynamic-callable-contract-value-mismatch",
+   "verdict": "match"
+  },
+  {
+   "id": "local/module-dynamic-callable-contract-value-renamed",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-04T17:55:59.471748+00:00"
+}

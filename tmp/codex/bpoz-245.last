@@ -1,0 +1,57 @@
+BPOZ-245 lane report (branch campaign/bpoz-245, base 691a8fd8)
+
+Commits
+- 6e0dbf2f feat(zxsh): bind ssh.connect sessions to libs/ssh
+- 38096ef8 test(zxsh): run the SSH witness ids against loopback sshd
+Pushed with: git push -u origin campaign/bpoz-245 (exit 0, new branch).
+
+What changed
+- apps/zxsh/src/host_ssh.zig (new). Builds the SshError family (22 variants, with message and certainty fields) and the ssh.Certainty builtin enum (wire names not-submitted and submitted). Option admission follows XSH's order and wording. known_hosts is read and validated line by line at admission. Unit tests are included and run through tests.zig.
+- apps/zxsh/src/ssh_client.zig (new). The blocking I/O driver:
+  - getaddrinfo, then a nonblocking connect checked with poll and SO_ERROR.
+  - The libs/ssh SshzClient event loop, with Rust's kex and cipher offers, strict kex, and pin or known_hosts trust (mismatch, unknown, revoked).
+  - Key-file admission checks, then publickey authentication.
+  - Deadlines: timeout_ms bounds peer silence; max(timeout_ms, 30 s) bounds the whole connect.
+  - NotReady from getNextEvent is treated as "wait and retry", as libs/ssh/test/openssh_peer.zig does.
+- host.zig, check.zig, verify.zig, eval.zig, types.zig, build: add ssh.connect, connect_all, info, close and certainty, plus the opaque SshSession resource. Releasing it through with, refcount or close destroys the connection. ssh.exec is left unbound for BPOZ-250.
+- General fixes these files needed:
+  - check.zig: `?` on a typed SshError Result from a module method now unwraps it.
+  - check.zig: `with` over SshSession needs the fs effect, as Rust requires.
+  - check.zig and lower.zig: a `??` handler block that returns or fails now diverges instead of being typed Unit.
+  - check.zig: the qualified `ssh.Certainty.X` match arm is accepted.
+  - check_resource.zig: tracks SshSession and treats ssh.close as its release, so Rust's use-after-release diagnostic matches.
+- scripts/zxsh-ssh-fixture.sh (new). Runs two loopback /usr/sbin/sshd instances as the current user. It exports the same XINFRA_FIXTURE_* variables as Rust's docker fixture, then runs COMMAND. No image pull or remote host is involved. It passes shellcheck --shell=sh --enable=check-extra-masked-returns and runs under dash. On SIGTERM it cleans up and dies by the signal (exit 143), leaving no sshd processes or scratch behind.
+- Paired cases: apps/zxsh/parity/cases/bpoz245/*.xsh, with 12 rows in selection.tsv: connect-options, certainty, forged-close, forged-let, session-display, session-field, pure-connect, with-needs-fs, use-after-close, refused, known-hosts, diverging-fallback.
+- apps/zxsh/compat/progress/Z4.witnesses.txt: added ssh_pinned_connect_succeeds and ssh_info_reports_the_authenticated_host_and_algorithms. Each lists XINFRA_FIXTURE_A_HOST, A_PORT, USER, KEY and A_HOST_KEY. The header now reads 39 ids.
+
+Proof
+- Build: cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-245-build. Exit 0.
+- Paired cases, each run alone as python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-245-build/bin/zxsh --case local/bpoz245-<name>. All 12 exit 0, each reporting "1 of 1 case(s) matched; 0 differ, 0 invalid".
+- App tests: cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-245-build --summary all. Exit 0, "492/492 tests passed".
+- ./zig build check lint: exit 0, "check: static gate passed".
+- Witnesses: scripts/zxsh-ssh-fixture.sh exec python3 -I scripts/zxsh-parity.py --native .work/bpoz-245-build/bin/zxsht --witnesses Z4. Exit 1, "Z4 witnesses: 16 of 39 ids match". All 8 SSH witnesses match except ssh_certainty_field_and_accessor_agree, which zxsh refuses as unsupported `match`. The other 22 non-matching ids are DNS mocks, net and sqlite, owned by other lanes.
+- The 18 ids of tests/xsh/ssh-connect.xsh and ssh-session.xsh were run with zxsht test --exact-id from /Users/josh/.xsh-z2-2c92eebef:
+  - Before: 0 match (no fixture).
+  - After, without the fixture: 5 pass and match Rust. These are 3 certainty ids and 2 session opacity ids. pinned_connect and info_reports skip in both, as Rust does.
+  - After, under the fixture: 7 pass and match Rust (those 5, plus pinned_connect and info_reports). Rust xsht passes 16 of 18 under the fixture.
+- Extra fixture probes compared zxsh with Rust xsh and gave identical output. They covered:
+  - info fields (mlkem768x25519-sha256, ssh-ed25519, aes128-gcm@openssh.com both ways);
+  - pin mismatch, auth rejection (methods=publickey partial=false), 1 ms timeout and encrypted key;
+  - known_hosts unknown key, close twice, info after close, and scope release through return-from-with;
+  - connect_all ordering and the jobs bound.
+
+Left open (owned elsewhere)
+- BPOZ-251: `is Err(.Variant {..})` patterns. This blocks ssh_changed_pin_is_rejected, ssh_scope_releases_session, ssh_known_hosts_refuses_unknown_changed_and_revoked_keys, ssh_connect_requires_exactly_one_trust_and_identity, ssh_return_from_a_with_body_releases_the_session and ssh_connect_all_opens_hosts_in_parallel_and_hands_them_to_the_caller. Their runtime behaviour matches in probes.
+- BPOZ-237: result `match` with an `as` binding. Blocks ssh_certainty_field_and_accessor_agree.
+- BPOZ-250: ssh.exec. Blocks ssh_session_survives_a_proc_return, ssh_known_hosts_trusts_a_listed_endpoint, ssh_session_is_not_json_and_leaves_no_token_in_values and ssh_session_passed_to_a_worker_still_works (which also needs `match`).
+- Agent identities (ssh-agent) report a Key error. Rust's fixture ids do not use them.
+- connect_all runs its targets one after another instead of on parallel threads. Only timing differs.
+- Not yet matching Rust; no owner checked:
+  - `??` with a handler block on an SshError Result is still refused ("an operator on a typed error or Result").
+  - `ssh.Certainty.X` used as a value gives unresolved-name where Rust gives check.module-member.
+  - A list of records with differing shapes passed to connect_all is refused.
+- Rust behaviour on this machine:
+  - Under the local fixture, Rust's connect_all test fails because both servers share the local hostname. That test expects two distinct container hostnames.
+  - Rust requires the fs effect for any `with`, including over SshSession; zxsh matches this.
+
+ACCEPTANCE: not met

@@ -1,0 +1,37 @@
+BPOZ-234 lane b (test-gnu-fold.xsh, test-tty.xsh, test-uu-tty.xsh): done. All three files now match every recorded outcome.
+
+Commits on campaign/bpoz-234b (base f76725ca, pushed):
+- 86cbe549 fix(zxsh): support unix.tty and unix.tty_attrs for the tty applet
+- 216cd572 perf(zxsh): remember legacy regex outcomes for short inputs
+
+Causes:
+1. tty and uu-tty: core/tty.xsh calls unix.tty_attrs(0) and unix.tty(). zxsh refused both, so every applet run exited 2 with zxsh.unsupported. The SIGPIPE tests reported "differ" rather than "unsupported" because that diagnostic went to the redirected stderr file, not into the test report. zxsh's SIGPIPE handling was already right; the closed-stdout-sigpipe case shows it. I added both operations. unix.tty_attrs returns Rust's UnixTtyAttrs record or the errno; unix.tty uses ttyname_r on stdin.
+2. Once those worked, tty.xsh crashed zxsh during lowering (lower.zig result_matches .? was null, SIGABRT). The trigger is a proc whose last statement is a Result match whose arms call a Unit proc or exit. The checker records it as a value form, but the proc returns Unit. Fix: lower the value form and discard it when the return is Unit.
+3. gnu-fold was rejected by timeout, not by a crash or a bad event stream. The receipt shows candidate_wall_seconds 120.01 against reference 22.7 s, and Rust under 60 s means no retry. The hot spot was regex_literal.matchesLegacy, which reparses the large ZERO and WIDE class literals on every per-character call. Fix: each evaluator remembers legacy outcomes per (pattern, input of up to 8 bytes), at most 4096 pairs. The matcher is pure, so results do not change. Fold on zero-width input went from 31 s to 7.8 s with identical output (Rust 3.8 s). The whole file went from 53 s (Rust 9 s) to 36 s (Rust 17 s), with load around 20 on this host.
+
+Proof (worktree /Users/josh/repos/big-pile-of-zig/.work/wt/bpoz-234b, build .work/bpoz-234b-build):
+- python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-234b-build/bin/zxsh --case local/bpoz234b-tty-attrs --case local/bpoz234b-closed-stdout-sigpipe --case local/bpoz234b-unit-call-match-tail --case local/bpoz234b-repeated-class-matches -> exit 0, "4 of 4 case(s) matched; 0 differ, 0 invalid". Before the fix, tty-attrs and unit-call-match-tail failed (zxsh.unsupported, and the lowering panic).
+- python3 -I scripts/zxsh-parity.py --native .work/bpoz-234b-build/bin/zxsht --native-only core/tests/<file> -> exit 1 for each file, only because the matches are new ids not in the ratchet baseline ("0 lost"). Per file:
+  - test-gnu-fold.xsh: "8 passed as recorded, 1 skipped as recorded, 0 differ, 0 in rejected files"
+  - test-tty.xsh: "4 passed as recorded, 1 skipped as recorded, 0 differ"
+  - test-uu-tty.xsh: "10 passed as recorded, 0 differ"
+- (cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-234b-build --summary all) -> exit 0, "12/12 steps succeeded; 481/481 tests passed"
+- ./zig build check lint -> exit 0
+- python3 -I scripts/zxsh-parity.py --self-test -> exit 0, "all 105 controls produced their expected verdicts"
+- An aarch64-linux-musl cross-build of zxsh and zxsht succeeds.
+- Outside the runner, on a pty (python os.openpty), zxsh and Rust print the same tty_attrs record and tty() name.
+
+New paired cases (rows added to apps/zxsh/parity/selection.tsv):
+- apps/zxsh/parity/cases/bpoz234b/tty-attrs.xsh
+- apps/zxsh/parity/cases/bpoz234b/closed-stdout-sigpipe.xsh
+- apps/zxsh/parity/cases/bpoz234b/unit-call-match-tail.xsh
+- apps/zxsh/parity/cases/bpoz234b/repeated-class-matches.xsh
+
+Left open:
+- The ratchet is not updated (the integrator records it): 24 new ids from these three files.
+- The type name UnixTtyAttrs (and Rust's other standard record type names) is still refused with "this type". The README says so. tty.xsh does not use it.
+- The paired runner has no pty, so the success path of tty_attrs and tty is shown only by the manual pty check above.
+- Under load, fold depends on Debug interpreter speed. zxsh is still about 2x Rust on this file, and the nul and characters runs are pure interpreter overhead. Margin under the 120 s watchdog is now about 2x at the load the gate saw.
+- The memo hunk in eval.zig regexSearch sits next to code the regex lane may touch. It is a small hunk.
+
+ACCEPTANCE: met

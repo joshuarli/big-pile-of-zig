@@ -1,0 +1,269 @@
++++
+name = "error-model"
+summary = "Errors are part of the contract: classified by what callers distinguish, carrying structured causes and retryability, converted to text and exit codes at one boundary, with cancellation kept distinct from failure."
+
+[[trigger]]
+paths = ["*", "!*.md", "!*.txt", "!*.rst", "!*.json", "!*.jsonl", "!*.log", "!*.csv", "!*.tsv", "!*.svg", "!*.snap", "!*.lock"]
+content = ['\bclass\s+\w*(Error|Exception)\b', '\benum\s+\w*Error\b', '\bimpl\b.*\b(Error|Display)\s+for\b', '\bthiserror\b', '\b(sys\.exit|process\.exit(Code)?|std::process::exit|os\.Exit)\b', '\bexit\s+[0-9]+\b', '\b(retry|retries|backoff)\b', '\berror\s*\{', '\bthrows\(']
+
+[examples]
+match = [{ path = "src/error.rs", text = "#[derive(Debug, thiserror::Error)]\npub enum ParseError {}\n" }, { path = "tools/x.py", text = "class ConfigError(Exception):\n" }, { path = "bin/run", text = "exit 3\n" }]
+skip = [{ path = "fixtures/data.json", text = "class ConfigError(Exception):\n" }, { path = "src/x.py", text = "return value\n" }, { path = "docs/errors.md", text = "class ConfigError(Exception):\n" }]
++++
+
+# Error Model
+
+An error is part of the program's contract, not a string on the unhappy path.
+
+## Code
+
+- **Classify only the failures that matter here** (invalid input, invalid configuration, missing resource, permission, dependency failure, transient, timeout, cancellation, conflict, corrupt state, invariant violation). A category no caller distinguishes does not earn a variant.
+- **User and environment failures return errors; they never panic.** A violated internal invariant stays distinguishable (assert or panic); strengthen the type first (`make-invalid-states-unrepresentable`), and assert only what the type cannot express. Do not disguise it as a recoverable error, and do not turn a bug into a vague runtime error.
+- **Keep the structured cause:** category, source, path or resource, status. Render text once, at the presentation boundary.
+- **Add context once, where meaning changes.** Do not repeat the same wording at every layer. Translate a dependency's error at the boundary and keep its source.
+- **Retryability is structure, never message text.** Retry policy lives apart from presentation.
+- **Cancellation is not failure.** Callers can skip noisy diagnostics and wrongful retries.
+- **Batch work has a stated contract** in its type: all-or-nothing, partial result plus errors, stop at first, or best effort. Never silently drop a success or a failure.
+- **One boundary converts errors** to stderr, exit codes, HTTP statuses, or telemetry. Deep code never calls `exit()` or formats the final diagnostic.
+- **Deaths have a status contract.** A signal-terminated process reports signal death (128+signal to a shell); handler and exit rules live in `lifecycle-concurrency`. State which signals terminate gracefully and prove it by killing the process mid-operation.
+- **Every ignored error has a reason** (cleanup, flush, close, rollback, logging).
+
+**The test:** can a caller decide between retry, report, and abort from the error's type alone, without reading its text?
+
+Test category, context, retryability, exit or status mapping, cleanup, and partial completion. Do not assert full message strings unless the text is a compatibility contract. Keep observable exit behavior unless the request changes it.
+
+**Report:** the failure categories and boundaries you set, and any change to exit or status behavior.
++++
+name = "lifecycle-concurrency"
+summary = "Whatever code starts has an owner that ends it: structured cleanup, owned tasks, bounded queues and retries, cancellation that reaches children, terminal restoration, and the signal policy for graceful shutdown and signal death."
+
+[[trigger]]
+paths = ["*", "!*.md", "!*.txt", "!*.rst", "!*.json", "!*.jsonl", "!*.log", "!*.csv", "!*.tsv", "!*.svg", "!*.snap", "!*.lock"]
+content = ['\b(spawn|spawn_blocking|thread::|threading\.|Thread\(|Task\.detached|TaskGroup|create_task|gather|Promise\.(all|race|allSettled|any)|new Worker|go\s+func)\b', '\b(subprocess\.|Popen|child_process|Command::new|std\.process\.Child)', '\b(Mutex|RwLock|Semaphore|Condvar|mpsc|channel|Queue)\b', '\b(signal\.signal|sigaction|SIG(INT|TERM|HUP|QUIT|CHLD))\b', '\btrap\b.*\b(INT|TERM|HUP|EXIT)\b', '\b(retry|retries|backoff)\b', '\b(enable_raw_mode|tcsetattr|termios|alternate.?screen)\b']
+
+[examples]
+match = [{ path = "src/worker.rs", text = "let handle = tokio::spawn(job);\n" }, { path = "tools/run.py", text = "proc = subprocess.Popen(argv)\n" }, { path = "bin/svc", text = "trap cleanup INT TERM\n" }]
+skip = [{ path = "fixtures/data.json", text = "proc = subprocess.Popen(argv)\n" }, { path = "src/math.rs", text = "fn add(a: u32, b: u32) -> u32 { a + b }\n" }, { path = "docs/threads.md", text = "tokio::spawn\n" }]
++++
+
+# Lifecycle and Concurrency
+
+If code acquires or starts something, who ends it must be as explicit as who began it.
+
+## Code
+
+- **One owner releases.** Use structured ownership (RAII, scopes). Cleanup must not depend on the happy-path epilogue or on process exit.
+- **Partial initialization unwinds.** A failure at step N cleans up steps 1 to N-1, and nothing is visible before it is valid.
+- **Cleanup errors never mask the primary error.** Report them.
+- **Updates go through a temp artifact and an atomic replace** (details in `os-boundaries`), cleaned up on failure.
+- **Every task has an owner** that starts it, holds its handle, stops it, and observes its failure. No spawn-and-forget.
+- **Every queue has a capacity and a full-queue policy:** block, reject, drop, or spill. An unbounded queue is a deferred out-of-memory failure. Backpressure should be a decision, not an accident.
+- **Cancellation reaches what the owner started:** child processes, temp files, transactions, queued work. Shutdown states whether it drains or aborts, and orders its steps: stop accepting, drain or abort, flush, close, release.
+- **Terminal state has an owner that restores it on every exit.** Raw mode, alternate screen, mouse reporting, bracketed paste, and cursor visibility are acquired resources: pair every enable with a disable that runs on normal exit, error return, panic, and fatal signals.
+- **Signals: this standard owns the policy.** Shut down gracefully on TERM, HUP, INT, and QUIT, and install a one-shot async-signal-safe fatal handler (abort, illegal instruction, trap, segfault, bus error, floating-point exception) for crashes. After cleanup, restore the default disposition and re-raise, so the parent sees signal death and fatal signals still dump core. `panic = "abort"` still runs hooks; immediate-abort does not, so the fatal handler is the backstop. Handler mechanics are in `os-boundaries`.
+- **Inherited dispositions are explicit.** Ignored or blocked signals survive `exec`: install a handler for every signal the program must observe, and reset in children before `exec` what they must not inherit.
+- **Locks stay narrow.** No blocking I/O or callbacks under a lock, and a consistent acquisition order.
+- **Retries are bounded:** a maximum or deadline, backoff, jitter where it helps, and explicit retryable categories (`error-model`).
+
+**The test:** if the owner returns early or is cancelled at any line, what keeps running, and what is left on disk or in flight?
+
+Test with signals, channels, and controlled clocks, never sleeps: queue saturation, cancellation, shutdown, worker failure, duplicate submission, cleanup on each early return, and signal death mid-operation with the terminal (or other shared state) verified usable afterward.
+
+**Report:** who owns what and how it ends, the cancellation and shutdown policy, and the bounds you set.
++++
+name = "portability"
+summary = "Shared scripts and code run unchanged on every host that runs them, macOS, Alpine's BusyBox and musl, and glibc runners: POSIX tools and options plus a short verified list, no BSD-only or GNU-only commands or flags, and no single-platform paths or APIs outside platform-specific locations."
+
+[[trigger]]
+paths = ["*.sh", "*.bash", "Makefile", "GNUmakefile", "*.mk", "!darwin/", "!macos/", "!linux/", "!alpine/", "!*_darwin.*", "!*_macos.*", "!*_linux.*", "!*-macos", "!*-linux"]
+
+[[trigger]]
+paths = ["*", "!*.md", "!*.txt", "!darwin/", "!macos/", "!linux/", "!alpine/", "!*_darwin.*", "!*_macos.*", "!*_linux.*", "!*-macos", "!*-linux"]
+shebang = ['^#!\s*\S*/(env\s+(-S\s+)?)?(sh|bash|dash|ash|ksh|zsh)\b']
+
+[[trigger]]
+paths = ["*.py", "*.rs", "*.zig", "*.go", "*.ts", "*.mts", "*.js", "*.mjs", "*.swift", "!darwin/", "!macos/", "!linux/", "!alpine/", "!*_darwin.*", "!*_macos.*", "!*_linux.*", "!*-macos", "!*-linux"]
+content = ['/proc/', '/sys/(class|fs|devices|kernel)', '/dev/shm', '\b(sched_getaffinity|posix_fadvise|epoll|kqueue|inotify|FSEvents)\b', '\b(sysctl|launchctl|systemctl|rc-service|apk\s+add|brew\s+install|pbcopy|pbpaste|xdg-open)\b', '/opt/homebrew|/usr/local/(bin|opt|Cellar)', '\b(shasum|md5sum|nproc|flock|gsed|gstat)\b', '"(stat|sed|date|readlink)",\s*"-[a-zA-Z]']
+
+[examples]
+match = [
+  "tools/sync/bootstrap.sh",
+  "pkg/Makefile",
+  { path = "dotfiles/base/.local/bin/encode", text = "#!/bin/sh\nset -eu\n" },
+  { path = "tools/cpu.py", text = "cpus = len(os.sched_getaffinity(0))\n" },
+  { path = "src/hash.rs", text = "Command::new(\"shasum\").arg(\"-a\").arg(\"256\")\n" },
+]
+skip = [
+  "host/macos/setup.sh",
+  "README.md",
+  { path = "dotfiles/linux/.local/bin/setup-mold", text = "#!/bin/sh\n" },
+  { path = "dotfiles/darwin/.local/bin/clip", text = "#!/bin/sh\npbcopy\n" },
+  { path = "host/alpine/provision.py", text = "open('/proc/cmdline')\n" },
+  { path = "src/watch_linux.rs", text = "inotify_init1(0)\n" },
+  { path = "bin/report", text = "#!/usr/bin/env python3\n" },
+]
++++
+
+# Portability
+
+Shared code runs on every host that runs it: macOS (BSD userland), Alpine (BusyBox and musl), and glibc hosts such as hosted Ubuntu runners (GNU coreutils). The `platform` standard owns which platforms are supported; a glibc host only runs scripts and static musl binaries. Write to their lowest common denominator. A command or flag that exists on only one of them is a bug in shared code, even when it works on the machine you tested on; some differences do not fail but silently do the wrong thing, such as `sed 's/\s/_/'`, which matches nothing on macOS.
+
+Platform-specific code is allowed where its location says so: a directory named `darwin`, `macos`, `linux`, or `alpine`; a file named `*_linux.*`, `*_darwin.*`, `*_macos.*`, `*-linux`, or `*-macos`; and Dockerfiles, container-only scripts, and CI steps pinned to one runner OS. Rust, Zig, Go, and Swift platform code behind `cfg`, `builtin.os`, or build tags follows the `os-boundaries` standard, which owns how supported targets and per-OS mechanisms are declared; the supported set is the one `platform` names.
+
+## Code
+
+### Shell commands
+
+- Use POSIX utilities with POSIX options (the [POSIX.1-2024 utilities](https://pubs.opengroup.org/onlinepubs/9799919799/idx/utilities.html)), plus only these widely shared extensions: `sha256sum FILE` and `sha256sum -c FILE` (discard the output instead of `--status` or `-s`); `mktemp` and `mktemp -d` with an explicit template such as `"$dir/name.XXXXXX"`; `readlink -f` and `realpath`; `timeout SECONDS command`; `base64 -d`; `head -c`; `find -maxdepth`; `grep -E`, `-F`, `-o`, and `-q`; `sed -E`; `tar -C DIR -xzf`; `install -m`; `cp -a`; `ln -sfn`; `xargs -r`; `getconf _NPROCESSORS_ONLN`.
+- Anything else must be verified on macOS, GNU, and BusyBox before use, or moved into a standard-library Python script. Do not detect the platform and switch between two single-platform spellings when one portable spelling or a Python script exists.
+- These are not allowed in shared code, with the portable replacement:
+
+| Instead of | Use |
+| --- | --- |
+| `shasum`, `md5`, `md5sum`, `openssl dgst` for checksums | `sha256sum` |
+| `stat -c` or `stat -f` | `wc -c < FILE` for size (strip the padding macOS adds), `find FILE -newer REF` for time order, Python for owners, modes, and times |
+| `sed -i` (GNU and BSD spell it differently) | write to a temp file in the same directory, then `mv` |
+| GNU regex escapes `\s`, `\w`, `\+`, `\?`, `\|` in `sed` or `grep` | `[[:space:]]`, `[[:alnum:]_]`, and `-E` with `+`, `?`, `\|` written as `|` |
+| `grep -P` | `grep -E`, or Python |
+| `date -d`, `date -j`, `date -v`, `date +%N` | `date -u +%s` and `date -u +%Y-%m-%dT%H:%M:%SZ`; Python for arithmetic and parsing |
+| `nproc`, `sysctl -n hw.ncpu`, `/proc/cpuinfo` | `getconf _NPROCESSORS_ONLN`, or `os.cpu_count()` |
+| `flock` | a `mkdir` lock directory, or Python `fcntl.flock` |
+| `getopt` | the `getopts` builtin |
+| `find -printf`, `-regextype`, `sort -V`, `du -b`, `readlink -e` or `-m`, `cp --reflink`, `cp -T`, `mv -T`, `ln -r`, `install -D`, `tac`, `tail -r` | POSIX equivalents (`find -exec`, `wc -c`, `mkdir -p` then `install`, `awk` to reverse), or Python |
+| `echo -e`, `echo -n`, `which` | `printf`, `command -v` |
+| GNU-only long options on core tools (`--null-data`, `--parents`, `--no-dereference`) | the short POSIX option, or Python |
+
+- Write `awk` for POSIX awk (macOS ships the one-true-awk): no `gawk` functions such as `gensub`, `strftime`, or `asort`.
+- Strip the leading spaces macOS adds to `wc` output before comparing or doing arithmetic on it.
+
+### Paths and environment
+
+- Never assume `/proc`, `/sys`, `/dev/shm`, or `/run` (Linux), or `/private`, `/Volumes`, or `~/Library` (macOS), in shared code.
+- Never hardcode `/home`, `/Users`, `/opt/homebrew`, or `/usr/local`. Use `$HOME`, `command -v`, and the XDG variables with their documented defaults.
+- Use `$TMPDIR` (or the repository's scratch directory), not a literal `/tmp`; on macOS `/tmp` is a symlink to `/private/tmp`, which breaks path comparisons.
+- A script or test that sets its own `PATH` keeps `/usr/sbin` and `/sbin`: macOS installs `sha256sum` and `md5sum` in `/sbin`, so `PATH=/usr/bin:/bin` hides them.
+- Shebangs are `#!/bin/sh` or `#!/usr/bin/env NAME`. Alpine has no `/bin/bash` by default, and macOS's `/bin/bash` is 3.2.
+- Filenames must not differ only by case, because macOS volumes are case-insensitive by default. Do not rely on a filename's Unicode normalization form.
+- Do not call a platform's service or package manager (`systemctl`, `rc-service`, `launchctl`, `apk`, `brew`) or clipboard and opener tools (`pbcopy`, `xdg-open`) from shared code; put that code in a platform-specific location.
+
+### Language APIs
+
+- Python: use `os.cpu_count()` (or `os.process_cpu_count()` on 3.13+), not `os.sched_getaffinity`; `selectors.DefaultSelector`, not `select.epoll` or `select.kqueue`; skip `os.posix_fadvise` and other APIs the `os` module documents as Linux-only or macOS-only unless a platform branch implements both.
+- Subprocess calls follow the shell rules above: `["shasum", ...]` in Python or `Command::new("stat")` in Rust is as unportable as in a script. Prefer the language's standard library (`hashlib`, `os.stat`, `std::fs::metadata`) over shelling out.
+- Compiled code that needs a per-OS mechanism, such as `inotify` versus FSEvents or `epoll` versus `kqueue`, implements both behind one interface, as `os-boundaries` requires.
+
+### Verify
+
+- Run changed shell scripts under `dash` and, where available, `busybox ash`, in addition to the default `/bin/sh`. Exercise the script on both macOS and Linux; use the repository's container or VM journey (for example `linux-capsule`) when you are on only one of them.
+- When a command or flag is not on the allowed list, show that it works on macOS, GNU, and BusyBox, or replace it.
+
+## Adoption
+
+Apply these only when bringing a whole repository up to this standard with `/standardize`, not at the completion gate.
+
+- Search shared code for each command and flag in the table and replace it. Remove `uname`-based branches that only choose between two single-platform spellings of the same operation.
+- Move genuinely single-platform scripts into a platform-specific location instead of guarding them inline.
+- Add a check that runs the repository's shell tests under `dash` and `busybox ash`, and a Linux run on macOS-developed repositories. Prefer a command-audit lint that rejects the table's commands mechanically; this prose covers what such a lint cannot.
+
+**Report:** commands and flags replaced, scripts moved to platform locations, and hosts or shells each script was verified on.
++++
+name = "zig"
+summary = "Zig makes ownership, errors, bounds and test coverage explicit; lint and benchmark results must prove the intended code ran under the pinned toolchain."
+
+[[trigger]]
+paths = ["*.zig", "*.zon"]
+
+[examples]
+match = ["zig/src/main.zig", "build.zig", "build.zig.zon"]
+skip = ["zig-out/bin/tf", "docs/zig-conformance.md", "src/main.rs"]
++++
+
+# Zig
+
+Naming, redundancy, and doc-comment rules come from the [Zig language reference style guide](https://ziglang.org/documentation/master/#Style-Guide). The safety rules adapt [TigerBeetle's TIGER_STYLE](https://github.com/tigerbeetle/tigerbeetle/blob/main/docs/TIGER_STYLE.md) to ordinary projects: its snake_case function names, zero-dependency policy, static-only allocation, and line quotas do not apply. Repository-level requirements (toolchain pin, dependency hashes, no `zig fmt`, `make test` and `make lint`, known failures, published artifacts) belong to the fleet Zig project standard, `docs/zig-standard.md` in `laputa-systems/stuff`; follow it, and never contradict it here. Neither standard asks for renames of existing code or bans language features such as `@ptrCast`.
+
+The lint and verification guidance also draws on reviewed [ziglint](https://github.com/baskingspot/ziglint/tree/281f71a6c2ea3d1e88c35ffe471813da249d6bc0), [testingx](https://github.com/baskingspot/testingx/tree/572fdeeab652857ba0af03ed2f50ce117a0c66d5), and [utf's comparison protocol](https://github.com/baskingspot/utf/blob/810b70233d9725929dfffd7b49a100384a652994/bench/README.md). These are sources to evaluate, not mandatory dependencies or substitutes for the pinned compiler's contracts.
+
+## Code
+
+### Names
+
+- Types, type aliases, and functions that return `type` use `TitleCase`. Other callables use `camelCase`. Everything else uses `snake_case`, including a namespace: a struct with no fields that is never instantiated.
+- A file with top-level fields is named like a struct (`TitleCase`); other files and every directory use `snake_case`.
+- Acronyms follow the same casing rules, even two-letter ones. An established convention, such as `ENOENT`, takes precedence.
+- Apply these to names you add or already change. Do not rename existing declarations for style.
+- `_result` is an ordinary binding, not a discard. Give a used value a meaningful name; use `_ = value` only when intentionally discarding a non-error value.
+
+### Avoid redundancy
+
+- Keep `Value`, `Data`, `Context`, `Manager`, `State`, `utils`, `misc`, and initials out of type names: they apply to every type and say nothing.
+- Name by the fully qualified path: `json.Value`, not `json.JsonValue`. Repeat a segment only when a more specific name would be wrong.
+- Put a helper at the root of the module that needs it instead of in a `utils` namespace.
+
+### Doc comments
+
+- Omit what the name already says. Repeating information across similar functions is fine; it improves editor help.
+- Write "assume" for an invariant whose violation is unchecked Illegal Behavior, and "assert" for one whose violation is safety-checked.
+- State ownership: who frees a returned slice or struct, which allocator it came from, and how long a borrowed result remains valid. Document invalidation on reset or mutation, allowed input/output overlap, capacity limits and whether failure leaves partial output.
+- Expose a named type or error set when callers need to name it. A deliberately inferred private formatter/result type is valid; do not expand the public API merely to silence an AST linter.
+
+### Errors
+
+- Handle every error. Operating errors (I/O, input, resource limits) travel as error unions; programmer errors are assertions. Never turn an environmental failure into `unreachable`. Discard an error only at a documented best-effort boundary whose contract permits that loss; required writes, permission changes and persistence are not best effort.
+- Give a public function an explicit error set when callers switch on its errors; an inferred `!T` is fine for internal code.
+- Use `try` for unchanged propagation; reserve `catch` for recovery, translation or added context. Do not replace an empty catch with `catch unreachable` or a dummy statement to satisfy a lint.
+- Pair each acquisition with `defer` for cleanup on every path and `errdefer` for cleanup only on failure, placed directly after the acquisition. Group an allocation and its `defer` together, separated from surrounding code by a blank line.
+
+### Memory
+
+- Pass allocators explicitly and name them by role (`gpa`, `arena`), not `allocator`, when more than one is in play. Do not hide a global allocator in a library.
+- Prefer borrowed slices and caller-owned output or scratch buffers for reusable primitives when that fits their contract; make allocating variants explicit. Pass the pinned `std.Io` capability to code that performs I/O instead of constructing a hidden runtime in a helper. Pure parsing and computation should not need it.
+- Put a bound on every loop, queue, and buffer that external input can grow. A loop that must not terminate, such as an event loop, asserts that.
+- Use `std.testing.allocator` in tests so a leak fails the test.
+- A terminal `deinit` may invalidate a still-live caller-owned receiver with `self.* = undefined`; never write after `destroy(self)` or erase state needed by an intentional reuse contract. Undefined memory is not a guaranteed use-after-free detector.
+
+### Assertions, integers, and control flow
+
+- Validate external input with errors before asserting internal arguments, return values, preconditions, postconditions and invariants with `std.debug.assert`. Safety-disabled builds must still reject invalid input. Split conjunctions into separate assertions (`assert(a); assert(b);`), assert implications with `if (a) assert(b)`, and check relationships between compile-time constants with `comptime assert`.
+- Use explicitly sized integers for persisted, wire, and domain arithmetic values, and `usize` for lengths and indices. Treat index, count, and size as distinct quantities.
+- Check input-derived size arithmetic before allocating, indexing or slicing; checking the result of an already-overflowed expression is too late. Ordinary integer overflow is Illegal Behavior, not implicit wrapping in ReleaseFast. Use wrapping arithmetic only when modulo behavior is the algorithm's contract.
+- Narrow with `@intCast` only after the range is validated or internally established; use `@truncate` only when retaining low bits is intentional. Show division intent with `@divExact`, `@divFloor`, or `std.math.divCeil`.
+- Prefer simple, explicit control flow. Recursion needs a bounded, asserted depth. Keep leaf functions pure and centralize state changes in their caller ("push `if`s up and `for`s down"). State conditions positively, such as `index < count`.
+
+### Reuse and build boundaries
+
+- Before adding a helper or dependency, inspect the pinned standard library and the repository's existing implementation. Compare exact semantics, supported targets and lifecycle costs; a matching function name or an upstream benchmark is not sufficient evidence to replace it.
+- Keep test runners, benchmark helpers and docs generators out of ordinary consumers' dependency fetch/build graphs. Keep optional profiling clients out of normal compilation, linkage and runtime; bundled inert source is not a runtime dependency. Use lazy dependencies and conditional build wiring where supported; verify both enabled and disabled paths when changing that wiring.
+
+### Verify
+
+- Run the repository's `make test` and `make lint`, which wrap its `zig build` gates; never a formatter. Compare failures with the repository's known-failures document; a failure not listed there is a regression.
+- Test invalid input as well as valid input, and run tests in a safety-checked build mode (Debug or ReleaseSafe) so Illegal Behavior traps.
+- When changing allocation ownership, exercise failure cleanup with the pinned library's allocation-failure helper or a failing allocator. When changing parser behavior or optimized kernel code, compare the affected behavior with an independent oracle or simple reference on boundaries, malformed inputs, alignment/tails and overlap where applicable. Reuse existing relevant checks; retain the failing seed or fixture.
+- Prefer diagnostic assertions (`expectEqual`, `expectEqualSlices`, `expectEqualStrings`, `expectError`) with expected before actual, so failures explain the mismatch. Compile public documentation examples whose API you change.
+- When changing test roots, runners or filters, prove the intended tests are reachable and executed. Reject an unexpectedly empty selection; report skips separately. Use a planted failure/leak to verify changed runner failure reporting, and preserve the compiler's fuzz-runner protocol. A custom plain-text runner is not automatically fuzz-compatible.
+
+### Measure
+
+- Match the deployed workload's optimize mode, target and CPU features, and verify them on every measured imported module, not just the benchmark executable. A ReleaseFast harness can import a Debug module; changing only the harness is not an optimization of the library.
+- Keep setup outside timing unless it is the workload, reset mutable inputs between repetitions, and consume a result that depends on the measured work. Verify equivalent outputs before comparing timings; report construction cost as well as steady-state cost when adopting a data structure.
+- Keep paired raw runs and input/compiler identities. Separate checked-input from assumed-valid APIs, cold from warm work and profiling from uninstrumented acceptance timings. Restrict claims to the actual OS, architecture and implementation selected.
+- Label allocation counters by the allocator they observe; they are not total RSS or GPU memory. Time asynchronous completion separately from submission: a CPU zone around a GPU enqueue is not GPU execution time.
+
+## Adoption
+
+Apply these only when bringing a whole repository up to this standard with `/standardize`, not at the completion gate.
+
+- Bring the repository to the fleet Zig project standard (Z1 to Z6) first; it owns every configuration and CI requirement.
+- Then work in passes: unhandled or discarded errors and missing `errdefer`; assertions at module boundaries; bounds on input-driven loops and buffers; doc-comment ownership statements. Do not run a renaming sweep.
+
+### Opinionated lint, with a verified gate
+
+Evaluate `baskingspot/ziglint` as an additional static check behind the existing `zig build`/`make lint` entrypoint. It neither formats nor autofixes. Keep compilation and domain checks: an AST linter does not establish instantiated types, ownership or runtime correctness.
+
+1. Pin the linter revision or release and verify its download hash. Prove parser and standard-library resolution against the repository's exact Zig pin, including representative syntax; a linter's build compiler need not be the project's compiler. Do not downgrade the project to suit a linter. At review, ziglint v0.9.0 declares a minimum Zig version of 0.16.0; verify it against the fleet's exact 0.17.1 compiler and standard library.
+2. Audit a small owned source scope first, with an explicit rule set. A starting profile is `--only Z002 --only Z003 --only Z007 --only Z013 --only Z016 --only Z025 --only Z026`: named discards, parse errors, duplicate/unused imports, compound assertions, redundant error propagation and empty catches. Review findings before making any rule blocking. Keep API-visibility checks Z012/Z015 and blanket deinit invalidation Z030 advisory; intentional private result types and receiver lifetimes need judgment. Naming rules apply only to names already being added or changed.
+3. Make the wrapper fail closed. Supply a verified standard-library path, check every requested path, and prove a nonempty selection of owned `.zig` files; exclude generated, vendored and cache trees. In nonverbose mode, require exit zero and no diagnostics. The reviewed v0.9.0 can exit zero for missing/unreadable input and fall back to defaults after an invalid config, so exit status alone is insufficient. Prove rejection of a missing input, malformed config and a known violation, plus acceptance of a clean fixture.
+4. Keep rule choices and justified exclusions in version control. A local `// ziglint-ignore: Z026` needs an adjacent explanation of why losing that error is allowed. Triage existing findings without a mass rewrite; do not silence a rule globally for one legitimate exception or run all upstream defaults blindly. Report unavailable or incompatible tooling as unverified, never as a passed gate.
+
+**Report:** fleet requirements met or open; ownership/error/bound changes by module; lint revision, exact rule set and checked scope; test reachability and the limits of any measurements.

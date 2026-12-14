@@ -1,0 +1,100 @@
+err[zxsh.unsupported]: `linux.ioctl` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ethtool.xsh:176:6
+    Ok(linux.ioctl(fd, c.SIOCETHTOOL, bytes.concat([padded, payload]), out_len)?)
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.result-fallback]: `??` requires a Result or Optional value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ethtool.xsh:715:16
+      var next = level ?? 0
+                 ^^^^^ `??` requires a Result or Optional value
+
+err[check.result-fallback]: `??` requires a Result or Optional value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ethtool.xsh:718:22
+        next = keep + (level ?? 0).bit_and(level_mask)
+                       ^^^^^ `??` requires a Result or Optional value
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ethtool.xsh:827:17
+      "driver" => show_driver(socket, device, rest)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Unit, Error], found Unit
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ethtool.xsh:828:24
+      "show-features" => show_features(socket, device, rest, as_json)
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Unit, Error], found Unit
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ethtool.xsh:829:19
+      "features" => set_features(socket, device, rest)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Unit, Error], found Unit
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ethtool.xsh:831:29
+      "show-time-stamping" => show_time_stamping(socket, device, rest)
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Unit, Error], found Unit
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ethtool.xsh:832:24
+      "show-permaddr" => show_permaddr(socket, device, rest)
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Unit, Error], found Unit
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ethtool.xsh:833:24
+      "show-channels" => show_channels(socket, device, rest)
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Unit, Error], found Unit
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ethtool.xsh:834:23
+      "set-channels" => set_channels(socket, device, rest)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Unit, Error], found Unit
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ethtool.xsh:835:20
+      "show-ring" => show_ring(socket, device, rest)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Unit, Error], found Unit
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ethtool.xsh:836:19
+      "set-ring" => set_ring(socket, device, rest)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Unit, Error], found Unit
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ethtool.xsh:837:24
+      "show-coalesce" => show_coalesce(socket, device, rest)
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Unit, Error], found Unit
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ethtool.xsh:838:19
+      "coalesce" => set_coalesce(socket, device, rest)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Unit, Error], found Unit
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ethtool.xsh:839:21
+      "show-pause" => show_pause(socket, device, rest)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Unit, Error], found Unit
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ethtool.xsh:840:16
+      "pause" => set_pause(socket, device, rest)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Unit, Error], found Unit
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ethtool.xsh:841:19
+      "show-eee" => show_eee(socket, device, rest)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Unit, Error], found Unit
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ethtool.xsh:842:18
+      "set-eee" => set_eee(socket, device, rest)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Unit, Error], found Unit
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ethtool.xsh:843:15
+      "test" => run_test(socket, device, rest)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Unit, Error], found Unit
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ethtool.xsh:844:13
+      else => change_settings(socket, device, rest)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Unit, Error], found Unit
+xsht check: 1 file in 0.07s (thread time by stage: discover 0.00s, load 0.00s, check 0.07s)

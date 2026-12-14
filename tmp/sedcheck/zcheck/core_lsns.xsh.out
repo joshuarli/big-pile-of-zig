@@ -1,0 +1,15 @@
+err[zxsh.unsupported]: `linux.namespaces` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lsns.xsh:271:15
+    let found = linux.namespaces(task) ?? { |failure|
+                ^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.fallback-block-result]: error fallback block requires a Result value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lsns.xsh:271:15
+    let found = linux.namespaces(task) ?? { |failure|
+                ^^^^^^^^^^^^^^^^^^^^^^ error fallback block requires a Result value
+
+err[check.unresolved-name]: unresolved name `failure`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lsns.xsh:272:58
+      gnu.error(f"failed to read namespaces: {gnu.strerror(failure)}")
+                                                           ^^^^^^^ unresolved name
+xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.00s, check 0.03s)

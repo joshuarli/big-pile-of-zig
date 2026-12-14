@@ -1,0 +1,59 @@
+BPOZ-246 zxsh lacks HTTP and HTTPS transfers: lane report, round 2
+Branch campaign/bpoz-246, pushed to origin at 95625e76. Main (a62f8f12, which carries round 1 as a6de073f) was merged once as 45a0cad2, keeping both sides.
+
+Commits this round
+- bd867996 fix(zxsh): resolve NetError in error variant patterns
+- 45a0cad2 Merge branch 'main' into campaign/bpoz-246 (one selection.tsv conflict, both sides kept)
+- f3c9e57a fix(zxsh): construct NetError values and match typed errors held as Error
+- b9f225b4 feat(http): bound a pooled h1 response head and re-arm body reads
+- 95625e76 fix(zxsh): enforce net headers and body idle timeouts as XSH does
+Round 1 (already integrated): cd7ed632, ba8698f0, ce3f4d29
+
+What changed
+- The two forms from round 1 work for every error family. (1) Scalar `match failure { NetError.X {fields} => ... else => ... }` on an Error value: this builds on BPOZ-252's b826f97c. zxsh now resolves the host NetError family in patterns. (2) A match with an Ok arm, `Err(NetError.X {..})` arms and a generic `Err(e)`.
+- `NetError.X(message:, status:)` constructors resolve to the host family. test-curl.xsh needs them.
+- Run-time bug, general: a typed error returned as Error stays a typed_error slot, and the variant test and the field projection accepted only a failed result. Values of any family therefore fell through to `else`. Fixed in eval.zig.
+- net.* now enforces headers_timeout ("request dispatch or response headers timed out") and body_idle_timeout per body read ("response body was idle for too long"). Both report NetError.Timeout. As in Rust, a phase is left unset when the remaining total is no larger. test-wget's network-failure test needs this (-T on /slow).
+- libs/http: RequestOptions.head_timeout (Pool, h1) and Body.setDeadline (pool h1 bodies), with unit tests.
+- Fixed a flake: poll(2) millisecond rounding woke up to about 0.2 ms before the total deadline. That misclassified a total timeout as "request dispatch failed" in about one run in six. Deadlines now count as reached within 1 ms.
+
+Proof (ZIG_LOCAL_CACHE_DIR=/Users/josh/repos/big-pile-of-zig/.zig-cache, run in the worktree)
+- ./zig build test-unit -Dmodule=http -> exit 0. tests/pool.zig: 15/15, including the 2 new head-timeout tests. 602/602 in the main unit binary.
+- cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-246-build -> exit 0
+- cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-246-build --summary all -> exit 0, "17/17 steps succeeded; 513/513 tests passed"
+- ./zig build check lint -> exit 0
+- python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-246-build/bin/zxsh --case local/bpoz246-<id> for all 29 cases in apps/zxsh/parity/cases/bpoz246 -> every case "ok". New this round: result-net-variant-arms, error-net-variant-match, net-error-constructor, typed-error-as-error-match, request-phase-timeouts. request-phase-timeouts was run twice plus a 6-run loop and was stable.
+- Native, python3 -I scripts/zxsh-parity.py --native .work/bpoz-246-build/bin/zxsht --native-only <file>:
+  tests/xsh/stdlib/net_redirects.xsh       0/5  -> 5/5
+  tests/xsh/duration-arithmetic.xsh        0/10 -> 10/10
+  core/tests/test-curl.xsh                 0/39 -> 6/39 (31 unsupported, 2 differ)
+  core/tests/test-wget.xsh                 0/21 -> 0/21 (20 unsupported, 1 differ)
+  showcase/tests/test-wait-for.xsh         3/3  -> 3/3
+  Total 3/78 -> 24/78
+
+What test-curl and test-wget refuse next (not net.*)
+- Both applets import core/lib/monotonic.xsh, so every applet run fails with `export nominal` (BPOZ-254). The 3 "differ" tests (curl tls_verification, curl https_with_an_empty_trust_store, wget tls_verification) fail the same way.
+- With `export nominal` stripped in a scratch copy, core/curl.xsh and core/wget.xsh still refuse:
+  - time.monotonic (monotonic.xsh:20)
+  - Float.round (curl 182, wget 161)
+  - Str.words (curl 539)
+  - time.from_calendar (curl 547)
+  - io.stdin_line (curl 748)
+  - io.stdin_text (curl 1099, wget 755)
+  - `if let Err(_) = path.mkdir()/write()` subjects (curl 860, 983, 1062)
+  - calling a type alias `Request(...)` (curl 895; listed in BPOZ-254)
+  - Float.format (wget 326, 347, 361, 367)
+  - `match target.write(x) { Ok(_) => ..., Err(failure) => ... }` on an fs write result: "constructor patterns require a Result value" (curl 1031-1033, wget 515-518, 644-646)
+  None of these is net.*. Apart from type-alias calls (BPOZ-254), no ticket owns them as far as I can tell; they need a ticket.
+- The net path the applets use, core/lib/http_transfer.xsh fetch and fetch_to, was checked in that scratch copy with a probe against Rust. Covered: plain, redirects (followed, returned, limited), fail_status, POST, HEAD, total, header and idle timeouts, refused, dropped, garbage, chunked download, a status failure removing the file, https without trust, a bad cacert and insecure. Output is identical to Rust except for the fixture's own Python traceback ordering.
+
+Open items
+- curl and wget cannot run until BPOZ-254 and the unowned constructs above land, so their remaining net behavior is unverified end to end.
+- TLS 1.3 only. Only http/1.1 is offered (Rust's auto mode uses h2). No test needed either so far.
+- /etc/laputa/trust-policy is not read. Keychain roots stand in for the macOS platform verifier.
+- tls_timeout is not enforced separately; the dial deadline covers it.
+- net.pool and the BPOZ-247/248/249 entry points are untouched.
+
+The ticket is not fully met: 24/78, with test-curl and test-wget blocked outside net. All commits carry "Refs BPOZ-246".
+
+ACCEPTANCE: not met

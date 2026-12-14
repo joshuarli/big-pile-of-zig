@@ -1,0 +1,42 @@
+{
+ "run": "20261205T072134Z-selection-41489",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "f37ac42f08365ea2d2c633869fb2aed49e1a5a9c",
+  "dirty": true
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "a4f00f1dec3cb904152e976a437b3b5a4a22ced6cdaad4dfb765b13e2e895aa1 restricted to local/fs-open-root",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/z2-fs-root-build/bin/zxsh",
+  "sha256": "be246b0ebda2ec1592216cb21b7bf73a867530f365ff06b6002610b42912e9f4"
+ },
+ "counts": {
+  "match": 1,
+  "differ": 0,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/fs-open-root",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-05T07:21:35.514412+00:00"
+}

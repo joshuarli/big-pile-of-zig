@@ -1,0 +1,21 @@
+Pushed `4b143a729253120c4a292b69bcaae7bfa957ac47` to `origin/chore/zxsh-test-speed` with `Closes BPOZ-212`. A fresh app test run with cached compilation passed all **477 tests in 97.95 seconds** on the shared macOS arm64 host.
+
+Nine tests accounted for 89.9% of baseline execution time. Disabling per-allocation stack capture in those cases reduced profiled test wall time from **265.23 s to 61.72 s** and CPU time, including children, from **187.24 s to 18.25 s**. Allocation-failure injection, leak and write-after-free detection, and duration assertions were preserved. The forced FIFO shutdown still took about 7.1 seconds. [Baseline profile](/Users/josh/repos/big-pile-of-zig/.work/wt/zxsh-test-speed/.work/tmp/before-ranked.tsv) · [Candidate profile](/Users/josh/repos/big-pile-of-zig/.work/wt/zxsh-test-speed/.work/tmp/after-ranked.tsv) · [Lane commands](/Users/josh/repos/big-pile-of-zig/.work/wt/zxsh-test-speed/docs/commands.md:296)
+
+**Proof**
+
+```sh
+(cd apps/zxsh && /usr/bin/time -l ../../zig build test \
+  --cache-dir ../../.work/tmp/zig-local \
+  --prefix ../../.work/zxsh-test-speed-build --summary all)
+```
+
+- Three fresh replays took **138.13 s, 136.18 s, and 149.18 s** under saturation. The two overlapping copies took **126.31 s and 126.56 s**, with the peer using `../../.work/zxsh-test-speed-load-build`. All exited **0** and reported `477/477 tests passed`. Execution caching was temporarily disabled for these replays.
+- `diff -u .work/tmp/before.names .work/tmp/after.names` exited **0** with no differences. The planted leak and write-after-free controls each exited **1** with the expected allocator diagnostic.
+- `./zig build check lint --cache-dir .work/tmp/zig-local --summary all` exited **0** with `8/8 steps succeeded`. `standards select --base d4813b70` exited **0**.
+- `./zig build gate-z0 --cache-dir "$TMPDIR/zig-local" --summary all` exited **0** from a committed source snapshot, with both fresh and relocated consumers passing. The initial in-place attempt exited **1** because Z0 requires its workspace outside the source checkout.
+- `git push -u origin chore/zxsh-test-speed` exited **0**. The worktree is clean and tracks the pushed commit.
+
+Full parity and progress gates remain with the integrator.
+
+ACCEPTANCE: met

@@ -1,0 +1,34 @@
+Fast-forwarded `campaign/bpoz-215` to `ce90f2ea`, then committed and pushed `23b70df8`. The worktree is clean.
+
+All three uname failures came from compiling Unicode bracket ranges as byte classes. The fix matches Rust regex-lite’s Unicode scalar ranges while preserving ASCII shorthands, word boundaries, and case folding. The od watchdog remains with BPOZ-220 and was excluded from this rerun.
+
+### Proof
+
+```zsh
+ref=/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh
+bin=.work/bpoz-215-build/bin
+runner=scripts/zxsh-parity.py
+```
+
+| Command | Exit | Decisive output |
+|---|---:|---|
+| `git merge ce90f2ea01ce62f376efd2111f17d2d3287d6ba9` | 0 | `Fast-forward` |
+| `(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-215-build --summary all)` | 0 | `10/10 steps succeeded` |
+| `python3 -I "$runner" --reference "$ref" --native "$bin/zxsht" --native-only core/tests/test-uu-uname.xsh` | 1 | Before the fix, 10 passed and the three named tests differed |
+| `python3 -I "$runner" --reference "$ref" --native "$bin/zxsht" --native-only core/tests/test-uu-uname.xsh --native-only core/tests/test-bb-diff.xsh --native-only core/tests/test-gnu-seq.xsh --native-only core/tests/test-tee.xsh --native-only core/tests/test-uu-tail-1-native-only.xsh` | 1 | 43 passed, 4 expected skips, zero differences or rejections. The exit came from the ratchet reporting `0 lost, 47 new`. |
+| `./zig build test-unit -Dmodule=regex` | 0 | `11 passed, 0 failed` |
+| `(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-215-build --summary all)` | 0 | `480/480 tests passed` |
+| `./zig build check lint` | 0 | `check: static gate passed` |
+| `git push -u origin campaign/bpoz-215` | 0 | Upstream and local HEAD both at `23b70df8` |
+
+The three new pairs each reproduced a difference before the fix. The full lane selection below exited 0 with `29 of 29 case(s) matched; 0 differ, 0 invalid`.
+
+```zsh
+cases=()
+while IFS=$'\t' read -r id ignored; do
+  case "$id" in local/bpoz215-*) cases+=(--case "$id");; esac
+done < apps/zxsh/parity/selection.tsv
+python3 -I "$runner" --diagnostics exact --reference "$ref" --candidate "$bin/zxsh" "${cases[@]}"
+```
+
+ACCEPTANCE: met

@@ -1,0 +1,8 @@
+Merge made by the 'ort' strategy.
+ .../cases/bpoz180/hyphenated-postfix-increment.xsh |  1 +
+ .../cases/bpoz180/keyword-postfix-increment.xsh    |  1 +
+ apps/zxsh/parity/selection.tsv                     |  2 ++
+ apps/zxsh/src/parser.zig                           | 35 ++++++++++++++--------
+ 4 files changed, 26 insertions(+), 13 deletions(-)
+ create mode 100644 apps/zxsh/parity/cases/bpoz180/hyphenated-postfix-increment.xsh
+ create mode 100644 apps/zxsh/parity/cases/bpoz180/keyword-postfix-increment.xsh

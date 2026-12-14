@@ -1,0 +1,53 @@
+BPOZ-279 / BPOZ-278 lane report (branch campaign/bpoz-279, base 32ef6027, worktree .work/wt/bpoz-279)
+
+COMMITS (pushed: git push -u origin campaign/bpoz-279 -> new branch)
+- e3ec8147 fix(zxsh): measure inferred types against the type-size limit as Rust does  (Closes BPOZ-279)
+- c56fcd6c fix(zxsh): yield Unit when unwrapping a Proc.call result of a Unit function  (Closes BPOZ-278)
+
+BPOZ-279
+(b) Size walk (apps/zxsh/src/types.zig) checked against Type::for_each_child / composite.rs summary:
+  - enumeration (Type::Tag) is now a leaf (payloads no longer counted).
+  - NonEmpty[T] is Validated(List[T]) in Rust: now T+2 (was T+1).
+  - RelPath is Validated(Path) in Rust: now 2 (was 1).
+  - Error family, failure, function_ref, handles: leaves in both. list/set/stream/optional/map/result(+Error leaf)/typed_result/record/nominal record/union/callable agree.
+  Proven by paired cases enum-payload-leaf, nonempty-size, relpath-size (Rust rejects NonEmpty/RelPath at exactly one node over; zxsh accepted before).
+(a) Measurement sites (apps/zxsh/src/check.zig):
+  - named let/var binding (not `_`, no annotation, initializer not a user call or method; Ok/Err constructors included) whose type exceeds the limit -> check.local-inference "type inference cannot publish this contract" / "inference variables must belong to one bounded checking problem" at the statement (Rust finalize_type over checked_bindings).
+  - function bound to a name (bindCallableAlias): callable size 1+params+ret -> same diagnostic.
+  - record spread literal -> check.type-size at the literal (Rust expr.rs:2444).
+  - method call on an oversized receiver -> check.type-size "host inference exceeds the supported size" (Rust method.rs reject_host_inference_resolution).
+  - constant record (no annotation) over the limit -> check.local-inference at the declaration; a constant list stays unmeasured, as in Rust.
+  Unmeasured in Rust and kept so: `let _ = [v]`, `let x = g(v)` with an inferred return, inferred function return `pure g(v: R) { [v] }` (all paired or witnessed: unmeasured-bindings, constant-list-over-limit).
+  All four reviewer witnesses (list literal, Ok(v), record spread, function bound to a name) now match Rust under --diagnostics exact.
+  BPOZ-271 item 2: the type-size part of nested constants falls out and is paired (nested-constants-over-limit at 15 levels, nested-constants-at-limit at 14, constant-record-over-limit, nested-constant-record-over-limit). Rust's separate constant-data preparation limit (check.const "constant data exceeds the preparation limit", constants.rs constant_size_within_limit) is NOT implemented: a 20-level nest still differs (Rust prints check.const + check.field-access in addition). Left with BPOZ-271.
+  Unit test change: tests.zig "nested constants share record types and values" built 20 levels of constants, which Rust rejects from level 14 (index) on; it now builds 14 levels (Rust prints 5, exit 0), still exercising shared record values and live_bytes == 0. Not a weakening: the 20-level program contradicted Rust.
+  Paired cases: apps/zxsh/parity/cases/bpoz279/*.xsh (19), rows local/bpoz279/* in selection.tsv; each proven against the Rust binary first.
+
+BPOZ-278
+  eval.zig result_unwrap/result_value now stores .unit when result_ok is null (was result_ok.?.value -> panic exit 134).
+  Audit of other result_ok.? sites: stream_propagate unwrap (verifier forbids a payload slot for a Unit item, so unreachable), test_error_kind and the stream check at 9767 guard null, measureCommand's run result always carries a status. Witnessed paths: Proc.call of Unit / Result[Unit] / [io] Unit through ?, is, match, ??, if let; Result[Unit] through ?, match, if let; module exports returning Unit and Result[Unit] (direct, via a contract binding, as Proc values). Base crashed on 9 of these witnesses; all now match.
+  Paired cases: apps/zxsh/parity/cases/bpoz278/*.xsh (9) and bpoz278/unit-module/ (svc.xsh + 3 scripts), rows local/bpoz278/*.
+
+PROOF (final tree, c56fcd6c)
+- Build: cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-279-build -> exit 0
+- App tests: cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-279-build --summary all -> exit 0, "Build Summary: 17/17 steps succeeded; 530/530 tests passed"
+- ./zig build check lint -> exit 0, "check: static gate passed"
+- python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-279-build/bin/zxsh --diagnostics exact --case <each local/bpoz279/*> -> "19 of 19 case(s) matched"
+- same with --case <each local/bpoz278/*> -> "12 of 12 case(s) matched"
+- regression cases local/bpoz262*, bpoz269*, bpoz261*, bpoz257* (43, default structure mode): before (base build) "43 of 43 matched", after "43 of 43 matched".
+  Under --diagnostics exact, local/bpoz261-env-typed-effect-contract and -inferred-contract differ only in the wording of an internal compact.indexed-build message (Rust appends ": ... at callable 0, instruction 1 ExprModuleCall"); unrelated to this diff (env effect / IR verification), match in structure mode, as on base.
+- Native (--native-only), before (base) -> after:
+  tests/xsh/checker-boundaries.xsh: 10 passed, 5 unsupported, 0 differ; 4.4 s -> 4.1 s (exit 0 both)
+  tests/xsh/runtime-type-contracts.xsh: 8 passed; 1.9 s -> 1.8 s
+  tests/xsh/full-inference-callables.xsh: 33 passed; 3.1 s -> 3.1 s
+  (runner wall time including the reference; machine loaded. The walk stays linear.)
+
+LEFT OPEN / OBSERVED (not in these tickets)
+- BPOZ-271 item 2 remainder: constant-data preparation limit (check.const) not implemented.
+- `let o = if true { v } else { null }` with v: record: zxsh check.type-mismatch "expected Record, found Null" where Rust infers an optional (and here reports local-inference). Unticketed.
+- `Ok(v).is_ok()`: zxsh refuses the method as unsupported (Rust: host-inference type-size).
+- Type display: zxsh prints the full record type in check.argv-conversion where Rust prints `List[Record]`. Unticketed.
+- module.load(...)?.require(C) with a Result[Unit, Error] export: zxsh refuses "this dynamic module signature"; `let c: Proc = api.settle` on a contract binding refused; `let c: Proc = loaded.idle` on an Any module gives check.field-access where Rust gives check.dynamic-boundary. Unticketed (module/dynamic-boundary owners).
+- passing.txt / frontier.tsv not regenerated (integrator).
+
+ACCEPTANCE: met

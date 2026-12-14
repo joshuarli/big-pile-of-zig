@@ -1,0 +1,4 @@
+err[compact.indexed-build]: indexed IR could not encode `full_ir_verification`: generic call argument nesting is too deep
+  twoarg129.xsh:1:1
+  pure pair(a, b) { [a] }
+  ^ indexed IR could not encode `full_ir_verification`: generic call argument nesting is too deep

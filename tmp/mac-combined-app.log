@@ -1,0 +1,15 @@
+test
++- run test 285 pass, 1 fail (286 total)
+error: 'tests.test.process candidate observation distinguishes preparation refusal from exit status and output' failed:
+       /Users/josh/repos/big-pile-of-zig/.work/toolchain/darwin-arm64-de95c09fc7219f07bd263d99cd4090c29b95c9f141dede6426989949e6a9618d/lib/zig/std/testing.zig:584:14: 0x10540058f in expect (test)
+           if (!ok) return error.TestUnexpectedResult;
+                    ^
+       /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/tests.zig:5121:30: 0x10566e57b in test.process candidate observation distinguishes preparation refusal from exit status and output (test)
+           for (outcomes) |outcome| try testing.expect(outcome == .passed);
+                                    ^
+failed command: ./.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/a9e378b22f3f56c53856cccdd8123c96/test --cache-dir=./.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f --seed=0x284b97f6 --listen=-
+
+Build Summary: 8/10 steps succeeded (1 failed); 285/286 tests passed (1 failed)
+test transitive failure
++- run test 285 pass, 1 fail (286 total)
+

@@ -1,0 +1,69 @@
+{
+ "run": "20261206T070138Z-native-83232",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "675964c599a4d4d11a786dd4faca55602acf9472",
+  "tree": "3ce9e50f9138dcda811c73f7046a9bcf43b58017",
+  "dirty": false,
+  "changes": []
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "6daeee44631b55ecb04b670e5c371998ce650a94fd3556a15ce25288ec7784cf restricted to tests/xsh/without.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsht",
+  "sha256": "02490b5e072f7dc45c4096cd49fd29ed47b6e61ccbaeb287a019740e1b717911",
+  "origin": "supplied"
+ },
+ "counts": {
+  "files": 1,
+  "tests": 11,
+  "passed": 7,
+  "skipped": 0,
+  "unsupported": 3,
+  "differ": 1,
+  "rejected": 0,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "slow_in_reference": 0,
+  "ratchet": "new"
+ },
+ "cases": [
+  {
+   "id": "native/tests/xsh/without.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261206T070138Z-native-83232/native__tests__xsh__without.xsh",
+   "tests": {
+    "tests/xsh/without.xsh::test_nested_without_regions_add_up": "differ",
+    "tests/xsh/without.xsh::test_without_counts_io_as_every_effect_it_implies": "passed",
+    "tests/xsh/without.xsh::test_without_covers_callbacks_written_in_the_region": "passed",
+    "tests/xsh/without.xsh::test_without_error_is_rejected": "passed",
+    "tests/xsh/without.xsh::test_without_formats_and_checks_through_the_tools": "unsupported",
+    "tests/xsh/without.xsh::test_without_needs_a_checked_contract_even_in_unrestricted_code": "unsupported",
+    "tests/xsh/without.xsh::test_without_rejects_a_host_operation_in_the_region": "unsupported",
+    "tests/xsh/without.xsh::test_without_rejects_callees_by_their_contract": "passed",
+    "tests/xsh/without.xsh::test_without_runs_as_a_lexical_block": "passed",
+    "tests/xsh/without.xsh::test_without_sits_beside_the_proc_clause": "passed",
+    "tests/xsh/without.xsh::test_without_stays_an_ordinary_name": "passed"
+   },
+   "candidate_wall_seconds": 0.8143727919959929
+  }
+ ],
+ "finished": "2026-12-06T07:01:39.390257+00:00"
+}

@@ -1,0 +1,65 @@
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/printf.xsh:209:271
+  …g: null} } else if tail != "" { {value: value, issue: "value not completely converted", warning: null} } else { {value: value, issue: null, warning: null} }
+                                                                                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected {issue: Str, value: Int, warning: Null}, found {issue: Null, value: Int, warning: Null}
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/printf.xsh:209:3
+  …if ! found { {value: 0, issue: "expected a numeric value", warning: null} } else if overflow { {value: limit, issue: "Numerical result out of range", warnin…
+   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^… expected {issue: Str?, value: Int, warning: Bytes?}, found {issue: Str, value: Int, warning: Null}
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/printf.xsh:358:34
+    if next >= text.len() { return {data: bytes.from_text("\\"), next: next, stop: false, issue: null} }
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[{data: Bytes, issue: Str?, next: Int, stop: Bool}, Error], found Record
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/printf.xsh:435:45
+        if let issue = escaped.issue { return {data: bytes.concat(output), next: escaped.next, stop: false, issue: issue} }
+                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[{data: Bytes, issue: Str?, next: Int, stop: Bool}, Error], found Record
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/printf.xsh:436:32
+        if escaped.stop { return {data: bytes.concat(output), next: escaped.next, stop: true, issue: null} }
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[{data: Bytes, issue: Str?, next: Int, stop: Bool}, Error], found Record
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/printf.xsh:445:3
+    {data: bytes.concat(output), next: at, stop: false, issue: null}
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[{data: Bytes, issue: Str?, next: Int, stop: Bool}, Error], found Record
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/printf.xsh:579:105
+      let character: IntegerParse = if quoted { character_constant(argument.data, utf8_locale()) } else { {value: 0, issue: null, warning: null} }
+                                                                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected {issue: Str?, value: Int, warning: Bytes?}, found {issue: Null, value: Int, warning: Null}
+
+err[zxsh.unsupported]: `system.format_long_double` with named arguments is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/printf.xsh:587:18
+      let parsed = system.format_long_double(source, spec.conversion, if x87_hexadecimal { null } else { precision }, alternate:)?
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a value conditional with no completing branch is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/printf.xsh:590:16
+      let body = if x87_hexadecimal { hex_long_double(parsed.text, precision, alternate) } else { parsed.text }
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a value conditional with no completing branch is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/printf.xsh:593:25
+      let unsigned_body = if body.starts_with("-") { body.byte_slice(1) } else { body }
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/printf.xsh:597:59
+      let zero_prefix = sign + (if hexadecimal and finite { unsigned_body.byte_slice(0, length: 2) } else { "" })
+                                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a value conditional with no completing branch is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/printf.xsh:598:21
+      let zero_body = if hexadecimal and finite { unsigned_body.byte_slice(2) } else { unsigned_body }
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a value conditional with no completing branch is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/printf.xsh:605:18
+  …if float_fill == "0" and field_width > raw.count_chars() { zero_prefix + pad_text(zero_body, field_width - zero_prefix.count_chars(), false, "0") } else { p…
+   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^… unsupported
+xsht check: 1 file in 0.07s (thread time by stage: discover 0.00s, load 0.00s, check 0.07s)

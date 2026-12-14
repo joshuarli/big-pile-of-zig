@@ -1,0 +1,10 @@
+    Finished `verification` profile [optimized] target(s) in 0.11s
+FAIL tests/xsh/wire-enums.xsh
+  tests/xsh/wire-enums.xsh::test_wire_enum_map_values_and_missing_defaults: differ
+  tests/xsh/wire-enums.xsh::test_wire_enum_nested_json_round_trip: differ
+  tests/xsh/wire-enums.xsh::test_wire_enum_strings_preserve_case_escapes_and_unicode: differ
+zxsh-parity: native tests at 2c92eebef38921a7177569b86d12e3c5a4bd7936, against recorded macOS outcomes: 15877 tests in 1072 files: 1186 passed as recorded, 0 skipped as recorded, 14688 in files refused as unsupported, 3 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+zxsh-parity: nested reference runs: 5.44s wall time
+zxsh-parity: ratchet: 1154 ids in the baseline, 0 lost, 32 new
+zxsh-parity: Z2 closing set: 867 of 867 tests and 130 of 130 files match
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261205T075335Z-native-82607.json

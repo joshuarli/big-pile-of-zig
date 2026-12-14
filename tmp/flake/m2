@@ -1,0 +1,12 @@
+test(zxsh): publish the stream-idle ready marker atomically
+
+The child shell created ready with its redirection before echo wrote the
+pid, so a parent polling for the file could kill itself first and fail
+parsing an empty marker, on either interpreter. Writing a temporary and
+renaming it removes that. The stream's sleep grows from 0.5 s to 5 s: under
+oversubscription the shell once finished sleep 0.5 and created late before
+the canceled script stopped it, while the kill(pid, 0) check still catches
+a survivor and a correct run never waits for the sleep. Under 30 CPU hogs
+the parity runner failed 6 of 400 before and matched 200 of 200 after.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

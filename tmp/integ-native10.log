@@ -1,0 +1,49 @@
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+    Finished `verification` profile [optimized] target(s) in 0.15s
+FAIL core/tests/test-bb-diff.xsh
+  core/tests/test-bb-diff.xsh::test_bb_diff_diff_of_stdin_twice_3a25d51e: differ
+FAIL core/tests/test-gnu-od.xsh
+  core/tests/test-gnu-od.xsh::test_gnu_od_od_N_log: differ
+FAIL core/tests/test-gnu-seq.xsh
+  core/tests/test-gnu-seq.xsh::test_gnu_seq_seq_precision_log: differ
+FAIL core/tests/test-tee.xsh
+  core/tests/test-tee.xsh::test_tee_broken_stdout_pipe_modes_keep_file_writes: differ
+FAIL core/tests/test-uu-tail-1-native-only.xsh
+  core/tests/test-uu-tail-1-native-only.xsh::test_uu_tail_follow_name_shows_headers_on_creation_default_50ms: differ
+FAIL showcase/tests/test-run-retry.xsh
+  showcase/tests/test-run-retry.xsh::test_run_retry_cancellation_reaps_child_descendants: differ
+FAIL showcase/tests/test-watch-run.xsh
+  showcase/tests/test-watch-run.xsh::test_watch_run_cancellation_reaps_child_descendants: differ
+FAIL tests/xsh/block-parameters.xsh
+  tests/xsh/block-parameters.xsh::test_block_header_migration_preserves_comments_and_converges: differ
+FAIL tests/xsh/checker-commands.xsh
+  tests/xsh/checker-commands.xsh::test_checker_rejects_invalid_spawn_wait_shapes: differ
+FAIL tests/xsh/diagnostic-cascades.xsh
+  tests/xsh/diagnostic-cascades.xsh::test_generic_body_rejection_does_not_hide_an_independent_declaration: differ
+  tests/xsh/diagnostic-cascades.xsh::test_generic_body_rejection_reports_one_diagnostic: differ
+FAIL tests/xsh/ground-producer-contracts.xsh
+  tests/xsh/ground-producer-contracts.xsh::test_match_arm_block_without_a_tail_finishes_a_unit_result_function: differ
+FAIL tests/xsh/mistakes.xsh
+  tests/xsh/mistakes.xsh::test_shell_habits_name_the_xsh_spelling: differ
+  tests/xsh/mistakes.xsh::test_xsh_typing_mistakes_name_the_real_cause: differ
+zxsh-parity: native tests at 2c92eebef38921a7177569b86d12e3c5a4bd7936, against recorded macOS outcomes: 15877 tests in 1072 files: 2201 passed as recorded, 24 skipped as recorded, 13638 unsupported, 14 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+zxsh-parity: nested reference runs: 10.22s wall time
+zxsh-parity: ratchet: tests/xsh/ground-producer-contracts.xsh::test_match_arm_block_without_a_tail_finishes_a_unit_result_function matched its recorded outcome in passing.txt and no longer does
+zxsh-parity: ratchet: 1206 ids in the baseline, 1 lost, 1020 new
+zxsh-parity: Z2 closing set: 867 of 867 tests and 130 of 130 files match
+zxsh-parity: Z3 closing set: 313 of 315 tests and 29 of 31 files match
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261205T213416Z-native-75730.json
+real 596.07
+user 349.35
+sys 121.09
+native=1

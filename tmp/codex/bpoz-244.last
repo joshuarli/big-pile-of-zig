@@ -1,0 +1,43 @@
+BPOZ-244 report: zxsh archive listing (after the merge with main)
+Worktree: /Users/josh/repos/big-pile-of-zig/.work/wt/bpoz-244, branch campaign/bpoz-244 (pushed, head 4a700361)
+
+Commits
+- 70b928be feat(zxsh): bind archive.list for tar, cpio and zip listings (Refs BPOZ-244)
+- 7e3b33b7 Merge main eb1f52fc into campaign/bpoz-244 (Refs BPOZ-244). Merged on the coordinator's one-time authorization.
+- 4a700361 test(zxsh): keep archive_list failure text past the listing's teardown (Refs BPOZ-244)
+
+Merge resolution (conflicts in host.zig, types.zig and build/graph_data.zig; both sides' behavior kept)
+- host.zig: the Call enum and signature table keep bytes_write_at and archive_list from this branch, and net_validate_root_bundle from BPOZ-239.
+- types.zig: BPOZ-239 allowed optional scalar fields in builtin error families (module == null). This branch also needs optional enum fields for ArchiveError. The resolution is `family.module == null and isOptionalErrorField(ty)`, where isOptionalErrorField accepts an optional scalar or an optional enum. BPOZ-239's restriction to builtin families still holds.
+- build/graph_data.zig: the zxsh deps list both archive and trust. build.zig and build.zig.zon merged cleanly with both.
+- The merge does not touch apps/zxsh/compat/progress/passing.txt or frontier.tsv.
+
+Bug the app tests found (now fixed in 4a700361)
+- The archive_list.zig unit-test helper returned a failure whose message lived in the listing after deinit. The lint-required `self.* = undefined` exposed it, and 3 tests read freed bytes. Runtime code was not affected: eval reads the failure before deinit. The helper now copies the message into the caller's buffer first.
+
+Proof (on head 4a700361 unless noted)
+- Build: cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-244-build -> exit 0
+- Paired cases, run on the merge build: python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-244-build/bin/zxsh --case <id>. Each gave exit 0 and "ok   <id>":
+  - local/bpoz244-{tar-pax-global, zip-list, zip-corrupt, cpio-list, tar-truncated, tar-garbage, tar-limits, open-missing}: 8 of 8 ok
+  - local/bpoz239-{root-bundle-structure, root-bundle-der, root-bundle-errors, root-bundle-pure-workers, host-unit-tail-result}: 5 of 5 ok. This is the lane whose types.zig and host.zig code I touched.
+- App tests: cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-244-build --summary all -> exit 0, "Build Summary: 13/13 steps succeeded; 490/490 tests passed". The gate flag was gone. The first run, before 4a700361, gave 487/490 with the 3 archive_list test failures described above.
+- ./zig build check lint -> exit 0
+- python3 -I scripts/zxsh-parity.py --self-test -> exit 0, "all 116 controls produced their expected verdicts"
+- --native-only tests/xsh/stdlib/archive.xsh -> exit 0: "17 tests in 1 files: 0 passed as recorded, ... 17 unsupported, 0 differ"; "ratchet: 1206 ids in the baseline, 0 lost, 0 new"
+- --native-only tests/xsh/stdlib/net_trust.xsh (BPOZ-239's file) -> exit 1: "2 tests in 1 files: 2 passed as recorded, 0 differ"; "ratchet: 0 lost, 2 new". The two new IDs are BPOZ-239's net_trust passes, which are not in the ratchet baseline at eb1f52fc. Ratchet files were left alone as instructed; the baseline needs a refresh at integration.
+- Earlier, pre-merge: test-unit -Dmodule=archive -> exit 0. standards select --base 0990c964 listed error-model, os-boundaries and zig, and they were applied.
+
+archive.xsh counts (17 IDs, shared with BPOZ-105)
+- 0 before (0990c964 build) and 0 after. In both, the whole file is refused at check time by constructs other tickets own:
+  - 30x `is` pattern: BPOZ-105 / BPOZ-237
+  - 9x `run` (run.stream --bytes): BPOZ-186
+  - 1x splices: BPOZ-109 / BPOZ-237
+  - 1x `match`: BPOZ-105
+- The closing-set witness local/bpoz244-tar-pax-global matches Rust.
+
+Left open
+- Stream[Bytes] sources for archive.list, including stream budgets and ZIP NeedsSeek on a pipe. zxsh cannot build a Stream[Bytes]: `run.stream --bytes` belongs to BPOZ-186, and passing a stream producer as an argument is refused. The Rust-proven case is kept uncommitted at .work/tmp/stream-list.xsh.
+- Decompression (BPOZ-242) goes through the single decode() hook. ZIP is read fully into memory. There is no cancellation checkpoint during a pull.
+- The ratchet baseline lacks the 2 net_trust IDs from BPOZ-239 (the integration side).
+
+ACCEPTANCE: not met

@@ -1,0 +1,150 @@
+{
+ "run": "20261204T180524Z-self-test-26828",
+ "mode": "self-test",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "700cc63bf737d84eff3137ef2a3f84d8fca943c4",
+  "dirty": true
+ },
+ "target": "389b6ab570f1ac8dd39645d4c909af0413895908",
+ "case_set": "50f5571e5eaf713c6afe16695bad4d044682650f3c79bb89548f53301392af43",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "bd667c0ddf9be32956800fb96b6463c6e806b40700f98a3a5e751435ce19001c",
+  "provenance": {
+   "revision": "389b6ab570f1ac8dd39645d4c909af0413895908",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": null,
+ "counts": {
+  "controls": 60,
+  "failed": 0
+ },
+ "cases": [
+  {
+   "id": "control/identical",
+   "verdict": "match"
+  },
+  {
+   "id": "control/file-mode",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261204T180524Z-self-test-26828/control__file-mode"
+  },
+  {
+   "id": "control/file-beyond-bound",
+   "verdict": "invalid",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261204T180524Z-self-test-26828/control__file-beyond-bound"
+  },
+  {
+   "id": "control/wrong-result",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261204T180524Z-self-test-26828/control__wrong-result"
+  },
+  {
+   "id": "control/wrong-status",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261204T180524Z-self-test-26828/control__wrong-status"
+  },
+  {
+   "id": "control/hang",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261204T180524Z-self-test-26828/control__hang"
+  },
+  {
+   "id": "control/nested-reference",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261204T180524Z-self-test-26828/control__nested-reference"
+  },
+  {
+   "id": "control/leftover-process",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261204T180524Z-self-test-26828/control__leftover-process"
+  },
+  {
+   "id": "control/stray-effect",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261204T180524Z-self-test-26828/control__stray-effect"
+  },
+  {
+   "id": "control/missing-case",
+   "verdict": "invalid",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261204T180524Z-self-test-26828/control__missing-case"
+  },
+  {
+   "id": "control/module-closure",
+   "verdict": "match"
+  },
+  {
+   "id": "control/missing-module",
+   "verdict": "invalid",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261204T180524Z-self-test-26828/control__missing-module"
+  },
+  {
+   "id": "control/clean-refusal",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "control/output-before-refusal",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261204T180524Z-self-test-26828/control__output-before-refusal"
+  },
+  {
+   "id": "control/effect-before-refusal",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261204T180524Z-self-test-26828/control__effect-before-refusal"
+  },
+  {
+   "id": "control/signal-not-exit-143",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261204T180524Z-self-test-26828/control__signal-not-exit-143"
+  },
+  {
+   "id": "control/tmpdir-residue",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261204T180524Z-self-test-26828/control__tmpdir-residue"
+  },
+  {
+   "id": "control/fifo-left",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261204T180524Z-self-test-26828/control__fifo-left"
+  },
+  {
+   "id": "control/output-flood",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261204T180524Z-self-test-26828/control__output-flood"
+  },
+  {
+   "id": "control/reference-crash",
+   "verdict": "invalid",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261204T180524Z-self-test-26828/control__reference-crash"
+  },
+  {
+   "id": "control/reference-timeout",
+   "verdict": "invalid",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261204T180524Z-self-test-26828/control__reference-timeout"
+  },
+  {
+   "id": "control/diagnostic-wording",
+   "verdict": "match"
+  },
+  {
+   "id": "control/diagnostic-code",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261204T180524Z-self-test-26828/control__diagnostic-code"
+  },
+  {
+   "id": "control/env-override",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261204T180524Z-self-test-26828/control__env-override"
+  }
+ ],
+ "finished": "2026-12-04T18:05:45.577311+00:00"
+}

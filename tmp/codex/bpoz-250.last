@@ -1,0 +1,36 @@
+BPOZ-250 report (zxsh ssh.exec)
+
+Branch: campaign/bpoz-250 (base 2aa76446), pushed to origin.
+Commit: 5c480673 feat(zxsh): run commands over an owned session with ssh.exec (Refs BPOZ-250)
+
+Changes
+- apps/zxsh/src/ssh_exec.zig (new): exec adapter over the owned ssh_client.Connection. It covers admission order and messages matching Rust; the env, exec, stdin (inline then file), capture and file-stream outputs; max_output per stream; certainty set at exec send; the idle timeout until acceptance; cancellation on shutdown signals (one TERM, 2s bound); and marking the connection unusable after any failure (no replay).
+- host.zig: ssh.exec signature and result shape (exit_code, missing, signal, stdout, stderr).
+- eval.zig: dispatch, the NUL/closed-session checks, conversion of options and result, and the SshInterrupt hook to shutdown.primary/escalation.
+- lower.zig: a UInt operand passed to an int host parameter is widened to Int. The verifier rejected bytes.zero(3MiB).
+- scripts/zxsh-ssh-fixture.sh: AcceptEnv LANG LC_* and RekeyLimit 1M, matching the reference crates/oxish-client/fixture/sshd_config.
+- parity cases apps/zxsh/parity/cases/bpoz250/{exec-signature,exec-pure,exec-command-type,exec-options-type,exec-result-field}.xsh plus selection.tsv rows.
+- Z4.witnesses.txt: 10 fixture ids added (header updated to 49 ids).
+
+Proofs (worktree /Users/josh/repos/big-pile-of-zig/.work/wt/bpoz-250, ZIG_LOCAL_CACHE_DIR=/Users/josh/repos/big-pile-of-zig/.zig-cache)
+1. cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-250-build --summary all  -> exit 0, "Build Summary: 17/17 steps succeeded; 515/515 tests passed"
+2. ./zig build check lint -> exit 0
+3. python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-250-build/bin/zxsh --case local/bpoz250-* (5) --case local/bpoz245-* (12) -> "zxsh-parity: 17 of 17 case(s) matched; 0 differ, 0 invalid"
+4. scripts/zxsh-ssh-fixture.sh exec python3 -I scripts/zxsh-parity.py --native .work/bpoz-250-build/bin/zxsht --witnesses Z4 -> exit 1, "zxsh-parity: Z4 witnesses: 26 of 49 ids match". All 10 new ids match. The failures belong to other lanes (sqlite/net/dns, plus ssh-connect certainty_field_and_accessor_agree, which is unsupported on match and owned by BPOZ-254).
+5. Per-id, under scripts/zxsh-ssh-fixture.sh: zxsht test --exact-id tests/xsh/ssh-{argv,exec}.xsh::<id>
+   tests/xsh/ssh-argv.xsh: 0 of 2 matching before, 1 of 2 after (nul_refused ok)
+   tests/xsh/ssh-exec.xsh: 0 of 14 matching before, 9 of 14 after (reports_status_and_output, reports_signals, timeout_carries_certainty, moves_stdin_larger_than_the_window, serves_successive_commands, output_past_the_limit, file_options, sends_inline_bytes, environment)
+   The Rust reference under the same fixture passes 15 of 16. lost_connection fails in Rust here too.
+6. Manual zxsh-vs-Rust comparisons gave identical output for: SIGTERM cancellation during exec (exit, cleanup defer, prompt); ssh work in a defer after SIGTERM; stdin timeout leaving the session unusable; env Options and Rejected; Unusable; OutputLimit on stderr; and lost connection.
+7. standards select --base 2aa76446 -> error-model, lifecycle-concurrency, os-boundaries, platform, security, shell, portability, zig. Reviewed directly with no must-fix found. The builtin.os MSG.NOSIGNAL branch mirrors ssh_client.zig.
+
+Left open (refused by constructs owned elsewhere)
+- ssh-argv round_trip_hostile_arguments: shlex.join (Z5 stdlib)
+- ssh-exec rejects_concurrent_use: match in par-map closure / shared resource (BPOZ-254)
+- ssh-exec ssh_work_in_a_defer_after_sigterm: wait until (BPOZ-254)
+- ssh-exec running_when_sigterm_arrives: spawn run splice (BPOZ-254)
+- ssh-exec reports_itself_dead_after_a_stdin_timeout: bytes.zero_at named args (Z5)
+- ssh-exec lost_connection: is-pattern on error (BPOZ-251); Rust also fails it on this host
+- Divergence noted, not fixed: zxsh accepts `print $ssh.info(session)?.usable`, while Rust reports parse.expected-terminator.
+
+ACCEPTANCE: not met

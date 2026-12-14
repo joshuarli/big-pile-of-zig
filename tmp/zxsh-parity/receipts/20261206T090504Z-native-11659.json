@@ -1,0 +1,100 @@
+{
+ "run": "20261206T090504Z-native-11659",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "6be76515b24e71d2c6ce570a4670c0e85151a093",
+  "tree": "fab0ba5b105e7cde446b8e606d079d61138a65ad",
+  "dirty": false,
+  "changes": []
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "6daeee44631b55ecb04b670e5c371998ce650a94fd3556a15ce25288ec7784cf restricted to tests/xsh/resource-ownership.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "fixture_tools": {
+  "python3": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "python3.15": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "openssl": {
+   "path": "/opt/homebrew/Cellar/openssl@4/4.1.0/bin/openssl",
+   "version": "OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026)"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsht",
+  "sha256": "cde03edc49c10b69ae090224dcb2ee06742f2e4746186ac04dce72be3db56cb5",
+  "origin": "supplied"
+ },
+ "counts": {
+  "files": 1,
+  "tests": 29,
+  "passed": 0,
+  "skipped": 0,
+  "unsupported": 29,
+  "differ": 0,
+  "rejected": 0,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "slow_in_reference": 0,
+  "ratchet": "held"
+ },
+ "cases": [
+  {
+   "id": "native/tests/xsh/resource-ownership.xsh",
+   "verdict": "match",
+   "tests": {
+    "tests/xsh/resource-ownership.xsh::resource_expression_release_preserves_evaluation_order": "unsupported",
+    "tests/xsh/resource-ownership.xsh::resource_factory_returned_stream_keeps_its_captured_process_handle": "unsupported",
+    "tests/xsh/resource-ownership.xsh::resource_factory_returned_stream_keeps_its_captured_root": "unsupported",
+    "tests/xsh/resource-ownership.xsh::resource_fail_payload_survives_match_arm": "unsupported",
+    "tests/xsh/resource-ownership.xsh::resource_fused_worker_teardown_stops_its_owned_child": "unsupported",
+    "tests/xsh/resource-ownership.xsh::resource_lock_keeps_metadata_and_hides_identity": "unsupported",
+    "tests/xsh/resource-ownership.xsh::resource_lock_rejects_structural_and_json_forgery": "unsupported",
+    "tests/xsh/resource-ownership.xsh::resource_lock_unlocks_after_its_defers": "unsupported",
+    "tests/xsh/resource-ownership.xsh::resource_middle_block_job_assignment_survives": "unsupported",
+    "tests/xsh/resource-ownership.xsh::resource_middle_block_process_assignment_survives": "unsupported",
+    "tests/xsh/resource-ownership.xsh::resource_nested_producer_cancellation_keeps_its_captured_root": "unsupported",
+    "tests/xsh/resource-ownership.xsh::resource_nested_producer_return_keeps_its_captured_root": "unsupported",
+    "tests/xsh/resource-ownership.xsh::resource_outer_assignment_moves_root_out_of_nested_scope": "unsupported",
+    "tests/xsh/resource-ownership.xsh::resource_return_from_unowned_worker_block_is_closed_at_worker_teardown": "unsupported",
+    "tests/xsh/resource-ownership.xsh::resource_root_return_block_break_and_borrow_survive": "unsupported",
+    "tests/xsh/resource-ownership.xsh::resource_stats_container_retains_its_child": "unsupported",
+    "tests/xsh/resource-ownership.xsh::resource_temp_root_closes_after_its_defers": "unsupported",
+    "tests/xsh/resource-ownership.xsh::resource_untracked_release_reassignment_and_cancel_exception": "unsupported",
+    "tests/xsh/resource-ownership.xsh::resource_use_after_release_is_checked_for_exact_locals": "unsupported",
+    "tests/xsh/resource-ownership.xsh::resource_use_after_release_is_checked_within_expressions": "unsupported",
+    "tests/xsh/resource-ownership.xsh::resource_worker_rejects_foreign_capabilities_before_table_access": "unsupported",
+    "tests/xsh/resource-ownership.xsh::resource_worker_rejects_foreign_delegated_streams": "unsupported",
+    "tests/xsh/resource-ownership.xsh::resource_worker_rejects_foreign_job_before_selecting_its_job": "unsupported",
+    "tests/xsh/resource-ownership.xsh::resource_worker_rejects_foreign_materialized_and_live_streams": "unsupported",
+    "tests/xsh/resource-ownership.xsh::resource_worker_rejects_foreign_process_before_selecting_its_child": "unsupported",
+    "tests/xsh/resource-ownership.xsh::resource_worker_rejects_foreign_script_stream": "unsupported",
+    "tests/xsh/resource-ownership.xsh::resource_worker_teardown_closes_its_roots_and_owned_children": "unsupported",
+    "tests/xsh/resource-ownership.xsh::resource_worker_teardown_stops_its_owned_child": "unsupported",
+    "tests/xsh/resource-ownership.xsh::resource_yield_transfers_children_and_roots": "unsupported"
+   },
+   "candidate_wall_seconds": 0.347838083980605
+  }
+ ],
+ "finished": "2026-12-06T09:05:05.039557+00:00"
+}

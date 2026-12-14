@@ -1,0 +1,53 @@
+{
+ "run": "20261206T004817Z-selection-79401",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "76d51923830181b2890f40d3050b58ae228da763",
+  "tree": "e948851ecb1b43428616b99b0c69796fb6fc7d90",
+  "dirty": true,
+  "changes": [
+   " M apps/zxsh/parity/selection.tsv",
+   " M apps/zxsh/src/check.zig",
+   "?? apps/zxsh/parity/cases/bpoz231/removed-fs-grouped-receiver.xsh"
+  ]
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "f9dd72db5cda669c334bcf69c8a4035d67383bc9a9d690e6368c10fc826849d2 restricted to local/bpoz231-removed-fs-function,local/bpoz231-removed-fs-grouped-receiver",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "exact",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/fix-build/bin/zxsh",
+  "sha256": "840bdfeaa0d2ad5314b3c344df1296be436fb342ce1744156261fa341c57b9c8",
+  "origin": "supplied"
+ },
+ "counts": {
+  "match": 2,
+  "differ": 0,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/bpoz231-removed-fs-function",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz231-removed-fs-grouped-receiver",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-06T00:48:18.157931+00:00"
+}

@@ -1,0 +1,75 @@
+{
+ "run": "20261205T124246Z-selection-85887",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "3e612d656cf88fd11ead31748227c724ff67f971",
+  "dirty": true
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "45f00c3fccced7439dd596bec754bc35914c9c948063ec57744a02dca1db873a restricted to local/enum-match-imported-aliases,local/error-family-different,local/error-family-same,local/module-symlink-enum-copy,local/module-symlink-enum-link,local/module-symlink-enum-link-first,local/module-symlink-enum-link-name,local/module-symlink-error-copy,local/module-symlink-error-link",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/bpoz168-fix/bin/zxsh",
+  "sha256": "2555b642c9956669f0fc6fb827ad9dacb9d735b21b3166839c6adf380f530bba"
+ },
+ "counts": {
+  "match": 8,
+  "differ": 1,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/error-family-same",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-family-different",
+   "verdict": "match"
+  },
+  {
+   "id": "local/module-symlink-enum-link",
+   "verdict": "match"
+  },
+  {
+   "id": "local/module-symlink-enum-link-first",
+   "verdict": "match"
+  },
+  {
+   "id": "local/module-symlink-enum-copy",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T124246Z-selection-85887/local__module-symlink-enum-copy"
+  },
+  {
+   "id": "local/module-symlink-enum-link-name",
+   "verdict": "match"
+  },
+  {
+   "id": "local/module-symlink-error-link",
+   "verdict": "match"
+  },
+  {
+   "id": "local/module-symlink-error-copy",
+   "verdict": "match"
+  },
+  {
+   "id": "local/enum-match-imported-aliases",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-05T12:42:47.669180+00:00"
+}

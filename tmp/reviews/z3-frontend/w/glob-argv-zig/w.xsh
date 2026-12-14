@@ -1,0 +1,1 @@
+run printf g"*.txt"

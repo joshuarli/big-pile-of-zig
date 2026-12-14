@@ -1,0 +1,15 @@
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_terminal.xsh:13:31
+  export type Session = {attrs: UnixTtyAttrs}
+                                ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_terminal.xsh:45:31
+  export type Session = {attrs: UnixTtyAttrs, inputs: Inputs, capabilities: Capabilities}
+                                ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: calling a type alias is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_terminal.xsh:126:18
+    terminal.leave(terminal.Session(attrs: session.attrs))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.00s, check 0.03s)

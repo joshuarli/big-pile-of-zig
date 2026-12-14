@@ -1,0 +1,33 @@
+BPOZ-273 lane report (worktree /Users/josh/repos/big-pile-of-zig/.work/wt/bpoz-273, branch campaign/bpoz-273, base 32ef6027)
+
+Commits
+- 7eb7d38f feat(zxsh): test an error value against a variant pattern with `is`
+- 1730bc5a test(zxsh): witness the SSH lost-connection and host-key refusal ids (Closes BPOZ-273)
+Pushed: origin/campaign/bpoz-273.
+
+What changed
+- apps/zxsh/src/parser.zig: new parseErrorVariantTest. `v is .Variant`, `v is .Variant {..}`, `{field: literal}`, `{field: _}` and qualified `v is Family.Variant {..}` now lower to the existing pattern-test scalar_match (pattern_test + pattern_condition). The brace rule follows Rust's pattern_test_brace_is_payload: in a condition the `{` is the payload only when it opens `..`, `name:`, or `{}` followed by `{` or `,`; otherwise it is the block, so `if e is .Bad { ... }` works. `{field}` and `{field: name}` give Rust's check.pattern-test-binding. Other `is` shapes keep the "this `is` pattern" refusal (the tests.zig refusal test uses `n is 3`, a literal, which is still refused; unchanged).
+- apps/zxsh/src/check.zig: misspelt variant / variant of another family -> Rust's check.inferred-variant ("`E` has no variant `X`" with the did-you-mean or variant-list note and the target-typed note) via the existing patternVariantMiss; `.V` on a plain `Error` -> Rust's "names no single error family" check.inferred-variant; an unknown literal payload field -> check.pattern-field "unknown error payload field" (was zxsh.unsupported); `!(e is .V {..})` no longer flagged as redundant parentheses (the pattern-test scalar_match now binds like `is`).
+- Paired cases apps/zxsh/parity/cases/bpoz273/*.xsh (8) + rows local/bpoz273-* in selection.tsv: user family positive (assert, if condition, if with plain block, Bool let, literal fields, _ field, qualified form, false for another variant), ArchiveError from archive.list(p"missing.tar", .Tar) (.Open true, .Io/.Corrupt false), misspelt variant, other-family variant, shorthand binding, named binding, unknown field, plain-Error ambiguity. All proven against Rust first.
+- scripts/zxsh-ssh-fixture.sh: writes $scratch/posix-shell (#!/bin/sh; exec /bin/sh -c "$SSH_ORIGINAL_COMMAND" when the variable is set, else exec /bin/sh) and adds `ForceCommand exec $scratch/posix-shell` to both sshd configs. Verified under dash: a remote `ps -o comm= -p $PPID` prints sshd-session; a session with no command runs /bin/sh on stdin and exits 0. Environment forwarding (AcceptEnv) witness still matches. shellcheck --shell=sh --enable=check-extra-masked-returns: clean. Exec bit preserved.
+- apps/zxsh/compat/progress/Z4.witnesses.txt: added (sorted) ssh-exec.xsh::ssh_lost_connection_after_submission_is_a_submitted_transport_error, ssh-connect.xsh::ssh_changed_pin_is_rejected (A_HOST A_PORT USER KEY A_HOST_KEY) and ssh-connect.xsh::ssh_known_hosts_refuses_unknown_changed_and_revoked_keys (those five plus B_HOST B_PORT B_HOST_KEY_PUB A_HOST_KEY_PUB, read via connect_options/known_hosts_line); header count updated to 55 ids / fifteen SSH ids. All three have a recorded outcome in compat/inventory/tests.tsv (skipped: fixture environment is absent), like their neighbours.
+
+Proof (env: ZIG_LOCAL_CACHE_DIR=/Users/josh/repos/big-pile-of-zig/.zig-cache, TMPDIR=worktree .work/tmp, PATH=$HOME/.local/bin first)
+- cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-273-build -> exit 0
+- cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-273-build --summary all -> exit 0, "Build Summary: 17/17 steps succeeded"
+- ./zig build check lint -> exit 0 (first run caught Z017 try-in-return in the new parser function; fixed, rerun exit 0)
+- python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-273-build/bin/zxsh --diagnostics exact --case <66 local/bpoz251* + local/bpoz254* ids> --case <8 local/bpoz273-* ids> -> "74 of 74 case(s) matched; 0 differ, 0 invalid" (no local/bpoz25 SSH ids exist besides bpoz254-match-err-alias-ssh, which is included)
+- the same runner over the 324 other local cases whose sources contain ` is ` or `!(` -> "324 of 324 case(s) matched"
+- Rust: cd /Users/josh/.xsh-z2-2c92eebef && PATH=/usr/bin:/bin:/usr/sbin:/sbin scripts/zxsh-ssh-fixture.sh exec target/.../xsht test --nocapture --exact-id <id> -> "ok 156ms ... 1 passed"
+- zxsht test --exact-id <id> under the fixture -> "1 passed". A copy whose Ok arm is `assert false` also passes in both binaries, so both take the Err/.Transport/Submitted branch.
+- scripts/zxsh-ssh-fixture.sh exec python3 -I scripts/zxsh-parity.py --native .work/bpoz-273-build/bin/zxsht --native-only tests/xsh/ssh-exec.xsh -> exit 0, "14 unsupported, 0 differ ... ratchet: 1206 ids in the baseline, 0 lost" (the file as a whole is still refused for `wait`, another ticket's construct; the id is proven through the witness path)
+- scripts/zxsh-ssh-fixture.sh exec scripts/zxsh-h2-fixture.sh exec python3 -I scripts/zxsh-parity.py --native .work/bpoz-273-build/bin/zxsht --witnesses Z4 -> exit 0, "Z4 witnesses: 55 of 55 ids match" (4 consecutive runs at 55/55)
+- python3 -I scripts/zxsh-parity.py --self-test -> exit 0, "all 141 controls produced their expected verdicts"
+
+Open / notes
+- Intermittent: one Z4 witness run (with 53 ids, before the two pin ids were added) reported ssh-exec.xsh::ssh_exec_moves_stdin_larger_than_the_window as differ (52 of 53); differences.txt held no detail. Rerun alone it passed in both binaries twice, and four later full witness runs were 55/55. Most likely load; worth watching in the integrator's gate.
+- Rust narrows the subject after `assert e is .V {..}` / in an `is` branch, so a later `e is .Other {..}` is a check.pattern-type error in Rust; zxsh does not narrow on this pattern test and accepts such a program. The paired cases avoid that order. Not filed (lane may not edit TODO.md); suggest a ticket.
+- Not touched: ssh_exec.zig / ssh_client.zig needed no change; zxsh's post-loss behaviour already matches.
+- Did not run zxsh-parity / zxsh-progress / sweep, and did not touch passing.txt or frontier.tsv (integrator's job).
+
+ACCEPTANCE: met

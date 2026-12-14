@@ -1,0 +1,4 @@
+err[check.display-conversion]: value of type `Status` cannot be displayed by print
+  probe.xsh:7:7
+  print $s
+        ^^ this value is `Status`

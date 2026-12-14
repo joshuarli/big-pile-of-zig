@@ -1,0 +1,75 @@
+err[zxsh.unsupported]: `linux.network_dump` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nettools.xsh:483:14
+    let dump = linux.network_dump()?
+               ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.unresolved-name]: unresolved name `name`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nettools.xsh:499:13
+        name: name, index: link.ifindex, flags: link.flags.bit_and(65535), mtu: link.mtu ?? 0, hwtype: link.hardware_type,
+              ^^^^ unresolved name
+
+err[check.unresolved-name]: unresolved name `name`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nettools.xsh:509:38
+          let label = address.label ?? name
+                                       ^^^^ unresolved name
+
+err[check.unresolved-name]: unresolved name `name`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nettools.xsh:510:21
+          if label == name {
+                      ^^^^ unresolved name
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nettools.xsh:498:16
+      let base = {
+                 ^ no unique concrete type or input relationship is established for this initializer
+
+err[zxsh.unsupported]: `linux.network_dump` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nettools.xsh:637:14
+    let dump = linux.network_dump()?
+               ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.network_dump` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nettools.xsh:820:14
+    let dump = linux.network_dump()?
+               ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.netlink_open` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nettools.xsh:827:12
+    let fd = linux.netlink_open(c.NETLINK_ROUTE)?
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.netlink_request` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nettools.xsh:835:19
+      let replies = linux.netlink_request(fd, c.RTM_GETNEIGH, c.NLM_F_REQUEST.bit_or(c.NLM_F_DUMP), request)?
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.ioctl` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/arp.xsh:130:11
+      match linux.ioctl(socket, c.SIOCGIFHWADDR, lookup, 40) {
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this match subject is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/arp.xsh:130:11
+      match linux.ioctl(socket, c.SIOCGIFHWADDR, lookup, 40) {
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.ioctl` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/arp.xsh:176:9
+    match linux.ioctl(socket, c.SIOCSARP, request, 0) {
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this match subject is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/arp.xsh:176:9
+    match linux.ioctl(socket, c.SIOCSARP, request, 0) {
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.ioctl` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/arp.xsh:201:11
+      match linux.ioctl(socket, c.SIOCDARP, request, 0) {
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this match subject is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/arp.xsh:201:11
+      match linux.ioctl(socket, c.SIOCDARP, request, 0) {
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.06s (thread time by stage: discover 0.00s, load 0.00s, check 0.06s)

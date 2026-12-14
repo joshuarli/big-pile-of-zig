@@ -1,0 +1,50 @@
+err[zxsh.unsupported]: a value-producing Result match is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/find_format.xsh:245:3
+    match fs.stat(entry.path, follow_symlinks: true) {
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `!=` on an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/find.xsh:857:34
+        if ! batch.is_empty() and (cwd != directory or initial_size + size + needed > BATCH_LIMIT) {
+                                   ^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `+` on an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/find.xsh:859:31
+          if ! command_succeeds(initial + batch, directory) { failed = true }
+                                ^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a proc call in a try block is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/find.xsh:941:44
+      if parsed.at < expression_args.len() { search.reject("you have too many ')'") }
+                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this try success type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/find.xsh:939:17
+    let outcome = try {
+                  ^^^^^ unsupported
+
+err[zxsh.unsupported]: `??` on an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/find.xsh:945:16
+    let parsed = outcome ?? {nodes: [], root: -1, at: 0, opts: initial}
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/find.xsh:962:5
+      final_opts.depth = true
+      ^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this compound assignment is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/find.xsh:965:5
+      nodes += [blank_node("print")]
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this compound assignment is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/find.xsh:969:5
+      nodes += [join]
+      ^^^^^^^^^^^^^^^ unsupported
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/find.xsh:945:35
+    let parsed = outcome ?? {nodes: [], root: -1, at: 0, opts: initial}
+                                    ^^ no unique concrete type or input relationship is established for this initializer
+xsht check: 1 file in 0.13s (thread time by stage: discover 0.00s, load 0.00s, check 0.13s)

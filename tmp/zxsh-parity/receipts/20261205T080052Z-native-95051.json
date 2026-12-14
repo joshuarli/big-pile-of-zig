@@ -1,0 +1,50 @@
+{
+ "run": "20261205T080052Z-native-95051",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "f37ac42f08365ea2d2c633869fb2aed49e1a5a9c",
+  "dirty": true
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "6daeee44631b55ecb04b670e5c371998ce650a94fd3556a15ce25288ec7784cf restricted to tests/xsh/wire-enums.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/apps/zxsh/zig-out/bin/zxsht",
+  "sha256": "75b05ef280083c885652c043cd37997e25075254937b4adb3d7e06381ceebbf0"
+ },
+ "counts": {
+  "files": 1,
+  "tests": 11,
+  "passed": 3,
+  "skipped": 0,
+  "unsupported": 8,
+  "differ": 0,
+  "rejected": 0,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "ratchet": "new"
+ },
+ "cases": [
+  {
+   "id": "native/tests/xsh/wire-enums.xsh",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-05T08:00:53.215698+00:00"
+}

@@ -1,0 +1,5 @@
+    Finished `verification` profile [optimized] target(s) in 1.35s
+zxsh-parity: target 389b6ab570f1ac8dd39645d4c909af0413895908; reference /Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/target/aarch64-apple-darwin/verification/xsh; candidate /Users/josh/repos/big-pile-of-zig/apps/zxsh/zig-out/bin/zxsh
+ok   local/optional-branch-collection-length
+zxsh-parity: 1 of 1 case(s) matched; 0 differ, 0 invalid
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261204T022221Z-selection-44578.json

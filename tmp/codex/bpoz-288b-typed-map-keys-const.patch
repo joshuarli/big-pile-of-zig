@@ -1,0 +1,56 @@
+diff --git a/apps/zxsh/src/check.zig b/apps/zxsh/src/check.zig
+index de5d4e93..86c86d25 100644
+--- a/apps/zxsh/src/check.zig
++++ b/apps/zxsh/src/check.zig
+@@ -10218,8 +10218,12 @@ const Checker = struct {
+         switch (e.kind) {
+             .map => |items| for (items) |item| switch (item) {
+                 .pair => |pair| {
+-                    const key = try self.constExprAs(pair.key, map.key, depth + 1);
++                    var key = try self.constExprAs(pair.key, map.key, depth + 1);
+                     if (key == .failed) return key;
++                    if (map.key == .uint and key.value == .int and key.value.int >= 0) {
++                        const unsigned: u64 = @intCast(key.value.int);
++                        key = .{ .value = .{ .uint = unsigned } };
++                    }
+                     const value = try self.constExprAs(pair.value, map.value, depth + 1);
+                     if (value == .failed) return value;
+                     if (key.value.typeOf() != map.key or value.value.typeOf() != map.value) return unsupported_form;
+@@ -10567,7 +10571,23 @@ const Checker = struct {
+             },
+             .fstring, .fpath, .if_expr, .if_let_expr, .scope, .result_match, .result_match_values, .scalar_match, .error_context, .block, .value_loop, .collect, .map_collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .within_scope, .@"try", .index, .slice, .spread, .named_spread, .run_capture, .run_stream, .spawn, .wait => return outside,
+             .record_spread => |entries| return self.constRecordSpread(entries, depth),
+-            .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .variant, .variant_payload => return unsupported_form,
++            .record_update, .is_type, .is_result, .path_conversion, .text_conversion, .variant, .variant_payload => return unsupported_form,
++            .map => |items| {
++                var key_type: ?Type = null;
++                var value_type: ?Type = null;
++                for (items) |item| {
++                    if (item != .pair) return unsupported_form;
++                    const key = try self.constExpr(item.pair.key, depth + 1);
++                    if (key == .failed) return key;
++                    const value = try self.constExpr(item.pair.value, depth + 1);
++                    if (value == .failed) return value;
++                    if ((key_type orelse key.value.typeOf()) != key.value.typeOf() or (value_type orelse value.value.typeOf()) != value.value.typeOf()) return unsupported_form;
++                    key_type = key.value.typeOf();
++                    value_type = value.value.typeOf();
++                }
++                if (key_type == null or !mapKeyType(key_type.?)) return unsupported_form;
++                return self.constMap(e, try self.facts.table.map(self.arena, key_type.?, value_type.?), depth);
++            },
+             .call => |call| {
+                 if (try self.enumConstructor(call.callee, e.span)) |constructor| {
+                     if (call.named.len != 0 or call.args.len != constructor.fields.len) return unsupported_form;
+@@ -24190,6 +24210,12 @@ const Checker = struct {
+                 try self.unsupported(call.span, "an inferred UInt map index with this failure type");
+                 return .poison;
+             }
++            if (requirement.selection == .map_lookup and self.facts.table.desc(receiver) == .map and self.facts.table.desc(receiver).map.key == .uint and
++                self.solver.resolve(requirement.selection.map_lookup) == .int)
++            {
++                try self.unsupported(call.span, "an inferred UInt map lookup with an Int key");
++                return .poison;
++            }
+             const site: ProjectionSite = switch (requirement.selection) {
+                 .field => |field| switch (field.access) {
+                     .read => |root| .{ .application = if (root) |ty|

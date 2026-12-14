@@ -1,0 +1,71 @@
+tests/xsh/full-inference-stream-effects.xsh::test_full_inference_stream_effect_is_lazy_through_returned_alias ... FAILED
+err[zxsh.unsupported]: a generic function used as a value is not supported by zxsh yet
+  /tmp/xsh-test-89670-1796419106766800000-0-test_full_inference_stream_effect_is_lazy_through_returned_alias/script.xsh-1:7:16
+    let create = values
+                 ^^^^^^ unsupported
+
+err[zxsh.unsupported]: calling a local value is not supported by zxsh yet
+  /tmp/xsh-test-89670-1796419106766800000-0-test_full_inference_stream_effect_is_lazy_through_returned_alias/script.xsh-1:8:6
+    Ok(create(42))
+       ^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: using this stream value is not supported by zxsh yet
+  /tmp/xsh-test-89670-1796419106766800000-0-test_full_inference_stream_effect_is_lazy_through_returned_alias/script.xsh-1:12:13
+  for item in producer {
+              ^^^^^^^^ unsupported
+tests/xsh/full-inference-stream-effects.xsh::test_full_inference_inferred_stream_effect_alias_rejects_empty_bound ... FAILED
+err[zxsh.unsupported]: a generic function used as a value is not supported by zxsh yet
+  /tmp/xsh-test-89670-1796419106766800000-1-test_full_inference_inferred_stream_effect_alias_rejects_empty_bound/script.xsh-1:7:16
+    let create = values
+                 ^^^^^^ unsupported
+
+err[zxsh.unsupported]: calling a local value is not supported by zxsh yet
+  /tmp/xsh-test-89670-1796419106766800000-1-test_full_inference_inferred_stream_effect_alias_rejects_empty_bound/script.xsh-1:8:6
+    Ok(create(42))
+       ^^^^^^^^^^ unsupported
+tests/xsh/full-inference-stream-effects.xsh::test_full_inference_stream_effect_survives_inferred_returned_producer ... FAILED
+err[zxsh.unsupported]: a generic function used as a value is not supported by zxsh yet
+  /tmp/xsh-test-89670-1796419106766800000-2-test_full_inference_stream_effect_survives_inferred_returned_producer/script.xsh-1:7:16
+    let create = values
+                 ^^^^^^ unsupported
+
+err[zxsh.unsupported]: calling a local value is not supported by zxsh yet
+  /tmp/xsh-test-89670-1796419106766800000-2-test_full_inference_stream_effect_survives_inferred_returned_producer/script.xsh-1:8:6
+    Ok(create(42))
+       ^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a stream in a callable signature is not supported by zxsh yet
+  /tmp/xsh-test-89670-1796419106766800000-2-test_full_inference_stream_effect_survives_inferred_returned_producer/script.xsh-1:10:28
+  proc denied() [] -> Result[Stream[Int]] { make() }
+                             ^^^^^^^^^^^ unsupported
+tests/xsh/full-inference-stream-effects.xsh::test_full_inference_stream_effect_alias_typed_ground_control ... FAILED
+err[zxsh.unsupported]: calling a stream before stream execution is supported is not supported by zxsh yet
+  /tmp/xsh-test-89670-1796419106766800000-3-test_full_inference_stream_effect_alias_typed_ground_control/script.xsh-1:7:6
+    Ok(values(42))
+       ^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: using this stream value is not supported by zxsh yet
+  /tmp/xsh-test-89670-1796419106766800000-3-test_full_inference_stream_effect_alias_typed_ground_control/script.xsh-1:11:13
+  for item in producer {
+              ^^^^^^^^ unsupported
+tests/xsh/full-inference-stream-effects.xsh::test_full_inference_generic_returns_resolve_iteration_sources ... FAILED
+err[zxsh.unsupported]: a named spread in this call is not supported by zxsh yet
+  /tmp/xsh-test-89670-1796419106766800000-4-test_full_inference_generic_returns_resolve_iteration_sources/script.xsh-1:2:28
+  pure relay(items) { select(...{flag: true, items: items}) }
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: calling a stream before stream execution is supported is not supported by zxsh yet
+  /tmp/xsh-test-89670-1796419106766800000-4-test_full_inference_generic_returns_resolve_iteration_sources/script.xsh-1:5:19
+  for item in relay(values()) { assert item == 7 }
+                    ^^^^^^^^ unsupported
+tests/xsh/full-inference-stream-effects.xsh::test_full_inference_generic_stream_iteration_preserves_capture_errors ... FAILED
+err[zxsh.unsupported]: a named spread in this call is not supported by zxsh yet
+  /tmp/xsh-test-89670-1796419106766800000-5-test_full_inference_generic_stream_iteration_preserves_capture_errors/script.xsh-1:5:72
+  pure relay(items) { let arguments = {flag: true, items: items}; select(...arguments) }
+                                                                         ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: calling a stream before stream execution is supported is not supported by zxsh yet
+  /tmp/xsh-test-89670-1796419106766800000-5-test_full_inference_generic_stream_iteration_preserves_capture_errors/script.xsh-1:7:46
+    try { let copied = [item for item in relay(failing(other))]; copied.len() }
+                                               ^^^^^^^^^^^^^^ unsupported
+test result: FAILED. 0 passed; 6 failed; 0 skipped

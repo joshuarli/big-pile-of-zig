@@ -1,0 +1,273 @@
+{
+ "run": "20261206T074854Z-selection-70673",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "243a8339c722bed15e737645c393230dd5e637cf",
+  "tree": "ec7bc0eb466f6a40f67dff5514eb755ef37fcaf1",
+  "dirty": false,
+  "changes": []
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "aa64023e0c20fa81be8c0014d67cb1fb8bdd34c799b58ccccf6c8b1ece6f1831 restricted to local/bpoz249/batch-item-abort,local/bpoz249/batch-item-type,local/bpoz249/batch-shapes,local/bpoz249/batch-transfers,local/bpoz249/job-background,local/bpoz249/pool-options,local/bpoz255-error-variant-inferred-subject,local/bpoz255-error-variant-inferred-subject-diagnostics,local/bpoz255-path-method-fs-effect-diagnostics,local/bpoz255-postfix-operand-parens,local/bpoz255-postfix-operand-parens-diagnostics,local/bpoz255-result-match-constructor-arms,local/bpoz255-run-try-context-diagnostics,local/bpoz255-run-try-statements,local/bpoz255-test-assertion-tail-diagnostics,local/bpoz255-test-assertion-tail-result,local/bpoz255-without-nested-regions-diagnostics,local/bpoz255/cli-entry-beside-main,local/bpoz255/cli-rest-after-separator,local/bpoz255/dead-after-match-without-else,local/bpoz255/dead-after-nested-and-guarded-matches,local/bpoz255/dead-after-result-match-and-if,local/bpoz255/dead-after-returning-arms,local/bpoz255/dead-region-after-loop-exits,local/bpoz255/declared-help-before-imports,local/bpoz255/declared-help-other-command,local/bpoz255/declared-help-unrequested,local/bpoz255/declared-help-word-before-imports,local/bpoz255/eager-cli-imports,local/bpoz255/run-script-separator,local/bpoz255/selected-cli-help,local/bpoz255/selected-cli-other-command,local/bpoz255/selected-cli-retained-imports,local/bpoz255/spawn-bytes-literal-stdin,local/bpoz256-float-format,local/bpoz256-float-format-diagnostics,local/bpoz256-float-format-negative,local/bpoz256-float-round,local/bpoz256-fs-write-result-subjects,local/bpoz256-io-stdin-diagnostics,local/bpoz256-io-stdin-empty,local/bpoz256-io-stdin-invalid-utf8,local/bpoz256-io-stdin-invalid-utf8-line,local/bpoz256-io-stdin-line,local/bpoz256-io-stdin-text,local/bpoz256-result-match-err-arm-sibling,local/bpoz256-str-words,local/bpoz256-str-words-diagnostics,local/bpoz256-time-from-calendar,local/bpoz256-time-from-calendar-diagnostics,local/bpoz256-time-monotonic,local/bpoz256-time-monotonic-diagnostics",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "fixture_tools": {
+  "python3": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "python3.15": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "openssl": {
+   "path": "/opt/homebrew/Cellar/openssl@4/4.1.0/bin/openssl",
+   "version": "OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026)"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsh",
+  "sha256": "23190f62c36e3a4cb72e649808920dec6179158849501b40e893270525efbe13",
+  "origin": "supplied"
+ },
+ "counts": {
+  "match": 52,
+  "differ": 0,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/bpoz255-postfix-operand-parens",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255-postfix-operand-parens-diagnostics",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255-result-match-constructor-arms",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255-run-try-context-diagnostics",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255-run-try-statements",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255-error-variant-inferred-subject",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255-error-variant-inferred-subject-diagnostics",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255-without-nested-regions-diagnostics",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255-path-method-fs-effect-diagnostics",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255-test-assertion-tail-result",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255-test-assertion-tail-diagnostics",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz249/batch-transfers",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz249/batch-shapes",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz249/batch-item-abort",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz249/batch-item-type",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz249/pool-options",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz249/job-background",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz256-float-format-diagnostics",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz256-float-format-negative",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz256-float-format",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz256-float-round",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz256-io-stdin-diagnostics",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz256-io-stdin-empty",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz256-io-stdin-invalid-utf8-line",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz256-io-stdin-invalid-utf8",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz256-io-stdin-line",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz256-io-stdin-text",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz256-str-words-diagnostics",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz256-str-words",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz256-time-from-calendar-diagnostics",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz256-time-from-calendar",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz256-time-monotonic-diagnostics",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz256-time-monotonic",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz256-fs-write-result-subjects",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz256-result-match-err-arm-sibling",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/dead-after-returning-arms",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/dead-region-after-loop-exits",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/dead-after-match-without-else",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/dead-after-nested-and-guarded-matches",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/dead-after-result-match-and-if",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/spawn-bytes-literal-stdin",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/cli-rest-after-separator",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/declared-help-before-imports",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/declared-help-word-before-imports",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/declared-help-unrequested",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/declared-help-other-command",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/selected-cli-retained-imports",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/selected-cli-other-command",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/selected-cli-help",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/eager-cli-imports",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/cli-entry-beside-main",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/run-script-separator",
+   "verdict": "match"
+  }
+ ],
+ "trace_tools": {
+  "reference": {
+   "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsht",
+   "sha256": "74ac9e27b3424fb686f2574e39f1d9cbf9f5fadc99cacd995274617c3de4bcc8"
+  },
+  "candidate": {
+   "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsht",
+   "sha256": "a1c784f6c3909168810dbeb5fc05dea593710c9bdbff27949b65565f927c5629"
+  }
+ },
+ "finished": "2026-12-06T07:49:02.150680+00:00"
+}

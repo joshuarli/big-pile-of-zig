@@ -1,0 +1,195 @@
+=== showcase/tests/test-archive-unpack.xsh
+DIFF: showcase/tests/test-archive-unpack.xsh::test_archive_unpack_cancellation_during_compression_cleans_staging: differ
+
+STDERR: err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/run.tsokx548/showcase__tests__test-archive-unpack.xsh/work/showcase/archive-unpack.xsh:30:3
+    pending.mkdir(parents: false)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/run.tsokx548/showcase__tests__test-archive-unpack.xsh/work/showcase/archive-unpack.xsh:88:38
+      let dest = if opts.out == p"." { src.with_ext("") } else { opts.out }
+                                       ^^^^^^^^^^^^^^^^ unsupported
+
+err[check.inferred-variant]: `.Zip` has no expected enum or error family type to select a variant from
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/run.tsokx548/showcase__tests__test-archive-unpack.xsh/work/showcase/archive-unpack.xsh:108:44
+    let format: archive.Format = if is_zip { .Zip } else { .Tar }
+                                             ^^^^ target-typed variant
+note: give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block
+
+err[check.inferred-variant]: `.Tar` has no expected enum or error family type to select a variant from
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/run.tsokx548/showcase__tests__test-archive-unpack.xsh/work/showcase/archive-unpack.xsh:108:58
+    let format: archive.Format = if is_zip { .Zip } else { .Tar }
+                                                           ^^^^ target-typed variant
+note: give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block
+
+err[zxsh.unsupported]: a value conditional with no completing branch is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/run.tsokx548/showcase__tests__test-archive-unpack.xsh/work/showcase/archive-unpack.xsh:108:32
+    let format: archive.Format = if is_zip { .Zip } else { .Tar }
+                       
+STDOUT(fail lines): showcase/tests/test-archive-unpack.xsh::test_archive_unpack ... FAILED
+showcase/tests/test-archive-unpack.xsh::test_archive_unpack_failure_leaves_existing_destination_untouched ... FAILED
+showcase/tests/test-archive-unpack.xsh::test_archive_unpack_cleans_partial_staging_after_unsafe_member ... FAILED
+showcase/tests/test-archive-unpack.xsh::test_archive_unpack_compress_and_decompress_publish_files ... FAILED
+showcase/tests/test-archive-unpack.xsh::test_archive_unpack_cancellation_during_compression_cleans_staging ... FAILED
+err: AssertionError.Failed: assertion failed: writer_ready.exists()?: writer must hold the FIFO open after sending data
+test result: FAILED. 0 passed; 5 failed; 0 skipped
+
+=== tests/xsh/without.xsh
+DIFF: tests/xsh/without.xsh::test_nested_without_regions_add_up: differ
+
+STDERR: 
+STDOUT(fail lines): tests/xsh/without.xsh::test_without_rejects_a_host_operation_in_the_region ... FAILED
+tests/xsh/without.xsh::test_without_needs_a_checked_contract_even_in_unrestricted_code ... FAILED
+tests/xsh/without.xsh::test_nested_without_regions_add_up ... FAILED
+err: AssertionError.Failed: assertion failed: count(
+tests/xsh/without.xsh::test_without_formats_and_checks_through_the_tools ... FAILED
+test result: FAILED. 7 passed; 4 failed; 0 skipped
+
+=== tests/xsh/signature-cli.xsh
+DIFF: tests/xsh/signature-cli.xsh::test_explicit_cli_help_checks_the_local_interface_before_loading_implementations: differ
+tests/xsh/signature-cli.xsh::test_explicit_cli_help_preserves_interface_errors: differ
+tests/xsh/signature-cli.xsh::test_selected_cli_initializes_shared_modules_from_retained_imports: differ
+tests/xsh/signature-cli.xsh::test_selected_cli_retains_references_and_import_order: differ
+tests/xsh/signature-cli.xsh::test_signature_cli_rest_is_ordered_after_option_termination: differ
+
+STDERR: 
+STDOUT(fail lines): tests/xsh/signature-cli.xsh::test_signature_cli_rejects_invalid_declaration_shapes ... FAILED
+tests/xsh/signature-cli.xsh::test_signature_cli_entry_named_other_than_main_names_the_survivor ... FAILED
+tests/xsh/signature-cli.xsh::test_signature_cli_rest_is_ordered_after_option_termination ... FAILED
+err: AssertionError.Failed: assertion failed: result.stdout == """--help,-h,last
+tests/xsh/signature-cli.xsh::test_signature_cli_entry_scripts_lint_together_in_a_project ... FAILED
+tests/xsh/signature-cli.xsh::test_explicit_cli_help_checks_the_local_interface_before_loading_implementations ... FAILED
+err: AssertionError.Failed: assertion failed: output.status.exited_with(0): err[check.type-mismatch]: type mismatch
+tests/xsh/signature-cli.xsh::test_explicit_cli_help_preserves_interface_errors ... FAILED
+
+=== tests/xsh/lint-dead-code.xsh
+DIFF: tests/xsh/lint-dead-code.xsh::test_lint_reports_dead_code_after_all_returning_match: differ
+tests/xsh/lint-dead-code.xsh::test_lint_reports_dead_code_after_match_without_a_normal_no_arm_path: differ
+tests/xsh/lint-dead-code.xsh::test_lint_reports_one_dead_region_after_loop_branches_exit: differ
+
+STDERR: 
+STDOUT(fail lines): tests/xsh/lint-dead-code.xsh::test_lint_reports_dead_code_after_all_returning_match ... FAILED
+err: AssertionError.Failed: assertion failed: headers(reported.stderr) == [unreachable]: 
+tests/xsh/lint-dead-code.xsh::test_lint_reports_dead_code_after_return ... FAILED
+tests/xsh/lint-dead-code.xsh::test_lint_reports_one_dead_region_after_loop_branches_exit ... FAILED
+err: AssertionError.Failed: assertion failed: headers(reported.stderr) == [unreachable]: warn[lint.dead-code]: unreachable code
+tests/xsh/lint-dead-code.xsh::test_lint_flow_preserves_defer_try_and_sugar_continuations ... FAILED
+tests/xsh/lint-dead-code.xsh::test_lint_flow_carries_atomic_body_returns_to_the_enclosing_sequence ... FAILED
+tests/xsh/lint-dead-code.xsh::test_lint_flow_preserves_guard_fail_pacing_and_builder_transfers ... FAILED
+
+=== tests/xsh/tooling-config.xsh
+DIFF: tests/xsh/tooling-config.xsh::test_test_roots_come_from_the_config_in_the_current_directory: differ
+
+STDERR: 
+STDOUT(fail lines): tests/xsh/tooling-config.xsh::test_lint_gives_each_file_its_nearest_config_from_every_directory ... FAILED
+tests/xsh/tooling-config.xsh::test_check_gives_each_file_its_nearest_config_from_every_directory ... FAILED
+tests/xsh/tooling-config.xsh::test_fmt_check_gives_each_file_its_nearest_config_from_every_directory ... FAILED
+tests/xsh/tooling-config.xsh::test_test_roots_come_from_the_config_in_the_current_directory ... FAILED
+err: AssertionError.Failed: assertion failed: listed.status.exited_with(0): xsht: unknown `xsht test` option '--list'
+tests/xsh/tooling-config.xsh::test_a_file_outside_every_project_takes_the_defaults ... FAILED
+tests/xsh/tooling-config.xsh::test_an_outer_exclude_covers_a_nested_project_only_from_outside ... FAILED
+test result: FAILED. 0 passed; 6 failed; 0 skipped
+
+=== tests/xsh/full-inference-pattern-guards.xsh
+DIFF: tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_error_variant_match_with_a_catch_all_arm_infers_a_plain_error_subject: differ
+tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_error_variant_tests_infer_a_plain_error_subject: differ
+
+STDERR: 
+STDOUT(fail lines): tests/xsh/full-inference-pattern-guards.xsh::test_inferred_optional_bindings_keep_payload_requirements_in_the_present_branch ... FAILED
+tests/xsh/full-inference-pattern-guards.xsh::test_guards_with_a_known_source_stay_forwarded_through_generic_callers ... FAILED
+tests/xsh/full-inference-pattern-guards.xsh::test_inferred_guarded_calls_with_effect_clauses_keep_each_guard_scope_own_effects ... FAILED
+      return Ok({complete: copied / opts.ibs, discard_failed: discard_caches(opts)})
+tests/xsh/full-inference-pattern-guards.xsh::test_inferred_guard_calls_inside_a_guard_resolve_their_local_binders_from_the_call_output ... FAILED
+tests/xsh/full-inference-pattern-guards.xsh::test_inferred_guarded_output_survives_rechecking_the_expression ... FAILED
+tests/xsh/full-inference-pattern-guards.xsh::test_inferred_unused_optional_bindings_match_annotations ... FAILED
+tests/xsh/full-inference-pattern-guards.xsh::test_inferred_unused_optional_bindings_accept_each_payload_type ... FAILED
+
+=== tests/xsh/api-tool.xsh
+DIFF: tests/xsh/api-tool.xsh::test_api_stdin_queries_join_argv_batch_in_request_order: differ
+
+STDERR: 
+STDOUT(fail lines): tests/xsh/api-tool.xsh::test_api_fs_root_lists_native_receiver_operations ... FAILED
+tests/xsh/api-tool.xsh::test_api_bytes_squeeze_documents_its_byte_range_and_buffer_scope ... FAILED
+tests/xsh/api-tool.xsh::test_api_bytes_repeat_prefix_count_documents_full_pattern_counting ... FAILED
+tests/xsh/api-tool.xsh::test_api_builtin_templates_render_receiver_argument_and_result_relationships ... FAILED
+tests/xsh/api-tool.xsh::test_api_boolean_guards_explains_exits_refinements_and_no_error_input ... FAILED
+tests/xsh/api-tool.xsh::test_api_core_explains_redundant_parentheses ... FAILED
+tests/xsh/api-tool.xsh::test_api_mixed_batch_preserves_query_order ... FAILED
+tests/xsh/api-tool.xsh::test_api_without_query_is_a_standalone_onboarding_guide ... FAILED
+
+=== core/tests/test-wget.xsh
+DIFF: core/tests/test-wget.xsh::test_wget_tls_verification: differ
+
+STDERR: 
+STDOUT(fail lines): core/tests/test-wget.xsh::test_wget_download_saves_under_the_remote_name ... FAILED
+core/tests/test-wget.xsh::test_wget_quiet_prints_nothing_but_keeps_exit_codes ... FAILED
+core/tests/test-wget.xsh::test_wget_output_document_and_stdout ... FAILED
+core/tests/test-wget.xsh::test_wget_server_errors_exit_8 ... FAILED
+core/tests/test-wget.xsh::test_wget_network_failures_exit_4 ... FAILED
+core/tests/test-wget.xsh::test_wget_retries_an_empty_reply_then_gives_up ... FAILED
+core/tests/test-wget.xsh::test_wget_spider_checks_without_saving ... FAILED
+core/tests/test-wget.xsh::test_wget_prefix_creates_the_directory ... FAILED
+
+=== tests/xsh/checker-commands.xsh
+DIFF: tests/xsh/checker-commands.xsh::test_checker_rejects_command_position_contract_violations: differ
+
+STDERR: 
+STDOUT(fail lines): tests/xsh/checker-commands.xsh::test_checker_rejects_command_position_contract_violations ... FAILED
+err: AssertionError.Failed: assertion failed: f"[{code}]" in checked.stderr: expected check.try-context for proc bad() [process] -> Unit { run.status false ? }
+tests/xsh/checker-commands.xsh::test_checker_handles_spawn_wait_process_handles ... FAILED
+tests/xsh/checker-commands.xsh::test_checker_handles_foundation_command_plans_literals_and_context ... FAILED
+tests/xsh/checker-commands.xsh::test_checker_rejects_foundation_contract_errors ... FAILED
+test result: FAILED. 5 passed; 4 failed; 0 skipped
+
+=== core/tests/test-bb-realpath.xsh
+DIFF: core/tests/test-bb-realpath.xsh::test_bb_realpath_realpath_on_link_to_non_existent_file_1_2a3b13fa: differ
+core/tests/test-bb-realpath.xsh::test_bb_realpath_realpath_on_link_to_non_existent_file_2_7ec10cc5: differ
+core/tests/test-bb-realpath.xsh::test_bb_realpath_realpath_on_link_to_non_existent_file_3_c585f47f: differ
+core/tests/test-bb-realpath.xsh::test_bb_realpath_realpath_on_link_to_non_existent_file_4_04f3b7ab: differ
+core/tests/test-bb-realpath.xsh::test_bb_realpath_realpath_on_non_existent_absolute_path_1_f35b4628: differ
+core/tests/test-bb-realpath.xsh::test_bb_realpath_realpath_on_no
+STDERR: 
+STDOUT(fail lines): core/tests/test-bb-realpath.xsh::test_bb_realpath_realpath_on_link_to_non_existent_file_1_2a3b13fa ... FAILED
+err: AssertionError.Failed: assertion failed: r.status == 0: realpath link1: expected success, status 2, stderr err[check.redundant-parens]: parentheses do not change how this expression parses
+        match fs_misc.canonical(text, missing, logical:, strip: opts.strip) { Ok(value) => Ok(bytes.from_text(value)), Err(failure) => Err(failure) }
+        match Path.parse_bytes(name)?.resolve() { Ok(resolved_path) => Ok(resolved_path.bytes()), Err(failure) => Err(failure) }
+core/tests/test-bb-realpath.xsh::test_bb_realpath_realpath_on_link_to_non_existent_file_2_7ec10cc5 ... FAILED
+err: AssertionError.Failed: assertion failed: r.status == code: realpath link2: expected status 1, got 2; stderr err[check.redundant-parens]: parentheses do not change how this expression parses
+        match fs_misc.canonical(text, missing, logical:, strip: opts.strip) { Ok(value) => Ok(bytes.from_text(value)), Err(failure) => Err(failure) }
+        match Path.parse_bytes(name)?.resolve() { Ok(resolved_path) => Ok(resolved_path.bytes()), Err(failure) => Err(failure) }
+
+=== core/tests/test-bb-readlink.xsh
+DIFF: core/tests/test-bb-readlink.xsh::test_bb_readlink_readlink_f_on_a_file_47d5bb7a: differ
+core/tests/test-bb-readlink.xsh::test_bb_readlink_readlink_f_on_a_link_92b21923: differ
+core/tests/test-bb-readlink.xsh::test_bb_readlink_readlink_f_on_a_weird_dir_82682099: differ
+core/tests/test-bb-readlink.xsh::test_bb_readlink_readlink_f_on_an_invalid_link_e02d1fc5: differ
+core/tests/test-bb-readlink.xsh::test_bb_readlink_readlink_on_a_file_645c4335: differ
+core/tests/test-bb-readlink.xsh::test_bb_readlink_readlink_on_a_link_42ac5aa6: differ
+
+STDERR: 
+STDOUT(fail lines): core/tests/test-bb-readlink.xsh::test_bb_readlink_readlink_f_on_a_file_47d5bb7a ... FAILED
+err: AssertionError.Failed: assertion failed: r.status == 0: readlink -f ./readlink_testdir/testfile: expected success, status 2, stderr err[check.redundant-parens]: parentheses do not change how this expression parses
+          match fs_misc.canonical(text, mode) { Ok(value) => Ok(bytes.from_text(value)), Err(failure) => Err(failure) }
+        match Path.parse_bytes(name)?.resolve() { Ok(resolved_path) => Ok(resolved_path.bytes()), Err(failure) => Err(failure) }
+core/tests/test-bb-readlink.xsh::test_bb_readlink_readlink_f_on_a_link_92b21923 ... FAILED
+err: AssertionError.Failed: assertion failed: r.status == 0: readlink -f ./testlink: expected success, status 2, stderr err[check.redundant-parens]: parentheses do not change how this expression parses
+          match fs_misc.canonical(text, mode) { Ok(value) => Ok(bytes.from_text(value)), Err(failure) => Err(failure) }
+        match Path.parse_bytes(name)?.resolve() { Ok(resolved_path) => Ok(resolved_path.bytes()), Err(failure) => Err(failure) }
+
+=== core/tests/test-gnu-readlink.xsh
+DIFF: core/tests/test-gnu-readlink.xsh::test_gnu_readlink_multi_log: differ
+core/tests/test-gnu-readlink.xsh::test_gnu_readlink_readlink_fp_loop_log: differ
+core/tests/test-gnu-readlink.xsh::test_gnu_readlink_readlink_posix_log: differ
+core/tests/test-gnu-readlink.xsh::test_gnu_readlink_readlink_root_log: differ
+core/tests/test-gnu-readlink.xsh::test_gnu_readlink_rl_1_log: differ
+
+STDERR: 
+STDOUT(fail lines): core/tests/test-gnu-readlink.xsh::test_gnu_readlink_multi_log ... FAILED
+err: AssertionError.Failed: assertion failed: r.status == 0: readlink link1 link1: expected success, status 2, stderr err[check.redundant-parens]: parentheses do not change how this expression parses
+          match fs_misc.canonical(text, mode) { Ok(value) => Ok(bytes.from_text(value)), Err(failure) => Err(failure) }
+        match Path.parse_bytes(name)?.resolve() { Ok(resolved_path) => Ok(resolved_path.bytes()), Err(failure) => Err(failure) }
+core/tests/test-gnu-readlink.xsh::test_gnu_readlink_readlink_fp_loop_log ... FAILED
+err: AssertionError.Failed: assertion failed: r.status == 0: readlink -v -e p/1: expected success, status 2, stderr err[check.redundant-parens]: parentheses do not change how this expression parses
+          match fs_misc.canonical(text, mode) { Ok(value) => Ok(bytes.from_text(value)), Err(failure) => Err(failure) }
+        match Path.parse_bytes(name)?.resolve() { Ok(resolved_path) => Ok(resolved_path.bytes()), Err(failure) => Err(failure) }

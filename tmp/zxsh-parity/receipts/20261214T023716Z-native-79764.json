@@ -1,0 +1,105 @@
+{
+ "run": "20261214T023716Z-native-79764",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "218553f85256a05ef3441fcd175510709ae84780",
+  "tree": "bfea5443c41d362ca26606e09f7d302e34df73e5",
+  "dirty": false,
+  "changes": []
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "6daeee44631b55ecb04b670e5c371998ce650a94fd3556a15ce25288ec7784cf restricted to core/tests/test-uu-tee.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "fixture_tools": {
+  "python3": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/1afacadb4e010e824a78cbe6fa289f84ec0ffdffef228d5234a1704cbfc706f1/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "python3.15": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/1afacadb4e010e824a78cbe6fa289f84ec0ffdffef228d5234a1704cbfc706f1/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "openssl": {
+   "path": "/opt/homebrew/Cellar/openssl@4/4.1.1/bin/openssl",
+   "version": "OpenSSL 4.1.1 1 Dec 2026 (Library: OpenSSL 4.1.1 1 Dec 2026)"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/zig-out/bin/zxsht",
+  "sha256": "2393c44fe550b0a607822f379f18c459005a76ffb731c07601001a5ec543cfc4",
+  "origin": "supplied"
+ },
+ "counts": {
+  "files": 1,
+  "tests": 34,
+  "passed": 24,
+  "skipped": 10,
+  "unsupported": 0,
+  "differ": 0,
+  "rejected": 0,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "slow_in_reference": 0,
+  "ratchet": "held"
+ },
+ "cases": [
+  {
+   "id": "native/core/tests/test-uu-tee.xsh",
+   "verdict": "match",
+   "tests": {
+    "core/tests/test-uu-tee.xsh::test_uu_tee_broken_pipe_early_termination_stdout_only": "passed",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_error_stdin_directory": "passed",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_invalid_arg": "passed",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_linux_only_permission_denied_clean": "skipped",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_linux_only_pipe_error_default": "passed",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_linux_only_pipe_error_exit": "passed",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_linux_only_pipe_error_exit_nopipe": "passed",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_linux_only_pipe_error_exit_nopipe_shortcut": "passed",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_linux_only_pipe_error_warn": "passed",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_linux_only_pipe_error_warn_nopipe_1": "passed",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_linux_only_pipe_error_warn_nopipe_2": "passed",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_linux_only_pipe_error_warn_nopipe_3": "passed",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_linux_only_pipe_error_warn_nopipe_3_shortcut": "passed",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_linux_only_pipe_mode_broken_pipe_file": "passed",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_linux_only_pipe_mode_broken_pipe_only": "passed",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_linux_only_space_error_default": "skipped",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_linux_only_space_error_exit": "skipped",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_linux_only_space_error_exit_nopipe": "skipped",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_linux_only_space_error_warn": "skipped",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_linux_only_space_error_warn_nopipe_1": "skipped",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_linux_only_space_error_warn_nopipe_2": "skipped",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_linux_only_space_error_warn_nopipe_3": "skipped",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_linux_only_tee_no_more_writeable_1": "skipped",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_linux_only_tee_no_more_writeable_2": "skipped",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_output_error_flag_without_value_defaults_warn_nopipe": "passed",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_output_error_presence_only_broken_pipe_unix": "passed",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_readonly": "passed",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_tee_append": "passed",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_tee_continues_after_short_read": "passed",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_tee_multiple_append_flags": "passed",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_tee_output_not_buffered": "passed",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_tee_processing_multiple_operands": "passed",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_tee_treat_minus_as_filename": "passed",
+    "core/tests/test-uu-tee.xsh::test_uu_tee_write_failure_reports_error_and_nonzero_exit": "passed"
+   },
+   "candidate_wall_seconds": 0.5005396249471232
+  }
+ ],
+ "finished": "2026-12-14T02:37:18.922302+00:00"
+}

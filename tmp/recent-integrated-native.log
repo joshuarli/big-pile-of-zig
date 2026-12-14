@@ -1,0 +1,20 @@
+    Finished `verification` profile [optimized] target(s) in 0.30s
+FAIL tests/xsh/constant-resolution.xsh
+  tests/xsh/constant-resolution.xsh::test_bare_enum_patterns_keep_the_constructor_visible_to_constants: differ
+FAIL tests/xsh/statement-value-contracts.xsh
+  tests/xsh/statement-value-contracts.xsh::retry_lexical_return_and_cleanup: differ
+zxsh-parity: spurious: tests/xsh/value-blocks.xsh::test_value_callbacks_reject_enclosing_loop_targets: zxsh [('check.ignored-result', '<test>/script.xsh-1', 4, 40)]; Rust [('check.loop-control', '<test>/script.xsh-1', 4, 22)]
+zxsh-parity: spurious: tests/xsh/value-blocks.xsh::test_value_callbacks_reject_enclosing_loop_targets: zxsh [('check.type-mismatch', '<test>/script.xsh-1', 5, 14)]; Rust [('check.loop-control', '<test>/script.xsh-1', 4, 22)]
+zxsh-parity: spurious: tests/xsh/value-blocks.xsh::test_value_callbacks_reject_enclosing_loop_targets: zxsh [('check.ignored-result', '<test>/script.xsh-2', 4, 37)]; Rust [('check.loop-control', '<test>/script.xsh-2', 4, 22)]
+zxsh-parity: spurious: tests/xsh/value-blocks.xsh::test_value_callbacks_reject_enclosing_loop_targets: zxsh [('check.type-mismatch', '<test>/script.xsh-2', 5, 14)]; Rust [('check.loop-control', '<test>/script.xsh-2', 4, 22)]
+FAIL tests/xsh/value-blocks.xsh
+  tests/xsh/value-blocks.xsh::test_value_callbacks_reject_enclosing_loop_targets: spurious
+  tests/xsh/value-blocks.xsh::test_value_callbacks_reject_enclosing_loop_targets: zxsh [('check.ignored-result', '<test>/script.xsh-1', 4, 40)]; Rust [('check.loop-control', '<test>/script.xsh-1', 4, 22)]
+  tests/xsh/value-blocks.xsh::test_value_callbacks_reject_enclosing_loop_targets: zxsh [('check.type-mismatch', '<test>/script.xsh-1', 5, 14)]; Rust [('check.loop-control', '<test>/script.xsh-1', 4, 22)]
+  tests/xsh/value-blocks.xsh::test_value_callbacks_reject_enclosing_loop_targets: zxsh [('check.ignored-result', '<test>/script.xsh-2', 4, 37)]; Rust [('check.loop-control', '<test>/script.xsh-2', 4, 22)]
+  tests/xsh/value-blocks.xsh::test_value_callbacks_reject_enclosing_loop_targets: zxsh [('check.type-mismatch', '<test>/script.xsh-2', 5, 14)]; Rust [('check.loop-control', '<test>/script.xsh-2', 4, 22)]
+zxsh-parity: native tests at 389b6ab570f1ac8dd39645d4c909af0413895908, against recorded macOS outcomes: 15804 tests in 1069 files: 870 passed as recorded, 0 skipped as recorded, 14931 in files refused as unsupported, 2 differ, 0 in rejected files, 0 missing, 0 extra, 1 spurious
+zxsh-parity: nested reference runs: 5.82s wall time
+zxsh-parity: ratchet: 793 ids in the baseline, 0 lost, 77 new
+zxsh-parity: Z2 closing set: 620 of 859 tests and 90 of 132 files match
+zxsh-parity: qualifying run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261204T005048Z-native-50007.json

@@ -1,0 +1,5 @@
+That is not a stop condition. Continue:
+- BPOZ-21: fix the in-tree defect you found (the HTTP/3 frame-model assertion that requires one parsed frame to consume the whole input although the parser permits trailing bytes), with a regression test from the saved crash input. For the compiler not propagating a fuzz mutation failure to the build result: locate the exact code in the pinned Zig toolchain's fuzz runner that drops it and write a minimal reproduction to /Users/josh/repos/big-pile-of-zig/.work/lanes/bpoz21-compiler.md for the integrator, who owns the compiler fork; do not edit the toolchain.
+- BPOZ-22: write the fix (make the fastmem libc-resolution fixture/test correct on musl without weakening it on glibc) and prove it in the arm64 Alpine container and on macOS.
+- Then BPOZ-24, BPOZ-15 (if publication is required, build the archive locally, serve it from a local file:// or localhost URL with its hash and verify the consumer route end to end), BPOZ-18 and BPOZ-17.
+Commit per ticket and report as briefed.

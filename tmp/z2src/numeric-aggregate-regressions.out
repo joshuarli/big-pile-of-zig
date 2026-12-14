@@ -1,0 +1,39 @@
+tests/xsh/numeric-aggregate-regressions.xsh::sum_and_reduce_by_report_overflow ... ok
+tests/xsh/numeric-aggregate-regressions.xsh::finite_extrema_compare_values ... ok
+tests/xsh/numeric-aggregate-regressions.xsh::aggregate_controls_and_numeric_routes ... ok
+tests/xsh/numeric-aggregate-regressions.xsh::live_and_fused_overflow ... ok
+tests/xsh/numeric-aggregate-regressions.xsh::overflow_closes_a_live_source ... ok
+tests/xsh/numeric-aggregate-regressions.xsh::ordered_extrema_keep_first_ties_and_compare_records ... ok
+tests/xsh/numeric-aggregate-regressions.xsh::nan_extrema_fail_and_close_live_sources ... ok
+tests/xsh/numeric-aggregate-regressions.xsh::nan_extrema_close_nested_producers_in_delegation_order ... FAILED
+err[zxsh.unsupported]: `json.encode` is not supported by zxsh yet
+  /tmp/xsh-test-89699-1796419107229818000-7-nan_extrema_close_nested_producers_in_delegation_order/script.xsh-1:14:16
+  defer { print (json.encode(trace)?) }
+                 ^^^^^^^^^^^^^^^^^^ unsupported
+tests/xsh/numeric-aggregate-regressions.xsh::extrema_reject_unordered_items ... ok
+tests/xsh/numeric-aggregate-regressions.xsh::fused_keyed_extrema_order_whole_records ... ok
+tests/xsh/numeric-aggregate-regressions.xsh::dynamic_keyed_modes_validate_only_selected_extrema ... FAILED
+err[zxsh.unsupported]: the `|>` operator is not supported by zxsh yet
+  /tmp/xsh-test-89699-1796419107229818000-10-dynamic_keyed_modes_validate_only_selected_extrema/script.xsh-1:3:3
+    values |> reduce-by(sum: sum, min: min) { |value| {key: "all", value: value} }
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+tests/xsh/numeric-aggregate-regressions.xsh::dynamic_extrema_reject_mixed_scalar_kinds ... FAILED
+err: AssertionError.Failed: test.expect: expected status 3, found 2
+stderr lacks unordered-extrema: min/max cannot compare Int and Str
+status: 2
+stdout:
+
+stderr:
+err[check.type-mismatch]: type mismatch
+  /tmp/xsh-test-89699-1796419107229818000-11-dynamic_extrema_reject_mixed_scalar_kinds/script.xsh-1:1:65
+  pure item(flag: Bool) -> Union[Int, Str] { if flag { 1 } else { "a" } }
+                                                                  ^^^ expected Int, found Str
+
+err[zxsh.unsupported]: the `|>` operator is not supported by zxsh yet
+  /tmp/xsh-test-89699-1796419107229818000-11-dynamic_extrema_reject_mixed_scalar_kinds/script.xsh-1:2:38
+  pure reduce(values, enabled: Bool) { values |> reduce-by(min: enabled) { |item| {key: "all", value: item} } }
+                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+executable: /Users/josh/repos/big-pile-of-zig/apps/zxsh/zig-out/bin/zxsht
+at /Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/tests/xsh/numeric-aggregate-regressions.xsh:181:5-181:108
+test result: FAILED. 9 passed; 3 failed; 0 skipped

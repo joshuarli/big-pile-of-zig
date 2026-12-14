@@ -1,0 +1,171 @@
+warning: File system loop found: /Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/core/tests/data/grep/fx/dl/alias/up/alias points to an ancestor /Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/core/tests/data/grep/fx/dl/alias
+warning: File system loop found: /Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/core/tests/data/grep/fx/dl/alias/up/real/up points to an ancestor /Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/core/tests/data/grep/fx/dl/alias/up
+warning: File system loop found: /Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/core/tests/data/grep/fx/dl/real/up/alias/up points to an ancestor /Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/core/tests/data/grep/fx/dl/real/up
+warning: File system loop found: /Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/core/tests/data/grep/fx/dl/real/up/real/up points to an ancestor /Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/core/tests/data/grep/fx/dl/real/up
+   Compiling libc v0.2.191
+   Compiling cfg-if v1.0.4
+   Compiling pin-project-lite v0.2.17
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.9
+   Compiling bitflags v2.13.0
+   Compiling crossbeam-utils v0.8.21
+   Compiling pkg-config v0.3.34
+   Compiling zeroize v1.9.0
+   Compiling futures-core v0.3.34
+   Compiling proc-macro2 v1.0.106
+   Compiling once_cell v1.21.4
+   Compiling itoa v1.0.18
+   Compiling laputa-parking v0.3.0
+   Compiling quote v1.0.46
+   Compiling unicode-ident v1.0.24
+   Compiling typenum v1.20.1
+   Compiling futures-io v0.3.34
+   Compiling laputa-fastrand v0.3.0
+   Compiling rustls-pki-types v1.15.0
+   Compiling rustix v1.1.4
+   Compiling const-oid v0.10.2
+   Compiling hybrid-array v0.4.12
+   Compiling laputa-futures-lite v0.3.0 (registry `mycrates`)
+   Compiling bytes v1.11.1
+   Compiling crypto-common v0.2.2
+   Compiling block-buffer v0.12.0
+   Compiling slab v0.4.12
+   Compiling foldhash v0.2.0
+   Compiling log v0.4.33
+   Compiling getrandom v0.4.2
+   Compiling digest v0.11.3
+   Compiling hashbrown v0.17.1
+   Compiling http v1.5.0
+   Compiling laputa-atomic-waker v0.3.0
+   Compiling rustls v0.23.46
+   Compiling untrusted v0.9.0
+   Compiling core-foundation-sys v0.8.7
+   Compiling rustls-webpki v0.103.16
+   Compiling autocfg v1.5.1
+   Compiling laputa-deser-core v0.10.3 (registry `mycrates`)
+   Compiling subtle v2.6.1
+   Compiling equivalent v1.0.2
+   Compiling zmij v1.0.23
+   Compiling laputa-async-io v0.3.0 (registry `mycrates`)
+   Compiling jobserver v0.1.35
+   Compiling errno v0.3.14
+   Compiling laputa-concurrent-queue v0.3.0
+   Compiling cpufeatures v0.3.0
+   Compiling indexmap v2.14.0
+   Compiling cc v1.2.66
+   Compiling core-foundation v0.10.1
+   Compiling security-framework-sys v2.17.0
+   Compiling syn v2.0.118
+   Compiling laputa-event-listener v0.3.0
+   Compiling httparse v1.10.1
+   Compiling graviola v0.4.5 (/Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/crates/oxish-client/vendor/graviola)
+   Compiling security-framework v3.7.0
+   Compiling zstd-sys v2.1.0+zstd.1.5.7
+   Compiling laputa-event-listener-strategy v0.3.0
+   Compiling http-body v1.1.0
+   Compiling futures-sink v0.3.33
+   Compiling thiserror v2.0.18
+   Compiling laputa-polling v0.3.0
+   Compiling laputa-rustix v1.1.6 (registry `mycrates`)
+   Compiling fnv v1.0.7
+   Compiling memchr v2.8.1
+   Compiling laputa-async-task v0.3.0
+   Compiling smallvec v1.15.2
+   Compiling try-lock v0.2.5
+   Compiling laputa-h2-futures-lite v0.4.20-beta.2
+   Compiling aho-corasick v1.1.4
+   Compiling laputa-async-channel v0.3.0
+   Compiling thiserror-impl v2.0.18
+   Compiling tracing-attributes v0.1.31
+   Compiling liblzma-sys v0.4.9
+   Compiling laputa-piper v0.3.0
+   Compiling tracing-core v0.1.36
+   Compiling want v0.3.2
+   Compiling futures-channel v0.3.34
+   Compiling vcpkg v0.2.15
+   Compiling regex-syntax v0.8.11
+   Compiling zstd-safe v7.3.0
+   Compiling laputa-blocking v0.3.0
+   Compiling libsqlite3-sys v0.40.0
+   Compiling regex-automata v0.4.18
+   Compiling laputa-hyper-futures-lite v1.12.0-beta.1
+   Compiling rustls-platform-verifier v0.7.1
+   Compiling rustls-native-certs v0.8.5
+   Compiling futures-task v0.3.34
+   Compiling data-encoding v2.11.0
+   Compiling tracing v0.1.44
+   Compiling simdutf8 v0.1.5
+   Compiling openssl-probe v0.2.1
+   Compiling base64 v0.23.1
+   Compiling rustc-hash v2.1.3
+   Compiling futures-util v0.3.34
+   Compiling h12tiny-core v0.9.0
+   Compiling bstr v1.12.1
+   Compiling oxish-proto v0.2.0 (/Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/crates/oxish-client/vendor/oxish-proto)
+   Compiling laputa-async-net v0.3.0 (registry `mycrates`)
+   Compiling rustls-graviola v0.4.0
+   Compiling blake3 v1.8.7
+   Compiling h12tiny-tls-system v0.9.0
+   Compiling futures-rustls v0.26.0
+   Compiling sha2 v0.11.0
+   Compiling keccak v0.2.2
+   Compiling syn v3.0.9
+   Compiling crossbeam-epoch v0.9.18
+   Compiling filetime v0.2.29
+   Compiling h12tiny-client-normalize v0.9.0
+   Compiling option-ext v0.2.0
+   Compiling xsh-registry v0.0.1 (/Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/crates/xsh-registry)
+   Compiling sponge-cursor v0.1.0
+   Compiling same-file v1.0.6
+   Compiling zlib-rs v0.6.8
+   Compiling libbz2-rs-sys v0.2.5
+   Compiling h12tiny-client v0.9.0
+   Compiling tar v0.4.46
+   Compiling laputa-deser-derive v0.10.3 (registry `mycrates`)
+   Compiling dirs-sys v0.5.0
+   Compiling walkdir v2.5.0
+   Compiling crossbeam-deque v0.8.6
+   Compiling flate2 v1.1.9
+   Compiling bzip2 v0.6.1
+   Compiling lzma-rust2 v0.16.5
+   Compiling zstd v0.13.3
+   Compiling laputa-globset v0.4.20 (registry `mycrates`)
+   Compiling liblzma v0.4.9
+   Compiling xsh-root v0.0.1 (/Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/crates/xsh-root)
+   Compiling laputa-async-executor v0.3.0 (registry `mycrates`)
+   Compiling http-body-util v0.1.4
+   Compiling crossbeam-channel v0.5.15
+   Compiling rustls-pemfile v2.2.0
+   Compiling oxish-graviola v0.2.0 (/Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/crates/oxish-client/vendor/oxish-graviola)
+   Compiling fallible-streaming-iterator v0.1.9
+   Compiling arrayvec v0.7.8
+   Compiling fastrand v2.4.1
+   Compiling fallible-iterator v0.3.0
+   Compiling constant_time_eq v0.4.2
+   Compiling rawzip v0.5.2
+   Compiling graviola-cpu v0.0.1 (/Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/crates/graviola-cpu)
+   Compiling tempfile v3.27.0
+   Compiling laputa-ignore v0.4.33 (registry `mycrates`)
+   Compiling directories v6.0.0
+   Compiling xsh v0.0.1 (/Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908)
+   Compiling rusqlite v0.43.0
+   Compiling laputa-deser v0.10.3 (registry `mycrates`)
+   Compiling shake v0.1.0
+   Compiling sha3 v0.12.0
+   Compiling laputa-deser-yaml v0.10.3 (registry `mycrates`)
+   Compiling laputa-deser-toml v0.10.3 (registry `mycrates`)
+   Compiling laputa-deser-json v0.10.3 (registry `mycrates`)
+   Compiling laputa-deser-csv v0.10.3 (registry `mycrates`)
+   Compiling laputa-deser-ini v0.10.3 (registry `mycrates`)
+   Compiling xsh-archive v0.0.1 (/Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/crates/xsh-archive)
+   Compiling laputa-deser-value v0.10.3 (registry `mycrates`)
+   Compiling sha1 v0.11.0
+   Compiling oxish-client v0.1.0 (/Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/crates/oxish-client)
+   Compiling diffy v0.5.0
+   Compiling xsh-net v0.0.1 (/Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/crates/xsh-net)
+   Compiling md-5 v0.11.0
+   Compiling sm3 v0.5.0
+   Compiling regex-lite v0.1.9 (/Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/third_party/regex-lite)
+   Compiling unicode-width v0.2.2
+    Finished `verification` profile [optimized] target(s) in 4.24s
+exit 0

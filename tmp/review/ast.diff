@@ -1,0 +1,87 @@
+diff --git a/apps/zxsh/src/ast.zig b/apps/zxsh/src/ast.zig
+index 5e5e124c..5be1112c 100644
+--- a/apps/zxsh/src/ast.zig
++++ b/apps/zxsh/src/ast.zig
+@@ -302,7 +302,7 @@ pub const Expr = struct {
+         if_let_expr: *Stmt,
+         result_match: struct { value: *Expr, module: ?[]const u8, family: []const u8, variant: []const u8, fields: []const BindingField, literals: []const ErrorFieldLiteral, failure: *Expr, otherwise: *Expr },
+         result_match_values: struct { value: *Expr, arms: []const ResultValueArm },
+-        scalar_match: struct { subject: *Expr, arms: []const ScalarMatchArm },
++        scalar_match: struct { subject: *Expr, arms: []const ScalarMatchArm, pattern_condition: bool = false, pattern_test: bool = false },
+         block: *Block,
+         value_loop: *Block,
+         error_context: struct { label: *Expr, body: *Block },
+@@ -384,11 +384,16 @@ pub const Expr = struct {
+ 
+ pub const SelectorAccess = enum { direct, guarded };
+ 
+-pub const MapEntry = struct { key: *Expr, value: *Expr, span: Span };
++pub const MapEntry = union(enum) {
++    pair: struct { key: *Expr, value: *Expr, span: Span },
++    field: RecordField,
++    spread: struct { value: *Expr, span: Span },
++};
+ 
+ pub const RecordField = struct {
+     name: []const u8,
+     path_tail: []const []const u8 = &.{},
++    path_spans: []const Span = &.{},
+     name_span: Span,
+     value: *Expr,
+     /// From the name through the value.
+@@ -421,6 +426,10 @@ pub const ScalarMatchArm = struct {
+     alternatives: []const *Expr = &.{},
+     wildcard: bool = false,
+     binding: ?ErrorBinding = null,
++    alias: ?ErrorBinding = null,
++    facet: ?Span = null,
++    error_fields: ?[]const BindingField = null,
++    error_literals: []const ErrorFieldLiteral = &.{},
+     guard: ?*Expr = null,
+     value: *Expr,
+ };
+@@ -532,7 +541,18 @@ pub const Else = union(enum) {
+     @"if": *Stmt,
+ };
+ 
++pub const ListPattern = struct {
++    conditional: ?Span,
++    elements: []const Element,
++    rest: bool,
++    tail: ?struct { name: Span, pattern: Span },
++    span: Span,
++
++    pub const Element = union(enum) { literal: *Expr, binding: Span, discard };
++};
++
+ pub const IfPattern = union(enum) {
++    list: ListPattern,
+     error_variant: struct { name: []const u8, fields: []const BindingField },
+     ok,
+     err,
+@@ -576,6 +596,7 @@ pub const Stmt = struct {
+             pattern: IfPattern,
+             name: ?[]const u8,
+             name_span: Span,
++            fields: ?[]const BindingField = null,
+             value: *Expr,
+             then: *Block,
+             otherwise: ?*Block,
+@@ -583,7 +604,7 @@ pub const Stmt = struct {
+             failure_binding: ?ErrorBinding = null,
+         },
+         @"while": While,
+-        @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block, pipeline: bool = false },
++        @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block, pipeline: bool = false, comprehension: bool = false },
+         @"with": struct { name: []const u8, name_span: Span, value: *Expr, body: *Block },
+         @"return": ?*Expr,
+         @"fail": *Expr,
+@@ -606,7 +627,7 @@ pub const Stmt = struct {
+         func: *Func,
+         /// `use a.b` or `use a.b as alias`.
+         use: struct { segments: []const []const u8, alias: []const u8 },
+-        type_decl: struct { name: []const u8, name_span: Span, value: *TypeExpr, parameters: []const []const u8 = &.{}, exported: bool = false },
++        type_decl: struct { name: []const u8, name_span: Span, value: *TypeExpr, parameters: []const []const u8 = &.{}, exported: bool = false, nominal: bool = false },
+         @"break",
+         break_value: *Expr,
+         @"continue",

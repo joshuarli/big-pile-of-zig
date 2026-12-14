@@ -1,0 +1,29 @@
+test
++- run test 371 pass, 1 fail (372 total)
+error: 'tests.test.inferred guarded fields retain optionality per application' failed:
+       ====== expected this output: =========
+       zxsh.unsupported␃
+       
+       ======== instead found this: =========
+       check.null-safe-field␃
+       
+       ======================================
+       First difference occurs on line 1:
+       expected:
+       zxsh.unsupported
+       ^ ('\x7a')
+       found:
+       check.null-safe-field
+       ^ ('\x63')
+       /Users/josh/repos/big-pile-of-zig/.work/toolchain/darwin-arm64-de95c09fc7219f07bd263d99cd4090c29b95c9f141dede6426989949e6a9618d/lib/zig/std/testing.zig:696:9: 0x103b1f2d7 in expectEqualStrings (test)
+               return error.TestExpectedEqual;
+               ^
+       /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/tests.zig:142:9: 0x103befb63 in test.inferred guarded fields retain optionality per application (test)
+               try testing.expectEqualStrings("check.null-safe-field", result.rejected.diagnostics[0].code);
+               ^
+failed command: ./.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/bf1405a0340e94c07d568f7397d42dc5/test --cache-dir=./.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f --seed=0xb66278b3 --listen=-
+
+Build Summary: 8/10 steps succeeded (1 failed); 371/372 tests passed (1 failed)
+test transitive failure
++- run test 371 pass, 1 fail (372 total)
+

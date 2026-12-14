@@ -1,0 +1,36 @@
+Build Summary: 9/9 steps succeeded
+install success
++- install zxsh success
+|  +- compile exe zxsh debug native success 11s MaxRSS:1G
+|     +- WriteFile sqlite3.h cached
+|     +- compile lib sqlite3 debug native cached 40ms MaxRSS:21M
+|     +- compile lib sqlite3 debug native (reused)
+|     +- options cached
+|     +- options cached
++- install zxsht success
+   +- compile exe zxsht debug native success 11s MaxRSS:1G
+      +- WriteFile sqlite3.h (reused)
+      +- compile lib sqlite3 debug native (reused)
+      +- compile lib sqlite3 debug native (reused)
+      +- options (reused)
+      +- options (reused)
+
+    Finished `verification` profile [optimized] target(s) in 0.11s
+zxsh-parity: target 2c92eebef38921a7177569b86d12e3c5a4bd7936; reference /Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh; candidate /Users/josh/repos/big-pile-of-zig/.work/z2-json-edit-build/bin/zxsh
+ok   local/json-edit
+FAIL local/json-edit-propagation
+  termination exit 3 != exit 2
+  stderr differs:
+  --- reference
+  err: json-path: missing intermediate object key `missing`
+  executable: <xsh-bin>
+  at json-edit-propagation.xsh:1:14-1:64
+  --- candidate
+  err[zxsh.unsupported]: an empty list without a declared type is not supported by zxsh yet
+    json-edit-propagation.xsh:1:31
+    let edited = json.set({items: []}, ["missing", "leaf"], false)?
+                                  ^^ unsupported
+  
+zxsh-parity: 1 of 2 case(s) matched; 1 differ, 0 invalid
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261205T071410Z-selection-34223.json
+status:1

@@ -1,0 +1,69 @@
+test-unit: skipping uring (Linux io_uring; host is macos)
+walk: SKIP tests/non_utf8_linux.zig on macos: the recorded case needs a filename with invalid UTF-8 bytes; macos cannot create one. It runs in the Linux Alpine lane.
+check: static gate passed
+package	tier	module	dependencies
+aho-corasick	library	aho-corasick	testingx
+archive	library	archive	testingx
+bencode	library	bencode	stdx,testingx
+cli	library	cli	testingx
+compress	library	compress	fastmem,testingx
+cpio	library	cpio	testingx
+csv	library	csv	
+datetime	library	datetime	
+dirs	library	dirs	
+digest	library	digest	
+encoding	library	encoding	testingx,utf
+extract	library	extract	archive,compress,rootfs,shakedown,zio
+fastmem	library	fastmem	
+fuzz	tool	-	compress
+grpc	library	grpc	http,protobuf,compress,tls,testingx,stdx,zio
+html	library	html	testingx
+http	library	http	testingx,tls,cli,stdx,quic?
+image	library	image	testingx,compress
+ini	library	ini	
+json	library	json	testingx
+json5	library	json5	testingx
+metrics	library	metrics	testingx
+net	library	net	zio,testingx
+patch	library	patch	rootfs
+pg	library	pg	testingx,stdx
+posix-regex	library	posix-regex	testingx
+process	library	process	zio,testingx
+protobuf	library	protobuf	testingx,stdx
+quic	library	quic-io	tls
+rootfs	library	rootfs	shakedown,zio
+sqlite	library	sqlite	sqlite3
+shakedown	library	shakedown	zio
+sigv4	library	sigv4	testingx
+regex	library	regex	testingx
+ssh	library	ssh	testingx
+stdx	library	stdx	testingx
+sys	library	sys	testingx
+testingx	library	testingx	
+text	library	text	ucd,testingx
+tls	library	tls	stdx,testingx
+toml	library	toml	stdx,testingx
+tracy	library	tracy	testingx
+trust	library	trust	tls
+uring	library	uring	testingx
+utf	library	utf	testingx
+walk	library	walk	rootfs,zio
+websocket	library	websocket	http,stdx,testingx
+yaml	library	yaml	
+ziglint	tool	-	
+zigdoc	tool	-	ziglint
+zxsh	app	-	json,process,sqlite,text,zio
+docgen	tool	docgen	cli,stdx,testingx
+zio	support_vendor	zio	-
+sqlite3	support_vendor	-	-
+ucd	support_vendor	-	-
+lint
++- run exe ziglint failure
+Z017: src/check.zig:2288: avoid try in return; hoist it to preserve payload coercion: `const value = try self.diags.fmt("call chain: {; return value;`
+error: process exited with code 1 (expected exited with code 0)
+failed command: cd . && ./.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/70ccb40e75599b1ddc4c9d334fdb5eef/ziglint --module-import ./libs/encoding/src utf ./libs/utf/src/root.zig --module-import ./libs/net/src zio ./vendor/zio/src/zio.zig --module-import ./libs/extract/src archive ./libs/archive/src/root.zig --module-import ./libs/extract/src compress ./libs/compress/src/root.zig --module-import ./libs/extract/src rootfs ./libs/rootfs/src/root.zig --module-import ./libs/http/src stdx ./libs/stdx/src/root.zig --module-import ./libs/http/src tls ./libs/tls/src/root.zig --module-import ./libs/http/src tls_nonblocking ./libs/tls/integrations/tls-nonblocking/src/root.zig --module-import ./libs/http/src tls_std ./libs/tls/integrations/tls-std/src/root.zig --module-import ./libs/http/src quic-io ./libs/quic/src/io.zig --module-import ./libs/http/src tls ./libs/tls/src/root.zig --module-import ./libs/http/src tls_nonblocking ./libs/tls/integrations/tls-nonblocking/src/root.zig --module-import ./libs/http/src tls_std ./libs/tls/integrations/tls-std/src/root.zig --module-import ./libs/http/src stdx ./libs/stdx/src/root.zig --module-import ./libs/http/tests http ./libs/http/src/root.zig --module-import ./libs/http/tests tls ./libs/tls/src/root.zig --module-import ./libs/http/tests http ./libs/http/src/root.zig --module-import ./libs/http/tests tls ./libs/tls/src/root.zig --module-import ./libs/http/tests tls_nonblocking ./libs/tls/integrations/tls-nonblocking/src/root.zig --module-import ./libs/http/tests stdx ./libs/stdx/src/root.zig --module-import ./libs/http/tests http ./libs/http/src/root.zig --module-import ./libs/http/tests testingx ./libs/testingx/src/root.zig --module-import ./libs/quic/src quic ./libs/quic/src/root.zig --module-import ./libs/quic/src tls ./libs/tls/src/root.zig --module-import ./libs/quic/src quic ./libs/quic/src/root.zig --module-import ./libs/quic/src quic-tls ./libs/quic/src/tls.zig --module-import ./libs/compress/src fastmem ./libs/fastmem/src/root.zig --module-import ./libs/compress/src aegis ./libs/compress/donor/aegis/src/root.zig --module-import ./libs/trust/src tls ./libs/tls/src/root.zig --module-import ./libs/tls/src stdx ./libs/stdx/src/root.zig --module-import ./libs/tls/integrations/tls-nonblocking/src tls ./libs/tls/src/root.zig --module-import ./libs/tls/integrations/tls-std/src tls ./libs/tls/src/root.zig --module-import ./libs/tls/integrations/tls-ktls/src tls ./libs/tls/src/root.zig --module-import ./libs/dirs/src known-folders ./libs/dirs/known-folders.zig --module-import ./libs/grpc/src http ./libs/http/src/root.zig --module-import ./libs/grpc/src stdx ./libs/stdx/src/root.zig --module-import ./libs/grpc/src compress ./libs/compress/src/root.zig --module-import ./libs/grpc/src grpc ./libs/grpc/src/root.zig --module-import ./libs/grpc/src http ./libs/http/src/root.zig --module-import ./libs/grpc/src http_tls ./libs/http/src/http_tls.zig --module-import ./libs/grpc/src tls ./libs/tls/src/root.zig --module-import ./libs/grpc/src tls_std ./libs/tls/integrations/tls-std/src/root.zig --module-import ./libs/grpc/src stdx ./libs/stdx/src/root.zig --module-import ./libs/grpc/src http ./libs/http/src/root.zig --module-import ./libs/grpc/src compress ./libs/compress/src/root.zig --module-import ./libs/grpc/src http ./libs/http/src/root.zig --module-import ./libs/grpc/src stdx ./libs/stdx/src/root.zig --module-import ./libs/grpc/src compress ./libs/compress/src/root.zig --module-import ./libs/regex/src spectra ./libs/regex/donor/src/spectra.zig --module-import ./libs/pg/src stdx ./libs/stdx/src/root.zig --module-import ./libs/patch/src aegis ./libs/patch/aegis.zig --module-import ./libs/patch/src parallax ./libs/patch/src/parallax.zig --module-import ./libs/patch/src rootfs ./libs/rootfs/src/root.zig --module-import ./libs/patch/src aegis ./libs/patch/aegis.zig --module-import ./libs/bencode/src stdx ./libs/stdx/src/root.zig --module-import ./libs/datetime/src zeit ./libs/datetime/src/zeit.zig --module-import ./libs/toml/src stdx ./libs/stdx/src/root.zig --module-import ./libs/image/src compress ./libs/compress/src/root.zig --module-import ./libs/walk/src dirent ./libs/walk/src/walker/dirent.zig --module-import ./libs/walk/src walker ./libs/walk/src/walker.zig --module-import ./libs/walk/src zlob_flags ./libs/walk/src/flags.zig --module-import ./libs/walk/src dirent ./libs/walk/src/walker/dirent.zig --module-import ./libs/walk/src zlob ./libs/walk/src/zlob.zig --module-import ./libs/walk/src zlob_flags ./libs/walk/src/flags.zig --module-import ./libs/walk/src zlob ./libs/walk/src/zlob.zig --module-import ./libs/walk/src zlob_flags ./libs/walk/src/flags.zig --module-import ./libs/walk/test zlob ./libs/walk/src/lib.zig --module-import ./libs/walk/src zlob ./libs/walk/src/lib.zig --module-import ./libs/walk/src zlob_core ./libs/walk/src/zlob.zig --module-import ./libs/walk/src zlob_flags ./libs/walk/src/flags.zig --module-import ./libs/walk/src rootfs ./libs/rootfs/src/root.zig --module-import ./libs/walk/src zio ./vendor/zio/src/zio.zig --only Z007 --only Z010 --only Z014 --only Z015 --only Z017 --only Z018 --only Z022 --only Z025 --only Z026 --only Z027 --only Z030 --only Z034 build.zig build tests libs/aho-corasick/src libs/archive/src libs/bencode/src libs/cli/src libs/compress/src libs/cpio/src libs/csv/src libs/datetime/src libs/dirs/src libs/digest/src libs/encoding/src libs/extract/src libs/fastmem/src tools/fuzz/src libs/grpc/src libs/html/src libs/http/src libs/image/src libs/ini/src libs/json/src libs/json5/src libs/metrics/src libs/net/src libs/patch/src libs/pg/src libs/posix-regex/src libs/process/src libs/protobuf/src libs/quic/src libs/rootfs/src libs/sqlite/src libs/shakedown/src libs/sigv4/src libs/regex/src libs/ssh/src libs/stdx/src libs/sys/src libs/testingx/src libs/text/src libs/tls/src libs/toml/src libs/tracy/src libs/trust/src libs/uring/src libs/utf/src libs/walk/src libs/websocket/src libs/yaml/src tools/ziglint/src tools/zigdoc/src apps/zxsh/src tools/docgen/src
+
+Build Summary: 2/4 steps succeeded (1 failed)
+lint transitive failure
++- run exe ziglint failure
+

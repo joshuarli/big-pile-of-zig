@@ -1,0 +1,18 @@
+exported 49 packages to zig-out/export
+exported 49 packages to zig-out/export
+== stdx configure without testingx ==
+== external consumer build: leaf, diamond, quic-io, configured tracy ==
+== external consumer build: configured tls ==
+== external http consumer without h3 ==
+http consumer: no h3 dependency
+== fastmem execution ==
+fastmem copy/set: abcxxx
+consumer modules: Automaton Reader proto.frame.Decoder fn (comptime comptime_int, anytype) anytype
+== fastmem cross-compile: x86_64-linux-musl ==
+== zio cancellation ==
+zio cancel: Canceled
+== sqlite consumer: persistence, rows, rollback, reopen ==
+sqlite consumer: 3.54.1 persisted, iterated, rolled back and reopened
+consumer-check: sqlite closure 11 files, 10104 KiB; consumer 2099968 bytes ReleaseSafe, 1041008 bytes ReleaseSmall
+== acquisition checks ==
+consumer-check: PASS; acquired 566 files, 12120 KiB

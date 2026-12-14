@@ -1,0 +1,550 @@
+{
+ "run": "20261206T073845Z-selection-38451",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "2286478d0695ae11abe34311a403bd6fc5b06894",
+  "tree": "1127d42415dc3f13e0ed8dce4938a30d3ce9266c",
+  "dirty": true,
+  "changes": [
+   "A  apps/zxsh/parity/cases/bpoz254/callback-let-match-variant.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/callback-match-tail-let.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/callback-match-tail.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/callback-match-variant.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/env-path-list-annotation.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/env-path-list-is.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/env-path-list-require.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/error-require-mismatch.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/export-nominal/clock.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/export-nominal/display.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/export-nominal/hidden.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/export-nominal/main.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/export-nominal/plain-record.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/export-nominal/swapped.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/field-statement-comma.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/files-first.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/handler-binding.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/handler-exit.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/handler-return-mismatch.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/handler-return.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/is-err-field-binding.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/is-err-field-bindings.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/is-err-field-rest.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/match-err-alias-binding.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/match-err-alias-ssh.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/match-err-alias.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/match-field-arm-comma.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/match-ok-alias.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/module-any-print.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/module-any-require.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/module-any-tests.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/module-load-any.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/nominal-mismatch-local.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/par-map-match-field-arm.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/par-map-match-variant.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/process-error-require-str.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/stream-take-collect-span.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/stream-take-type.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/stream-take-value.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/time-monotonic-effect.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/time-monotonic-pure.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/time-monotonic-result.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/time-monotonic.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/uint-list-negative.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/uint-optional-list-negative.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/uint-optional-list.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/worker-propagation-entry.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/worker-propagation-pure.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/worker-propagation-result-proc.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/worker-propagation-unit-proc.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/worker-propagation-unit-result-entry.xsh",
+   "A  apps/zxsh/parity/cases/bpoz254/worker-propagation-unit-result.xsh",
+   "M  apps/zxsh/parity/selection.tsv",
+   "UU apps/zxsh/src/check.zig",
+   "UU apps/zxsh/src/eval.zig",
+   "M  apps/zxsh/src/host.zig",
+   "UU apps/zxsh/src/lower.zig",
+   "M  apps/zxsh/src/parser.zig",
+   "M  apps/zxsh/src/types.zig",
+   "M  apps/zxsh/src/verify.zig"
+  ]
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "e4b545fd8a84361650938d96e7ad72167193f5fcc987d3ff5c4697d83344283d restricted to local/bpoz246-download-atomic-type,local/bpoz246-download-dest-type,local/bpoz246-download-missing-dest,local/bpoz246-error-net-variant-match,local/bpoz246-https-cert-file,local/bpoz246-https-empty-store,local/bpoz246-https-trust,local/bpoz246-net-error-constructor,local/bpoz246-request-body-conflict,local/bpoz246-request-duration-type,local/bpoz246-request-field-type,local/bpoz246-request-header-field,local/bpoz246-request-local-failures,local/bpoz246-request-missing-effect,local/bpoz246-request-missing-method,local/bpoz246-request-negative-redirects,local/bpoz246-request-no-argument,local/bpoz246-request-not-record,local/bpoz246-request-phase-timeouts,local/bpoz246-request-plain,local/bpoz246-request-pure-effect,local/bpoz246-request-redirect-limit,local/bpoz246-request-redirects,local/bpoz246-request-zero-timeout,local/bpoz246-result-net-variant-arms,local/bpoz246-transfer-files,local/bpoz246-typed-error-as-error-match,local/bpoz246-upload-method-type,local/bpoz246-upload-missing-source,local/bpoz248/alias-cancel,local/bpoz248/forged-job,local/bpoz248/job-admission,local/bpoz248/job-mock,local/bpoz248/job-transport,local/bpoz248/pure-cancel,local/bpoz248/start-argument,local/bpoz248/unknown-method,local/bpoz248/use-after-cancel,local/bpoz248/use-within-expression,local/bpoz248/wait-arity,local/bpoz251-is-any-collections,local/bpoz251-is-any-nominal-diagnostics,local/bpoz251-is-any-schema,local/bpoz251-is-error-payload-type,local/bpoz251-is-error-payload-type-diagnostics,local/bpoz251-is-inferred-error-variant,local/bpoz251-is-inferred-error-variant-diagnostics,local/bpoz251-match-err-facet-statement,local/bpoz251-match-ok-literal-statement,local/bpoz251-try-run-forms,local/bpoz251-try-run-proc,local/bpoz251-try-run-pure,local/bpoz251-try-run-question,local/bpoz251-try-run-status,local/bpoz251-try-run-stream-question,local/bpoz252-collect-method,local/bpoz252-error-variant-pattern-unknown,local/bpoz252-fallback-handler-exits,local/bpoz252-fs-set-times,local/bpoz252-fs-set-times-diagnostics,local/bpoz252-if-let-qualified-error-variant,local/bpoz252-inferred-proc-family-error-and-result-tail,local/bpoz252-match-err-target-typed-fields,local/bpoz252-match-error-value-variants,local/bpoz252-record-field-assignment-options,local/bpoz252-result-match-diverging-arm,local/bpoz252-run-stream-bytes,local/bpoz252-splice-diagnostics,local/bpoz252-splice-empty-command,local/bpoz252-splice-nul-argv,local/bpoz252-splice-run-arguments,local/bpoz252-str-parse-int-decimal,local/bpoz252-time-to-calendar,local/bpoz252-time-to-calendar-diagnostics,local/bpoz253-if-let-error-diagnostics,local/bpoz253-if-let-error-generic-subject,local/bpoz253-if-let-error-module-qualified,local/bpoz253-if-let-error-qualified,local/bpoz253-lexical-standard-records,local/bpoz253-lexical-stream-creation-without,local/bpoz253-lexical-stream-effects-when-pulled,local/bpoz253-lexical-stream-fallible-binding,local/bpoz253-lexical-var-list-store,local/bpoz253-lexical-var-list-store-diagnostics,local/bpoz253-spawn-question,local/bpoz253-spawn-question-diagnostics,local/bpoz253-time-measure,local/bpoz253-time-measure-diagnostics,local/bpoz253-time-seconds,local/bpoz255/cli-entry-beside-main,local/bpoz255/cli-rest-after-separator,local/bpoz255/dead-after-match-without-else,local/bpoz255/dead-after-nested-and-guarded-matches,local/bpoz255/dead-after-result-match-and-if,local/bpoz255/dead-after-returning-arms,local/bpoz255/dead-region-after-loop-exits,local/bpoz255/declared-help-before-imports,local/bpoz255/declared-help-other-command,local/bpoz255/declared-help-unrequested,local/bpoz255/declared-help-word-before-imports,local/bpoz255/eager-cli-imports,local/bpoz255/run-script-separator,local/bpoz255/selected-cli-help,local/bpoz255/selected-cli-other-command,local/bpoz255/selected-cli-retained-imports,local/bpoz255/spawn-bytes-literal-stdin",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "fixture_tools": {
+  "python3": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "python3.15": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "openssl": {
+   "path": "/opt/homebrew/Cellar/openssl@4/4.1.0/bin/openssl",
+   "version": "OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026)"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsh",
+  "sha256": "a9624576aeb1f059665dccf4605b15ac3986d603e7e1817945a0158c48134f3e",
+  "origin": "supplied"
+ },
+ "counts": {
+  "match": 106,
+  "differ": 0,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/bpoz253-time-seconds",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz253-time-measure",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz253-time-measure-diagnostics",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz253-spawn-question",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz253-spawn-question-diagnostics",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz253-if-let-error-qualified",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz253-if-let-error-module-qualified",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz253-if-let-error-generic-subject",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz253-if-let-error-diagnostics",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz253-lexical-var-list-store",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz253-lexical-var-list-store-diagnostics",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz253-lexical-stream-effects-when-pulled",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz253-lexical-stream-creation-without",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz253-lexical-stream-fallible-binding",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz253-lexical-standard-records",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz251-try-run-forms",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz251-try-run-status",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz251-try-run-question",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz251-try-run-stream-question",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz251-try-run-pure",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz251-try-run-proc",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz251-is-inferred-error-variant",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz251-is-inferred-error-variant-diagnostics",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz251-is-error-payload-type",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz251-is-error-payload-type-diagnostics",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz251-is-any-schema",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz251-is-any-nominal-diagnostics",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz251-is-any-collections",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz251-match-ok-literal-statement",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz251-match-err-facet-statement",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz252-if-let-qualified-error-variant",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz252-match-error-value-variants",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz252-error-variant-pattern-unknown",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz252-record-field-assignment-options",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz252-match-err-target-typed-fields",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz252-splice-run-arguments",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz252-splice-diagnostics",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz252-splice-empty-command",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz252-splice-nul-argv",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz252-run-stream-bytes",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz252-fallback-handler-exits",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz252-inferred-proc-family-error-and-result-tail",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz252-fs-set-times",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz252-fs-set-times-diagnostics",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz252-str-parse-int-decimal",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz252-collect-method",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz252-time-to-calendar",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz252-time-to-calendar-diagnostics",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz252-result-match-diverging-arm",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-request-plain",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-request-redirects",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-request-local-failures",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-request-missing-method",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-request-field-type",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-request-zero-timeout",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-request-duration-type",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-request-body-conflict",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-request-redirect-limit",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-request-negative-redirects",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-request-header-field",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-request-not-record",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-request-no-argument",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-request-pure-effect",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-request-missing-effect",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-transfer-files",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-download-missing-dest",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-download-dest-type",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-download-atomic-type",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-upload-missing-source",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-upload-method-type",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-https-trust",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-https-cert-file",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-https-empty-store",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-result-net-variant-arms",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-error-net-variant-match",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-net-error-constructor",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-typed-error-as-error-match",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz246-request-phase-timeouts",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz248/job-mock",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz248/job-admission",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz248/job-transport",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz248/use-after-cancel",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz248/use-within-expression",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz248/forged-job",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz248/pure-cancel",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz248/unknown-method",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz248/wait-arity",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz248/alias-cancel",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz248/start-argument",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/dead-after-returning-arms",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/dead-region-after-loop-exits",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/dead-after-match-without-else",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/dead-after-nested-and-guarded-matches",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/dead-after-result-match-and-if",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/spawn-bytes-literal-stdin",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/cli-rest-after-separator",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/declared-help-before-imports",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/declared-help-word-before-imports",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/declared-help-unrequested",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/declared-help-other-command",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/selected-cli-retained-imports",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/selected-cli-other-command",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/selected-cli-help",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/eager-cli-imports",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/cli-entry-beside-main",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz255/run-script-separator",
+   "verdict": "match"
+  }
+ ],
+ "trace_tools": {
+  "reference": {
+   "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsht",
+   "sha256": "74ac9e27b3424fb686f2574e39f1d9cbf9f5fadc99cacd995274617c3de4bcc8"
+  },
+  "candidate": {
+   "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsht",
+   "sha256": "8463ec555caf9e9551c6b76365bf4a3966209323bd8410fc898a8dc0b7703b7a"
+  }
+ },
+ "finished": "2026-12-06T07:39:04.890710+00:00"
+}

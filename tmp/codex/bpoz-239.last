@@ -1,0 +1,36 @@
+BPOZ-239 lane report (campaign/bpoz-239, base 0990c964)
+
+Commits (pushed to origin/campaign/bpoz-239):
+- 2f3ae197 feat(trust): validate root bundles as XSH's net.validate_root_bundle does
+- 0e116e02 feat(zxsh): bind net.validate_root_bundle and NetError.TrustStore  (body: Closes BPOZ-239)
+
+What changed
+- libs/trust/src/anchor.zig (new): port of webpki 0.103 anchor_from_trusted_cert acceptance as rustls RootCertStore::add applies it (v3 envelope/TBS/remembered extensions, unknown critical extensions ignored, v1 fallback; verdicts accepted / BadEncoding / SignatureAlgorithmMismatch / ExtensionValueInvalid).
+- libs/trust/src/bundle.zig: new bundle.check(gpa, pem) -> ?Rejection and Rejection.format (XSH's exact message). Follows XSH parse_root_bundle line rules, rustls-pemfile's slice reader (\n and \r lines, unknown/ECHCONFIG sections, remainder check) and rustls-pki-types' base64 decoder. bundle.parse and the guard are unchanged (they still require the CA bit; README documents the difference).
+- apps/zxsh/src/host_net.zig (new): NetError family (15 variants, message: Str, status: Int?), trust_store_kind, rootBundleRejection.
+- Shared-file hunks: host.zig (+1 Call, +1 signature), eval.zig (+1 dispatch line, validateRootBundle method), check.zig (NetError in resultMatchValue; fallible Unit host-call tails infer Result in hasInferredProcCompletion), types.zig (builtin families may carry optional scalar fields), verify.zig (call allowed in par-map workers), build.zig/.zon + build/graph_data.zig (trust dependency), README.
+
+Entry point for HTTP transfers (BPOZ-246)
+- trust.bundle.check(gpa, pem) ?Rejection; rejection.format(writer) writes XSH's message (Rust prefixes "<path>: " for CA files).
+- host_net.family(table, arena) interns NetError; host_net.isFamily / host_net.variantIndex("Tls"|...) / trust_store_kind; eval.zig Machine.validateRootBundle shows how to build a typed NetError failure (falls back to an untyped failure of the same kind when the program names no NetError pattern).
+
+Proof (all run in the worktree with ZIG_LOCAL_CACHE_DIR set)
+- cd /Users/josh/.xsh-z2-2c92eebef && .work/bpoz-239-build/bin/zxsht test tests/xsh/stdlib/net_trust.xsh -> exit 0, "test result: ok. 2 passed; 0 failed; 0 skipped" (Rust xsht: same).
+- python3 -I scripts/zxsh-parity.py --native .work/bpoz-239-build/bin/zxsht --native-only tests/xsh/stdlib/net_trust.xsh -> exit 1 only because of new ids to record: "2 tests in 1 files: 2 passed as recorded, 0 unsupported, 0 differ ... 0 spurious", "ratchet: 1206 ids in the baseline, 0 lost, 2 new", "Z4 closing set: 2 of 161 tests and 1 of 14 files match".
+- net_trust.xsh IDs matching: before 0 of 2 (zxsh.unsupported net.validate_root_bundle / match subject), after 2 of 2.
+- python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-239-build/bin/zxsh --case <id>, each exit 0, "1 of 1 case(s) matched": local/bpoz239-root-bundle-structure (36 bundle shapes), local/bpoz239-root-bundle-der (15 crafted certificate variants), local/bpoz239-root-bundle-errors, local/bpoz239-root-bundle-pure-workers, local/bpoz239-host-unit-tail-result.
+- ./zig build test-unit -Dmodule=trust -> exit 0, "Build Summary: 11/11 steps succeeded; 20/20 tests passed" (3 new trust tests incl. allocation-failure sweep).
+- ./zig build check lint -> exit 0, "check: static gate passed".
+- cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-239-build --summary all -> exit 0, "Build Summary: 13/13 steps succeeded" (adds one leak/boundedness test for typed and untyped root-bundle failures).
+- standards select --base 0990c964 -> exit 0 (error-model, zig selected; followed).
+- zxsht check output for core/rm.xsh, core/printf.xsh, core/tests/support/{uu-launch,syslog_service}.xsh, tests/xsh/stdlib/io.xsh, tests/xsh/full-inference-bodies.xsh, core/tests/test-{rm,printf,flock,nc}.xsh is byte-identical to the base build (the tail-inference change touches procs there).
+
+Not run (per brief): ./zig build zxsh-parity / zxsh-progress, whole selection, sweep; passing.txt/frontier.tsv not committed. The integrator should record the 2 new ids.
+
+Left open / recorded
+- An unannotated proc with [error] that propagates with ? (e.g. proc f(fd) [error, process] { unix.close_fd(fd)?; print "x" }) is not inferred as returning Result[Unit, Error]; Rust returns Err to a caller's match, zxsh reports check.pattern-type. General checker inference gap, not net-specific; closest owner BPOZ-228 (its note: "proc f() { run false } is also not inferred as fallible"). Not needed by net_trust.xsh; excluded from the authored case.
+- NetError is recognized as a builtin family only in match patterns (resultMatchValue); NetError as a type annotation or retry selector is still refused (no consumer in this ticket; BPOZ-246 may need it).
+- bundle.check does not reproduce rustls-pki-types' 256 MiB per-section limit (README known difference).
+- Rust XSH misbehavior: none observed; messages include rustls Debug forms (e.g. Base64Decode("InvalidCharacter(33)"), Other(OtherError(SignatureAlgorithmMismatch))) which zxsh reproduces.
+
+ACCEPTANCE: met

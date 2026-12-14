@@ -1,0 +1,3 @@
+let opts = cli.applet([], {a: {form: "-a V", repeated: true}, b: {form: "-b", default: false, conflicts: "a"}})?
+let values: List[Str] = opts.a
+print (values.len())

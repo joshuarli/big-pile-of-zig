@@ -1,0 +1,34 @@
+BPOZ-238 report (branch campaign/bpoz-238, pushed)
+
+Commits
+- 38e7c852 feat(zxsht): select native tests by exact ID and score milestone witnesses (Refs BPOZ-238)
+- f97e79cb docs(roadmap): describe exact-ID witnesses in the progress ratchet (Closes BPOZ-238)
+- 34235f98 Merge main (eb1f52fc) into campaign/bpoz-238 (Refs BPOZ-238)
+
+The merge, as authorized by the coordinator
+- git merge eb1f52fc. It brings in BPOZ-239 (net.validate_root_bundle, a trust-library change), the Z4 proposal merge, and 12f705da, the BPOZ-220 change that scales the frontier test limit.
+- One conflict, in scripts/zxsh-parity.py, at the self-test control count: main added frontier_watchdogs and this branch added witnesses. The resolved count sums both, so both behaviors are kept. docs/roadmap.md auto-merged.
+- The merge changes no ratchet file. The only apps/zxsh/compat/progress difference from main is this branch's new Z4.witnesses.txt.
+
+Proof after the merge (each run alone; the gate flag was absent)
+- Build: (cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-238-build) -> BUILD=0.
+- Paired cases: python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-238-build/bin/zxsh --case local/bpoz238-exact-id-{missing,file-only,other-file,duplicate,empty,with-filter,invalid-module,invalid-before-missing} -> "8 of 8 case(s) matched; 0 differ, 0 invalid".
+- The only other lane code the resolution touched is BPOZ-220's frontier watchdog controls, which have no local/ selection rows. They are covered by --self-test.
+- Self-test: python3 -I scripts/zxsh-parity.py --self-test --native .work/bpoz-238-build/bin/zxsht -> SELF=0, "all 146 controls produced their expected verdicts". That is 141 plus BPOZ-220's 5 frontier-watchdog controls, and it includes the 10 witness controls.
+- Witnesses: python3 -I scripts/zxsh-parity.py --native .work/bpoz-238-build/bin/zxsht --witnesses Z4 -> "Z4 witnesses: 7 of 37 ids match" (exit 1, unchanged from before the merge).
+- App tests: (cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-238-build --summary all) -> APP=0, "13/13 steps succeeded; 488/488 tests passed".
+- Checks: ./zig build check lint -> CHECKLINT=0.
+- --native-only: no closing-set files are credited to this ticket, which is runner tooling, so there were no files to run.
+
+What the ticket delivered (unchanged since the first report)
+- zxsht test --exact-id, with XSH's input errors and its INCOMPLETE exit 2 when a selected test skips. When zxsh refuses part of a file, only the named tests and the helpers they mention are prepared; a fully prepared file is still checked whole.
+- The runner's Z<n>.witnesses.txt file, --witnesses Z<n>, the witness requirement under --milestone, the xsht-test selection mode, and the witness controls.
+- Z4.witnesses.txt lists 37 IDs; 7 match. The other 30 are owned by BPOZ-104, 237, 240, 245, 246, 247 and 248, as listed in the first report.
+
+Open
+- The witness list has no fixture-dependent IDs yet (H2 cancellation, SSH timeout, DNS server); the owning tickets add them with their fixture variables.
+- Deliberate difference from Rust: on the fallback path, a genuine check error in a test that was not named is not reported.
+- --exact-ids-file is refused, not implemented.
+- The witness-zxsht control uses shlex.join (owned by Z5) as its refused construct; replace it when Z5 implements shlex.join.
+
+ACCEPTANCE: met

@@ -1,0 +1,40 @@
+BPOZ-258 final slice (branch campaign/bpoz-258b, base 6be76515), pushed to origin/campaign/bpoz-258b.
+
+Commits (oldest first):
+- 67b3cfee feat(zxsh): give process.list entries every field of Rust's ProcessEntry
+- f8b6b13e feat(zxsh): check equality on a local whose type a later append settles
+- 5256df51 feat(zxsh): accept assert statements in a par-map callback
+- 58274459 feat(zxsh): spawn in par-map workers and close what a worker returns
+- 1df6a71e feat(zxsh): start and mock net jobs in par-map workers
+- 7ae933d5 feat(zxsh): run test.expect scripts from par-map workers
+- 67435413 feat(zxsh): run streams in par-map workers and reject foreign ones
+- b105a815 fix(zxsh): report unknown FsLock and ProcessHandle fields as Rust does
+- f5eb6500 feat(zxsh): stream fs.walk entries and accept FsEntry as a type
+- 2c7ecc59 fix(zxsh): report an unchecked Record at a record boundary as Rust does
+- 48f4a9de chore(zxsh): record that resource-ownership.xsh matches Rust (empty; "Closes BPOZ-258", because earlier commits could not be amended)
+
+Proof (worktree /Users/josh/repos/big-pile-of-zig/.work/wt/bpoz-258b, ZIG_LOCAL_CACHE_DIR=/Users/josh/repos/big-pile-of-zig/.zig-cache):
+- cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-258b-build -> exit 0
+- python3 -I scripts/zxsh-parity.py --native /Users/josh/repos/big-pile-of-zig/.work/wt/bpoz-258b/.work/bpoz-258b-build/bin/zxsht --native-only tests/xsh/resource-ownership.xsh -> exit 0
+  "29 tests in 1 files: 29 passed as recorded, 0 skipped as recorded, 0 unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious"
+  "ratchet: 1206 ids in the baseline, 0 lost, 29 new"
+- The same command with --native-only tests/xsh/stdlib/record.xsh: "4 passed as recorded ... 0 differ", "0 lost, 1 new". Accepting FsEntry had turned one of its tests from unsupported into differ; 2c7ecc59 fixes that.
+- The same command, 0 differ and 0 lost, for stdlib/fs.xsh, stdlib/path.xsh, fs-path-frame-oracles.xsh, operand-order-host.xsh, expression-route-oracles.xsh and lowering-coverage.xsh. These are the other native files that use fs.walk or FsEntry.
+- cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-258b-build --summary all -> exit 0, "Build Summary: 17/17 steps succeeded" (529/529 app tests at the previous full run).
+- ./zig build check lint -> exit 0.
+- Paired cases added in this slice, each run with python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-258b-build/bin/zxsh --case <id>; all report "ok", 0 differ:
+  local/bpoz258/fs-walk-entries, fs-walk-missing, fs-entry-relay, par-map-foreign-walk, par-map-foreign-walk-relay, and fs-entry-unchecked-record (also run with --diagnostics exact).
+- The concurrency cases par-map-foreign-walk, par-map-foreign-walk-relay, par-map-foreign-children and par-map-foreign-relay ran 20 times: 0 failing runs.
+- Regression subsets, all 0 differ:
+  - 19 local cases using fs.files, fs.children, fs.walk or metadata
+  - 38 local cases using Record
+  - earlier slices: 457 inference, 344 stream/par-map and 229 field/lock/handle/spawn cases
+- Earlier slices' paired cases are under apps/zxsh/parity/cases/bpoz258/ with selection.tsv rows.
+
+Left open:
+- Rust reports a runtime type error ("lowered call expected List[FsEntry], found List") when fs.walk entries with stat: false are passed as List[FsEntry]; zxsh accepts them. No paired case covers this; the walk case avoids it.
+- zxsh's test.expect failure message ("expected status 0, found 4") differs from Rust's ("the script did not behave as expected"). This difference predates the ticket and is outside its 29 IDs.
+- The Linux /proc/<pid>/stat parsing in host_process.zig is unverified: the aarch64-linux cross build fails on unrelated stat errors in other files.
+- Not committed: compat/progress/passing.txt and frontier.tsv, as instructed.
+
+ACCEPTANCE: met

@@ -1,0 +1,24 @@
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stat.xsh:136:82
+        found = if index + 1 < argv.len() { {index: index + 1, offset: 0} } else { null }
+                                                                                   ^^^^ expected Record, found Null
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stat.xsh:154:86
+            found = if index + 1 < argv.len() { {index: index + 1, offset: 0} } else { null }
+                                                                                       ^^^^ expected Record, found Null
+
+err[check.type-mismatch]: inferred types disagree
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stat.xsh:646:24
+          let selected = if format != "" or printf != null { render_fs_format(fmt, target, item_bytes) } else {
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Str?, found Null
+          let selected = if format != "" or printf != null { render_fs_format(fmt, target, item_bytes) } else {
+                         -------------------------------------------------------------------------------------- type inference started here
+          let selected = if format != "" or printf != null { render_fs_format(fmt, target, item_bytes) } else {
+                         -------------------------------------------------------------------------------------- type established here
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stat.xsh:647:321
+  …k_size} {stats.fragment_size} {stats.blocks} {stats.blocks_free} {stats.blocks_available} {stats.files} {stats.files_free}")]), invalid: null, warnings: []}
+                                                                                                                                                            ^^ no unique concrete type or input relationship is established for this initializer
+xsht check: 1 file in 0.05s (thread time by stage: discover 0.00s, load 0.00s, check 0.05s)

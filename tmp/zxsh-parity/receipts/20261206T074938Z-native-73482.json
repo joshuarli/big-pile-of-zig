@@ -1,0 +1,149 @@
+{
+ "run": "20261206T074938Z-native-73482",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "243a8339c722bed15e737645c393230dd5e637cf",
+  "tree": "ec7bc0eb466f6a40f67dff5514eb755ef37fcaf1",
+  "dirty": false,
+  "changes": []
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "6daeee44631b55ecb04b670e5c371998ce650a94fd3556a15ce25288ec7784cf witnesses of Z4",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "fixture_tools": {
+  "python3": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "python3.15": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "openssl": {
+   "path": "/opt/homebrew/Cellar/openssl@4/4.1.0/bin/openssl",
+   "version": "OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026)"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsht",
+  "sha256": "a1c784f6c3909168810dbeb5fc05dea593710c9bdbff27949b65565f927c5629",
+  "origin": "supplied"
+ },
+ "counts": {
+  "witnesses": "Z4",
+  "matched": false
+ },
+ "cases": [
+  {
+   "id": "witness/tests/xsh/ssh-argv.xsh",
+   "verdict": "match",
+   "tests": {
+    "tests/xsh/ssh-argv.xsh::ssh_command_strings_with_nul_are_refused_before_submission": "match"
+   }
+  },
+  {
+   "id": "witness/tests/xsh/ssh-connect.xsh",
+   "verdict": "match",
+   "tests": {
+    "tests/xsh/ssh-connect.xsh::ssh_certainty_displays_as_its_wire_string": "match",
+    "tests/xsh/ssh-connect.xsh::ssh_certainty_field_and_accessor_agree": "match",
+    "tests/xsh/ssh-connect.xsh::ssh_certainty_is_callable_from_a_pure_function": "match",
+    "tests/xsh/ssh-connect.xsh::ssh_certainty_reads_the_certainty_of_any_ssh_error": "match",
+    "tests/xsh/ssh-connect.xsh::ssh_info_reports_the_authenticated_host_and_algorithms": "match",
+    "tests/xsh/ssh-connect.xsh::ssh_pinned_connect_succeeds": "match"
+   }
+  },
+  {
+   "id": "witness/tests/xsh/ssh-exec.xsh",
+   "verdict": "match",
+   "tests": {
+    "tests/xsh/ssh-exec.xsh::ssh_exec_environment_is_sent_when_the_server_accepts_it": "match",
+    "tests/xsh/ssh-exec.xsh::ssh_exec_file_options_leave_the_capture_limit_on_every_other_stream": "match",
+    "tests/xsh/ssh-exec.xsh::ssh_exec_moves_stdin_larger_than_the_window": "match",
+    "tests/xsh/ssh-exec.xsh::ssh_exec_output_past_the_limit_is_an_outcome_error": "match",
+    "tests/xsh/ssh-exec.xsh::ssh_exec_reports_signals": "match",
+    "tests/xsh/ssh-exec.xsh::ssh_exec_reports_status_and_output": "match",
+    "tests/xsh/ssh-exec.xsh::ssh_exec_sends_inline_bytes_before_a_streamed_file": "match",
+    "tests/xsh/ssh-exec.xsh::ssh_exec_timeout_carries_certainty": "match",
+    "tests/xsh/ssh-exec.xsh::ssh_session_serves_successive_commands": "match"
+   }
+  },
+  {
+   "id": "witness/tests/xsh/ssh-session.xsh",
+   "verdict": "match",
+   "tests": {
+    "tests/xsh/ssh-session.xsh::ssh_session_cannot_be_built_from_a_record": "match",
+    "tests/xsh/ssh-session.xsh::ssh_session_cannot_be_shown_or_read_as_a_record": "match"
+   }
+  },
+  {
+   "id": "witness/tests/xsh/stdlib/dns.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261206T074938Z-native-73482/witness__tests__xsh__stdlib__dns.xsh",
+   "tests": {
+    "tests/xsh/stdlib/dns.xsh::test_dns_module_rejects_invalid_arguments": "extra",
+    "tests/xsh/stdlib/dns.xsh::test_dns_explicit_server_transport": "extra",
+    "tests/xsh/stdlib/dns.xsh::test_dns_module_with_mocks": "extra",
+    "tests/xsh/stdlib/dns.xsh::test_dns_resolves_localhost_through_the_host_resolver": "match"
+   }
+  },
+  {
+   "id": "witness/tests/xsh/stdlib/net.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261206T074938Z-native-73482/witness__tests__xsh__stdlib__net.xsh",
+   "tests": {
+    "tests/xsh/stdlib/net.xsh::test_net_mock_empty_headers_require_a_material_response_schema": "spurious",
+    "tests/xsh/stdlib/net.xsh::test_net_module_with_mocks": "match",
+    "tests/xsh/stdlib/net.xsh::test_net_start_aliases_share_one_consumption": "match",
+    "tests/xsh/stdlib/net.xsh::test_net_start_enforces_live_job_capacity": "match",
+    "tests/xsh/stdlib/net.xsh::test_net_start_loop_control_cleans_lexical_job_scopes": "match",
+    "tests/xsh/stdlib/net.xsh::test_net_start_mock_job_is_single_consumption": "match",
+    "tests/xsh/stdlib/net.xsh::test_net_start_scope_cleanup_releases_admission": "match",
+    "tests/xsh/stdlib/net.xsh::test_net_start_transfers_returned_job_ownership": "match",
+    "tests/xsh/stdlib/net.xsh::test_net_transport_rejects_invalid_shapes": "match"
+   }
+  },
+  {
+   "id": "witness/tests/xsh/stdlib/sqlite.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261206T074938Z-native-73482/witness__tests__xsh__stdlib__sqlite.xsh",
+   "tests": {
+    "tests/xsh/stdlib/sqlite.xsh::test_sqlite_binds_values_without_interpreting_text": "rejected",
+    "tests/xsh/stdlib/sqlite.xsh::test_sqlite_caught_error_does_not_abort_transaction": "rejected",
+    "tests/xsh/stdlib/sqlite.xsh::test_sqlite_cleanup_failure_preserves_primary_error": "unsupported",
+    "tests/xsh/stdlib/sqlite.xsh::test_sqlite_closed_scope_and_external_process": "rejected",
+    "tests/xsh/stdlib/sqlite.xsh::test_sqlite_database_cannot_be_built_from_a_record": "match",
+    "tests/xsh/stdlib/sqlite.xsh::test_sqlite_early_return_rolls_back": "match",
+    "tests/xsh/stdlib/sqlite.xsh::test_sqlite_effects_and_argument_checking": "match",
+    "tests/xsh/stdlib/sqlite.xsh::test_sqlite_failed_commit_keeps_transaction_open": "rejected",
+    "tests/xsh/stdlib/sqlite.xsh::test_sqlite_file_paths_follow_scoped_working_directory": "match",
+    "tests/xsh/stdlib/sqlite.xsh::test_sqlite_memory_is_private_and_preserves_table_shape": "match",
+    "tests/xsh/stdlib/sqlite.xsh::test_sqlite_persists_and_rolls_back_scope": "rejected",
+    "tests/xsh/stdlib/sqlite.xsh::test_sqlite_propagated_error_rolls_back": "match",
+    "tests/xsh/stdlib/sqlite.xsh::test_sqlite_rejects_foreign_evaluator_handle": "rejected",
+    "tests/xsh/stdlib/sqlite.xsh::test_sqlite_repeated_close_releases_connections": "match",
+    "tests/xsh/stdlib/sqlite.xsh::test_sqlite_result_limit_and_deadline": "rejected",
+    "tests/xsh/stdlib/sqlite.xsh::test_sqlite_scalar_boundaries_and_embedded_nul": "match",
+    "tests/xsh/stdlib/sqlite.xsh::test_sqlite_statement_checks_happen_before_execution": "rejected",
+    "tests/xsh/stdlib/sqlite.xsh::test_sqlite_transactions_and_aliases": "rejected",
+    "tests/xsh/stdlib/sqlite.xsh::test_sqlite_write_lock_timeout_and_recovery": "rejected"
+   }
+  }
+ ],
+ "finished": "2026-12-06T07:49:47.551139+00:00"
+}

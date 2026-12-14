@@ -1,0 +1,33 @@
+Merged `0a9103b7a8bb4000a720659e98f71cbe6519c59e` and pushed `3a15fe44222570f13b914816ff9c2e708f7b5d5d` to `origin/campaign/bpoz-210`. The worktree is clean.
+
+The resolution preserves process launch and observation, `Path.name`, `Path.parent`, `ProcessHandle.pid`, and `zxsht lint --only lint.dead-code` with the shared CLI allocator. A new exact paired case verifies that omitted and explicit `same_group: false` compare equal, while `same_group: true` compares differently.
+
+| Proof command | Exit and decisive output |
+|---|---|
+| `(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-210-build)` | 0 |
+| `python3 -I scripts/zxsh-parity.py --reference "$ref" --candidate .work/bpoz-210-build/bin/zxsh --diagnostics "$mode" "${case_args[@]}"` | 0 for all selections. **238 matched**, zero differences or invalid cases. BPOZ-210 20/20 exact. Structured comparisons passed for BPOZ-174 92/92, BPOZ-172 53/53, BPOZ-207 27/27, BPOZ-173 18/18, BPOZ-206 13/13, BPOZ-209 7/7, BPOZ-211 7/7, and BPOZ-202 check preparation 1/1. |
+| `python3 -I scripts/zxsh-parity.py --reference "$ref" --self-test --native .work/bpoz-210-build/bin/zxsht` | 0. All 110 controls produced their expected verdicts. |
+| `(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-210-build --summary all)` | 0. `10/10 steps succeeded; 480/480 tests passed` |
+| `./zig build check lint` | 0. `check: static gate passed` |
+| `git push -u origin campaign/bpoz-210` | 0. Remote verified at `3a15fe44`. |
+
+`$ref` was `/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh`. Each paired selection supplied one `--case` per matching row in `selection.tsv`.
+
+I ran `python3 -I scripts/zxsh-parity.py --reference "$ref" --native .work/bpoz-210-build/bin/zxsht --native-only "$file"` separately for each native file. Every invocation exited 1 with new ratchet entries, zero divergences or rejected files, and zero ratchet losses.
+
+| Native file | Matched | Unsupported |
+|---|---:|---:|
+| `guarded-statements.xsh` | 8 | 2 |
+| `parser-diagnostics.xsh` | 21 | 13 |
+| `typing-capability-witnesses.xsh` | 12 | 6 |
+| `operand-order-host.xsh` | 2 | 2 |
+| `boolean-guards.xsh` | 11 | 0 |
+| `assertions.xsh` | 22 | 0 |
+| `error-resource-ownership.xsh` | 16 | 0 |
+| `par-map-stop.xsh` | 9 | 0 |
+| `test-timeout.xsh` | 17 | 0 |
+| `test-tr.xsh` | 15 | 0 |
+
+Direct `zxsht test` runs confirmed all 16 assigned tests and both BPOZ-196 parser regressions. No BPOZ-210 work remains open. The 23 existing unsupported tests are outside the assignment. The full gate and ratchet regeneration remain with integration. `TODO.md` and both ratchet files match the merge target.
+
+ACCEPTANCE: met

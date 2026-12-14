@@ -1,0 +1,5 @@
+err[zxsh.unsupported]: the `|>` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_udev.xsh:263:55
+      properties = upsert(properties, "DEVLINKS", links |> map { |link| f"/dev/{link}" }.join(" "))
+                                                        ^^ unsupported
+xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.00s, check 0.03s)

@@ -1,0 +1,50 @@
+Fixed BPOZ-187 and pushed `f8947db96fc1213b4011996687eb6e6017e46eb4` to `origin/campaign/bpoz-187`. zxsh now passes the expected list type through `ctx` to the branch tail. Four new paired cases match Rust XSH `2c92eebef`, including nested lists and an invalid element diagnosed at the element itself.
+
+The unchanged `tests/xsh/ground-producer-contracts.xsh` improved from 16 to 17 matches out of 18, with zero differences. The sole refusal is `test_plain_run_value_is_a_status`. `let status = run true` produces `zxsh.unsupported` for `run` and belongs to **BPOZ-171**. The native runner exits 1 because it found new ratchet IDs. The integrator owns the full parity gate and ratchet update. The Z0 export gate requires scratch outside the assigned checkout.
+
+**Proof commands and results**
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+export TMPDIR="$PWD/.work/tmp"
+export ZIG_LOCAL_CACHE_DIR=/Users/josh/repos/big-pile-of-zig/.zig-cache
+reference=/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh
+
+# Exit 0. Installed zxsh and zxsht.
+(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-187-build)
+
+# Exit 0. 4 of 4 cases matched, 0 differ, 0 invalid.
+python3 -I scripts/zxsh-parity.py --reference "$reference" --diagnostics exact \
+  --candidate .work/bpoz-187-build/bin/zxsh \
+  --case local/bpoz187-match-optional-list --case local/bpoz187-if-optional-list \
+  --case local/bpoz187-nested-optional-lists --case local/bpoz187-invalid-optional-list-item
+
+# Exit 0. 7 of 7 cases matched, 0 differ, 0 invalid.
+python3 -I scripts/zxsh-parity.py --reference "$reference" \
+  --candidate .work/bpoz-187-build/bin/zxsh \
+  --case local/bpoz187-match-optional-list --case local/bpoz187-if-optional-list \
+  --case local/bpoz187-nested-optional-lists --case local/bpoz187-invalid-optional-list-item \
+  --case local/context-block-propagation --case local/contextual-map-return \
+  --case local/contextual-map-contract-errors
+
+# Exit 1. 17 passed as recorded, 1 unsupported, 0 differ, 0 lost, 10 new.
+python3 -I scripts/zxsh-parity.py --reference "$reference" \
+  --native .work/bpoz-187-build/bin/zxsht --native-only tests/xsh/ground-producer-contracts.xsh
+
+# Exit 0. All 81 controls produced their expected verdicts.
+python3 -I scripts/zxsh-parity.py --reference "$reference" --self-test
+
+# Exit 0. 471/471 tests passed.
+(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-187-build --summary all)
+
+# Exit 0. 8/8 steps succeeded. Check and lint passed.
+./zig build check lint --summary all
+
+# Exit 0. Selected the Zig standard, reviewed directly against the diff.
+standards select --base e7b804c4
+
+# Exit 0. Published the branch and verified the upstream commit matches.
+git push -u origin campaign/bpoz-187
+```
+
+ACCEPTANCE: met

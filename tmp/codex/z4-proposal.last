@@ -1,0 +1,163 @@
+Pushed `79d4cd45` to `origin/campaign/z4-proposal`. The [Z4 closing set](/Users/josh/repos/big-pile-of-zig/.work/wt/z4-proposal/apps/zxsh/compat/progress/Z4.closing.txt) contains **14 files, 161 pinned macOS-reference passes, and 0 IDs already matching** at the assigned baseline. I regenerated the manifest from the committed draft and independently verified the counts and absence of Z2/Z3 overlap.
+
+The [Sequence draft](/Users/josh/repos/big-pile-of-zig/.work/wt/z4-proposal/docs/z4-proposal-draft.md) orders BPOZ-104, BPOZ-105, and 13 proposed tickets. It assigns adapter-specific files to parallel lanes and serializes registration in shared files. The ticket records are committed in the draft and copied to [z4-tickets.json](/Users/josh/repos/big-pile-of-zig/.work/wt/z4-proposal/.work/tmp/z4-tickets.json). Verification used the recorded inventory and frontier. No builds, paired selection, or gates ran.
+
+### Risks and scope decisions
+
+- **Z5 tooling affects whole files.** `stdlib/sqlite.xsh`, `stdlib/net.xsh`, and `fs-path-frame-oracles.xsh` call `test.run_xsht_trace` with raw JSONL. The proposal uses individual unchanged adapter IDs as Z4 witnesses. Current `zxsht` prepares whole files, so the draft puts exact-ID pairing ahead of the tickets that need it.
+- **Later capabilities also enter through nested scripts.** `expression-route-oracles.xsh` calls `codec.decode_as` and `template.render`. `named-argument-spreading.xsh` calls `shlex.join`. The release-pack and source-lock tests need digest operations. The proposal assigns those files to Z5. `test-network-slices.xsh` reaches Linux sockets and netlink through imports, and `lowering-coverage.xsh` exposes `linux.run_in_namespaces`. Those need Z6.
+- **Fixture skips affect the fixed set.** The pinned receipt skipped one DNS ID and 28 SSH IDs. The four SSH files and the DNS file supply selected witnesses. The H2 cancellation witness also needs its owned fixture.
+- **Some mechanisms still need implementation.** DNS lives in `libs/net`. Full host-list resolution, reverse lookup, and nameserver discovery are missing there. `libs/ssh` supplies transport and an exec state machine that needs an I/O driver. The verified `libs/extract` entry point still lacks ZIP, additional outer codecs, owner application, and special-file creation.
+- **Platform evidence remains bounded.** Linux system roots, namespaces, mounts, and privileged archive ownership and device tests need suitable Linux runtime evidence. Native Linux x86_64 appliance, architecture, and performance qualification is owner-deferred. Emulation supplies supplementary evidence, and BPOZ-11 remains a Z7 production requirement.
+
+### Reproduce the closing set
+
+This extracts the committed reproduction block, reads the pinned XSH source and assigned baseline, and compares the regenerated manifest byte for byte.
+
+```bash
+cd /Users/josh/repos/big-pile-of-zig/.work/wt/z4-proposal
+set -o pipefail
+git show 79d4cd45:docs/z4-proposal-draft.md |
+  awk '/^<!-- reproduce-z4:start -->$/{script=1; next} /^<!-- reproduce-z4:end -->$/{script=0} script && !/^```/' |
+  bash |
+  diff -u apps/zxsh/compat/progress/Z4.closing.txt -
+```
+
+### Ticket JSON
+
+The draft credits each closing-set file once, at the ticket that completes it. The JSON follows that count. P2 priorities are proposed.
+
+```json
+[
+  {
+    "priority": "P2",
+    "title": "zxsh lacks HTTP and HTTPS transfers",
+    "area": "XSH campaign Z4",
+    "where": "libs/http, libs/tls, libs/trust, libs/net, libs/rootfs, apps/zxsh/src",
+    "problem": "tests/xsh/stdlib/net_redirects.xsh, tests/xsh/duration-arithmetic.xsh, core/tests/test-curl.xsh, core/tests/test-wget.xsh and showcase/tests/test-wait-for.xsh need net.request and net.download. The frontier exposes `net.request`. Process forms and nested script refusals obscure the other calls.",
+    "recommendation": "Map XSH requests, durations and NetError to the pooled client. Bind request, download, upload and named pool lifecycle where tests/xsh/stdlib/net.xsh exercises them. Apply redirect replay and credential rules, wire explicit and platform trust, and stage downloads. Run the five closing files (78 IDs) and the unchanged HTTP and HTTPS transport witnesses.",
+    "fix_with": "reference-parity",
+    "effort": "L"
+  },
+  {
+    "priority": "P2",
+    "title": "zxsh lacks network job ownership",
+    "area": "XSH campaign Z4",
+    "where": "libs/net Runtime, libs/http h2.client.tls_mux, apps/zxsh/src",
+    "problem": "tests/xsh/resource-ownership.xsh and tests/xsh/stdlib/net.xsh exercise net.start and NetJob wait, cancel and scope release. The frontier stops at spawn, wait, within and defer before the network job calls.",
+    "recommendation": "Wrap one runtime handle per owned job. Preserve alias identity, single consumption and retirement on abandonment, cancellation and scope exit. Run the 29 closing IDs and the unchanged NetJob ownership and H2 sibling-cancellation witnesses with their fixtures.",
+    "fix_with": "reference-parity",
+    "effort": "L"
+  },
+  {
+    "priority": "P2",
+    "title": "zxsh cannot mock native adapter calls in tests",
+    "area": "XSH campaign Z4",
+    "where": "apps/zxsh/src test evaluator and DNS and HTTP dispatch",
+    "problem": "tests/xsh/lexical-effect-bounds.xsh and tests/xsh/runtime-type-contracts.xsh need test-scoped replies and call records. The first file exposes `test.mock` and `test.calls`. The second checks preservation of a typed error returned by a DNS mock.",
+    "recommendation": "Implement evaluator-owned argument matching, usage counts and call recording for the Z4 adapters. Use the 13 closing IDs and the unchanged mock cases in tests/xsh/stdlib/dns.xsh and tests/xsh/stdlib/net.xsh. Keep live transport out of mock handling.",
+    "fix_with": "reference-parity",
+    "effort": "M"
+  },
+  {
+    "priority": "P2",
+    "title": "zxsh lacks archive file compression",
+    "area": "XSH campaign Z4",
+    "where": "libs/compress, libs/rootfs, apps/zxsh/src archive codec adapter",
+    "problem": "core/tests/test-tar.xsh launches core/tar.xsh, which calls archive.compress and archive.decompress_bytes. tests/xsh/stdlib/archive.xsh calls those and archive.decompress. The frontier exposes `run` forms for the applet and `cd`, `match` and `run` in the module file.",
+    "recommendation": "Adapt file and byte decoding, format inference, level validation, bounds and destination collision to the codecs. Run the 10 tar IDs and unchanged archive compression and limit cases.",
+    "fix_with": "reference-parity",
+    "effort": "M"
+  },
+  {
+    "priority": "P2",
+    "title": "zxsh lacks the compression transform adapter",
+    "area": "XSH campaign Z4",
+    "where": "libs/compress, apps/zxsh/src compression module",
+    "problem": "tests/xsh/stdlib/compression.xsh exposes `compression.transform` and `compression.transform` with named arguments. core/tests/test-curl.xsh launches core/curl.xsh, which uses the transform for gzip responses.",
+    "recommendation": "Bind path and stdin/stdout forms, codec chains, auto-detection, pass-through and typed option failures. Run all five unchanged compression IDs and the gzip response case in test-curl.xsh. Check gzip_name with unchanged IDs in core/tests/test-compress.xsh.",
+    "fix_with": "reference-parity",
+    "effort": "M"
+  },
+  {
+    "priority": "P2",
+    "title": "zxsh lacks the DNS adapter",
+    "area": "XSH campaign Z4",
+    "where": "libs/net/src/dns.zig, libs/net/README.md, apps/zxsh/src DNS binding",
+    "problem": "tests/xsh/stdlib/dns.xsh exposes `dns.lookup`, `dns.resolve_host`, `dns.reverse` and `dns.nameservers`. core/tests/test-host.xsh and core/tests/test-wget.xsh launch consumers. libs/net has explicit UDP and one-address resolution. The pinned contract also needs the full distinct host list, reverse lookup and resolver configuration.",
+    "recommendation": "Add the missing host mechanisms to libs/net and bind all four XSH calls, results and errors. Run both test-host.xsh IDs plus the unchanged DNS argument, localhost and explicit-server cases with an owned fixture.",
+    "fix_with": "reference-parity",
+    "effort": "M"
+  },
+  {
+    "priority": "P2",
+    "title": "zxsh lacks root-bundle validation",
+    "area": "XSH campaign Z4",
+    "where": "libs/trust/src/bundle.zig, libs/trust/README.md, apps/zxsh/src trust binding",
+    "problem": "tests/xsh/stdlib/net_trust.xsh exposes `net.validate_root_bundle` and this match subject. The adapter must return the typed trust error for malformed material.",
+    "recommendation": "Bind strict bundle validation and map acceptance and typed failures to XSH. Run both unchanged net_trust.xsh IDs, including the valid-plus-invalid PEM case.",
+    "fix_with": "reference-parity",
+    "effort": "S"
+  },
+  {
+    "priority": "P2",
+    "title": "zxsh lacks archive creation",
+    "area": "XSH campaign Z4",
+    "where": "libs/archive TAR writer, libs/cpio, libs/compress, libs/rootfs, apps/zxsh/src archive writer",
+    "problem": "tests/xsh/stdlib/archive.xsh and showcase/tests/test-archive-unpack.xsh call archive.create. The frontier reports `cd`, `match`, `run` and interpolation width specs before it reaches the missing archive binding.",
+    "recommendation": "Bind TAR and CPIO creation with named operand order, source paths, metadata and output publication. Run the unchanged operand-order ID and the creation cases in archive.xsh. Count the shared archive IDs at BPOZ-105.",
+    "fix_with": "reference-parity",
+    "effort": "M"
+  },
+  {
+    "priority": "P2",
+    "title": "zxsh lacks archive listing",
+    "area": "XSH campaign Z4",
+    "where": "libs/archive TAR and ZIP readers, libs/cpio, libs/compress, apps/zxsh/src archive reader",
+    "problem": "tests/xsh/stdlib/archive.xsh lists paths, bytes and process streams. `cd`, `match` and `run` appear on the frontier before archive.list. The adapter needs lazy entries, budgets, typed read errors and seekability checks.",
+    "recommendation": "Adapt streaming TAR and CPIO and seekable ZIP. Run the unchanged PAX global-header listing ID first, then the stream, budget and trailer cases in archive.xsh. Count the shared archive IDs at BPOZ-105.",
+    "fix_with": "reference-parity",
+    "effort": "M"
+  },
+  {
+    "priority": "P2",
+    "title": "The paired runner cannot select native witness IDs",
+    "area": "XSH campaign Z4",
+    "where": "apps/zxsh/src/main_xsht.zig, scripts/zxsh-parity.py, pinned XSH xsht test --exact-id",
+    "problem": "The native runner prepares whole files. tests/xsh/stdlib/sqlite.xsh and tests/xsh/stdlib/net.xsh mix Z4 witnesses with raw xsht traces. Their frontier stops at `within` and other earlier forms. Whole-file preparation can reject an unrelated body before a selected witness executes.",
+    "recommendation": "Add opt-in exact-ID pairing for unchanged SQLite, DNS, net and SSH files. Select the Zig test before checking unselected bodies. Compare both reports by pinned ID and require the requested fixture to execute. Keep the default whole-file preparation and closing-set gate.",
+    "fix_with": "reference-parity",
+    "effort": "M"
+  },
+  {
+    "priority": "P2",
+    "title": "zxsh lacks bounded network batches",
+    "area": "XSH campaign Z4",
+    "where": "libs/net Runtime, libs/http origin pool, apps/zxsh/src batch adapter",
+    "problem": "tests/xsh/stdlib/net.xsh exercises net.request_many and net.download_many. The frontier first reports within and redirections and pipelines. The XSH adapter must preserve ordered per-item results and bound concurrent and queued work.",
+    "recommendation": "Run batches over the shared transfer adapter and one absolute deadline per admitted request. Run the unchanged batch, error and HTTPS H2 cases with their fixtures.",
+    "fix_with": "reference-parity",
+    "effort": "M"
+  },
+  {
+    "priority": "P2",
+    "title": "zxsh lacks SSH session admission and ownership",
+    "area": "XSH campaign Z4",
+    "where": "libs/ssh transport, xsh_trust and userauth, apps/zxsh/src SSH connection adapter",
+    "problem": "tests/xsh/ssh-connect.xsh and tests/xsh/ssh-session.xsh require opaque SshSession, typed certainty and strict host and identity admission. The visible frontier labels are `match` and this `is` pattern.",
+    "recommendation": "Bind ssh.connect, connect_all, info, close and certainty to the library and scope cleanup. Use the unchanged options, opacity, pin, known_hosts and admission witnesses. Enable the owned peer cases that need a session.",
+    "fix_with": "reference-parity",
+    "effort": "L"
+  },
+  {
+    "priority": "P2",
+    "title": "zxsh lacks SSH command execution",
+    "area": "XSH campaign Z4",
+    "where": "libs/ssh exec, apps/zxsh/src SSH command driver",
+    "problem": "tests/xsh/ssh-argv.xsh and tests/xsh/ssh-exec.xsh exercise ssh.exec. The frontier stops at `match`, `spawn`, `wait` and this `is` pattern. libs/ssh supplies the command state machine, and the caller owns transport I/O, deadlines and file streams.",
+    "recommendation": "Drive the command over an owned session. Preserve capture and file-stream semantics, cancellation, submission certainty and the no-replay rule. Run unchanged argv, status, capture, timeout and transport-loss IDs against the owned peer.",
+    "fix_with": "reference-parity",
+    "effort": "L"
+  }
+]
+```

@@ -1,0 +1,14 @@
+test
++- run test 287 pass, 1 fail (288 total)
+error: 'tests.test.unsupported syntax is refused as unsupported, never reinterpreted' failed:
+       accepted unsupported source: let fields = {a: 1}.keys()
+       
+       /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/tests.zig:1494:17: 0x10507b6fb in test.unsupported syntax is refused as unsupported, never reinterpreted (test)
+                       return error.TestUnexpectedResult;
+                       ^
+failed command: ./.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/861d688f03cd3f5a5a6e5c20600579a7/test --cache-dir=./.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f --seed=0xafcc4dcf --listen=-
+
+Build Summary: 8/10 steps succeeded (1 failed); 287/288 tests passed (1 failed)
+test transitive failure
++- run test 287 pass, 1 fail (288 total)
+

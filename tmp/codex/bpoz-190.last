@@ -1,0 +1,38 @@
+BPOZ-190 is implemented and pushed to `origin/campaign/bpoz-190` at `46c4a7c091dad13e17baf19247aa7f6726ce9545`.
+
+`unix.exec_env` uses the existing `host_call` IR. It replaces the process image and environment, supports `argv0:` and `block_signals:`, and matches Rust XSH’s argument diagnostics and tested failure kinds. Both interpreters kept the same PID across replacement.
+
+### Proof
+
+Commands ran from the lane worktree on macOS arm64 with the requested cache and scratch settings.
+
+| Command | Exit | Decisive output |
+|---|---:|---|
+| `(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-190-build)` | 0 | `zxsh` and `zxsht` installed |
+| `(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-190-build --summary all)` | 0 | `470/470 tests passed` |
+| `./zig build check lint` | 0 | `check: static gate passed` |
+| `python3 -I "$TMPDIR/bpoz190-pid.py"` | 0 | Both interpreters reported `shell PID equals launch PID` |
+| `git push -u origin campaign/bpoz-190` | 0 | Remote branch created and tracking set |
+
+The qualifying paired run exited **0** with **13 of 13 matched, 0 differ, 0 invalid**. Receipt `20261205T172346Z-selection-49554.json`.
+
+```zsh
+xsh=/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh
+typeset -a cases
+for name in success argv0 environment not-found not-executable validation signals redirection binding-errors type-errors effect-error exec-failure exec-fallback; do
+  cases+=(--case "local/bpoz190-$name")
+done
+python3 -I scripts/zxsh-parity.py --reference "$xsh" \
+  --reference-provenance "$TMPDIR/bpoz190-reference.json" \
+  --candidate .work/bpoz-190-build/bin/zxsh --candidate-from-build "${cases[@]}"
+```
+
+### Caller results and remaining work
+
+From the unchanged pinned donor core tree, `zxsh core/tests/support/uu-launch.xsh` exited **0** with both null and explicit umask metadata. The explicit mask produced `0077`. `zxsht check` exited **0** for `uu-launch.xsh` and `uu.xsh`.
+
+- `zxsht test core/tests/test-bb-cat.xsh` and `zxsht test core/tests/test-bb-head.xsh` each exited **1**. All six cat tests and three head tests reached `cli GNU mode` at `core/cat.xsh:270` and `core/head.xsh:187` (BPOZ-189). The restricted native runner stopped earlier because its fixture lacked `core/aliases.json`.
+- `zxsht check core/tests/support/util_linux.xsh` and `zxsht check core/tests/test-util-linux-support.xsh` each exited **2** at deferred method calls and `spawn` (BPOZ-174), and `run` forms (BPOZ-171).
+- Retaining the overload for an untyped environment parameter remains inference work under BPOZ-111 and BPOZ-135. The full campaign gate and ratchet remain with integration.
+
+ACCEPTANCE: met

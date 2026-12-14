@@ -1,0 +1,47 @@
+BPOZ-234 (diff, find, grep part): report
+
+The five differing tests are not a zxsh defect. They fail only when the machine is heavily loaded. Along the way I found and fixed one real divergence in the grep applet's dependencies.
+
+Commit: a47de166, "fix(zxsh): keep parentheses around an if expression that starts a statement". Branch campaign/bpoz-234a, pushed, base f76725ca.
+
+Why the five tests differed:
+- Evidence: .work/tmp/zxsh-parity/evidence/20261205T224545Z-native-16576/. In all five tests the applet process ran past the test's own 5-second limit and failed with "err: timeout: process timed out". The limit is set by `timeout: 5s` on uu.invoke, or on process.run in the stdin-twice test.
+- Every test in these three files uses that same 5-second limit. Only some of them timed out, at scattered positions.
+- That run was very slow overall. Compared with an idle machine, whole files took about 6 to 9 times longer: diff 23.8 s against 3.6 s, grep 58.6 s against 8.6 s. find took 13.1 s for three tests that each finish in about 0.1 s, roughly 40 times slower. The load average was about 19 on 10 cores when I measured.
+- When idle, each zxsh applet run through the launcher takes about 0.1 to 0.15 s, the same as Rust (direct runs: zxsh 0.08 to 0.42 s, Rust 0.08 to 0.55 s).
+- The waiting zxsh parent does not burn CPU: a 3-second child costs the parent about 0.03 s of user time.
+- Stress test: I ran the five tests 20 times each, as 3 concurrent zxsht runs, with --stop-on-unsupported. That is 300 runs with no timeouts, at about 135 ms per test.
+- There is no hang or busy-wait to fix. Neither Rust nor the runner scales the 5-second limit.
+
+Divergence fixed in this commit:
+- zxsh reported err[check.redundant-parens] at core/lib/gnu_grep.xsh:1059:33. That line writes `{ (if … ) }` inside a branch of an `if` expression, and Rust accepts it.
+- In Rust (src/syntax/grouping.rs, lead_needs_parens), parentheses around an `if` that starts a statement are needed, because a statement starting with `if` reads as an `if` statement. In an initializer they are still redundant.
+- The fix is one line in apps/zxsh/src/check.zig, in redundantParens: the statement-start exemption that covered a bare name now also covers if_expr and if_let_expr. I left `match` alone because zxsh does not support `match` yet, so I had no way to prove it.
+- New paired cases, each proven against Rust:
+  - local/if-expression-statement-parens differed before the fix and matches now.
+  - local/if-expression-initializer-parens is the control: both report the error, and it matched before and after.
+
+Proof (all run alone):
+- `python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-234a-build/bin/zxsh --case local/if-expression-statement-parens` → "ok"; "1 of 1 case(s) matched". The same command with `--case local/if-expression-initializer-parens` → "ok"; "1 of 1 case(s) matched".
+- All 37 selection cases whose ids contain "paren" or "grouping" → "37 of 37 case(s) matched; 0 differ, 0 invalid".
+- `--native .work/bpoz-234a-build/bin/zxsht --native-only core/tests/test-bb-diff.xsh` → "12 passed as recorded … 0 differ"; ratchet "0 lost, 12 new". Exit 1 comes only from the 12 new ratchet ids, which are not recorded, per the lane rules.
+- `--native-only core/tests/test-bb-find.xsh` → exit 0, "3 unsupported, 0 differ".
+- `--native-only core/tests/test-bb-grep.xsh` → exit 0, "44 unsupported, 0 differ". zxsht no longer reports redundant-parens on this file.
+- `cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-234a-build --summary all` → exit 0, "Build Summary: 12/12 steps succeeded".
+- `./zig build check lint` → exit 0.
+- `standards select --base f76725ca` → exit 0.
+
+Left open:
+- find and grep still fail in zxsh on constructs other tickets own:
+  - find.xsh:945, `??` on an inferred type: BPOZ-111.
+  - find.xsh:945, check.local-inference: BPOZ-122.
+  - find.xsh:962, assignment whose target type could not be checked: BPOZ-108.
+  - find.xsh:965 and 969, this compound assignment: BPOZ-126.
+  - gnu_regex.xsh:775 and gnu_grep.xsh:449 and 732, a var store involving an inferred type: BPOZ-111.
+  - gnu_grep.xsh:447, an open argument to a nullable parameter: BPOZ-111.
+  - gnu_regex.xsh:1186, `regex.captures_bytes`: BPOZ-108.
+- frontier.tsv will change for files that reach gnu_grep.xsh (redundant-parens is gone) and should get 12 new passing ids from test-bb-diff. I did not record either; the integrator regenerates the ratchet.
+- The five timeouts will come back whenever the full gate runs on a machine slowed down that much. Run the gate on a quieter host, or keep lanes from building during it. Retrying will not fix it.
+- The brief gave the commit trailer as "Co-Authored-By: Co-Authored-By: …". I took the doubled prefix for a typo and used a single "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>".
+
+ACCEPTANCE: met

@@ -1,0 +1,17 @@
+Pushed merge commit `7fb5357ae90bb8fcbc1113cf7871d94c026d18eb` to `origin/campaign/bpoz-174`. Its parents are the previous lane tip `7aaed9a3` and the requested integration head `2b5658325d9014525daaec1b86f3a2a737ae6416`. The remote SHA matches the clean worktree.
+
+The merge uses one `time.millis` implementation and preserves worker write ownership, deferred file writes, and process-handle cleanup. Synchronous command plans retain PATH-aware observation of nested preparation failures.
+
+| Targeted check | Exit | Result |
+|---|---:|---|
+| zxsh and zxsht build | 0 | Both binaries built |
+| BPOZ-174 paired cases | 0 | 92/92 matched |
+| Sibling par-map, erased-proc, environment, BPOZ-172 and BPOZ-211 cases | 0 | 118/118 matched |
+| App tests | 0 | 479/479 passed |
+| `./zig build check lint` | 0 | Passed |
+| Runner `--self-test` | 0 | All 99 controls produced their expected verdicts |
+| Timeout, par-map stop, and resource-ownership native suites | 1 | 42/42 passed as recorded, with `0 lost, 42 new` |
+
+The 42 new IDs account for the native runner’s exit 1. Both ratchet files match the integration parent. The full gate and ratchet update remain with the coordinator.
+
+ACCEPTANCE: met

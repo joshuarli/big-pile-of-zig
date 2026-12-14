@@ -1,0 +1,75 @@
+{
+ "run": "20261206T070136Z-native-83099",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "675964c599a4d4d11a786dd4faca55602acf9472",
+  "tree": "3ce9e50f9138dcda811c73f7046a9bcf43b58017",
+  "dirty": false,
+  "changes": []
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "6daeee44631b55ecb04b670e5c371998ce650a94fd3556a15ce25288ec7784cf restricted to tests/xsh/signature-cli.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsht",
+  "sha256": "02490b5e072f7dc45c4096cd49fd29ed47b6e61ccbaeb287a019740e1b717911",
+  "origin": "supplied"
+ },
+ "counts": {
+  "files": 1,
+  "tests": 17,
+  "passed": 7,
+  "skipped": 0,
+  "unsupported": 5,
+  "differ": 5,
+  "rejected": 0,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "slow_in_reference": 0,
+  "ratchet": "new"
+ },
+ "cases": [
+  {
+   "id": "native/tests/xsh/signature-cli.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261206T070136Z-native-83099/native__tests__xsh__signature-cli.xsh",
+   "tests": {
+    "tests/xsh/signature-cli.xsh::test_declared_cli_help_resolves_imported_names_in_the_interface": "passed",
+    "tests/xsh/signature-cli.xsh::test_explicit_cli_help_checks_the_local_interface_before_loading_implementations": "differ",
+    "tests/xsh/signature-cli.xsh::test_explicit_cli_help_preserves_interface_errors": "differ",
+    "tests/xsh/signature-cli.xsh::test_selected_cli_checks_selected_and_eager_checks_all_bodies": "unsupported",
+    "tests/xsh/signature-cli.xsh::test_selected_cli_initializes_shared_modules_from_retained_imports": "differ",
+    "tests/xsh/signature-cli.xsh::test_selected_cli_retains_references_and_import_order": "differ",
+    "tests/xsh/signature-cli.xsh::test_signature_cli_binds_typed_positionals_options_and_rest": "passed",
+    "tests/xsh/signature-cli.xsh::test_signature_cli_checks_body_without_registering_a_callable": "unsupported",
+    "tests/xsh/signature-cli.xsh::test_signature_cli_entry_named_other_than_main_names_the_survivor": "unsupported",
+    "tests/xsh/signature-cli.xsh::test_signature_cli_entry_scripts_lint_together_in_a_project": "unsupported",
+    "tests/xsh/signature-cli.xsh::test_signature_cli_help_and_invalid_arguments_skip_initializers_and_body": "passed",
+    "tests/xsh/signature-cli.xsh::test_signature_cli_preflight_precedes_imported_and_entry_initializers": "passed",
+    "tests/xsh/signature-cli.xsh::test_signature_cli_prepared_defaults_alias_parsers_and_kebab_options": "passed",
+    "tests/xsh/signature-cli.xsh::test_signature_cli_preserves_entry_exit_status_and_errors": "passed",
+    "tests/xsh/signature-cli.xsh::test_signature_cli_rejects_imported_entries_and_misplaced_defaults": "passed",
+    "tests/xsh/signature-cli.xsh::test_signature_cli_rejects_invalid_declaration_shapes": "unsupported",
+    "tests/xsh/signature-cli.xsh::test_signature_cli_rest_is_ordered_after_option_termination": "differ"
+   },
+   "candidate_wall_seconds": 0.9775642919994425
+  }
+ ],
+ "finished": "2026-12-06T07:01:38.571020+00:00"
+}

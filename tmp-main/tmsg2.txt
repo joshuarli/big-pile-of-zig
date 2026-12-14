@@ -1,0 +1,11 @@
+test(zxsh): publish the ready marker atomically in timeout-expired
+
+The case polls for a ready file and then waits on a child whose 1ms
+timeout has already passed, so the wait kills it at once. The shell
+created the file with its redirection before printf wrote to it, so a
+kill between the two left it empty: the case differed on that file's
+hash in the z5-small lane's selection and in the batch's umbrella gate
+on 8930a753. Writing a temporary and renaming it makes the marker appear
+only with its content; the case matched in 8 of 8 paired runs.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

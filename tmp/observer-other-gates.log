@@ -1,0 +1,10 @@
+gate: workspace must live outside the checkout: /Users/josh/repos/big-pile-of-zig/.work/tmp/bpoz-gate-Z0.Ujl3s4
+gate-z0
++- run ./scripts/gate.sh failure
+error: process exited with code 1
+failed command: cd . && ./scripts/gate.sh Z0
+
+Build Summary: 0/2 steps succeeded (1 failed)
+gate-z0 transitive failure
++- run ./scripts/gate.sh failure
+

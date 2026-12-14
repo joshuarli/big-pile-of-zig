@@ -1,0 +1,88 @@
+{
+ "run": "20261206T084554Z-native-49687",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "6eabb4e1f6d49d79cbe088bb77b73122d6941466",
+  "tree": "b76a80074511d4c773c63385e62ec338dae56c80",
+  "dirty": false,
+  "changes": []
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "6daeee44631b55ecb04b670e5c371998ce650a94fd3556a15ce25288ec7784cf restricted to core/tests/test-md5sum.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "fixture_tools": {
+  "python3": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "python3.15": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "openssl": {
+   "path": "/opt/homebrew/Cellar/openssl@4/4.1.0/bin/openssl",
+   "version": "OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026)"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsht",
+  "sha256": "44355de15c534f89bc418172868a0bcb013e795b2b884426d41706564ae343ef",
+  "origin": "supplied"
+ },
+ "counts": {
+  "files": 1,
+  "tests": 16,
+  "passed": 0,
+  "skipped": 0,
+  "unsupported": 15,
+  "differ": 1,
+  "rejected": 0,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "slow_in_reference": 0,
+  "ratchet": "held"
+ },
+ "cases": [
+  {
+   "id": "native/core/tests/test-md5sum.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261206T084554Z-native-49687/native__core__tests__test-md5sum.xsh",
+   "tests": {
+    "core/tests/test-md5sum.xsh::test_md5sum_alternate_format_accepts_indented_records": "differ",
+    "core/tests/test-md5sum.xsh::test_md5sum_check_accepts_bsd_alternate_format": "unsupported",
+    "core/tests/test-md5sum.xsh::test_md5sum_check_and_strict_status": "unsupported",
+    "core/tests/test-md5sum.xsh::test_md5sum_check_ignores_blank_lines": "unsupported",
+    "core/tests/test-md5sum.xsh::test_md5sum_check_preserves_leading_space_filename": "unsupported",
+    "core/tests/test-md5sum.xsh::test_md5sum_check_quotes_unusual_filenames": "unsupported",
+    "core/tests/test-md5sum.xsh::test_md5sum_check_shell_quotes_control_filenames": "unsupported",
+    "core/tests/test-md5sum.xsh::test_md5sum_compact_tag_separator": "unsupported",
+    "core/tests/test-md5sum.xsh::test_md5sum_continues_after_unreadable_file": "unsupported",
+    "core/tests/test-md5sum.xsh::test_md5sum_escaped_unicode_file_roundtrip": "unsupported",
+    "core/tests/test-md5sum.xsh::test_md5sum_invalid_modes_omit_help_hint": "unsupported",
+    "core/tests/test-md5sum.xsh::test_md5sum_invalid_option_uses_gnu_exit_status": "unsupported",
+    "core/tests/test-md5sum.xsh::test_md5sum_invalid_prefix_does_not_select_list_format": "unsupported",
+    "core/tests/test-md5sum.xsh::test_md5sum_missing_check_path_keeps_original_name": "unsupported",
+    "core/tests/test-md5sum.xsh::test_md5sum_stdin_known_vector": "unsupported",
+    "core/tests/test-md5sum.xsh::test_md5sum_zero_binary_and_tagged": "unsupported"
+   },
+   "candidate_wall_seconds": 3.3726892090053298
+  }
+ ],
+ "finished": "2026-12-06T08:45:58.929939+00:00"
+}

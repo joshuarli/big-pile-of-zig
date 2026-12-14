@@ -1,0 +1,45 @@
+err[zxsh.unsupported]: an inferred value in nullable storage is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:207:12
+      return previous when component == child_address
+             ^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:259:17
+    let listing = root.children(p"sys/bus/pci/devices")?
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:328:7
+        parent_target = parent_bridge_address(parent_source.target, address_text)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `in` on an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:470:12
+          if parent_address in function_index_by_address {
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an inferred map key is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:471:56
+            parent_index = function_index_by_address.get(parent_address)?
+                                                         ^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:471:11
+            parent_index = function_index_by_address.get(parent_address)?
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an open argument to a nullable parameter is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:477:32
+          parent_function_index: parent_index,
+                                 ^^^^^^^^^^^^ unsupported
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:262:26
+    var parent_addresses = []
+                           ^^ no unique concrete type or input relationship is established for this initializer
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:326:25
+      var parent_target = null
+                          ^^^^ no unique concrete type or input relationship is established for this initializer
+xsht check: 1 file in 0.10s (thread time by stage: discover 0.00s, load 0.00s, check 0.09s)

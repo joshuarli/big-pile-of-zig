@@ -1,0 +1,23 @@
+BPOZ-183 is blocked by Darwin `tr`. The unchanged wide `od` test sends 12,148,002,021 bytes through `tr -s`. Debug zxsh produced the full byte count in **3.35 s wall / 3.26 s CPU** when piped to `wc -c`. Pinned Rust produced the same count in **4.69 s wall / 4.11 s CPU**. With `tr -s` in place, pinned Rust was still running when interrupted at 70.29 s.
+
+The five-second samples showed `zxsht` waiting for the shell and the `zxsh` child blocked in `CheckedStdout.flushChecked` → `write` in 3,563 of 3,564 main-thread samples. Darwin `tr` spent its CPU time in the per-character `fgetwc_l` path and stdio locking. Five independent 256 MiB runs through the same `tr -s` command each produced one byte and took a median **7.12 s wall / 6.92 s CPU**, projecting about **313 CPU seconds** for the full input.
+
+**Proof commands and results**
+
+Here `bin` is the lane’s `.work/bpoz-183b-build/bin`, `ref` is the pinned verification `xsh`, and `file` is `core/tests/test-gnu-od.xsh`.
+
+| Command | Exit and decisive output |
+|---|---|
+| `(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-183b-build)` | **0**. Debug `zxsh` and `zxsht` built. |
+| `/usr/bin/time -p "$bin/zxsht" test "$file"` from the oracle checkout | **130**, interrupted at 126.43 s while processing `-w3037000500 -tcz`. |
+| `/usr/bin/time -p python3 -I scripts/zxsh-parity.py --reference "$ref" --native "$bin/zxsht" --native-only "$file"` | **1**. `timed out after 120s`, `7 in rejected files`, 122.19 s wall. At cleanup, `tr` had used 122.11 CPU seconds and `zxsh` had used 2.42. |
+| `/usr/bin/time -p "${ref:h}/xsht" test --exact-id "$file::test_gnu_od_big_w_log"` from the oracle checkout | **130**, `CANCELLED 1m10s`. `tr` had used 67.57 CPU seconds and Rust `xsh` had used 1.58. |
+| `python3 -I scripts/zxsh-parity.py --reference "$ref" --candidate "$bin/zxsh"` with `--case` for each `local/bpoz215-*` row | **0**. `26 of 26 case(s) matched; 0 differ, 0 invalid`. |
+| `(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-183b-build --summary all)` | **0**. `11/11 steps succeeded; 480/480 tests passed`. |
+| `./zig build check lint` and `standards select --base 29819665` | Both **0**. `check: static gate passed`. |
+
+`zxsht test --exact-id` exited **2** with `unknown ... option '--exact-id'`. I ran the other six cases with `zxsht test "$file"` using one unchanged case body per scratch file, and with Rust `xsht test --exact-id "$file::$id"`. All twelve invocations exited **0**. The largest remaining Debug costs were `od_multiple_t` at 37.87 s wall / 35.47 s CPU and `od_j` at 13.54 s wall / 13.16 s CPU.
+
+The branch head is the base commit `2981966515ae7270233b00e8655c90106fbafb29`. I made no source changes, commits, or pushes. The three sub-60-second runs and the concurrent proof remain open. The watchdog also left the lane’s pipeline running after killing `zxsht`. I terminated that process group after recording its CPU time.
+
+ACCEPTANCE: not met

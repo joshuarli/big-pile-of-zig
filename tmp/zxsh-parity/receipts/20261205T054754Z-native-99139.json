@@ -1,0 +1,69 @@
+{
+ "run": "20261205T054754Z-native-99139",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "f37ac42f08365ea2d2c633869fb2aed49e1a5a9c",
+  "dirty": true
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "dff72d84fec6cdaedd7f7853f279f89d29d41d58f84fabd31f3708ec08653125 restricted to tests/xsh/default-parameters.xsh,tests/xsh/full-inference-callable-lists.xsh,tests/xsh/full-inference-ground-captures.xsh,tests/xsh/main-callable-path.xsh,tests/xsh/stdlib/text.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/apps/zxsh/zig-out/bin/zxsht",
+  "sha256": "cb2ce7cf05b3cb10465dd83aa7bdd918190f41e94e7fcd31a9d3fec12b09490c"
+ },
+ "counts": {
+  "files": 5,
+  "tests": 48,
+  "passed": 33,
+  "skipped": 0,
+  "unsupported": 14,
+  "differ": 1,
+  "rejected": 0,
+  "missing": 0,
+  "extra": 3,
+  "spurious": 0,
+  "ratchet": "lost"
+ },
+ "cases": [
+  {
+   "id": "native/tests/xsh/default-parameters.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T054754Z-native-99139/native__tests__xsh__default-parameters.xsh"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-callable-lists.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T054754Z-native-99139/native__tests__xsh__full-inference-callable-lists.xsh"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-ground-captures.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/main-callable-path.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T054754Z-native-99139/native__tests__xsh__main-callable-path.xsh"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/text.xsh",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-05T05:48:14.549762+00:00"
+}

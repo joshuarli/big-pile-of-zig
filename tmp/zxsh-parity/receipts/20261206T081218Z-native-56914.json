@@ -1,0 +1,146 @@
+{
+ "run": "20261206T081218Z-native-56914",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "e90e5d714ce7eca4f3a4ac9864ea0ebe579a032c",
+  "tree": "ab15e069f51cc75af4a8066003f6a4d871b0b359",
+  "dirty": false,
+  "changes": []
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "6daeee44631b55ecb04b670e5c371998ce650a94fd3556a15ce25288ec7784cf restricted to core/tests/test-uu-pr.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "fixture_tools": {
+  "python3": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "python3.15": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "openssl": {
+   "path": "/opt/homebrew/Cellar/openssl@4/4.1.0/bin/openssl",
+   "version": "OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026)"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsht",
+  "sha256": "e1cb3bb268cc18406a0d735588b10cf79201eff431ef77fe3c04db734155ab2b",
+  "origin": "supplied"
+ },
+ "counts": {
+  "files": 1,
+  "tests": 74,
+  "passed": 0,
+  "skipped": 0,
+  "unsupported": 73,
+  "differ": 1,
+  "rejected": 0,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "slow_in_reference": 0,
+  "ratchet": "held"
+ },
+ "cases": [
+  {
+   "id": "native/core/tests/test-uu-pr.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261206T081218Z-native-56914/native__core__tests__test-uu-pr.xsh",
+   "tests": {
+    "core/tests/test-uu-pr.xsh::test_pr_attached_large_number_width": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_b_flag_backwards_compat": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_column_count_too_large": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_column_width_too_large": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_columns": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_columns_fewer_lines_than_columns": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_columns_last_page": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_columns_partly_filled_page": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_columns_partly_filled_page_across": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_double_dash_shields_expand_tabs_filename": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_double_dash_shields_filename_ending_with_dash_zero": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_double_dash_shields_number_lines_filename": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_double_dash_terminates_option_parsing": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_expand_tab_at_end_of_short_flag_cluster": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_expand_tab_does_not_consume_following_operand": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_expand_tab_does_not_consume_next_argument": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_expand_tabs_multibyte_char_is_rejected": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_filename_ending_with_dash_number_is_not_an_option": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_form_feed_followed_by_new_line": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_form_feed_newlines": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_header_formatting_with_custom_date_format": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_help": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_invalid_flag": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_large_number_width_does_not_panic": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_large_page_width_does_not_panic": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_merge": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_merge_empty_input": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_merge_one_long_one_short": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_missing_file_error_message": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_new_line_followed_by_form_feed": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_number_lines_empty_value_is_rejected": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_number_lines_multibyte_separator_is_rejected": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_number_lines_without_value_numbers_lines": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_offset_invalid": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_offset_large_value_does_not_abort_under_memory_limit": "differ",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_offset_too_large": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_omit_pagination_option": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_page_header_width": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_page_length_eleven_keeps_header": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_page_length_ten_implies_omit_header": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_page_length_too_large": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_page_width_too_large": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_pr_char_device_dev_null": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_separator_options_default_values": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_simple_expand_tab": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_simple_expand_tab_with_both_arguments": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_simple_expand_tab_with_char_argument": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_simple_expand_tab_with_digit_argument": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_start_line_number_too_large": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_start_page_exceeds_page_count": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_value_for_number_lines": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_version": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_with_columns": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_with_columns_across_option_and_column_separator": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_with_columns_and_across_option": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_with_date_format": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_with_date_format_env": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_with_double_space_option": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_with_first_line_number_long_option": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_with_first_line_number_option": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_with_join_lines_option": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_with_long_header_option": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_with_mpr": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_with_mpr_and_columns_options": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_with_no_header_trailer_option": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_with_number_option_with_custom_separator_char": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_with_number_option_with_custom_separator_char_and_width": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_with_numbering_option_with_number_width": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_with_offset_space_option": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_with_page_length_option": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_with_page_range": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_with_stdin": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_with_suppress_error_option": "unsupported",
+    "core/tests/test-uu-pr.xsh::test_uu_pr_without_any_options": "unsupported"
+   },
+   "candidate_wall_seconds": 4.197734499990474
+  }
+ ],
+ "finished": "2026-12-06T08:12:24.693700+00:00"
+}

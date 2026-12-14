@@ -1,0 +1,15 @@
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/uptime.xsh:120:69
+  proc read_sessions(file: Path) [process, env, error] -> Result[List[UnixUtmp], Error] {
+                                                                      ^^^^^^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/uptime.xsh:161:20
+      Ok(seconds) => {uptime: seconds, users: users, problem: ""}
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected {problem: Str?, uptime: Int?, users: Int}, found {problem: Str, uptime: Int, users: Int}
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/uptime.xsh:162:21
+      Err(failure) => {uptime: null, users: users, problem: gnu.strerror(failure)}
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected {problem: Str?, uptime: Int?, users: Int}, found {problem: Str, uptime: Null, users: Int}
+xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.00s, check 0.02s)

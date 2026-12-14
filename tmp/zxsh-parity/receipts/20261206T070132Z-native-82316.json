@@ -1,0 +1,63 @@
+{
+ "run": "20261206T070132Z-native-82316",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "675964c599a4d4d11a786dd4faca55602acf9472",
+  "tree": "3ce9e50f9138dcda811c73f7046a9bcf43b58017",
+  "dirty": false,
+  "changes": []
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "6daeee44631b55ecb04b670e5c371998ce650a94fd3556a15ce25288ec7784cf restricted to showcase/tests/test-archive-unpack.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsht",
+  "sha256": "02490b5e072f7dc45c4096cd49fd29ed47b6e61ccbaeb287a019740e1b717911",
+  "origin": "supplied"
+ },
+ "counts": {
+  "files": 1,
+  "tests": 5,
+  "passed": 0,
+  "skipped": 0,
+  "unsupported": 4,
+  "differ": 1,
+  "rejected": 0,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "slow_in_reference": 0,
+  "ratchet": "held"
+ },
+ "cases": [
+  {
+   "id": "native/showcase/tests/test-archive-unpack.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261206T070132Z-native-82316/native__showcase__tests__test-archive-unpack.xsh",
+   "tests": {
+    "showcase/tests/test-archive-unpack.xsh::test_archive_unpack": "unsupported",
+    "showcase/tests/test-archive-unpack.xsh::test_archive_unpack_cancellation_during_compression_cleans_staging": "differ",
+    "showcase/tests/test-archive-unpack.xsh::test_archive_unpack_cleans_partial_staging_after_unsafe_member": "unsupported",
+    "showcase/tests/test-archive-unpack.xsh::test_archive_unpack_compress_and_decompress_publish_files": "unsupported",
+    "showcase/tests/test-archive-unpack.xsh::test_archive_unpack_failure_leaves_existing_destination_untouched": "unsupported"
+   },
+   "candidate_wall_seconds": 6.8145350420090836
+  }
+ ],
+ "finished": "2026-12-06T07:01:39.775908+00:00"
+}

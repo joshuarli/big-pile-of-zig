@@ -1,0 +1,687 @@
+{
+ "run": "20261205T171814Z-selection-20861",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "ab3a9381fd493d1cfd907b7edea73a2b46284e70",
+  "tree": "2abff69488dfd580e096b71fba2112d048ad8348",
+  "dirty": false,
+  "changes": []
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "aa41830fa36165b3dcc69c464111eddc9ceb7087e6934a9ab6fc3b49fe891ace restricted to local/bpoz103-capture-descendant,local/bpoz103-capture-descendant-drain,local/bpoz103-capture-exact,local/bpoz103-capture-exit,local/bpoz103-capture-group,local/bpoz103-capture-not-found,local/bpoz103-capture-over,local/bpoz103-capture-proc,local/bpoz103-capture-signal,local/bpoz103-capture-success,local/bpoz103-capture-term-ignored,local/bpoz103-capture-unbounded,local/bpoz103-exec-format,local/bpoz103-exec-format-capture,local/bpoz103-exec-format-empty,local/bpoz103-exec-format-proc,local/bpoz103-exec-format-shebang,local/bpoz103-timeout-capture,local/bpoz103-timeout-capture-control,local/bpoz103-timeout-control,local/bpoz103-timeout-kill,local/bpoz103-timeout-proc,local/bpoz119-capture,local/bpoz119-defer,local/bpoz119-idle,local/bpoz119-idle-defer,local/bpoz119-int-trap,local/bpoz119-own-group,local/bpoz119-term-default,local/bpoz119-term-group,local/bpoz119-term-ignored,local/bpoz119-term-trap,local/bpoz119-timeout,local/bpoz173-bytes-read-at,local/bpoz173-command-argv-append,local/bpoz173-command-argv-errors,local/bpoz173-command-argv-inherit,local/bpoz173-command-argv-redirection-uncaught,local/bpoz173-command-argv-timeout,local/bpoz173-command-argv-timeout-uncaught,local/bpoz173-env-entries,local/bpoz173-fd-ownership,local/bpoz173-fd-reads,local/bpoz173-fs-stat,local/bpoz173-fstring-width,local/bpoz173-fstring-width-zero,local/bpoz173-host-binding-errors,local/bpoz173-host-effects,local/bpoz173-path-host-methods,local/bpoz173-path-parse-bytes,local/bpoz173-regex-dot-scalar,local/bpoz179-argv-conversion-print,local/bpoz179-argv-conversion-run,local/bpoz179-argv-conversion-unit,local/bpoz179-dynamic-enum-match,local/bpoz179-empty-enum,local/bpoz179-empty-enum-multiline,local/bpoz179-empty-list-optional-record,local/bpoz179-enum-list-payload-dynamic,local/bpoz179-enum-list-payload-typed,local/bpoz179-err-match-subject,local/bpoz179-err-without-context,local/bpoz179-error-family-message,local/bpoz179-fstring-nested-colons,local/bpoz179-nested-result-propagation,local/bpoz179-range-collect,local/bpoz179-range-operands,local/bpoz179-typed-error-crossing-header,local/bpoz179-typed-error-result-chain,local/bpoz179-typed-error-unit-proc-chain,local/bpoz179-typed-error-untyped-propagation,local/bpoz181-break,local/bpoz181-crlf,local/bpoz181-descendant,local/bpoz181-drop,local/bpoz181-drop-exit,local/bpoz181-empty,local/bpoz181-exit,local/bpoz181-exit-lines,local/bpoz181-incremental,local/bpoz181-invalid-utf8,local/bpoz181-limit,local/bpoz181-not-found,local/bpoz181-proc,local/bpoz181-rows,local/bpoz181-signal,local/bpoz181-stderr,local/bpoz181-twice,local/control-transfer-assignment-when,local/control-transfer-break-outside-loop,local/control-transfer-break-unless,local/control-transfer-break-value-for,local/control-transfer-break-value-nested,local/control-transfer-break-value-outside-loop,local/control-transfer-break-value-outside-loop-proc,local/control-transfer-break-value-unless,local/control-transfer-break-value-unresolved,local/control-transfer-break-value-while-mixed,local/control-transfer-continue-outside-loop,local/control-transfer-continue-unless,local/control-transfer-continue-unless-condition,local/control-transfer-defer-break,local/control-transfer-defer-break-value,local/control-transfer-defer-continue,local/control-transfer-defer-inner-loop,local/control-transfer-defer-inner-loop-break-when,local/control-transfer-defer-inner-loop-defer,local/control-transfer-defer-loop-control-top-level,local/control-transfer-defer-return,local/control-transfer-defer-return-top-level,local/control-transfer-defer-return-value,local/control-transfer-exit-when,local/control-transfer-expression-when,local/control-transfer-expression-when-ignored,local/control-transfer-guard-fallthrough,local/control-transfer-guard-fallthrough-ignored,local/control-transfer-guard-fallthrough-loop,local/control-transfer-guard-fallthrough-nested-if,local/control-transfer-guard-fallthrough-tail,local/control-transfer-guard-fallthrough-tail-binding,local/control-transfer-guard-fallthrough-tail-command,local/control-transfer-guard-fallthrough-tail-mismatch,local/control-transfer-guard-fallthrough-tail-value,local/control-transfer-guard-fallthrough-top-level,local/control-transfer-guard-fallthrough-value-block,local/control-transfer-let-when,local/control-transfer-print-when,local/control-transfer-print-when-trailing,local/control-transfer-return-when-trailing,local/control-transfer-value-branch-early-return,local/control-transfer-value-branch-early-return-chain,local/control-transfer-value-branch-early-return-chain-transfer,local/control-transfer-value-branch-early-return-mismatch,local/control-transfer-value-branch-early-return-result,local/control-transfer-value-branch-early-return-shapes,local/control-transfer-when-head,local/error-call-span-explicit-unit,local/error-call-span-implicit-unit,local/error-call-span-inferred-error-effect,local/error-call-span-located-error,local/error-call-span-nested,local/error-call-span-print-interpolation,local/error-call-span-proc-no-error-effect,local/error-call-span-proc-no-error-effect-result,local/error-call-span-pure-result,local/error-call-span-pure-runtime-error,local/error-call-span-statement,local/error-call-span-typed,local/error-call-span-typed-no-error-effect,local/error-call-span-unlocated-lookup,local/error-call-span-value,local/try-retry-methods,local/try-retry-module-load,local/try-retry-module-proc,local/try-retry-nested,local/try-retry-proc-calls,local/try-retry-result-unit,local/try-retry-retry-implicit,local/try-retry-retry-mixed,local/try-retry-statements,local/try-retry-typed",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsh",
+  "sha256": "c18938e338494f5e219b1e81f75484519168d64d5188bda67a376d7f7200fe47",
+  "origin": "supplied"
+ },
+ "counts": {
+  "match": 159,
+  "differ": 2,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/bpoz103-capture-unbounded",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz103-capture-term-ignored",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz103-capture-group",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz103-capture-proc",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz103-capture-exact",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz103-capture-over",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz103-capture-success",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz103-capture-exit",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz103-capture-descendant",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz103-capture-descendant-drain",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz103-capture-not-found",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz103-capture-signal",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz103-timeout-kill",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz103-timeout-control",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz103-timeout-proc",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz103-timeout-capture",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz103-timeout-capture-control",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz103-exec-format",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz103-exec-format-shebang",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz103-exec-format-empty",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz103-exec-format-proc",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz103-exec-format-capture",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz179-argv-conversion-print",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz179-argv-conversion-run",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz179-argv-conversion-unit",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz179-empty-enum-multiline",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz179-empty-enum",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz179-empty-list-optional-record",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz179-err-match-subject",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz179-err-without-context",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz179-error-family-message",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz179-fstring-nested-colons",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz179-nested-result-propagation",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz179-range-collect",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz179-range-operands",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz179-typed-error-crossing-header",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz179-typed-error-result-chain",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz179-typed-error-unit-proc-chain",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz179-typed-error-untyped-propagation",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz179-dynamic-enum-match",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz179-enum-list-payload-typed",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz179-enum-list-payload-dynamic",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-defer-return",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-defer-return-value",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-defer-return-top-level",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-defer-break",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-defer-continue",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-defer-break-value",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-defer-loop-control-top-level",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-defer-inner-loop",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-defer-inner-loop-defer",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-defer-inner-loop-break-when",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-break-outside-loop",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-continue-outside-loop",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-break-value-outside-loop",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-break-value-outside-loop-proc",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-break-value-for",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-break-value-while-mixed",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-break-value-nested",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-break-value-unresolved",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-continue-unless",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-break-unless",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-break-value-unless",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-continue-unless-condition",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-expression-when",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-expression-when-ignored",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-assignment-when",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-print-when",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-print-when-trailing",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-return-when-trailing",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-exit-when",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-let-when",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-when-head",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-guard-fallthrough",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-guard-fallthrough-tail",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-guard-fallthrough-loop",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-guard-fallthrough-top-level",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-guard-fallthrough-nested-if",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-guard-fallthrough-value-block",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-guard-fallthrough-ignored",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-value-branch-early-return",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-value-branch-early-return-result",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-value-branch-early-return-mismatch",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-value-branch-early-return-chain",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-guard-fallthrough-tail-command",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-guard-fallthrough-tail-value",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-guard-fallthrough-tail-mismatch",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-guard-fallthrough-tail-binding",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-value-branch-early-return-chain-transfer",
+   "verdict": "match"
+  },
+  {
+   "id": "local/control-transfer-value-branch-early-return-shapes",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz181-rows",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz181-exit",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz181-exit-lines",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz181-signal",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz181-invalid-utf8",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz181-not-found",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz181-crlf",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz181-proc",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz181-incremental",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz181-break",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz181-drop",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz181-drop-exit",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz181-limit",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz181-descendant",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz181-twice",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz181-empty",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz181-stderr",
+   "verdict": "match"
+  },
+  {
+   "id": "local/try-retry-statements",
+   "verdict": "match"
+  },
+  {
+   "id": "local/try-retry-nested",
+   "verdict": "match"
+  },
+  {
+   "id": "local/try-retry-proc-calls",
+   "verdict": "match"
+  },
+  {
+   "id": "local/try-retry-typed",
+   "verdict": "match"
+  },
+  {
+   "id": "local/try-retry-result-unit",
+   "verdict": "match"
+  },
+  {
+   "id": "local/try-retry-methods",
+   "verdict": "match"
+  },
+  {
+   "id": "local/try-retry-retry-implicit",
+   "verdict": "match"
+  },
+  {
+   "id": "local/try-retry-retry-mixed",
+   "verdict": "match"
+  },
+  {
+   "id": "local/try-retry-module-proc",
+   "verdict": "match"
+  },
+  {
+   "id": "local/try-retry-module-load",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz173-regex-dot-scalar",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz173-fstring-width",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz173-fstring-width-zero",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz173-fd-ownership",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz173-fd-reads",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz173-fs-stat",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz173-path-host-methods",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz173-path-parse-bytes",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz173-bytes-read-at",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz173-env-entries",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz173-host-binding-errors",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz173-host-effects",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz173-command-argv-append",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz173-command-argv-timeout",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz173-command-argv-errors",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz173-command-argv-inherit",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz173-command-argv-timeout-uncaught",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T171814Z-selection-20861/local__bpoz173-command-argv-timeout-uncaught"
+  },
+  {
+   "id": "local/bpoz173-command-argv-redirection-uncaught",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T171814Z-selection-20861/local__bpoz173-command-argv-redirection-uncaught"
+  },
+  {
+   "id": "local/bpoz119-term-trap",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz119-int-trap",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz119-term-ignored",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz119-term-group",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz119-term-default",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz119-defer",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz119-capture",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz119-timeout",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz119-idle",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz119-idle-defer",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz119-own-group",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-statement",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-value",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-nested",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-print-interpolation",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-pure-result",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-proc-no-error-effect",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-proc-no-error-effect-result",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-typed",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-explicit-unit",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-located-error",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-implicit-unit",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-pure-runtime-error",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-unlocated-lookup",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-inferred-error-effect",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-typed-no-error-effect",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-05T17:18:48.763729+00:00"
+}

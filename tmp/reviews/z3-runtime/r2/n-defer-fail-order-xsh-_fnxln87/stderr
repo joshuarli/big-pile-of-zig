@@ -1,0 +1,4 @@
+err[check.try-error]: incompatible propagated error
+  probe.xsh:5:11
+    let r = Err("boom")?
+            ^^^^^^^^^^^^ cannot propagate Str from function returning Error

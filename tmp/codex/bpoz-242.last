@@ -1,0 +1,40 @@
+BPOZ-242 report (branch campaign/bpoz-242)
+
+Commits (pushed to origin/campaign/bpoz-242)
+- 031b9367 feat(zxsh): add archive.compress, decompress and decompress_bytes (Refs BPOZ-242)
+- ffc3bf3c Merge main (eb1f52fc) into campaign/bpoz-242 (coordinator-authorized merge)
+
+Merge resolution
+- Conflicts were in apps/zxsh/src/host.zig and build/graph_data.zig. Both sides are kept: the archive_* and net_validate_root_bundle Call entries and signatures, and zxsh deps "compress" plus "trust".
+- The merge did not touch any ratchet files.
+
+What landed (031b9367)
+- apps/zxsh/src/archive_codec.zig: adapter over libs/compress for gzip, bzip2, xz, lzma and zstd. Covers magic and suffix inference, per-codec level ranges, budgets (256 MiB for bytes, 256 GiB for files), and publication through a sibling temp file with Refuse or Replace. Failures are ArchiveError variants with XSH's "Kind: message" text.
+- host.zig, check.zig, verify.zig and eval.zig: three host calls with the fs effect and typed ArchiveError results, the archive.Compression, Collision and Format annotations, and ? on a typed host result.
+- Five paired cases in apps/zxsh/parity/cases/bpoz242/, with rows in selection.tsv.
+
+Proof after the merge (ffc3bf3c)
+- cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-242-build: build=0.
+- zxsh-parity.py --candidate .work/bpoz-242-build/bin/zxsh --case <id>, run once per case:
+  - 10 cases: local/bpoz242-{compress-roundtrip,compress-refusals,decode-failures,tar-applet-calls,effects} and local/bpoz239-{root-bundle-structure,root-bundle-der,root-bundle-errors,root-bundle-pure-workers,host-unit-tail-result}.
+  - Every case: exit 0, "1 of 1 case(s) matched; 0 differ, 0 invalid".
+- ./zig build check lint: exit=0, "check: static gate passed".
+- zxsh-parity.py --self-test: exit=0, "all 116 controls produced their expected verdicts".
+- App tests: exit=0, "Build Summary: 15/15 steps succeeded; 486/486 tests passed".
+- test-tar.xsh (all three runs from /Users/josh/.xsh-z2-2c92eebef):
+  - Rust xsht test core/tests/test-tar.xsh: exit=0, 10 passed.
+  - zxsht test core/tests/test-tar.xsh: exit=1, "0 passed; 10 failed".
+  - --native .work/bpoz-242-build/bin/zxsht --native-only core/tests/test-tar.xsh: exit=0, but test-tar matches 0 of 10.
+
+Left open
+- test-tar.xsh is 0/10 before and after. Every nested run of core/tar.xsh is refused at check:
+  - 162 messages "assignment whose target type could not be checked" (opts.field = ...), owner BPOZ-207.
+  - 9 messages "this `if let` pattern" (if let TarError.Invalid {message} = failure), owner BPOZ-185 or BPOZ-237.
+  - No archive refusals remain in tar.xsh.
+- tests/xsh/stdlib/archive.xsh: its compressed-archive cases are blocked by frontier constructs this ticket does not own: is Err(.Options {..}) patterns, cd, match, run, interpolation width specs. They are counted under BPOZ-105.
+
+Recorded differences
+- Rust decodes an lzma-alone stream with known size whose last 3 bytes are cut ("ok 23"). libs/compress reports Truncated. Not paired.
+- ArchiveError carries only message. Rust's optional entry, format and offset fields are left out because error fields must be scalar.
+
+ACCEPTANCE: not met

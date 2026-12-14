@@ -1,0 +1,26 @@
+Build Summary: 9/9 steps succeeded
+install success
++- install zxsh success
+|  +- compile exe zxsh debug native success 11s MaxRSS:1G
+|     +- WriteFile sqlite3.h cached
+|     +- compile lib sqlite3 debug native cached 40ms MaxRSS:21M
+|     +- compile lib sqlite3 debug native (reused)
+|     +- options cached
+|     +- options cached
++- install zxsht success
+   +- compile exe zxsht debug native success 11s MaxRSS:1G
+      +- WriteFile sqlite3.h (reused)
+      +- compile lib sqlite3 debug native (reused)
+      +- compile lib sqlite3 debug native (reused)
+      +- options (reused)
+      +- options (reused)
+
+unexpected end of file
+unexpected end of file
+invalid JSON syntax
+garbage after input
+duplicate key `key`
+number is outside the supported range
+number is outside the supported range
+ok
+status=0

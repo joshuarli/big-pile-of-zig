@@ -1,0 +1,12 @@
+    Finished `verification` profile [optimized] target(s) in 1.28s
+zxsh-parity: native tests at 2c92eebef38921a7177569b86d12e3c5a4bd7936, against recorded macOS outcomes: 867 tests in 130 files: 855 passed as recorded, 0 skipped as recorded, 12 in files refused as unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+zxsh-parity: nested reference runs: 10.92s wall time
+zxsh-parity: ratchet: tests/xsh/full-inference-ground-captures.xsh::test_full_inference_ground_result_reader_observes_mutable_shared_updates matched its recorded outcome in passing.txt and no longer does
+zxsh-parity: ratchet: tests/xsh/full-inference-ground-captures.xsh::test_full_inference_mutable_callable_record_keeps_ground_handle_and_any_sibling matched its recorded outcome in passing.txt and no longer does
+zxsh-parity: ratchet: tests/xsh/full-inference-ground-captures.xsh::test_full_inference_optional_erased_pure_keeps_only_dynamic_call matched its recorded outcome in passing.txt and no longer does
+zxsh-parity: ratchet: tests/xsh/full-inference-ground-captures.xsh::test_full_inference_optional_erased_pure_refinement_does_not_add_a_signature matched its recorded outcome in passing.txt and no longer does
+zxsh-parity: ratchet: tests/xsh/full-inference-ground-captures.xsh::test_full_inference_static_mutable_callable_capture_survives_field_and_record_writes matched its recorded outcome in passing.txt and no longer does
+zxsh-parity: ratchet: tests/xsh/full-inference-ground-captures.xsh::test_top_level_initializer_calls_a_later_function_that_reads_no_globals matched its recorded outcome in passing.txt and no longer does
+zxsh-parity: ratchet: 1154 ids in the baseline, 6 lost, 7 new
+zxsh-parity: Z2 closing set: 855 of 867 tests and 125 of 130 files match
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261205T061639Z-native-94825.json

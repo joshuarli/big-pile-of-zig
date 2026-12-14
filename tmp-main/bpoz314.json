@@ -1,0 +1,11 @@
+{
+ "id": "BPOZ-314",
+ "priority": "P3",
+ "title": "The bpoz105-zip-extract paired case is time-flaky because zip archives embed run-time mtimes",
+ "area": "XSH campaign Z5",
+ "where": "apps/zxsh/parity/cases/bpoz105/zip-extract.xsh, scripts/zxsh-parity.py effects comparison",
+ "problem": "The case creates stored, deflated, escape and crc zip archives with the system zip over files written at run time. zip embeds source mtimes at two-second granularity and the harness hashes raw archive bytes, so the archives match only when the reference and candidate runs land in the same time bucket. In the z5-linux lane's full paired selection on 2026-12-13 the case differed once on archive hashes alone while every extracted file matched, then passed 5 of 5 isolated repetitions. Same intermittent-gate-failure class as the /dev/fd race in BPOZ-311: not a zxsh regression, but a run that hits it fails the selection.",
+ "recommendation": "Normalize archive files in the effects observer (hash member names, types and contents rather than container bytes for zip), or pin fixture mtimes in the case. Until then, rerun the case alone before treating it as a regression.",
+ "fix_with": "reference-parity",
+ "effort": "S"
+}

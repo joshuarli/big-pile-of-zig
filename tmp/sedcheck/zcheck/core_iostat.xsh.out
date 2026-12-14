@@ -1,0 +1,75 @@
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/procps.xsh:26:19
+  pure age_key(row: ProcessEntry) -> AgeKey { {start_time_ms: row.start_time_ms, tie_pid: row.pid} }
+                    ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/procps.xsh:29:31
+  export proc select(rows: List[ProcessEntry], options: Selector, self_pid: Int) [error] -> Result[List[ProcessEntry], Error] {
+                                ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/procps.xsh:29:103
+  export proc select(rows: List[ProcessEntry], options: Selector, self_pid: Int) [error] -> Result[List[ProcessEntry], Error] {
+                                                                                                        ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/procps.xsh:195:34
+  export proc cpu_percent(current: LinuxCpuSample, previous: LinuxCpuSample?) [error] -> Result[CpuPercent, Error] {
+                                   ^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/procps.xsh:195:60
+  export proc cpu_percent(current: LinuxCpuSample, previous: LinuxCpuSample?) [error] -> Result[CpuPercent, Error] {
+                                                             ^^^^^^^^^^^^^^^ unsupported
+
+err[check.unresolved-name]: unresolved name `group_id`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/procps.xsh:45:31
+          matches = matches and group_id in options.groups
+                                ^^^^^^^^ unresolved name
+
+err[check.unresolved-name]: unresolved name `session_id`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/procps.xsh:52:31
+          matches = matches and session_id in options.sessions
+                                ^^^^^^^^^^ unresolved name
+
+err[zxsh.unsupported]: a value conditional with no completing branch is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/procps.xsh:56:9
+          if options.full {
+          ^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/procps.xsh:135:18
+    let rows: List[ProcessEntry] = process.list()? |> collect
+                   ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/procps.xsh:196:15
+    let before: LinuxCpuSample = previous ?? {user: 0, nice: 0, system: 0, idle: 0, iowait: 0, irq: 0, softirq: 0, steal: 0}
+                ^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: field access on an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/iostat.xsh:14:91
+        let cpu_usage = procps.cpu_percent(current.cpu, if previous == null { null } else { previous.cpu })?
+                                                                                            ^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: field access on an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/iostat.xsh:19:99
+          let elapsed_ms = if previous == null { current.uptime_ms } else { current.sampled_at_ms - previous.sampled_at_ms }
+                                                                                                    ^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/iostat.xsh:24:27
+            let older: List[LinuxDiskSample] = if previous == null { [] } else { previous.disks |> where .major == disk.major and .minor == disk.minor and .na…
+                            ^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: field access on an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/iostat.xsh:24:80
+  …     let older: List[LinuxDiskSample] = if previous == null { [] } else { previous.disks |> where .major == disk.major and .minor == disk.minor and .name ==…
+                                                                             ^^^^^^^^ unsupported
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/iostat.xsh:24:68
+            let older: List[LinuxDiskSample] = if previous == null { [] } else { previous.disks |> where .major == disk.major and .minor == disk.minor and .na…
+                                                                     ^^ no unique concrete type or input relationship is established for this initializer
+xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)

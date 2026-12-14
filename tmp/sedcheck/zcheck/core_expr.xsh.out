@@ -1,0 +1,95 @@
+err[zxsh.unsupported]: this list pattern binding is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/expr.xsh:951:13
+      if let [Ok(a), Ok(b)] = [left.utf8(), right.utf8()] {
+              ^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/expr.xsh:226:9
+          out[i + j] = current % BASE
+          ^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/expr.xsh:230:7
+        out[i + b.len()] += carry
+        ^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/expr.xsh:250:7
+        quotient[at] = current / b[0]
+        ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/expr.xsh:291:7
+        quotient[at] = guess
+        ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/expr.xsh:807:11
+            stack_pc[top] = pc + second[pc]
+            ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/expr.xsh:808:11
+            stack_pos[top] = pos
+            ^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/expr.xsh:809:11
+            stack_caps[top] = caps
+            ^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/expr.xsh:821:9
+          caps[first[pc]] = pos
+          ^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/expr.xsh:1172:13
+              vals[vtop] = result
+              ^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/expr.xsh:1180:11
+            weights[otop - 1] = have
+            ^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/expr.xsh:1205:11
+            ops[otop] = token
+            ^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/expr.xsh:1206:11
+            weights[otop] = 0
+            ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/expr.xsh:1207:11
+            evaluating[otop] = enabled
+            ^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/expr.xsh:1231:11
+            vals[vtop] = item
+            ^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/expr.xsh:1298:7
+        vals[vtop] = result
+        ^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/expr.xsh:1313:9
+          ops[otop] = pending
+          ^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/expr.xsh:1314:9
+          weights[otop] = pending_weight
+          ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/expr.xsh:1315:9
+          evaluating[otop] = enabled
+          ^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.00s, check 0.02s)

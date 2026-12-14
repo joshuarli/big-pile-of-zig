@@ -1,0 +1,8 @@
+err[runtime.error]: assignment violates UInt constraint in UInt
+  e.xsh:3:1
+  u["a"] -= 2
+  ^^^^^^^^^^^
+err: type-error: assignment violates UInt constraint in UInt
+EXE
+at e.xsh:3:1-4:1
+rc=3

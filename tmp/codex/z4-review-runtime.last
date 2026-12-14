@@ -1,0 +1,100 @@
+Z4 gate review: runtime adapters and their ownership (archive, network, SSH, SQLite, evaluator resources)
+Reviewer: independent, read-only. Head 32ef6027, diff 29819665..32ef6027. Worktree .work/wt/z4-review-runtime, untouched. No commits, no builds, no gates.
+Intent (assumed from the brief): the Z4 adapters match Rust XSH 2c92eebef observably and release what they own on every exit path.
+Binaries: prebuilt Debug zxsh/zxsht at .work/main-build/bin; Rust xsh/xsht at /Users/josh/.xsh-z2-2c92eebef verification build.
+Witness scratch: .work/wt/z4-review-runtime/.work/tmp/rv (scripts mk.py, mkcerts.sh, tlsserve.py, httpserve.py, ssh.xsh, ssh2.xsh, bomb.xsh and the per-case dirs).
+
+VERDICT: no trust, host-key or path-traversal hole found. One demonstrated defect (high): a negative archive limit crashes zxsh, or is silently clamped so the extraction runs, where Rust refuses it. One demonstrated resource defect (medium). One unproven memory-safety risk in the new h2 pool code (medium). Three low-severity differences.
+
+FINDINGS (most severe first)
+
+1. HIGH (demonstrated). Negative archive limits: zxsh panics, or clamps them to 0 and goes ahead, where Rust refuses with runtime type-error exit 3.
+   Where:
+   - apps/zxsh/src/eval.zig:9068 archive.list: `@field(limits, field) = @intCast(value.int);`. A negative max_output/max_entry/max_entries panics ("integer does not fit in destination type", exit 134). In ReleaseFast this is undefined behaviour.
+   - eval.zig:9129 strip_components and eval.zig:9137 max_output/max_entry/max_entries in archive.extract and FsRoot.extract: `@intCast(@max(value.int, 0))` clamps to 0.
+   - eval.zig:5681 archive.decompress_bytes max_bytes: clamps to 0.
+   Rust rule: src/runtime/eval/lowered_run/module_archive.rs:113-129 optional_unsigned → RuntimeError "type-error", "<op> expected a nonnegative Int". It is used for max_output, max_entry and max_entries (lines 292-294, 366-368), for strip_components (line 348) and for decompress_bytes.
+   Witness 1, list (scratch rv/neg-*):
+     match archive.list(p"a.tar", .Tar, max_output: -1) { Ok(s) => print "ok"  Err(e) => print "err ${e.message}" }
+     zxsh: exit 134, "panic: integer does not fit in destination type" at eval.zig:9068.
+     Rust: exit 3, err[runtime.error]: archive.list expected a nonnegative Int.
+   Witness 2, extract with strip_components (rv/negs-*):
+     match archive.extract(p"a.tar", p"out", .Tar, strip_components: -1) { Ok(_) => print "ok2"  Err(e) => print "err2 ${e.message}" }
+     zxsh: exit 0, prints "ok2" and creates out/x.txt.
+     Rust: exit 3, "archive.extract expected a nonnegative Int", nothing written.
+   Witness 3, extract with max_output: -1: zxsh exit 0 "err2 Limit: decoded output exceeds 0 bytes"; Rust exit 3 type-error.
+   Witness 4, archive.decompress_bytes(p"a.tar.gz", max_bytes: -1): zxsh exit 0 "err Limit: decoded output exceeds 0 bytes"; Rust exit 3 type-error.
+   The net and SSH option readers already refuse negatives (netCount at eval.zig:4661). Only the archive bindings miss the check.
+
+2. MEDIUM (demonstrated). Compressed archives and archive.decompress are decoded whole into memory. Rust streams them.
+   Where:
+   - apps/zxsh/src/archive_list.zig Listing.decode (about lines 168-195) reads the whole compressed input, then archive_codec.decodePrefix (archive_codec.zig:588) decodes the whole output up front. The only bound is total_output, which defaults to 256 GiB.
+   - archive_codec.zig decompressFile (lines 220-239) and readSource read the whole source, then decode it whole with default_file_limit = 256 GiB.
+   - zip input is read whole too (archive_list.zig openZip).
+   Rust streams through its decoders under a Budget: crates/xsh-archive/src/extract.rs run(), file.rs decompress_file.
+   Measured witness (rv/bomb.xsh; a 254 KiB .tar.gz holding one 256 MiB zero file): `archive.list(p"bomb.tar.gz", .Tar)?.collect().len()`.
+     zxsh: 485,785,600 bytes max RSS, 1.41 s.
+     Rust: 21,659,648 bytes max RSS, 0.06 s.
+     Both print "entries 1", exit 0.
+   Memory grows with the decompressed size, so a small gzip/xz/zstd bomb can exhaust memory under the default limits, for list, extract and decompress alike.
+   Related problems:
+   - The decoder never polls cancellation (Limits.canceled is checked only in metered/readZipBody, after decoding finishes), so SIGINT waits for the whole decode.
+   - In decompressFile, `try decode(...)` at archive_codec.zig:232 returns error.OutOfMemory without pending.discard(io), so the .xsh-archive-out-* temporary file stays beside the destination on that path.
+
+3. MEDIUM (unproven; supported risk). Possible use-after-free of h2 request fields when a stream fails before the mux owner opens it.
+   Where:
+   - libs/http/src/client/pool.zig:513-539. The h2 request (lower-cased header names, and an authority that may come from a caller Host value) is built in the `fields` arena. That arena is freed by `defer if (fields_owned) freeFields(...)` when submit or stream.response() fails; errdefer stream.abort() runs first.
+   - libs/http/src/h2/client/tls_mux.zig: Stream.abort → closeLocked only sets user_done/want_cancel. The stream stays in mux.streams. processWorkLocked (tls_mux.zig:551) still calls `self.conn.open(stream.request, ...)` for any .pending stream without checking user_done. mux.start copies only the Header slice structs, not the bytes.
+   Trigger: stream.response() returns before the owner's next turn opens the stream. This happens when checkDeadlineLocked finds the head or total deadline already passed, or when the new progress hook (setProgress, NetJob.cancel or shutdown) stops the first wait. The owner then HPACK-encodes header names and the authority from freed memory, onto the wire or into a protocol error.
+   I could not trigger it deterministically from a script; it is timing-dependent. Proof would be a unit test: submit to a mux whose owner is held, make response() fail by an expired deadline, release the owner under a poisoning allocator.
+
+4. LOW (demonstrated). zxsh refuses a non-CA self-signed root that Rust accepts.
+   Witness (rv/tls.xsh, rv/tls3.xsh): a TLS 1.3 loopback server presents a self-signed leaf (CA:FALSE, SAN IP:127.0.0.1, serverAuth).
+   - net.request with ca_certificate set to that leaf: zxsh "TLS negotiation or certificate validation failed"; Rust exit 0, status 200.
+   - The same through SSL_CERT_FILE: zxsh fails, Rust ok.
+   - net.validate_root_bundle accepts the leaf in both.
+   Cause: libs/tls/src/certificate_policy.zig:184 `if (!issuer.is_ca) return error.CertificateIssuerNotCa` is also applied to the trust anchor. webpki does not check an anchor's CA bit, as libs/trust/src/anchor.zig's own doc comment states.
+   This is stricter, not looser, so there is no security impact. It is still a parity difference.
+   All negative trust cases match Rust (both refuse): wrong host, expired, not yet valid, clientAuth-only EKU, untrusted CA, chain through a CA:FALSE intermediate, and the platform store with an unknown CA. tls_verify:false and SSL_CERT_FILE/SSL_CERT_DIR also match.
+
+5. LOW (demonstrated). The errno for a symlinked path component differs from Rust. It surfaces in the message and errno facet; the variant is the same.
+   - FsRoot.extract to p"linkdir/new", where linkdir -> ../outside: zxsh "Open: Not a directory (os error 20)"; Rust "Open: Too many levels of symbolic links (os error 62)". Source: archive_extract.zig openStrict opens with O_DIRECTORY|O_NOFOLLOW; macOS returns ENOTDIR.
+   - archive.create of p"linkdir/secret.txt" under a root whose linkdir -> ../outside: zxsh "Io: Capabilities insufficient (os error 107)"; Rust "Io: Too many levels of symbolic links (os error 62)".
+   Neither writes or reads outside the root (outside/ checked empty).
+
+6. LOW (observation, not ranked). archive.create to .tar.gz gives a gzip stream one byte longer than Rust's (85 vs 84 bytes) for the same input. The tar listings are identical. This matters only if a test compares archive bytes.
+
+AREAS CHECKED AND FOUND SOUND (each by paired witnesses unless noted)
+- Archive extraction safety:
+  - tar ".." and absolute names; a symlink parent (a -> . then a/x); a self hard link; a duplicate member (Refuse); a symlink chain escape (lexical, same as Rust); an escaping symlink.
+  - Truncated header and body; missing end blocks; data after the end blocks; truncated and trailing-garbage gzip; pax long names.
+  - zip: local name differing from central (both use the central name, no escape), trailing and leading bytes, CRC mismatch.
+  - Refused archives leave nothing in the destination and no staging directory. Results and directory listings were identical in all 16 cases.
+  - Code read against crates/xsh-archive/src/extract.rs: staging, publication, merge, rollback and abort are a faithful port.
+  - FsRoot.extract keeps the destination inside the root; host extract through a symlinked destination directory matches Rust.
+  - SIGINT during extraction from a FIFO matches Rust.
+- Archive create: "..", absolute names, symlinks stored as links, fifo, self-inclusion, the zip refusal, the cpio and tar.gz listings, and the destination collision all match.
+- Trust bundle validation: 17 bundle shapes (key section, CRLF, control characters, bad base64, truncated, marker words, double END, other labels, mixed labels, padding) give identical messages.
+- HTTP:
+  - Redirects: cross-origin drops Authorization and Cookie, same origin keeps them (server-side capture identical); the rewrite rules match lib.rs follow_redirect line for line.
+  - Download atomicity: a truncated body (atomic and in-place), a chunked-encoding error, the body limit and fail_status leave identical files. Both delete an existing in-place destination on a failed overwrite.
+  - Batch bounds (concurrency 0, -1, huge; empty) and a negative max_body_bytes match.
+- NetJob ownership: wait twice (check.use-after-release), alias then cancel, wait in a loop ("NetJob 1 is no longer live") and a conditional cancel all match. Reference counts are per-machine; sharing happens only with one worker (shares_resources = count==1).
+- SSH:
+  - Host-key pinning: a wrong pin, known_hosts entries without a port, with [host]:port, @revoked, *, a negation, another host's key, @cert-authority and hashed names all match Rust exactly.
+  - Exec: the capture limit at the boundary, 5 MB of stdin to `true` and to `wc -c`, stdout_path overwrite, a missing output directory, a timeout with certainty, a stderr flood, and the session being unusable after an earlier failure all match.
+  - Option ranges (port, timeout_ms) match. Session use after close gives the same diagnostic.
+- SQLite: a transaction left open by a failing proc is rolled back and its lock released at proc exit; a second handle inserts, and the count matches Rust.
+- Evaluator resources: 600 archive.list streams under `ulimit -n 64`, collected or left unconsumed, leak no descriptors (both pass).
+- Gate diff of pins, inventory and closing sets (step 1 rule): pins.json and inventory are unchanged. Z3.closing.txt moves par-map-result.xsh to Z5 in f928e86b, which cites the refusal (xsht trace unsupported; the native runner reports 10 passed and 1 unsupported). Z4.closing.txt was added at the proposal. Both follow the closing-set rules.
+
+NOT DONE
+- h2 shared-connection siblings (cancelling one stream while its siblings run) and pool teardown: no witness run; finding 3 came from reading the code.
+- test_mock leakage between tests: test_mock.zig keeps mocks per machine, one machine per test, which reads correctly. I could not compare with Rust: Rust xsht reported "running 0 tests" for every file under the hidden .work path, while zxsht ran them all. That discovery difference is itself unexplained and worth a look by the runner owner.
+- cpio corrupt and truncated corpus, zip64 and data descriptors, bzip2/xz/lzma/zstd corruption cases.
+- DNS resolver (host_dns.zig, libs/net resolver.zig): it needs a non-loopback resolver, which the brief forbids.
+- SQLite busy timeout and lock recovery under contention.
+- FsLock and spawned-child release on break, continue and a failing cleanup.
+- standards select over the change set.
+
+ACCEPTANCE: Z4 gate review accepted with findings. No trust, host-key or traversal hole was found. File findings 1 (high), 2 and 3 (medium), and 4 and 5 (low) as Z5 tickets ahead of other work. Finding 1 removes an "accepts what Rust refuses" difference and a crash, so it belongs first.

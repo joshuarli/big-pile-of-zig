@@ -1,0 +1,7 @@
+docs(roadmap): pause after integrating z5-small
+
+z5-small is on main with two of its three gate flakes fixed; the next
+slice runs a clean integration gate before closing the lane's tickets
+and moving to z5-types.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

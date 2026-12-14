@@ -1,0 +1,938 @@
+diff --git a/apps/zxsh/src/eval.zig b/apps/zxsh/src/eval.zig
+index da722066..c495d951 100644
+--- a/apps/zxsh/src/eval.zig
++++ b/apps/zxsh/src/eval.zig
+@@ -65,6 +65,24 @@ pub const ModulePreparation = union(enum) {
+ };
+ pub const ModuleCompiler = *const fn (std.mem.Allocator, loader.Loaded) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ModulePreparation;
+ 
++const Environment = struct {
++    base: *const std.process.Environ.Map,
++    current: ?std.process.Environ.Map = null,
++
++    fn get(self: *const Environment) *const std.process.Environ.Map {
++        return if (self.current) |*map| map else self.base;
++    }
++
++    fn mutable(self: *Environment, gpa: std.mem.Allocator) error{OutOfMemory}!*std.process.Environ.Map {
++        if (self.current == null) self.current = try self.base.clone(gpa);
++        return &self.current.?;
++    }
++
++    fn deinit(self: *Environment) void {
++        if (self.current) |*map| map.deinit();
++    }
++};
++
+ pub const Host = struct {
+     gpa: std.mem.Allocator,
+     io: std.Io,
+@@ -75,6 +93,7 @@ pub const Host = struct {
+     script_path: ?[]const u8 = null,
+     args: []const []const u8,
+     env: *const std.process.Environ.Map,
++    environment: ?*Environment = null,
+     source: Source,
+     stdout_file: ?std.Io.File = null,
+     stdin_closed: bool = false,
+@@ -315,6 +334,7 @@ const ResultFailureKind = enum {
+     module_check,
+     schema,
+     map_missing,
++    index_out_of_bounds,
+     cleanup,
+     assertion_failed,
+     parse_int,
+@@ -338,6 +358,7 @@ const ResultFailureKind = enum {
+             .module_check => "module-check",
+             .schema => "schema",
+             .map_missing => "map-missing",
++            .index_out_of_bounds => "index-out-of-bounds",
+             .cleanup => "cleanup",
+             .assertion_failed => "AssertionError.Failed",
+             .parse_int => "parse-int",
+@@ -656,6 +677,8 @@ const TypedError = struct { refs: u32, family: ir.Type, variant: u32, fields: []
+ const StreamCursor = struct {
+     refs: u32,
+     origin: u32,
++    /// Intrusive worklist link, used only once the last reference is released.
++    release_next: ?*StreamCursor = null,
+     remaining: ?u64 = null,
+     finished: bool = false,
+     source: union(enum) {
+@@ -672,6 +695,7 @@ const StreamCursor = struct {
+ };
+ 
+ const FileLines = struct {
++    binary: bool = false,
+     reader: std.Io.File.Reader,
+     buffer: [4096]u8,
+ };
+@@ -1124,10 +1148,14 @@ pub fn run(arena: std.mem.Allocator, host: Host, p: ir.Program) Error!u8 {
+         },
+     };
+     var counting: Counting = .{ .child = host.gpa };
+-    var m: Machine = .{ .arena = arena, .heap = counting.allocator(), .host = host, .p = p, .cli_values = cli_values, .cli_selected = selected };
+     defer if (host.stats) |stats| {
+         stats.* = counting.stats;
+     };
++    var environment: Environment = .{ .base = host.env };
++    defer environment.deinit();
++    var execution_host = host;
++    execution_host.environment = &environment;
++    var m: Machine = .{ .arena = arena, .heap = counting.allocator(), .host = execution_host, .p = p, .cli_values = cli_values, .cli_selected = selected };
+     defer m.deinit();
+     const status = m.execute() catch |err| switch (err) {
+         error.Failed => {
+@@ -1155,7 +1183,11 @@ pub const TestOutcome = union(enum) {
+ /// top level, then the test. Output goes to the host's writers.
+ pub fn runTest(arena: std.mem.Allocator, host: Host, p: ir.Program, test_fn: u32, name: []const u8) Error!TestOutcome {
+     var counting: Counting = .{ .child = host.gpa };
+-    var m: Machine = .{ .arena = arena, .heap = counting.allocator(), .host = host, .p = p };
++    var environment: Environment = .{ .base = host.env };
++    defer environment.deinit();
++    var execution_host = host;
++    execution_host.environment = &environment;
++    var m: Machine = .{ .arena = arena, .heap = counting.allocator(), .host = execution_host, .p = p };
+     defer m.deinit();
+     m.executeTest(test_fn, name) catch |err| switch (err) {
+         error.Failed => {
+@@ -1355,6 +1387,10 @@ const Machine = struct {
+     spare_success: ?*ResultSuccess = null,
+ 
+     /// Releases every value still held, by any frame or global.
++    fn activeEnv(self: *Machine) *const std.process.Environ.Map {
++        return if (self.host.environment) |state| state.get() else self.host.env;
++    }
++
+     fn deinit(self: *Machine) void {
+         while (self.frames.items.len != 0) self.popFrame();
+         for (self.cleanups.items) |cleanup| self.releaseCleanup(cleanup);
+@@ -1415,6 +1451,40 @@ const Machine = struct {
+         }
+     }
+ 
++    fn enqueueReleasedStream(pending: *?*StreamCursor, stream: *StreamCursor) void {
++        stream.refs -= 1;
++        if (stream.refs != 0) return;
++        stream.release_next = pending.*;
++        pending.* = stream;
++    }
++
++    fn releaseStream(self: *Machine, value: *StreamCursor) void {
++        var pending: ?*StreamCursor = null;
++        enqueueReleasedStream(&pending, value);
++        while (pending) |stream| {
++            pending = stream.release_next;
++            switch (stream.source) {
++                .producer => |*producer| {
++                    for (producer.cleanups.items) |cleanup| switch (cleanup) {
++                        .stream => |child| enqueueReleasedStream(&pending, child),
++                        else => self.releaseCleanup(cleanup),
++                    };
++                    producer.cleanups.deinit(self.heap);
++                    for (producer.slots) |slot| switch (slot) {
++                        .stream => |child| enqueueReleasedStream(&pending, child),
++                        else => self.release(slot),
++                    };
++                    self.heap.free(producer.slots);
++                },
++                .file_lines => |lines| {
++                    self.closeFileLines(stream);
++                    self.heap.destroy(lines);
++                },
++            }
++            self.heap.destroy(stream);
++        }
++    }
++
+     fn release(self: *Machine, v: Slot) void {
+         switch (v) {
+             .tag => |tag| if (tag.payload) |payload| self.release(.{ .list = payload }),
+@@ -1484,24 +1554,7 @@ const Machine = struct {
+                     self.heap.destroy(value);
+                 }
+             },
+-            .stream => |value| {
+-                value.refs -= 1;
+-                if (value.refs == 0) {
+-                    switch (value.source) {
+-                        .producer => |*producer| {
+-                            for (producer.cleanups.items) |cleanup| self.releaseCleanup(cleanup);
+-                            producer.cleanups.deinit(self.heap);
+-                            for (producer.slots) |slot| self.release(slot);
+-                            self.heap.free(producer.slots);
+-                        },
+-                        .file_lines => |lines| {
+-                            self.closeFileLines(value);
+-                            self.heap.destroy(lines);
+-                        },
+-                    }
+-                    self.heap.destroy(value);
+-                }
+-            },
++            .stream => |value| self.releaseStream(value),
+             .result_fail => |failure| if (failure.refs != 0) {
+                 failure.refs -= 1;
+                 if (failure.refs == 0) {
+@@ -2571,6 +2624,21 @@ const Machine = struct {
+         return .{ .result_fail = failure };
+     }
+ 
++    fn randomBytes(self: *Machine, count: i64, span: u32) Error!Slot {
++        if (count < 0) return self.failureValue("count cannot be negative", "random-bytes", span);
++        const length = std.math.cast(usize, count) orelse return self.randomAllocationFailure(span);
++        const bytes = self.heap.alloc(u8, length) catch return self.randomAllocationFailure(span);
++        self.host.io.random(bytes);
++        const owned = try self.ownStr(bytes);
++        return self.successValue(.{ .bytes = owned.str });
++    }
++
++    fn randomAllocationFailure(self: *Machine, span: u32) Error!Slot {
++        const failure = try self.failureValue("Cannot allocate memory (os error 12)", "random-bytes", span);
++        failure.result_fail.errno = @intFromEnum(std.posix.E.NOMEM);
++        return failure;
++    }
++
+     fn successValue(self: *Machine, value: Slot) Error!Slot {
+         errdefer self.release(value);
+         const result = self.spare_success orelse try self.heap.create(ResultSuccess);
+@@ -2729,6 +2797,13 @@ const Machine = struct {
+         return self.stack.items[frame.base..][0..self.p.functions[frame.func].slots.len];
+     }
+ 
++    fn catchesImplicitFailure(self: *const Machine, frame: Frame, recovery: Recovery) bool {
++        if (!recovery.retry) return true;
++        const function = self.p.functions[frame.func];
++        const ty = self.p.slot_types[function.slots.start + recovery.slot];
++        return self.p.types[@intFromEnum(ty)] == .result;
++    }
++
+     fn fail(self: *Machine, failure: Failure) error{Failed} {
+         self.failure = failure;
+         return error.Failed;
+@@ -2909,7 +2984,7 @@ const Machine = struct {
+         const arena = child.arena_state.allocator();
+         child.path = try arena.dupe(u8, absolute);
+         const source_text = try arena.dupe(u8, text);
+-        const loaded = loader.load(arena, self.host.io, cwd, child.path, source_text, self.host.env.get("XSH_MODULE_PATH")) catch |err| switch (err) {
++        const loaded = loader.load(arena, self.host.io, cwd, child.path, source_text, self.activeEnv().get("XSH_MODULE_PATH")) catch |err| switch (err) {
+             error.OutOfMemory => return error.OutOfMemory,
+             else => return self.fail(.{ .dynamic_unsupported = .{ .message = "this dynamic module source is not supported by zxsh yet", .span = span } }),
+         };
+@@ -3312,7 +3387,7 @@ const Machine = struct {
+         const recovery: ?usize = recovery: {
+             while (frames.next()) |frame| {
+                 if (frame.recovery) |scope| {
+-                    if (!scope.retry) break :recovery scope.cleanup_base;
++                    if (self.catchesImplicitFailure(frame, scope)) break :recovery scope.cleanup_base;
+                 }
+             }
+             break :recovery null;
+@@ -3488,7 +3563,7 @@ const Machine = struct {
+             // escapes the action. A try already being unwound cannot.
+             for (self.frames.items[action.owner..], action.owner..) |frame, index| {
+                 if (failure.recoverable != null) if (frame.recovery) |recovery| {
+-                    if (!recovery.retry and (index > action.owner or recovery.cleanup_base > action.action_base)) return self.routeFailure(failure);
++                    if (self.catchesImplicitFailure(frame, recovery) and (index > action.owner or recovery.cleanup_base > action.action_base)) return self.routeFailure(failure);
+                 };
+                 if (failure.observed_error != null and index > action.owner and frame.observes_result) return self.routeFailure(failure);
+             }
+@@ -3502,7 +3577,7 @@ const Machine = struct {
+     fn routeFailure(self: *Machine, failure: CleanupFailure) Error!void {
+         const frame = self.frames.items[self.frames.items.len - 1];
+         if (frame.recovery) |recovery| {
+-            if (!recovery.retry and failure.recoverable != null) return self.beginUnwind(.{ .recovered = failure }, recovery.cleanup_base);
++            if (self.catchesImplicitFailure(frame, recovery) and failure.recoverable != null) return self.beginUnwind(.{ .recovered = failure }, recovery.cleanup_base);
+         }
+         if (frame.observes_result) {
+             if (failure.observed_error) |observed| {
+@@ -3613,6 +3688,71 @@ const Machine = struct {
+         unreachable;
+     }
+ 
++    fn envPathSnapshot(self: *Machine) Error!Slot {
++        const list = try self.newList(&.{}, 0);
++        errdefer self.release(.{ .list = list });
++        var entries = std.mem.splitScalar(u8, self.activeEnv().get("PATH") orelse "", ':');
++        while (entries.next()) |entry| {
++            const value = try self.ownPath(try self.heap.dupe(u8, entry));
++            errdefer self.release(value);
++            try list.items.append(self.heap, value);
++        }
++        return .{ .list = list };
++    }
++
++    fn changeEnvPath(self: *Machine, inst: ir.Inst, slots: []Slot) (Error || error{Failed})!Slot {
++        const state = self.host.environment orelse return error.OutOfMemory;
++        const current = state.get().get("PATH") orelse "";
++        var next: []u8 = undefined;
++        var popped: ?Slot = null;
++        errdefer if (popped) |value| self.release(value);
++        if (inst.d == 2) {
++            const split = std.mem.lastIndexOfScalar(u8, current, ':');
++            const item = if (split) |at| current[at + 1 ..] else current;
++            popped = try self.ownPath(try self.heap.dupe(u8, item));
++            next = try self.heap.dupe(u8, if (split) |at| current[0..at] else "");
++        } else {
++            const arg = switch (slots[inst.c]) { .path => |value| value.bytes, .str, .bytes => |value| value.bytes, else => unreachable };
++            if (std.mem.indexOfScalar(u8, arg, ':') != null or std.mem.indexOfScalar(u8, arg, 0) != null) return self.fail(.{ .adapter_error = .{ .kind = "invalid-path", .message = "PATH entry contains invalid bytes", .span = inst.span + 1 } });
++            next = if (inst.d == 0) try std.mem.concat(self.heap, u8, &.{ arg, ":", current }) else try std.mem.concat(self.heap, u8, &.{ current, ":", arg });
++        }
++        defer self.heap.free(next);
++        try (try state.mutable(self.heap)).put("PATH", next);
++        const value = popped orelse Slot.unit;
++        popped = null;
++        return self.successValue(value);
++    }
++
++    fn pathTouchFailure(self: *Machine, err: anyerror, span: u32) Error!Slot {
++        const detail = try fileErrorDetail(self.arena, err);
++        const failure = try self.failureValue(detail.message, "fs-touch", span);
++        failure.result_fail.errno = detail.errno;
++        return failure;
++    }
++
++    fn openFileLinesResult(self: *Machine, path: []const u8, binary: bool, span: u32) Error!Slot {
++        const file = std.Io.Dir.cwd().openFile(self.host.io, path, .{}) catch |err| {
++            const host_path = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.join(self.arena, &.{ self.cwd, path });
++            const detail = try fileErrorDetail(self.arena, err);
++            const message = try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ host_path, detail.message });
++            const failure = try self.failureValue(message, "fs-read", span);
++            failure.result_fail.errno = detail.errno;
++            return failure;
++        };
++        const value: Slot = block: {
++            errdefer file.close(self.host.io);
++            const cursor = try self.heap.create(StreamCursor);
++            errdefer self.heap.destroy(cursor);
++            const lines = try self.heap.create(FileLines);
++            errdefer self.heap.destroy(lines);
++            lines.binary = binary;
++            lines.reader = std.Io.File.Reader.initStreaming(file, self.host.io, &lines.buffer);
++            cursor.* = .{ .refs = 1, .origin = span, .source = .{ .file_lines = lines } };
++            break :block .{ .stream = cursor };
++        };
++        return self.successValue(value);
++    }
++
+     fn openFileLines(self: *Machine, path: []const u8, span: u32) (Error || error{Failed})!Slot {
+         const file = std.Io.Dir.cwd().openFile(self.host.io, path, .{}) catch |err| {
+             const host_path = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.join(self.arena, &.{ self.cwd, path });
+@@ -3625,6 +3765,7 @@ const Machine = struct {
+         errdefer self.heap.destroy(cursor);
+         const lines = try self.heap.create(FileLines);
+         errdefer self.heap.destroy(lines);
++        lines.binary = false;
+         lines.reader = std.Io.File.Reader.initStreaming(file, self.host.io, &lines.buffer);
+         cursor.* = .{ .refs = 2, .origin = span, .source = .{ .file_lines = lines } };
+         try self.cleanups.append(self.heap, .{ .stream = cursor });
+@@ -3662,12 +3803,13 @@ const Machine = struct {
+             self.closeFileLines(cursor);
+             if (line.written().len == 0) return .none;
+         }
+-        if (!std.unicode.utf8ValidateSlice(line.written())) {
++        if (!cursor.source.file_lines.binary and !std.unicode.utf8ValidateSlice(line.written())) {
+             self.closeFileLines(cursor);
+             return self.fail(.{ .adapter_error = .{ .kind = "invalid-utf8", .message = "stream did not contain valid UTF-8", .span = span } });
+         }
+         if (cursor.remaining) |*remaining| remaining.* -= 1;
+-        return self.ownStr(try line.toOwnedSlice());
++        const value = try self.ownStr(try line.toOwnedSlice());
++        return if (cursor.source.file_lines.binary) .{ .bytes = value.str } else value;
+     }
+ 
+     fn machineDepthFailure(self: *Machine, span: u32) error{Failed} {
+@@ -4102,6 +4244,7 @@ const Machine = struct {
+                     for (sources) |operand| payload.items.appendAssumeCapacity(share(s[operand]));
+                     self.store(&s[inst.a], .{ .tag = .{ .declaration = self.p.slot_types[f.slots.start + inst.a], .ordinal = @intCast(inst.b), .payload = payload } });
+                 },
++                .enum_is => self.store(&s[inst.a], .{ .boolean = s[inst.b].tag.ordinal == inst.c }),
+                 .const_int => {
+                     const ty = self.p.slot_types[f.slots.start + inst.a];
+                     const view: ir.types.View = .{ .descs = self.p.types };
+@@ -4122,7 +4265,10 @@ const Machine = struct {
+                     s[inst.a] = s[inst.b];
+                 },
+                 .require_uint_schema => {
+-                    if (s[inst.b].int < 0) return self.fail(.{ .uint_schema = inst.span });
++                    if (s[inst.b].int < 0) {
++                        if (inst.c == 1) return self.propagateOrdinary(.schema, "schema check failed: expected UInt, found Int", inst.span);
++                        return self.fail(.{ .uint_schema = inst.span });
++                    }
+                     s[inst.a] = s[inst.b];
+                 },
+                 .require_uint_list => {
+@@ -4168,6 +4314,24 @@ const Machine = struct {
+                     };
+                     self.store(&s[inst.a], value);
+                 },
++                .bytes_unpack_be => {
++                    const bytes = s[inst.b].bytes.bytes;
++                    const width = s[inst.c].int;
++                    const offset = if (inst.d == ir.none) 0 else s[inst.d].int;
++                    const value: Slot = unpack: {
++                        if (offset < 0) break :unpack try self.failureValue("offset cannot be negative", "bytes-unpack", inst.span);
++                        if (width != 1 and width != 2 and width != 4 and width != 8) break :unpack try self.failureValue("width must be 1, 2, 4, or 8", "bytes-unpack", inst.span);
++                        const start: usize = @intCast(offset);
++                        const count: usize = @intCast(width);
++                        if (start > bytes.len or count > bytes.len - start) break :unpack try self.failureValue("requested integer extends past end of byte data", "bytes-unpack", inst.span);
++                        var number: u64 = 0;
++                        for (bytes[start..][0..count]) |byte| number = (number << 8) | byte;
++                        break :unpack try self.successValue(.{ .int = @bitCast(number) });
++                    };
++                    // XSH locates an unpack failure at the `?` that propagates it.
++                    if (value == .result_fail) value.result_fail.origin = null;
++                    self.store(&s[inst.a], value);
++                },
+                 .bytes_utf8 => {
+                     const bytes = s[inst.b].bytes.bytes;
+                     if (!std.unicode.utf8ValidateSlice(bytes)) {
+@@ -4337,6 +4501,16 @@ const Machine = struct {
+                     if (index < 0 or index >= bytes.len) return self.fail(.{ .index = .{ .index = index, .span = inst.span } });
+                     self.store(&s[inst.a], .{ .int = bytes[@intCast(index)] });
+                 },
++                .str_scalar_at => {
++                    const input = s[inst.b].str;
++                    const index = s[inst.c].int;
++                    if (index < 0 or index >= input.bytes.len) return self.fail(.{ .index = .{ .index = index, .span = inst.span } });
++                    const offset: usize = @intCast(index);
++                    const scalar = unicode_text.xsh.scalarAt(input.bytes, offset);
++                    if (scalar.len == 1 and input.bytes[offset] >= 0x80) return self.fail(.{ .index = .{ .index = index, .span = inst.span } });
++                    const retained = share(s[inst.b]).str;
++                    self.store(&s[inst.a], .{ .str = .{ .bytes = input.bytes[offset .. offset + scalar.len], .obj = retained.obj } });
++                },
+                 .str_byte_at => {
+                     const bytes = textBytes(s[inst.b]);
+                     const index = s[inst.c].int;
+@@ -4498,8 +4672,9 @@ const Machine = struct {
+                     const name = pathName(s[inst.b].path.bytes);
+                     self.store(&s[inst.a], try self.ownStr(try self.heap.dupe(u8, name)));
+                 },
++                .random_bytes => self.store(&s[inst.a], try self.randomBytes(s[inst.b].int, inst.span)),
+                 .io_stdin_bytes => self.store(&s[inst.a], try self.stdinBytes(inst.span)),
+-                .path_read_text, .path_read_bytes => {
++                .path_read_text, .path_read_bytes, .path_read_lines => {
+                     const path = s[inst.b].path.bytes;
+                     const wraps = self.p.types[@intFromEnum(self.p.slot_types[f.slots.start + inst.a])] == .result;
+                     const data = std.Io.Dir.cwd().readFileAlloc(self.host.io, path, self.heap, .unlimited) catch |err| {
+@@ -4516,7 +4691,7 @@ const Machine = struct {
+                         self.store(&s[inst.a], failure);
+                         continue;
+                     };
+-                    if (inst.op == .path_read_text and !std.unicode.utf8ValidateSlice(data)) {
++                    if (inst.op != .path_read_bytes and !std.unicode.utf8ValidateSlice(data)) {
+                         defer self.heap.free(data);
+                         if (!wraps) return self.propagate("fs-read", "file is not valid UTF-8", inst.span);
+                         var message_buffer: [96]u8 = undefined;
+@@ -4525,10 +4700,46 @@ const Machine = struct {
+                         self.store(&s[inst.a], try self.failureValue(message, "fs-read", inst.span));
+                         continue;
+                     }
+-                    const text = try self.ownStr(data);
+-                    const value: Slot = if (inst.op == .path_read_text) text else .{ .bytes = text.str };
++                    const value: Slot = if (inst.op == .path_read_lines) lines: {
++                        defer self.heap.free(data);
++                        const list = try self.newList(&.{}, 0);
++                        errdefer self.release(.{ .list = list });
++                        var start: usize = 0;
++                        while (start < data.len) {
++                            const end = std.mem.indexOfScalarPos(u8, data, start, '\n') orelse data.len;
++                            const line_end = if (end < data.len and end > start and data[end - 1] == '\r') end - 1 else end;
++                            const line = try self.ownStr(try self.heap.dupe(u8, data[start..line_end]));
++                            errdefer self.release(line);
++                            try list.items.append(self.heap, line);
++                            start = if (end < data.len) end + 1 else end;
++                        }
++                        break :lines .{ .list = list };
++                    } else text: {
++                        const owned = try self.ownStr(data);
++                        break :text if (inst.op == .path_read_text) owned else .{ .bytes = owned.str };
++                    };
+                     self.store(&s[inst.a], if (wraps) try self.successValue(value) else value);
+                 },
++                .path_stream => self.store(&s[inst.a], try self.openFileLinesResult(s[inst.b].path.bytes, inst.c != 0, inst.span)),
++                .path_touch_from => {
++                    const dir = std.Io.Dir.cwd();
++                    const destination = s[inst.b].path.bytes;
++                    const reference = switch (s[inst.c]) { .path => |value| value.bytes, .str, .bytes => |value| value.bytes, else => unreachable };
++                    const file = dir.createFile(self.host.io, destination, .{ .truncate = false }) catch |err| {
++                        self.store(&s[inst.a], try self.pathTouchFailure(err, inst.span));
++                        continue;
++                    };
++                    file.close(self.host.io);
++                    const stat = dir.statFile(self.host.io, reference, .{}) catch |err| {
++                        self.store(&s[inst.a], try self.pathTouchFailure(err, inst.span));
++                        continue;
++                    };
++                    dir.setTimestamps(self.host.io, destination, .{ .access_timestamp = .init(stat.atime), .modify_timestamp = .{ .new = stat.mtime } }) catch |err| {
++                        self.store(&s[inst.a], try self.pathTouchFailure(err, inst.span));
++                        continue;
++                    };
++                    self.store(&s[inst.a], try self.successValue(.unit));
++                },
+                 .path_exists, .path_is_dir => {
+                     const path = s[inst.b].path.bytes;
+                     const wraps = self.p.types[@intFromEnum(self.p.slot_types[f.slots.start + inst.a])] == .result;
+@@ -4765,12 +4976,14 @@ const Machine = struct {
+                     if (value == .result_fail) value.result_fail.origin = null;
+                     self.store(&s[inst.a], value);
+                 },
++                .env_path_value => self.store(&s[inst.a], try self.envPathSnapshot()),
++                .env_path_change => self.store(&s[inst.a], try self.changeEnvPath(inst, s)),
+                 .env_get => {
+                     const name = s[inst.b].str.bytes;
+                     const fallback: ?[]const u8 = if (inst.c == ir.none) null else s[inst.c].str.bytes;
+                     const result = if (name.len == 0 or std.mem.indexOfScalar(u8, name, 0) != null or std.mem.indexOfScalar(u8, name, '=') != null)
+                         try self.failureValue("environment names cannot be empty or contain NUL or `=`", "env-name", inst.span)
+-                    else if (self.host.env.get(name)) |value| blk: {
++                    else if (self.activeEnv().get(name)) |value| blk: {
+                         if (!std.unicode.utf8ValidateSlice(value)) break :blk try self.failureValue("environment value is not valid UTF-8", "invalid-utf8", inst.span);
+                         break :blk try self.successValue(try self.ownStr(try self.heap.dupe(u8, value)));
+                     } else if (fallback) |value|
+@@ -5284,6 +5497,8 @@ const Machine = struct {
+                         if (!control.propagated) return .{ .returned = value };
+                         defer self.release(value);
+                         const call: ?ResultCall = if (f.kind == .proc or f.kind == .pure) .{ .func = frame.func, .span = frame.call_span } else null;
++                        const return_kind = self.p.types[@intFromEnum(f.ret)];
++                        if (return_kind != .result and return_kind != .typed_result) return self.fail(.{ .result_failure = try self.propagatedFailure(value.result_fail, inst.span, call) });
+                         return .{ .returned = .{ .result_fail = try self.propagatedFailure(value.result_fail, inst.span, call) } };
+                     },
+                 },
+@@ -5377,6 +5592,14 @@ const Machine = struct {
+                     self.store(&s[inst.a], .{ .list = result });
+                 },
+                 .map_len => s[inst.a] = .{ .int = @intCast(s[inst.b].map.items.items.len / 2) },
++                .record_keys => {
++                    const fields = s[inst.b].record.names;
++                    const keys = try self.newList(&.{}, fields.len);
++                    errdefer self.release(.{ .list = keys });
++                    for (fields) |field| try self.appendString(keys, field.name);
++                    std.mem.sort(Slot, keys.items.items, {}, mapKeyLess);
++                    self.store(&s[inst.a], .{ .list = keys });
++                },
+                 .map_keys => {
+                     const entries = s[inst.b].map.items.items;
+                     const keys = try self.newList(&.{}, entries.len / 2);
+@@ -5397,6 +5620,17 @@ const Machine = struct {
+                     }
+                     self.store(&s[inst.a], share(items[@intCast(index)]));
+                 },
++                .list_get_result => {
++                    const items = s[inst.b].list.items.items;
++                    const index = s[inst.c].int;
++                    if (index < 0 or index >= items.len) {
++                        const message = try self.ownStr(try std.fmt.allocPrint(self.heap, "list index {d} is out of bounds", .{index}));
++                        errdefer self.release(message);
++                        const failure = try self.heap.create(ResultFailure);
++                        failure.* = .{ .detail = .{ .text = message.str }, .kind = .index_out_of_bounds, .origin = inst.span + 1, .refs = 1 };
++                        self.store(&s[inst.a], .{ .result_fail = failure });
++                    } else self.store(&s[inst.a], try self.successValue(share(items[@intCast(index)])));
++                },
+                 .list_index => {
+                     const items = s[inst.b].list.items.items;
+                     const raw = s[inst.c].int;
+@@ -5420,6 +5654,20 @@ const Machine = struct {
+                     self.store(&copy.items.items[@intCast(index)], share(s[args[2]]));
+                     self.store(&s[inst.a], .{ .list = copy });
+                 },
++                .map_set => {
++                    const args = self.operands(inst.b);
++                    const items = s[args[0]].map.items.items;
++                    const copy = try self.newList(&.{items}, 2);
++                    var position: usize = 0;
++                    while (position < copy.items.items.len) : (position += 2) {
++                        if (valuesEqual(copy.items.items[position], s[args[1]])) break;
++                    }
++                    if (position == copy.items.items.len) {
++                        copy.items.appendAssumeCapacity(share(s[args[1]]));
++                        copy.items.appendAssumeCapacity(share(s[args[2]]));
++                    } else self.store(&copy.items.items[position + 1], share(s[args[2]]));
++                    self.store(&s[inst.a], .{ .map = copy });
++                },
+                 .record_new => {
+                     const t = self.p.slot_types[f.slots.start + inst.a];
+                     const fields: ir.types.View = .{ .descs = self.p.types };
+@@ -5516,6 +5764,25 @@ const Machine = struct {
+                     }
+                     self.store(&s[inst.a], .{ .map = map });
+                 },
++                .map_collect => {
++                    const rows = s[inst.b].list.items.items;
++                    const map = try self.newList(&.{}, 0);
++                    errdefer self.release(.{ .map = map });
++                    for (rows) |row| {
++                        const key = row.record.values[0];
++                        const value = row.record.values[1];
++                        var position: usize = 0;
++                        while (position < map.items.items.len) : (position += 2) {
++                            if (valuesEqual(map.items.items[position], key)) break;
++                        }
++                        if (position == map.items.items.len) {
++                            try map.items.ensureUnusedCapacity(self.heap, 2);
++                            map.items.appendAssumeCapacity(share(key));
++                            map.items.appendAssumeCapacity(share(value));
++                        } else self.store(&map.items.items[position + 1], share(value));
++                    }
++                    self.store(&s[inst.a], .{ .map = map });
++                },
+                 .map_reduce => {
+                     const key = s[inst.b];
+                     const item = s[inst.c];
+@@ -5769,7 +6036,7 @@ const Machine = struct {
+         if (name.len == 0 or std.mem.indexOfAny(u8, name, "\x00=") != null) {
+             return self.propagate("env-name", "environment names cannot be empty or contain NUL or `=`", span);
+         }
+-        const value = self.host.env.get(name) orelse return fallback;
++        const value = self.activeEnv().get(name) orelse return fallback;
+         if (!std.unicode.utf8ValidateSlice(value)) return self.propagate("invalid-utf8", "environment value is not valid UTF-8", span);
+         return parseDecimal(trimWhitespace(value)) orelse self.propagate("env-int", "environment value is not an integer", span);
+     }
+@@ -5867,6 +6134,8 @@ const Machine = struct {
+             .unit => v == .unit,
+             .any => true,
+             .pure_handle => v == .pure_handle,
++            .proc_handle => false,
++            .env_path_list => v == .list,
+             .erased_record => v == .record,
+             .poison => false,
+             .sqlite_db => v == .database,
+@@ -6030,7 +6299,7 @@ const Machine = struct {
+         defer argv.deinit(self.heap);
+         try argv.append(self.heap, target);
+         for (words[1..]) |word| try argv.append(self.heap, switch (word) { .path => |v| v.bytes, .str => |v| v.bytes, else => unreachable });
+-        var environment = try self.host.env.clone(self.heap);
++        var environment = try self.activeEnv().clone(self.heap);
+         defer environment.deinit();
+         const overlay = values[3].record;
+         for (overlay.names, overlay.values) |field, value| {
+@@ -6163,7 +6432,7 @@ const Machine = struct {
+     fn testScript(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
+         const ops = self.operands(inst.b);
+         const host = self.host.scripts orelse return self.propagate("test-run-xsh", "native test host is not installed", inst.span);
+-        var environment: ?std.process.Environ.Map = if (inst.op == .test_script_io and ops[7] != ir.none) try self.host.env.clone(self.heap) else null;
++        var environment: ?std.process.Environ.Map = if (inst.op == .test_script_io and ops[7] != ir.none) try self.activeEnv().clone(self.heap) else null;
+         defer if (environment) |*env| env.deinit();
+         if (inst.op == .test_script_io and ops[7] != ir.none) {
+             const record = s[ops[7]].record;
+@@ -6207,7 +6476,7 @@ const Machine = struct {
+         if (clock) |active| if (!active.beginChildLaunch()) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
+         var child = process.Child.spawn(self.host.gpa, self.host.io, .{
+             .argv = argv.items,
+-            .environ_map = if (environment) |*env| env else null,
++            .environ_map = if (environment) |*env| env else self.activeEnv(),
+             .stdin = if (inst.op == .test_script_io and ops[8] != ir.none) .pipe else .ignore,
+             .stdout = .pipe,
+             .stderr = .pipe,
+@@ -6382,7 +6651,7 @@ const Machine = struct {
+             }
+         }
+         const terminal = if (self.host.stdout_file) |file| table.stdoutColumns(file) else null;
+-        const width = table.columnsLimit(terminal, self.host.env.get("COLUMNS"));
++        const width = table.columnsLimit(terminal, self.activeEnv().get("COLUMNS"));
+         try table.render(arena, self.host.out, columns, cells, records.len, width);
+     }
+ 
+@@ -6409,6 +6678,7 @@ const Machine = struct {
+         if (clock) |active| if (!active.beginChildLaunch()) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
+         var child = process.Child.spawn(self.host.gpa, self.host.io, .{
+             .argv = argv,
++            .environ_map = self.activeEnv(),
+             .argv0 = .resolved_executable,
+             .stdin = .inherit,
+             .stdout = .inherit,
+diff --git a/apps/zxsh/src/verify.zig b/apps/zxsh/src/verify.zig
+index 42b2b159..2d9ee33d 100644
+--- a/apps/zxsh/src/verify.zig
++++ b/apps/zxsh/src/verify.zig
+@@ -132,7 +132,7 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
+             },
+             .resource_enter, .resource_leave, .stream_open, .stream_default, .stream_own, .stream_next, .stream_yield,
+             .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback,
+-            .io_stdin_bytes, .fs_cwd, .process_script_path, .env_get, .process_run, .path_read_text, .path_read_bytes, .path_lines_open, .path_exists, .path_write, .path_mkdir, .path_is_dir,
++            .io_stdin_bytes, .random_bytes, .fs_cwd, .process_script_path, .env_path_value, .env_path_change, .env_get, .process_run, .path_read_text, .path_read_bytes, .path_read_lines, .path_touch_from, .path_stream, .path_lines_open, .path_exists, .path_write, .path_mkdir, .path_is_dir,
+             .store_global, .list_extend_global, .test_stop, .test_timeout, .test_script, .test_script_io, .test_temp,
+             .module_load, .module_check, .module_call, .module_callable, .module_get, .module_value, .print, .io_write_stderr, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .run, .exit, .halt,
+             .cli_value, .cli_present, .cli_selected, .cli_validate, .env_int, .time_now, .retry_sleep, .main_arity,
+@@ -144,7 +144,18 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
+ }
+ 
+ fn streamHeight(p: ir.Program, index: u32, active: []bool, heights: []u8, depth: usize) ?u8 {
+-    if (depth == 64 or active[index]) return null;
++    if (depth == 64) return null;
++    if (active[index]) {
++        const table: ir.types.View = .{ .descs = p.types };
++        for (active, 0..) |in_path, function| {
++            if (!in_path) continue;
++            const frame = p.functions[function];
++            for (p.slot_types[frame.slots.start..][0..frame.params]) |ty| {
++                if (table.desc(ty) == .stream) return null;
++            }
++        }
++        return 0;
++    }
+     std.debug.assert(depth < 64);
+     if (heights[index] != 0) return heights[index];
+     active[index] = true;
+@@ -588,13 +599,13 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
+     const needs_span = switch (inst.op) {
+         .test_temp, .test_script_io => true,
+         .require_uint_record, .range_bounds, .record_read, .assert_capture => true,
+-        .add, .sub, .mul, .div, .rem, .neg, .inc, .call, .run, .assert, .require_uint, .require_uint_schema, .require_uint_list, .exit, .list_get, .load_global, .main_arity, .main_cast_arg, .main_list_str, .list_get_try, .env_int, .list_index, .list_place_get, .list_set, .unwrap, .test_script, .path_convert, .text_convert, .path_interpolate, .path_read_text, .path_read_bytes, .path_exists, .path_is_dir, .path_write, .path_mkdir => true,
++        .add, .sub, .mul, .div, .rem, .neg, .inc, .call, .run, .assert, .require_uint, .require_uint_schema, .require_uint_list, .exit, .list_get, .load_global, .main_arity, .main_cast_arg, .main_list_str, .list_get_try, .env_int, .list_index, .list_place_get, .list_set, .unwrap, .test_script, .path_convert, .text_convert, .path_interpolate, .path_read_text, .path_read_bytes, .path_read_lines, .path_exists, .path_is_dir, .path_write, .path_mkdir => true,
+         else => false,
+     };
+     if (needs_span and inst.span == ir.none) return "a fallible instruction has no span";
+     if (inst.op == .test_temp and (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2)) return "a test temporary instruction lacks its pair of spans";
+     if (inst.op == .test_script_io and (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2)) return "a test script instruction lacks its pair of spans";
+-    if (inst.op == .list_get_try or inst.op == .env_int or inst.op == .test_script or (inst.op == .path_read_text or inst.op == .path_read_bytes) or inst.op == .path_exists or inst.op == .path_is_dir or inst.op == .path_write or inst.op == .path_mkdir) {
++    if (inst.op == .list_get_try or inst.op == .env_int or inst.op == .test_script or (inst.op == .path_read_text or inst.op == .path_read_bytes or inst.op == .path_read_lines) or inst.op == .path_exists or inst.op == .path_is_dir or inst.op == .path_write or inst.op == .path_mkdir) {
+         if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "a propagating instruction lacks its pair of spans";
+     }
+     switch (inst.op) {
+@@ -615,6 +626,10 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
+         .recovery_end => {},
+         .resource_enter => if (pure or !s.is(inst.a, .sqlite_db)) return "bad resource entry",
+         .resource_leave => if (pure or inst.span == ir.none or inst.span >= p.spans.len) return "bad resource exit",
++        .random_bytes => {
++            const result = s.table().desc(s.typeOf(inst.a) orelse return "bad random result");
++            if (pure or result != .result or result.result != .bytes or !s.is(inst.b, .int) or inst.span == ir.none or inst.span >= p.spans.len) return "bad random bytes";
++        },
+         .io_stdin_bytes => {
+             const result = s.table().desc(s.typeOf(inst.a) orelse return "bad stdin result");
+             if (pure or result != .result or result.result != .bytes or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad stdin read";
+@@ -627,6 +642,15 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
+             const result = s.typeOf(inst.a) orelse return "bad process.script_path result";
+             if (pure or s.table().desc(result) != .result or s.table().desc(result).result != .path or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad process.script_path result";
+         },
++        .env_path_value => if (pure or !s.is(inst.a, .env_path_list)) return "bad environment path snapshot",
++        .env_path_change => {
++            const result = s.typeOf(inst.a) orelse return "bad environment path change";
++            const desc = s.table().desc(result);
++            if (pure or desc != .result or !s.is(inst.b, .env_path_list) or inst.d > 2 or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad environment path change";
++            if (inst.d == 2) {
++                if (inst.c != ir.none or desc.result != .path) return "bad environment path pop";
++            } else if (desc.result != .unit or !(s.is(inst.c, .path) or s.is(inst.c, .str) or s.is(inst.c, .bytes))) return "bad environment path argument";
++        },
+         .env_get => {
+             const result = s.typeOf(inst.a) orelse return "bad env.get result";
+             if (pure or s.table().desc(result) != .result or s.table().desc(result).result != .str or !s.is(inst.b, .str) or (inst.c != ir.none and !s.is(inst.c, .str)) or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad env.get result";
+@@ -780,7 +804,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
+                 if (!entry_failure and !recovered_failure and (ret != .typed_result or ret.typed_result.failure != failure)) return "typed error cannot propagate to the return type";
+             }
+             if (inst.op == .result_unwrap and inst.d == ir.none and s.table().desc(t) == .result and s.table().desc(enclosing_return) == .typed_result) return "untyped error cannot propagate to a typed return";
+-            if (inst.op == .result_unwrap and f.worker_slots != null and inst.d == ir.none and s.table().desc(enclosing_return) != .result) return "worker propagation requires an enclosing Result";
++            if (inst.op == .result_unwrap and f.worker_slots != null and inst.d == ir.none and enclosing_return != .unit and s.table().desc(enclosing_return) != .result) return "worker propagation requires an enclosing Result or entry";
+             if (inst.op == .result_unwrap and inst.d == ir.none and pure and s.table().desc(f.ret) != .result and s.table().desc(f.ret) != .typed_result) return "a pure function propagates without a Result";
+         },
+         .is_result_error_variant => {
+@@ -838,6 +862,11 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
+             if (args.len == 0 or args.len != payloads[inst.b].len) return "bad enum payload";
+             for (args, payloads[inst.b]) |arg, field| if (!s.argument(arg, field)) return "bad enum payload type";
+         },
++        .enum_is => {
++            const ty = s.typeOf(inst.b) orelse return "bad enum test";
++            const desc = s.table().desc(ty);
++            if (!s.is(inst.a, .bool) or desc != .enumeration or inst.c >= desc.enumeration.variants.len) return "bad enum test";
++        },
+         .const_int => {
+             const t = s.typeOf(inst.a) orelse return "bad const_int";
+             if (inst.b >= p.ints.len) return "bad const_int";
+@@ -856,7 +885,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
+             if (!s.is(inst.a, .uint) or !s.is(inst.b, .int) or (inst.c == ir.none and (f.ret != .uint or f.kind == .entry or f.kind == .@"test")) or (inst.c != ir.none and inst.c >= 2 and inst.c - 2 >= p.strings.len)) return "bad require_uint";
+             if (inst.d != ir.none and (inst.d != ir.constraint_caller_span or !pure or inst.c == ir.none or inst.c < 2)) return "bad unsigned argument span";
+         },
+-        .require_uint_schema => if (!s.is(inst.a, .uint) or !s.is(inst.b, .int)) return "bad require_uint_schema",
++        .require_uint_schema => if (!s.is(inst.a, .uint) or !s.is(inst.b, .int) or inst.c > 1 or (inst.c == 1 and (s.table().desc(f.ret) != .result or p.spans.len < 2 or inst.span > p.spans.len - 2))) return "bad require_uint_schema",
+         .require_uint_list => if (!s.list(inst.a) or !s.list(inst.b) or s.item(inst.a) != .uint or s.item(inst.b) != .int) return "bad require_uint_list",
+         .require_uint_record => {
+             const dst = s.typeOf(inst.a) orelse return "bad require_uint_record";
+@@ -892,6 +921,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
+         .str_lower => if (!s.is(inst.a, .str) or !s.is(inst.b, .str)) return "bad string lowercase",
+         .str_starts_with, .str_ends_with => if (!s.is(inst.a, .bool) or s.typeOf(inst.b) != s.typeOf(inst.c) or !(s.is(inst.b, .str) or s.is(inst.b, .bytes))) return if (inst.op == .str_starts_with) "bad string prefix" else "bad string suffix",
+         .bytes_get => if (!s.is(inst.a, .int) or !s.is(inst.b, .bytes) or !s.is(inst.c, .int) or inst.span >= p.spans.len) return "bad byte iteration",
++        .str_scalar_at => if (!s.is(inst.a, .str) or !s.is(inst.b, .str) or !s.is(inst.c, .int) or inst.span >= p.spans.len) return "bad string iteration",
+         .str_byte_at => {
+             const result = s.typeOf(inst.a) orelse return "bad string byte";
+             if (!s.table().isOptional(result) or s.table().present(result) != .int or !(s.is(inst.b, .str) or s.is(inst.b, .bytes)) or !(s.is(inst.c, .int) or s.is(inst.c, .uint))) return "bad string byte";
+@@ -973,6 +1003,12 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
+             if (result != .result or result.result != .bytes or !s.list(inst.b) or s.item(inst.b) != .int or
+                 p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad bytes.from_ints";
+         },
++        .bytes_unpack_be => {
++            const result = s.table().desc(s.typeOf(inst.a) orelse return "bad bytes.unpack_be result");
++            if (result != .result or result.result != .int or !s.is(inst.b, .bytes) or (!s.is(inst.c, .int) and !s.is(inst.c, .uint)) or
++                (inst.d != ir.none and !s.is(inst.d, .int) and !s.is(inst.d, .uint)) or
++                p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad bytes.unpack_be";
++        },
+         .bytes_utf8 => {
+             const desc = s.table().desc(s.typeOf(inst.a) orelse return "bad UTF-8 output");
+             if (!s.is(inst.b, .bytes) or inst.span == ir.none) return "bad UTF-8 conversion";
+@@ -1021,11 +1057,29 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
+             if ((source != .path and source != .rel_path) or !s.is(inst.a, source)) return "bad path operation";
+         },
+         .path_name, .path_basename => if (!s.is(inst.a, .str) or !s.is(inst.b, .path)) return "bad path name",
+-        .path_read_text, .path_read_bytes, .path_exists, .path_is_dir => {
++        .path_read_text, .path_read_bytes, .path_read_lines, .path_exists, .path_is_dir => {
+             const output = s.typeOf(inst.a) orelse return "bad path read";
+             const descriptor = s.table().desc(output);
+-            const expected: ir.Type = switch (inst.op) { .path_read_text => .str, .path_read_bytes => .bytes, else => .bool };
+-            if (pure or !s.is(inst.b, .path) or (output != expected and (descriptor != .result or descriptor.result != expected))) return "bad path read";
++            const item = if (descriptor == .result) descriptor.result else output;
++            const valid = switch (inst.op) {
++                .path_read_text => item == .str,
++                .path_read_bytes => item == .bytes,
++                .path_read_lines => s.table().desc(item) == .list and s.table().desc(item).list == .str,
++                else => item == .bool,
++            };
++            if (pure or !s.is(inst.b, .path) or !valid) return "bad path read";
++        },
++        .path_stream => {
++            const result = s.typeOf(inst.a) orelse return "bad file stream";
++            const descriptor = s.table().desc(result);
++            if (pure or descriptor != .result or !s.is(inst.b, .path) or inst.c > 1 or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad file stream";
++            const stream = s.table().desc(descriptor.result);
++            if (stream != .stream or stream.stream != (if (inst.c == 0) ir.Type.str else ir.Type.bytes)) return "bad file stream";
++        },
++        .path_touch_from => {
++            const result = s.typeOf(inst.a) orelse return "bad path touch";
++            const descriptor = s.table().desc(result);
++            if (pure or descriptor != .result or descriptor.result != .unit or !s.is(inst.b, .path) or !(s.is(inst.c, .path) or s.is(inst.c, .str) or s.is(inst.c, .bytes)) or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad path touch";
+         },
+         .path_write => if (pure or inst.a > 1 or (inst.a == 1 and inst.d != ir.none) or !s.is(inst.b, .path) or !(s.is(inst.c, .str) or s.is(inst.c, .bytes)) or (inst.d != ir.none and !s.is(inst.d, .int))) return "bad path write",
+         .path_mkdir => if (pure or !s.is(inst.b, .path)) return "bad path mkdir",
+@@ -1279,6 +1333,10 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
+             const ty = s.typeOf(inst.b) orelse return "bad map_len";
+             if (!s.is(inst.a, .int) or s.table().desc(ty) != .map) return "bad map_len";
+         },
++        .record_keys => {
++            const ty = s.typeOf(inst.b) orelse return "bad record_keys";
++            if ((!s.table().isRecord(ty) and ty != .erased_record) or !s.list(inst.a) or s.item(inst.a) != .str) return "bad record_keys";
++        },
+         .map_keys => {
+             const ty = s.typeOf(inst.b) orelse return "bad map_keys";
+             const descriptor = s.table().desc(ty);
+@@ -1408,6 +1466,10 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
+         .list_get, .list_get_try, .list_index => {
+             if (!s.list(inst.b) or !s.is(inst.a, s.item(inst.b)) or !s.is(inst.c, .int)) return "bad list_get";
+         },
++        .list_get_result => {
++            const output = s.typeOf(inst.a) orelse return "bad list_get_result";
++            if (!s.list(inst.b) or !s.is(inst.c, .int) or s.table().desc(output) != .result or s.table().desc(output).result != s.item(inst.b) or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad list_get_result";
++        },
+         .list_place_get => {
+             if (!s.list(inst.b) or !s.is(inst.a, s.item(inst.b)) or !s.is(inst.c, .int)) return "bad list_place_get";
+         },
+@@ -1415,6 +1477,13 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
+             const args = operands(p, inst.b) orelse return "bad list_set operands";
+             if (args.len != 3 or !s.list(args[0]) or !s.is(inst.a, s.typeOf(args[0]).?) or !s.is(args[1], .int) or !s.flows(args[2], s.item(args[0]))) return "bad list_set";
+         },
++        .map_set => {
++            const args = operands(p, inst.b) orelse return "bad map_set operands";
++            if (args.len != 3) return "bad map_set operands";
++            const ty = s.typeOf(args[0]) orelse return "bad map_set";
++            const descriptor = s.table().desc(ty);
++            if (descriptor != .map or !s.is(inst.a, ty) or !s.flows(args[1], descriptor.map.key) or !s.flows(args[2], descriptor.map.value)) return "bad map_set";
++        },
+         .process_command => {
+             const args = operands(p, inst.b) orelse return "bad process plan operands";
+             if (!s.is(inst.a, .command) or args.len != 7 or inst.span == ir.none) return "bad process plan";
+@@ -1454,6 +1523,16 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
+                 if (!s.flows(entries[i], map.key) or !s.flows(entries[i + 1], map.value)) return "bad map entry type";
+             }
+         },
++        .map_collect => {
++            const result = s.table().desc(s.typeOf(inst.a) orelse return "bad map comprehension");
++            if (result != .map or !s.list(inst.b)) return "bad map comprehension";
++            const row_type = s.item(inst.b);
++            const fields = s.table().desc(row_type);
++            if (fields != .record) return "bad map comprehension";
++            const key = s.table().field(row_type, "key") orelse return "bad map comprehension";
++            const value = s.table().field(row_type, "value") orelse return "bad map comprehension";
++            if (fields.record.len != 2 or key != 0 or value != 1 or fields.record[key].ty != result.map.key or fields.record[value].ty != result.map.value) return "bad map comprehension";
++        },
+         .map_reduce => {
+             const ty = s.typeOf(inst.a) orelse return "bad reduce-by map";
+             const desc = s.table().desc(ty);
+@@ -1542,7 +1621,8 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
+             if (inst.c >= fields.len or !s.flows(args[1], fields[inst.c].ty)) return "bad field_set";
+         },
+         .list_concat => {
+-            if (!s.list(inst.a) or !s.list(inst.b) or !s.list(inst.c) or s.item(inst.a) != s.item(inst.b) or s.item(inst.a) != s.item(inst.c)) return "bad list_concat";
++            if (!s.list(inst.a) or !s.list(inst.b) or !s.list(inst.c) or
++                !s.table().assignable(s.item(inst.b), s.item(inst.a)) or !s.table().assignable(s.item(inst.c), s.item(inst.a))) return "bad list_concat";
+             if (s.table().desc(s.typeOf(inst.a).?) == .nonempty and s.table().desc(s.typeOf(inst.b).?) != .nonempty and s.table().desc(s.typeOf(inst.c).?) != .nonempty) return "bad list_concat";
+         },
+         .list_extend => if (!s.list(inst.a) or !s.list(inst.b) or !s.table().assignable(s.item(inst.b), s.item(inst.a))) return "bad list_extend",
+@@ -1678,6 +1758,8 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
+         .map_reduce => blk: { buffer[0] = inst.a; buffer[1] = inst.b; buffer[2] = inst.c; break :blk buffer[0..3]; },
+         .stream_limit => blk: { buffer[0] = inst.a; buffer[1] = inst.b; break :blk buffer[0..2]; },
+         .stream_own => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },
++        .env_path_change => blk: { buffer[0] = inst.b; if (inst.c == ir.none) break :blk buffer[0..1]; buffer[1] = inst.c; break :blk buffer[0..2]; },
++        .path_touch_from => blk: { buffer[0] = inst.b; buffer[1] = inst.c; break :blk buffer[0..2]; },
+         .stream_next, .path_lines_open => blk: { buffer[0] = inst.b; break :blk buffer[0..1]; },
+         .stream_yield, .stream_propagate, .retry_sleep => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },
+         .require_uint_record, .list_sum, .list_min, .list_max => blk: {
+@@ -1685,7 +1767,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
+             break :blk buffer[0..1];
+         },
+         .pure_call, .closed_call => operands(p, inst.b).?,
+-        .const_pure_handle, .const_closed_callable, .recovery_begin, .recovery_end, .empty_stream, .set_empty, .const_int, .const_float, .const_unsigned, .const_unit, .const_function_ref, .const_str, .const_bool, .load_global, .jump, .stream_default, .const_null, .cli_value, .cli_present, .cli_selected, .scope_leave, .defer_register, .defer_end, .io_stdin_bytes, .fs_cwd, .process_script_path, .resource_leave, .time_now => &.{},
++        .const_pure_handle, .const_closed_callable, .recovery_begin, .recovery_end, .empty_stream, .set_empty, .const_int, .const_float, .const_unsigned, .const_unit, .const_function_ref, .const_str, .const_bool, .load_global, .jump, .stream_default, .const_null, .cli_value, .cli_present, .cli_selected, .scope_leave, .defer_register, .defer_end, .io_stdin_bytes, .env_path_value, .fs_cwd, .process_script_path, .resource_leave, .time_now => &.{},
+         .resource_enter => blk: {
+             buffer[0] = inst.a;
+             break :blk buffer[0..1];
+@@ -1747,12 +1829,19 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
+             buffer[2] = inst.d;
+             break :blk if (inst.d == ir.none) buffer[0..2] else buffer[0..3];
+         },
++        .bytes_unpack_be => blk: {
++            buffer[0] = inst.b;
++            buffer[1] = inst.c;
++            if (inst.d == ir.none) break :blk buffer[0..2];
++            buffer[2] = inst.d;
++            break :blk buffer[0..3];
++        },
+         .path_strip_prefix => blk: {
+             buffer[0] = inst.b;
+             buffer[1] = inst.c;
+             break :blk buffer[0..2];
+         },
+-        .map_keys, .path_bytes, .path_convert, .text_convert, .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .result_error, .result_error_value, .failure_message, .failure_errno, .error_field, .is_error_variant, .copy, .stream_copy, .record_view, .require_uint, .require_uint_schema, .require_uint_list, .any_require, .set_to_list, .bytes_from_text, .bytes_from_ints, .bytes_utf8, .process_run, .process_exit_code, .set_from_list, .str_parse_int, .str_parse_uint, .neg, .not, .display, .str_byte_len, .str_count_chars, .str_count_lines, .str_lines, .bytes_base64, .str_trim, .str_upper, .str_lower, .path_parent, .path_normalize, .path_name, .path_basename, .path_read_text, .path_read_bytes, .path_exists, .path_is_dir, .path_mkdir, .module_load, .module_check, .module_value, .module_get, .module_callable, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type, .list_tail, .main_cast_arg, .main_list_str => blk: {
++        .enum_is, .map_collect, .map_keys, .record_keys, .path_bytes, .path_convert, .text_convert, .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .result_error, .result_error_value, .failure_message, .failure_errno, .error_field, .is_error_variant, .copy, .stream_copy, .record_view, .require_uint, .require_uint_schema, .require_uint_list, .any_require, .random_bytes, .set_to_list, .bytes_from_text, .bytes_from_ints, .bytes_utf8, .process_run, .process_exit_code, .set_from_list, .str_parse_int, .str_parse_uint, .neg, .not, .display, .str_byte_len, .str_count_chars, .str_count_lines, .str_lines, .bytes_base64, .str_trim, .str_upper, .str_lower, .path_parent, .path_normalize, .path_name, .path_basename, .path_read_text, .path_read_bytes, .path_read_lines, .path_stream, .path_exists, .path_is_dir, .path_mkdir, .module_load, .module_check, .module_value, .module_get, .module_callable, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type, .list_tail, .main_cast_arg, .main_list_str => blk: {
+             buffer[0] = inst.b;
+             break :blk buffer[0..1];
+         },
+@@ -1794,7 +1883,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
+             buffer[2] = inst.d;
+             break :blk buffer[0..3];
+         },
+-        .set_add, .set_remove, .set_union, .set_intersect, .set_difference, .extrema_choose, .add, .sub, .mul, .div, .rem, .range_bounds, .concat, .eq, .ne, .lt, .le, .gt, .ge, .list_concat, .list_get_try, .record_get, .record_read, .map_get, .map_index, .env_int, .list_index, .list_place_get, .contains, .regex_matches, .bytes_get, .str_byte_at, .str_starts_with, .str_ends_with => blk: {
++        .set_add, .set_remove, .set_union, .set_intersect, .set_difference, .extrema_choose, .add, .sub, .mul, .div, .rem, .range_bounds, .concat, .eq, .ne, .lt, .le, .gt, .ge, .list_concat, .list_get_try, .list_get_result, .record_get, .record_read, .map_get, .map_index, .env_int, .list_index, .list_place_get, .contains, .regex_matches, .bytes_get, .str_scalar_at, .str_byte_at, .str_starts_with, .str_ends_with => blk: {
+             buffer[0] = inst.b;
+             buffer[1] = inst.c;
+             break :blk buffer[0..2];
+@@ -1846,7 +1935,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
+             buffer[1] = inst.c;
+             break :blk buffer[0..2];
+         },
+-        .list_new, .process_command, .list_set, .field_set, .map_new, .record_new, .path_interpolate => operands(p, inst.b).?,
++        .list_new, .process_command, .list_set, .map_set, .field_set, .map_new, .record_new, .path_interpolate => operands(p, inst.b).?,
+         .test_temp, .test_script, .test_script_io, .reduce_options, .batch_limits, .batch_push => blk: {
+             var n: usize = 0;
+             if (inst.op == .batch_push) {
+@@ -1905,10 +1994,10 @@ fn writes(inst: ir.Inst) ?u32 {
+         .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .test_eq, .test_ne, .test_error_kind, .cli_parse, .par_map, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet => inst.a,
+         .stream_open, .stream_next, .path_lines_open => inst.a,
+         .stream_propagate => if (inst.b == ir.none) null else inst.b,
+-        .const_pure_handle, .const_closed_callable, .enum_new, .pure_call, .io_stdin_bytes, .fs_cwd, .process_script_path, .env_get, .record_read, .assert_capture, .time_now, .str_find, .str_byte_slice, .bytes_slice, .const_function_ref => inst.a,
+-        .map_keys, .path_bytes, .path_strip_prefix, .test_temp, .test_script_io, .typed_error_new, .result_error, .result_error_value, .failure_message, .failure_errno, .error_field, .is_error_variant => inst.a,
+-        .require_uint_record, .list_set, .field_set, .list_place_get, .list_sort, .list_sum, .list_min, .list_max, .extrema_choose, .empty_stream => inst.a,
+-        .set_empty, .set_add, .set_remove, .set_to_list, .set_union, .set_intersect, .set_difference, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_cause, .result_context, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .const_unit, .any_require, .bytes_from_text, .bytes_from_ints, .bytes_utf8, .process_command, .process_run, .process_exit_code, .set_from_list, .str_parse_int, .str_parse_uint, .require_uint, .require_uint_schema, .require_uint_list, .const_str, .regex_matches, .str_replace, .str_split, .str_byte_len, .str_count_chars, .str_count_lines, .str_lines, .bytes_get, .str_byte_at, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .const_bool, .copy, .stream_copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .record_view, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_convert, .text_convert, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_basename, .path_read_text, .path_read_bytes, .path_exists, .path_is_dir, .list_len, .map_len, .list_get, .inc, .list_get_try, .list_new, .map_new, .map_get, .map_index, .list_tail, .main_cast_arg, .main_list_str, .cli_value, .cli_present, .cli_selected, .list_join, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .record_get, .field_get, .is_type, .contains, .test_script => inst.a,
++        .enum_is, .const_pure_handle, .const_closed_callable, .enum_new, .pure_call, .env_path_value, .env_path_change, .io_stdin_bytes, .random_bytes, .fs_cwd, .process_script_path, .env_get, .record_read, .assert_capture, .time_now, .str_find, .str_byte_slice, .bytes_slice, .const_function_ref => inst.a,
++        .map_keys, .record_keys, .path_bytes, .path_strip_prefix, .test_temp, .test_script_io, .typed_error_new, .result_error, .result_error_value, .failure_message, .failure_errno, .error_field, .is_error_variant => inst.a,
++        .require_uint_record, .list_set, .map_set, .field_set, .list_get_result, .list_place_get, .list_sort, .list_sum, .list_min, .list_max, .extrema_choose, .empty_stream => inst.a,
++        .set_empty, .set_add, .set_remove, .set_to_list, .set_union, .set_intersect, .set_difference, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_cause, .result_context, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .const_unit, .any_require, .bytes_from_text, .bytes_from_ints, .bytes_unpack_be, .bytes_utf8, .process_command, .process_run, .process_exit_code, .set_from_list, .str_parse_int, .str_parse_uint, .require_uint, .require_uint_schema, .require_uint_list, .const_str, .regex_matches, .str_replace, .str_split, .str_byte_len, .str_count_chars, .str_count_lines, .str_lines, .bytes_get, .str_scalar_at, .str_byte_at, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .const_bool, .copy, .stream_copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .record_view, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_convert, .text_convert, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_basename, .path_read_text, .path_read_bytes, .path_read_lines, .path_touch_from, .path_stream, .path_exists, .path_is_dir, .list_len, .map_len, .list_get, .inc, .list_get_try, .list_new, .map_new, .map_collect, .map_get, .map_index, .list_tail, .main_cast_arg, .main_list_str, .cli_value, .cli_present, .cli_selected, .list_join, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .record_get, .field_get, .is_type, .contains, .test_script => inst.a,
+         .call, .closed_call => if (inst.a == ir.none) null else inst.a,
+         .module_load, .module_check, .module_call, .module_value, .module_get, .module_callable => inst.a,
+         else => null,

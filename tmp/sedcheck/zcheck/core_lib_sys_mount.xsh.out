@@ -1,0 +1,55 @@
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:349:25
+              let usage = root.filesystem_stats(usage_path)?
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:358:13
+              usage_total_bytes = usage.total_bytes
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:359:13
+              usage_used_bytes = usage.used_bytes
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:360:13
+              usage_available_bytes = usage.available_bytes
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an open argument to a nullable parameter is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:389:30
+            usage_total_bytes: usage_total_bytes,
+                               ^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an open argument to a nullable parameter is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:390:29
+            usage_used_bytes: usage_used_bytes,
+                              ^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an open argument to a nullable parameter is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:391:34
+            usage_available_bytes: usage_available_bytes,
+                                   ^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:376:9
+          {
+          ^ expected {filesystem: Str, major: Int, minor: Int, mount_id: Int, mount_options: List[Str], optional_fields: List[Str], parent_id: Int, root: Str, source: Str, super_options: List[Str], target: Str, usage_available_bytes: Int?, usage_state: ObservationState, usage_total_bytes: Int?, usage_used_bytes: Int?}, found {filesystem: Str, major: Int, minor: Int, mount_id: Int, mount_options: List[Str], optional_fields: List[Str], parent_id: Int, root: Str, source: Str, super_options: List[Str], target: Str, usage_available_bytes: <type needs an annotation>?, usage_state: ObservationState, usage_total_bytes: <type needs an annotation>?, usage_used_bytes: <type needs an annotation>?}
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:310:31
+        var usage_total_bytes = null
+                                ^^^^ no unique concrete type or input relationship is established for this initializer
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:311:30
+        var usage_used_bytes = null
+                               ^^^^ no unique concrete type or input relationship is established for this initializer
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:312:35
+        var usage_available_bytes = null
+                                    ^^^^ no unique concrete type or input relationship is established for this initializer
+xsht check: 1 file in 0.09s (thread time by stage: discover 0.00s, load 0.00s, check 0.09s)

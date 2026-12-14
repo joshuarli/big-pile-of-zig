@@ -1,0 +1,63 @@
+**Goal** Fix native classification causes 13, 20, and 46 against Rust XSH `2c92eebef`.
+
+**Done** Pushed two commits to `origin/campaign/bpoz-202`. The worktree is clean.
+
+- `d8aa1902` stages literal `xsht` script operands and their module dependencies.
+- `7f5830b8` records nested `check` refusals when every failure is an unsupported diagnostic. Ordinary and mixed failures stay visible. This commit closes BPOZ-202.
+
+### Proof
+
+Commands ran from the lane worktree with `TMPDIR="$PWD/.work/tmp"`, `ZIG_LOCAL_CACHE_DIR=/Users/josh/repos/big-pile-of-zig/.zig-cache`, and `"$HOME/.local/bin"` first on `PATH`.
+
+```sh
+R=/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification
+P=.work/bpoz-202-build/bin
+
+(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-202-build)
+(cd .work/tmp/bpoz-202-probes && PATH="$R:$PATH" "$R/xsht" test tests/check-preparation.xsh)
+
+python3 -I scripts/zxsh-parity.py --reference "$R/xsh" --candidate "$P/zxsh" \
+  --diagnostics exact --case local/bpoz202/check-named-pun-missing \
+  --case local/bpoz202/check-named-pun-bound --case local/bpoz202/check-preparation
+
+python3 -I scripts/zxsh-parity.py --reference "$R/xsh" --self-test --native "$P/zxsht"
+
+for input in effects lint-notes parser-diagnostics; do
+  python3 -I scripts/zxsh-parity.py --reference "$R/xsh" --native "$P/zxsht" \
+    --native-only "tests/xsh/$input.xsh"
+done
+
+(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-202-build --summary all)
+./zig build check lint
+standards select --base bde3046d
+git push -u origin campaign/bpoz-202
+```
+
+| Check | Exit | Decisive output |
+|---|---:|---|
+| Launcher build | 0 | Built `zxsh` and `zxsht` |
+| Rust native controls | 0 | `8 passed; 0 failed; 0 skipped` |
+| Exact paired cases | 0 | `3 of 3 case(s) matched; 0 differ, 0 invalid` |
+| Runner self-test | 0 | `all 93 controls produced their expected verdicts`. The base failed all four DNS and splice refusal controls. |
+| `effects.xsh` | 1 | `9 unsupported, 0 differ`. The partial ratchet reported `0 lost, 10 new`. |
+| `lint-notes.xsh` | 0 | `5 unsupported, 0 differ` |
+| `parser-diagnostics.xsh` | 1 | `test_named_argument_pun_reports_the_missing_name_at_the_identifier ... ok`. Thirteen other differences remain. |
+| App tests | 0 | `473 pass (473 total)` |
+| Check and lint | 0 | `check: static gate passed` |
+| Standards and push | 0 | Python and Zig standards selected and reviewed. Remote branch tracks `7f5830b8`. |
+
+**Next** The integrator owns the full gate and ratchet. The remaining differences in `tests/xsh/parser-diagnostics.xsh` are:
+
+| Owner | Causes |
+|---|---|
+| BPOZ-195 | 27 integer division |
+| BPOZ-196 | 47 split index dots, 48 reserved binding |
+| BPOZ-198 | 24 Unicode bytes escape, 25 split Boolean operator, 26 reserved callable, 28 doubled item dot, 30 hyphenated binding, 32 malformed print |
+| BPOZ-199 | 33 required signature, 34 unterminated regex |
+| BPOZ-201 | 29 keyword pun, 31 comparison-chain hint |
+
+`lint`, `fmt`, and `trace` already emit preparation-refusal observations. Literal fixture staging now covers all three, including `fmt` operands on continued lines. Rust `xsht doc` exits 2 with `unknown command 'doc'` at the pin.
+
+**Needs you** None.
+
+ACCEPTANCE: met

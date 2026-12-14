@@ -1,0 +1,1 @@
+./zig build --build-file apps/zxsh/build.zig -Dtarget=aarch64-linux-musl  70.12s user 16.87s system 102% cpu 1:25.21 total

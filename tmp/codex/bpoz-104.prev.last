@@ -1,0 +1,52 @@
+BPOZ-104 lane report (branch campaign/bpoz-104, base aea76867, merged with 691a8fd8, pushed at d9088ecf)
+
+COMMITS
+- dc0b6f27 feat(zxsh): sqlite named options, in_transaction and deadline interrupts
+- 3dc740f9 fix(sqlite): give the engine XSH's SQL surface
+- 075aa995 test(zxsh): pair the sqlite result cell limit with XSH
+- d9088ecf Merge 691a8fd8 (coordinator-authorized). Only conflict: apps/zxsh/src/tests.zig test-import block; kept both imports (sqlite_adapter.zig, and host_dns.zig from BPOZ-240). No ratchet file conflicted; main's Z4.witnesses.txt merged as is.
+All commits say "Refs BPOZ-104".
+
+WHAT CHANGED
+- check.zig: sqlite.open(path, mode:, busy_timeout:) and sqlite.memory(busy_timeout:) go through the shared named-argument binder (sqlite.OpenMode ReadOnly/ReadWrite/Create, Duration); positional forms are accepted as in Rust; a type mismatch spans the whole named argument as in Rust. New SqliteDb.in_transaction() -> Result[Bool]. Effect diagnostics now read "method `NAME` requires the `fs` effect" and "`sqlite.NAME` requires the `fs` effect", as in Rust.
+- ir.zig: new op sqlite_in_transaction; sqlite_open carries c = mode and d = busy timeout. lower.zig and verify.zig updated to match.
+- eval.zig:
+  - Open uses the path resolved in the cd scope, the mode, and the busy timeout (default 5 s; above 2,147,483,647 ms is InvalidArgument before opening).
+  - Open and configuration failures are classified by SQLite code, as in Rust.
+  - Statements and transactions install a watch at the nearest within or test deadline. A statement the within deadline interrupts ends the block with the within timeout, as in Rust.
+- apps/zxsh/src/sqlite_adapter.zig (new): open-option mapping and its unit test.
+- libs/sqlite and vendor/sqlite3:
+  - New OpenOptions.double_quoted_strings (sqlite3_db_config). DQS=0 stays the library default, so the existing test is unchanged; the zxsh adapter enables it.
+  - The engine now compiles in FTS3/4 (with parenthesized queries), FTS5, R*Tree, dbstat, STAT4 and soundex, and drops LIKE_DOESNT_MATCH_BLOBS.
+  - The README records the full PRAGMA compile_options comparison and the differences that remain but are not observable from SQL.
+- Checked against the pin and already matching: transaction semantics, owned results, alias close state, and the cell and byte result limits.
+
+PAIRED CASES: 17 new under apps/zxsh/parity/cases/bpoz104/, each with a row in selection.tsv, each proven against Rust 2c92eebef:
+open-modes, busy-timeout, busy-timeout-limit, busy-timeout-type, open-unknown-named, open-unknown-mode, open-mode-untyped, memory-positional-timeout, in-transaction, in-transaction-effect, within-query, scoped-cwd, typed-errors, not-a-database, effects, engine-options, cell-limit.
+
+PROOF ON d9088ecf (gate flag absent, each run alone)
+- build: exit 0
+- paired: every local/bpoz104*, local/bpoz240* and local/bpoz238* row, plus xsh/examples/sqlite-settings, local/bpoz197-opaque-sqlite-db and local/bpoz226/sqlite-close -> exit 0, "zxsh-parity: 33 of 33 case(s) matched; 0 differ, 0 invalid"
+- python3 -I scripts/zxsh-parity.py --self-test -> exit 0, "all 125 controls produced their expected verdicts"
+- app tests -> exit 0, "Build Summary: 13/13 steps succeeded; 491/491 tests passed"
+- ./zig build check lint -> exit 0
+- ./zig build test-unit -Dmodule=sqlite (pre-merge; the merge did not touch libs/sqlite) -> exit 0, 18/18 passed
+- ./zig build export-check (pre-merge) -> exit 0, consumer-check: PASS
+- --native-only tests/xsh/stdlib/sqlite.xsh -> exit 0, "20 tests in 1 files: 0 passed as recorded ... 20 unsupported, 0 differ"; "ratchet: 1206 ids in the baseline, 0 lost, 0 new". The whole file is refused at check by the `is Err(.Variant {..})` pattern (BPOZ-251), and it is not a closing file.
+
+WITNESS COUNT, 19 non-trace IDs of tests/xsh/stdlib/sqlite.xsh
+Before aea76867 (scratch per-test files): 7 match. After, on the unchanged file via zxsht test --exact-id (BPOZ-238, now merged): 8 pass.
+- Passing: database_cannot_be_built_from_a_record, early_return_rolls_back, effects_and_argument_checking, file_paths_follow_scoped_working_directory (new), memory_is_private, propagated_error_rolls_back, repeated_close, scalar_boundaries.
+- 9 refused by "this `is` pattern" (owner BPOZ-251): binds_values, statement_checks, transactions_and_aliases, persists_and_rolls_back_scope, failed_commit, closed_scope_and_external_process, write_lock_timeout_and_recovery, caught_error, result_limit_and_deadline. With only that pattern rewritten to `is Err(_)` in a scratch copy, all 9 pass under zxsh.
+- 2 blocked by fs effects in a multi-worker par-map (owner BPOZ-237): rejects_foreign_evaluator_handle, cleanup_failure_preserves_primary_error.
+- trace test: Z5.
+- examples/sqlite-settings.xsh still matches.
+
+OPEN
+- A pending SIGINT or SIGTERM, or an abandoned stage, does not interrupt a running statement; Rust's progress handler checks those too.
+- The shared named-argument binder orders diagnostics differently from Rust for a duplicate named argument or a missing `path` (not specific to sqlite).
+- `sqlite.OpenMode.Create`: Rust reports check.module-member, zxsh reports check.unresolved-name.
+- `if cell is Str { print $cell }`: zxsh reports extra display-conversion errors.
+- The foreign-evaluator Closed path waits on BPOZ-237.
+
+ACCEPTANCE: not met

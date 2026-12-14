@@ -1,0 +1,5 @@
+Accepted in substance. Integration needs one more step from you, as a one-off exception to the no-merge rule: merge origin/campaign/integrate (now 7c44764f) into campaign/z5-process with git merge --no-ff (no rebase, no force-push).
+
+Expected conflicts: apps/zxsh/src/check.zig (the batch-one rework renamed recordAsReturnedMap to returnedRecordContext and routes returned records through checkArgType with .returned_record; your branch renamed it returnedRecordTarget and broadened Result records and if_expr record contexts), eval.zig, host.zig, parser.zig and docs/commands.md. Keep both sides' behaviour: one helper, the union of the accepted shapes, and every paired case from both sides still matching. Do not drop either side's tests or cases.
+
+After the merge run: your 36-case exact selection; the whole paired selection (python3 -I scripts/zxsh-parity.py --reference R --candidate BIN with no --case, expect every case to match); app tests; check lint; the sweep; and the full native inventory on a ReleaseSafe build, all through the slot wrappers. Against main's 7,371-id ratchet nothing may be lost. Push and report the merge commit, the proof lines, and ACCEPTANCE.

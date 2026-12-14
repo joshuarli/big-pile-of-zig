@@ -1,0 +1,115 @@
+err[zxsh.unsupported]: `applet.test_host` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/auth.xsh:129:19
+    Ok(account_file(applet.test_host(), env.get_or("XSH_PASSWD_FILE", "")?, p"/etc/passwd"))
+                    ^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `applet.test_host` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/auth.xsh:134:19
+    Ok(account_file(applet.test_host(), env.get_or("XSH_SHADOW_FILE", "")?, p"/etc/shadow"))
+                    ^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `applet.test_host` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/auth.xsh:139:19
+    Ok(account_file(applet.test_host(), env.get_or("XSH_NOLOGIN_FILE", "")?, p"/etc/nologin.txt"))
+                    ^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `applet.test_host` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/auth.xsh:144:23
+    return false unless applet.test_host()
+                        ^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.read_secret` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/auth.xsh:280:18
+    let password = tui.read_secret("Password: ")?
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `applet.verify_password` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/auth.xsh:281:20
+    return true when applet.verify_password(password, credential.password)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/accounts.xsh:135:45
+  export proc login_user(name: Str, identity: UnixId) [fs, env, process, error] -> Result[auth.PasswdEntry, Error] {
+                                              ^^^^^^ unsupported
+
+err[zxsh.unsupported]: `applet.test_host` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/accounts.xsh:93:17
+    let fixture = applet.test_host()
+                  ^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `applet.test_host` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/accounts.xsh:106:3
+    applet.test_host() and (env.get_or("XSH_HOSTS_FILE", "") ?? "") != ""
+    ^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/accounts.xsh:145:7
+    if !entry.home.starts_with(p"/") { return Err(AccountError.Policy("account requires an absolute home directory")) }
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `applet.test_host` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/accounts.xsh:188:37
+    if applet.current_euid() == 0 or !applet.test_host() { p"/etc/nologin" } else { fp"{env.get_or("XSH_NOLOGIN_FILE", "/etc/nologin") ?? "/etc/nologin"}" }
+                                      ^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `applet.test_host` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/accounts.xsh:196:6
+    if applet.test_host() {
+       ^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/net_sockets.xsh:328:68
+  proc dump(nl: Int, payload: Bytes) [process, error] -> Result[List[LinuxNetlinkMessage]] {
+                                                                     ^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an inferred value in nullable storage is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/net_sockets.xsh:226:3
+    {
+    ^ unsupported
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/net_sockets.xsh:253:14
+      pending: [],
+               ^^ no unique concrete type or input relationship is established for this initializer
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/net_sockets.xsh:296:3
+    {
+    ^ expected {cgroup_id: Int?, congestion: Str?, cookie: Str, detailed: Bool, expires: Int, family: Int, ifindex: Int, info: Bytes?, inode: Int, local: Bytes, local_port: Int, mark: Int?, memory: Bytes?, name: Str?, netid: Str, pending: List[Int], protocol: Int, recv_queue: Int, remote: Bytes, remote_port: Int, retrans: Int, send_queue: Int, shutdown: Int?, state: Int, timer: Int, uid: Int, v6only: Int?, vfs: {device: Int, inode: Int}?}?, found Record
+
+err[zxsh.unsupported]: `linux.netlink_request` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/net_sockets.xsh:330:17
+    let replies = linux.netlink_request(nl, c.SOCK_DIAG_BY_FAMILY, c.NLM_F_REQUEST.bit_or(c.NLM_F_DUMP), payload)?
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: binding a stream with `if let` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/net_sockets.xsh:531:26
+      if let Ok(entries) = fs.walk(root, stat: true) {
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.netlink_open` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/net_sockets.xsh:548:3
+    linux.netlink_open(c.NETLINK_SOCK_DIAG)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/net_sockets.xsh:563:19
+    let table: List[ProcessEntry] = process.list()? |> sort-by .pid
+                    ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: binding a stream with `if let` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/net_sockets.xsh:567:25
+        if let Ok(list) = files {
+                          ^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.network_dump` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ss.xsh:1211:16
+      let dump = linux.network_dump()?
+                 ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.network_dump` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ss.xsh:1292:25
+        if let Ok(dump) = linux.network_dump() {
+                          ^^^^^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.10s (thread time by stage: discover 0.00s, load 0.00s, check 0.10s)

@@ -1,0 +1,53 @@
+BPOZ-257 lane report (branch campaign/bpoz-257, base 7896dd94)
+
+Commits
+- c78b5ca1 fix(zxsh): match Rust XSH runtime Record, Map and module-contract type tests
+- 414cf7bf fix(zxsh): accept UInt? from Int and constructor calls through module type aliases
+- 52222589 test(zxsh): pair a test.mock reply carrying a typed process failure
+All bodies say "Refs BPOZ-257" (ticket not fully met, see below). Pushed to origin/campaign/bpoz-257.
+
+What changed
+1. Module-contract is tests (runtime-type-contracts.xsh:123-126): check.zig is_type resolves a local module-contract type on an Any value to its runtime contract (runtimeModuleContract) and records moduleHandle(contract) as the tested type. verify.zig allows a module_handle member for is_type on Any. eval.zig is_type runs the existing checkChildContract for a module_handle member (exact, optional and callable/value kinds as module.require does).
+2. Calling a type alias as a constructor: local aliases already worked; aliases of a module-qualified record (core/curl.xsh:895 `type Request = http_transfer.Request`) had no schema. aliasedSchema now resolves the module binding like resolveType and reuses the exported declaration's schema (record defaults are literals in XSH, so they are valid in the caller). core/curl.xsh:895 no longer refused; resource-ownership has no "calling a type alias" refusal.
+3. test.mock with a typed failure (line 94): already accepted at base (mock_result path); paired as a case.
+4. `let b: UInt? = 2`: checker accepts Int where present type is UInt for let (locals, constants, globals) and plain assignment; lowering emits require_uint with Rust's messages ("value violates UInt constraint in UInt?" local, "expected UInt?, found Int" top level, "assignment violates UInt constraint in UInt?").
+5. fs entries without metadata: `entry is Map[Any]` is false in Rust (FsEntry); checkSchema no longer converts a without_metadata record to a Map.
+6. `stats is Record` oddity (see below).
+
+The `stats is Record` question: Rust XSH's lowered evaluator turns a record literal whose sorted fields are exactly blanks: Int, blobs: Map, code: Int, comments: Int into a LoweredValue::Stats / StatsBlob:
+  src/runtime/eval/lowered_run/indexed_run/values.rs:210-212 finish_record_entries -> lowered_record_vec_or_stats
+  src/runtime/eval.rs:2622-2660 lowered_record_vec_or_stats / lowered_stats_from_record_vec
+  src/runtime/eval/type_view.rs:298-304 ValueView::is_record: `Self::Lowered(LoweredValue::Stats{..} | LoweredValue::StatsBlob(_)) => !erased`
+so an erased `Record` test (and Map[...] tests, require(Record)) reject it. The lowered evaluator runs function, proc and test bodies; top-level script statements keep runtime records (true), and a value returned to the top level converts back. This is a deliberate internal representation leaking into semantics: I judge it a Rust defect (an optimization changes the result of a type test), but zxsh matches it. Minimal reproduction (xsh script, Rust prints false then true; a plain record shape prints true in both places):
+  pure f() -> Bool {
+    let empty: Map[Int] = {}
+    let s: Any = {blanks: 1, blobs: empty, code: 2, comments: 3}
+    s is Record
+  }
+  print (f())
+  let empty: Map[Int] = {}
+  let s: Any = {blanks: 1, blobs: empty, code: 2, comments: 3}
+  print (s is Record)
+zxsh: RecordObj.lowered_stats is set by record_new outside the top-level function (func 0) for that shape; erased Record and Map tests fail for a flagged record while the current frame is not top level; ret into the top-level frame clears the flag on a returned record (shallow). Not filed upstream as an issue from this lane (no network issue filing done); the integrator may file it per the roadmap rule.
+
+Paired cases (apps/zxsh/parity/cases/bpoz257/, rows in selection.tsv), each proven against Rust 2c92eebef, all 10 ok:
+  local/bpoz257-stats-erased-record, -module-contract-is (xsht-test), -fs-entry-map (xsht-test), -alias-module-constructor, -uint-optional, -uint-optional-local-negative, -uint-optional-global-negative, -uint-optional-literal-negative, -uint-optional-assign-negative, -mock-typed-failure (xsht-test)
+  Command per case: python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-257-build/bin/zxsh --case <id>  -> exit 0, "1 of 1 case(s) matched; 0 differ, 0 invalid"
+
+Proof
+- Build: cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-257-build -> exit 0
+- App tests: cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-257-build --summary all -> exit 0, "Build Summary: 17/17 steps succeeded"
+- ./zig build check lint -> exit 0
+- Native: python3 -I scripts/zxsh-parity.py --native .work/bpoz-257-build/bin/zxsht --native-only tests/xsh/runtime-type-contracts.xsh -> exit 1 (ratchet: "1206 ids in the baseline, 0 lost, 7 new"; integrator records progress), "8 tests in 1 files: 7 passed as recorded, 0 skipped as recorded, 1 unsupported, 0 differ"; "Z4 closing set: 7 of 161 tests".
+- runtime-type-contracts.xsh IDs matching: before 0 of 8 (whole file refused at check: "a module type in this position"), after 7 of 8.
+- standards select --base 7896dd94 -> exit 0 (zig, error-model, lifecycle-concurrency apply; reviewed).
+
+Left open (recorded, not worked)
+- tests/xsh/runtime-type-contracts.xsh::test_runtime_stream_type_tests_and_dynamic_arguments_do_not_pull: its nested script is refused for
+  * "calling a stream before stream execution is supported" (let held: Any = values(marker)) and "this type" (held is Stream[Int]) -> owner BPOZ-253 (same labels it owns in lexical-effect-bounds.xsh)
+  * "a function used as a value" (let callable: Proc = hold, then callable.call(held)?) -> owner BPOZ-126 (Z2 gap owners table)
+  * check.unresolved-name `env` plus "`?` on this expression" for `env.Path.NAME?` typed environment reads: no ticket names it; zxsh reports a wrong check error where Rust accepts (also used by tests/xsh/stdlib/env.xsh, core/ls.xsh). Needs an owner; BPOZ-126's "every label no other row lists" is the closest.
+- Known limit of the stats emulation: a stats-shaped record nested inside a list or record returned to the top level keeps its flag (zxsh clears only a directly returned record), so passing it back into a function would test false where Rust (converting deeply) may say true. No test in the corpus exercises it.
+- zxsh accepts `print [stats is Record]` where Rust reports check.bare-print-ident (seen while probing; unrelated, not in scope).
+
+ACCEPTANCE: not met

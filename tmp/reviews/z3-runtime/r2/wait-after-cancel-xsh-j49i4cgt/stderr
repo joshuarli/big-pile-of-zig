@@ -1,0 +1,6 @@
+err[check.use-after-release]: `h` is used after it was released
+  probe.xsh:3:12
+  h.cancel(signal: "KILL", kill_after: 0ms)?
+  ------------------------------------------ resource released here
+  match wait h {
+             ^ released local used here

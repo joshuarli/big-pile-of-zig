@@ -1,0 +1,16 @@
+    Finished `verification` profile [optimized] target(s) in 0.21s
+FAIL core/tests/test-setsid.xsh
+  core/tests/test-setsid.xsh::test_setsid_fork_wait_returns_command_status_and_creates_session: differ
+  core/tests/test-setsid.xsh::test_setsid_wait_preserves_signal_exit_status: differ
+zxsh-parity: spurious: tests/xsh/full-inference-procedures.xsh::test_full_inference_only_proc_completions_convert_error_payloads: zxsh [('check.type-mismatch', '<test>/script.xsh-1', 1, 62)]; Rust [('check.type-mismatch', '<test>/script.xsh-1', 1, 33)]
+zxsh-parity: spurious: tests/xsh/full-inference-procedures.xsh::test_full_inference_only_proc_completions_convert_error_payloads: zxsh [('check.type-mismatch', '<test>/script.xsh-2', 1, 57)]; Rust [('check.type-mismatch', '<test>/script.xsh-2', 1, 28)]
+FAIL tests/xsh/full-inference-procedures.xsh
+  tests/xsh/full-inference-procedures.xsh::test_full_inference_only_proc_completions_convert_error_payloads: spurious
+  tests/xsh/full-inference-procedures.xsh::test_full_inference_only_proc_completions_convert_error_payloads: zxsh [('check.type-mismatch', '<test>/script.xsh-1', 1, 62)]; Rust [('check.type-mismatch', '<test>/script.xsh-1', 1, 33)]
+  tests/xsh/full-inference-procedures.xsh::test_full_inference_only_proc_completions_convert_error_payloads: zxsh [('check.type-mismatch', '<test>/script.xsh-2', 1, 57)]; Rust [('check.type-mismatch', '<test>/script.xsh-2', 1, 28)]
+zxsh-parity: native tests at 389b6ab570f1ac8dd39645d4c909af0413895908, against recorded macOS outcomes: 15804 tests in 1069 files: 747 passed as recorded, 0 skipped as recorded, 15054 in files refused as unsupported, 2 differ, 0 in rejected files, 0 missing, 0 extra, 1 spurious
+zxsh-parity: nested reference runs: 6.27s wall time
+zxsh-parity: ratchet: tests/xsh/full-inference-procedures.xsh::test_full_inference_only_proc_completions_convert_error_payloads matched its recorded outcome in passing.txt and no longer does
+zxsh-parity: ratchet: 739 ids in the baseline, 1 lost, 9 new
+zxsh-parity: Z2 closing set: 519 of 861 tests and 72 of 134 files match
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261203T232358Z-native-73056.json

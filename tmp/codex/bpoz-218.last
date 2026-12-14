@@ -1,0 +1,33 @@
+Pushed `cb52d7ea4d9429fe88f8bb49a01eceeee79d9f52` to `origin/campaign/bpoz-218`. The worktree is clean.
+
+The aggregate parser consumed `?` as standalone propagation and left `.field` unread. Reusing the regular postfix parser fixed all four preparation errors in `tests/xsh/system-report.xsh`. The unchanged file went from **133 rejected to 133 unsupported**, with zero differing, missing, extra, or spurious verdicts. Zero zxsh tests executed. Rust XSH `2c92eebef` passed 132 and skipped one.
+
+The remaining preparation blockers include `FsRoot` methods (`mkdir`, `symlink`, `remove`, `children`), dynamic module signatures with records, Results, and procs, and short-circuiting `first()` after stages such as `where`. The commit records the labels and their prior capability tickets, BPOZ-172, BPOZ-147, and BPOZ-125. Full parity and ratchet verification remain with the integrator.
+
+### Proof
+
+```sh
+W="$PWD"
+O=/Users/josh/.xsh-z2-2c92eebef
+R="$O/target/aarch64-apple-darwin/verification"
+B=.work/bpoz-218-build/bin
+F=tests/xsh/system-report.xsh
+```
+
+| Command | Exit | Decisive output |
+|---|---:|---|
+| `(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-218-build)` | 0 | Built `zxsh` and `zxsht`. |
+| `(cd "$O" && PATH="$R:$PATH" "$R/xsht" test "$F")` | 0 | `132 passed; 0 failed; 1 skipped` |
+| `(cd "$O" && "$W/$B/zxsht" test "$F")` | 1 → 2 | Four parse errors on the base. The fix reached `zxsh.unsupported` during preparation. |
+| `python3.13 -I scripts/zxsh-parity.py --reference "$R/xsh" --native "$B/zxsht" --native-only "$F"` | 1 → 0 | `133 in rejected files` on the base. `133 unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious` with the fix. |
+| `python3.13 -I scripts/zxsh-parity.py --reference "$R/xsh" --candidate .work/tmp/218-base/zxsh --case local/bpoz218-pipeline-guarded-member --case local/bpoz218-pipeline-guarded-member-empty` | 1 | Both new cases differed on the base. |
+| `python3.13 -I scripts/zxsh-parity.py --reference "$R/xsh" --candidate "$B/zxsh" --case local/bpoz218-pipeline-guarded-member --case local/bpoz218-pipeline-guarded-member-empty --case local/first-collector-scope --case local/first-collector-empty --case local/first-collector-empty-propagated` | 0 | `5 of 5 case(s) matched` |
+| `python3.13 -I scripts/zxsh-parity.py --reference "$R/xsh" --self-test --native "$B/zxsht"` | 0 | `all 110 controls produced their expected verdicts` |
+| `(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-218-build --summary all)` | 0 | `480/480 tests passed` |
+| `./zig build check lint` | 0 | `check: static gate passed` |
+| `PATH="$HOME/.local/bin:$PATH" standards select --base 46a7e119` | 0 | Selected `zig`. Reviewed the committed diff against it. |
+| `git push -u origin campaign/bpoz-218` | 0 | Remote branch created and tracking verified at the same commit. |
+
+`./zig build gate-z0` exited 1 in the lane because the gate requires its temporary directory outside the checkout under test. I archived `HEAD` into `$S`, set `$G` to the lane’s `git rev-parse --absolute-git-dir` result, and reran `(cd "$S" && GIT_DIR="$G" GIT_WORK_TREE="$S" ./zig build gate-z0)`. It exited 0 with `gate Z0: PASS; fresh and relocated consumers, egress denied, independent empty caches`.
+
+ACCEPTANCE: met

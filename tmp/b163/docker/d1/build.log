@@ -1,0 +1,650 @@
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 902B done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/rust:1.91-slim-bookworm@sha256:8514999d4786ef12efe89239e86b3d0a021b94b9d35108c8efe6c79ca7dc1a65
+#2 DONE 0.6s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [internal] preparing inline document
+#4 DONE 0.0s
+
+#5 [1/8] FROM docker.io/library/rust:1.91-slim-bookworm@sha256:8514999d4786ef12efe89239e86b3d0a021b94b9d35108c8efe6c79ca7dc1a65
+#5 resolve docker.io/library/rust:1.91-slim-bookworm@sha256:8514999d4786ef12efe89239e86b3d0a021b94b9d35108c8efe6c79ca7dc1a65 done
+#5 CACHED
+
+#6 [2/8] RUN apt-get update && apt-get install -y --no-install-recommends clang libssl-dev make pkg-config
+#6 0.090 Get:1 http://deb.debian.org/debian bookworm InRelease [151 kB]
+#6 0.115 Get:2 http://deb.debian.org/debian bookworm-updates InRelease [55.4 kB]
+#6 0.123 Get:3 http://deb.debian.org/debian-security bookworm-security InRelease [34.8 kB]
+#6 0.148 Get:4 http://deb.debian.org/debian bookworm/main arm64 Packages [8689 kB]
+#6 0.295 Get:5 http://deb.debian.org/debian bookworm-updates/main arm64 Packages [6936 B]
+#6 0.303 Get:6 http://deb.debian.org/debian-security bookworm-security/main arm64 Packages [385 kB]
+#6 1.027 Fetched 9323 kB in 1s (9715 kB/s)
+#6 1.027 Reading package lists...
+#6 1.329 Reading package lists...
+#6 1.631 Building dependency tree...
+#6 1.707 Reading state information...
+#6 1.811 The following additional packages will be installed:
+#6 1.811   clang-14 libbsd0 libclang-common-14-dev libclang-cpp14 libclang1-14 libedit2
+#6 1.812   libgc1 libicu72 libllvm14 libobjc-12-dev libobjc4 libpkgconf3 libssl3
+#6 1.812   libstdc++-12-dev libxml2 libz3-4 llvm-14-linker-tools openssl pkgconf
+#6 1.812   pkgconf-bin
+#6 1.812 Suggested packages:
+#6 1.812   clang-14-doc wasi-libc libssl-doc libstdc++-12-doc make-doc
+#6 1.812 Recommended packages:
+#6 1.812   llvm-14-dev python3 libclang-rt-14-dev
+#6 1.927 The following NEW packages will be installed:
+#6 1.927   clang clang-14 libbsd0 libclang-common-14-dev libclang-cpp14 libclang1-14
+#6 1.927   libedit2 libgc1 libicu72 libllvm14 libobjc-12-dev libobjc4 libpkgconf3
+#6 1.927   libssl-dev libstdc++-12-dev libxml2 libz3-4 llvm-14-linker-tools make
+#6 1.928   pkg-config pkgconf pkgconf-bin
+#6 1.928 The following packages will be upgraded:
+#6 1.928   libssl3 openssl
+#6 1.966 2 upgraded, 22 newly installed, 0 to remove and 34 not upgraded.
+#6 1.966 Need to get 61.5 MB of archives.
+#6 1.966 After this operation, 310 MB of additional disk space will be used.
+#6 1.966 Get:1 http://deb.debian.org/debian bookworm/main arm64 libbsd0 arm64 0.11.7-2 [115 kB]
+#6 1.995 Get:2 http://deb.debian.org/debian bookworm/main arm64 libedit2 arm64 3.1-20221030-2 [88.1 kB]
+#6 2.013 Get:3 http://deb.debian.org/debian bookworm/main arm64 libicu72 arm64 72.1-3+deb12u1 [9202 kB]
+#6 2.178 Get:4 http://deb.debian.org/debian bookworm/main arm64 libxml2 arm64 2.9.14+dfsg-1.3~deb12u6 [620 kB]
+#6 2.195 Get:5 http://deb.debian.org/debian bookworm/main arm64 libz3-4 arm64 4.8.12-3.1 [6282 kB]
+#6 2.291 Get:6 http://deb.debian.org/debian bookworm/main arm64 libllvm14 arm64 1:14.0.6-12 [19.3 MB]
+#6 2.596 Get:7 http://deb.debian.org/debian bookworm/main arm64 libclang-cpp14 arm64 1:14.0.6-12 [9866 kB]
+#6 2.794 Get:8 http://deb.debian.org/debian bookworm/main arm64 libstdc++-12-dev arm64 12.2.0-14+deb12u1 [2007 kB]
+#6 2.839 Get:9 http://deb.debian.org/debian bookworm/main arm64 libgc1 arm64 1:8.2.2-3 [239 kB]
+#6 2.844 Get:10 http://deb.debian.org/debian bookworm/main arm64 libobjc4 arm64 12.2.0-14+deb12u1 [39.0 kB]
+#6 2.853 Get:11 http://deb.debian.org/debian bookworm/main arm64 libobjc-12-dev arm64 12.2.0-14+deb12u1 [165 kB]
+#6 2.868 Get:12 http://deb.debian.org/debian bookworm/main arm64 libclang-common-14-dev all 1:14.0.6-12 [890 kB]
+#6 2.896 Get:13 http://deb.debian.org/debian bookworm/main arm64 llvm-14-linker-tools arm64 1:14.0.6-12 [1092 kB]
+#6 2.925 Get:14 http://deb.debian.org/debian bookworm/main arm64 libclang1-14 arm64 1:14.0.6-12 [5465 kB]
+#6 3.028 Get:15 http://deb.debian.org/debian bookworm/main arm64 clang-14 arm64 1:14.0.6-12 [97.3 kB]
+#6 ...
+
+#7 [3/8] ADD https://codeload.github.com/laputa-systems/xsh/tar.gz/8548e280d05d4ffa47a534c18d605001a5adf5b1 /xsh.tar.gz
+#7 DONE 3.1s
+
+#4 [internal] preparing inline document
+#4 DONE 0.0s
+
+#6 [2/8] RUN apt-get update && apt-get install -y --no-install-recommends clang libssl-dev make pkg-config
+#6 3.029 Get:16 http://deb.debian.org/debian bookworm/main arm64 clang arm64 1:14.0-55.7~deb12u1 [5144 B]
+#6 3.029 Get:17 http://deb.debian.org/debian bookworm/main arm64 libpkgconf3 arm64 1.8.1-1 [35.3 kB]
+#6 3.039 Get:18 http://deb.debian.org/debian-security bookworm-security/main arm64 libssl3 arm64 3.0.22-1~deb12u2 [1829 kB]
+#6 3.092 Get:19 http://deb.debian.org/debian-security bookworm-security/main arm64 libssl-dev arm64 3.0.22-1~deb12u2 [2322 kB]
+#6 3.152 Get:20 http://deb.debian.org/debian bookworm/main arm64 make arm64 4.3-4.1 [391 kB]
+#6 3.169 Get:21 http://deb.debian.org/debian-security bookworm-security/main arm64 openssl arm64 3.0.22-1~deb12u2 [1410 kB]
+#6 3.195 Get:22 http://deb.debian.org/debian bookworm/main arm64 pkgconf-bin arm64 1.8.1-1 [28.9 kB]
+#6 3.197 Get:23 http://deb.debian.org/debian bookworm/main arm64 pkgconf arm64 1.8.1-1 [25.9 kB]
+#6 3.198 Get:24 http://deb.debian.org/debian bookworm/main arm64 pkg-config arm64 1.8.1-1 [13.7 kB]
+#6 3.278 debconf: delaying package configuration, since apt-utils is not installed
+#6 3.292 Fetched 61.5 MB in 1s (48.6 MB/s)
+#6 3.303 Selecting previously unselected package libbsd0:arm64.
+#6 3.303 (Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 9051 files and directories currently installed.)
+#6 3.316 Preparing to unpack .../00-libbsd0_0.11.7-2_arm64.deb ...
+#6 3.318 Unpacking libbsd0:arm64 (0.11.7-2) ...
+#6 3.334 Selecting previously unselected package libedit2:arm64.
+#6 3.334 Preparing to unpack .../01-libedit2_3.1-20221030-2_arm64.deb ...
+#6 3.335 Unpacking libedit2:arm64 (3.1-20221030-2) ...
+#6 3.350 Selecting previously unselected package libicu72:arm64.
+#6 3.350 Preparing to unpack .../02-libicu72_72.1-3+deb12u1_arm64.deb ...
+#6 3.350 Unpacking libicu72:arm64 (72.1-3+deb12u1) ...
+#6 3.733 Selecting previously unselected package libxml2:arm64.
+#6 3.733 Preparing to unpack .../03-libxml2_2.9.14+dfsg-1.3~deb12u6_arm64.deb ...
+#6 3.734 Unpacking libxml2:arm64 (2.9.14+dfsg-1.3~deb12u6) ...
+#6 3.776 Selecting previously unselected package libz3-4:arm64.
+#6 3.776 Preparing to unpack .../04-libz3-4_4.8.12-3.1_arm64.deb ...
+#6 3.777 Unpacking libz3-4:arm64 (4.8.12-3.1) ...
+#6 4.103 Selecting previously unselected package libllvm14:arm64.
+#6 4.103 Preparing to unpack .../05-libllvm14_1%3a14.0.6-12_arm64.deb ...
+#6 4.105 Unpacking libllvm14:arm64 (1:14.0.6-12) ...
+#6 4.599 Selecting previously unselected package libclang-cpp14.
+#6 4.599 Preparing to unpack .../06-libclang-cpp14_1%3a14.0.6-12_arm64.deb ...
+#6 4.601 Unpacking libclang-cpp14 (1:14.0.6-12) ...
+#6 4.929 Selecting previously unselected package libstdc++-12-dev:arm64.
+#6 4.929 Preparing to unpack .../07-libstdc++-12-dev_12.2.0-14+deb12u1_arm64.deb ...
+#6 4.930 Unpacking libstdc++-12-dev:arm64 (12.2.0-14+deb12u1) ...
+#6 5.069 Selecting previously unselected package libgc1:arm64.
+#6 5.069 Preparing to unpack .../08-libgc1_1%3a8.2.2-3_arm64.deb ...
+#6 5.070 Unpacking libgc1:arm64 (1:8.2.2-3) ...
+#6 5.090 Selecting previously unselected package libobjc4:arm64.
+#6 5.091 Preparing to unpack .../09-libobjc4_12.2.0-14+deb12u1_arm64.deb ...
+#6 5.094 Unpacking libobjc4:arm64 (12.2.0-14+deb12u1) ...
+#6 5.107 Selecting previously unselected package libobjc-12-dev:arm64.
+#6 5.107 Preparing to unpack .../10-libobjc-12-dev_12.2.0-14+deb12u1_arm64.deb ...
+#6 5.108 Unpacking libobjc-12-dev:arm64 (12.2.0-14+deb12u1) ...
+#6 5.131 Selecting previously unselected package libclang-common-14-dev.
+#6 5.131 Preparing to unpack .../11-libclang-common-14-dev_1%3a14.0.6-12_all.deb ...
+#6 5.132 Unpacking libclang-common-14-dev (1:14.0.6-12) ...
+#6 5.213 Selecting previously unselected package llvm-14-linker-tools.
+#6 5.213 Preparing to unpack .../12-llvm-14-linker-tools_1%3a14.0.6-12_arm64.deb ...
+#6 5.214 Unpacking llvm-14-linker-tools (1:14.0.6-12) ...
+#6 5.288 Selecting previously unselected package libclang1-14.
+#6 5.288 Preparing to unpack .../13-libclang1-14_1%3a14.0.6-12_arm64.deb ...
+#6 5.290 Unpacking libclang1-14 (1:14.0.6-12) ...
+#6 5.585 Selecting previously unselected package clang-14.
+#6 5.585 Preparing to unpack .../14-clang-14_1%3a14.0.6-12_arm64.deb ...
+#6 5.586 Unpacking clang-14 (1:14.0.6-12) ...
+#6 5.602 Selecting previously unselected package clang.
+#6 5.602 Preparing to unpack .../15-clang_1%3a14.0-55.7~deb12u1_arm64.deb ...
+#6 5.605 Unpacking clang (1:14.0-55.7~deb12u1) ...
+#6 5.615 Selecting previously unselected package libpkgconf3:arm64.
+#6 5.615 Preparing to unpack .../16-libpkgconf3_1.8.1-1_arm64.deb ...
+#6 5.617 Unpacking libpkgconf3:arm64 (1.8.1-1) ...
+#6 5.631 Preparing to unpack .../17-libssl3_3.0.22-1~deb12u2_arm64.deb ...
+#6 5.634 Unpacking libssl3:arm64 (3.0.22-1~deb12u2) over (3.0.17-1~deb12u3) ...
+#6 5.732 Selecting previously unselected package libssl-dev:arm64.
+#6 5.732 Preparing to unpack .../18-libssl-dev_3.0.22-1~deb12u2_arm64.deb ...
+#6 5.736 Unpacking libssl-dev:arm64 (3.0.22-1~deb12u2) ...
+#6 5.858 Selecting previously unselected package make.
+#6 5.858 Preparing to unpack .../19-make_4.3-4.1_arm64.deb ...
+#6 5.859 Unpacking make (4.3-4.1) ...
+#6 5.892 Preparing to unpack .../20-openssl_3.0.22-1~deb12u2_arm64.deb ...
+#6 5.897 Unpacking openssl (3.0.22-1~deb12u2) over (3.0.17-1~deb12u3) ...
+#6 5.975 Selecting previously unselected package pkgconf-bin.
+#6 5.975 Preparing to unpack .../21-pkgconf-bin_1.8.1-1_arm64.deb ...
+#6 5.976 Unpacking pkgconf-bin (1.8.1-1) ...
+#6 5.987 Selecting previously unselected package pkgconf:arm64.
+#6 5.987 Preparing to unpack .../22-pkgconf_1.8.1-1_arm64.deb ...
+#6 5.988 Unpacking pkgconf:arm64 (1.8.1-1) ...
+#6 6.000 Selecting previously unselected package pkg-config:arm64.
+#6 6.000 Preparing to unpack .../23-pkg-config_1.8.1-1_arm64.deb ...
+#6 6.001 Unpacking pkg-config:arm64 (1.8.1-1) ...
+#6 6.013 Setting up libicu72:arm64 (72.1-3+deb12u1) ...
+#6 6.019 Setting up libstdc++-12-dev:arm64 (12.2.0-14+deb12u1) ...
+#6 6.024 Setting up libssl3:arm64 (3.0.22-1~deb12u2) ...
+#6 6.026 Setting up libz3-4:arm64 (4.8.12-3.1) ...
+#6 6.030 Setting up libpkgconf3:arm64 (1.8.1-1) ...
+#6 6.034 Setting up make (4.3-4.1) ...
+#6 6.038 Setting up libssl-dev:arm64 (3.0.22-1~deb12u2) ...
+#6 6.041 Setting up pkgconf-bin (1.8.1-1) ...
+#6 6.045 Setting up libgc1:arm64 (1:8.2.2-3) ...
+#6 6.049 Setting up openssl (3.0.22-1~deb12u2) ...
+#6 6.053 Setting up libbsd0:arm64 (0.11.7-2) ...
+#6 6.057 Setting up libxml2:arm64 (2.9.14+dfsg-1.3~deb12u6) ...
+#6 6.070 Setting up libedit2:arm64 (3.1-20221030-2) ...
+#6 6.073 Setting up libobjc4:arm64 (12.2.0-14+deb12u1) ...
+#6 6.075 Setting up pkgconf:arm64 (1.8.1-1) ...
+#6 6.081 Setting up pkg-config:arm64 (1.8.1-1) ...
+#6 6.083 Setting up libllvm14:arm64 (1:14.0.6-12) ...
+#6 6.087 Setting up libobjc-12-dev:arm64 (12.2.0-14+deb12u1) ...
+#6 6.090 Setting up llvm-14-linker-tools (1:14.0.6-12) ...
+#6 6.092 Setting up libclang1-14 (1:14.0.6-12) ...
+#6 6.097 Setting up libclang-common-14-dev (1:14.0.6-12) ...
+#6 6.099 Setting up libclang-cpp14 (1:14.0.6-12) ...
+#6 6.103 Setting up clang-14 (1:14.0.6-12) ...
+#6 6.105 Setting up clang (1:14.0-55.7~deb12u1) ...
+#6 6.116 Processing triggers for libc-bin (2.36-9+deb12u13) ...
+#6 DONE 6.4s
+
+#8 [3/8] ADD https://codeload.github.com/laputa-systems/xsh/tar.gz/8548e280d05d4ffa47a534c18d605001a5adf5b1 /xsh.tar.gz
+#8 DONE 0.0s
+
+#9 [4/8] RUN mkdir /xsh && tar -xzf /xsh.tar.gz -C /xsh --strip-components=1
+#9 DONE 0.7s
+
+#10 [5/8] WORKDIR /xsh
+#10 DONE 0.0s
+
+#11 [6/8] RUN uname -sr && uname -m && cat /etc/debian_version && rustc -V && cargo build --locked --profile verification --bin xsh
+#11 0.021 Linux 6.18.58
+#11 0.021 aarch64
+#11 0.022 12.12
+#11 0.033 info: syncing channel updates for 'nightly-2026-11-09-aarch64-unknown-linux-gnu'
+#11 0.220 info: latest update on 2026-11-09, rust version 1.102.0-nightly (5b7b37aef 2026-11-08)
+#11 0.220 info: downloading component 'cargo'
+#11 0.433 info: downloading component 'clippy'
+#11 0.557 info: downloading component 'llvm-tools'
+#11 1.401 info: downloading component 'rust-src'
+#11 1.574 info: downloading component 'rust-std'
+#11 2.180 info: downloading component 'rustc'
+#11 3.755 info: installing component 'cargo'
+#11 4.283 info: installing component 'clippy'
+#11 4.552 info: installing component 'llvm-tools'
+#11 6.226 info: installing component 'rust-src'
+#11 6.674 info: installing component 'rust-std'
+#11 8.269 info: installing component 'rustc'
+#11 11.41 rustc 1.102.0-nightly (5b7b37aef 2026-11-08)
+#11 11.45     Updating `mycrates` index
+#11 11.76     Updating `mycrates-mirror` index
+#11 11.76     Updating git repository `https://github.com/laputa-systems/hickory-dns`
+#11 11.76 warning: no compatible `git` found
+#11 11.76 note: this may become a hard error in the future, see <https://github.com/rust-lang/cargo/issues/17227>
+#11 11.76 help: to still use `git` for fetching, install it
+#11 11.76 help: to use builtin native git support, re-try with `net.git-fetch-with-cli = false`
+#11 11.76 https://doc.rust-lang.org/cargo/reference/config.html#netgit-fetch-with-cli
+#11 15.30  Downloading crates ...
+#11 15.41   Downloaded bzip2 v0.6.1 (registry `mycrates-mirror`)
+#11 15.44   Downloaded openssl-probe v0.2.1 (registry `mycrates-mirror`)
+#11 15.44   Downloaded percent-encoding v2.3.2 (registry `mycrates-mirror`)
+#11 15.44   Downloaded pin-project-lite v0.2.17 (registry `mycrates-mirror`)
+#11 15.45   Downloaded pkg-config v0.3.34 (registry `mycrates-mirror`)
+#11 15.47   Downloaded cc v1.2.66 (registry `mycrates-mirror`)
+#11 15.50   Downloaded chacha20 v0.10.2 (registry `mycrates-mirror`)
+#11 15.50   Downloaded constant_time_eq v0.4.2 (registry `mycrates-mirror`)
+#11 15.50   Downloaded crossbeam-channel v0.5.15 (registry `mycrates-mirror`)
+#11 15.50   Downloaded crossbeam-deque v0.8.6 (registry `mycrates-mirror`)
+#11 15.50   Downloaded crossbeam-utils v0.8.21 (registry `mycrates-mirror`)
+#11 15.50   Downloaded data-encoding v2.11.0 (registry `mycrates-mirror`)
+#11 15.51   Downloaded diffy v0.5.0 (registry `mycrates-mirror`)
+#11 15.51   Downloaded dirs-sys v0.5.0 (registry `mycrates-mirror`)
+#11 15.51   Downloaded displaydoc v0.2.7 (registry `mycrates-mirror`)
+#11 15.51   Downloaded fallible-iterator v0.3.0 (registry `mycrates-mirror`)
+#11 15.51   Downloaded find-msvc-tools v0.1.9 (registry `mycrates-mirror`)
+#11 15.52   Downloaded arrayvec v0.7.8 (registry `mycrates-mirror`)
+#11 15.52   Downloaded base64 v0.23.1 (registry `mycrates-mirror`)
+#11 15.52   Downloaded autocfg v1.5.1 (registry `mycrates-mirror`)
+#11 15.52   Downloaded bitflags v2.13.0 (registry `mycrates-mirror`)
+#11 15.52   Downloaded fastrand v2.4.1 (registry `mycrates-mirror`)
+#11 15.52   Downloaded flate2 v1.1.9 (registry `mycrates-mirror`)
+#11 15.52   Downloaded getrandom v0.2.17 (registry `mycrates-mirror`)
+#11 15.53   Downloaded hybrid-array v0.4.12 (registry `mycrates-mirror`)
+#11 15.53   Downloaded indexmap v2.14.0 (registry `mycrates-mirror`)
+#11 15.53   Downloaded jobserver v0.1.35 (registry `mycrates-mirror`)
+#11 15.53   Downloaded laputa-async-io v0.3.0 (registry `mycrates`)
+#11 15.53   Downloaded crossbeam-epoch v0.9.18 (registry `mycrates-mirror`)
+#11 15.53   Downloaded filetime v0.2.29 (registry `mycrates-mirror`)
+#11 15.53   Downloaded futures-channel v0.3.34 (registry `mycrates-mirror`)
+#11 15.53   Downloaded futures-sink v0.3.33 (registry `mycrates-mirror`)
+#11 15.54   Downloaded futures-rustls v0.26.0 (registry `mycrates-mirror`)
+#11 15.54   Downloaded h12tiny-client v0.9.0 (registry `mycrates-mirror`)
+#11 15.54   Downloaded h12tiny-client-normalize v0.9.0 (registry `mycrates-mirror`)
+#11 15.54   Downloaded icu_provider v2.4.0 (registry `mycrates-mirror`)
+#11 15.54   Downloaded idna_adapter v1.2.1 (registry `mycrates-mirror`)
+#11 15.54   Downloaded laputa-async-task v0.3.0 (registry `mycrates-mirror`)
+#11 15.54   Downloaded laputa-deser-ini v0.10.3 (registry `mycrates`)
+#11 15.54   Downloaded laputa-deser-json v0.10.3 (registry `mycrates`)
+#11 15.54   Downloaded crypto-common v0.2.2 (registry `mycrates-mirror`)
+#11 15.54   Downloaded laputa-event-listener v0.3.0 (registry `mycrates-mirror`)
+#11 15.54   Downloaded bytes v1.11.1 (registry `mycrates-mirror`)
+#11 15.54   Downloaded directories v6.0.0 (registry `mycrates-mirror`)
+#11 15.54   Downloaded futures-io v0.3.34 (registry `mycrates-mirror`)
+#11 15.54   Downloaded h12tiny-tls-system v0.9.0 (registry `mycrates-mirror`)
+#11 15.55   Downloaded icu_locale_core v2.4.0 (registry `mycrates-mirror`)
+#11 15.55   Downloaded icu_normalizer_data v2.4.0 (registry `mycrates-mirror`)
+#11 15.55   Downloaded laputa-async-net v0.3.0 (registry `mycrates`)
+#11 15.55   Downloaded laputa-concurrent-queue v0.3.0 (registry `mycrates-mirror`)
+#11 15.55   Downloaded laputa-deser-value v0.10.3 (registry `mycrates`)
+#11 15.55   Downloaded laputa-parking v0.3.0 (registry `mycrates-mirror`)
+#11 15.55   Downloaded laputa-deser-yaml v0.10.3 (registry `mycrates`)
+#11 15.55   Downloaded http-body v1.1.0 (registry `mycrates-mirror`)
+#11 15.55   Downloaded laputa-deser-csv v0.10.3 (registry `mycrates`)
+#11 15.55   Downloaded block-buffer v0.12.0 (registry `mycrates-mirror`)
+#11 15.55   Downloaded digest v0.11.3 (registry `mycrates-mirror`)
+#11 15.56   Downloaded futures-core v0.3.34 (registry `mycrates-mirror`)
+#11 15.56   Downloaded httparse v1.10.1 (registry `mycrates-mirror`)
+#11 15.56   Downloaded ipnet v2.12.2 (registry `mycrates-mirror`)
+#11 15.56   Downloaded itoa v1.0.18 (registry `mycrates-mirror`)
+#11 15.56   Downloaded laputa-async-channel v0.3.0 (registry `mycrates-mirror`)
+#11 15.56   Downloaded laputa-blocking v0.3.0 (registry `mycrates-mirror`)
+#11 15.56   Downloaded laputa-deser-derive v0.10.3 (registry `mycrates`)
+#11 15.56   Downloaded laputa-futures-lite v0.3.0 (registry `mycrates`)
+#11 15.56   Downloaded cfg-if v1.0.4 (registry `mycrates-mirror`)
+#11 15.56   Downloaded cpufeatures v0.3.0 (registry `mycrates-mirror`)
+#11 15.56   Downloaded equivalent v1.0.2 (registry `mycrates-mirror`)
+#11 15.56   Downloaded futures-task v0.3.34 (registry `mycrates-mirror`)
+#11 15.56   Downloaded laputa-deser-toml v0.10.3 (registry `mycrates`)
+#11 15.56   Downloaded laputa-globset v0.4.20 (registry `mycrates`)
+#11 15.56   Downloaded const-oid v0.10.2 (registry `mycrates-mirror`)
+#11 15.57   Downloaded form_urlencoded v1.2.2 (registry `mycrates-mirror`)
+#11 15.57   Downloaded laputa-polling v0.3.0 (registry `mycrates-mirror`)
+#11 15.57   Downloaded aho-corasick v1.1.4 (registry `mycrates-mirror`)
+#11 15.57   Downloaded critical-section v1.2.0 (registry `mycrates-mirror`)
+#11 15.57   Downloaded foldhash v0.2.0 (registry `mycrates-mirror`)
+#11 15.57   Downloaded http-body-util v0.1.4 (registry `mycrates-mirror`)
+#11 15.57   Downloaded icu_collections v2.4.0 (registry `mycrates-mirror`)
+#11 15.57   Downloaded laputa-atomic-waker v0.3.0 (registry `mycrates-mirror`)
+#11 15.57   Downloaded laputa-deser v0.10.3 (registry `mycrates`)
+#11 15.58   Downloaded laputa-event-listener-strategy v0.3.0 (registry `mycrates-mirror`)
+#11 15.58   Downloaded laputa-piper v0.3.0 (registry `mycrates-mirror`)
+#11 15.58   Downloaded fallible-streaming-iterator v0.1.9 (registry `mycrates-mirror`)
+#11 15.58   Downloaded fnv v1.0.7 (registry `mycrates-mirror`)
+#11 15.58   Downloaded getrandom v0.4.2 (registry `mycrates-mirror`)
+#11 15.58   Downloaded h12tiny-core v0.9.0 (registry `mycrates-mirror`)
+#11 15.58   Downloaded http v1.5.0 (registry `mycrates-mirror`)
+#11 15.58   Downloaded keccak v0.2.2 (registry `mycrates-mirror`)
+#11 15.58   Downloaded laputa-async-executor v0.3.0 (registry `mycrates`)
+#11 15.58   Downloaded laputa-fastrand v0.3.0 (registry `mycrates-mirror`)
+#11 15.58   Downloaded laputa-ignore v0.4.33 (registry `mycrates`)
+#11 15.58   Downloaded errno v0.3.14 (registry `mycrates-mirror`)
+#11 15.58   Downloaded blake3 v1.8.7 (registry `mycrates-mirror`)
+#11 15.59   Downloaded hashbrown v0.17.1 (registry `mycrates-mirror`)
+#11 15.59   Downloaded idna v1.1.0 (registry `mycrates-mirror`)
+#11 15.59   Downloaded laputa-h2-futures-lite v0.4.20-beta.2 (registry `mycrates-mirror`)
+#11 15.60   Downloaded futures-util v0.3.34 (registry `mycrates-mirror`)
+#11 15.60   Downloaded icu_properties v2.4.0 (registry `mycrates-mirror`)
+#11 15.60   Downloaded icu_properties_data v2.4.0 (registry `mycrates-mirror`)
+#11 15.61   Downloaded laputa-hyper-futures-lite v1.12.0-beta.1 (registry `mycrates-mirror`)
+#11 15.61   Downloaded bstr v1.12.1 (registry `mycrates-mirror`)
+#11 15.62   Downloaded laputa-deser-core v0.10.3 (registry `mycrates`)
+#11 15.62   Downloaded icu_normalizer v2.4.0 (registry `mycrates-mirror`)
+#11 15.63   Downloaded proc-macro2 v1.0.106 (registry `mycrates-mirror`)
+#11 15.63   Downloaded rand v0.10.3 (registry `mycrates-mirror`)
+#11 15.63   Downloaded rand_core v0.10.1 (registry `mycrates-mirror`)
+#11 15.63   Downloaded rustls-native-certs v0.8.5 (registry `mycrates-mirror`)
+#11 15.64   Downloaded rustls-pki-types v1.15.0 (registry `mycrates-mirror`)
+#11 15.64   Downloaded same-file v1.0.6 (registry `mycrates-mirror`)
+#11 15.64   Downloaded memchr v2.8.1 (registry `mycrates-mirror`)
+#11 15.64   Downloaded serde_core v1.0.228 (registry `mycrates-mirror`)
+#11 15.65   Downloaded sha1 v0.11.0 (registry `mycrates-mirror`)
+#11 15.65   Downloaded liblzma v0.4.9 (registry `mycrates-mirror`)
+#11 15.65   Downloaded md-5 v0.11.0 (registry `mycrates-mirror`)
+#11 15.65   Downloaded shlex v2.0.1 (registry `mycrates-mirror`)
+#11 15.65   Downloaded simdutf8 v0.1.5 (registry `mycrates-mirror`)
+#11 15.65   Downloaded smallvec v1.15.2 (registry `mycrates-mirror`)
+#11 15.65   Downloaded sponge-cursor v0.1.0 (registry `mycrates-mirror`)
+#11 15.65   Downloaded stable_deref_trait v1.2.1 (registry `mycrates-mirror`)
+#11 15.65   Downloaded subtle v2.6.1 (registry `mycrates-mirror`)
+#11 15.65   Downloaded synstructure v0.14.0 (registry `mycrates-mirror`)
+#11 15.65   Downloaded tar v0.4.46 (registry `mycrates-mirror`)
+#11 15.65   Downloaded thiserror-impl v2.0.18 (registry `mycrates-mirror`)
+#11 15.66   Downloaded litemap v0.8.3 (registry `mycrates-mirror`)
+#11 15.66   Downloaded option-ext v0.2.0 (registry `mycrates-mirror`)
+#11 15.66   Downloaded potential_utf v0.1.6 (registry `mycrates-mirror`)
+#11 15.66   Downloaded quote v1.0.46 (registry `mycrates-mirror`)
+#11 15.66   Downloaded rustls-webpki v0.103.16 (registry `mycrates-mirror`)
+#11 15.66   Downloaded sm3 v0.5.0 (registry `mycrates-mirror`)
+#11 15.66   Downloaded tracing-attributes v0.1.31 (registry `mycrates-mirror`)
+#11 15.66   Downloaded mimalloc v0.1.52 (registry `mycrates-mirror`)
+#11 15.66   Downloaded portable-atomic v1.15.0 (registry `mycrates-mirror`)
+#11 15.66   Downloaded rustls-pemfile v2.2.0 (registry `mycrates-mirror`)
+#11 15.67   Downloaded sha2 v0.11.0 (registry `mycrates-mirror`)
+#11 15.67   Downloaded thiserror v2.0.18 (registry `mycrates-mirror`)
+#11 15.67   Downloaded tinyvec v1.13.3 (registry `mycrates-mirror`)
+#11 15.67   Downloaded typenum v1.20.1 (registry `mycrates-mirror`)
+#11 15.67   Downloaded unicode-ident v1.0.24 (registry `mycrates-mirror`)
+#11 15.67   Downloaded url v2.5.8 (registry `mycrates-mirror`)
+#11 15.67   Downloaded writeable v0.6.4 (registry `mycrates-mirror`)
+#11 15.68   Downloaded yoke v0.8.4 (registry `mycrates-mirror`)
+#11 15.68   Downloaded yoke-derive v0.8.4 (registry `mycrates-mirror`)
+#11 15.68   Downloaded zerofrom v0.1.8 (registry `mycrates-mirror`)
+#11 15.68   Downloaded zerotrie v0.2.5 (registry `mycrates-mirror`)
+#11 15.68   Downloaded zerovec-derive v0.11.7 (registry `mycrates-mirror`)
+#11 15.68   Downloaded zerofrom-derive v0.1.8 (registry `mycrates-mirror`)
+#11 15.68   Downloaded zeroize v1.9.0 (registry `mycrates-mirror`)
+#11 15.68   Downloaded zstd-safe v7.3.0 (registry `mycrates-mirror`)
+#11 15.68   Downloaded tinystr v0.8.5 (registry `mycrates-mirror`)
+#11 15.68   Downloaded rustls-graviola v0.4.0 (registry `mycrates-mirror`)
+#11 15.68   Downloaded tracing-core v0.1.36 (registry `mycrates-mirror`)
+#11 15.68   Downloaded try-lock v0.2.5 (registry `mycrates-mirror`)
+#11 15.69   Downloaded untrusted v0.9.0 (registry `mycrates-mirror`)
+#11 15.69   Downloaded utf_types v1.0.0 (registry `mycrates-mirror`)
+#11 15.69   Downloaded log v0.4.33 (registry `mycrates-mirror`)
+#11 15.69   Downloaded utf8_iter v1.1.0 (registry `mycrates-mirror`)
+#11 15.69   Downloaded rawzip v0.5.2 (registry `mycrates-mirror`)
+#11 15.69   Downloaded tempfile v3.27.0 (registry `mycrates-mirror`)
+#11 15.69   Downloaded once_cell v1.21.4 (registry `mycrates-mirror`)
+#11 15.69   Downloaded serde v1.0.228 (registry `mycrates-mirror`)
+#11 15.70   Downloaded want v0.3.2 (registry `mycrates-mirror`)
+#11 15.70   Downloaded libbz2-rs-sys v0.2.5 (registry `mycrates-mirror`)
+#11 15.70   Downloaded walkdir v2.5.0 (registry `mycrates-mirror`)
+#11 15.70   Downloaded zmij v1.0.23 (registry `mycrates-mirror`)
+#11 15.70   Downloaded rustc-hash v2.1.3 (registry `mycrates-mirror`)
+#11 15.70   Downloaded slab v0.4.12 (registry `mycrates-mirror`)
+#11 15.70   Downloaded zstd v0.13.3 (registry `mycrates-mirror`)
+#11 15.70   Downloaded lzma-rust2 v0.16.5 (registry `mycrates-mirror`)
+#11 15.70   Downloaded rusqlite v0.43.0 (registry `mycrates-mirror`)
+#11 15.71   Downloaded vcpkg v0.2.15 (registry `mycrates-mirror`)
+#11 15.72   Downloaded zlib-rs v0.6.8 (registry `mycrates-mirror`)
+#11 15.73   Downloaded zerovec v0.11.9 (registry `mycrates-mirror`)
+#11 15.73   Downloaded rustls v0.23.46 (registry `mycrates-mirror`)
+#11 15.74   Downloaded sha3 v0.12.0 (registry `mycrates-mirror`)
+#11 15.74   Downloaded syn v2.0.118 (registry `mycrates-mirror`)
+#11 15.74   Downloaded shake v0.1.0 (registry `mycrates-mirror`)
+#11 15.74   Downloaded regex-syntax v0.8.11 (registry `mycrates-mirror`)
+#11 15.75   Downloaded unicode-width v0.2.2 (registry `mycrates-mirror`)
+#11 15.75   Downloaded rustix v1.1.4 (registry `mycrates-mirror`)
+#11 15.76   Downloaded syn v3.0.9 (registry `mycrates-mirror`)
+#11 15.77   Downloaded laputa-rustix v1.1.6 (registry `mycrates`)
+#11 15.78   Downloaded libmimalloc-sys v0.1.49 (registry `mycrates-mirror`)
+#11 15.78   Downloaded tracing v0.1.44 (registry `mycrates-mirror`)
+#11 15.79   Downloaded regex-automata v0.4.18 (registry `mycrates-mirror`)
+#11 15.80   Downloaded zstd-sys v2.1.0+zstd.1.5.7 (registry `mycrates-mirror`)
+#11 15.81   Downloaded libc v0.2.191 (registry `mycrates-mirror`)
+#11 15.83   Downloaded ring v0.17.14 (registry `mycrates-mirror`)
+#11 15.85   Downloaded liblzma-sys v0.4.9 (registry `mycrates-mirror`)
+#11 15.87   Downloaded libsqlite3-sys v0.40.0 (registry `mycrates-mirror`)
+#11 15.89   Downloaded linux-raw-sys v0.12.1 (registry `mycrates-mirror`)
+#11 15.98 warning: File system loop found: /xsh/core/tests/data/grep/fx/dl/real/up points to an ancestor /xsh/core/tests/data/grep/fx/dl
+#11 15.98 warning: File system loop found: /xsh/core/tests/data/grep/fx/dl/alias/up points to an ancestor /xsh/core/tests/data/grep/fx/dl
+#11 16.01    Compiling libc v0.2.191
+#11 16.01    Compiling proc-macro2 v1.0.106
+#11 16.01    Compiling quote v1.0.46
+#11 16.01    Compiling unicode-ident v1.0.24
+#11 16.01    Compiling cfg-if v1.0.4
+#11 16.01    Compiling shlex v2.0.1
+#11 16.01    Compiling find-msvc-tools v0.1.9
+#11 16.01    Compiling pin-project-lite v0.2.17
+#11 16.01    Compiling portable-atomic v1.15.0
+#11 16.04    Compiling pkg-config v0.3.34
+#11 16.05    Compiling crossbeam-utils v0.8.21
+#11 16.06    Compiling stable_deref_trait v1.2.1
+#11 16.07    Compiling futures-core v0.3.34
+#11 16.09    Compiling critical-section v1.2.0
+#11 16.10    Compiling typenum v1.20.1
+#11 16.12    Compiling itoa v1.0.18
+#11 16.14    Compiling bitflags v2.13.0
+#11 16.14    Compiling zeroize v1.9.0
+#11 16.21    Compiling laputa-parking v0.3.0
+#11 16.30    Compiling futures-io v0.3.34
+#11 16.34    Compiling linux-raw-sys v0.12.1
+#11 16.42    Compiling once_cell v1.21.4
+#11 16.45    Compiling syn v3.0.9
+#11 16.46    Compiling laputa-fastrand v0.3.0
+#11 16.46    Compiling smallvec v1.15.2
+#11 16.55    Compiling rustix v1.1.4
+#11 16.57    Compiling const-oid v0.10.2
+#11 16.62    Compiling jobserver v0.1.35
+#11 16.63    Compiling laputa-futures-lite v0.3.0 (registry `mycrates`)
+#11 16.69    Compiling hybrid-array v0.4.12
+#11 16.71    Compiling syn v2.0.118
+#11 16.72    Compiling cc v1.2.66
+#11 16.75    Compiling rustls-pki-types v1.15.0
+#11 16.76    Compiling foldhash v0.2.0
+#11 16.76    Compiling getrandom v0.4.2
+#11 16.84    Compiling bytes v1.11.1
+#11 16.87    Compiling slab v0.4.12
+#11 16.91    Compiling litemap v0.8.3
+#11 16.94    Compiling writeable v0.6.4
+#11 17.01    Compiling crypto-common v0.2.2
+#11 17.02    Compiling block-buffer v0.12.0
+#11 17.08    Compiling utf_types v1.0.0
+#11 17.13    Compiling http v1.5.0
+#11 17.18    Compiling utf8_iter v1.1.0
+#11 17.26    Compiling hashbrown v0.17.1
+#11 17.30    Compiling digest v0.11.3
+#11 17.38    Compiling cpufeatures v0.3.0
+#11 17.41    Compiling laputa-concurrent-queue v0.3.0
+#11 17.42    Compiling synstructure v0.14.0
+#11 17.44    Compiling icu_properties_data v2.4.0
+#11 17.50    Compiling icu_normalizer_data v2.4.0
+#11 17.53    Compiling laputa-atomic-waker v0.3.0
+#11 17.57    Compiling zstd-sys v2.1.0+zstd.1.5.7
+#11 17.60    Compiling rustls v0.23.46
+#11 17.65    Compiling thiserror v2.0.18
+#11 17.66    Compiling autocfg v1.5.1
+#11 17.67    Compiling laputa-deser-core v0.10.3 (registry `mycrates`)
+#11 17.70    Compiling log v0.4.33
+#11 17.77    Compiling untrusted v0.9.0
+#11 17.79    Compiling zmij v1.0.23
+#11 17.79    Compiling equivalent v1.0.2
+#11 17.81    Compiling indexmap v2.14.0
+#11 17.82    Compiling rustls-webpki v0.103.16
+#11 17.84    Compiling laputa-async-io v0.3.0 (registry `mycrates`)
+#11 17.93    Compiling zerofrom-derive v0.1.8
+#11 17.94    Compiling yoke-derive v0.8.4
+#11 18.28    Compiling zerovec-derive v0.11.7
+#11 18.39    Compiling displaydoc v0.2.7
+#11 18.44    Compiling zerofrom v0.1.8
+#11 18.50    Compiling yoke v0.8.4
+#11 18.61    Compiling tracing-core v0.1.36
+#11 18.62    Compiling laputa-event-listener v0.3.0
+#11 18.73    Compiling thiserror-impl v2.0.18
+#11 18.78    Compiling zerotrie v0.2.5
+#11 18.79    Compiling tracing-attributes v0.1.31
+#11 18.80    Compiling zerovec v0.11.9
+#11 19.01    Compiling httparse v1.10.1
+#11 19.12    Compiling tinystr v0.8.5
+#11 19.13    Compiling potential_utf v0.1.6
+#11 19.18    Compiling icu_locale_core v2.4.0
+#11 19.21    Compiling icu_collections v2.4.0
+#11 19.31    Compiling subtle v2.6.1
+#11 19.43    Compiling laputa-polling v0.3.0
+#11 19.45    Compiling tracing v0.1.44
+#11 19.58    Compiling laputa-event-listener-strategy v0.3.0
+#11 19.65    Compiling icu_provider v2.4.0
+#11 19.65    Compiling graviola v0.4.5 (/xsh/crates/oxish-client/vendor/graviola)
+#11 19.71    Compiling http-body v1.1.0
+#11 19.75    Compiling liblzma-sys v0.4.9
+#11 19.79    Compiling icu_normalizer v2.4.0
+#11 19.93    Compiling icu_properties v2.4.0
+#11 20.14    Compiling memchr v2.8.1
+#11 20.55    Compiling fnv v1.0.7
+#11 20.58    Compiling laputa-rustix v1.1.6 (registry `mycrates`)
+#11 20.66    Compiling try-lock v0.2.5
+#11 20.70    Compiling laputa-async-task v0.3.0
+#11 20.73    Compiling futures-sink v0.3.33
+#11 20.76    Compiling zstd-safe v7.3.0
+#11 20.83    Compiling data-encoding v2.11.0
+#11 20.84    Compiling laputa-h2-futures-lite v0.4.20-beta.2
+#11 20.87    Compiling want v0.3.2
+#11 20.89    Compiling idna_adapter v1.2.1
+#11 20.92    Compiling aho-corasick v1.1.4
+#11 22.03    Compiling laputa-async-channel v0.3.0
+#11 22.16    Compiling laputa-piper v0.3.0
+#11 22.31    Compiling libmimalloc-sys v0.1.49
+#11 22.32    Compiling futures-channel v0.3.34
+#11 22.41    Compiling vcpkg v0.2.15
+#11 22.45    Compiling rand_core v0.10.1
+#11 22.50    Compiling openssl-probe v0.2.1
+#11 22.62    Compiling percent-encoding v2.3.2
+#11 22.68    Compiling regex-syntax v0.8.11
+#11 22.72    Compiling libsqlite3-sys v0.40.0
+#11 22.89    Compiling form_urlencoded v1.2.2
+#11 23.00    Compiling rustls-native-certs v0.8.5
+#11 23.41    Compiling regex-automata v0.4.18
+#11 23.67    Compiling chacha20 v0.10.2
+#11 23.89    Compiling laputa-hyper-futures-lite v1.12.0-beta.1
+#11 24.06    Compiling laputa-blocking v0.3.0
+#11 24.41    Compiling idna v1.1.0
+#11 25.66    Compiling sha2 v0.11.0
+#11 26.06    Compiling futures-task v0.3.34
+#11 26.12    Compiling simdutf8 v0.1.5
+#11 26.16    Compiling rustc-hash v2.1.3
+#11 26.19    Compiling libbz2-rs-sys v0.2.5
+#11 26.26    Compiling zlib-rs v0.6.8
+#11 26.32    Compiling base64 v0.23.1
+#11 26.37    Compiling futures-util v0.3.34
+#11 26.73    Compiling h12tiny-tls-system v0.9.0
+#11 27.34    Compiling bzip2 v0.6.1
+#11 27.42    Compiling lzma-rust2 v0.16.5
+#11 27.44    Compiling bstr v1.12.1
+#11 27.92    Compiling flate2 v1.1.9
+#11 28.22    Compiling url v2.5.8
+#11 28.73    Compiling h12tiny-core v0.9.0
+#11 28.79    Compiling laputa-async-net v0.3.0 (registry `mycrates`)
+#11 28.81    Compiling rand v0.10.3
+#11 29.51    Compiling futures-rustls v0.26.0
+#11 29.59    Compiling rustls-graviola v0.4.0
+#11 29.62    Compiling oxish-proto v0.2.0 (/xsh/crates/oxish-client/vendor/oxish-proto)
+#11 29.69    Compiling h12tiny-client-normalize v0.9.0
+#11 29.86    Compiling blake3 v1.8.7
+#11 30.03    Compiling keccak v0.2.2
+#11 30.10    Compiling filetime v0.2.29
+#11 30.13    Compiling crossbeam-epoch v0.9.18
+#11 30.25    Compiling sponge-cursor v0.1.0
+#11 30.29    Compiling option-ext v0.2.0
+#11 30.32    Compiling xsh-registry v0.0.1 (/xsh/crates/xsh-registry)
+#11 30.40    Compiling tinyvec v1.13.3
+#11 30.50    Compiling same-file v1.0.6
+#11 30.55    Compiling ipnet v2.12.2
+#11 30.60    Compiling walkdir v2.5.0
+#11 30.81    Compiling hickory-proto v0.26.3 (https://github.com/laputa-systems/hickory-dns?rev=bd37cafbdd86112a6da32878f8c9bab22e14377e#bd37cafb)
+#11 30.98    Compiling dirs-sys v0.5.0
+#11 31.03    Compiling liblzma v0.4.9
+#11 31.12    Compiling crossbeam-deque v0.8.6
+#11 31.13    Compiling tar v0.4.46
+#11 31.30    Compiling oxish-graviola v0.2.0 (/xsh/crates/oxish-client/vendor/oxish-graviola)
+#11 31.38    Compiling h12tiny-client v0.9.0
+#11 31.48    Compiling laputa-globset v0.4.20 (registry `mycrates`)
+#11 31.52    Compiling xsh-root v0.0.1 (/xsh/crates/xsh-root)
+#11 31.59    Compiling xsh v0.0.1 (/xsh)
+#11 31.61    Compiling laputa-async-executor v0.3.0 (registry `mycrates`)
+#11 31.84    Compiling http-body-util v0.1.4
+#11 31.97    Compiling laputa-deser-derive v0.10.3 (registry `mycrates`)
+#11 32.10    Compiling rustls-pemfile v2.2.0
+#11 32.13    Compiling crossbeam-channel v0.5.15
+#11 32.30    Compiling constant_time_eq v0.4.2
+#11 32.47    Compiling fastrand v2.4.1
+#11 32.56    Compiling arrayvec v0.7.8
+#11 32.63    Compiling fallible-iterator v0.3.0
+#11 32.69    Compiling graviola-cpu v0.0.1 (/xsh/crates/graviola-cpu)
+#11 32.75    Compiling fallible-streaming-iterator v0.1.9
+#11 32.80    Compiling rawzip v0.5.2
+#11 32.81    Compiling xsh-net v0.0.1 (/xsh/crates/xsh-net)
+#11 33.28    Compiling tempfile v3.27.0
+#11 33.59    Compiling laputa-deser v0.10.3 (registry `mycrates`)
+#11 33.69    Compiling laputa-ignore v0.4.33 (registry `mycrates`)
+#11 33.74    Compiling mimalloc v0.1.52
+#11 33.75    Compiling oxish-client v0.1.0 (/xsh/crates/oxish-client)
+#11 33.95    Compiling directories v6.0.0
+#11 34.23    Compiling shake v0.1.0
+#11 34.28    Compiling sha3 v0.12.0
+#11 34.50    Compiling laputa-deser-yaml v0.10.3 (registry `mycrates`)
+#11 34.56    Compiling laputa-deser-toml v0.10.3 (registry `mycrates`)
+#11 36.08    Compiling zstd v0.13.3
+#11 36.20    Compiling xsh-codec v0.0.1 (/xsh/crates/xsh-codec)
+#11 36.31    Compiling xsh-archive v0.0.1 (/xsh/crates/xsh-archive)
+#11 36.37    Compiling laputa-deser-json v0.10.3 (registry `mycrates`)
+#11 36.48    Compiling laputa-deser-ini v0.10.3 (registry `mycrates`)
+#11 36.54    Compiling laputa-deser-value v0.10.3 (registry `mycrates`)
+#11 37.24    Compiling laputa-deser-csv v0.10.3 (registry `mycrates`)
+#11 38.02    Compiling diffy v0.5.0
+#11 38.23    Compiling sha1 v0.11.0
+#11 38.24    Compiling md-5 v0.11.0
+#11 38.43    Compiling sm3 v0.5.0
+#11 38.54    Compiling unicode-width v0.2.2
+#11 38.65    Compiling regex-lite v0.1.9 (/xsh/third_party/regex-lite)
+#11 54.32    Compiling rusqlite v0.43.0
+#11 127.5     Finished `verification` profile [optimized] target(s) in 1m 56s
+#11 DONE 127.6s
+
+#12 [7/8] COPY <<XSH /case.xsh
+#12 DONE 0.1s
+
+#13 [8/8] RUN status=0; target/verification/xsh /case.xsh > /out 2>&1 || status=$?;     cat /out; echo "xsh exit $status";     test "$status" -eq 0
+#13 0.033 err[runtime.error]: expected List[Str], found Null
+#13 0.033   /case.xsh:2:25
+#13 0.033   let values: List[Str] = opts.a
+#13 0.033                           ^^^^^^
+#13 0.033 err: type-error: expected List[Str], found Null
+#13 0.033 executable: target/verification/xsh
+#13 0.033 at /case.xsh:2:25-2:31
+#13 0.033 xsh exit 3
+#13 ERROR: process "/bin/sh -c status=0; target/verification/xsh /case.xsh > /out 2>&1 || status=$?;     cat /out; echo \"xsh exit $status\";     test \"$status\" -eq 0" did not complete successfully: exit code: 1
+------
+ > [8/8] RUN status=0; target/verification/xsh /case.xsh > /out 2>&1 || status=$?;     cat /out; echo "xsh exit $status";     test "$status" -eq 0:
+0.033 err[runtime.error]: expected List[Str], found Null
+0.033   /case.xsh:2:25
+0.033   let values: List[Str] = opts.a
+0.033                           ^^^^^^
+0.033 err: type-error: expected List[Str], found Null
+0.033 executable: target/verification/xsh
+0.033 at /case.xsh:2:25-2:31
+0.033 xsh exit 3
+------
+Dockerfile:12
+--------------------
+  11 |     XSH
+  12 | >>> RUN status=0; target/verification/xsh /case.xsh > /out 2>&1 || status=$?; \
+  13 | >>>     cat /out; echo "xsh exit $status"; \
+  14 | >>>     test "$status" -eq 0
+  15 |     
+--------------------
+ERROR: failed to build: failed to solve: process "/bin/sh -c status=0; target/verification/xsh /case.xsh > /out 2>&1 || status=$?;     cat /out; echo \"xsh exit $status\";     test \"$status\" -eq 0" did not complete successfully: exit code: 1
+exit=1

@@ -1,0 +1,24 @@
+Fast-forwarded to `d4813b7070d07c4e89024bce96be401d210db958` and pushed `campaign/bpoz-171`. The worktree is clean.
+
+- `4b07892519b469c9ef2d1ae4925ba81e8917749d` fixes raw strings in command words, including `tr` operands such as `r"\501"`.
+- `469aa8599ed41a029720fc3a3a84036b86fe39eb` adds braced Unicode regex ranges, `else if` after `if let`, inferred list queries, and `bytes.squeeze`. Its message includes `Closes BPOZ-171`.
+
+**Proof against Rust XSH `2c92eebef`**
+
+| Command | Exit | Decisive output |
+|---|---:|---|
+| `zsh .work/tmp/close171/proof.zsh build` | 0 | Debug `zxsh` and `zxsht` built |
+| `zsh .work/tmp/close171/proof.zsh sources` | 0 | `test-tr.xsh`, `tr.xsh`, and its imports checked clean |
+| `zsh .work/tmp/close171/proof.zsh paired` | 0 | 148 of 148 matched, 0 differ, 0 invalid |
+| `zsh .work/tmp/close171/z3-native.zsh` | 1 | 71 of 71 passed across the seven requested files, 31 new matches, 0 losses |
+| `zsh .work/tmp/close171/proof.zsh applets` | 0 | Echo, true, and false retained all 14 matches |
+| `(cd apps/zxsh && ../../zig build -Doptimize=ReleaseSafe --prefix ../../.work/bpoz-171-safe-build)` | 0 | ReleaseSafe `zxsh` and `zxsht` built |
+| `python3 -I scripts/zxsh-parity.py --reference "$R" --native .work/bpoz-171-safe-build/bin/zxsht --native-only core/tests/test-tr.xsh` | 1 | 15 of 15 passed, 0 unsupported, 0 differ, 0 losses |
+| `zsh .work/tmp/close171/proof.zsh self-test` | 0 | All 90 controls produced their expected verdicts |
+| `./zig build check lint` | 0 | `check: static gate passed` |
+| `(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-171-build --summary all)` | 0 | 10/10 steps succeeded, 477/477 tests passed |
+| `git push -u origin campaign/bpoz-171` | 0 | `1f189431..469aa859 campaign/bpoz-171 -> campaign/bpoz-171` |
+
+`$R` is the pinned Rust verification binary. Both passing native runs that exited 1 reported new ratchet matches. The Debug `test-tr.xsh` run hit the 120-second file watchdog after launching the applet. That remains open under **BPOZ-183**.
+
+ACCEPTANCE: met

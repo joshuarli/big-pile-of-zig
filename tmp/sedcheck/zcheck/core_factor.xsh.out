@@ -1,0 +1,15 @@
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/factor.xsh:1065:19
+    let logarithm = size.ln()
+                    ^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/factor.xsh:1172:3
+    head.ln() + low.float() * 20.723265836946414
+    ^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/factor.xsh:1184:16
+      let root = (logarithm / k.float()).exp()
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.06s (thread time by stage: discover 0.00s, load 0.00s, check 0.06s)

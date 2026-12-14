@@ -1,0 +1,15 @@
+err[zxsh.unsupported]: an operator on a typed error or Result is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/namei.xsh:321:18
+        expanded = expanded[0..index + 1] + inserted + expanded[index + 1..]
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_width` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/namei.xsh:374:57
+    let width = if byte_locale { name.byte_len() } else { tui.cell_width(name) }
+                                                          ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_width` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/namei.xsh:379:13
+      used += tui.cell_width(character)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.04s (thread time by stage: discover 0.00s, load 0.00s, check 0.04s)

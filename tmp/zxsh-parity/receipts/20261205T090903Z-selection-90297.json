@@ -1,0 +1,62 @@
+{
+ "run": "20261205T090903Z-selection-90297",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "55a62369ce3001c6d73a90a90c58666213a52171",
+  "dirty": true
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "206f796ff4d4a611ec47033b571a3c944a40d3a6a79e5a801b9f7d3774db57f0",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/z2-sweep-fix-build/bin/zxsh",
+  "sha256": "de8a9b94fa032c8eadeaf08dedf83a72b93d9702866b6f89d743fb6091cfb4f6"
+ },
+ "counts": {
+  "match": 6,
+  "differ": 0,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/json-decode",
+   "verdict": "match"
+  },
+  {
+   "id": "local/json-decode-syntax",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/12-dynamic-boundary",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/sema/invalid/unchecked-json-boundary",
+   "verdict": "match"
+  },
+  {
+   "id": "local/json-get-fallback",
+   "verdict": "match"
+  },
+  {
+   "id": "local/json-get-fallback-unchecked",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-05T09:09:04.679946+00:00"
+}

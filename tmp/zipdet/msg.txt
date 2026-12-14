@@ -1,0 +1,15 @@
+test(zxsh): pin member mtimes in the zip-extract paired case
+
+The case zipped files written at run time, and zip stores each member's
+mtime (two-second DOS buckets) plus extended-timestamp and owner extra
+fields. The runner hashes raw archive bytes, so the Rust and zxsh runs
+matched only when they landed in the same time bucket: the z5-linux
+lane's selection and the batch's umbrella gate on 73a98d89 each failed
+once on the four archive hashes while every extracted file matched.
+
+Touching the sources to a fixed time and passing -X makes the archives
+byte-identical across runs: two manual zip runs three seconds apart
+differ without the pin and match with it, and the case matched in 6 of
+6 paired runs afterwards.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

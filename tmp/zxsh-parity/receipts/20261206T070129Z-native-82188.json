@@ -1,0 +1,79 @@
+{
+ "run": "20261206T070129Z-native-82188",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "675964c599a4d4d11a786dd4faca55602acf9472",
+  "tree": "3ce9e50f9138dcda811c73f7046a9bcf43b58017",
+  "dirty": false,
+  "changes": []
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "6daeee44631b55ecb04b670e5c371998ce650a94fd3556a15ce25288ec7784cf restricted to core/tests/test-wget.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsht",
+  "sha256": "02490b5e072f7dc45c4096cd49fd29ed47b6e61ccbaeb287a019740e1b717911",
+  "origin": "supplied"
+ },
+ "counts": {
+  "files": 1,
+  "tests": 21,
+  "passed": 0,
+  "skipped": 0,
+  "unsupported": 20,
+  "differ": 1,
+  "rejected": 0,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "slow_in_reference": 0,
+  "ratchet": "held"
+ },
+ "cases": [
+  {
+   "id": "native/core/tests/test-wget.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261206T070129Z-native-82188/native__core__tests__test-wget.xsh",
+   "tests": {
+    "core/tests/test-wget.xsh::test_wget_announces_each_redirect_hop": "unsupported",
+    "core/tests/test-wget.xsh::test_wget_continue_resumes_a_partial_file": "unsupported",
+    "core/tests/test-wget.xsh::test_wget_dot_progress_rows": "unsupported",
+    "core/tests/test-wget.xsh::test_wget_download_saves_under_the_remote_name": "unsupported",
+    "core/tests/test-wget.xsh::test_wget_input_file_lists_urls": "unsupported",
+    "core/tests/test-wget.xsh::test_wget_network_failures_exit_4": "unsupported",
+    "core/tests/test-wget.xsh::test_wget_no_clobber_and_redirect_limit": "unsupported",
+    "core/tests/test-wget.xsh::test_wget_output_document_and_stdout": "unsupported",
+    "core/tests/test-wget.xsh::test_wget_post_data_follows_redirects_like_wget": "unsupported",
+    "core/tests/test-wget.xsh::test_wget_prefix_creates_the_directory": "unsupported",
+    "core/tests/test-wget.xsh::test_wget_quiet_prints_nothing_but_keeps_exit_codes": "unsupported",
+    "core/tests/test-wget.xsh::test_wget_request_options_reach_the_server": "unsupported",
+    "core/tests/test-wget.xsh::test_wget_retries_an_empty_reply_then_gives_up": "unsupported",
+    "core/tests/test-wget.xsh::test_wget_server_errors_exit_8": "unsupported",
+    "core/tests/test-wget.xsh::test_wget_server_response_and_no_verbose": "unsupported",
+    "core/tests/test-wget.xsh::test_wget_several_urls_report_totals_and_first_failure": "unsupported",
+    "core/tests/test-wget.xsh::test_wget_spider_checks_without_saving": "unsupported",
+    "core/tests/test-wget.xsh::test_wget_tls_verification": "differ",
+    "core/tests/test-wget.xsh::test_wget_unwritable_destinations": "unsupported",
+    "core/tests/test-wget.xsh::test_wget_usage_errors": "unsupported",
+    "core/tests/test-wget.xsh::test_wget_version_and_help": "unsupported"
+   },
+   "candidate_wall_seconds": 4.081896916002734
+  }
+ ],
+ "finished": "2026-12-06T07:01:34.112930+00:00"
+}

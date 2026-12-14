@@ -1,0 +1,50 @@
+{
+ "run": "20261205T071016Z-selection-26935",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "f37ac42f08365ea2d2c633869fb2aed49e1a5a9c",
+  "dirty": true
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "0f3b5e442ba59d79eb29ae30c4232ff0957f9624e085eb34acdf286faa839f50 restricted to local/json-decode,local/json-decode-syntax,local/json-get-fallback",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/z2-json-fallback-build/bin/zxsh",
+  "sha256": "78fa4d9c3f41e3d31e2fae37d9327f32244a6660eee460ce2e20999dfc14bfdc"
+ },
+ "counts": {
+  "match": 3,
+  "differ": 0,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/json-decode",
+   "verdict": "match"
+  },
+  {
+   "id": "local/json-decode-syntax",
+   "verdict": "match"
+  },
+  {
+   "id": "local/json-get-fallback",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-05T07:10:17.836513+00:00"
+}

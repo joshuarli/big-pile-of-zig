@@ -1,0 +1,6 @@
+    Finished `verification` profile [optimized] target(s) in 0.23s
+zxsh-parity: native tests at 389b6ab570f1ac8dd39645d4c909af0413895908, against recorded macOS outcomes: 10 tests in 1 files: 10 passed as recorded, 0 skipped as recorded, 0 in files refused as unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+zxsh-parity: nested reference runs: 0.00s wall time
+zxsh-parity: ratchet: 745 ids in the baseline, 0 lost, 10 new
+zxsh-parity: Z2 closing set: 0 of 859 tests and 0 of 132 files match
+zxsh-parity: qualifying run; receipt /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-echo-release/.work/tmp/zxsh-parity/receipts/20261204T003244Z-native-86145.json

@@ -1,0 +1,31 @@
+Build Summary: 9/9 steps succeeded
+install success
++- install zxsh success
+|  +- compile exe zxsh debug native success 12s MaxRSS:1G
+|     +- WriteFile sqlite3.h cached
+|     +- compile lib sqlite3 debug native cached 46ms MaxRSS:21M
+|     +- compile lib sqlite3 debug native (reused)
+|     +- options cached
+|     +- options cached
++- install zxsht success
+   +- compile exe zxsht debug native success 12s MaxRSS:1G
+      +- WriteFile sqlite3.h (reused)
+      +- compile lib sqlite3 debug native (reused)
+      +- compile lib sqlite3 debug native (reused)
+      +- options (reused)
+      +- options (reused)
+
+    Finished `verification` profile [optimized] target(s) in 0.55s
+zxsh-parity: target 2c92eebef38921a7177569b86d12e3c5a4bd7936; reference /Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh; candidate /Users/josh/repos/big-pile-of-zig/.work/z2-byte-entry-build/bin/zxsh
+ok   local/module-dynamic-byte-entry-empty
+ok   local/module-dynamic-byte-entry-call
+ok   local/module-dynamic-byte-entry-skips-call
+zxsh-parity: 3 of 3 case(s) matched; 0 differ, 0 invalid
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261205T063619Z-selection-71765.json
+focused status=0
+    Finished `verification` profile [optimized] target(s) in 0.13s
+zxsh-parity: native tests at 2c92eebef38921a7177569b86d12e3c5a4bd7936, against recorded macOS outcomes: 8 tests in 1 files: 8 passed as recorded, 0 skipped as recorded, 0 in files refused as unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+zxsh-parity: nested reference runs: 0.06s wall time
+zxsh-parity: ratchet: 1154 ids in the baseline, 0 lost, 2 new
+zxsh-parity: Z2 closing set: 8 of 867 tests and 1 of 130 files match
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261205T063620Z-native-71837.json

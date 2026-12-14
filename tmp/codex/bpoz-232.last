@@ -1,0 +1,47 @@
+BPOZ-232 report (branch campaign/bpoz-232, base 703ab4eb)
+
+Commit: ab74ef441fc7e048192ce0391c045eb226777d23 fix(zxsht): refuse a test whose nested check is partly refused (Closes BPOZ-232). Pushed to origin/campaign/bpoz-232.
+
+What changed
+- apps/zxsh/src/main_xsht.zig check(): a nested `xsht check` used to mark its preparation observation only when every failure was zxsh.unsupported. Now any rejected file that has a zxsh.unsupported diagnostic marks it. This is the rule nested script runs already use (2a91dae9).
+- apps/zxsh/parity/cases/bpoz202/check-preparation.xsh: new tests mixed_diagnostics_refused, mixed_files_refusal_last, unreadable_and_refused_files and unreadable_file. Controls now expect unsupported for mixed_files and the three refused mixes, and passed for unreadable_file. Rust passes all 14 tests. The base zxsht scores the 4 refused mixes "passed" (FAIL); the fix scores them unsupported.
+- scripts/zxsh-parity.py:
+  - check_preparation_controls now uses a shared native_case_controls helper.
+  - New self-test controls:
+    - trace-identical: match.
+    - trace-summary: a rewritten xsht trace summary is differ. With the trace comparison monkeypatched out it is match, so the control discriminates.
+    - trace-tool-missing-candidate and trace-tool-missing-reference: the run stops with exit 2 and "need the trace tool at".
+    - native-text-detail-unsupported and native-text-detail-differ: the older rule that turns a failed result whose detail contains err[zxsh.unsupported] into unsupported.
+    - preparation-descriptor-*, from the new apps/zxsh/parity/cases/bpoz232/preparation-descriptor.xsh, plus a selection row. Rust passes all 5 tests.
+- Descriptor reach, pinned by the preparation-descriptor controls:
+  - Through sh -c, a refusal is recorded (unsupported), for both a script run and xsht check.
+  - A zxsh child does not pass the descriptor on, so a zxsh grandchild's refusal leaves the test as differ, never passed.
+  - ordinary_via_grandchild passed.
+- docs/roadmap.md "Progress ratchet" documents the rule, the descriptor's reach, and three accepted limits:
+  1. A refusal never consults Rust's exit status: unsupported, not differ. It never counts as a pass, and the frontier keeps the label.
+  2. The native comparison checks codes and primary locations, not message text or span ends. Wording is compared only in paired cases with --diagnostics exact.
+  3. Only nested script runs are replayed against Rust. A fully prepared nested xsht check is trusted to the test's own assertions. This covers the "captured_differences does not replay nested checks" point.
+
+Proof (all run alone)
+- cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-232-build -> exit 0
+- cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-232-build --summary all -> exit 0, "Build Summary: 12/12 steps succeeded; 483/483 tests passed"
+- ./zig build check lint -> exit 0
+- python3 -I scripts/zxsh-parity.py --self-test --reference <rust xsh> --native .work/bpoz-232-build/bin/zxsht -> exit 0, "all 131 controls produced their expected verdicts" (was 111)
+- python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-232-build/bin/zxsh --reference <rust xsh> --case local/bpoz202/check-preparation --diagnostics exact -> "1 of 1 case(s) matched"; the same for local/bpoz232/preparation-descriptor
+- Rust xsht test: check-preparation.xsh "14 passed; 0 failed"; preparation-descriptor.xsh "5 passed; 0 failed"
+- --native-only on all 69 Rust files that use nested xsht check, with the base and the fixed zxsht: identical except checker-records.xsh (20 -> 15 passed) and checker-results.xsh (14 -> 13 passed). 0 differ, 0 rejected and 0 lost in every run.
+
+Native ids leaving passing.txt: none. No id from the 69 files is in passing.txt. Six ids move from passed to unsupported; they would have been new ratchet entries:
+  tests/xsh/checker-records.xsh::test_checker_handles_ergonomic_sugar_pass_forms
+  tests/xsh/checker-records.xsh::test_checker_record_spread_rejects_a_field_a_joined_branch_replaces
+  tests/xsh/checker-records.xsh::test_checker_record_spread_rejects_a_field_a_later_spread_replaces
+  tests/xsh/checker-records.xsh::test_checker_record_spread_rejects_a_field_a_wider_argument_replaces
+  tests/xsh/checker-records.xsh::test_checker_record_spread_rejects_a_pure_field_a_proc_replaces
+  tests/xsh/checker-results.xsh::test_checker_accepts_narrow_function_tail_values
+
+Left open
+- passing.txt and frontier.tsv were not regenerated; the integrator runs the full gate.
+- Refusals in a zxsh grandchild are not propagated. This is a recorded limit and scores differ.
+- Nested xsht check stderr is not replayed against Rust. This is a recorded limit.
+
+ACCEPTANCE: met

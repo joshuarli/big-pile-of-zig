@@ -1,0 +1,25 @@
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/fat_geometry.xsh:161:13
+    Ok({bits: layout.bits as UInt, sector_size: layout.sector as UInt, cluster_size: cluster_bytes(layout) as UInt, clusters: layout.clusters as UInt, label, …
+              ^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/fat_geometry.xsh:161:47
+    Ok({bits: layout.bits as UInt, sector_size: layout.sector as UInt, cluster_size: cluster_bytes(layout) as UInt, clusters: layout.clusters as UInt, label, …
+                                                ^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/fat_geometry.xsh:161:84
+  …its as UInt, sector_size: layout.sector as UInt, cluster_size: cluster_bytes(layout) as UInt, clusters: layout.clusters as UInt, label, serial: number(boot,…
+                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/fat_geometry.xsh:161:125
+  …r as UInt, cluster_size: cluster_bytes(layout) as UInt, clusters: layout.clusters as UInt, label, serial: number(boot, if layout.bits == 32 { 67 } else { 39…
+                                                                     ^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/fat_geometry.xsh:161:165
+  …r_size: cluster_bytes(layout) as UInt, clusters: layout.clusters as UInt, label, serial: number(boot, if layout.bits == 32 { 67 } else { 39 }, 4)? as UInt})
+                                                                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)

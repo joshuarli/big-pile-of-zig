@@ -1,0 +1,193 @@
+BPOZ-288 lane report (branch campaign/bpoz-288, base 0bf96dd3)
+
+COMMITS (oldest last)
+394a81c5 feat(zxsh): add Bytes.strings
+28816253 feat(zxsh): accept a positional mode on Path.write
+8e226a93 feat(zxsh): add FsRoot read_bytes, mkdir, symlink and readlink
+e83465b0 feat(zxsh): add Path.hardlink
+de656d7b fix(zxsh): support Map.is_empty and match constructor argument checks
+2dfe5c9d feat(zxsh): add Path.components and Bytes.compare
+6c0a3b98 feat(zxsh): add remove_dir, unlink, touch and relative_to on Path and Float sqrt
+75a421aa feat(zxsh): match byte literals and target-typed variant alternatives
+c29bf0c9 fix(zxsh): report payload and multi-line legacy enums and refuse their lint fixes
+be6c898f feat(zxsh): support the enumerate stage and the for index form
+All pushed to origin/campaign/bpoz-288. Every message ends "Refs BPOZ-288".
+
+WHAT CHANGED
+- for i, x in src and the enumerate stage (be6c898f)
+- legacy payload and multi-line enum declarations are reported, and the lint fixes for them are refused; xsht check --annotate is refused (c29bf0c9)
+- byte-literal match arms, and target-typed variant alternatives (75a421aa)
+- Path.remove_dir, unlink, touch, relative_to and Float.sqrt. Binding a stream with `if let` is now refused as unsupported; it used to fail verification internally (6c0a3b98)
+- Path.components and Bytes.compare (2dfe5c9d)
+- Map.is_empty. Positional constructor overlap now treats these pairs as able to swap: Str/Path/RelPath, Int/UInt, Map/Map and Set/Set. "positional constructor arguments must come before named ones" (de656d7b)
+- Path.hardlink(at:) (e83465b0)
+- FsRoot.read_bytes, mkdir, symlink and readlink. A RelPath argument is widened to Path in host calls. Every mislabeled positional argument is reported (8e226a93)
+- Path.write(data, mode) with a positional mode. A path write passed to test.error_kind keeps its Result (28816253)
+- Bytes.strings(min_len) (394a81c5)
+
+PROOFS (final state, build 394a81c5)
+- Build: `cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-288-build` exit 0.
+- App tests: `cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-288-build --summary all` exit 0, 531/531 passed. Run once per slice, last on 394a81c5.
+- `./zig build check lint`: exit 0 on every committed slice. One run failed on the Linux cross-compile because std.c.fstatat was used; that was fixed before 8e226a93 was committed.
+- Paired cases: 53 cases under apps/zxsh/parity/cases/bpoz288/, each with a row in selection.tsv. Each one was run as `python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-288-build/bin/zxsh --case local/bpoz288-<name> --diagnostics exact`, exit 0, "1 of 1 case(s) matched". The 18 cases added since the last summary all matched.
+- Native consumer runs: `python3 -I scripts/zxsh-parity.py --native .work/bpoz-288-build/bin/zxsht --native-only <file>`, one file per run.
+  - Before: every one of the 66 files was refused, with 0 ids in passing.txt.
+  - After, on the 65 files other than gnu-cut: 949 tests; 139 passed as recorded, 8 skipped as recorded, 802 unsupported. 0 differ, 0 rejected, 0 missing, 0 extra, 0 spurious, and 0 ids lost on every file.
+  - gnu-cut: 15 tests in a rejected file. The candidate takes 120-129 s against 20.8 s for the reference, because zxsht runs tests sequentially (BPOZ-183). Recorded, not fixed.
+- Extra ratchet check: 67 files from passing.txt that use is_empty, mkdir or record types were run with --native-only. 0 differ, 0 lost.
+
+PER FILE (after)
+  core/tests/test-arp.xsh: 0 passed, 0 skipped, 6 unsupported of 6
+  core/tests/test-bb-cmp.xsh: 1 passed, 0 skipped, 0 unsupported of 1
+  core/tests/test-bb-comm.xsh: 8 passed, 0 skipped, 0 unsupported of 8
+  core/tests/test-bb-cut.xsh: 27 passed, 0 skipped, 0 unsupported of 27
+  core/tests/test-bb-rmdir.xsh: 0 passed, 0 skipped, 1 unsupported of 1
+  core/tests/test-btop-input.xsh: 8 passed, 0 skipped, 0 unsupported of 8
+  core/tests/test-comm.xsh: 7 passed, 0 skipped, 0 unsupported of 7
+  core/tests/test-cpio.xsh: 0 passed, 0 skipped, 24 unsupported of 24
+  core/tests/test-cut.xsh: 14 passed, 1 skipped, 0 unsupported of 15
+  core/tests/test-dig.xsh: 0 passed, 0 skipped, 4 unsupported of 4
+  core/tests/test-fmt.xsh: 8 passed, 1 skipped, 0 unsupported of 9
+  core/tests/test-gnu-du.xsh: 0 passed, 0 skipped, 23 unsupported of 23
+  core/tests/test-gnu-fmt.xsh: 3 passed, 0 skipped, 0 unsupported of 3
+  core/tests/test-gnu-mkdir.xsh: 0 passed, 0 skipped, 8 unsupported of 8
+  core/tests/test-gnu-truncate.xsh: 9 passed, 0 skipped, 0 unsupported of 9
+  core/tests/test-grep.xsh: 0 passed, 0 skipped, 33 unsupported of 33
+  core/tests/test-ifconfig.xsh: 0 passed, 0 skipped, 11 unsupported of 11
+  core/tests/test-ip.xsh: 0 passed, 0 skipped, 6 unsupported of 6
+  core/tests/test-nc.xsh: 0 passed, 0 skipped, 27 unsupported of 27
+  core/tests/test-nslookup.xsh: 0 passed, 0 skipped, 2 unsupported of 2
+  core/tests/test-rm.xsh: 0 passed, 0 skipped, 20 unsupported of 20
+  core/tests/test-rmdir.xsh: 0 passed, 0 skipped, 6 unsupported of 6
+  core/tests/test-route.xsh: 0 passed, 0 skipped, 8 unsupported of 8
+  core/tests/test-strings.xsh: 1 passed, 0 skipped, 0 unsupported of 1
+  core/tests/test-sys-ipc.xsh: 0 passed, 0 skipped, 6 unsupported of 6
+  core/tests/test-truncate.xsh: 6 passed, 2 skipped, 0 unsupported of 8
+  core/tests/test-tui-browser.xsh: 7 passed, 0 skipped, 0 unsupported of 7
+  core/tests/test-tui-input.xsh: 9 passed, 0 skipped, 0 unsupported of 9
+  core/tests/test-unlink.xsh: 5 passed, 2 skipped, 0 unsupported of 7
+  core/tests/test-uu-cp-2.xsh: 0 passed, 0 skipped, 80 unsupported of 80
+  core/tests/test-uu-csplit-1.xsh: 0 passed, 0 skipped, 80 unsupported of 80
+  core/tests/test-uu-ln.xsh: 0 passed, 0 skipped, 56 unsupported of 56
+  core/tests/test-uu-mktemp.xsh: 0 passed, 0 skipped, 46 unsupported of 46
+  core/tests/test-uu-rmdir.xsh: 0 passed, 0 skipped, 15 unsupported of 15
+  core/tests/test-uu-unlink.xsh: 6 passed, 1 skipped, 0 unsupported of 7
+  core/tests/test-wc.xsh: 0 passed, 0 skipped, 23 unsupported of 23
+  showcase/tests/test-bytes-inspect.xsh: 0 passed, 0 skipped, 1 unsupported of 1
+  showcase/tests/test-file-report.xsh: 0 passed, 0 skipped, 1 unsupported of 1
+  showcase/tests/test-hyperfine.xsh: 1 passed, 0 skipped, 0 unsupported of 1
+  showcase/tests/test-music-convert.xsh: 1 passed, 0 skipped, 0 unsupported of 1
+  showcase/tests/test-tokei.xsh: 0 passed, 0 skipped, 5 unsupported of 5
+  showcase/tests/test-webp-dir.xsh: 0 passed, 0 skipped, 2 unsupported of 2
+  tests/xsh/bounded-types.xsh: 0 passed, 0 skipped, 15 unsupported of 15
+  tests/xsh/checker-modules.xsh: 0 passed, 0 skipped, 25 unsupported of 25
+  tests/xsh/error-families.xsh: 0 passed, 0 skipped, 26 unsupported of 26
+  tests/xsh/for-index.xsh: 0 passed, 0 skipped, 10 unsupported of 10
+  tests/xsh/imported-enum-diagnostics.xsh: 1 passed, 0 skipped, 1 unsupported of 2
+  tests/xsh/inferred-require.xsh: 0 passed, 0 skipped, 11 unsupported of 11
+  tests/xsh/match-else.xsh: 0 passed, 0 skipped, 11 unsupported of 11
+  tests/xsh/nominal-types.xsh: 0 passed, 0 skipped, 9 unsupported of 9
+  tests/xsh/opaque-any.xsh: 0 passed, 0 skipped, 9 unsupported of 9
+  tests/xsh/operand-order-resume-oracles.xsh: 4 passed, 0 skipped, 0 unsupported of 4
+  tests/xsh/optional-binding.xsh: 0 passed, 0 skipped, 15 unsupported of 15
+  tests/xsh/pattern-tests.xsh: 0 passed, 0 skipped, 26 unsupported of 26
+  tests/xsh/record-constructors.xsh: 5 passed, 0 skipped, 7 unsupported of 12
+  tests/xsh/stdlib/fs_root_methods.xsh: 0 passed, 0 skipped, 23 unsupported of 23
+  tests/xsh/stdlib/fs_root_readlink_result.xsh: 1 passed, 0 skipped, 0 unsupported of 1
+  tests/xsh/stdlib/fs_root_symlink_labels.xsh: 1 passed, 0 skipped, 2 unsupported of 3
+  tests/xsh/stdlib/fs_virtual_bytes.xsh: 0 passed, 1 skipped, 0 unsupported of 1
+  tests/xsh/stdlib/fs_write_mode.xsh: 4 passed, 0 skipped, 1 unsupported of 5
+  tests/xsh/stdlib/linux_net.xsh: 0 passed, 0 skipped, 26 unsupported of 26
+  tests/xsh/stdlib/process.xsh: 0 passed, 0 skipped, 36 unsupported of 36
+  tests/xsh/stdlib/unix.xsh: 0 passed, 0 skipped, 22 unsupported of 22
+  tests/xsh/tooling-lint-migrations.xsh: 2 passed, 0 skipped, 12 unsupported of 14
+  tests/xsh/typed-map-keys.xsh: 0 passed, 0 skipped, 21 unsupported of 21
+  core/tests/test-gnu-cut.xsh: 15 in rejected file (candidate exceeds the 120 s native limit; BPOZ-183)
+
+LEFT OPEN (file: remaining refusal labels with counts; owner)
+  core/tests/test-arp.xsh: 1 `bytes.pack_be`; 5 `bytes.unpack_le`; 1 `linux.net_constants`; 1 `linux.netlink_open`; 1 `linux.netlink_request`; 3 `linux.network_dump`; 1 `linux.run_in_namespaces` with named arguments
+  core/tests/test-bb-rmdir.xsh: 1 binding a stream with `if let`
+  core/tests/test-cpio.xsh: 3 an operator on a typed err"…
+  core/tests/test-dig.xsh: 2 `match`
+  core/tests/test-gnu-du.xsh: 3 `test.skip`; 3 `unix.id`
+  core/tests/test-gnu-mkdir.xsh: 8 `fs.umask`; 8 an open argument to a nullable parameter
+  core/tests/test-grep.xsh: 1 this method
+  core/tests/test-ifconfig.xsh: 1 `bytes.pack_be`; 5 `bytes.unpack_le`; 1 `linux.net_constants`; 1 `linux.netlink_open`; 1 `linux.netlink_request`; 3 `linux.network_dump`; 1 `linux.run_in_namespaces` with named arguments; 4 a record field of this type
+  core/tests/test-ip.xsh: 1 `bytes.pack_be`; 7 `bytes.pack_le`; 7 `bytes.unpack_le`; 9 `linux.net_constants`; 2 `linux.netlink_open`; 1 `linux.netlink_request`; 1 `linux.netlink_route_request`; 4 `linux.network_dump`; 2 `linux.run_in_namespaces` with named arguments; 1 `test.linux_fake`; 1 a non-scalar error field; 2 a value conditional with no completing branch; 5 this type
+  core/tests/test-nc.xsh: 1 `match`
+  core/tests/test-nslookup.xsh: 2 `match`
+  core/tests/test-rm.xsh: 3 `test.skip`; 3 `unix.id`
+  core/tests/test-rmdir.xsh: 3 binding a stream with `if let`
+  core/tests/test-route.xsh: 1 `bytes.pack_be`; 5 `bytes.unpack_le`; 1 `linux.net_constants`; 1 `linux.netlink_open`; 1 `linux.netlink_request`; 3 `linux.network_dump`; 1 `linux.run_in_namespaces` with named arguments
+  core/tests/test-sys-ipc.xsh: 4 this `if let` pattern
+  core/tests/test-uu-cp-2.xsh: 1 `match`
+  core/tests/test-uu-csplit-1.xsh: 1 `applet.current_euid`; 3 `test.skip`; 74 this method
+  core/tests/test-uu-ln.xsh: 3 `test.skip`
+  core/tests/test-uu-mktemp.xsh: 3 `test.skip`; 2 this method
+  core/tests/test-uu-rmdir.xsh: 14 binding a stream with `if let`; 7 binding a stream with `if let`
+  core/tests/test-wc.xsh: 1 this method
+  showcase/tests/test-bytes-inspect.xsh: (refusal is in a nested script; see note)
+  showcase/tests/test-file-report.xsh: (refusal is in a nested script; see note)
+  showcase/tests/test-tokei.xsh: 1 `unix.id`
+  showcase/tests/test-webp-dir.xsh: (refusal is in a nested script; see note)
+  tests/xsh/bounded-types.xsh: 3 the `as` operator; 4 validated types
+  tests/xsh/checker-modules.xsh: 1 this method
+  tests/xsh/error-families.xsh: 2 this error constructor
+  tests/xsh/for-index.xsh: 1 `range`
+  tests/xsh/imported-enum-diagnostics.xsh: 2 this `is` pattern
+  tests/xsh/inferred-require.xsh: 1 this list pattern binding
+  tests/xsh/match-else.xsh: 1 `match`
+  tests/xsh/nominal-types.xsh: 1 `match`
+  tests/xsh/opaque-any.xsh: 1 this `if let` pattern
+  tests/xsh/optional-binding.xsh: 2 this `if let` pattern
+  tests/xsh/pattern-tests.xsh: 11 this `is` pattern
+  tests/xsh/record-constructors.xsh: 2 more positional arguments than fields; 5 this field default; 1 this schema argument
+  tests/xsh/stdlib/fs_root_methods.xsh: 2 `?` on this expression; 3 `fs.root_install_file_sha256`; 1 `fs.root_install_file_sha256` with named arguments; 1 `fs.root_install_file`; 1 `fs.tempdir_in`; 2 `hash.sha256`; 1 `test.run_xsht_trace`; 2 pipeline count on this input; 45 this FsRoot method; 1 this method
+  tests/xsh/stdlib/fs_root_symlink_labels.xsh: 1 `?` on this expression; 1 named argument spreads
+  tests/xsh/stdlib/linux_net.xsh: 1 `==` on an inferred type; 1 `bytes.pack_be`; 19 `bytes.pack_le`; 21 `bytes.unpack_le`; 5 `linux.accept`; 1 `linux.accept` with named arguments; 13 `linux.bind`; 7 `linux.connect`; 4 `linux.genl_family_id`; 2 `linux.getpeername`; 13 `linux.getsockname`; 4 `linux.getsockopt_bytes`; 5 `linux.getsockopt_int`; 14 `linux.ioctl`; 6 `linux.listen`; 34 `linux.net_constants`; 11 `linux.netlink_open`; 13 `linux.netlink_request`; 4 `linux.netlink_route_request`; 6 `linux.network_dump`; 3 `linux.open_files`; 17 `linux.recvfrom`; 7 `linux.sendto`; 3 `linux.set_socket_timeout`; 1 `linux.setsockopt_bytes`; 6 `linux.setsockopt_int`; 2 `linux.shutdown`; 22 `linux.socket`; 2 `Regex.find`; 1 `test.skip`; 1 a non-scalar error field; 2 a value conditional with no completing branch; 2 this match subject; 8 this type
+  tests/xsh/stdlib/process.xsh: 2 `match`
+  tests/xsh/stdlib/unix.xsh: 1 `match`
+  tests/xsh/tooling-lint-migrations.xsh: (refusal is in a nested script; see note)
+  tests/xsh/typed-map-keys.xsh: 4 this constant form
+
+NOTE ON NESTED-SCRIPT REFUSALS
+- test-file-report and test-bytes-inspect run their scripts through a nested xsh. The refusal there is sha256().hex() and the Digest type, owned by BPOZ-297.
+- test-webp-dir: `match try run.capture`. This is a `match` form and belongs to this ticket.
+- test-cpio: "an operator on a typed error" (3 uses). No owning ticket was found in TODO.md, so it is unowned.
+- test-ifconfig and test-ip: "a record field of this type", "this type", "a non-scalar error field" and "a value conditional with no completing branch" ride with the linux surface (BPOZ-300). Where they are type forms, they are this ticket's.
+
+OWNERS FOR THE REMAINING LABELS
+- test.skip: BPOZ-284 lane. It is merged on main but not in this base.
+- unix.id: BPOZ-293.
+- fs.umask, fs.tempdir_in, fs.mknod, fs.root_install_file*: BPOZ-294.
+- bytes.pack_be/pack_le/unpack_le: BPOZ-295.
+- hash.sha256, sha1().hex() and Digest: BPOZ-297. This covers grep, file-report and bytes-inspect.
+- applet.current_euid: BPOZ-299.
+- linux.* and test.linux_fake: BPOZ-300. This covers arp, ifconfig, ip, route, linux_net and nc.
+- unix.set_hostname: BPOZ-293.
+- pipeline count: BPOZ-286.
+- an open argument to a nullable parameter, and named argument spreads: BPOZ-289.
+- this error constructor: BPOZ-184.
+- gnu-cut timeout: BPOZ-183.
+- Still this ticket's, not done:
+  - `match` forms in nc, uu-cp-2, match-else, nominal-types, process, unix, dig and nslookup. Several also need other lanes' modules, for example linux.connect, fs.mknod and unix.set_hostname.
+  - this `if let` pattern: sys-ipc, opaque-any, optional-binding.
+  - this `is` pattern: imported-enum-diagnostics, pattern-tests.
+  - this list pattern binding: inferred-require.
+  - this constant form: typed-map-keys.
+  - validated types and the `as` operator: bounded-types.
+  - `range` as a value: for-index.
+  - this FsRoot method beyond the four added: glob (uu-csplit-1, 74 uses; uu-mktemp, 2), write_atomic, children and filesystem_stats (fs_root_methods, 45).
+  - Record constructor gaps: "more positional arguments than fields", "this field default" and "this schema argument" (record-constructors, in nested scripts).
+  - Binding a stream with `if let`: rmdir, bb-rmdir, uu-rmdir. This is a new refusal label from 6c0a3b98; before it, the construct failed verification.
+  - Path.write_lines: wc and checker-modules. It matches Rust in the probe, but enabling it turns checker-modules into 7 differing tests and wc into 1. Those are separate checker gaps, so it stays refused.
+
+REFERENCE DIFFERENCES SEEN BUT NOT FIXED (pre-existing, outside these files' outcomes)
+- Rust lists missing constructor fields alphabetically; zxsh lists them in schema order.
+- `let r = p.write("x")` is Result[Unit] in Rust but Unit in zxsh.
+- A path write in a proc without the error effect gets an extra "path operation requires the `error` effect" in zxsh.
+- For a Path.write with a mode argument of the wrong type, Rust's overload diagnostics are not reproduced; zxsh refuses it as unsupported.
+- cpio direct runs hit a "list index" runtime error at test-cpio.xsh:452. The native runner still reports those tests as unsupported.
+
+ACCEPTANCE: not met
+The 66 files still carry refusals for this ticket's labels: match forms, if-let, is and list patterns, constant forms, validated types and `as`, and FsRoot glob. They also carry refusals owned by other tickets, listed above. No consumer test differs, is spurious or is newly rejected, and no passing.txt id is lost.

@@ -1,0 +1,46 @@
+BPOZ-252 follow-up report (branch campaign/bpoz-252, pushed; head 8c7cba90)
+
+Scope from the coordinator: the four unowned items in core/tar.xsh. Goal: `zxsht check core/tar.xsh` is clean and core/tests/test-tar.xsh passes 10 of 10 once the archive adapters are present.
+
+Commits since f6ebf39d, each run with app tests and ./zig build check lint (exit 0) before it was made:
+- 40041a25 fix(zxsh): join a family error return with a Result completion (tar.xsh 624/638, the false "inferred types disagree")
+- 23ebce7f feat(zxsh): set file times through fs.set_times (tar.xsh 479, 515)
+- 011f41e0 feat(zxsh): add Str.parse_int_decimal and the .collect() method (tar.xsh 135, 708, 579)
+- 520981e6 feat(zxsh): add time.to_calendar (tar.xsh 371; BPOZ-253 covered only time.seconds and time.measure)
+- a0f20b9f Merge branch 'main' into campaign/bpoz-252. This is the single authorized merge, done after main showed 09ed0a12 "Merge tar applet and archive test constructs (BPOZ-252)". Conflicts were in check.zig, host.zig, lower.zig and selection.tsv, and I kept both sides. Main already had Arg.optional_int, so the copy I had added was dropped. Main's archive_list .collect() special case stays, ahead of the general .collect() route.
+- 8c7cba90 fix(zxsh): type a Result match by its completing arm when one diverges. The merge exposed this in tar.xsh read_names: an Err arm that exits made the match poison with no diagnostic, and the program then failed verification.
+All commits say "Refs BPOZ-252".
+
+Paired proofs: new cases under apps/zxsh/parity/cases/bpoz252/, each matched against Rust 2c92eebef. Diagnostic cases ran with --diagnostics exact.
+- inferred-proc-family-error-and-result-tail
+- fs-set-times, fs-set-times-diagnostics
+- str-parse-int-decimal
+- collect-method
+- time-to-calendar, time-to-calendar-diagnostics
+- result-match-diverging-arm
+After the merge, all 68 bpoz242/243/244/251/252/253 cases in selection.tsv match (68/68). App tests: 513/513. check lint: exit 0.
+
+Goal checks:
+- zxsht check core/tar.xsh (the Rust checkout's copy): exit 0, no diagnostics.
+- Native-only core/tests/test-tar.xsh: 10 of 10 passed as recorded (it was 0/10 unsupported). Ratchet: 0 lost, 0 new.
+
+Other native files (not in this follow-up's scope):
+- tests/xsh/stdlib/archive.xsh: 0/17, all unsupported. The blocker is archive.extract (BPOZ-105) at 25, 28, 31, 37 and 60. Line 31 also has "this match subject" for `archive.extract(...) is Err(.Collision {..})`.
+- showcase/tests/test-archive-unpack.xsh: 4 unsupported and 1 differ (test_archive_unpack_cancellation_during_compression_cleans_staging). The test file now compiles, but the showcase/archive-unpack.xsh child it spawns is still refused, so that test differs. Refusals in showcase/archive-unpack.xsh, none of them owned:
+  - 30 pending.mkdir(parents: false), "this method"
+  - 88 Path.with_ext, "this method"
+  - 108 `let format: archive.Format = if is_zip { .Zip } else { .Tar }`: inferred-variant in both branches, plus "a value conditional with no completing branch"
+  - 126 archive.extract (BPOZ-105)
+
+Rules and limits:
+- The new .collect() method behaves like |> collect, as in Rust: it collects streams, lists and pipelines. A module receiver (mod.collect()) still goes through the module call.
+- parse_int_decimal reuses the str_parse_int IR op with operand c = ir.parse_decimal. The verifier rejects any other mode.
+- fs.set_times follows Rust prims.rs: at most one source per time, nsec needs sec and must lie in [0, 1e9), an absent time is UTIME_OMIT, and symlinks are not followed by default.
+- The family-error join: an inferred proc that mixes Err(Family.X) with a plain Result completion infers Result[T] with the generic Error, as Rust does. A mix with Str failures keeps its existing diagnostic.
+
+Side observations, unchanged:
+- Rust reports some missing required module parameters as check.named-arg (for example fs.stat(follow_symlinks: true) and fs.set_times(mtime_ns: 1)); zxsh reports check.arity. This is pre-existing and was left out of the fs-set-times diagnostics case.
+- A record type annotation in a parameter (`pure f(c: {day: Int, ...})`): zxsh adds a parse.expected-ident diagnostic that Rust does not.
+- Earlier notes still stand: the check.standard-module-shadow span, the missing check.positional-error-arguments, and Err(.Nope {...}) with an unknown target-typed variant.
+
+ACCEPTANCE: met (for the follow-up scope: zxsht check core/tar.xsh is clean and core/tests/test-tar.xsh passes 10 of 10. archive.xsh and archive-unpack still wait on archive.extract and the unowned showcase constructs above.)

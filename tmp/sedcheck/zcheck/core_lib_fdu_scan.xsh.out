@@ -1,0 +1,130 @@
+err[zxsh.unsupported]: `tui.safe_single_line` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:65:36
+    tui.cell_right_pad(tui.cell_clip(tui.safe_single_line(value), width), width)
+                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_clip` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:65:22
+    tui.cell_right_pad(tui.cell_clip(tui.safe_single_line(value), width), width)
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_right_pad` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:65:3
+    tui.cell_right_pad(tui.cell_clip(tui.safe_single_line(value), width), width)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_slice` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:206:24
+      tui.cell_right_pad(tui.cell_slice(surface.lines[y], area.x, area.width), area.width)
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_right_pad` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:206:5
+      tui.cell_right_pad(tui.cell_slice(surface.lines[y], area.x, area.width), area.width)
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.safe_single_line` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:257:27
+      if index > 0 { row += tui.safe_single_line(separator) }
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.safe_single_line` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:268:45
+    tui.cell_right_pad(marker + tui.cell_clip(tui.safe_single_line(value), width - 2), width)
+                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_clip` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:268:31
+    tui.cell_right_pad(marker + tui.cell_clip(tui.safe_single_line(value), width - 2), width)
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_right_pad` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:268:3
+    tui.cell_right_pad(marker + tui.cell_clip(tui.safe_single_line(value), width - 2), width)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.safe_single_line` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:287:14
+    let safe = tui.safe_single_line(value)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_slice` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:290:17
+    let visible = tui.cell_slice(safe, start, width)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_slice` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:292:16
+    let before = tui.cell_slice(visible, 0, cursor_at)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_slice` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:293:15
+    let after = tui.cell_slice(visible, cursor_at + 1, width - cursor_at - 1)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_right_pad` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:294:3
+    tui.cell_right_pad(before + "_" + after, width)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.safe_single_line` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:355:14
+    let safe = tui.safe_single_line(text)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_width` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:368:20
+        let before = tui.cell_width(glyph)
+                     ^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_width` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:369:19
+        let after = tui.cell_width(glyph + character)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_width` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:370:10
+        if tui.cell_width(character) == 0 or after <= before {
+           ^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_width` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:460:20
+    return text when tui.cell_width(text) <= maximum
+                     ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_width` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:465:16
+      break when tui.cell_width(candidate) > maximum - 1
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_width` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:473:20
+    return text when tui.cell_width(text) <= maximum
+                     ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_width` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:481:17
+      let width = tui.cell_width(clusters[index])
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_width` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:491:14
+    let used = tui.cell_width(text)
+               ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_width` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:566:3
+    tui.cell_width(text)
+    ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_width` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:623:25
+        let glyph_width = tui.cell_width(glyph)
+                          ^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `fs.scan` with named arguments is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/fdu_scan.xsh:31:17
+    let entries = fs.scan(root, exclude: excludes)?
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.04s (thread time by stage: discover 0.00s, load 0.00s, check 0.04s)

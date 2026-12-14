@@ -1,0 +1,33 @@
+BPOZ-222 lane report (after the merge with the integration head)
+
+Commits on campaign/bpoz-222, pushed (origin = eea94850):
+- 9624e2ae fix(zxsh): apply run operands when spawning children. This is the ticket work; its body ends "Closes BPOZ-222".
+- eea94850 Merge the integration head into the spawn operand lane. It merges 8a86bfce, with conflicts in check.zig and eval.zig, and its body ends "Refs BPOZ-222".
+
+How the conflicts were resolved (both sides' behavior is kept):
+- check.zig: a spawned --accept still counts as a status run, so HEAD's condition "propagation == .status or self.command_spawned" stays. The body is main's checkRunFailure call plus the requireEffect guarded by retry and recovery (BPOZ-228).
+- eval.zig launchHandle: the handle is wrapped in its success value before input is written, and ownHost then registers it with the block scope (BPOZ-223). The Bytes input pump and the spawnInputFailure path from 9624e2ae are kept, and that path releases the wrapped value.
+- eval.zig acceptedExitCodes: I took main's version, which reports runtime_error accept-policy errors. run and spawn both call it, and HEAD's spawnAcceptCodes wrapper is gone. Before the merge, a run accept failure used the .process error kind; it now gets main's runtime_error kind.
+- eval.zig spawnChild: the merge left a compile error, because BPOZ-225 turned resolveExec into a method with an executable cache. The call now uses self.resolveExec.
+- The ratchet files passing.txt and frontier.tsv show no difference from main.
+
+Proof (env: PATH=$HOME/.local/bin first, ZIG_LOCAL_CACHE_DIR=/Users/josh/repos/big-pile-of-zig/.zig-cache, TMPDIR=worktree .work/tmp):
+- cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-222-build -> exit 0
+- python3 -I scripts/zxsh-parity.py --diagnostics exact --candidate .work/bpoz-222-build/bin/zxsh, one --case per row of each lane:
+  - local/bpoz222-* -> "43 of 43 case(s) matched; 0 differ, 0 invalid"
+  - local/bpoz223-* -> "27 of 27 matched"
+  - local/bpoz225-* -> "16 of 16 matched"
+  - local/bpoz228-* -> "34 of 34 matched"
+- Review witnesses through the reviewer's runner (copied to .work/tmp/r2/pair.py): zxsh and Rust xsh are identical on spawn-overlay (underlay), spawn-redirect (true, log=hello), spawn-accept (7), n-spawn-cpumax (hi), n-spawn-status-redirect (true, log=hello), n-env-spawn and n-spawn-stdin.
+- cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-222-build --summary all -> "test success", "run test 483 pass (483 total)"
+- ./zig build check lint -> exit 0
+- python3 -I scripts/zxsh-parity.py --self-test -> "all 105 controls produced their expected verdicts"
+- python3 -I scripts/zxsh-parity.py --native .work/bpoz-222-build/bin/zxsht --native-only tests/xsh/stdlib/process.xsh --native-only tests/xsh/run-cpumax.xsh -> exit 0, "38 tests in 2 files ... 38 unsupported, 0 differ", "ratchet: 1206 ids in the baseline, 0 lost, 0 new"
+- git push -u origin campaign/bpoz-222 -> 9624e2ae..eea94850
+
+Left open (none of these blocks the ticket):
+- A repeated run option is refused with zxsh.unsupported; Rust reports parse.run-option. This is the shared run-option parser, so it affects run in general, not just spawn.
+- spawn run ... $? is refused with zxsh.unsupported; Rust exits 0.
+- The native files listed in 9624e2ae's commit body are still blocked on other tickets.
+
+ACCEPTANCE: met

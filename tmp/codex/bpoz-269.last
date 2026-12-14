@@ -1,0 +1,38 @@
+BPOZ-269 lane (branch campaign/bpoz-269, base b5cc9bc8, pushed to origin)
+
+Commits:
+- b9c8bca8 perf(zxsh): sort record fields in n log n when interning a record type (Refs BPOZ-269)
+- 842ecb52 chore(zxsh): record that checker-boundaries.xsh runs in about 2 s (empty, Closes BPOZ-269; the fix commit said Refs and amending is not allowed)
+
+Cause: the time was not in the type size limit from 80662033. Per-test runs (--exact-id) put 58.3 s of the file's ~60 s in wide_type_size_boundary_checks_and_rejects, which type-checks records of 65535 and 65536 fields. The reduced script (type Wide = {f0: Int, ..., f65534: Int} plus pure id(a: Wide, b: Wide) -> Int { 0 }, via zxsht check) took 29 s and scaled quadratically (8192 fields 0.33 s, 16384 4.9 s, 32768 14.9 s). A macOS sample profile showed nearly all on-CPU time in std.sort.insertion called from types.Table.record (apps/zxsh/src/types.zig), which sorts a record's fields by name before interning: O(n^2) comparisons and swaps. descriptorSize (the size limit) sums each field's stored size once and is linear.
+
+Fix: Table.record uses std.mem.sort (stable, like insertion sort), so field order and duplicate-field detection are unchanged. Table gains a field_comparisons counter that the sort's lessThan increments. The size limit and its diagnostics are untouched.
+
+Unit test (apps/zxsh/src/tests.zig): "a wide record type sorts its fields in n log n comparisons" interns a record of max_type_size - 1 = 65535 fields named f0..f65534, checks it is within the size limit, that field_comparisons <= 20 * width (insertion sort needs ~1e9), and that the stored fields are strictly sorted.
+
+Paired cases (apps/zxsh/parity/cases/bpoz269/, 2 rows in selection.tsv): record-field-order (type and literal that list fields out of lexicographic order, field access, assignment and equality) and record-duplicate-field (check.duplicate-record-field). Both proven against Rust 2c92eebef; both match at base and after (they guard the semantics the sort feeds; this is a speed fix).
+
+Timings (three runs each, machine loaded):
+- zxsht test tests/xsh/checker-boundaries.xsh: before 60.49 / 59.28 / 59.80 s; after 2.14 / 1.77 / 1.88 s (target < 5 s). Same outcome before and after: 9 passed; 6 failed (the 5 unsupported plus a refused one, as recorded).
+- zxsht check on the reduced 65535-field script: before 29.10 / 28.67 / 29.61 s; after 0.57 / 0.17 / 0.16 s.
+
+Proof (worktree, binaries in .work/bpoz-269-build):
+- python3 -I scripts/zxsh-parity.py --native .work/bpoz-269-build/bin/zxsht --native-only tests/xsh/checker-boundaries.xsh -> "15 tests in 1 files: 10 passed as recorded, 0 skipped as recorded, 5 unsupported, 0 differ, 0 in rejected files"; "ratchet: 1206 ids in the baseline, 0 lost, 10 new". Exit code 1, identical with the base b5cc9bc8 binary (same counts), so it is the runner's exploratory verdict, not this change.
+- python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-269-build/bin/zxsh --diagnostics exact with the 9 bpoz262 cases and the 2 bpoz269 cases -> exit 0, "11 of 11 case(s) matched; 0 differ, 0 invalid".
+- python3 -I scripts/zxsh-parity.py --self-test -> exit 0, "all 141 controls produced their expected verdicts".
+- cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-269-build --summary all -> exit 0, "17/17 steps succeeded; 530/530 tests passed".
+- ./zig build check lint -> exit 0.
+
+Frontier survey: all 55 files matching tests/xsh/{full-inference-*,checker-*}.xsh timed with zxsht test after the fix. Slowest five:
+  tests/xsh/checker-boundaries.xsh: 2.04 s (test result: FAILED. 9 passed; 6 failed; 0 skipped)
+  tests/xsh/full-inference-procedures.xsh: 1.07 s (test result: FAILED. 35 passed; 2 failed; 0 skipped)
+  tests/xsh/full-inference-callables.xsh: 0.83 s (test result: ok. 33 passed; 0 failed; 0 skipped)
+  tests/xsh/full-inference-generated.xsh: 0.82 s (test result: ok. 4 passed; 0 failed; 0 skipped)
+  tests/xsh/full-inference-pattern-guards.xsh: 0.61 s (test result: FAILED. 9 passed; 16 failed; 0 skipped)
+None is near the 60 s limit; nothing else shows the same cause.
+
+Left open:
+- Not run here, by instruction: full gate, sweep, whole paired selection, progress ratchet regeneration. checker-boundaries.xsh should now finish within the frontier limit, so the integrator's frontier run can write frontier.tsv.
+- Noticed, not in scope: in a program with a duplicate record field, Rust also reports check.display-conversion for a later print of the record; zxsh reports only the duplicate field. Not filed as a case (the record-duplicate-field case avoids the print).
+
+ACCEPTANCE: met

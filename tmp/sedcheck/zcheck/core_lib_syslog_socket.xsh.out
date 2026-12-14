@@ -1,0 +1,10 @@
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/syslog_socket.xsh:74:3
+    linux.setsockopt_int(fd, c.SOL_SOCKET, c.SO_PASSCRED, 1)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/syslog_socket.xsh:75:3
+    linux.setsockopt_int(fd, c.SOL_SOCKET, c.SO_RCVBUF, RECEIVE_BUFFER)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)

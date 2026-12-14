@@ -1,0 +1,3 @@
+enum Color { Red, Green }
+let c: Color = Red
+print ${c == .Red}

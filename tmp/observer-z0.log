@@ -1,0 +1,11 @@
+test-unit: skipping uring (Linux io_uring; host is macos)
+walk: SKIP tests/non_utf8_linux.zig on macos: the recorded case needs a filename with invalid UTF-8 bytes; macos cannot create one. It runs in the Linux Alpine lane.
+exported 50 packages to zig-out/export
+exported 50 packages to zig-out/export
+== gate Z0 (fresh) ==
+gate Z0: PASS; exported zxsh checked verified and ran a script 42
+gate Z0: fresh passed with an independent cache
+== gate Z0 (relocated) ==
+gate Z0: PASS; exported zxsh checked verified and ran a script 42
+gate Z0: relocated passed with an independent cache
+gate Z0: PASS; fresh and relocated consumers, egress denied, independent empty caches

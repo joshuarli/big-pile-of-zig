@@ -1,0 +1,47 @@
+test
++- run test
+   +- compile test debug native 1 errors
+apps/zxsh/src/tests.zig:3084:42: error: expected type 'ir.Program', found 'zxsh.Prepared__struct_1000'
+    const status, _ = try execute(arena, program);
+                                         ^~~~~~~
+apps/zxsh/src/zxsh.zig:35:14: note: struct declared here
+    program: struct { source: Source, ir: ir.Program },
+             ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+apps/zxsh/src/ir.zig:565:21: note: struct declared here
+pub const Program = struct {
+                    ^~~~~~
+apps/zxsh/src/tests.zig:3399:43: note: parameter type declared here
+fn execute(arena: std.mem.Allocator, p: ir.Program) !struct { u8, []const u8 } {
+                                        ~~^~~~~~~~
+error: 1 compilation errors
+failed command: /Users/josh/repos/big-pile-of-zig/.work/toolchain/darwin-arm64-de95c09fc7219f07bd263d99cd4090c29b95c9f141dede6426989949e6a9618d/bin/zig test -Odebug --dep json --dep process --dep regex --dep zio --dep sqlite --dep text --dep test_paths -Mroot=apps/zxsh/src/tests.zig -Odebug -Mjson=apps/zxsh/../../libs/json/src/root.zig -Odebug -Mprocess=apps/zxsh/../../libs/process/src/root.zig -Odebug --dep spectra -Mregex=apps/zxsh/../../libs/regex/src/root.zig -Odebug --dep zio_build_options -Mzio=apps/zxsh/../../vendor/zio/src/zio.zig apps/zxsh/.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/ddfd04c8a957cf3721bcb719e40ef1c8/libsqlite3.a -Odebug -I apps/zxsh/.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/7a14f0bde8daf1277d9b836ba5cf8b3e -Msqlite=apps/zxsh/../../libs/sqlite/src/root.zig -Odebug --dep build_options -Mtext=apps/zxsh/../../libs/text/src/root.zig -Mtest_paths=apps/zxsh/.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/8a90fb85dd8736ddfa3936daded4adb9/options.zig -Odebug --dep aegis --dep xenoglyph --dep ladar --dep kernels_teddy --dep kernels_arm_neon -Mspectra=apps/zxsh/../../libs/regex/donor/src/spectra.zig -Mzio_build_options=apps/zxsh/.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/6024c9e743dab83768b8991ec1a5f8e2/options.zig -Mbuild_options=apps/zxsh/.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/0e00e6c511eacec4e860a34e086be564/options.zig -Odebug -Maegis=apps/zxsh/../../libs/regex/deps/aegis/src/root.zig -Odebug --dep aegis -Mxenoglyph=apps/zxsh/../../libs/regex/deps/xenoglyph/src/xenoglyph.zig -Odebug --dep aegis -Mladar=apps/zxsh/../../libs/regex/deps/ladar/src/cpu.zig -Odebug --dep aegis -Mkernels_teddy=apps/zxsh/../../libs/regex/donor/src/kernels/teddy.zig -Odebug -target aarch64-macos.27.2.1...27.2.1-none -mcpu apple_a14+neon --dep kernels_teddy -Mkernels_arm_neon=apps/zxsh/../../libs/regex/donor/src/kernels/arm_neon.zig -lc --cache-dir apps/zxsh/.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f --global-cache-dir /Users/josh/.cache/zig/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f --build-root apps/zxsh --name test --zig-lib-dir .work/toolchain/darwin-arm64-de95c09fc7219f07bd263d99cd4090c29b95c9f141dede6426989949e6a9618d/lib/zig/ --listen=-
+
+Build Summary: 10/13 steps succeeded (1 failed)
+install success
++- install zxsh success
+|  +- compile exe zxsh debug native cached 64ms MaxRSS:21M
+|     +- WriteFile sqlite3.h cached
+|     +- compile lib sqlite3 debug native cached 44ms MaxRSS:21M
+|     +- compile lib sqlite3 debug native (reused)
+|     +- options cached
+|     +- options cached
++- install zxsht success
+   +- compile exe zxsht debug native cached 66ms MaxRSS:22M
+      +- WriteFile sqlite3.h (reused)
+      +- compile lib sqlite3 debug native (reused)
+      +- compile lib sqlite3 debug native (reused)
+      +- options (reused)
+      +- options (reused)
+test transitive failure
++- run test transitive failure
+   +- compile test debug native 1 errors
+      +- WriteFile sqlite3.h (reused)
+      +- compile lib sqlite3 debug native (reused)
+      +- compile lib sqlite3 debug native (reused)
+      +- options success
+      |  +- compile exe zxsht debug native (+5 more reused dependencies)
+      |  +- compile exe zxsh debug native (+5 more reused dependencies)
+      +- options (reused)
+      +- options (reused)
+
+status=1

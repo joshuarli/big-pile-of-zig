@@ -1,0 +1,21 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Finished `verification` profile [optimized] target(s) in 0.40s
+zxsh-parity: native tests at 2c92eebef38921a7177569b86d12e3c5a4bd7936, against recorded macOS outcomes: 867 tests in 130 files: 842 passed as recorded, 0 skipped as recorded, 25 in files refused as unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+zxsh-parity: nested reference runs: 10.72s wall time
+zxsh-parity: ratchet: tests/xsh/full-inference-ground-captures.xsh::test_full_inference_ground_result_reader_observes_mutable_shared_updates matched its recorded outcome in passing.txt and no longer does
+zxsh-parity: ratchet: tests/xsh/full-inference-ground-captures.xsh::test_full_inference_mutable_callable_record_keeps_ground_handle_and_any_sibling matched its recorded outcome in passing.txt and no longer does
+zxsh-parity: ratchet: tests/xsh/full-inference-ground-captures.xsh::test_full_inference_optional_erased_pure_keeps_only_dynamic_call matched its recorded outcome in passing.txt and no longer does
+zxsh-parity: ratchet: tests/xsh/full-inference-ground-captures.xsh::test_full_inference_optional_erased_pure_refinement_does_not_add_a_signature matched its recorded outcome in passing.txt and no longer does
+zxsh-parity: ratchet: tests/xsh/full-inference-ground-captures.xsh::test_full_inference_static_mutable_callable_capture_survives_field_and_record_writes matched its recorded outcome in passing.txt and no longer does
+zxsh-parity: ratchet: tests/xsh/full-inference-ground-captures.xsh::test_top_level_initializer_calls_a_later_function_that_reads_no_globals matched its recorded outcome in passing.txt and no longer does
+zxsh-parity: ratchet: tests/xsh/stdlib/text.xsh::test_float_atan2_preserves_coordinate_order matched its recorded outcome in passing.txt and no longer does
+zxsh-parity: ratchet: tests/xsh/stdlib/text.xsh::test_text_fields_replacement_and_counts matched its recorded outcome in passing.txt and no longer does
+zxsh-parity: ratchet: tests/xsh/stdlib/text.xsh::test_text_fields_selects_runs_or_literal_delimiters matched its recorded outcome in passing.txt and no longer does
+zxsh-parity: ratchet: tests/xsh/stdlib/text.xsh::test_text_number_conversion_rounding_and_errors matched its recorded outcome in passing.txt and no longer does
+zxsh-parity: ratchet: tests/xsh/stdlib/text.xsh::test_text_wrap_fills_lines_and_cuts_overlong_words matched its recorded outcome in passing.txt and no longer does
+zxsh-parity: ratchet: tests/xsh/stdlib/text.xsh::test_text_wrap_rejects_a_non_positive_width matched its recorded outcome in passing.txt and no longer does
+zxsh-parity: ratchet: tests/xsh/stdlib/text.xsh::test_text_wrap_short_unicode_lines_keep_normalization_and_trailing_line matched its recorded outcome in passing.txt and no longer does
+zxsh-parity: ratchet: 1154 ids in the baseline, 13 lost, 1 new
+zxsh-parity: Z2 closing set: 842 of 867 tests and 124 of 130 files match
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261205T060130Z-native-48097.json

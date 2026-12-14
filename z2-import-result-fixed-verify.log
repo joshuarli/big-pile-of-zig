@@ -1,0 +1,36 @@
+Build Summary: 9/9 steps succeeded
+install success
++- install zxsh success
+|  +- compile exe zxsh debug native success 11s MaxRSS:1G
+|     +- WriteFile sqlite3.h cached
+|     +- compile lib sqlite3 debug native cached 40ms MaxRSS:21M
+|     +- compile lib sqlite3 debug native (reused)
+|     +- options cached
+|     +- options cached
++- install zxsht success
+   +- compile exe zxsht debug native success 11s MaxRSS:1G
+      +- WriteFile sqlite3.h (reused)
+      +- compile lib sqlite3 debug native (reused)
+      +- compile lib sqlite3 debug native (reused)
+      +- options (reused)
+      +- options (reused)
+
+    Finished `verification` profile [optimized] target(s) in 0.11s
+zxsh-parity: target 2c92eebef38921a7177569b86d12e3c5a4bd7936; reference /Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh; candidate /Users/josh/repos/big-pile-of-zig/.work/z2-import-result-fixed-build/bin/zxsh
+ok   local/record-projection-width-branch
+ok   local/record-spread-if-branches
+ok   local/record-spread-null-field
+FAIL local/result-widen-optional-success
+  termination exit 0 != exit 2
+  stderr differs:
+  --- reference
+  --- candidate
+  err[check.type-mismatch]: type mismatch
+    result-widen-optional-success.xsh:16:64
+    pure widen_typed(flag: Bool) -> Result[Str?, Failure] { return typed(flag) }
+                                                                   ^^^^^^^^^^^ expected Str?, found Result[Str, Failure]
+  
+ok   local/result-widen-different-failure
+zxsh-parity: 4 of 5 case(s) matched; 1 differ, 0 invalid
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261205T065829Z-selection-19548.json
+focused status=1

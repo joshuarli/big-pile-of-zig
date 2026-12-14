@@ -1,0 +1,22 @@
+Merged `603196f6` into `campaign/bpoz-199` as `e8690924` and pushed it to origin. The merge parents are `aa71abd7` and `603196f6`, and the worktree is clean.
+
+Body inference and generic calls now share one target-variant projection path. The merge also preserves deadline unwinding, primary assertion failures, contextual block tails, keyword-label recovery, and the verifier edges for deadline and recovery blocks. Both ratchet files match `603196f6` byte for byte.
+
+### Proof
+
+| Check | Exit | Decisive result |
+| --- | ---: | --- |
+| `(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-199-build)` | 0 | Built `zxsh` and `zxsht` |
+| `zxsh-parity.py --candidate .work/bpoz-199-build/bin/zxsh --reference "$oracle" --diagnostics exact` with the targeted case IDs | 0 | `273 of 273 case(s) matched; 0 differ, 0 invalid`, including all BPOZ-199, BPOZ-201, BPOZ-174 within, and try/retry cases |
+| `zxsh-parity.py --native .work/bpoz-199-build/bin/zxsht --reference "$oracle"` with `--native-only` for the five assigned files | 1 | `34 passed as recorded`, `46 unsupported`, `13 differ`, `0 spurious`. All seven BPOZ-199 IDs and the BPOZ-201 generic-family ID passed. |
+| `zxsh-parity.py --reference "$oracle" --self-test` | 0 | `all 81 controls produced their expected verdicts` |
+| `(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-199-build --summary all)` | 0 | `10/10 steps succeeded; 473/473 tests passed` |
+| `./zig build check lint` | 0 | `check: static gate passed` |
+| `standards select --base 603196f6` | 0 | Selected standards reviewed |
+| `git push -u origin campaign/bpoz-199` | 0 | `aa71abd7..e8690924` |
+
+The paired and native runs used `python3 -I scripts/zxsh-parity.py` with the prebuilt Rust XSH at `2c92eebef`.
+
+The remaining native differences are causes **19, 24, 25, 26, 28, 30, 32, 38, 39, 45, 46, 47, and 48**. The merge added zero native differences compared with the pre-merge lane. The full gate and ratchet regeneration remain with integration.
+
+ACCEPTANCE: met

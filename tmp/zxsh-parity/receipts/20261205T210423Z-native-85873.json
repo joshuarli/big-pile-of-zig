@@ -1,0 +1,274 @@
+{
+ "run": "20261205T210423Z-native-85873",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "f041a145913635859e988bd76ba9b7ebcfac6ff9",
+  "tree": "07460bde7d10a262088a57e6a6bddc189bf9f788",
+  "dirty": false,
+  "changes": []
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "6daeee44631b55ecb04b670e5c371998ce650a94fd3556a15ce25288ec7784cf restricted to core/tests/test-bb-diff.xsh,core/tests/test-gnu-od.xsh,core/tests/test-gnu-seq.xsh,core/tests/test-tee.xsh,core/tests/test-uu-tail-1-native-only.xsh,dev/tests/test-bench.xsh,tests/xsh/assertions.xsh,tests/xsh/block-parameters.xsh,tests/xsh/boolean-guards.xsh,tests/xsh/diagnostic-cascades.xsh,tests/xsh/errdefer.xsh,tests/xsh/full-inference-conversions.xsh,tests/xsh/full-inference-membership.xsh,tests/xsh/full-inference-pattern-guards.xsh,tests/xsh/guarded-row-null-input.xsh,tests/xsh/guarded-statements.xsh,tests/xsh/mistakes.xsh,tests/xsh/operand-order-control-oracles.xsh,tests/xsh/operand-order-host.xsh,tests/xsh/parser-diagnostics.xsh,tests/xsh/stdlib/path_sinks_argv.xsh,tests/xsh/system-report.xsh,tests/xsh/typing-capability-witnesses.xsh,core/tests/test-bb-cat.xsh,core/tests/test-bb-head.xsh,core/tests/test-echo.xsh,core/tests/test-false.xsh,core/tests/test-pwd.xsh,core/tests/test-timeout.xsh,core/tests/test-tr.xsh,core/tests/test-true.xsh,tests/xsh/assert.xsh,tests/xsh/command-operation-boundaries.xsh,tests/xsh/defer-blocks.xsh,tests/xsh/enum-declarations.xsh,tests/xsh/error-resource-ownership.xsh,tests/xsh/generic-env-values.xsh,tests/xsh/generic-proc-statement-bodies.xsh,tests/xsh/ground-producer-contracts.xsh,tests/xsh/guarded-control.xsh,tests/xsh/operand-order-collections.xsh,tests/xsh/optional-access-diagnostics.xsh,tests/xsh/par-map-result.xsh,tests/xsh/par-map-stop.xsh,tests/xsh/process-stream-proof.xsh,tests/xsh/resource-scope-failure-tail.xsh,tests/xsh/resource-scope-return.xsh,tests/xsh/root-binding-publication.xsh,tests/xsh/statement-route-oracles.xsh,tests/xsh/statement-value-contracts.xsh,tests/xsh/sugar-conditionals.xsh,tests/xsh/test-declarations.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsht",
+  "sha256": "86cd44d76701d429acd59e2d16a277d7ca999555926439e49c551f5d8deb7a31",
+  "origin": "supplied"
+ },
+ "counts": {
+  "files": 52,
+  "tests": 658,
+  "passed": 413,
+  "skipped": 3,
+  "unsupported": 85,
+  "differ": 24,
+  "rejected": 133,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "ratchet": "lost"
+ },
+ "cases": [
+  {
+   "id": "native/core/tests/test-bb-cat.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-diff.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T210423Z-native-85873/native__core__tests__test-bb-diff.xsh"
+  },
+  {
+   "id": "native/core/tests/test-bb-head.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-echo.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-false.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-od.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T210423Z-native-85873/native__core__tests__test-gnu-od.xsh"
+  },
+  {
+   "id": "native/core/tests/test-gnu-seq.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T210423Z-native-85873/native__core__tests__test-gnu-seq.xsh"
+  },
+  {
+   "id": "native/core/tests/test-pwd.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-tee.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T210423Z-native-85873/native__core__tests__test-tee.xsh"
+  },
+  {
+   "id": "native/core/tests/test-timeout.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-tr.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-true.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-tail-1-native-only.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T210423Z-native-85873/native__core__tests__test-uu-tail-1-native-only.xsh"
+  },
+  {
+   "id": "native/dev/tests/test-bench.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T210423Z-native-85873/native__dev__tests__test-bench.xsh"
+  },
+  {
+   "id": "native/tests/xsh/assert.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/assertions.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/block-parameters.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T210423Z-native-85873/native__tests__xsh__block-parameters.xsh"
+  },
+  {
+   "id": "native/tests/xsh/boolean-guards.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/command-operation-boundaries.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/defer-blocks.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/diagnostic-cascades.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T210423Z-native-85873/native__tests__xsh__diagnostic-cascades.xsh"
+  },
+  {
+   "id": "native/tests/xsh/enum-declarations.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/errdefer.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T210423Z-native-85873/native__tests__xsh__errdefer.xsh"
+  },
+  {
+   "id": "native/tests/xsh/error-resource-ownership.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-conversions.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T210423Z-native-85873/native__tests__xsh__full-inference-conversions.xsh"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-membership.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T210423Z-native-85873/native__tests__xsh__full-inference-membership.xsh"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-pattern-guards.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T210423Z-native-85873/native__tests__xsh__full-inference-pattern-guards.xsh"
+  },
+  {
+   "id": "native/tests/xsh/generic-env-values.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-proc-statement-bodies.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/ground-producer-contracts.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/guarded-control.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/guarded-row-null-input.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T210423Z-native-85873/native__tests__xsh__guarded-row-null-input.xsh"
+  },
+  {
+   "id": "native/tests/xsh/guarded-statements.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/mistakes.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T210423Z-native-85873/native__tests__xsh__mistakes.xsh"
+  },
+  {
+   "id": "native/tests/xsh/operand-order-collections.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/operand-order-control-oracles.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T210423Z-native-85873/native__tests__xsh__operand-order-control-oracles.xsh"
+  },
+  {
+   "id": "native/tests/xsh/operand-order-host.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/optional-access-diagnostics.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/par-map-result.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/par-map-stop.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/parser-diagnostics.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/process-stream-proof.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/resource-scope-failure-tail.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/resource-scope-return.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/root-binding-publication.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/statement-route-oracles.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/statement-value-contracts.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/path_sinks_argv.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T210423Z-native-85873/native__tests__xsh__stdlib__path_sinks_argv.xsh"
+  },
+  {
+   "id": "native/tests/xsh/sugar-conditionals.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/system-report.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T210423Z-native-85873/native__tests__xsh__system-report.xsh"
+  },
+  {
+   "id": "native/tests/xsh/test-declarations.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/typing-capability-witnesses.xsh",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-05T21:05:01.095748+00:00"
+}

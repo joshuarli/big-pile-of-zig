@@ -1,0 +1,40 @@
+Build Summary: 13/13 steps succeeded; 449/449 tests passed
+install success
++- install zxsh success
+|  +- compile exe zxsh debug native success 24s MaxRSS:1G
+|     +- WriteFile sqlite3.h cached
+|     +- compile lib sqlite3 debug native cached 67ms MaxRSS:21M
+|     +- compile lib sqlite3 debug native (reused)
+|     +- options cached
+|     +- options cached
++- install zxsht success
+   +- compile exe zxsht debug native success 24s MaxRSS:1G
+      +- WriteFile sqlite3.h (reused)
+      +- compile lib sqlite3 debug native (reused)
+      +- compile lib sqlite3 debug native (reused)
+      +- options (reused)
+      +- options (reused)
+test success
++- run test 449 pass (449 total) 4m MaxRSS:499M
+   +- compile test debug native success 27s MaxRSS:1G
+      +- WriteFile sqlite3.h (reused)
+      +- compile lib sqlite3 debug native (reused)
+      +- compile lib sqlite3 debug native (reused)
+      +- options success
+      |  +- compile exe zxsht debug native (+5 more reused dependencies)
+      |  +- compile exe zxsh debug native (+5 more reused dependencies)
+      +- options (reused)
+      +- options (reused)
+
+build status=0
+Not a directory (os error 20)
+20
+focused status=0
+    Finished `verification` profile [optimized] target(s) in 0.56s
+FAIL tests/xsh/full-inference-ground-captures.xsh
+  tests/xsh/full-inference-ground-captures.xsh::checked_script_argument_capture_rejects_a_byte_entry_in_a_dynamic_module: differ
+zxsh-parity: native tests at 2c92eebef38921a7177569b86d12e3c5a4bd7936, against recorded macOS outcomes: 8 tests in 1 files: 7 passed as recorded, 0 skipped as recorded, 0 in files refused as unsupported, 1 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+zxsh-parity: nested reference runs: 0.01s wall time
+zxsh-parity: ratchet: 1154 ids in the baseline, 0 lost, 1 new
+zxsh-parity: Z2 closing set: 7 of 867 tests and 0 of 130 files match
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261205T062845Z-native-45987.json

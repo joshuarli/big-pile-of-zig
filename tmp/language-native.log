@@ -1,0 +1,8 @@
+    Blocking waiting for file lock on package cache
+    Finished `verification` profile [optimized] target(s) in 0.40s
+zxsh-parity: native tests at 389b6ab570f1ac8dd39645d4c909af0413895908, against recorded macOS outcomes: 15804 tests in 1069 files: 745 passed as recorded, 0 skipped as recorded, 15059 in files refused as unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+zxsh-parity: nested reference runs: 6.63s wall time
+zxsh-parity: ratchet: 739 ids in the baseline, 0 lost, 6 new
+zxsh-parity: ratchet: wrote 745 ids to /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-language-proof/apps/zxsh/compat/progress/passing.txt
+zxsh-parity: Z2 closing set: 517 of 861 tests and 71 of 134 files match
+zxsh-parity: qualifying run; receipt /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-language-proof/.work/tmp/zxsh-parity/receipts/20261203T235205Z-native-38835.json

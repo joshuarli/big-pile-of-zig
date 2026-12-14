@@ -1,0 +1,98 @@
+Z4 gate review, front end / verifier / gate honesty — head 32ef6027, diff 29819665..32ef6027
+Reviewer: independent, read-only. Binaries: zxsh/zxsht Debug at .work/main-build/bin (head 32ef6027); Rust XSH 2c92eebef verification xsh/xsht.
+Intent (from the brief): Z4 adds the portable adapters plus the front-end rules they need; zxsh must match Rust XSH observably, and the gate must not count a test that did not really pass.
+Verdict: not clean. 3 high, 3 medium, 2 low findings. Each high finding is a silent accept, a silent reject or a crash, shown with a witness. Witness scripts and both outputs are under .work/wt/z4-review-frontend/.work/tmp/w/.
+
+FINDINGS (most severe first)
+
+1. HIGH. Calling a Proc value that wraps a Unit-returning function panics zxsh (exit 134). Rust exits 0.
+   Where: apps/zxsh/src/eval.zig:11356 `self.store(&s[inst.a], share(result.result_ok.?.value))`. Ok(Unit) is stored as `result_ok = null`, and result_unwrap/result_value on a Proc.call result (Result[Any]) unwraps the null. In ReleaseFast this is undefined behaviour, not a panic.
+   Rust: the call yields Unit as Any (runtime-type-contracts.xsh uses the same Proc.call path; the rule is new with BPOZ-261).
+   Witness:
+     proc hold(v: Int) [] { }
+     let c: Proc = hold
+     let r = c.call(1)?
+     print "done"
+   zxsh: exit 134, "panic: attempt to use null value" at eval.zig:11356:70.  Rust: exit 0, "done".
+   The same happens with `proc hold(v: Int) [error] -> Result[Unit] { Ok() }`, and with `[io] { print "u" }` (zxsh prints a stack trace, Rust prints "u\ntrue"). `let r = c.call(1)` followed by `r is Ok(_)` works; only the unwrap crashes.
+
+2. HIGH. zxsh does not apply the type-size limit (BPOZ-262/269) to inferred types. It accepts programs Rust rejects.
+   Where: the size test runs at only two sites: apps/zxsh/src/check.zig:5036 (written annotations, in resolveType) and check.zig:12144 (plain record literals). Inferred let bindings, list literals, Ok(...), record spreads (check.zig, the .record_spread arm after 12150) and function values bound to a name are never measured.
+   Rust: src/sema/constraints.rs:51-54 and the calls at 2131, 4441, 4604 and 4612 run check_type_size on every resolved binding and instantiation. This produces check.local-inference ("inference variables must belong to one bounded checking problem") or check.type-size.
+   Witnesses (Leaf..L4 and R are the at-limit types from apps/zxsh/parity/cases/bpoz262/type-size-at-limit.xsh, where R is exactly 65,536 nodes; L5 = {a0..a3: L4} is 17,749 nodes):
+     a) pure f(v: R) -> Int { let xs = [v]; xs.len() }      zxsh exit 0 "ok"; Rust exit 2 check.local-inference at `let xs = [v]`
+     b) pure f(v: R) -> Int { let r = Ok(v); 0 }            zxsh exit 0; Rust exit 2 check.local-inference
+     c) pure wide(v0: L5, v1: L5, v2: L5, v3: L5) -> Int { let inner = {v0: v0, v1: v1}; let _ = {...inner, v2: v2, v3: v3}; 0 }
+        zxsh exit 0; Rust exit 2 check.type-size at the spread literal
+     d) proc wide(v0: L5, v1: L5, v2: L5, v3: L5) -> Int { 0 }  then  let f = wide
+        zxsh exit 0; Rust exit 2 check.local-inference. With three L5 parameters both accept, so the limit is what differs.
+   This is not BPOZ-271(2), which covers nested constants only.
+
+3. HIGH. The BPOZ-269 size walk counts enum payloads, so zxsh rejects programs Rust accepts.
+   Where: apps/zxsh/src/types.zig:336, descriptorSize `.enumeration => ... size +|= sizeOf(payload_type)`.
+   Rust: src/sema/types.rs:801-829, Type::for_each_child. An enum is Type::Tag, a leaf with no children, so its size is 1 whatever its payloads hold. ErrorFamily is a leaf too.
+   Witness (L5 as above):
+     enum E { A(L5), B(L5), C(L5), D(L5) }
+     pure f(e: E) -> Int { 0 }
+     let xs: List[E] = []
+     print "ok"
+   zxsh: exit 2, two check.type-size errors (at `e: E` and `List[E]`).  Rust: exit 0 "ok".
+   Two other questions about BPOZ-269 came out sound. No two distinct types can compare equal: record() still sorts with a stable sort and rejects duplicate field names. Nominal records and plain records size the same way in both (checked with witnesses).
+
+4. MEDIUM. A run option without `=` becomes an argv word, for both run and spawn. zxsh runs a program Rust rejects at parse time.
+   Where: apps/zxsh/src/parser.zig:3260 and runOption at 6519-6524. An option is recognised only by the literal prefixes "--timeout=", "--accept=" and "--cpumax=".
+   Rust: src/syntax/parser/command.rs:438-470. The option is `--` then a name then `=` with tokens allowed apart. A missing `=` is parse.expected-token "expected `=` after `--accept`".
+   Witnesses: `run --accept true`, `run --timeout true`, `run --cpumax true`, `let t = run.text --accept echo hi`, `let h = spawn run --accept true ?`.
+     zxsh: exit 3, "not-found: `--accept` failed to execute".  Rust: exit 2, parse.expected-token.
+   Also `run --accept =[1] true`: Rust parses it as an accept option (exit 3 "unaccepted status 0"); zxsh runs `--accept '=[1]' true` as a command (exit 3 not-found).
+   The run path predates 29819665. The spawn option parsing added in this diff (parser.zig mode == .spawn) inherits it.
+
+5. MEDIUM, gate honesty. A composed witness that the roadmap requires is missing, with no record of why.
+   docs/roadmap.md:884 requires "the SSH timeout and submitted-transport-error IDs against an owned peer". The timeout id (ssh_exec_timeout_carries_certainty) is in apps/zxsh/compat/progress/Z4.witnesses.txt. tests/xsh/ssh-exec.xsh::ssh_lost_connection_after_submission_is_a_submitted_transport_error is in neither the witness file nor any closing set. The witness file header, the roadmap Status and the Z4 entry do not record the omission.
+   Run once under scripts/zxsh-ssh-fixture.sh with --exact-id:
+     Rust: FAILED, "assertion failed: result.missing or result.signal != \"\": the connection survived" (BPOZ-267 records this as a Rust defect on this host).
+     zxsh: refuses the file with zxsh.unsupported "this `is` pattern" at ssh-exec.xsh:436 (`error is .Transport {..}`).
+   So --witnesses Z4 can report 52 of 52 although the roadmap's submitted-transport composed witness was never executed by either side.
+   Also absent from the witness set, although both binaries pass them under the fixture: ssh_changed_pin_is_rejected and ssh_known_hosts_refuses_unknown_changed_and_revoked_keys. These are the host-key-must-fail checks. The roadmap does not require them, but they are the only gate evidence that a wrong pin is refused.
+
+6. MEDIUM. module.load accepts a module whose exports lack doc comments. Rust fails at run time. This is pre-existing, but the module contracts added in this diff (loaded.require(C)) build on it.
+   Where: apps/zxsh/src/check.zig:2219-2220 calls checkDocs only for modules with `!module.entry`. A module.load target never reaches checkDocs, so eval.zig:7464 (the "undocumented exports" mapping) never fires.
+   Rust: src/runtime/eval/lowered_run.rs:1574.
+   Witness: m.xsh = `export pure f() -> Int { 1 }`; s.xsh = `let loaded = module.load(p"m.xsh")?\nprint "x"`
+     zxsh: exit 0 "x".  Rust: exit 3 "err: module-load: loaded module has undocumented exports: exported modules require a preceding ##! module doc comment".
+   The same holds for `##! M.` without a `##` doc on the export (Rust: "exported declarations require preceding ## doc comments"), and for a contract mismatch through require(C), which zxsh evaluates where Rust never gets that far.
+
+7. LOW. The order and count of diagnostics differ in the new resource and env rules. Exit status matches.
+   (a) `let root = fs.tempdir()?\nassert root.close() == Ok(), f"{root.exists(p".")}"`: zxsh prints check.use-after-release first, Rust prints check.display-conversion first.
+   (b) `pure f() -> Bool { let p = env.Path.HOME; p is Ok(_) }`: Rust adds check.pure-effect "environment lookup is not allowed in pure functions"; zxsh omits it.
+   (a) is probably BPOZ-235(7). (b) is not ticketed.
+
+8. LOW, test hygiene. apps/zxsh/src/tests.zig, test "unsupported syntax is refused as unsupported, never reinterpreted", drops `print @args` from the refusal list without a replacement. The construct now matches Rust (both exit 2 with check.display-conversion), so the change is not a weakening against Rust. The roadmap ("When to stop or skip") still asks for a replacement refusal of the same kind.
+
+SUPPORTED RISKS (mechanism shown, not demonstrated)
+- scripts/zxsh-parity.py:1419. In exact (witness) mode, a candidate exit 2 counts as complete whenever any case_finished event exists. main_xsht.zig:319-322 returns 2 for INCOMPLETE (a skip) and also for rejected files. Rejected files emit file_rejected, which takes precedence, so I found no path where a real failure scores "passed". The self-test covers only the skip variant.
+- apps/zxsh/src/verify.zig:169-189 (workerCode). par-map workers may now run ssh_connect/exec, net_start, net_job_*, test_mock, fs_tempdir, archive_*, spawn, process_call, sqlite_* and print. Paired cases cover print, run, fs and sqlite in workers. I did not review thread safety of shared adapter state (test_mock registry, SSH sessions, the net pool) under jobs > 1. Unproven.
+
+CHECKED AND SOUND
+- New IR ops: sqlite_in_transaction, spawn_operand_check and spawn_env_paths have operand checks in verify.zig (1018, 2011-2027) plus read/write entries. spawn checks RunFlags (unused bits, redirect order, stdin append and bytes) and operand types. The frame_scope, scope_value and copy/list_extend scope-crossing operands are checked. env_get with EnvRead is checked. No new op skips checkInst.
+- Resource-state analysis (check_resource.zig against Rust src/sema/check/resource.rs) matched Rust on var bindings, logical short-circuit, if-expr conditions, value blocks, unary, shadowing and reassignment. Only the diagnostic order in 7(a) differs.
+- The exit effect rule matches: no effect, [process], [error] only, pure, test bodies.
+- try forms, is patterns, result match arms and error-variant patterns match Rust in about 25 witnesses, including pattern-test-binding, inferred-variant, field values, qualified variants and if-let variants.
+- Typed environment reads (env.Path, env.PathList, a missing `?`, an unknown namespace) match. Stream type tests match the Rust test script, including the lack of pulling. Type-alias calls (named, missing, extra, positional) match. Proc values match on arity and type errors, effects, Result propagation and pure-in-proc. The only failure is finding 1.
+- Named-argument binding for the sqlite, archive, dns, net and ssh adapters, and adapter effect requirements (net, dns, sqlite, archive, ssh, purity), match apart from diagnostic order (BPOZ-263).
+- Lexer interpolation changes (expression-string interpolation, raw and triple strings, an unterminated `${`) match.
+- Paired cases and selection: the only edited case file is bpoz202/check-preparation.xsh, where dns.lookup was replaced by crypto.ed25519_verify as the refusal example because dns is now implemented. That is legitimate. No selection rows were removed.
+- tests.zig edits: the test.run_script/test.expect argv now has "--" first. This is observable only with a shell as xsh_bin, and an XSH script gets ["one"] in both. The typed-fail refusal case was removed because zxsh now gives Rust's check.type-mismatch (verified). The run.bytes/run.stream refusal cases became real parse diagnostics or were replaced by other refused forms. The value-conditional and Err-variant refusal tests became behaviour tests with replacement refusals.
+- Fixture tools on PATH, the xsht-test/xsht-lint normalization (header count guard, sorted result runs, lint summary only), the reference-scaled watchdog (60 s = timeout/2, three times the reference, re-rejection when the candidate times out again) and run-directory cleanup (chmod top-down, symlinks not followed) behave as the roadmap describes. The witness mode fails ids that are fixture-absent, skipped, missing, refused or reference-skipped.
+- `python3 -I scripts/zxsh-parity.py --self-test`: all 141 controls produced their expected verdicts (receipt 20261206T142511Z-self-test-88134.json).
+- H2 witnesses: test_net_job_cancel_keeps_h2_siblings_and_pool_healthy and request_many_https_h2 pass in both binaries under scripts/zxsh-h2-fixture.sh. The cancel fixture serves h2 only and is scripted per connection, so a passing run proves the siblings share one connection.
+- Archive corruption and staging-cancellation ids are in closing-set files (stdlib/archive.xsh, showcase test-archive-unpack.xsh). The SQLite lock-recovery and rollback ids are in the witness file.
+- Pins, inventory and closing sets: `git diff 29819665..32ef6027 -- apps/zxsh/compat/pins.json apps/zxsh/compat/inventory apps/zxsh/compat/progress/*.closing.txt` is NOT empty, but every change follows the closing-set rules. pins.json and inventory/ are unchanged. Z4.closing.txt was added once by the proposal commit 79d4cd45 (14 files) and not edited since. In Z3.closing.txt, tests/xsh/par-map-result.xsh moved to Z5 in f928e86b, whose message cites the refusal (xsht trace of a cleanly preparing script, Z5-owned tracing). That is a permitted move.
+
+NOT DONE
+- No build, app tests, selection, native run, frontier or gate, by instruction. Witnesses ran only against the prebuilt Debug binaries.
+- Thread safety of the newly worker-permitted adapter calls, the h2 client internals, and host_http/net_transport/ssh_client beyond their checker surface are outside this part.
+- The standards gate: `standards select --base 29819665` lists cli-interrupt, durable-state, error-model, lifecycle-concurrency, os-boundaries, platform, portability and python. These were not applied to the adapter code.
+- I did not confirm that eval.zig:11356 has no sibling unwrap sites (for example module_call on a Unit export).
+
+ACCEPTANCE: NOT ACCEPTED — Z4 front-end/gate review finds 3 high (Proc.call Unit panic; type-size limit skipped for inferred types; enum payloads over-counted), 3 medium (run/spawn option without '=' accepted; SSH submitted-transport witness missing from the gate; module.load skips doc checks) and 2 low findings; pins/inventory unchanged and closing-set changes follow the rules.

@@ -1,0 +1,130 @@
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/traceroute.xsh:121:33
+  type Clock = {fd: Int, address: LinuxSocketAddress}
+                                  ^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: calling a type alias is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/traceroute.xsh:355:25
+    let unusable: Clock = Clock(-1, {address: "", family: "unspec", port: 0, raw: b"", scope_id: 0})
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/traceroute.xsh:362:17
+    let stamped = linux.setsockopt_int(fd, c.SOL_SOCKET, c.SO_TIMESTAMPNS, 1)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.recvfrom` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/traceroute.xsh:382:23
+    guard let message = linux.recvfrom(clock.fd, 1, c.MSG_DONTWAIT) else { |failure|
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.unresolved-name]: unresolved name `message`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/traceroute.xsh:386:31
+    let stamped = control_stamp(message.control, c.SOL_SOCKET, c.SO_TIMESTAMPNS)
+                                ^^^^^^^ unresolved name
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/traceroute.xsh:462:25
+    if let Err(failure) = linux.setsockopt_int(fd, level, name, value) {
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_bytes` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/traceroute.xsh:495:27
+      if let Err(failure) = linux.setsockopt_bytes(fd, c.SOL_SOCKET, c.SO_BINDTODEVICE, device) {
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_bytes` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/traceroute.xsh:513:27
+      if let Err(failure) = linux.setsockopt_bytes(fd, c.SOL_IP, c.IP_OPTIONS, route_option(s.gateways)) {
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.recvfrom` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/traceroute.xsh:565:9
+    match linux.recvfrom(fd, 2048, c.MSG_ERRQUEUE.bit_or(c.MSG_DONTWAIT)) {
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.recvfrom` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/traceroute.xsh:690:13
+        match linux.recvfrom(fd, 65535) {
+              ^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this match subject is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/traceroute.xsh:690:13
+        match linux.recvfrom(fd, 65535) {
+              ^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.recvfrom` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/traceroute.xsh:746:13
+        match linux.recvfrom(fd, 65535, c.MSG_DONTWAIT) {
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this match subject is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/traceroute.xsh:746:13
+        match linux.recvfrom(fd, 65535, c.MSG_DONTWAIT) {
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.getsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/traceroute.xsh:813:21
+        let pending = linux.getsockopt_int(fd, c.SOL_SOCKET, c.SO_ERROR)?
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.recvfrom` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/traceroute.xsh:827:13
+        match linux.recvfrom(raw_fd, 65535, c.MSG_DONTWAIT) {
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this match subject is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/traceroute.xsh:827:13
+        match linux.recvfrom(raw_fd, 65535, c.MSG_DONTWAIT) {
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a value conditional with no completing branch is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/traceroute.xsh:950:19
+  … "icmp" => if icmp_mode == "dgram" { icmp_dgram_probe(s, clock, ttl, seq, limit_ms)? } else { icmp_raw_probe(s, clock, raw_fd, ident, ttl, seq, limit_ms)? }
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.irrefutable-pattern-condition]: pattern condition cannot fail; bind the subject with `let` instead
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/traceroute.xsh:968:10
+        if let reply = answer {
+           ^^^^^^^^^^^^^^^^^^ pattern condition cannot fail; bind the subject with `let` instead
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/traceroute.xsh:969:12
+          if reply.from != shown {
+             ^^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/traceroute.xsh:970:42
+            gnu.write_text(address_text(s, reply.from))
+                                           ^^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/traceroute.xsh:971:19
+            shown = reply.from
+                    ^^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/traceroute.xsh:974:29
+          gnu.write_text(f"  {reply.rtt_ms.format(3)} ms")
+                              ^^^^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/traceroute.xsh:976:12
+          if reply.mark != "" {
+             ^^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/traceroute.xsh:977:30
+            gnu.write_text(f" {reply.mark}")
+                               ^^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/traceroute.xsh:981:21
+            hop_rtt = reply.rtt_ms
+                      ^^^^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/traceroute.xsh:984:12
+          if reply.last {
+             ^^^^^^^^^^ field access requires a record-like value
+xsht check: 1 file in 0.05s (thread time by stage: discover 0.00s, load 0.00s, check 0.05s)

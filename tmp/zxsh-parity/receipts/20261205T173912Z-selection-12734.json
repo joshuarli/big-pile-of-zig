@@ -1,0 +1,531 @@
+{
+ "run": "20261205T173912Z-selection-12734",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "7e7505a0c989e645fa3ba968005733552d7c542f",
+  "tree": "c87b8e1f7b723a000518e2d8d9ca2c347c5c8baf",
+  "dirty": true,
+  "changes": [
+   " M TODO.md"
+  ]
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "bc5636984a603fcd8a7ae7ec00babfd85a0a60bcb5f3a2db4f31d9f1cf3228fc restricted to local/bpoz173-command-argv-append,local/bpoz173-command-argv-errors,local/bpoz173-command-argv-inherit,local/bpoz173-command-argv-redirection-uncaught,local/bpoz173-command-argv-timeout,local/bpoz173-command-argv-timeout-uncaught,local/cli-descriptor-alias-duplicate,local/cli-descriptor-alias-literal,local/cli-descriptor-alias-override,local/cli-descriptor-command-invalid,local/cli-descriptor-deferred,local/cli-descriptor-dynamic,local/cli-descriptor-errors,local/cli-descriptor-fallback-invalid,local/cli-descriptor-field,local/cli-descriptor-invalid,local/cli-descriptor-known-command,local/cli-descriptor-numeric-stop,local/cli-descriptor-option-invalid,local/cli-descriptor-reserved,local/cli-descriptor-statement,local/cli-descriptor-test,local/cli-descriptor-unknown-command,local/cli-descriptor-usage,local/cli-descriptor-usage-bounds,local/cli-descriptor-usage-choice,local/cli-descriptor-usage-help,local/cli-descriptor-usage-unknown,local/cli-gnu-abbreviate,local/cli-gnu-ambiguous,local/cli-gnu-attached,local/cli-gnu-cluster,local/cli-gnu-config-tables,local/cli-gnu-declared-only,local/cli-gnu-dynamic,local/cli-gnu-error-order,local/cli-gnu-exact,local/cli-gnu-extra-operand,local/cli-gnu-help,local/cli-gnu-invalid-operand,local/cli-gnu-invalid-short,local/cli-gnu-invalid-value,local/cli-gnu-long-stop,local/cli-gnu-missing-long,local/cli-gnu-missing-operand,local/cli-gnu-missing-required,local/cli-gnu-missing-short,local/cli-gnu-no-permute,local/cli-gnu-numeric,local/cli-gnu-omitted,local/cli-gnu-omitted-context,local/cli-gnu-omitted-write,local/cli-gnu-optional,local/cli-gnu-permute,local/cli-gnu-positional-alias,local/cli-gnu-posix,local/cli-gnu-present,local/cli-gnu-raw,local/cli-gnu-relationship,local/cli-gnu-repopulate-list,local/cli-gnu-reset-defaults,local/cli-gnu-reset-list,local/cli-gnu-sparse-rows,local/cli-gnu-stop,local/cli-gnu-stop-required,local/cli-gnu-switch-value,local/cli-gnu-terminator,local/cli-gnu-underscore,local/cli-gnu-unsupported-long,local/cli-gnu-unsupported-short,local/cli-gnu-zero-status,local/error-call-span-chained-question,local/error-call-span-cli-commands,local/error-call-span-cli-parse,local/error-call-span-cli-plain-main,local/error-call-span-command-argv-nul,local/error-call-span-command-empty-dynamic,local/error-call-span-command-env-colon,local/error-call-span-command-target-nul,local/error-call-span-env-invalid,local/error-call-span-env-invalid-utf8,local/error-call-span-env-missing,local/error-call-span-env-or-invalid,local/error-call-span-explicit-unit,local/error-call-span-fd-bad,local/error-call-span-fd-negative,local/error-call-span-format-number,local/error-call-span-host-bytes-read-at,local/error-call-span-host-mkfifo,local/error-call-span-host-open,local/error-call-span-host-stat,local/error-call-span-host-stdin,local/error-call-span-implicit-unit,local/error-call-span-inferred-error-effect,local/error-call-span-json-decode,local/error-call-span-json-encode-dynamic,local/error-call-span-located-error,local/error-call-span-nested,local/error-call-span-path-prefix,local/error-call-span-path-resolve,local/error-call-span-plain-question,local/error-call-span-print-interpolation,local/error-call-span-proc-no-error-effect,local/error-call-span-proc-no-error-effect-result,local/error-call-span-process-redirection,local/error-call-span-process-status,local/error-call-span-process-timeout,local/error-call-span-pure-result,local/error-call-span-pure-runtime-error,local/error-call-span-require-question,local/error-call-span-run-env-nul,local/error-call-span-run-timeout,local/error-call-span-script-path,local/error-call-span-statement,local/error-call-span-stream-spawn,local/error-call-span-stream-tail,local/error-call-span-test-error-kind,local/error-call-span-typed,local/error-call-span-typed-no-error-effect,local/error-call-span-unlocated-lookup,local/error-call-span-unpack,local/error-call-span-value",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsh",
+  "sha256": "5cf456f3aa48ca0f5ff764af294a86bad264212b1a18caa4199f0e5fd77ddf4b",
+  "origin": "supplied"
+ },
+ "counts": {
+  "match": 122,
+  "differ": 0,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/cli-descriptor-usage",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-descriptor-usage-help",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-descriptor-usage-bounds",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-descriptor-usage-choice",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-descriptor-usage-unknown",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-descriptor-errors",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-descriptor-test",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-descriptor-unknown-command",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-descriptor-known-command",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-descriptor-deferred",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-descriptor-dynamic",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-descriptor-invalid",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-descriptor-reserved",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-descriptor-command-invalid",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-descriptor-field",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-descriptor-statement",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-descriptor-alias-override",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-descriptor-alias-duplicate",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-descriptor-alias-literal",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-descriptor-numeric-stop",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-descriptor-fallback-invalid",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-descriptor-option-invalid",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz173-command-argv-append",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz173-command-argv-timeout",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz173-command-argv-errors",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz173-command-argv-inherit",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz173-command-argv-timeout-uncaught",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz173-command-argv-redirection-uncaught",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-statement",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-value",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-nested",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-print-interpolation",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-pure-result",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-proc-no-error-effect",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-proc-no-error-effect-result",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-typed",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-explicit-unit",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-located-error",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-implicit-unit",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-pure-runtime-error",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-unlocated-lookup",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-inferred-error-effect",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-typed-no-error-effect",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-permute",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-posix",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-terminator",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-cluster",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-numeric",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-optional",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-attached",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-abbreviate",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-ambiguous",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-stop",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-long-stop",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-help",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-invalid-short",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-invalid-value",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-missing-short",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-missing-long",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-switch-value",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-unsupported-long",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-unsupported-short",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-no-permute",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-invalid-operand",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-missing-operand",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-extra-operand",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-error-order",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-missing-required",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-relationship",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-stop-required",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-dynamic",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-raw",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-exact",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-declared-only",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-underscore",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-reset-list",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-repopulate-list",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-omitted",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-present",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-reset-defaults",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-omitted-write",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-zero-status",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-config-tables",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-positional-alias",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-sparse-rows",
+   "verdict": "match"
+  },
+  {
+   "id": "local/cli-gnu-omitted-context",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-env-invalid",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-env-or-invalid",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-json-decode",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-json-encode-dynamic",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-unpack",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-format-number",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-path-prefix",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-path-resolve",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-cli-commands",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-cli-parse",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-cli-plain-main",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-test-error-kind",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-fd-negative",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-fd-bad",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-host-open",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-host-stdin",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-host-mkfifo",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-process-redirection",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-process-timeout",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-process-status",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-stream-spawn",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-stream-tail",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-command-empty-dynamic",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-env-missing",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-plain-question",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-chained-question",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-require-question",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-script-path",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-command-target-nul",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-command-argv-nul",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-command-env-colon",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-run-env-nul",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-env-invalid-utf8",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-run-timeout",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-host-stat",
+   "verdict": "match"
+  },
+  {
+   "id": "local/error-call-span-host-bytes-read-at",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-05T17:39:25.154534+00:00"
+}

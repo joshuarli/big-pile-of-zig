@@ -1,0 +1,125 @@
+diff --git a/apps/zxsh/src/check.zig b/apps/zxsh/src/check.zig
+index 5fefdc9d..ed995c49 100644
+--- a/apps/zxsh/src/check.zig
++++ b/apps/zxsh/src/check.zig
+@@ -20578,6 +20607,39 @@ const Checker = struct {
+         return false;
+     }
+ 
++    fn loopItemArgumentSpan(self: *Checker, info: *const FuncInfo, value: Type, parameters: []const Type, expression: u32, args: []const *ast.Expr, named: []const ast.NamedArg) ?Span {
++        if (self.requirementArgumentSpan(value, parameters, expression, args, named)) |at| return at;
++        for (info.callProjections()) |part| {
++            if (part.selection != .loop_item or self.solver.resolve(part.types.field_type) != self.solver.resolve(value)) continue;
++            return self.requirementArgumentSpan(part.types.receiver, parameters, expression, args, named);
++        }
++        return null;
++    }
++
++    const NeedleSite = struct {
++        call: Span,
++        argument: Span,
++        needle: enum { parameter, loop_item },
++    };
++
++    fn checkGroundedMembershipArgument(self: *Checker, needle: Type, container: Type, site: NeedleSite) error{OutOfMemory}!bool {
++        const wanted = switch (self.facts.table.desc(container)) {
++            .list, .nonempty, .set => |item| item,
++            .map => |map| map.key,
++            else => return self.checkMembershipRequirement(needle, container, true, site.call),
++        };
++        if (needle == .poison or self.facts.table.view().setMembershipFits(needle, wanted)) return true;
++        const label = try self.diags.fmt("expected {s}, found {s}", .{ try self.typeName(wanted), try self.typeName(needle) });
++        switch (site.needle) {
++            .parameter => try self.diags.add(.{ .code = "check.type-mismatch", .message = "type mismatch", .span = site.argument, .label = label }),
++            .loop_item => {
++                const secondary = try self.arena.dupe(diag.Secondary, &.{.{ .span = site.call, .label = "type inference started here" }});
++                try self.diags.add(.{ .code = "check.type-mismatch", .message = "inferred types disagree", .span = site.argument, .label = label, .secondary = secondary });
++            },
++        }
++        return false;
++    }
++
+     fn checkBinaryRequirement(self: *Checker, requirement: BinaryRequirement, at: Span) error{OutOfMemory}!bool {
+         const left = requirement.left;
+         const right = requirement.right;
+@@ -20690,13 +20752,8 @@ const Checker = struct {
+                             }
+                             break :projected null;
+                         },
+-                        .path_operand => |value| self.requirementArgumentSpan(value.value, scheme.params, expression, args, named) orelse projected: {
+-                            for (info.callProjections()) |part| {
+-                                if (part.selection != .loop_item or self.solver.resolve(part.types.field_type) != self.solver.resolve(value.value)) continue;
+-                                break :projected self.requirementArgumentSpan(part.types.receiver, scheme.params, expression, args, named);
+-                            }
+-                            break :projected null;
+-                        },
++                        .path_operand => |value| self.loopItemArgumentSpan(&info, value.value, scheme.params, expression, args, named),
++                        .binary => |binary| if (binary.kind == .grounded_membership) self.loopItemArgumentSpan(&info, binary.left, scheme.params, expression, args, named) else null,
+                         .fallback => |fallback| self.requirementArgumentSpan(fallback.value, scheme.params, expression, args, named),
+                         .table_rows => |rows| self.requirementArgumentSpan(rows.value, scheme.params, expression, args, named),
+                         .sum => |sum| self.requirementArgumentSpan(sum.value, scheme.params, expression, args, named),
+@@ -20705,6 +20762,11 @@ const Checker = struct {
+                     const accepted = if (argument) |at| switch (requirement) {
+                         .display => |display| try self.checkDisplayRequirement(display, .{ .argument = at }),
+                         .path_operand => |value| try self.checkPathOperand(value.value, at),
++                        .binary => |binary| try self.checkGroundedMembershipArgument(binary.left, binary.right, .{
++                            .call = call.span,
++                            .argument = at,
++                            .needle = if (self.requirementArgumentSpan(template.binary.left, scheme.params, expression, args, named) != null) .parameter else .loop_item,
++                        }),
+                         .fallback => |fallback| try self.checkFallbackRequirement(fallback, .{ .argument = at }),
+                         .table_rows => |rows| try self.checkTableRows(rows, .{ .application = .{ .call = call.span, .argument = at } }),
+                         .sum => |sum| try self.checkSum(sum, .{ .application = .{ .call = call.span, .argument = at } }),
+diff --git a/apps/zxsh/compat/progress/passing.txt b/apps/zxsh/compat/progress/passing.txt
+index fab3a33e..b4b30d56 100644
+--- a/apps/zxsh/compat/progress/passing.txt
++++ b/apps/zxsh/compat/progress/passing.txt
+@@ -386,6 +387,7 @@ tests/xsh/full-inference-lines-chain.xsh::test_pure_iteration_rejects_effectful_
+ tests/xsh/full-inference-membership.xsh::test_full_inference_empty_collection_locals_pass_to_generic_callees
+ tests/xsh/full-inference-membership.xsh::test_full_inference_membership_checks_loop_items_against_a_ground_container
+ tests/xsh/full-inference-membership.xsh::test_full_inference_membership_keeps_plain_pure_key_failures_fatal
++tests/xsh/full-inference-membership.xsh::test_full_inference_membership_loop_item_rejects_a_mismatched_ground_container
+ tests/xsh/full-inference-membership.xsh::test_full_inference_membership_of_a_non_integer_needle_needs_no_key_validation
+ tests/xsh/full-inference-membership.xsh::test_full_inference_membership_preserves_container_domains
+ tests/xsh/full-inference-membership.xsh::test_full_inference_membership_rejects_incompatible_domains
+diff --git a/apps/zxsh/compat/progress/frontier.tsv b/apps/zxsh/compat/progress/frontier.tsv
+index 7c363743..5843b964 100644
+--- a/apps/zxsh/compat/progress/frontier.tsv
++++ b/apps/zxsh/compat/progress/frontier.tsv
+@@ -706,7 +706,7 @@ tests/xsh/full-inference-hidden-resources.xsh	6	test: ERR check.match-value-exha
+ tests/xsh/full-inference-host-results.xsh	3	test: `cd` scopes	test: `env` scopes	test: `run`
+ tests/xsh/full-inference-index-conversion.xsh	0
+ tests/xsh/full-inference-lines-chain.xsh	0
+-tests/xsh/full-inference-membership.xsh	1	test: a mismatched inferred needle for a known container
++tests/xsh/full-inference-membership.xsh	0
+ tests/xsh/full-inference-metamorphic.xsh	0
+ tests/xsh/full-inference-null-arguments.xsh	0
+ tests/xsh/full-inference-operation-boundaries.xsh	0
+diff --git a/apps/zxsh/src/tests.zig b/apps/zxsh/src/tests.zig
+index 146837f5..7f223c47 100644
+--- a/apps/zxsh/src/tests.zig
++++ b/apps/zxsh/src/tests.zig
+@@ -1054,10 +1054,21 @@ test "membership resolves at each application and validates unsigned keys first"
+     try expectFirstCode(state.allocator(), "pure has(item, container) { item in container }\nlet v = has(\"k\", 7)\n", "check.membership-type");
+ }
+ 
+-test "a mismatched needle against a known container is refused" {
++test "a mismatched needle against a known container names the argument that supplied it" {
+     var state: std.heap.ArenaAllocator = .init(testing.allocator);
+     defer state.deinit();
+-    try expectRefusedSource(state.allocator(), "pure known(items, names: List[Str]) {\n  for item in items { if item in names { return true } }\n  false\n}\nlet v = known([1], [\"a\"])\n");
++    const sources = [_]struct { text: []const u8, argument: []const u8 }{
++        .{ .text = "pure known(items, names: List[Str]) {\n  for item in items { if item in names { return true } }\n  false\n}\nlet v = known([1], [\"a\"])\n", .argument = "[1]" },
++        .{ .text = "pure known(item, names: List[Str]) { item in names }\nlet v = known(1, [\"a\"])\n", .argument = "1" },
++    };
++    for (sources) |source| switch (try zxsh.prepare(state.allocator(), "t.xsh", source.text, .run)) {
++        .program => return error.TestUnexpectedResult,
++        .rejected => |r| {
++            try testing.expectEqualStrings("check.type-mismatch", r.diagnostics[0].code);
++            try testing.expectEqualStrings(source.argument, source.text[r.diagnostics[0].span.start..r.diagnostics[0].span.end]);
++        },
++    };
++    try expectRefusedSource(state.allocator(), "pure known(record, names: List[Str]) { record.k in names }\nlet v = known({k: 1}, [\"a\"])\n");
+ }
+ 
+ test "the verifier requires a lexical recovery for a recoverable unsigned key" {

@@ -1,0 +1,2 @@
+map.empty()
+print "ok"

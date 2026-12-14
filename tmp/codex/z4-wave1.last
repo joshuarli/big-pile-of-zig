@@ -1,0 +1,65 @@
+z4-wave1 batch 2 integration report (branch campaign/z4-wave1, pushed to origin at 2008f13c)
+
+Start: git merge --ff-only f3414ee5 succeeded; the branch was equal to main f3414ee5 before the first merge.
+
+Commits (first-parent, oldest first)
+- 0e0e75e5 Merge ownership, duration and effect-bound constructs (BPOZ-253), at 21a502fb
+- 2b7c3a2a Merge SSH session admission and ownership (BPOZ-245), at 38096ef8
+- 8931029f Merge try forms and is patterns for the Z4 closing files (BPOZ-251), at a5bf6887
+- 09ed0a12 Merge tar applet and archive test constructs (BPOZ-252), at f6ebf39d
+- a6de073f Merge HTTP and HTTPS transfers (BPOZ-246), at ce3f4d29
+- 3e8831de Merge main (runner fix 9d34d821) into campaign/z4-wave1. Main was merged once, after BPOZ-246, as instructed, because the branch already had merges.
+- f60f21f5 Merge adapter test mocks for DNS (BPOZ-247), at 17f5ed6b
+- 2008f13c style(zxsh): hoist the standard net records out of their return. This fixes ziglint Z017 on my BPOZ-246 resolution.
+All seven tips are ancestors of HEAD. passing.txt and frontier.tsv are unchanged from f3414ee5. BPOZ-245's Z4.witnesses.txt change was taken as the branch made it.
+
+Correction made during the batch: my first main merge took origin/main (4f62043b, the GitHub PR line). It is not the integration main and does not contain 9d34d821. That merge was never pushed. I reset the branch to a6de073f and merged local main (9d34d821) instead. 4f62043b is not in the branch.
+
+Conflicts and resolutions
+1. BPOZ-253 conflicted in selection.tsv and host.zig:
+   - selection.tsv: union of rows (BPOZ-104 and BPOZ-253).
+   - host.Output: union of members (duration and measured_command beside dns, optional_path and archive_entries).
+   - Shape field tables: DNS and MeasuredCommand are both kept.
+2. BPOZ-245 conflicted in build.zig, selection.tsv, check.zig, eval.zig, host.zig, types.zig, verify.zig and graph_data.zig. Every table is a union.
+   - BPOZ-245 added a second host.Failure (broad, ssh) beside the integrated one (untyped, archive). The integrated enum gained an ssh case: resultType gives a typed Result over host_ssh.family, and matches uses isSshError. Call sites keep one switch.
+   - types.zig: builtin error fields accept an enum (ssh.Certainty) as well as the optional scalars and enums that ArchiveError needs.
+   - The checker keeps both annotation rules and both typed-propagation rules.
+   - The Z0 package list gains ssh.
+3. BPOZ-251: only selection.tsv conflicted (union).
+   - The unit tests whose refusal examples BPOZ-251 replaced still pass with 253 and 245 merged. No example needed a new construct.
+4. BPOZ-252: selection.tsv union. BPOZ-245 and BPOZ-252 each made a ?? handler that returns or fails diverge. Both are kept:
+   - The checker takes BPOZ-252's typed exiting fallback first, then BPOZ-245's diverging block value.
+   - Lowering runs the handler block in place in either case.
+   - Both witness rows match: bpoz245-diverging-fallback and bpoz252-fallback-handler-exits.
+5. BPOZ-246: every table is a union (Call, Output, signatures, outputType/matchesOutput, deps, selection).
+   - Arg.record had been added by both 245 and 246. One entry is kept, with 245's check (an erased record or any record type), which covers 246's.
+   - NetHeader and NetResponse were defined twice: in 253's host.standardRecord, with its own field table, and in 246's host_http. Now standardRecord returns host_http.headerType and host_http.responseType, and the checker's duplicate NetResponse rule is gone. An annotation and a transfer result are therefore one type. Both had Rust's fields: body, bytes, effective_url, headers{name,value}, reason, redirect_count, status, url.
+   - The Z0 package list gains http.
+6. BPOZ-247: every table is a union.
+   - Arg gains test_context and any beside record, ssh_session and ssh_error.
+   - Output gains test_calls.
+   - The field tables for MeasuredCommand, ssh.info, TestContext and TestCall are all kept.
+   - The Machine keeps both net_client and test_mocks, and deinit releases both.
+   - tests.zig imports both host_ssh.zig and test_mock.zig.
+
+Proof (HEAD 2008f13c; build at .work/z4-wave1-build)
+- Build: cd apps/zxsh && ../../zig build --prefix ../../.work/z4-wave1-build -> EXIT=0 after every merge and at HEAD.
+- Paired cases with --diagnostics exact, as their reports used it: local/bpoz253* (15) and local/bpoz251* (15) -> 30/30 exit 0, "1 of 1 case(s) matched".
+- Paired cases with default diagnostics: local/bpoz245* (12), bpoz252* (11), bpoz246* (24), bpoz247* (5), bpoz104* (17), and bpoz239 to bpoz244 (35). 103/104 matched in the batch run.
+  - The exception was local/bpoz246-request-plain. Under load it differed once ("slow"/"drop" fixture timing). Rerun alone it matched 2/2, and it matched again at HEAD 2008f13c. In the previous full run, before BPOZ-247, all 99 matched.
+- App tests: cd apps/zxsh && ../../zig build test --prefix ../../.work/z4-wave1-build --summary all -> EXIT=0, "Build Summary: 17/17 steps succeeded; 513/513 tests passed" (at 2008f13c).
+- ./zig build check lint -> EXIT=0, "check: static gate passed" (at 2008f13c). Before 2008f13c it failed with Z017 at host.zig:774-775.
+- ./zig build graph -> EXIT=0. zxsh deps: archive,compress,cpio,datetime,http,json,net,posix-regex,process,regex,rootfs,sqlite,ssh,stdx,text,tls,trust,walk,zio.
+- ./zig build gate-z0 (TMPDIR=/private/tmp) -> EXIT=0, "gate Z0: PASS; fresh and relocated consumers, egress denied, independent empty caches". This ran at f60f21f5; 2008f13c only reshapes two return statements.
+- python3 -I scripts/zxsh-parity.py --native .work/z4-wave1-build/bin/zxsht --native-only tests/xsh/stdlib/dns.xsh:
+  - "4 tests in 1 files: 3 passed as recorded, 1 skipped as recorded, 0 unsupported, 0 differ".
+  - Exit is 1 only from the ratchet: "0 lost, 4 new". Those ids are for the integrator to record.
+- Runner --self-test --native: skipped, as instructed.
+
+Left open
+- net.request, download and upload are not routed through BPOZ-247's mockedCall hook yet. Each needs one line, plus net.start's completed-job conversion when that call exists.
+- local/bpoz246-request-plain can differ under heavy load because of fixture timing.
+- Ratchet progress (dns.xsh +4 and whatever the full run finds) is for the integrator.
+- Lane reports' own open items stand: BPOZ-245 ?? handler on SshError, ssh.Certainty.X as a value, connect_all serial; BPOZ-246 scalar NetError match on Error (unowned), TLS 1.2; BPOZ-251 runtime-type-contracts remainders; BPOZ-247 Err in Any argument, let x: Any = [].
+
+ACCEPTANCE: met

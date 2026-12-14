@@ -1,0 +1,30 @@
+Committed and pushed `2e50767781ed93ced7133685a1c0af9be9b163a6` to `origin/campaign/bpoz-203`. The commit closes BPOZ-203.
+
+All 14 listed failures shared one cause. The applet launcher dropped the preparation observer when `unix.exec_env` replaced it with zxsh. The fix preserves the observer across self-exec, including when both output streams go to `/dev/null`. The regression control recorded zero refusals on the base and exactly one after the fix. An ordinary exit 2 produced no marker.
+
+| Native test IDs | Remaining preparation refusal and owner |
+|---|---|
+| `test_uu_b2sum_b2sum_missing_file`, `test_uu_cksum_check_failed_to_read`, `test_uu_cksum_nonexisting_file_out`, `test_uu_cksum_one_nonexisting_file` | `core/lib/checksums.xsh` requires the optional `Bytes` arm tracked by BPOZ-193 and `hash.*` calls covered by the BPOZ-108 host-call gap ownership. |
+| `test_uu_sha1sum_check_file_not_found_warning`, `test_uu_sha1sum_sha1_missing_file`, `test_uu_sha224sum_sha224_missing_file`, `test_uu_sha256sum_sha256_missing_file`, `test_uu_sha384sum_sha384_missing_file`, `test_uu_sha512sum_sha512_missing_file` | Same checksum preparation gaps, BPOZ-193 and BPOZ-108. |
+| `test_bb_grep_grep_exit_success_7f2ada07`, `test_bb_grep_grep_nofile_specify_stdin_and_nonexisting_file_a772026c`, `test_bb_grep_grep_s_nofile_stdin_and_nonexisting_file_match_8964118f` | Assignment to the `repeat` binding in `core/lib/gnu_regex.xsh`, BPOZ-126. |
+| `test_bb_find_find_supports_minus_xdev_7ca1b085` | Noncapturing regex groups in `core/lib/date_parse.xsh`, BPOZ-126. |
+
+**Proof**
+
+`oracle` below is `/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh`. The runner used Python 3.15.
+
+| Command | Exit | Decisive output |
+|---|---:|---|
+| `(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-203-build)` | 0 | Both candidate binaries built. |
+| `python3 -I scripts/zxsh-parity.py --reference "$oracle" --native .work/bpoz-203-build/bin/zxsht --native-only "core/tests/$file.xsh"` for each of the ten listed files | 0 each | 236 unsupported in total, `0 differ`, `0 in rejected files`, and `0 lost` on every run. The same commands exited 1 on the base with the 14 listed differences. |
+| `"$oracle_xsht" test -j 1 "${exact_args[@]}"` from the Rust checkout, with one `--exact-id` per listed ID, grouped by file | 0 each | All 14 passed on Rust `2c92eebef`. |
+| `python3 -I scripts/zxsh-parity.py --reference "$oracle" --candidate .work/bpoz-203-build/bin/zxsh "${case_args[@]}"` with one `--case` per `local/bpoz190-*` selection row | 0 | `13 of 13 case(s) matched; 0 differ, 0 invalid` |
+| `python3 -I scripts/zxsh-parity.py --reference "$oracle" --self-test` | 0 | `all 81 controls produced their expected verdicts` |
+| `(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-203-build --summary all)` | 0 | `473/473 tests passed` |
+| `./zig build check lint` | 0 | `check: static gate passed`; lint exited successfully. |
+| `standards select --base bde3046d` and `git diff --check` | 0 each | Zig standard selected and reviewed directly. The diff check was clean. |
+| `git push -u origin campaign/bpoz-203` | 0 | Local and upstream heads both resolve to `2e50767781ed93ced7133685a1c0af9be9b163a6`. |
+
+The applet support gaps above remain open. The full gate and ratchet regeneration are pending integration.
+
+ACCEPTANCE: met

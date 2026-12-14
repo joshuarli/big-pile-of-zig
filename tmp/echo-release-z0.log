@@ -1,0 +1,9 @@
+exported 50 packages to zig-out/export
+exported 50 packages to zig-out/export
+== gate Z0 (fresh) ==
+gate Z0: PASS; exported zxsh checked verified and ran a script 42
+gate Z0: fresh passed with an independent cache
+== gate Z0 (relocated) ==
+gate Z0: PASS; exported zxsh checked verified and ran a script 42
+gate Z0: relocated passed with an independent cache
+gate Z0: PASS; fresh and relocated consumers, egress denied, independent empty caches

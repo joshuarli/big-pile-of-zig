@@ -1,0 +1,74 @@
+{
+ "run": "20261205T175754Z-native-73754",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "4a5832e65869666d7d93b3a7da72c39539a9f59a",
+  "tree": "59df7756beced436a417e14206e4adeea29ed887",
+  "dirty": true,
+  "changes": [
+   " M TODO.md"
+  ]
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "6daeee44631b55ecb04b670e5c371998ce650a94fd3556a15ce25288ec7784cf restricted to core/tests/test-gnu-cut.xsh,core/tests/test-uu-sha1sum.xsh,core/tests/test-bb-basename.xsh,tests/xsh/display-strings.xsh,tests/xsh/stdlib/bytes_views.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsht",
+  "sha256": "6bbdab090cbad5e959b8a466a695231eabddb3eeb987be14c665fb9fa341cb18",
+  "origin": "supplied"
+ },
+ "counts": {
+  "files": 5,
+  "tests": 42,
+  "passed": 2,
+  "skipped": 0,
+  "unsupported": 23,
+  "differ": 2,
+  "rejected": 15,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "ratchet": "new"
+ },
+ "cases": [
+  {
+   "id": "native/core/tests/test-bb-basename.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-cut.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-sha1sum.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T175754Z-native-73754/native__core__tests__test-uu-sha1sum.xsh"
+  },
+  {
+   "id": "native/tests/xsh/display-strings.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T175754Z-native-73754/native__tests__xsh__display-strings.xsh"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/bytes_views.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T175754Z-native-73754/native__tests__xsh__stdlib__bytes_views.xsh"
+  }
+ ],
+ "finished": "2026-12-05T17:58:13.273947+00:00"
+}

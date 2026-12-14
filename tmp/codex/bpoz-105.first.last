@@ -1,0 +1,38 @@
+BPOZ-105 lane report (campaign/bpoz-105, base f3414ee5)
+
+Commits (pushed to origin/campaign/bpoz-105):
+- 802f281f feat(zxsh): archive.extract with XSH's staging, policies and codecs
+- 75b7177c test(zxsh): pair archive.extract's policy types and bound publication walks
+Both bodies say "Refs BPOZ-105" (ticket not fully met, see open items).
+
+What landed
+- apps/zxsh/src/archive_extract.zig (new): archive.extract following Rust crates/xsh-archive/src/extract.rs at 2c92eebef: anchor/placement (fresh vs existing destination, missing parents created and rolled back, umask-probed directory mode), private .xsh-archive-<pid>-<n> stage, per-entry directory/file/symlink/hardlink/special handling with the Links (Refuse/Contained/Verbatim), Special (Refuse/Create: mkfifoat/mknodat), Modes (Plain/Exact) and Ownership (Ignore/Apply: fchown/fchownat) policies, members filter, strip_components (names and hard-link targets), collision Refuse/Replace, finish_directories, publication by no-replace rename or conflict check plus merge, cleanup of stage and created ancestors with "; cleanup failed:" text. All directory lookups are handle-relative with O_NOFOLLOW. Rust's error kinds/messages/entry fields reproduced.
+- apps/zxsh/src/archive_list.zig: the shared reader gains entry bodies (readBody; CPIO 070702 sums; ZIP contents with CRC-32 "Invalid checksum: expected 0x..., got 0x..." and declared-size check), cpio link_count, and outer decoding (gzip/bzip2/xz/lzma/zstd) through archive_codec.decodePrefix: the compressed input is decoded whole and the reader sees the decoded prefix then the decoder's failure. This also enables compressed archive.list (previously refused).
+- archive_codec.zig: decodePrefix; moduleType resolves archive.Links/Special/Modes/Ownership.
+- host.zig: archive_extract signature (14 params as Rust), Args uint/archive_links/special/modes/ownership. eval.zig: archiveExtract dispatch; archiveFailure refactored into archiveError (message field holds "Kind: message" as Rust shows unnarrowed, like archive_codec's failures). tests.zig: module registered, ArchiveError family test covers archive_extract. Unit tests in archive_extract.zig (hard link + strip publish, escape refused with created parents rolled back, path splitting). README bullet.
+
+Proof (all run in /Users/josh/repos/big-pile-of-zig/.work/wt/bpoz-105)
+- Build: cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-105-build -> exit 0.
+- Paired cases, each: python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-105-build/bin/zxsh --case local/bpoz105-<id> -> "1 of 1 case(s) matched; 0 differ, 0 invalid", for ids: tar-extract, tar-codecs, zip-extract, cpio-extract, tar-policy, tar-integrity, special-owner, tar-list-compressed, check-variant, check-policies (10/10).
+- App tests: cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-105-build --summary all -> exit 0, "505/505 tests passed".
+- ./zig build check lint -> exit 0.
+- Native closing files (python3 -I scripts/zxsh-parity.py --native .work/bpoz-105-build/bin/zxsht --native-only <file>):
+  tests/xsh/stdlib/archive.xsh: 17 tests, 0 passed, 17 unsupported (before: 0/17; after: 0/17).
+  showcase/tests/test-archive-unpack.xsh: 5 tests, 0 passed, 4 unsupported, 1 differ (before 0/5, after 0/5).
+- Scratch copy of four unchanged archive.xsh tests (test_archive_roundtrips_long_tar_paths_and_link_targets, test_archive_extracts_tar_hardlinks_as_hardlinks, test_archive_strips_tar_hardlink_targets_like_their_names, test_archive_omits_pax_global_headers_from_tar_listing) with the file's tar helpers: zxsht test -> 4 passed; Rust xsht test -> 4 passed.
+
+What each closing file refuses next (recorded, owned elsewhere)
+- tests/xsh/stdlib/archive.xsh: 30x "this `is` pattern is not supported" (BPOZ-251); 9x "`run` is not supported" (run.stream --bytes and run with @splice: BPOZ-252); 1x "splices" (BPOZ-252); 1x "`match`" with variant patterns (BPOZ-252). After those: test_archive_preserves_tar_metadata_filters_and_overwrites hits check.type-mismatch "expected UInt?, found Int" for `files[0].mode == 0o640` (UInt? field vs Int literal comparison; checker, BPOZ-235/237). Stream sources (see open items) will then be needed by the two byte-stream tests.
+- showcase/tests/test-archive-unpack.xsh: showcase/archive-unpack.xsh is refused at check by the inferred-variant `.Tar` in `let format: archive.Format = if is_zip { .Zip } else { .Tar }` plus "a value conditional with no completing branch" (BPOZ-252). The cancellation test differs only because that script exits at check, so the FIFO writer never proceeds.
+
+Open items / known differences
+- Stream[Bytes] sources for archive.extract and archive.list are not bound (no zxsh producer until run.stream --bytes, BPOZ-252); the archive_source Arg is still Path|Bytes.
+- Outer decoding is whole-buffer (input and decoded output held in memory, capped by max_output), not a streaming decoder; observable order matches (entries listed before a trailing decoder failure).
+- Compressed archive.create remains refused (BPOZ-243's path; a compressing writer would have to match flate2 bytes for paired effects).
+- Budget cancellation checkpoints (SIGINT/SIGTERM during extraction) are not implemented; FsRoot.extract is not bound.
+- libs/extract is not used by the adapter (its error set lacks XSH's messages and entries); libs/extract/README.md "Differences from XSH" are unchanged. The zxsh surface itself now has ZIP, all outer codecs, ownership Apply and special Create.
+- Privileged owner/device success paths (tests/rooted.rs) need root; only the unprivileged EPERM refusals are witnessed (special-owner case).
+- Generic checker gap seen with any host call: an unknown named argument hides Rust's following check.inferred-variant diagnostic (archive.list shows the same); for BPOZ-235.
+- Not run (per brief): zxsh-parity, zxsh-progress, gate-z0; passing.txt/frontier.tsv untouched.
+
+ACCEPTANCE: not met

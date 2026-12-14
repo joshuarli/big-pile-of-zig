@@ -1,0 +1,195 @@
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+    Finished `verification` profile [optimized] target(s) in 0.12s
+FAIL core/tests/test-bb-diff.xsh
+  core/tests/test-bb-diff.xsh::test_bb_diff_diff_of_stdin_twice_3a25d51e: differ
+FAIL core/tests/test-gnu-od.xsh
+  core/tests/test-gnu-od.xsh::test_gnu_od_od_N_log: differ
+FAIL core/tests/test-gnu-seq.xsh
+  core/tests/test-gnu-seq.xsh::test_gnu_seq_seq_precision_log: differ
+FAIL core/tests/test-tee.xsh
+  core/tests/test-tee.xsh::test_tee_broken_stdout_pipe_modes_keep_file_writes: differ
+FAIL core/tests/test-uu-tail-1-native-only.xsh
+  core/tests/test-uu-tail-1-native-only.xsh::test_uu_tail_follow_name_shows_headers_on_creation_default_50ms: differ
+FAIL dev/tests/test-bench.xsh
+  dev/tests/test-bench.xsh::test_bench_ceiling_area_and_exclusions: differ
+  dev/tests/test-bench.xsh::test_bench_selectors_reject_empty_unknown_and_full: differ
+FAIL tests/xsh/block-parameters.xsh
+  tests/xsh/block-parameters.xsh::test_block_header_migration_preserves_comments_and_converges: differ
+FAIL tests/xsh/diagnostic-cascades.xsh
+  tests/xsh/diagnostic-cascades.xsh::test_generic_body_rejection_does_not_hide_an_independent_declaration: differ
+  tests/xsh/diagnostic-cascades.xsh::test_generic_body_rejection_reports_one_diagnostic: differ
+FAIL tests/xsh/errdefer.xsh
+  tests/xsh/errdefer.xsh::test_errdefer_does_not_run_for_break_continue_or_a_block_value: differ
+  tests/xsh/errdefer.xsh::test_errdefer_removes_a_partial_file_only_on_failure: differ
+  tests/xsh/errdefer.xsh::test_errdefer_runs_for_every_way_a_failure_leaves: differ
+  tests/xsh/errdefer.xsh::test_errdefer_runs_once_a_later_cleanup_fails: differ
+  tests/xsh/errdefer.xsh::test_errdefer_runs_only_when_the_function_fails: differ
+  tests/xsh/errdefer.xsh::test_errdefer_shares_one_order_with_defer: differ
+FAIL tests/xsh/full-inference-conversions.xsh
+  tests/xsh/full-inference-conversions.xsh::test_conversion_rejects_unresolved_invalid_and_dynamic_sources: differ
+FAIL tests/xsh/full-inference-membership.xsh
+  tests/xsh/full-inference-membership.xsh::test_full_inference_membership_preserves_container_domains: differ
+FAIL tests/xsh/full-inference-pattern-guards.xsh
+  tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_guarded_payload_reaches_an_optional_annotation_through_else_if: differ
+FAIL tests/xsh/guarded-row-null-input.xsh
+  tests/xsh/guarded-row-null-input.xsh::test_guarded_row_null_inputs_preserve_scope_execution: differ
+FAIL tests/xsh/mistakes.xsh
+  tests/xsh/mistakes.xsh::test_shell_habits_name_the_xsh_spelling: differ
+  tests/xsh/mistakes.xsh::test_xsh_typing_mistakes_name_the_real_cause: differ
+FAIL tests/xsh/operand-order-control-oracles.xsh
+  tests/xsh/operand-order-control-oracles.xsh::test_calls_methods_and_module_operations_preserve_argument_order: differ
+FAIL tests/xsh/stdlib/path_sinks_argv.xsh
+  tests/xsh/stdlib/path_sinks_argv.xsh::test_env_path_takes_a_string_literal_as_a_path: differ
+FAIL tests/xsh/system-report.xsh
+  tests/xsh/system-report.xsh::test_system_report_affinity_rejects_duplicate_status_field: rejected
+  tests/xsh/system-report.xsh::test_system_report_arm_identity_preserves_heterogeneous_cpus_without_dmi: rejected
+  tests/xsh/system-report.xsh::test_system_report_assembles_network_links_addresses_routes_and_rules: rejected
+  tests/xsh/system-report.xsh::test_system_report_block_class_path_identifies_its_pci_controller: rejected
+  tests/xsh/system-report.xsh::test_system_report_block_scheduler_requires_one_selected_choice: rejected
+  tests/xsh/system-report.xsh::test_system_report_bounded_number_respects_source_state_and_json_range: rejected
+  tests/xsh/system-report.xsh::test_system_report_bounded_size_bytes_checks_scaled_json_range: rejected
+  tests/xsh/system-report.xsh::test_system_report_cgroup_cpu_and_io_counters_reject_partial_and_unsafe_values: rejected
+  tests/xsh/system-report.xsh::test_system_report_cgroup_hybrid_keeps_v2_values_and_v1_limitation: rejected
+  tests/xsh/system-report.xsh::test_system_report_cgroup_inventory_rejects_partial_membership_and_mounts: rejected
+  tests/xsh/system-report.xsh::test_system_report_cgroup_limits_keep_source_and_numeric_failures: rejected
+  tests/xsh/system-report.xsh::test_system_report_checker_keeps_cpu_policy_members_typed: rejected
+  tests/xsh/system-report.xsh::test_system_report_checker_rejects_live_collection_in_pure_code: rejected
+  tests/xsh/system-report.xsh::test_system_report_class_parent_retains_independent_fallback_and_link_failure: rejected
+  tests/xsh/system-report.xsh::test_system_report_collects_swap_limit_without_memory_limit_files: rejected
+  tests/xsh/system-report.xsh::test_system_report_command_rejects_malformed_replay: rejected
+  tests/xsh/system-report.xsh::test_system_report_command_replays_saved_json_offline: rejected
+  tests/xsh/system-report.xsh::test_system_report_command_usage_retains_invalid_section_cause: rejected
+  tests/xsh/system-report.xsh::test_system_report_cpu_cache_keeps_distinct_kernel_ids_with_same_sharing: rejected
+  tests/xsh/system-report.xsh::test_system_report_cpu_cache_rejects_ambiguous_shared_cpu_list: rejected
+  tests/xsh/system-report.xsh::test_system_report_cpu_cache_sizes_reject_scaled_overflow_and_truncation: rejected
+  tests/xsh/system-report.xsh::test_system_report_cpu_collection_does_not_invent_absent_cpu_zero: rejected
+  tests/xsh/system-report.xsh::test_system_report_cpu_collection_keeps_absent_cpufreq_unavailable: rejected
+  tests/xsh/system-report.xsh::test_system_report_cpu_collection_keeps_sparse_models_policies_and_cpuset: rejected
+  tests/xsh/system-report.xsh::test_system_report_cpu_collection_preserves_128_present_ids: rejected
+  tests/xsh/system-report.xsh::test_system_report_cpu_directory_failures_keep_source_issues: rejected
+  tests/xsh/system-report.xsh::test_system_report_cpu_enumeration_requires_a_valid_present_list: rejected
+  tests/xsh/system-report.xsh::test_system_report_cpu_list_parser_handles_sparse_and_large_ids: rejected
+  tests/xsh/system-report.xsh::test_system_report_cpu_present_symlinks_cannot_cycle_or_escape_the_source_root: rejected
+  tests/xsh/system-report.xsh::test_system_report_cpu_topology_rejects_truncated_scalar_prefixes: rejected
+  tests/xsh/system-report.xsh::test_system_report_cpu_vulnerability_read_failures_keep_named_issues: rejected
+  tests/xsh/system-report.xsh::test_system_report_cpufreq_policy_rejects_truncated_field_prefixes: rejected
+  tests/xsh/system-report.xsh::test_system_report_cpufreq_scaling_current_replays_legacy_requested_name: rejected
+  tests/xsh/system-report.xsh::test_system_report_cpuinfo_rejects_a_truncated_complete_looking_prefix: rejected
+  tests/xsh/system-report.xsh::test_system_report_device_class_entry_identity_survives_duplicate_labels_and_replay: rejected
+  tests/xsh/system-report.xsh::test_system_report_device_classes_keep_sound_and_input_without_drm: rejected
+  tests/xsh/system-report.xsh::test_system_report_device_classes_reject_truncated_names_and_attributes: rejected
+  tests/xsh/system-report.xsh::test_system_report_device_tree_strings_require_complete_terminated_values: rejected
+  tests/xsh/system-report.xsh::test_system_report_driver_link_distinguishes_unbound_and_unreadable_devices: rejected
+  tests/xsh/system-report.xsh::test_system_report_effective_cpuset_rejects_a_truncated_source: rejected
+  tests/xsh/system-report.xsh::test_system_report_empty_pressure_file_is_malformed_beside_valid_memory_rows: rejected
+  tests/xsh/system-report.xsh::test_system_report_full_text_renders_numeric_relationship_lists: rejected
+  tests/xsh/system-report.xsh::test_system_report_huge_page_pools_reject_unsafe_sizes_and_partial_counts: rejected
+  tests/xsh/system-report.xsh::test_system_report_hwmon_identity_separates_duplicate_chip_names: rejected
+  tests/xsh/system-report.xsh::test_system_report_identity_marks_os_release_without_id_partial: rejected
+  tests/xsh/system-report.xsh::test_system_report_identity_preserves_namespace_link_failures: rejected
+  tests/xsh/system-report.xsh::test_system_report_identity_rejects_truncated_source_prefixes: rejected
+  tests/xsh/system-report.xsh::test_system_report_identity_retains_dmi_placeholder_text_as_raw_values: rejected
+  tests/xsh/system-report.xsh::test_system_report_identity_uses_vendor_os_release_only_when_local_file_is_absent: rejected
+  tests/xsh/system-report.xsh::test_system_report_identity_withholds_malformed_os_release_values_without_vendor_fallback: rejected
+  tests/xsh/system-report.xsh::test_system_report_idle_and_affinity_reject_truncated_prefixes: rejected
+  tests/xsh/system-report.xsh::test_system_report_idle_governor_uses_read_only_source_when_writable_source_is_absent: rejected
+  tests/xsh/system-report.xsh::test_system_report_joins_visible_process_cgroups_to_resource_records: rejected
+  tests/xsh/system-report.xsh::test_system_report_json_round_trip_and_redaction: rejected
+  tests/xsh/system-report.xsh::test_system_report_kernel_command_line_preserves_source_whitespace: rejected
+  tests/xsh/system-report.xsh::test_system_report_kernel_modules_accept_taint_flags_and_reject_extra_columns: rejected
+  tests/xsh/system-report.xsh::test_system_report_kernel_modules_keep_valid_rows_with_malformed_neighbor: rejected
+  tests/xsh/system-report.xsh::test_system_report_kernel_modules_preserve_unavailable_use_count: rejected
+  tests/xsh/system-report.xsh::test_system_report_kernel_modules_reject_duplicate_identity_with_valid_neighbor: rejected
+  tests/xsh/system-report.xsh::test_system_report_kernel_modules_reject_truncated_source_prefix: rejected
+  tests/xsh/system-report.xsh::test_system_report_kernel_parameter_allowlist_keeps_values_and_absence: rejected
+  tests/xsh/system-report.xsh::test_system_report_live_collection_uses_explicit_root_and_redacts_by_default: rejected
+  tests/xsh/system-report.xsh::test_system_report_memory_accepts_tabbed_values_and_withholds_duplicate_fields: rejected
+  tests/xsh/system-report.xsh::test_system_report_memory_collects_cgroup_v2_limits_and_visible_ancestors: rejected
+  tests/xsh/system-report.xsh::test_system_report_memory_directory_failures_keep_source_issues: rejected
+  tests/xsh/system-report.xsh::test_system_report_memory_does_not_parse_truncated_meminfo_prefix: rejected
+  tests/xsh/system-report.xsh::test_system_report_memory_marks_an_empty_meminfo_file_malformed: rejected
+  tests/xsh/system-report.xsh::test_system_report_memory_preserves_colons_in_cgroup_membership_path: rejected
+  tests/xsh/system-report.xsh::test_system_report_memory_reports_malformed_and_oversized_meminfo_fields: rejected
+  tests/xsh/system-report.xsh::test_system_report_model_relationships: rejected
+  tests/xsh/system-report.xsh::test_system_report_nested_sensor_and_power_directories_keep_issues: rejected
+  tests/xsh/system-report.xsh::test_system_report_network_device_links_keep_absence_separate_from_failures: rejected
+  tests/xsh/system-report.xsh::test_system_report_numa_meminfo_requires_complete_rows_and_exact_bytes: rejected
+  tests/xsh/system-report.xsh::test_system_report_os_release_value_parser_rejects_malformed_assignments: rejected
+  tests/xsh/system-report.xsh::test_system_report_pci_and_usb_source_parsers: rejected
+  tests/xsh/system-report.xsh::test_system_report_pci_collection_links_a_child_to_its_bridge: rejected
+  tests/xsh/system-report.xsh::test_system_report_pci_collection_reports_non_utf8_names_without_losing_valid_functions: rejected
+  tests/xsh/system-report.xsh::test_system_report_pci_multifunction_keeps_optional_link_sources_distinct: rejected
+  tests/xsh/system-report.xsh::test_system_report_power_supply_rejects_truncated_text_attributes: rejected
+  tests/xsh/system-report.xsh::test_system_report_powercap_constraints_round_trip_and_render: rejected
+  tests/xsh/system-report.xsh::test_system_report_powercap_enumeration_failure_is_partial: rejected
+  tests/xsh/system-report.xsh::test_system_report_powercap_rejects_truncated_names: rejected
+  tests/xsh/system-report.xsh::test_system_report_pressure_keeps_complete_rows_and_unavailable_sources_distinct: rejected
+  tests/xsh/system-report.xsh::test_system_report_process_cgroup_requires_one_absolute_v2_path: rejected
+  tests/xsh/system-report.xsh::test_system_report_process_collection_rejects_truncated_stat_and_field_prefixes: rejected
+  tests/xsh/system-report.xsh::test_system_report_process_collection_scales_pages_and_omits_private_sources: rejected
+  tests/xsh/system-report.xsh::test_system_report_process_stat_parser_preserves_start_identity: rejected
+  tests/xsh/system-report.xsh::test_system_report_process_statm_overflow_does_not_publish_stat_fallback: rejected
+  tests/xsh/system-report.xsh::test_system_report_process_statm_requires_all_kernel_fields: rejected
+  tests/xsh/system-report.xsh::test_system_report_process_uid_requires_one_complete_numeric_status_row: rejected
+  tests/xsh/system-report.xsh::test_system_report_psi_average_parser_rejects_invalid_percentages: rejected
+  tests/xsh/system-report.xsh::test_system_report_replay_withholds_mount_credentials_in_sensitive_json: rejected
+  tests/xsh/system-report.xsh::test_system_report_scope_keeps_all_process_visible_namespace_identities: rejected
+  tests/xsh/system-report.xsh::test_system_report_section_selection_marks_excluded_domains: rejected
+  tests/xsh/system-report.xsh::test_system_report_sensor_and_power_sources_keep_raw_units_and_partial_attributes: rejected
+  tests/xsh/system-report.xsh::test_system_report_sensor_units_and_powercap_ranges_are_bounded: rejected
+  tests/xsh/system-report.xsh::test_system_report_smbios_parser_preserves_records_and_reports_bad_string_indexes: rejected
+  tests/xsh/system-report.xsh::test_system_report_smbios_sentinel_size_requires_complete_formatted_field: rejected
+  tests/xsh/system-report.xsh::test_system_report_smbios_type16_reads_device_count_from_short_form: rejected
+  tests/xsh/system-report.xsh::test_system_report_smbios_unknown_type_keeps_record_identity: rejected
+  tests/xsh/system-report.xsh::test_system_report_source_text_preserves_exact_whitespace_when_requested: rejected
+  tests/xsh/system-report.xsh::test_system_report_storage_keeps_a_device_with_missing_numbers: rejected
+  tests/xsh/system-report.xsh::test_system_report_storage_keeps_holder_and_slave_enumeration_failures: rejected
+  tests/xsh/system-report.xsh::test_system_report_storage_keeps_sparse_partition_numbers_and_parent_links: rejected
+  tests/xsh/system-report.xsh::test_system_report_storage_links_block_devices_to_pci_controllers: rejected
+  tests/xsh/system-report.xsh::test_system_report_storage_links_layered_block_devices_by_identity: rejected
+  tests/xsh/system-report.xsh::test_system_report_storage_mount_rejects_json_unsafe_identity: rejected
+  tests/xsh/system-report.xsh::test_system_report_storage_mounts_reject_truncated_complete_looking_prefix: rejected
+  tests/xsh/system-report.xsh::test_system_report_storage_parses_mountinfo_escapes_and_stacked_mounts: rejected
+  tests/xsh/system-report.xsh::test_system_report_storage_rejects_invalid_block_source_fields: rejected
+  tests/xsh/system-report.xsh::test_system_report_storage_usage_skips_shadowed_and_automount_descendants: rejected
+  tests/xsh/system-report.xsh::test_system_report_swap_devices_keep_exact_bytes_and_reject_partial_sources: rejected
+  tests/xsh/system-report.xsh::test_system_report_swap_devices_reject_duplicate_identity_and_impossible_usage: rejected
+  tests/xsh/system-report.xsh::test_system_report_text_output_escapes_untrusted_controls: rejected
+  tests/xsh/system-report.xsh::test_system_report_thermal_and_battery_reads_reject_truncated_prefixes: rejected
+  tests/xsh/system-report.xsh::test_system_report_thermal_trip_indexes_round_trip_and_legacy_unknown: rejected
+  tests/xsh/system-report.xsh::test_system_report_thp_policy_parser_keeps_unknown_selected_value: rejected
+  tests/xsh/system-report.xsh::test_system_report_transparent_huge_page_policy_preserves_unknown_selection: rejected
+  tests/xsh/system-report.xsh::test_system_report_uptime_parser_requires_complete_two_column_decimal: rejected
+  tests/xsh/system-report.xsh::test_system_report_usb_controller_link_distinguishes_directories_disappearance_and_failures: rejected
+  tests/xsh/system-report.xsh::test_system_report_usb_controller_path_handles_pci_and_platform_roots: rejected
+  tests/xsh/system-report.xsh::test_system_report_usb_descriptor_parser_enforces_configuration_total_length: rejected
+  tests/xsh/system-report.xsh::test_system_report_usb_descriptor_parser_rejects_truncated_and_orphan_records: rejected
+  tests/xsh/system-report.xsh::test_system_report_usb_descriptors_keep_configuration_and_endpoint_ownership: rejected
+  tests/xsh/system-report.xsh::test_system_report_usb_identity_read_failures_keep_field_issues: rejected
+  tests/xsh/system-report.xsh::test_system_report_usb_keeps_a_device_with_missing_numeric_identity: rejected
+  tests/xsh/system-report.xsh::test_system_report_usb_parent_join_handles_root_hubs_sorted_last: rejected
+  tests/xsh/system-report.xsh::test_system_report_usb_power_read_failures_make_section_partial: rejected
+  tests/xsh/system-report.xsh::test_system_report_usb_runtime_status_replays_legacy_absence: rejected
+  tests/xsh/system-report.xsh::test_system_report_usb_truncated_scalar_sources_do_not_publish_prefixes: rejected
+  tests/xsh/system-report.xsh::test_system_report_v1_replay_keeps_unrecorded_idle_state_index_unknown: rejected
+  tests/xsh/system-report.xsh::test_system_report_v1_replay_marks_unrecorded_namespaces_unsupported: rejected
+  tests/xsh/system-report.xsh::test_system_report_v1_replay_restores_legacy_powercap_constraint: rejected
+zxsh-parity: native tests at 2c92eebef38921a7177569b86d12e3c5a4bd7936, against recorded macOS outcomes: 658 tests in 52 files: 413 passed as recorded, 3 skipped as recorded, 85 unsupported, 24 differ, 133 in rejected files, 0 missing, 0 extra, 0 spurious
+zxsh-parity: nested reference runs: 2.21s wall time
+zxsh-parity: ratchet: tests/xsh/full-inference-conversions.xsh::test_conversion_rejects_unresolved_invalid_and_dynamic_sources matched its recorded outcome in passing.txt and no longer does
+zxsh-parity: ratchet: tests/xsh/full-inference-membership.xsh::test_full_inference_membership_preserves_container_domains matched its recorded outcome in passing.txt and no longer does
+zxsh-parity: ratchet: tests/xsh/guarded-row-null-input.xsh::test_guarded_row_null_inputs_preserve_scope_execution matched its recorded outcome in passing.txt and no longer does
+zxsh-parity: ratchet: 1206 ids in the baseline, 3 lost, 214 new
+zxsh-parity: Z2 closing set: 13 of 867 tests and 0 of 130 files match
+zxsh-parity: Z3 closing set: 312 of 315 tests and 28 of 31 files match
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261205T210423Z-native-85873.json

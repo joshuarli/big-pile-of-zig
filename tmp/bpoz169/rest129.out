@@ -1,0 +1,4 @@
+err[compact.indexed-build]: indexed IR could not encode `full_ir_verification`: generic call argument nesting is too deep
+  rest129.xsh:1:1
+  pure wrap(...xs) { xs }
+  ^ indexed IR could not encode `full_ir_verification`: generic call argument nesting is too deep

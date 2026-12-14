@@ -1,0 +1,28 @@
+I merged the integration head 3085ed56 into campaign/bpoz-228, resolved the one conflict and pushed. All targeted proofs pass. The native comparison exits 1 because of unsupported constructs that were already there; it shows 0 differ and 0 lost.
+
+Commits on campaign/bpoz-228 (pushed; local HEAD and origin are both at 32bf4f627d60b36dad1ecbc4266e2b1225eaabc8):
+- ae3214cc fix(zxsh): return command failures through observed results (previous worker)
+- 6724f503 fix(zxsh): infer process errors in command recovery (previous worker; its body says Closes BPOZ-228)
+- 32bf4f62 chore(zxsh): merge the integration head into the failure-routing lane (this merge, Refs BPOZ-228)
+
+Conflict resolution (only apps/zxsh/src/eval.zig had conflicts; the passing.txt and frontier.tsv ratchet files were not touched):
+1. Not-found message in the command summary: I kept main's version from BPOZ-225, which calls executableNotFound(self.arena, name). It is a more general form of this lane's hand-written message: it prints the same text and also escapes the name the way Rust does.
+2. and 3. The run-launch block: I kept main's version (BPOZ-225). It resolves the executable with resolveExec before opening any redirection. I also kept this lane's launch_form line, which launchFailed still uses, so a launch failure from a checked status still fails the way a plain statement does. Main's resolution-failure branch already treats a checked status like a statement, so both sides agree. The old call to notExecutable before launch is gone because resolveExec now does that job.
+
+Proof, run from /Users/josh/repos/big-pile-of-zig/.work/wt/bpoz-228 with PATH=$HOME/.local/bin first, TMPDIR=.work/tmp, ZIG_LOCAL_CACHE_DIR=/Users/josh/repos/big-pile-of-zig/.zig-cache, runner = python3 -I scripts/zxsh-parity.py --reference /Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh:
+- cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-228-build: exit 0
+- runner --candidate .work/bpoz-228-build/bin/zxsh --diagnostics exact, with --case for each of the 34 local/bpoz228* rows: exit 0, "34 of 34 case(s) matched; 0 differ, 0 invalid"
+- runner --candidate .work/bpoz-228-build/bin/zxsh, with --case for each of the 16 local/bpoz225* rows (the lane whose code I touched while resolving): exit 0, "16 of 16 case(s) matched; 0 differ, 0 invalid". The same cases with --diagnostics exact: exit 0, 16 of 16.
+- runner --candidate .work/bpoz-228-build/bin/zxsh on the 33 adjacent regression cases listed in the previous report (bpoz171, bpoz174-within, bpoz214, retry-*, bpoz208-typed-try): exit 0, "33 of 33 case(s) matched; 0 differ, 0 invalid"
+- runner --native .work/bpoz-228-build/bin/zxsht --native-only on tests/xsh/try-capture.xsh, run.xsh, try-run.xsh, inferred-proc-return.xsh and errdefer.xsh: exit 1, "15 passed as recorded, 0 skipped as recorded, 91 unsupported, 0 differ ... ratchet: 1206 ids in the baseline, 0 lost, 15 new". The exit 1 and the unsupported count are the same as before the merge.
+- runner --self-test: exit 0, "all 105 controls produced their expected verdicts"
+- cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-228-build --summary all: exit 0, "Build Summary: 12/12 steps succeeded; 481/481 tests passed"
+- ./zig build check lint: exit 0
+- git push -u origin campaign/bpoz-228: exit 0, 6724f503..32bf4f62
+
+Left open (same as the previous report):
+- Native coverage still has the old gaps: command pipelines, the try run parser, and the Z5 trace helper in try-capture.xsh.
+- Rust accepts plain run under a mismatched Result[Unit, Str] annotation, and zxsh still refuses it.
+- The full gate and the ratchet regeneration are still for the integrator to run.
+
+ACCEPTANCE: met

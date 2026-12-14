@@ -1,0 +1,25 @@
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/du.xsh:61:82
+        found = if index + 1 < argv.len() { {index: index + 1, offset: 0} } else { null }
+                                                                                   ^^^^ expected Record, found Null
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/du.xsh:71:86
+            found = if index + 1 < argv.len() { {index: index + 1, offset: 0} } else { null }
+                                                                                       ^^^^ expected Record, found Null
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/du.xsh:236:9
+    match root.stat(entry, follow_symlinks: follow) {
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/du.xsh:314:15
+          match child_root.children(p".", ordered: false) {
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this match subject is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/du.xsh:314:15
+          match child_root.children(p".", ordered: false) {
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.05s (thread time by stage: discover 0.00s, load 0.00s, check 0.05s)

@@ -1,0 +1,336 @@
+{
+ "run": "20261206T160132Z-selection-60235",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "0fdafd91249e3a8f48e2595bd0c8b4ddbda14de0",
+  "tree": "e1108f1e7f2100a9b099c47e2d28a2bedb0dad5b",
+  "dirty": true,
+  "changes": [
+   "M  apps/zxsh/README.md",
+   "A  apps/zxsh/parity/cases/bpoz296/captures-bytes-error.xsh",
+   "A  apps/zxsh/parity/cases/bpoz296/captures-bytes.xsh",
+   "A  apps/zxsh/parity/cases/bpoz296/compile-error.xsh",
+   "A  apps/zxsh/parity/cases/bpoz296/compile-messages.xsh",
+   "A  apps/zxsh/parity/cases/bpoz296/compile.xsh",
+   "A  apps/zxsh/parity/cases/bpoz296/find.xsh",
+   "A  apps/zxsh/parity/cases/bpoz296/literal-flags.xsh",
+   "A  apps/zxsh/parity/cases/bpoz296/literal-invalid.xsh",
+   "A  apps/zxsh/parity/cases/bpoz296/literal-triple.xsh",
+   "A  apps/zxsh/parity/cases/bpoz302/bool-statement.xsh",
+   "A  apps/zxsh/parity/cases/bpoz302/check-missing-file.xsh",
+   "A  apps/zxsh/parity/cases/bpoz302/check-parse-error.xsh",
+   "A  apps/zxsh/parity/cases/bpoz302/check-repeated-file.xsh",
+   "A  apps/zxsh/parity/cases/bpoz302/check-strict.xsh",
+   "A  apps/zxsh/parity/cases/bpoz302/check-summary-clean.xsh",
+   "A  apps/zxsh/parity/cases/bpoz302/check-summary.xsh",
+   "A  apps/zxsh/parity/cases/bpoz302/check-test-names/helper.xsh",
+   "A  apps/zxsh/parity/cases/bpoz302/check-test-names/main.xsh",
+   "A  apps/zxsh/parity/cases/bpoz302/check-unknown-option.xsh",
+   "A  apps/zxsh/parity/cases/bpoz302/imported-errors-once/lib/shared.xsh",
+   "A  apps/zxsh/parity/cases/bpoz302/imported-errors-once/main.xsh",
+   "A  apps/zxsh/parity/cases/bpoz302/imported-errors-once/other.xsh",
+   "A  apps/zxsh/parity/cases/bpoz302/imported-parse-error/helper.xsh",
+   "A  apps/zxsh/parity/cases/bpoz302/imported-parse-error/main.xsh",
+   "A  apps/zxsh/parity/cases/bpoz302/lint-bool-statement.xsh",
+   "A  apps/zxsh/parity/cases/bpoz302/module-test-names/helper.xsh",
+   "A  apps/zxsh/parity/cases/bpoz302/module-test-names/main.xsh",
+   "A  apps/zxsh/parity/cases/bpoz302/pipeline-first-field.xsh",
+   "A  apps/zxsh/parity/cases/bpoz302/regex-large-count.xsh",
+   "A  apps/zxsh/parity/cases/bpoz302/run-option-grouped.xsh",
+   "A  apps/zxsh/parity/cases/bpoz302/set-comprehension-multiline.xsh",
+   "A  apps/zxsh/parity/cases/bpoz302/set-literal-multiline.xsh",
+   "A  apps/zxsh/parity/cases/bpoz302/set-literal-run-option.xsh",
+   "A  apps/zxsh/parity/cases/bpoz302/spaced-call.xsh",
+   "A  apps/zxsh/parity/cases/bpoz302/spawn-unary-operand.xsh",
+   "M  apps/zxsh/parity/selection.tsv",
+   "M  apps/zxsh/src/check.zig",
+   "M  apps/zxsh/src/eval.zig",
+   "M  apps/zxsh/src/handler_tools.zig",
+   "UU apps/zxsh/src/host.zig",
+   "M  apps/zxsh/src/main_xsht.zig",
+   "M  apps/zxsh/src/parser.zig",
+   "M  apps/zxsh/src/regex_literal.zig",
+   "M  apps/zxsh/src/tests.zig",
+   "M  apps/zxsh/src/verify.zig",
+   "M  apps/zxsh/src/zxsh.zig",
+   "M  libs/posix-regex/README.md",
+   "M  libs/posix-regex/src/root.zig",
+   "M  libs/regex/README.md",
+   "M  libs/regex/src/root.zig",
+   "M  libs/regex/src/tests.zig",
+   "M  scripts/zxsh-parity.py",
+   "?? scripts/__pycache__/zxsh-parity.cpython-315.pyc"
+  ]
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "2a8fca7c8f80bf380699c09e5e99184ea1915da8e05998d905fa98adcc2ee4ed restricted to local/bpoz284-range-capacity-repropagate,local/bpoz284-range-capacity-try,local/bpoz284-sigpipe-child-disposition,local/bpoz284-skip-caught,local/bpoz284-skip-proc,local/bpoz284-skip-script,local/bpoz284-skip-test-default,local/bpoz285-argument-types,local/bpoz285-effect-contract,local/bpoz285-gid-range,local/bpoz285-group-by-gid-missing,local/bpoz285-group-lookup-missing,local/bpoz285-group-name-nul,local/bpoz285-groups-missing-user,local/bpoz285-groups-primary-range,local/bpoz285-identity-records,local/bpoz285-pure-euid,local/bpoz285-pure-identity,local/bpoz285-uid-range,local/bpoz285-unix-id,local/bpoz285-user-by-uid-missing,local/bpoz285-user-lookup-missing,local/bpoz285-user-name-nul,local/bpoz296/captures-bytes,local/bpoz296/captures-bytes-error,local/bpoz296/compile,local/bpoz296/compile-error,local/bpoz296/compile-messages,local/bpoz296/find,local/bpoz296/literal-flags,local/bpoz296/literal-invalid,local/bpoz296/literal-triple,local/bpoz302/bool-statement,local/bpoz302/check-missing-file,local/bpoz302/check-parse-error,local/bpoz302/check-repeated-file,local/bpoz302/check-strict,local/bpoz302/check-summary,local/bpoz302/check-summary-clean,local/bpoz302/check-test-names,local/bpoz302/check-unknown-option,local/bpoz302/imported-errors-once,local/bpoz302/imported-parse-error,local/bpoz302/lint-bool-statement,local/bpoz302/lint-imported-errors-once,local/bpoz302/module-test-names,local/bpoz302/pipeline-first-field,local/bpoz302/regex-large-count,local/bpoz302/run-option-grouped,local/bpoz302/set-comprehension-multiline,local/bpoz302/set-literal-multiline,local/bpoz302/set-literal-run-option,local/bpoz302/spaced-call,local/bpoz302/spawn-unary-operand",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "exact",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "fixture_tools": {
+  "python3": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "python3.15": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "openssl": {
+   "path": "/opt/homebrew/Cellar/openssl@4/4.1.0/bin/openssl",
+   "version": "OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026)"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsh",
+  "sha256": "2ddd680cf19ad635dffbd411d646858ea036ac94a3de1563c2e94033d064fa9d",
+  "origin": "supplied"
+ },
+ "counts": {
+  "match": 54,
+  "differ": 0,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/bpoz284-skip-proc",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz284-skip-caught",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz284-skip-test-default",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz284-skip-script",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz284-range-capacity-try",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz284-range-capacity-repropagate",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz284-sigpipe-child-disposition",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-identity-records",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-unix-id",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-user-lookup-missing",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-user-by-uid-missing",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-group-by-gid-missing",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-group-lookup-missing",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-uid-range",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-gid-range",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-user-name-nul",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-group-name-nul",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-groups-primary-range",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-groups-missing-user",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-pure-identity",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-pure-euid",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-effect-contract",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-argument-types",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz296/literal-flags",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz296/literal-triple",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz296/literal-invalid",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz296/compile",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz296/compile-messages",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz296/compile-error",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz296/find",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz296/captures-bytes",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz296/captures-bytes-error",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/check-summary",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/check-summary-clean",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/check-missing-file",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/check-strict",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/check-unknown-option",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/check-repeated-file",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/check-parse-error",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/check-test-names",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/imported-parse-error",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/module-test-names",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/imported-errors-once",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/bool-statement",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/lint-bool-statement",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/lint-imported-errors-once",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/regex-large-count",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/spaced-call",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/pipeline-first-field",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/run-option-grouped",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/spawn-unary-operand",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/set-literal-multiline",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/set-comprehension-multiline",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/set-literal-run-option",
+   "verdict": "match"
+  }
+ ],
+ "trace_tools": {
+  "reference": {
+   "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsht",
+   "sha256": "74ac9e27b3424fb686f2574e39f1d9cbf9f5fadc99cacd995274617c3de4bcc8"
+  },
+  "candidate": {
+   "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsht",
+   "sha256": "c8110eb470b34cfc5aa3e154ce46f818de48fc527b648c7463b017571fa02b2c"
+  }
+ },
+ "finished": "2026-12-06T16:01:36.650764+00:00"
+}

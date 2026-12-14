@@ -1,0 +1,29 @@
+BPOZ-243 lane report (archive creation): merge follow-up
+
+Commits on campaign/bpoz-243 (pushed):
+- 455055f1 feat(zxsh): archive.create for uncompressed TAR and CPIO (Refs BPOZ-243)
+- 99bde0f8 fix(zxsh): export archive and cpio with zxsh and correct a path test (Refs BPOZ-243)
+- 3a9493e9 Merge main eb1f52fc (BPOZ-239 root-bundle validation) into campaign/bpoz-243 (Refs BPOZ-243)
+
+Merge resolution (both sides kept):
+- apps/zxsh/src/host.zig: Call enum and signature table keep both archive_create and net_validate_root_bundle.
+- build/graph_data.zig: zxsh deps = archive, cpio, datetime, json, posix-regex, process, regex, rootfs, sqlite, text, trust, walk, zio.
+- apps/zxsh/README.md: dependency list names trust, archive and cpio.
+- scripts/gate.sh (not a textual conflict): Z0 package set gains stdx, tls, trust so the exported closure covers zxsh's new trust dependency. main's Z0 list lacks trust; I did not run gate-z0 without this change, so I have not shown that main fails.
+- No ratchet files (passing.txt, frontier.tsv) touched by the merge.
+
+Proofs after the merge (macOS arm64):
+- Build of apps/zxsh (zxsh and zxsht): exit 0.
+- Paired cases, local/bpoz243-* (7) and local/bpoz239-* (5): 12 of 12 match Rust, 0 differ, 0 invalid.
+- App tests (apps/zxsh zig build test): 13/13 steps succeeded, exit 0.
+- ./zig build check lint: exit 0.
+- scripts/zxsh-parity.py --self-test: all 116 controls produced the expected verdicts.
+- --native-only tests/xsh/stdlib/archive.xsh: 17 tests, 0 passed, 17 unsupported, 0 differ; ratchet 0 lost, 0 new.
+- ./zig build gate-z0 (TMPDIR unset): PASS for both the fresh and relocated consumers.
+
+Open:
+- None of tests/xsh/stdlib/archive.xsh runs natively, so its 17 IDs (the credited one included) stay unsupported. The file uses `is` patterns, run, match, splices, cd and interpolation width specs, which BPOZ-105 and possibly BPOZ-237 own. The credited test passes when run alone under zxsht and under Rust xsht.
+- Compressed creation is BPOZ-242: it is refused at run time from the single codec hook.
+- Cancellation checks and typed ArchiveError fields (entry, format, offset) are not implemented.
+
+ACCEPTANCE: not met

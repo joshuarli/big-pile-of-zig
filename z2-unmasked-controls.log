@@ -1,0 +1,66 @@
+    Finished `verification` profile [optimized] target(s) in 0.12s
+ok   control identical: match: no differences
+ok   control file-mode: differ: effects differ: {'observed': 'file 0600 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'} != {'observed': 'file 0755 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'}
+ok   control file-beyond-bound: invalid: reference observed exceeds the 16777216-byte observation limit
+ok   control wrong-result: differ: stdout differs:
+ok   control wrong-status: differ: termination exit 0 != exit 9
+ok   control hang: differ: candidate timed out after 3s
+ok   control nested-reference: differ: candidate invoked an interpreter through PATH: xsh control-hello.xsh
+ok   control leftover-process: differ: candidate left processes running after exit
+ok   control stray-effect: differ: effects differ: {} != {'stray': 'file 0600 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'}
+ok   control missing-case: invalid: missing: xsh:docs/snippets/does-not-exist.xsh does not exist at 2c92eebef38921a7177569b86d12e3c5a4bd7936
+ok   control module-closure: match: no differences
+ok   control missing-module: invalid: reference setup failure: a module the case imports was not staged
+ok   control clean-refusal: unsupported: termination exit 0 != exit 2
+ok   control output-before-refusal: differ: termination exit 0 != exit 2
+ok   control effect-before-refusal: differ: termination exit 0 != exit 2
+ok   control signal-not-exit-143: differ: termination exit 143 != signal 15
+ok   control tmpdir-residue: differ: effects differ: {} != {'tmp/stray': 'file 0600 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'}
+ok   control fifo-left: differ: effects differ: {} != {'pipe': 'fifo'}
+ok   control output-flood: differ: candidate stdout exceeded 4194304 bytes while running
+ok   control reference-crash: invalid: reference crashed: killed by signal 11
+ok   control reference-timeout: invalid: reference timed out after 3s
+ok   control diagnostic-wording: match: no differences
+ok   control diagnostic-code: differ: stderr differs:
+ok   control env-override: differ: stdout differs:
+ok   control fixture-file-parent: staged
+ok   control fixture-raw-script-first-import: staged
+ok   control fixture-cwd-expression: staged
+ok   control fixture-cwd-binding: staged
+ok   control frontier-holds: 0
+ok   control frontier-progress-unrecorded: 1
+ok   control frontier-progress-recorded: 0
+ok   control frontier-clean-regression: 1
+ok   control frontier-clean-regression-not-recorded: 1
+ok   control frontier-gap-gained: 1
+ok   control frontier-gap-gained-recorded: 0
+ok   control frontier-crash: 1
+ok   control frontier-silent-failure: 1
+ok   control frontier-file-missing: 1
+ok   control frontier-test-gap: 0
+ok   control frontier-test-silent: 0
+ok   control frontier-test-gain-recorded: 0
+ok   control frontier-test-leftover: 1
+ok   control frontier-test-clean-regression: 1
+ok   control passing-holds: held
+ok   control passing-new-unrecorded: new
+ok   control passing-lost: lost
+ok   control passing-lost-not-recorded: lost
+ok   control passing-drop-unlost: bad-drop
+ok   control passing-drop-without-update: lost
+ok   control passing-drop-other-lost: lost
+ok   control passing-drop-named: held
+ok   control passing-drop-written: dropped
+ok   control capture-matching: match
+ok   control capture-wrong-line: spurious
+ok   control capture-unobserved-code: match
+ok   control capture-runtime-wrong-line: spurious
+ok   control capture-message-only: spurious
+ok   control capture-module-env: match
+ok   control capture-missing-module-env: spurious
+ok   control capture-modified-path: incomplete
+ok   control preparation-passed: {'control::test'}
+ok   control preparation-failed: {'control::test'}
+ok   control absolute-local-selection: rejected
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261205T075105Z-self-test-81954.json
+zxsh-parity: all 63 controls produced their expected verdicts

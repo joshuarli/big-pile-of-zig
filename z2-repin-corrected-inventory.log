@@ -1,0 +1,10 @@
+zxsh-inventory: files.tsv: 2471 rows
+zxsh-inventory: snippets.tsv: 300 rows
+zxsh-inventory: core.tsv: 257 rows
+zxsh-inventory: tests.tsv: 15877 rows
+zxsh-inventory: api.jsonl: 1046 items
+zxsh-inventory: api.tsv: 1562 rows
+zxsh-inventory: xsh_modules.txt: 44 standard modules
+zxsh-inventory: xsh_names.txt: 816 names
+zxsh-inventory: xsht.tsv: 15 rows
+zxsh-inventory: delta.tsv: 156 rows

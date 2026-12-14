@@ -1,0 +1,5 @@
+err: canceled: process work was canceled by signal 15
+executable: /Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh
+at probe.xsh:4:12-4:19
+call path:
+  1. proc f at probe.xsh:7:1-7:4

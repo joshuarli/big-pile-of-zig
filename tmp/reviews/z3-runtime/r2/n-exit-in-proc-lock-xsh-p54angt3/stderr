@@ -1,0 +1,4 @@
+err[check.effect-violation]: `exit` requires the `process` effect
+  probe.xsh:4:3
+    exit 4
+    ^^^^^^ `exit` requires the `process` effect

@@ -1,0 +1,4 @@
+err[parse.expected-expression]: expected expression
+  method129.xsh:131:20
+  let m = [v129].map(|x| x)
+                     ^ expected expression

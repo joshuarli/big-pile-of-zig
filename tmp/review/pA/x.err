@@ -1,0 +1,8 @@
+err[check.type-mismatch]: inferred types disagree
+  n2.xsh:4:11
+    var found = null
+                ---- type inference started here
+    if flag { found = "x" }
+                      --- type established here
+    found = 3
+            ^ expected Str, found Int

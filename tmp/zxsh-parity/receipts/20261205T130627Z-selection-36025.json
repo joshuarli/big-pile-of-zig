@@ -1,0 +1,90 @@
+{
+ "run": "20261205T130627Z-selection-36025",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "051d79e01abc1c881c9ad34251ff7ca8e3fdf775",
+  "dirty": true
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "cf67c5890f39453df90d04caea0d2c3ebef1ba2249f214817e07e6a335f6ac1a restricted to local/generic-argument-nesting-alias-128,local/generic-argument-nesting-annotated-129,local/generic-argument-nesting-block-64,local/generic-argument-nesting-block-65,local/generic-argument-nesting-chain-128,local/generic-argument-nesting-chain-129,local/generic-argument-nesting-function-128,local/generic-argument-nesting-function-129,local/generic-argument-nesting-if-argument-126,local/generic-argument-nesting-if-argument-127,local/generic-argument-nesting-literal-argument-128,local/generic-argument-nesting-second-argument-129,local/generic-argument-nesting-unused-129",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/bpoz169-fix/bin/zxsh",
+  "sha256": "d511e39a06f58914f4760d63706d908bd402af5656b254ca4dfe9f3ece895fdb"
+ },
+ "counts": {
+  "match": 13,
+  "differ": 0,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/generic-argument-nesting-chain-128",
+   "verdict": "match"
+  },
+  {
+   "id": "local/generic-argument-nesting-chain-129",
+   "verdict": "match"
+  },
+  {
+   "id": "local/generic-argument-nesting-function-128",
+   "verdict": "match"
+  },
+  {
+   "id": "local/generic-argument-nesting-function-129",
+   "verdict": "match"
+  },
+  {
+   "id": "local/generic-argument-nesting-block-64",
+   "verdict": "match"
+  },
+  {
+   "id": "local/generic-argument-nesting-block-65",
+   "verdict": "match"
+  },
+  {
+   "id": "local/generic-argument-nesting-if-argument-126",
+   "verdict": "match"
+  },
+  {
+   "id": "local/generic-argument-nesting-if-argument-127",
+   "verdict": "match"
+  },
+  {
+   "id": "local/generic-argument-nesting-literal-argument-128",
+   "verdict": "match"
+  },
+  {
+   "id": "local/generic-argument-nesting-alias-128",
+   "verdict": "match"
+  },
+  {
+   "id": "local/generic-argument-nesting-annotated-129",
+   "verdict": "match"
+  },
+  {
+   "id": "local/generic-argument-nesting-second-argument-129",
+   "verdict": "match"
+  },
+  {
+   "id": "local/generic-argument-nesting-unused-129",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-05T13:06:29.591146+00:00"
+}

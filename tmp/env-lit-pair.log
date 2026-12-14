@@ -1,0 +1,29 @@
+    Finished `verification` profile [optimized] target(s) in 0.10s
+zxsh-parity: target 389b6ab570f1ac8dd39645d4c909af0413895908; reference /Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/target/aarch64-apple-darwin/verification/xsh; candidate /Users/josh/repos/big-pile-of-zig/apps/zxsh/zig-out/bin/zxsh
+ok   local/env-string-lookup
+FAIL local/env-string-effects
+  stderr differs:
+  --- reference
+  err[check.effect-violation]: environment lookup requires the `env` effect
+    env-string-effects.xsh:2:28
+    proc denied() [] { let _ = e"MISSING" }
+                               ^^^^^^^^^^ environment lookup requires the `env` effect
+  
+  err[check.pure-effect]: environment lookup is not allowed in pure functions
+    env-string-effects.xsh:3:20
+    pure forbidden() { e"MISSING" }
+                       ^^^^^^^^^^ environment lookup is not allowed in pure functions
+  --- candidate
+  err[check.pure-effect]: environment lookup is not allowed in pure functions
+    env-string-effects.xsh:3:20
+    pure forbidden() { e"MISSING" }
+                       ^^^^^^^^^^ environment lookup is not allowed in pure functions
+  
+  err[check.effect-violation]: environment lookup requires the `env` effect
+    env-string-effects.xsh:2:28
+    proc denied() [] { let _ = e"MISSING" }
+                               ^^^^^^^^^^ environment lookup requires the `env` effect
+  
+ok   local/env-string-invalid
+zxsh-parity: 2 of 3 case(s) matched; 1 differ, 0 invalid
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261204T004603Z-selection-33059.json

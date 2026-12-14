@@ -1,0 +1,86 @@
+BPOZ-258 lane report, round 2 (after integrator merge 6eabb4e1)
+Branch campaign/bpoz-258, pushed at dab16c87. Every commit body says "Refs BPOZ-258".
+Round 1 commits are already in main at 6eabb4e1.
+
+Commits this round:
+- 62b0823a feat(zxsh): yield an infallible host module call from a producer
+  Completes tests/xsh/lexical-effect-bounds.xsh.
+- 8baa4bf2 feat(zxsh): hold a producer call in an Any binding without pulling it
+  Completes tests/xsh/runtime-type-contracts.xsh.
+- 084146f3 feat(zxsh): hold producer calls in a list and take module producers in try
+  Also: a producer can splice a list of spawns, `yield @[spawn ... ?, ...]`.
+- ca086421 feat(zxsh): admit Int-field records into UInt-field list items and yields
+- 7257bfc2 feat(zxsh): run an env scope inside a producer body
+  The overlay is swapped out at each suspension and back in at each resume. A delegated context escape gets Rust's message and span.
+- dab16c87 fix(zxsh): hoist the producer list type out of its return for lint
+
+Proof. Each command was run from the worktree with ZIG_LOCAL_CACHE_DIR=/Users/josh/repos/big-pile-of-zig/.zig-cache.
+- cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-258-build -> exit 0
+- cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-258-build --summary all -> exit 0, "Build Summary: 17/17 steps succeeded; 525/525 tests passed"
+- ./zig build check lint -> exit 0 at dab16c87
+- standards select --base 6eabb4e1 -> error-model, lifecycle-concurrency, zig. Applied; no findings. New fixtures cancel or close every child and root they create.
+- New paired cases, each proven against Rust 2c92eebef. The rows are in selection.tsv.
+  - Under cases/bpoz258/:
+    - stream-host-yield, stream-host-yield-without
+    - stream-held-any
+    - stream-list-values, stream-list-bound, stream-list-mixed
+    - uint-record-list, stream-uint-splice, stream-uint-yield
+    - stream-env-scope, stream-env-delegated-escape, stream-env-break
+  - Under cases/bpoz258/producers/ (sibling module producers.xsh): try.xsh and listed.xsh.
+- Regression subsets of paired cases (--case lists, never the whole selection). Every run reported 0 differ:
+  - stream/produc/yield/without/effect/bpoz258: 325/325 matched
+  - stream/any/type/produc/bpoz258/bpoz261: 450/450 matched
+  - stream/produc/yield/list/bpoz258/collect/take/spawn: 486/486 matched
+  - uint/record/list/stream/yield/produc/bpoz258: 706/706 matched
+  - env/context/scope/stream/produc/yield/bpoz258/cwd/tempdir: 454/454 matched
+- Native ratchet (--native .work/bpoz-258-build/bin/zxsht --native-only <file>), 34 stream, producer, env, context and type files. Every file reported "0 lost". Notable files:
+  - tests/xsh/lexical-effect-bounds.xsh: 5/5 passed as recorded, 0 unsupported. Z4 file complete.
+  - tests/xsh/runtime-type-contracts.xsh: 8/8 passed as recorded, 0 unsupported. Z4 file complete.
+  - tests/xsh/resource-ownership.xsh: 29 unsupported at whole-file level. Every remaining refusal is in the BPOZ-237 par-map tests (lines 459, 471, 562, 586).
+
+resource-ownership.xsh per ID (zxsht test --exact-id, run in the Rust checkout):
+- Before the lane (051292b9): 0/29.
+- After round 1 (366dee40): 18/29.
+- Now (dab16c87): 19/29. resource_yield_transfers_children_and_roots now passes.
+- Passing (19):
+  - resource_lock_rejects_structural_and_json_forgery
+  - resource_lock_keeps_metadata_and_hides_identity
+  - resource_temp_root_closes_after_its_defers
+  - resource_lock_unlocks_after_its_defers
+  - resource_middle_block_process_assignment_survives
+  - resource_middle_block_job_assignment_survives
+  - resource_stats_container_retains_its_child
+  - resource_yield_transfers_children_and_roots
+  - resource_root_return_block_break_and_borrow_survive
+  - resource_factory_returned_stream_keeps_its_captured_root
+  - resource_factory_returned_stream_keeps_its_captured_process_handle
+  - resource_nested_producer_return_keeps_its_captured_root
+  - resource_nested_producer_cancellation_keeps_its_captured_root
+  - resource_outer_assignment_moves_root_out_of_nested_scope
+  - resource_fail_payload_survives_match_arm
+  - resource_use_after_release_is_checked_for_exact_locals
+  - resource_untracked_release_reassignment_and_cancel_exception
+  - resource_use_after_release_is_checked_within_expressions
+  - resource_expression_release_preserves_evaluation_order
+- Failing (10), all BPOZ-237 multi-worker par-map tests at lines 402-606. Each first refusal:
+  - resource_worker_rejects_foreign_process_before_selecting_its_child: external effects or nested workers in a multi-worker par-map callback are not supported by zxsh yet
+  - resource_worker_rejects_foreign_job_before_selecting_its_job: external effects or nested workers in a multi-worker par-map callback are not supported by zxsh yet
+  - resource_worker_rejects_foreign_capabilities_before_table_access: external effects or nested workers in a multi-worker par-map callback are not supported by zxsh yet
+  - resource_worker_teardown_closes_its_roots_and_owned_children: the `|>` operator is not supported by zxsh yet
+  - resource_return_from_unowned_worker_block_is_closed_at_worker_teardown: external effects or nested workers in a multi-worker par-map callback are not supported by zxsh yet
+  - resource_worker_rejects_foreign_script_stream: external effects or nested workers in a multi-worker par-map callback are not supported by zxsh yet
+  - resource_worker_rejects_foreign_delegated_streams: external effects or nested workers in a multi-worker par-map callback are not supported by zxsh yet
+  - resource_worker_rejects_foreign_materialized_and_live_streams: external effects or nested workers in a multi-worker par-map callback are not supported by zxsh yet
+  - resource_worker_teardown_stops_its_owned_child: `==` on an inferred type is not supported by zxsh yet
+  - resource_fused_worker_teardown_stops_its_owned_child: `==` on an inferred type is not supported by zxsh yet
+  The whole-file run also shows "this method" at 471 (a method on a par-map result) and "== on an inferred type" at 562/586. Both are inside those BPOZ-237 tests. Per the integrator's instruction I stopped here and did not touch the par-map evaluator.
+
+Left open, found while probing and not needed by these files:
+- A plain `yield row` failing its UInt check: zxsh spans only the producer call (e.g. rows(-1)). Rust spans the whole consumer expression (rows(-1) |> collect()). The message, status and behaviour match. Before ca086421 this form failed IR verification.
+- A yield of an f-string containing `?` reads is still refused in a producer body ("this stream yield").
+- An orphan "##" doc comment in a module: Rust reports check.orphan-doc-comment and zxsh does not.
+- `defer print f"..."`: Rust gives parse.expected-terminator and zxsh gives a refusal.
+- An unannotated proc tail of ProcessHandle.cancel(...) still demands the error effect. This was noted in round 1.
+
+ACCEPTANCE: not met
+The ten remaining IDs belong to BPOZ-237. Every construct this lane owns in resource-ownership.xsh, runtime-type-contracts.xsh and lexical-effect-bounds.xsh now runs and matches.

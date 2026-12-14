@@ -1,0 +1,4 @@
+err[zxsh.unsupported]: a Unit value used as data is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/z2-bpoz136-optional.xsh:2:26
+  pure maybe(flag: Bool) { if flag { unit() } else { null } }
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported

@@ -1,0 +1,14 @@
+{
+  "id": "BPOZ-311",
+  "priority": "P2",
+  "title": "The frontier run intermittently records cat-test failures, failing the zxsh-parity gate",
+  "area": "XSH campaign Z5",
+  "where": "scripts/zxsh-parity.py --frontier; core/tests/test-cat.xsh and core/tests/test-uu-cat.xsh under zxsht",
+  "problem": "On macOS under concurrent load, `stat(\"/dev/fd/1\")` intermittently fails with EBADF while `fstat(1)` succeeds in the same process. Rust XSH's shared `core/lib/operand_io.xsh` `standard_file` stats `/dev/fd/N`, so `core/tests/test-cat.xsh::test_cat_keeps_carriage_returns_unless_shown` fails with `fs-stat: /dev/fd/1: Bad file descriptor (os error 9)` under both interpreters: 16 of 500 loaded zxsht runs and 8 of 800 loaded pinned xsht runs (z5-reliab lane, 2026-12-13). The same diagnostic hit the 1a0b35a5 integration frontier in `core/tests/test-uu-cat.xsh::test_uu_cat_no_options_big_input`; that exact test then passed 20 of 20 isolated zxsht runs, while full-file repetitions failed 5 of 50 under zxsht and 2 of 50 under pinned xsht, each with the same `/dev/fd/1` error in `textio_a1.is_unsafe_overwrite`. A frontier run that hits it records one extra gap and fails the gate's baseline comparison. Evidence retention landed in 98cba685.",
+  "recommendation": "Fixed upstream in the shared core library (laputa-systems/xsh#175: decide regular-file standard descriptors without a /dev/fd path lookup), then take it with the next XSH pin. Until then, rerun an affected cat-test frontier gap alone before treating it as a regression; do not mask it in the runner.",
+  "fix_with": "root-cause",
+  "effort": "M",
+  "blocked_by": [
+    "laputa-systems/xsh#175"
+  ]
+}

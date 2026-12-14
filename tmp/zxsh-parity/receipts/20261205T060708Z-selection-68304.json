@@ -1,0 +1,109 @@
+{
+ "run": "20261205T060708Z-selection-68304",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "f37ac42f08365ea2d2c633869fb2aed49e1a5a9c",
+  "dirty": true
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "3df87aaebc8cae14c497e374dbb8a2e681e800cbfe5cd88ad3b5b6d6e0548003 restricted to local/bpoz121-regex-alternation,local/bpoz121-regex-arity,local/bpoz121-regex-arity-extra,local/bpoz121-regex-assert,local/bpoz121-regex-classes,local/bpoz121-regex-display,local/bpoz121-regex-group,local/bpoz121-regex-invalid,local/bpoz121-regex-matching,local/bpoz121-regex-repetition,local/bpoz121-regex-spread,local/bpoz121-regex-spread-unresolved,local/bpoz121-regex-spread-variable,local/bpoz121-regex-unicode,local/bpoz121-regex-values,local/gnu-regex-classes,local/regex-captures-text",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/z2-regex-build/bin/zxsh",
+  "sha256": "1ad1c7ec7875b1c20d040f1cde11bc51fcca62dba17a7d70337d8a25c43773f5"
+ },
+ "counts": {
+  "match": 14,
+  "differ": 3,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/bpoz121-regex-values",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz121-regex-invalid",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz121-regex-display",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz121-regex-arity",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz121-regex-arity-extra",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz121-regex-matching",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz121-regex-assert",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz121-regex-unicode",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T060708Z-selection-68304/local__bpoz121-regex-unicode"
+  },
+  {
+   "id": "local/bpoz121-regex-spread",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz121-regex-spread-unresolved",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz121-regex-spread-variable",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz121-regex-classes",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T060708Z-selection-68304/local__bpoz121-regex-classes"
+  },
+  {
+   "id": "local/bpoz121-regex-repetition",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz121-regex-alternation",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz121-regex-group",
+   "verdict": "match"
+  },
+  {
+   "id": "local/regex-captures-text",
+   "verdict": "match"
+  },
+  {
+   "id": "local/gnu-regex-classes",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T060708Z-selection-68304/local__gnu-regex-classes"
+  }
+ ],
+ "finished": "2026-12-05T06:07:11.562905+00:00"
+}

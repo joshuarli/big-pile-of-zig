@@ -1,0 +1,75 @@
+err[zxsh.unsupported]: a record field of this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_machine.xsh:481:138
+  …, state: Selecting, xid: identified.value, attempt: 0, began_at: now, request_sent_at: now, offer: null, candidate: null, probes_sent: 0, announces_left: 0}
+                                                                                                      ^^^^ unsupported
+
+err[zxsh.unsupported]: a record field of this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_machine.xsh:481:155
+  …, state: Selecting, xid: identified.value, attempt: 0, began_at: now, request_sent_at: now, offer: null, candidate: null, probes_sent: 0, announces_left: 0}
+                                                                                                                       ^^^^ unsupported
+
+err[zxsh.unsupported]: a record field of this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_machine.xsh:487:50
+    let waiting = {...machine, state: Init, offer: null, candidate: null, probes_sent: 0, announces_left: 0, retry_at: add_ms(now, delay_ms)}
+                                                   ^^^^ unsupported
+
+err[zxsh.unsupported]: a record field of this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_machine.xsh:487:67
+    let waiting = {...machine, state: Init, offer: null, candidate: null, probes_sent: 0, announces_left: 0, retry_at: add_ms(now, delay_ms)}
+                                                                    ^^^^ unsupported
+
+err[zxsh.unsupported]: a record field of this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_machine.xsh:493:157
+  …state: InitReboot, xid: identified.value, attempt: 0, began_at: now, request_sent_at: now, offer: offer, candidate: null, probes_sent: 0, announces_left: 0}
+                                                                                                                       ^^^^ unsupported
+
+err[zxsh.unsupported]: a record field of this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_machine.xsh:508:67
+    let bound = {...machine, state: Bound, lease: lease, candidate: null, offer: null, attempt: 0, probes_sent: 0, announces_left: announces, retry_at: announ…
+                                                                    ^^^^ unsupported
+
+err[zxsh.unsupported]: a record field of this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_machine.xsh:508:80
+  …et bound = {...machine, state: Bound, lease: lease, candidate: null, offer: null, attempt: 0, probes_sent: 0, announces_left: announces, retry_at: announce_…
+                                                                               ^^^^ unsupported
+
+err[zxsh.unsupported]: a record field of this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_machine.xsh:523:67
+    let bound = {...machine, state: Bound, lease: lease, candidate: null, offer: null, attempt: 0, probes_sent: 0, announces_left: 0, retry_at: null}
+                                                                    ^^^^ unsupported
+
+err[zxsh.unsupported]: a record field of this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_machine.xsh:523:80
+    let bound = {...machine, state: Bound, lease: lease, candidate: null, offer: null, attempt: 0, probes_sent: 0, announces_left: 0, retry_at: null}
+                                                                                 ^^^^ unsupported
+
+err[zxsh.unsupported]: a record field of this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_machine.xsh:523:143
+    let bound = {...machine, state: Bound, lease: lease, candidate: null, offer: null, attempt: 0, probes_sent: 0, announces_left: 0, retry_at: null}
+                                                                                                                                                ^^^^ unsupported
+
+err[zxsh.unsupported]: a record field of this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_machine.xsh:816:59
+    let declined = {...machine, state: Declined, candidate: null, probes_sent: 0, retry_at: add_ms(now, machine.timing.decline_delay_ms)}
+                                                            ^^^^ unsupported
+
+err[zxsh.unsupported]: a record field of this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_machine.xsh:833:61
+    let down = {...released.machine, state: AdminDown, offer: null, candidate: null, retry_at: null, probes_sent: 0, announces_left: 0}
+                                                              ^^^^ unsupported
+
+err[zxsh.unsupported]: a record field of this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_machine.xsh:833:78
+    let down = {...released.machine, state: AdminDown, offer: null, candidate: null, retry_at: null, probes_sent: 0, announces_left: 0}
+                                                                               ^^^^ unsupported
+
+err[zxsh.unsupported]: a record field of this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_machine.xsh:833:94
+    let down = {...released.machine, state: AdminDown, offer: null, candidate: null, retry_at: null, probes_sent: 0, announces_left: 0}
+                                                                                               ^^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_machine.xsh:911:74
+    let wake = if let at = next { if at < now { now } else { at } } else { null }
+                                                                           ^^^^ expected Int, found Null
+xsht check: 1 file in 0.05s (thread time by stage: discover 0.00s, load 0.00s, check 0.05s)

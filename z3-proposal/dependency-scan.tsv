@@ -1,0 +1,55 @@
+core/tests/test-bb-cat.xsh	
+core/tests/test-bb-head.xsh	
+core/tests/test-echo.xsh	process,test
+core/tests/test-false.xsh	process,test
+core/tests/test-pwd.xsh	fs,process,test
+core/tests/test-timeout.xsh	error,fs,io,process,test,time
+core/tests/test-tr.xsh	bytes,error,test
+core/tests/test-true.xsh	process,test
+tests/xsh/assert.xsh	error,test
+tests/xsh/assertions.xsh	error,test
+tests/xsh/command-operation-boundaries.xsh	test
+tests/xsh/defer-blocks.xsh	error,test
+tests/xsh/enum-declarations.xsh	test
+tests/xsh/error-resource-ownership.xsh	error,process,test
+tests/xsh/generic-env-values.xsh	test
+tests/xsh/generic-proc-statement-bodies.xsh	
+tests/xsh/ground-producer-contracts.xsh	error,map,test
+tests/xsh/guarded-control.xsh	test
+tests/xsh/guarded-row-null-input.xsh	test
+tests/xsh/operand-order-collections.xsh	error,test
+tests/xsh/optional-access-diagnostics.xsh	test
+tests/xsh/par-map-result.xsh	env,test
+tests/xsh/par-map-stop.xsh	process,test,time
+tests/xsh/process-stream-proof.xsh	test
+tests/xsh/resource-ownership.xsh	fs,json,net,process,test
+tests/xsh/resource-scope-failure-tail.xsh	test
+tests/xsh/resource-scope-return.xsh	test
+tests/xsh/root-binding-publication.xsh	error,test
+tests/xsh/statement-route-oracles.xsh	test
+tests/xsh/statement-value-contracts.xsh	test,time
+tests/xsh/sugar-conditionals.xsh	test
+tests/xsh/test-declarations.xsh	test,time
+tests/xsh/try-capture.xsh	error,test
+tests/xsh/typed-causes.xsh	test
+core/cat.xsh	bytes,cli,unix
+core/head.xsh	bytes,cli,io,unix
+core/echo.xsh	bytes,env
+core/false.xsh	
+core/pwd.xsh	cli,env,fs
+core/timeout.xsh	cli,error,process,system
+core/tr.xsh	bytes,cli,io
+core/true.xsh	
+core/tests/support/uu.xsh	bytes,fs,json,process,test,unix
+tests/fixtures/runtime/generic-env-values.xsh	env
+tests/fixtures/runtime/guarded-row-null-input.xsh	env
+tests/fixtures/runtime/resource_producers.xsh	fs,net
+tests/fixtures/runtime/resource-scope-failure-tail.xsh	
+tests/fixtures/runtime/resource-scope-failure-tail-runtime.xsh	fs
+tests/fixtures/runtime/resource-scope-return.xsh	error,fs
+core/lib/gnu.xsh	bytes,env,io,process
+core/lib/operand_io.xsh	fs
+core/lib/textio_a1.xsh	bytes,fs,io,unix
+core/lib/proc_launch.xsh	process,time
+core/lib/text_a2.xsh	bytes,env,io,unix
+unresolved use	tests/xsh/assertions.xsh	custom

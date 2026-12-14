@@ -1,0 +1,136 @@
+=== core/tests/test-cat.xsh
+zxsh-parity: native tests at 2c92eebef38921a7177569b86d12e3c5a4bd7936, against recorded macOS outcomes: 13 tests in 1 files: 11 passed as recorded, 1 skipped as recorded, 0 unsupported, 1 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261206T084548Z-native-49381.jsonSTDERR: /Users/josh/repos/big-pile-of-zig/apps/zxsh/../../vendor/zio/src/os/base.zig:51:44: 0x10204a173 in unexpectedError__func_876 (zxsht)
+            std.debug.dumpCurrentStackTrace(.{});
+                                           ^
+/Users/josh/repos/big-pile-of-zig/apps/zxsh/../../vendor/zio/src/os/fs.zig:2082:36: 0x10203df3f in errnoToFileOpenError__func_10784 (zxsht)
+        else => |e| unexpectedError(e),
+                                   ^
+/Users/josh/repos/big-pile-of-zig/apps/zxsh/../../vendor/zio/src/os/fs.zig:1158:44: 0x10203db4b in createat (zxsht)
+                return errnoToFileOpenError(err, flags);
+                                           ^
+/Users/josh/repos/big-pile-of-zig/apps/zxsh/../../vendor/zio/src/ev/backends/common.zig:162:20: 0x10203d18b in handleFileCreate (zxsht)
+    if (fs.createat(data.dir, data.path, data.flags)) |fd| {
+                   ^
+/Users/josh/repos/big-pile-of-zig/apps/zxsh/../../vendor/zio/src/ev/backends/common.zig:368:21: 0x10203d02f in fileCreateWork (zxsht)
+    handleFileCreate(&file_create.c);
+                    ^
+/Users/josh/repos/big-pile-of-zig/apps/zxsh/../../vendor/zio/src/ev/thread_pool.zig:348:26: 0x10204e4c3 in runTasks (zxsht)
+ 
+STDOUT-fail: core/tests/test-cat.xsh::test_cat_reports_the_gnu_symlink_loop_error ... ok
+core/tests/test-cat.xsh::test_cat_accepts_non_utf8_file_path_arguments ... FAILED
+err: AssertionError.Failed: assertion failed: (failure.errno ?? 0) in [84, 92]: /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/run.6tu2xjfj/core__tests__test-cat.xsh/work/tmp/xsh-test-49421-1796546749129829000-10-test_cat_accepts_non_utf8_file_path_arguments/utf8-probe-1/probe-�: Unexpected
+test result: FAILED. 11 passed; 1 failed; 1 skipped
+
+=== core/tests/test-head.xsh
+zxsh-parity: native tests at 2c92eebef38921a7177569b86d12e3c5a4bd7936, against recorded macOS outcomes: 16 tests in 1 files: 0 passed as recorded, 0 skipped as recorded, 0 unsupported, 0 differ, 16 in rejected files, 0 missing, 0 extra, 0 spurious
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261206T084553Z-native-49604.jsonSTDERR: 
+STDOUT-fail: core/tests/test-head.xsh ... FAILED
+err[check.argv-conversion]: splice item cannot convert to argv
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/run.unpzgj8c/core__tests__test-head.xsh/work/core/tests/test-head.xsh:189:25
+    let output = run.text @args
+                          ^^^^^ splice item cannot convert to argv
+err[check.argv-conversion]: splice item cannot convert to argv
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/run.unpzgj8c/core__tests__test-head.xsh/work/core/tests/test-head.xsh:200:25
+    let output = run.text @args
+                          ^^^^^ splice item cannot convert to argv
+test result: FAILED. 0 passed; 1 failed; 0 skipped
+
+=== core/tests/test-md5sum.xsh
+zxsh-parity: native tests at 2c92eebef38921a7177569b86d12e3c5a4bd7936, against recorded macOS outcomes: 16 tests in 1 files: 0 passed as recorded, 0 skipped as recorded, 15 unsupported, 1 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261206T084554Z-native-49687.jsonSTDERR: /Users/josh/repos/big-pile-of-zig/apps/zxsh/../../vendor/zio/src/os/base.zig:51:44: 0x102326173 in unexpectedError__func_876 (zxsht)
+            std.debug.dumpCurrentStackTrace(.{});
+                                           ^
+/Users/josh/repos/big-pile-of-zig/apps/zxsh/../../vendor/zio/src/os/fs.zig:2082:36: 0x102319f3f in errnoToFileOpenError__func_10784 (zxsht)
+        else => |e| unexpectedError(e),
+                                   ^
+/Users/josh/repos/big-pile-of-zig/apps/zxsh/../../vendor/zio/src/os/fs.zig:1158:44: 0x102319b4b in createat (zxsht)
+                return errnoToFileOpenError(err, flags);
+                                           ^
+/Users/josh/repos/big-pile-of-zig/apps/zxsh/../../vendor/zio/src/ev/backends/common.zig:162:20: 0x10231918b in handleFileCreate (zxsht)
+    if (fs.createat(data.dir, data.path, data.flags)) |fd| {
+                   ^
+/Users/josh/repos/big-pile-of-zig/apps/zxsh/../../vendor/zio/src/ev/backends/common.zig:368:21: 0x10231902f in fileCreateWork (zxsht)
+    handleFileCreate(&file_create.c);
+                    ^
+/Users/josh/repos/big-pile-of-zig/apps/zxsh/../../vendor/zio/src/ev/thread_pool.zig:348:26: 0x10232a4c3 in runTasks (zxsht)
+ 
+STDOUT-fail: core/tests/test-md5sum.xsh::test_md5sum_stdin_known_vector ... FAILED
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+err[zxsh.unsupported]: `unix.cpu_features` is not supported by zxsh yet
+err[zxsh.unsupported]: a record field of this type is not supported by zxsh yet
+err[zxsh.unsupported]: `hash.digest_stdin` with named arguments is not supported by zxsh yet
+err[zxsh.unsupported]: `hash.digest_file` with named arguments is not supported by zxsh yet
+err[zxsh.unsupported]: `hash.checksum_stdin` is not supported by zxsh yet
+err[zxsh.unsupported]: `hash.checksum` is not supported by zxsh yet
+err[zxsh.unsupported]: this match subject is not supported by zxsh yet
+core/tests/test-md5sum.xsh::test_md5sum_continues_after_unreadable_file ... FAILED
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+err[zxsh.unsupported]: `unix.cpu_features` is not supported by zxsh yet
+err[zxsh.unsupported]: a record field of this type is not supported by zxsh yet
+err[zxsh.unsupported]: `hash.digest_stdin` with named arguments is not supported by zxsh yet
+
+=== all failing ids
+core/tests/test-base32.xsh::test_base32_reads_non_utf8_file_operand: differ
+core/tests/test-base64.xsh::test_base64_reads_non_utf8_file_operand: differ
+core/tests/test-cat.xsh::test_cat_accepts_non_utf8_file_path_arguments: differ
+core/tests/test-cut.xsh::test_cut_accepts_non_utf8_path_and_delimiter_bytes: differ
+core/tests/test-expand.xsh::test_expand_accepts_non_utf8_path_bytes: differ
+core/tests/test-fmt.xsh::test_fmt_accepts_non_utf8_path_bytes: differ
+core/tests/test-head.xsh::test_head_accepts_non_utf8_file_path_arguments: rejected
+core/tests/test-head.xsh::test_head_counts_accept_gnu_suffixes_and_reject_others: rejected
+core/tests/test-head.xsh::test_head_elided_standard_input_is_rewound_to_the_unprinted_tail: rejected
+core/tests/test-head.xsh::test_head_elides_the_tail_with_a_leading_minus: rejected
+core/tests/test-head.xsh::test_head_getopt_diagnostics_and_help: rejected
+core/tests/test-head.xsh::test_head_headers_quote_names_and_follow_the_open_result: rejected
+core/tests/test-head.xsh::test_head_keeps_non_utf8_bytes_and_crlf: rejected
+core/tests/test-head.xsh::test_head_leaves_unread_standard_input_for_the_next_reader: rejected
+core/tests/test-head.xsh::test_head_lines_bytes_and_obsolete_counts: rejected
+core/tests/test-head.xsh::test_head_obsolete_option_letters_are_read_in_order: rejected
+core/tests/test-head.xsh::test_head_reads_a_regular_file_shorter_than_its_stat_size: rejected
+core/tests/test-head.xsh::test_head_reads_standard_input_across_chunks: rejected
+core/tests/test-head.xsh::test_head_reports_a_failed_standard_output_write: rejected
+core/tests/test-head.xsh::test_head_reports_an_immediate_standard_output_write_failure: rejected
+core/tests/test-head.xsh::test_head_zero_count_reads_nothing: rejected
+core/tests/test-head.xsh::test_head_zero_terminated_lines: rejected
+core/tests/test-join.xsh::test_join_non_utf8_file_names: differ
+core/tests/test-md5sum.xsh::test_md5sum_alternate_format_accepts_indented_records: differ
+core/tests/test-more.xsh::test_more_non_utf8_operand_is_opened_by_its_bytes: differ
+core/tests/test-nl.xsh::test_nl_preserves_non_utf8_paths_and_number_separators: differ
+core/tests/test-paste.xsh::test_paste_accepts_non_utf8_paths_and_delimiters: differ
+core/tests/test-readlink.xsh::test_readlink_accepts_non_utf8_symlink_names: differ
+core/tests/test-realpath.xsh::test_realpath_accepts_non_utf8_existing_paths: differ
+core/tests/test-shuf.xsh::test_shuf_reads_invalid_utf8_operand_file: differ
+core/tests/test-sum.xsh::test_sum_accepts_non_utf8_path_arguments: differ
+core/tests/test-tac.xsh::test_tac_accepts_non_utf8_path_and_literal_separator_arguments: differ
+core/tests/test-tac.xsh::test_tac_attached_non_utf8_separator_options: differ
+core/tests/test-touch.xsh::test_touch_accepts_non_utf8_operand: differ
+core/tests/test-truncate.xsh::test_truncate_non_utf8_paths: differ
+core/tests/test-truncate.xsh::test_truncate_non_utf8_reference_path: differ
+core/tests/test-tsort.xsh::test_tsort_accepts_non_utf8_file_path_operands: differ
+core/tests/test-unexpand.xsh::test_unexpand_accepts_non_utf8_path_bytes: differ
+core/tests/test-unlink.xsh::test_unlink_accepts_non_utf8_operand: differ
+core/tests/test-unlink.xsh::test_unlink_removes_non_utf8_operand: differ
+core/tests/test-uu-base64.xsh::test_uu_base64_base64_non_utf8_paths: differ
+core/tests/test-uu-dircolors.xsh::test_uu_dircolors_dircolors_non_utf8_paths: differ
+core/tests/test-uu-pr.xsh::test_uu_pr_offset_large_value_does_not_abort_under_memory_limit: differ
+core/tests/test-uu-unlink.xsh::test_uu_unlink_unlink_non_utf8_paths: differ
+tests/xsh/checker-boundaries.xsh::inferred_wide_record_types_obey_the_type_size_limit: differ
+tests/xsh/checker-boundaries.xsh::test_checker_reports_the_conflicting_standard_record_name_once: differ
+tests/xsh/checker-boundaries.xsh::wide_shared_types_obey_the_type_size_limit: differ
+tests/xsh/checker-boundaries.xsh::wide_type_size_boundary_checks_and_rejects: differ
+tests/xsh/collect.xsh::test_collect_formats_stably_and_is_rewritten_by_its_lint: rejected
+tests/xsh/collect.xsh::test_collect_gathers_yields_in_the_order_they_run: rejected
+tests/xsh/collect.xsh::test_collect_infers_its_item_type: rejected
+tests/xsh/collect.xsh::test_collect_inside_a_producer_keeps_its_yields: rejected
+tests/xsh/collect.xsh::test_collect_is_a_value_in_tail_and_argument_position: rejected
+tests/xsh/collect.xsh::test_collect_is_contextual_and_checked: rejected
+tests/xsh/collect.xsh::test_collect_lets_control_flow_and_failures_through: rejected
+tests/xsh/collect.xsh::test_collect_nests_and_each_block_has_its_own_list: rejected
+tests/xsh/collect.xsh::test_collect_runs_cleanup_and_scopes_inside_the_block: rejected
+tests/xsh/collect.xsh::test_prefer_collect_keeps_a_list_mutable_after_compact_index_assignment: rejected
+tests/xsh/collect.xsh::test_prefer_collect_keeps_a_list_mutable_after_multiline_index_assignment: rejected
+tests/xsh/collect.xsh::test_prefer_collect_uses_project_width_for_replacement_layout: rejected
+tests/xsh/par-map-stop.xsh::test_par_map_in_a_signalled_script_leaves_no_child_running: differ
+tests/xsh/tooling-commands.xsh::test_test_help_lists_parallelism_option: differ
+tests/xsh/tooling-commands.xsh::test_top_level_help_is_a_complete_hybrid_reference: differ

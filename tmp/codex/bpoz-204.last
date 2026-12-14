@@ -1,0 +1,25 @@
+Merged integration head `fc4c38a6` into lane head `ce338040`. Merge commit **`550625d7`** is pushed and verified on `origin/campaign/bpoz-204`. The worktree is clean.
+
+The only conflict was in `tests.zig`. The merged test checks that `system.uname()` and `atomically {}` each produce exactly one preparation-refusal record. It also checks that the `cd` child restores the replacement environment and exits 2 with zero refusal records.
+
+| Targeted proof | Exit | Result |
+|---|---:|---|
+| `../../zig build --prefix ../../.work/bpoz-204-build` from `apps/zxsh` | 0 | Both binaries built |
+| Paired `--case` rows for BPOZ-172, 200, 204, and 205 | 0 | `60 of 60 case(s) matched; 0 differ, 0 invalid` |
+| `python3 -I scripts/zxsh-parity.py --self-test --native .work/bpoz-204-build/bin/zxsht` | 0 | `all 98 controls produced their expected verdicts` |
+| `../../zig build test --prefix ../../.work/bpoz-204-build --summary all` from `apps/zxsh` | 0 | `10/10 steps succeeded; 477/477 tests passed` |
+| `./zig build check lint` | 0 | `check: static gate passed` |
+
+Each native file ran separately with `python3 -I scripts/zxsh-parity.py --native .work/bpoz-204-build/bin/zxsht --native-only core/tests/FILE`. All five finished with zero differences and zero rejected files.
+
+| Native file | Exit | Result |
+|---|---:|---|
+| `test-gnu-expr.xsh` | 0 | 2 unsupported |
+| `test-uu-expr-2.xsh` | 0 | 80 unsupported |
+| `test-uu-dirname.xsh` | 1 | **21 passed**. The ratchet reported `0 lost, 21 new`. |
+| `test-bb-expr.xsh` | 0 | 2 unsupported |
+| `test-gnu-cut.xsh` | 0 | 15 unsupported |
+
+The 84 `expr` refusals remain with BPOZ-107 and BPOZ-148. The 15 `cut` refusals remain with BPOZ-110 and BPOZ-126. Both ratchet files match `fc4c38a6` byte for byte. The full gate and recording the 21 new dirname passes remain with the integrator.
+
+ACCEPTANCE: met

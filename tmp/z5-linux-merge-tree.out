@@ -1,0 +1,14 @@
+0ad85617bc08ca9212a8896b59a9995dad898001
+apps/zxsh/src/check.zig
+apps/zxsh/src/eval.zig
+apps/zxsh/src/host.zig
+
+Auto-merging apps/zxsh/README.md
+Auto-merging apps/zxsh/parity/selection.tsv
+Auto-merging apps/zxsh/src/check.zig
+CONFLICT (content): Merge conflict in apps/zxsh/src/check.zig
+Auto-merging apps/zxsh/src/eval.zig
+CONFLICT (content): Merge conflict in apps/zxsh/src/eval.zig
+Auto-merging apps/zxsh/src/host.zig
+CONFLICT (content): Merge conflict in apps/zxsh/src/host.zig
+Auto-merging apps/zxsh/src/main.zig

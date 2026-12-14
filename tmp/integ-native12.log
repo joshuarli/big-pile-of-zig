@@ -1,0 +1,60 @@
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+    Finished `verification` profile [optimized] target(s) in 0.40s
+FAIL core/tests/test-gnu-od.xsh
+  core/tests/test-gnu-od.xsh::test_gnu_od_big_w_log: rejected
+  core/tests/test-gnu-od.xsh::test_gnu_od_od_N_log: rejected
+  core/tests/test-gnu-od.xsh::test_gnu_od_od_endian_log: rejected
+  core/tests/test-gnu-od.xsh::test_gnu_od_od_float_log: rejected
+  core/tests/test-gnu-od.xsh::test_gnu_od_od_j_log: rejected
+  core/tests/test-gnu-od.xsh::test_gnu_od_od_multiple_t_log: rejected
+  core/tests/test-gnu-od.xsh::test_gnu_od_od_x8_log: rejected
+  timed out after 120s
+  killed by signal 9
+FAIL core/tests/test-uu-uname.xsh
+  core/tests/test-uu-uname.xsh::test_uu_uname_uname_hardware_platform: differ
+  core/tests/test-uu-uname.xsh::test_uu_uname_uname_output_for_invisible_chars: differ
+  core/tests/test-uu-uname.xsh::test_uu_uname_uname_processor: differ
+FAIL showcase/tests/test-run-retry.xsh
+  showcase/tests/test-run-retry.xsh::test_run_retry_cancellation_reaps_child_descendants: differ
+FAIL showcase/tests/test-watch-run.xsh
+  showcase/tests/test-watch-run.xsh::test_watch_run_cancellation_reaps_child_descendants: differ
+zxsh-parity: spurious: tests/xsh/assertions.xsh::test_assertion_defers_preserve_primary_failure: zxsh [('runtime.error', '<test>/script.xsh-1', 8, 10)]; Rust exit 3, no primary diagnostic
+zxsh-parity: spurious: tests/xsh/assertions.xsh::test_unit_tail_and_non_tail_asserts_fail: zxsh [('runtime.error', '<test>/script.xsh-1', 2, 23)]; Rust exit 3, no primary diagnostic
+FAIL tests/xsh/assertions.xsh
+  tests/xsh/assertions.xsh::test_assertion_defers_preserve_primary_failure: spurious
+  tests/xsh/assertions.xsh::test_unit_tail_and_non_tail_asserts_fail: spurious
+  tests/xsh/assertions.xsh::test_assertion_defers_preserve_primary_failure: zxsh [('runtime.error', '<test>/script.xsh-1', 8, 10)]; Rust exit 3, no primary diagnostic
+  tests/xsh/assertions.xsh::test_unit_tail_and_non_tail_asserts_fail: zxsh [('runtime.error', '<test>/script.xsh-1', 2, 23)]; Rust exit 3, no primary diagnostic
+FAIL tests/xsh/ceremonial-propagation.xsh
+  tests/xsh/ceremonial-propagation.xsh::test_a_deferred_result_fails_the_same_with_and_without_propagation: differ
+FAIL tests/xsh/checker-results.xsh
+  tests/xsh/checker-results.xsh::test_checker_explains_unknown_methods_and_accepts_list_concatenation: differ
+FAIL tests/xsh/formatter-layout.xsh
+  tests/xsh/formatter-layout.xsh::test_fmt_destructuring_fallback_and_shorthand_interpolation: differ
+  tests/xsh/formatter-layout.xsh::test_fmt_indents_a_grouped_run_invocation: differ
+  tests/xsh/formatter-layout.xsh::test_fmt_keeps_a_multiline_match_expression: differ
+  tests/xsh/formatter-layout.xsh::test_fmt_keeps_bare_bytes_stdin_as_one_operand: differ
+FAIL tests/xsh/stdlib/path_method_spelling.xsh
+  tests/xsh/stdlib/path_method_spelling.xsh::test_removed_fs_function_names_the_path_method: differ
+zxsh-parity: native tests at 2c92eebef38921a7177569b86d12e3c5a4bd7936, against recorded macOS outcomes: 15877 tests in 1072 files: 2325 passed as recorded, 31 skipped as recorded, 13500 unsupported, 12 differ, 7 in rejected files, 0 missing, 0 extra, 2 spurious
+zxsh-parity: nested reference runs: 12.70s wall time
+zxsh-parity: ratchet: tests/xsh/assertions.xsh::test_assertion_defers_preserve_primary_failure matched its recorded outcome in passing.txt and no longer does
+zxsh-parity: ratchet: tests/xsh/assertions.xsh::test_unit_tail_and_non_tail_asserts_fail matched its recorded outcome in passing.txt and no longer does
+zxsh-parity: ratchet: 1206 ids in the baseline, 2 lost, 1152 new
+zxsh-parity: Z2 closing set: 867 of 867 tests and 130 of 130 files match
+zxsh-parity: Z3 closing set: 312 of 315 tests and 29 of 31 files match
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261205T215624Z-native-76312.json
+real 1024.90
+user 543.44
+sys 147.08
+native=1

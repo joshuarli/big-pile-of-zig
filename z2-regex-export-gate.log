@@ -1,0 +1,18 @@
+exported 50 packages to zig-out/export
+exported 50 packages to zig-out/export
+== gate Z0 (fresh) ==
+err[zxsh.unsupported]: this regex pattern is not supported by zxsh yet
+  /tmp/bpoz-gate-Z0.qMY20s/smoke.xsh:8:8
+  assert rx"^(a)?(b)$".captures("b") == ["b", "", "b"]
+         ^^^^^^^^^^^^^ unsupported
+gate: fresh zxsh consumer failed
+gate-z0
++- run ./scripts/gate.sh failure
+error: process exited with code 2
+failed command: cd . && ./scripts/gate.sh Z0
+
+Build Summary: 0/2 steps succeeded (1 failed)
+gate-z0 transitive failure
++- run ./scripts/gate.sh failure
+
+status=1

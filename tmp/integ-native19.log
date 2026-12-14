@@ -1,0 +1,26 @@
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+    Finished `verification` profile [optimized] target(s) in 0.12s
+zxsh-parity: core/tests/test-gnu-od.xsh: slow in the reference (256.28s); candidate 396.51s, scaled limit 768.85s
+FAIL tests/xsh/stdlib/path_method_spelling.xsh
+  tests/xsh/stdlib/path_method_spelling.xsh::test_removed_fs_functions_are_rewritten_by_lint_fix: differ
+zxsh-parity: native tests at 2c92eebef38921a7177569b86d12e3c5a4bd7936, against recorded macOS outcomes: 15877 tests in 1072 files: 2435 passed as recorded, 32 skipped as recorded, 13409 unsupported, 1 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+zxsh-parity: nested reference runs: 11.21s wall time
+zxsh-parity: native files slow in the reference: 1 (core/tests/test-gnu-od.xsh)
+zxsh-parity: ratchet: 1206 ids in the baseline, 0 lost, 1261 new
+zxsh-parity: Z2 closing set: 867 of 867 tests and 130 of 130 files match
+zxsh-parity: Z3 closing set: 304 of 304 tests and 30 of 30 files match
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261206T002320Z-native-52353.json

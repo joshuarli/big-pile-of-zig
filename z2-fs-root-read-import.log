@@ -1,0 +1,29 @@
+err[check.type-mismatch]: type mismatch
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/sys_source.xsh:249:5
+      {value: null, state: report.RangeFailure, error_kind: "integer_out_of_range", errno: null}
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected {errno: Null, error_kind: Null, state: Null, value: Int}, found {errno: Null, error_kind: Str, state: ObservationState, value: Null}
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/sys_source.xsh:242:3
+    if let Ok(number) = raw.parse_int() {
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected {errno: Int?, error_kind: Str?, state: ObservationState?, value: Int?}, found {errno: Null, error_kind: Null, state: Null, value: Int}
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/sys_source.xsh:255:25
+    if let Ok(metadata) = root.metadata(entry) {
+                          ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/sys_source.xsh:264:25
+    if let Ok(observed) = root.readlink_result(entry) {
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/sys_source.xsh:291:25
+    if let Ok(observed) = root.readlink_result(fp"{entry}/device") {
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/sys_source.xsh:320:25
+    if let Ok(observed) = root.readlink_result(source_path) {
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported

@@ -1,0 +1,6 @@
+# Z1 paired-runner selection. Columns: case id, source, JSON argv.
+# xsh:PATH is read unchanged from the compatibility target in compat/pins.json;
+# local:PATH is under apps/zxsh/parity/. Every case must match Rust XSH.
+local/path-resolve	local:cases/path-resolve.xsh	[]
+local/path-resolve-stored-error	local:cases/path-resolve-stored-error.xsh	[]
+xsh/docs/snippets/api/path-resolve	xsh:docs/snippets/api/path-resolve.xsh	[]

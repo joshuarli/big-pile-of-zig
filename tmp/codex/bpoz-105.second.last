@@ -1,0 +1,64 @@
+BPOZ-105 lane report (worktree .work/wt/bpoz-105, branch campaign/bpoz-105, pushed at b8520ef0)
+
+Commits this session (each one Refs BPOZ-105):
+- 41b2a2f3 feat(zxsh): take Stream[Bytes] sources in archive.list and extract
+  The checker admits a local Stream[Bytes] binding as the archive source. The runtime drains a
+  run.stream --bytes source. archive.list over a stream lists everything eagerly at the call
+  (Rust list_all), so a Limit or a damaged archive fails the call, and ZIP fails with NeedsSeek.
+  Case: local/bpoz105-stream-source.
+- 77fe081c feat(zxsh): test archive error facets and collect bound streams
+  Err(is NotFound) and Err(is InvalidData) work on the typed archive Result. The facets are those
+  ArchiveError declares; Open and Io carry NotFound only for ENOENT. .collect() works on a local
+  stream binding; inside a try or retry it is still refused (see open item 3).
+  Cases: local/bpoz105-error-facet, local/bpoz105-stream-collect.
+- f3ba684a feat(zxsh): extract archives beneath an FsRoot
+  FsRoot.extract(source, dest: RelPath, format, ...) runs the same extraction, anchored at a dup of
+  the root fd (Rust extract_beneath). A symlink out of the root is not followed. A Path dest is
+  rejected at check, as in Rust. Case: local/bpoz105-root-extract.
+- b8520ef0 feat(zxsh): cancel archive work on a shutdown signal
+  list, extract, create, compress, decompress and decompress_bytes poll the shutdown signal between
+  reads and fail with ArchiveError.Canceled. Extraction cleans up its stage and destination, and
+  compression publishes nothing. The failure is flagged plan_shutdown, so an unhandled statement
+  reports it before exit 3, as Rust does; a bound result exits silently, also as Rust does.
+  A within deadline does not cancel archive work in Rust or in zxsh, and the two match.
+  Cases: local/bpoz105-extract-cancel, local/bpoz105-compress-cancel. archive_list now has a unit
+  assertion for the canceled limit.
+Earlier commits on the branch: 802f281f 75b7177c 375e465c c1ef7818 e3404e2c 1b433623 cd0e6b83
+(extract, policies, spawned-refusal recording, Int/UInt arg, streaming compressed create,
+pending.mkdir / with_ext / enum value conditional, FIFO compress).
+
+Proof (build .work/bpoz-105-build, HEAD b8520ef0):
+- App tests: 516/516 passed. ./zig build check lint: exit 0.
+- Paired cases: all 20 local/bpoz105-* cases match Rust 2c92eebef. The cancellation cases match on
+  repeated runs.
+- Native, showcase/tests/test-archive-unpack.xsh: 5 of 5 passed as recorded (5 new ratchet ids,
+  0 lost). The compression-cancellation test passes.
+- Native, tests/xsh/stdlib/archive.xsh: 17 in rejected files, 0 differ, 0 lost. The only remaining
+  diagnostics are check.type-mismatch on UInt? == Int-literal comparisons (see open item 1). A
+  scratch copy without those 4 assert lines passes 17/17 under zxsht.
+- Every cancellation path was compared by hand with Rust by sending SIGTERM mid-operation: extract,
+  list, list loop, compress, decompress, decompress_bytes and create. stderr, exit status and
+  leftover files are identical.
+
+Open items:
+1. tests/xsh/stdlib/archive.xsh:406, :407, :408 and :677 assert a UInt? field against an Int
+   literal: "expected UInt?, found Int" (check.type-mismatch). The owner is BPOZ-254 (the
+   UInt?-literal family: `let b: UInt? = 2` and the List[UInt?] literal mismatch). This is the only
+   thing keeping archive.xsh from 17/17.
+2. The authorized second `git merge main` was NOT done. Its condition ("if you have not merged
+   since 09ed0a12 landed") does not hold: my merge 0208f0ea already contains 09ed0a12. 675964c5
+   (the BPOZ-252 follow-up) is therefore not in this branch; the integrator should merge it or
+   re-authorize the merge.
+3. Unowned (generic stream recovery): a stream pull failure inside `try { }` is fatal in zxsh, but
+   Rust catches it as Err. This affects process streams (`try { for l in s {} }` with a failing
+   run.stream) and archive listings. Probes are in .work/tmp/obs/sc/d.xsh and e.xsh. Because of
+   this, .collect() on a bound stream is refused inside a recovery rather than allowed to differ.
+4. tests/xsh/stdlib/fs_root_methods.xsh is still unsupported file-wide because of other constructs.
+   Its extract test matches by hand (case root-extract mirrors it). The other constructs were not
+   investigated.
+5. Standards gate (zig, error-model, lifecycle-concurrency, cli-interrupt, os-boundaries) checked
+   directly against the diff; no must-fix. Consider: the cancellation cases time the signal with
+   sleep, because the harness has no controlled-signal hook. Exit 3 rather than signal death is
+   Rust XSH's contract and is kept.
+
+ACCEPTANCE: not met (archive.xsh remains rejected only by BPOZ-254's UInt? literal comparisons; all BPOZ-105-owned work is done)

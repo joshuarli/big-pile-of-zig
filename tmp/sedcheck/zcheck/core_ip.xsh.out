@@ -1,0 +1,20 @@
+err[zxsh.unsupported]: `match` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ip.xsh:208:3
+    match operands {
+    ^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ip.xsh:141:16
+        "via" => found.gateway = value
+                 ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ip.xsh:142:16
+        "dev" => found.device = value
+                 ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ip.xsh:145:9
+          found.metric = metric
+          ^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.00s, check 0.02s)

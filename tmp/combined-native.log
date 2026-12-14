@@ -1,0 +1,6 @@
+    Finished `verification` profile [optimized] target(s) in 0.29s
+zxsh-parity: native: tests/xsh/match-exhaustive.xsh: cannot compare nested diagnostics: tests/xsh/match-exhaustive.xsh::test_imported_enum_matches_are_exhaustive_through_either_spelling: reference failed while comparing diagnostics: ['reference setup failure: a module the case imports was not staged']
+FAIL tests/xsh/full-inference-argument-closure.xsh
+  tests/xsh/full-inference-argument-closure.xsh::test_full_inference_record_field_deferred_to_an_optional_is_closed_by_a_later_use: differ
+FAIL tests/xsh/ground-producer-contracts.xsh
+  tests/xsh/ground-producer-contracts.xsh::test_narrowed_optional_enum_field_of_a_pattern_binding_is_readable: differ

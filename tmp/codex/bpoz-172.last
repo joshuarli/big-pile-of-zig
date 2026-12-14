@@ -1,0 +1,16 @@
+Fast-forwarded to `172e25d244a7a031ab3f55a61b4667e4181ecb3f` and pushed `e3587ecc2685b1d522440b4554ad0f26c8efed90` to `campaign/bpoz-172`. The remote tip matches and the worktree is clean.
+
+Value-position `with`, `cd`, `env`, and `tempdir` scopes produce a `Result` whose success type comes from the body. A trailing `?` exposes the body value. When the body always returns early, the scope’s success type is unknown. `local/bpoz118-nested-return` now matches Rust exactly at check time, with `check.type-mismatch` at `3:5`, exit `2`, and empty stdout.
+
+| Proof | Exit | Result |
+|---|---:|---|
+| zxsh rebuild through `../../zig build --prefix ../../.work/bpoz-172-build` | 0 | Built `zxsh` and `zxsht` |
+| Paired runner with `--diagnostics exact` | 0 | 25 of 25 matched, including the regression and 24 new scope cases |
+| Targeted paired runner with `--timeout 90` | 0 | 133 of 133 matched, including all `local/bpoz118-*` rows and the SQLite resource cases |
+| Native runner across seven lane fixtures | 1 | 37 matches, 1 unsupported `xsht fmt` case, 0 differences, 0 ratchet losses |
+
+The pinned selection contains zero `local/bpoz113-*` rows. The longer watchdog was needed for `local/bpoz118-cell-limit`, which hit the 20-second limit twice. I stopped the supplementary app suite under shared-machine contention, so it has no new result.
+
+One exploratory difference remains beyond type checking. The pinned Rust binary rejects an unconditional-return `tempdir` Result tail during indexed IR verification. The targeted cases cover its nested type rejection and conditional early-return behavior.
+
+ACCEPTANCE: met

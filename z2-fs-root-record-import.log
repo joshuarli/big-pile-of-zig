@@ -1,0 +1,19 @@
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/sys_source.xsh:255:25
+    if let Ok(metadata) = root.metadata(entry) {
+                          ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/sys_source.xsh:264:25
+    if let Ok(observed) = root.readlink_result(entry) {
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/sys_source.xsh:291:25
+    if let Ok(observed) = root.readlink_result(fp"{entry}/device") {
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/sys_source.xsh:320:25
+    if let Ok(observed) = root.readlink_result(source_path) {
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported

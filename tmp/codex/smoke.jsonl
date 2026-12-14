@@ -1,0 +1,8 @@
+{"type":"thread.started","thread_id":"01a246e8-1728-75c0-815e-2081cbedf559"}
+{"type":"turn.started"}
+{"type":"item.started","item":{"id":"item_0","type":"command_execution","command":"/Users/josh/.local/bin/zsh -lc 'git rev-parse --abbrev-ref HEAD'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_0","type":"command_execution","command":"/Users/josh/.local/bin/zsh -lc 'git rev-parse --abbrev-ref HEAD'","aggregated_output":"campaign/bpoz-174\n","exit_code":0,"status":"completed"}}
+{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"/Users/josh/.local/bin/zsh -lc './zig version'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"/Users/josh/.local/bin/zsh -lc './zig version'","aggregated_output":"0.17.1\n","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"campaign/bpoz-174\n0.17.1\nREADY"}}
+{"type":"turn.completed","usage":{"input_tokens":44145,"cached_input_tokens":35456,"cache_write_input_tokens":0,"output_tokens":67,"reasoning_output_tokens":0}}

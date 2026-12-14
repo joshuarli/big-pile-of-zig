@@ -1,0 +1,324 @@
+# BPOZ-295 / BPOZ-297 lane report
+
+Branch campaign/bpoz-295 (base 258f93e4), pushed to origin.
+
+## Commits
+- 80be1dfc feat(zxsh): bind bytes pack, unpack_le, repeat_prefix_count and human (Refs BPOZ-295)
+- 21d870bf feat(zxsh): bind bytes zero_at, resize, copy and copy_file (Refs BPOZ-295)
+- 6411c67a feat(zxsh): add the Digest type and the hash digest functions (Refs BPOZ-297)
+- 01c9d12f feat(zxsh): bind hash.digest_file, digest_stdin, checksum and parse_check_line (Refs BPOZ-297)
+- df1a2d1d feat(zxsh): bind hash.verify_file (Refs BPOZ-297)
+
+01c9d12f also corrects 6411c67a: Rust gives the path digests no declared effect (only impure), so they no longer declare fs.
+
+## Proof (final tree df1a2d1d)
+- Build: `cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-295-build` -> exit 0
+- App tests: `../../zig build test --prefix ../../.work/bpoz-295-build --summary all` -> exit 0, "Build Summary: 17/17 steps succeeded; 535/535 tests passed"
+- `./zig build check lint` -> exit 0
+- Paired cases, each `python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-295-build/bin/zxsh --diagnostics exact --case <id>` -> exit 0, "1 of 1 case(s) matched; 0 differ, 0 invalid":
+  - local/bpoz295-bytes-pack
+  - local/bpoz295-bytes-unpack
+  - local/bpoz295-bytes-repeat-prefix-count
+  - local/bpoz295-bytes-human
+  - local/bpoz295-bytes-pack-diagnostics
+  - local/bpoz295-bytes-zero-at
+  - local/bpoz295-bytes-resize
+  - local/bpoz295-bytes-copy
+  - local/bpoz295-bytes-copy-file
+  - local/bpoz297-hash-digest-bytes
+  - local/bpoz297-hash-digest-file
+  - local/bpoz297-hash-crc32
+  - local/bpoz297-hash-diagnostics
+  - local/bpoz297-hash-digest-dynamic
+  - local/bpoz297-hash-digest-named
+  - local/bpoz297-hash-checksum
+  - local/bpoz297-hash-stdin
+  - local/bpoz297-hash-parse-check-line
+  - local/bpoz297-hash-effects
+  - local/bpoz297-hash-pure-diagnostics
+  - local/bpoz297-hash-verify-file
+  - local/bpoz297-hash-verify-diagnostics
+  - local/bpoz297-hash-verify-effects
+- Native, one file per run over the 98 consumer files: `python3 -I scripts/zxsh-parity.py --native <zxsht> --native-only <file>`
+
+## Native counts (98 consumer files)
+- Before (258f93e4): 1348 tests: 10 passed, 7 skipped, 1331 unsupported, 0 differ, 0 rejected, 0 spurious, 0 lost
+- After slice 1: 1348 tests: 118 passed, 47 skipped, 1183 unsupported, 0 differ, 0 rejected, 0 spurious, 0 lost
+- After slice 2: 1348 tests: 123 passed, 47 skipped, 1178 unsupported, 0 differ, 0 rejected, 0 spurious, 0 lost
+- After slice 3: 1348 tests: 129 passed, 48 skipped, 1171 unsupported, 0 differ, 0 rejected, 0 spurious, 0 lost
+- After slice 4: 1348 tests: 134 passed, 48 skipped, 1166 unsupported, 0 differ, 0 rejected, 0 spurious, 0 lost
+- After slice 5 (final): 1348 tests: 147 passed, 48 skipped, 1153 unsupported, 0 differ, 0 rejected, 0 spurious, 0 lost
+Notable: test-uu-uniq 0->36, test-dhcp-wire 0->24, test-bb-uniq 0->14, test-uniq 0->10, test-ethtool 0->10, tests/xsh/stdlib/hash.xsh 0->12, test-sum 0->3 (+1 recorded skip), test-bb-sum 0->2, test-fuzz 0->5, bytes_files.xsh 0->5.
+
+## Ticket status
+- Every bytes.* and hash.* call and the Digest type/methods named by BPOZ-295 and BPOZ-297 are bound; `zxsht check` over the 98 files reports no remaining bytes./hash./Digest refusal.
+- No file differs, is rejected or spurious; no ratchet id lost. No new check diagnostics versus the base on any file.
+- passing.txt and frontier.tsv were not committed.
+
+## Open (not fixed, outside this lane or pre-existing)
+- `?` on an infallible host call is not rejected by zxsh (general checker gap).
+- The pre-existing bytes.unpack_be IR op reports arity as "incorrect function arity: expected 3 arguments, found 4" where Rust says "too many positional arguments".
+- zxsh orders check.pure-effect before check.effect-violation diagnostics where Rust keeps source order (general ordering; cases keep one kind per file).
+- hash.verify_file with the path under a checksum label (e.g. `verify_file(md5: p, sha1: x)`) is accepted by Rust's checker but cannot lower there; zxsh refuses it as unsupported.
+- Rust duplicates some type-mismatch diagnostics; cases avoid those lines.
+- Last commit body says "Refs BPOZ-297", not "Closes BPOZ-295" (commits are not amended); both tickets' call sets are complete per the above.
+
+## Remaining refusals per consumer file, with owner
+- core/tests/test-dhcp-frame.xsh
+    - `linux.setsockopt_bytes` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `time.boottime` is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+- core/tests/test-dhcp-integration.xsh
+    - `linux.setsockopt_bytes` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `time.boottime` is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - a `Result` value that is not propagated with `?` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `json.read` is not supported by zxsh yet (x15) -> not this lane (unassigned module/language construct)
+- core/tests/test-dhcp-reference.xsh
+    - `linux.setsockopt_bytes` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `time.boottime` is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - `json.read` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+- core/tests/test-dhcp-world.xsh
+    - `linux.setsockopt_bytes` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `time.boottime` is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - `json.read` is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - this type is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+- core/tests/test-efibootmgr.xsh
+    - `test.linux_fake` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+- core/tests/test-fatlabel.xsh
+    - the `as` operator is not supported by zxsh yet (x10) -> not this lane (unassigned module/language construct)
+    - ERR check.type-mismatch: type mismatch (x3) -> patterns lane (BPOZ-288 forms)
+- core/tests/test-fsck.fat.xsh
+    - the `as` operator is not supported by zxsh yet (x10) -> not this lane (unassigned module/language construct)
+    - ERR check.type-mismatch: type mismatch (x3) -> patterns lane (BPOZ-288 forms)
+    - a `Result` value that is not propagated with `?` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+- core/tests/test-getfacl.xsh
+    - ERR check.type-mismatch: type mismatch (x2) -> patterns lane (BPOZ-288 forms)
+    - recursion with an inferred signature is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - a named spread in this call is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+- core/tests/test-iw.xsh
+    - this type is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.genl_family_id` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.netlink_open` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - ERR check.unresolved-name: unresolved name `fd` (x1) -> cascade diagnostic under a refusal (pre-existing, unchanged)
+    - ERR check.unresolved-name: unresolved name `family` (x1) -> cascade diagnostic under a refusal (pre-existing, unchanged)
+    - `linux.netlink_request` is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - ERR check.unresolved-name: unresolved name `replies` (x1) -> cascade diagnostic under a refusal (pre-existing, unchanged)
+    - `linux.setsockopt_int` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.recvfrom` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `json.encode_lines` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `test.linux_fake` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+- core/tests/test-ls.xsh
+    - ERR check.type-mismatch: type mismatch (x2) -> patterns lane (BPOZ-288 forms)
+    - recursion with an inferred signature is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - a named spread in this call is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+- core/tests/test-mkfs.fat.xsh
+    - the `as` operator is not supported by zxsh yet (x10) -> not this lane (unassigned module/language construct)
+    - ERR check.type-mismatch: type mismatch (x3) -> patterns lane (BPOZ-288 forms)
+    - a `Result` value that is not propagated with `?` is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+- core/tests/test-network-slices.xsh
+    - ERR check.type-mismatch: type mismatch (x2) -> patterns lane (BPOZ-288 forms)
+    - `linux.recvfrom` is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - ERR check.fallback-block-result: error fallback block requires a Result value (x1) -> cascade diagnostic under a refusal (pre-existing, unchanged)
+    - ERR check.unresolved-name: unresolved name `failure` (x2) -> cascade diagnostic under a refusal (pre-existing, unchanged)
+    - `linux.setsockopt_bytes` is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - `linux.setsockopt_int` is not supported by zxsh yet (x6) -> not this lane (unassigned module/language construct)
+    - `linux.set_socket_timeout` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - this type is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - an inferred value in nullable storage is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - ERR check.local-inference: local type needs an annotation (x1) -> cascade diagnostic under a refusal (pre-existing, unchanged)
+    - `linux.netlink_request` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.sysctl_get` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - binding a stream with `if let` is not supported by zxsh yet (x2) -> patterns lane (BPOZ-288 forms)
+    - `linux.netlink_open` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+- core/tests/test-nvme.xsh
+    - `json.encode_lines` is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - `test.linux_fake` is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - a `Result` value that is not propagated with `?` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - ERR check.dynamic-boundary: unchecked Record cannot establish Record; validate with `.require(Type)` or use  (x1) -> cascade diagnostic under a refusal (pre-existing, unchanged)
+    - ERR check.type-mismatch: type mismatch (x1) -> patterns lane (BPOZ-288 forms)
+- core/tests/test-ping.xsh
+    - ERR check.type-mismatch: type mismatch (x1) -> patterns lane (BPOZ-288 forms)
+    - `linux.recvfrom` is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - ERR check.fallback-block-result: error fallback block requires a Result value (x1) -> cascade diagnostic under a refusal (pre-existing, unchanged)
+    - ERR check.unresolved-name: unresolved name `failure` (x2) -> cascade diagnostic under a refusal (pre-existing, unchanged)
+    - `linux.setsockopt_bytes` is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - `linux.setsockopt_int` is not supported by zxsh yet (x6) -> not this lane (unassigned module/language construct)
+    - `linux.set_socket_timeout` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+- core/tests/test-procps.xsh
+    - this type is not supported by zxsh yet (x14) -> not this lane (unassigned module/language construct)
+    - ERR check.unresolved-name: unresolved name `group_id` (x1) -> cascade diagnostic under a refusal (pre-existing, unchanged)
+    - ERR check.unresolved-name: unresolved name `session_id` (x1) -> cascade diagnostic under a refusal (pre-existing, unchanged)
+    - a value conditional with no completing branch is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - ERR check.type-mismatch: type mismatch (x8) -> patterns lane (BPOZ-288 forms)
+    - an `and` or `or` assertion is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - a `Result` value that is not propagated with `?` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+- core/tests/test-setfacl.xsh
+    - ERR check.type-mismatch: type mismatch (x2) -> patterns lane (BPOZ-288 forms)
+    - recursion with an inferred signature is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - a named spread in this call is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+- core/tests/test-setpriv.xsh
+    - `linux.privileges` is not supported by zxsh yet (x4) -> not this lane (unassigned module/language construct)
+- core/tests/test-ss.xsh
+    - this type is not supported by zxsh yet (x3) -> not this lane (unassigned module/language construct)
+    - an inferred value in nullable storage is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - ERR check.local-inference: local type needs an annotation (x1) -> cascade diagnostic under a refusal (pre-existing, unchanged)
+    - ERR check.type-mismatch: type mismatch (x1) -> patterns lane (BPOZ-288 forms)
+    - `linux.netlink_request` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.sysctl_get` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - binding a stream with `if let` is not supported by zxsh yet (x2) -> patterns lane (BPOZ-288 forms)
+    - `linux.netlink_open` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.setsockopt_int` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - an `and` or `or` assertion is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `json.encode_lines` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `test.linux_fake` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+- core/tests/test-traceroute.xsh
+    - `linux.recvfrom` is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - `linux.setsockopt_int` is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+- core/tests/test-uu-ls-1.xsh
+    - this type is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `unix.open_pty` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `unix.set_window_size` with named arguments is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - this method is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+- core/tests/test-uu-shred.xsh
+    - `unix.open_pty` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `unix.set_window_size` with named arguments is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+- dev/tests/test-images.xsh
+    - this match pattern is not supported by zxsh yet (x1) -> patterns lane (BPOZ-288 forms)
+    - ERR check.type-mismatch: type mismatch (x2) -> patterns lane (BPOZ-288 forms)
+    - an operator on a typed error or Result is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - this try success type is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - pipeline count on this input is not supported by zxsh yet (x1) -> pipeline lane
+    - this match subject is not supported by zxsh yet (x1) -> patterns lane (BPOZ-288 forms)
+- dev/tests/test-native-workflows.xsh
+    - ERR check.type-mismatch: type mismatch (x7) -> patterns lane (BPOZ-288 forms)
+    - this `env` overlay is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - this match pattern is not supported by zxsh yet (x1) -> patterns lane (BPOZ-288 forms)
+    - an operator on a typed error or Result is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - this try success type is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - pipeline count on this input is not supported by zxsh yet (x1) -> pipeline lane
+    - this match subject is not supported by zxsh yet (x1) -> patterns lane (BPOZ-288 forms)
+    - ERR check.irrefutable-pattern-condition: pattern condition cannot fail; bind the subject with `let` instead (x1) -> patterns lane (BPOZ-288 forms)
+- dev/tests/test-verification.xsh
+    - ERR check.type-mismatch: type mismatch (x6) -> patterns lane (BPOZ-288 forms)
+    - this `env` overlay is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - this match pattern is not supported by zxsh yet (x1) -> patterns lane (BPOZ-288 forms)
+    - an operator on a typed error or Result is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - this try success type is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - pipeline count on this input is not supported by zxsh yet (x1) -> pipeline lane
+    - this match subject is not supported by zxsh yet (x1) -> patterns lane (BPOZ-288 forms)
+    - this method is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - this command environment is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `fs.install` with named arguments is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+- dev/tests/test-targets.xsh
+    - ERR check.type-mismatch: type mismatch (x7) -> patterns lane (BPOZ-288 forms)
+    - this `env` overlay is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - this match pattern is not supported by zxsh yet (x1) -> patterns lane (BPOZ-288 forms)
+    - an operator on a typed error or Result is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - this try success type is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - pipeline count on this input is not supported by zxsh yet (x1) -> pipeline lane
+    - this match subject is not supported by zxsh yet (x1) -> patterns lane (BPOZ-288 forms)
+    - ERR check.irrefutable-pattern-condition: pattern condition cannot fail; bind the subject with `let` instead (x1) -> patterns lane (BPOZ-288 forms)
+    - this method is not supported by zxsh yet (x6) -> not this lane (unassigned module/language construct)
+    - this command environment is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `fs.install` with named arguments is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - `json.read` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+- tests/xsh/stdlib/bytes.xsh
+    - this method is not supported by zxsh yet (x11) -> not this lane (unassigned module/language construct)
+    - this Result error facet is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+- tests/xsh/stdlib/elf.xsh
+    - `elf.inspect` is not supported by zxsh yet (x5) -> not this lane (unassigned module/language construct)
+- tests/xsh/stdlib/linux.xsh
+    - `test.linux_fake` is not supported by zxsh yet (x12) -> not this lane (unassigned module/language construct)
+    - `linux.write_device` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.read_device` with named arguments is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.mount` with named arguments is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - `linux.mount_all` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.umount_all` with named arguments is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.swapon_all` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.swapoff_all` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.root_device` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.link_up` is not supported by zxsh yet (x3) -> not this lane (unassigned module/language construct)
+    - `linux.link_down` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.set_ipv4_address` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.flush_ipv4_addresses` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.add_default_ipv4_route` with named arguments is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.del_default_ipv4_route` with named arguments is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.network_dump` is not supported by zxsh yet (x3) -> not this lane (unassigned module/language construct)
+    - `linux.meminfo` is not supported by zxsh yet (x8) -> not this lane (unassigned module/language construct)
+    - `linux.modules` is not supported by zxsh yet (x4) -> not this lane (unassigned module/language construct)
+    - `linux.dmesg` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.is_mountpoint` is not supported by zxsh yet (x3) -> not this lane (unassigned module/language construct)
+    - `linux.disk_usage` is not supported by zxsh yet (x3) -> not this lane (unassigned module/language construct)
+    - `linux.block_devices` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.sysctl_get` is not supported by zxsh yet (x3) -> not this lane (unassigned module/language construct)
+    - `linux.sysctl_set` is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - `linux.mknod` is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - `linux.insmod` with named arguments is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.rmmod` with named arguments is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.pivot_root` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.switch_root` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.hwclock` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.set_hwclock` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.set_system_clock` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.rfkill_list` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.rfkill_block` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.rfkill_unblock` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.loop_attach` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.loop_detach` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.loop_list` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.mkswap` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.swapon` with named arguments is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.swapoff` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.blkid` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.modinfo` is not supported by zxsh yet (x3) -> not this lane (unassigned module/language construct)
+    - `linux.modprobe` with named arguments is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.depmod` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.fsck` with named arguments is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.uevent_stream` is not supported by zxsh yet (x1) -> pipeline lane
+    - `linux.sysctl_load_dirs` with named arguments is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.kill_all` with named arguments is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - `linux.halt` is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - `linux.poweroff` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.reboot` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - this match subject is not supported by zxsh yet (x3) -> patterns lane (BPOZ-288 forms)
+    - this method is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+- tests/xsh/stdlib/linux_block_control.xsh
+    - `linux.umount` is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - `linux.blockdev_info` is not supported by zxsh yet (x4) -> not this lane (unassigned module/language construct)
+    - `linux.blockdev_set_read_only` is not supported by zxsh yet (x5) -> not this lane (unassigned module/language construct)
+    - `linux.blockdev_flush` is not supported by zxsh yet (x3) -> not this lane (unassigned module/language construct)
+    - `linux.blockdev_reread_partition_table` is not supported by zxsh yet (x3) -> not this lane (unassigned module/language construct)
+    - `linux.fstrim` is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - `linux.fsfreeze` is not supported by zxsh yet (x3) -> not this lane (unassigned module/language construct)
+    - `linux.block_signatures` is not supported by zxsh yet (x14) -> not this lane (unassigned module/language construct)
+    - `linux.wipe_block_signatures` is not supported by zxsh yet (x8) -> not this lane (unassigned module/language construct)
+    - `linux.fstrim` with named arguments is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - `linux.umount` with named arguments is not supported by zxsh yet (x3) -> not this lane (unassigned module/language construct)
+    - this match subject is not supported by zxsh yet (x1) -> patterns lane (BPOZ-288 forms)
+    - `==` on an inferred type is not supported by zxsh yet (x4) -> not this lane (unassigned module/language construct)
+    - ERR check.local-inference: material type needs an annotation (x4) -> cascade diagnostic under a refusal (pre-existing, unchanged)
+    - `linux.mount` with named arguments is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+- tests/xsh/stdlib/linux_netlink_fake.xsh
+    - `json.encode_lines` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `test.linux_fake` is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - ERR check.type-mismatch: inferred types disagree (x2) -> patterns lane (BPOZ-288 forms)
+    - `linux.genl_family_id` is not supported by zxsh yet (x7) -> not this lane (unassigned module/language construct)
+    - `linux.netlink_open` is not supported by zxsh yet (x6) -> not this lane (unassigned module/language construct)
+    - `linux.netlink_request` is not supported by zxsh yet (x5) -> not this lane (unassigned module/language construct)
+    - ERR check.local-inference: material type needs an annotation (x2) -> cascade diagnostic under a refusal (pre-existing, unchanged)
+    - `linux.setsockopt_int` is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - `linux.set_socket_timeout` is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - `linux.recvfrom` is not supported by zxsh yet (x7) -> not this lane (unassigned module/language construct)
+- tests/xsh/stdlib/linux_netlink_route_request.xsh
+    - this type is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `json.encode_lines` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `test.linux_fake` is not supported by zxsh yet (x1) -> not this lane (unassigned module/language construct)
+    - `linux.netlink_route_request` is not supported by zxsh yet (x8) -> not this lane (unassigned module/language construct)
+    - ERR check.type-mismatch: inferred types disagree (x3) -> patterns lane (BPOZ-288 forms)
+    - ERR check.local-inference: material type needs an annotation (x3) -> cascade diagnostic under a refusal (pre-existing, unchanged)
+- tests/xsh/stdlib/unix_sessions.xsh
+    - `unix.read_utmp` is not supported by zxsh yet (x7) -> not this lane (unassigned module/language construct)
+    - `==` on an inferred type is not supported by zxsh yet (x2) -> not this lane (unassigned module/language construct)
+    - ERR check.local-inference: material type needs an annotation (x2) -> cascade diagnostic under a refusal (pre-existing, unchanged)
+    - this match subject is not supported by zxsh yet (x1) -> patterns lane (BPOZ-288 forms)
+
+ACCEPTANCE: met

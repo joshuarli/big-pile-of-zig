@@ -1,0 +1,49 @@
+BPOZ-241 compression transform adapter: final report (after merging the integration head eb1f52fc)
+
+Commits on campaign/bpoz-241 (pushed, head 8ae43df6):
+- dee6e514 feat(zxsh): bind compression.transform and gzip_name over libs/compress (Refs BPOZ-241)
+- 452df2b4 test(zxsh): pair core/curl.xsh's gunzip proc with Rust XSH (Closes BPOZ-241)
+- c27657f3 Merge the integration head into campaign/bpoz-241
+- 8ae43df6 fix(gate): export trust, tls and stdx in zxsh's Z0 closure (Refs BPOZ-241)
+
+Work
+- New file apps/zxsh/src/compression.zig binds compression.transform and compression.gzip_name over libs/compress, following Rust's src/modules/compression.rs at 2c92eebef. It covers:
+  - the test and pass_through argument rules;
+  - "auto" and comma-separated candidate lists;
+  - the strict lzma header when detected and the lenient one when named;
+  - the lzip refusal and "File format not recognized";
+  - pass-through of unrecognized input;
+  - per-codec level ranges;
+  - the same-file check;
+  - publication through a temporary file beside the destination, no-clobber unless overwrite;
+  - source mode and times copied to the output, and the gzip header mtime when metadata is true;
+  - partial output to stdout before a failure, as Rust writes it;
+  - gzip_name returning only a safe file-name component.
+- Shared hunks: host.zig adds 2 calls plus an optional_path argument and result. check.zig adds 1 line. eval.zig adds the import, 2 dispatch lines and 2 glue functions. The build files add the compress dependency. graph_data.zig and gate.sh's Z0 list now name compress, fastmem, trust, tls and stdx.
+- Paired cases: local/bpoz241-roundtrip, -errors, -stdout-partial, -stdin, -curl-gunzip. Each was checked against the Rust binary first.
+- 3 unit tests in compression.zig, registered through tests.zig.
+
+Merge
+- Conflicts were in eval.zig, host.zig and build/graph_data.zig. I kept both sides: the compression adapter and BPOZ-239's net.validate_root_bundle. That means both imports, all three host calls, and zxsh's graph edges with both compress and trust.
+- The merge did not touch any ratchet file.
+- After the merge, gate-z0 failed: 'failed to open "../trust"'. BPOZ-239 added the trust dependency on main but not the Z0 package list. I fixed it in 8ae43df6.
+
+Proof (after the merge, in the worktree)
+- Build: no errors.
+- zxsh-parity.py --candidate .work/bpoz-241-build/bin/zxsh, run on the 5 bpoz241 rows and the 5 local/bpoz239-* rows: "10 of 10 case(s) matched; 0 differ, 0 invalid".
+- --native-only tests/xsh/stdlib/compression.xsh: "5 tests in 1 files: 5 passed as recorded ... 0 differ"; "ratchet: 1206 ids in the baseline, 0 lost, 5 new".
+- --native-only tests/xsh/stdlib/net_trust.xsh: "2 passed as recorded", 0 lost.
+- --self-test: exit 0, "all 116 controls produced their expected verdicts".
+- App tests: exit 0, "Build Summary: 15/15 steps succeeded; 489/489 tests passed".
+- ./zig build check lint: exit 0, "check: static gate passed".
+- TMPDIR=/private/tmp ./zig build gate-z0: exit 0, "gate Z0: PASS; fresh and relocated consumers, egress denied, independent empty caches".
+
+IDs matching in compression.xsh: 0 of 5 before, 5 of 5 after.
+
+Left open
+- BPOZ-246 owns the parser refusal that stops core/curl.xsh at line 855: err[parse.expected-pattern] on `Ok(true)`. The gzip call curl.xsh makes already works and is paired in local/bpoz241-curl-gunzip.
+- core/tests/test-compress.xsh is blocked by `try` (held for later). core/lib/compress.xsh no longer reports a compression refusal. What remains there is bytes.unpack_le, fs.walk with named arguments, and a var store (Z5).
+- Known differences from Rust: encoders run over the whole input in memory, and their compressed bytes differ from Rust's codecs. The zstd decoder uses an 8 MiB window, where Rust allows 2^27. Codec failure wording is approximated.
+- The integrator regenerates passing.txt and frontier.tsv.
+
+ACCEPTANCE: met

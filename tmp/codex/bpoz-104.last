@@ -1,0 +1,41 @@
+BPOZ-104 lane report, slice 2 (branch campaign/bpoz-104, base f566e1fa, pushed at 389467b5)
+
+COMMIT
+- 389467b5 feat(zxsh): type sqlite failures as SqliteError (Refs BPOZ-104)
+
+DIAGNOSIS (zxsht test --exact-id beside Rust xsht, from /Users/josh/.xsh-z2-2c92eebef)
+- 10 rejected ids, one cause: check.inferred-variant "the expected type `Error` names no single error family, so `.X` is ambiguous" on `is Err(.InvalidArgument|.Closed|.Busy|.Constraint|.Open|.Limit {..})`. Rust types every sqlite op as Result[T, SqliteError] (crates/xsh-registry signature/modules.rs sqlite_result, errors.rs sqlite_error_family); zxsh returned a broad Result[T].
+- After typing, a second cause surfaced in the same ids: `with db = sqlite.memory()? {` reported check.with-resource because `?` on a typed module-call result was not unwrapped. Fixed in the same commit.
+- 1 unsupported id (cleanup_failure_preserves_primary_error) and rejects_foreign_evaluator_handle: par-map(jobs: 2) callback calling sqlite.memory()? (fs effect plus Result propagation in a multi-worker callback). Owner BPOZ-237.
+
+WHAT CHANGED
+- apps/zxsh/src/sqlite_adapter.zig: SqliteError family (message: Str, operation: Str, code: Int?, extended_code: Int?; variants and facets in XSH order), result(), isFamily(), resultItem().
+- check.zig: open/memory and every SqliteDb method return Result[T, SqliteError]. The SqliteError type name, qualified match patterns (Err(SqliteError.Busy {..})) and the constructor receiver resolve. `?` propagates the typed failure from a module call and from a SqliteDb method into a Result[T, SqliteError] proc.
+- verify.zig: the sqlite ops accept the typed result.
+- eval.zig: sqlite failures are typed errors. code = extended & 255 and extended_code = the SQLite extended code for engine/open failures; both are null otherwise, as in Rust's failure(). The untyped databaseFailure stays as the fallback when the program has no family, which is the case in the existing unit tests.
+
+PAIRED CASES (new, each proven against Rust 2c92eebef): local/bpoz104/typed-variants, typed-fields, typed-propagation, typed-propagation-effect, typed-busy.
+
+PROOF (each run alone)
+- build: cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-104-build -> exit 0
+- paired: all 63 selection rows whose source mentions sqlite (bpoz104, bpoz118, bpoz197, bpoz226, defer-resource*, equality-*resource, xsh/examples/sqlite-settings) -> exit 0, "zxsh-parity: 63 of 63 case(s) matched; 0 differ, 0 invalid"
+- app tests: ../../zig build test --prefix ../../.work/bpoz-104-build --summary all -> exit 0, "Build Summary: 17/17 steps succeeded"
+- ./zig build check lint -> exit 0
+- witnesses: python3 -I scripts/zxsh-parity.py --native .work/bpoz-104-build/bin/zxsht --witnesses Z4 -> exit 1 (other lanes' ids: ssh fixture-absent, dns extra, net spurious). sqlite.xsh: 17 of 19 match. Only "test_sqlite_cleanup_failure_preserves_primary_error: unsupported" and "test_sqlite_rejects_foreign_evaluator_handle: unsupported" remain.
+- --native-only tests/xsh/stdlib/sqlite.xsh -> exit 0, "20 tests in 1 files: ... 20 unsupported, 0 differ"; "ratchet: 1206 ids in the baseline, 0 lost, 0 new". The whole file is still refused by test.run_xsht_trace (Z5) and the par-map refusal (BPOZ-237).
+- standards select --base f566e1fa: selected zig, error-model, durable-state; changes reviewed against their Code rules.
+
+WITNESS COUNT, 19 non-trace ids of tests/xsh/stdlib/sqlite.xsh
+- Before (f566e1fa): 8 match.
+- After: 17 match. Newly matching: binds_values_without_interpreting_text, caught_error_does_not_abort_transaction, closed_scope_and_external_process, failed_commit_keeps_transaction_open, persists_and_rolls_back_scope, result_limit_and_deadline, statement_checks_happen_before_execution, transactions_and_aliases, write_lock_timeout_and_recovery.
+- The Z4 gate's composed witnesses, lock recovery (write_lock_timeout_and_recovery) and rollback (persists_and_rolls_back_scope, early_return_rolls_back, propagated_error_rolls_back), all execute and match.
+- Remaining: rejects_foreign_evaluator_handle and cleanup_failure_preserves_primary_error, tests/xsh/stdlib/sqlite.xsh line 205 and the script in the cleanup test. Labels "Result propagation out of a multi-worker par-map callback" (check) and "external effects or nested workers in a multi-worker par-map callback" (lower). Owner BPOZ-237. Trace id: Z5.
+
+FRONTIER NOTE FOR THE INTEGRATOR
+sqlite.xsh's check-stage gap set becomes {test.run_xsht_trace, Result propagation out of a multi-worker par-map callback}. On f566e1fa the ERR check.inferred-variant errors came first. The par-map lowering refusal only fires after a clean check, so it was never in the frontier, and no label is hidden.
+
+OPEN
+- Typed Result propagation and fs effects in a multi-worker par-map callback (BPOZ-237) block the last 2 witnesses.
+- Carried from slice 1: a pending SIGINT/SIGTERM or an abandoned stage does not interrupt a running statement. The named-argument binder orders diagnostics differently from Rust. sqlite.OpenMode.Create reports check.unresolved-name where Rust reports check.module-member.
+
+ACCEPTANCE: not met

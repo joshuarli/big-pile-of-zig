@@ -1,0 +1,99 @@
+BPOZ-254 lane report (branch campaign/bpoz-254, worktree .work/wt/bpoz-254, base f2bc7adf). All commits pushed; head be7c5d79 = origin/campaign/bpoz-254.
+
+COMMITS (each carries "Refs BPOZ-254")
+2ef7969f feat(zxsh): export nominal types and read the monotonic clock
+c6dd8ca8 feat(zxsh): take a stream as a value and the first fs.files entry   (the |> forms: take as a value, first over fs.files)
+65800f3a feat(zxsh): propagate a worker's failure from tests and Unit procs
+184caee6 feat(zxsh): accept a ?? handler block that returns or exits
+a82de1cf Merge main into campaign/bpoz-254 for BPOZ-251, -253 and -245   (the one authorized merge; both sides kept in selection.tsv and lower.zig)
+edd42a07 test(parity): fail one par-map item in the worker propagation cases
+bfabd8ab refactor(zxsh): drop the return-tail fallback handler path   (main's BPOZ-245 diverging fallback already covered 184caee6; its cases still match)
+889f4771 feat(zxsh): bind an Ok or Err constructor arm with as   (SSH: Err(.Options {certainty, ..} as error))
+5f212230 feat(zxsh): parse a Result match as a callback value   (SSH: match on ssh.exec inside par-map; Err(.Busy {..}) in a callback; arm "x.y,")
+eeaa00ec fix(zxsh): reject bindings in an error field test as Rust does   (check.pattern-test-binding)
+8c465448 feat(zxsh): check a List[UInt?] literal at run time
+b657ee1c feat(zxsh): erase a loaded module to Any   (let loaded: Any = module.load(file)?)
+6ca81b92 feat(zxsh): check a schema against an error value   (process_error.require(Str))
+be7c5d79 feat(zxsh): name EnvPathList as a type and test Any against it
+
+PROOF (env: PATH=$HOME/.local/bin first, ZIG_LOCAL_CACHE_DIR=<repo>/.zig-cache, TMPDIR=<worktree>/.work/tmp)
+- Paired cases: 56 rows local/bpoz254-* under apps/zxsh/parity/cases/bpoz254/. Each was run with
+  python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-254-build/bin/zxsh --diagnostics exact --case ...
+  and all matched, for example "zxsh-parity: 3 of 3 case(s) matched; 0 differ, 0 invalid".
+- Regression runs over related selection rows:
+  - match/as: 377/377
+  - match and |>: 705/710. The 5 that differ also differ on the pre-change head: collect-source-reject-{mapstrint,str,bytes}, pipeline-extrema-dynamic-record, par-map-captured-erased.
+  - is Err/Ok: 198/198
+  - UInt: 195/196. inference-index-conditional-reject also differs on the pre-change head.
+  - module/Any: 165/170. The 5 that differ also differ on the pre-change head: slice-bounds-dynamic, record-pattern-annotation-reject, list-push-invalid-ground, rank1-guarded-optional-any, bpoz190-type-errors.
+  - require: 146/146
+  - env/is/require: 392/394. bpoz118-{cell-param,bytes-equal}-refusal differ in the reference's compact.indexed-build message text, which this branch does not touch.
+- Gate before every commit (last run on be7c5d79):
+  - cd apps/zxsh && ../../zig build test: exit 0, "Build Summary: 17/17 steps succeeded; 513/513 tests passed"
+  - ./zig build check lint: exit 0
+  - standards select --base f2bc7adf: exit 0
+
+PER-FILE REFUSALS (zxsht check; zxsh.unsupported / all errors; base = f2bc7adf build, now = be7c5d79)
+- core/wget.xsh: base 3/3 (export nominal x3, monotonic.xsh) -> now 18/25.
+  - The checker now reaches the applet body.
+  - Left, BPOZ-246: http_transfer.xsh:66-77 NetError patterns.
+  - Left, unowned:
+    - Float.round at 161 and Float.format at 326/347/361/367 ("this method")
+    - match on Path.write at 516/517/644-646 (zxsh types it Unit; Rust treats it as a Result)
+    - io.stdin_text at 755
+- core/curl.xsh: base 3/4 -> now 21/25.
+  - Left, BPOZ-246: http_transfer NetError patterns.
+  - Left, unowned:
+    - "this method" at 182/539
+    - "this if let subject" at 860/983/1062
+    - calling a type alias at 895
+    - time.from_calendar at 547
+    - io.stdin_text at 1099 and io.stdin_line at 748
+    - Path.write match at 1031-1033
+- core/tests/test-wget.xsh: base 1/1 -> now 0/0.
+- core/tests/test-curl.xsh: base 1/1 (try) -> now 12/27.
+  - BPOZ-246: NetError patterns and NetError unresolved at 206-219.
+- tests/xsh/runtime-type-contracts.xsh: base 3/3 -> now 5/5.
+  - Fixed: List[UInt?], process_error.require(Str), module.load into Any, EnvPathList.
+  - Left, unowned: loaded is <module contract type> at 123-126 ("a module type in this position").
+  - Left: test.mock with a typed failure at 94 ("erasing a typed error or Result"; test.mock belongs to its own ticket).
+- tests/xsh/resource-ownership.xsh: base 5/5 -> now 38/46. The checker reaches further after the merge.
+  - BPOZ-248 / net tickets: net.start, NetJob.
+  - Left, unowned:
+    - non-scalar stream items (yield @children(), @roots())
+    - a non-scalar error field (FsRoot)
+    - require(ProcessHandle), a non-scalar schema
+    - handle.cancel ("this method")
+    - a command in a defer block
+    - calling a type alias (ResourceJobHolder(null))
+    - calling a stream before stream execution
+    - stream yields of fs.lock and net.start
+- tests/xsh/ssh-connect.xsh: base 13/13 -> now 3/3. Left: ssh.exec only, which the ssh ticket owns.
+- tests/xsh/ssh-session.xsh: base 1/1 -> now 2/2. Left: ssh.exec only; the match on it now parses.
+
+NATIVE IDS (--native-only on the 6 test files above, 115 tests)
+- Before (base zxsht): 0 passed as recorded, 115 unsupported.
+- After: 0 passed as recorded, 114 unsupported, 1 differ.
+- Ratchet: 1206 ids, 0 lost, 0 new.
+
+TEST-WGET DIFFER (the coordinator's question)
+- The test is core/tests/test-wget.xsh::test_wget_tls_verification.
+- Cause: the environment, not zxsh.
+  - support/http_tls.xsh:12 spawns python3.15.
+  - The paired runner runs native files with PATH=SYSTEM_PATH (/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin).
+  - python3.15 lives in ~/.local/bin, so spawning it fails with "not-found: executable not found: python3.15" before the wget applet runs.
+  - That failure detail has no zxsh.unsupported, so the runner scores the test as differ.
+- When python3.15 is found, the test fails like the other 20, on the applet's NetError refusals (BPOZ-246).
+- Fix belongs to the runner/fixture environment: put python3.15 on the runner PATH, or record the fixture's interpreter.
+
+NOTES
+- Rust's par-map failure arbitration is racy: with two failing items it reported the second item in 1 of 40 runs. zxsh races the same way. The worker cases now fail a single item.
+- Pre-existing, left open: Rust reports effect-violation before type-mismatch for time.monotonic and time.format; zxsh reports them in the other order.
+- Not done:
+  - module-contract "is" tests
+  - non-scalar stream items
+  - calls through a type alias
+  - a scalar "let b: UInt? = 2", which is still refused
+  - connect_all with records of different shapes (its file stops at ssh.exec)
+
+ACCEPTANCE: not met

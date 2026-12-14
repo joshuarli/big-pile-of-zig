@@ -1,0 +1,83 @@
+BPOZ-258 lane report: resource-ownership.xsh is refused by stream, schema and handle forms
+Branch campaign/bpoz-258 (base 051292b9), pushed to origin at 366dee40. Every commit body says "Refs BPOZ-258".
+
+Commits:
+- 2a5f32fc feat(zxsh): own resource handles in error payloads and fail with a target-typed variant
+- b86a8896 feat(zxsh): yield owned handles from stream producers
+- 66fffd2c feat(zxsh): close a temporary root when its creating scope ends
+- ef63db63 feat(zxsh): run fallible stream yields and take from a stream value
+- eed5ed0b feat(zxsht): give test children the test file's module roots
+- 36616889 feat(zxsh): require a ProcessHandle or NetJob schema
+- 43ba6bde feat(zxsh): spawn a child inside a defer block
+- 7fd997e8 feat(zxsh): wait for any or every ready child in a list (process.wait_any / wait_ready, release of a one-element list literal)
+- 1f811a65 feat(zxsh): return a handle method's Result from an unannotated proc tail
+- f5bd6c50 feat(zxsh): capture a collected producer's failure in a try block (typed payload carried through producer failure)
+- 366dee40 fix(zxsh): propagate cancellation from a selected wait and satisfy lint
+
+Proof. Each command was run from the worktree with ZIG_LOCAL_CACHE_DIR=/Users/josh/repos/big-pile-of-zig/.zig-cache.
+- cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-258-build -> exit 0
+- cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-258-build --summary all -> exit 0, "Build Summary: 17/17 steps succeeded; 519/519 tests passed"
+- ./zig build check lint -> exit 0 at 366dee40. Before that commit it failed on two of my own lines: Z026 empty catch at eval.zig:12579 and Z017 at loader.zig:267. 366dee40 fixes both.
+- standards select --base 051292b9 -> listed error-model, lifecycle-concurrency, portability, zig. Applied: the selected wait now propagates cancellation instead of swallowing it (error-model / zig). No other finding.
+- Paired cases: python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-258-build/bin/zxsh --case local/bpoz258/<each> -> exit 0, "16 of 16 case(s) matched; 0 differ, 0 invalid".
+  - The cases are in apps/zxsh/parity/cases/bpoz258/ with rows in selection.tsv. Each was proven against the Rust 2c92eebef binary first.
+  - Cases: error-root-field, fail-target-variant, fail-message-typed-reject, if-let-diverging-tail, stream-handle-items, stream-job-items, root-scope-close, stream-fallible-method-yield, stream-captured-handles, require-handle-schema, defer-spawn-cleanup, wait-selected, wait-selected-release, inferred-handle-tail, try-collect-stream, try-collect-stream-type.
+- Regression subsets of paired cases, none of them the whole selection:
+  - process/wait/spawn/resource/release: "93 of 93 case(s) matched"
+  - infer/completion/tail/propagat/bpoz258/root: "539 of 539 matched"
+  - stream/try/recover/error/produc/yield/collect: "641 of 641 matched"
+  - earlier slices: 105 if-let/typed, 184/186 stream, 269/270 root/lock/worker, 110 require, 163 defer/spawn. All matched.
+- Native ratchet, per file (--native .work/bpoz-258-build/bin/zxsht --native-only <file>): 17 stream/producer/error-resource files. Every one reported "0 lost".
+- python3 -I scripts/zxsh-parity.py --native .work/bpoz-258-build/bin/zxsht --native-only tests/xsh/resource-ownership.xsh -> exit 0.
+  - Output: "29 tests in 1 files: 0 passed as recorded, 0 skipped as recorded, 29 unsupported, 0 differ".
+  - The whole file still has refusals, so no ID counts at file level.
+- Per ID (zxsht test --exact-id tests/xsh/resource-ownership.xsh::<id>, run in the Rust checkout):
+  - Before (051292b9): 0/29 matching, because module-level refusals block every ID.
+  - After (366dee40): 18/29 pass.
+  - Passing IDs:
+    - lock_rejects_structural_and_json_forgery
+    - lock_keeps_metadata_and_hides_identity
+    - temp_root_closes_after_its_defers
+    - lock_unlocks_after_its_defers
+    - middle_block_process_assignment_survives
+    - middle_block_job_assignment_survives
+    - stats_container_retains_its_child
+    - root_return_block_break_and_borrow_survive
+    - factory_returned_stream_keeps_its_captured_root
+    - factory_returned_stream_keeps_its_captured_process_handle
+    - nested_producer_return_keeps_its_captured_root
+    - nested_producer_cancellation_keeps_its_captured_root
+    - outer_assignment_moves_root_out_of_nested_scope
+    - fail_payload_survives_match_arm
+    - use_after_release_is_checked_for_exact_locals
+    - untracked_release_reassignment_and_cancel_exception
+    - use_after_release_is_checked_within_expressions
+    - expression_release_preserves_evaluation_order
+
+Left open (11 IDs):
+- Multi-worker par-map whose callback has external effects (process, fs, net), a nested stream owner or a worker-returned handle. Refused as "external effects or nested workers in a multi-worker par-map callback". Owner: BPOZ-237, which lists fs effects inside a multi-worker par-map callback.
+  - foreign_process (402)
+  - foreign_job (421)
+  - foreign_capabilities (436)
+  - teardown_closes_roots (457, plus "the |> operator" at 459)
+  - return_from_unowned_worker_block (489)
+  - foreign_script_stream (495)
+  - foreign_delegated_streams (508)
+  - foreign_materialized_and_live_streams (546)
+  - worker_teardown_stops_owned_child (557)
+  - fused_worker_teardown (581)
+  - 557 and 581 also need "`==` on an inferred type", from process.list rows compared to a dynamic pid list.
+- resource_yield_transfers_children_and_roots (184) still needs three constructs. No ticket owns them; they need a new ticket:
+  (a) Stream values as list elements, iterated and collected: "[resource_producers.children(), ...]" -> "calling a stream before stream execution".
+  (b) An env scope inside a stream body that delegates a resource-bearing failure: "an `env` scope in a stream, worker or defer". Rust's runtime error is "a delegated resource-bearing error cannot escape a context".
+  (c) An Int field yielded into a record whose field is UInt. Rust checks it at run time ("value violates UInt constraint in List[Record]", status 3). zxsh rejects it statically with check.type-mismatch.
+  The try { producer() |> collect() } part of this test now works (f5bd6c50).
+- Smaller divergences seen while probing, none needed by this file:
+  - An unannotated proc tail of ProcessHandle.cancel(...) still demands the error effect. Rust infers Result[Unit]. Only FsRoot, Path and NetJob methods are covered.
+  - A try block around a producer whose arguments call a proc is still refused. This is deliberate: those arguments are not checked in that context.
+- BPOZ-257 (calling a type alias) needed nothing: ResourceJobHolder(null) already works.
+- Rust behaviour matched rather than "fixed":
+  - wait_any, wait_ready and wait_timeout results are an erased Record type in Rust's diagnostics. The cases avoid printing type names.
+  - A one-element list literal passed to wait_any or wait_ready releases its local (resource.rs:800). A two-element list or `wait [x]` does not.
+
+ACCEPTANCE: not met

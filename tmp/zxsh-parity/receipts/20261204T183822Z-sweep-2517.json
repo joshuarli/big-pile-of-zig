@@ -1,0 +1,6310 @@
+{
+ "run": "20261204T183822Z-sweep-2517",
+ "mode": "sweep",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "361a4e1b91d35c0b891d831731ba4100aed07e8a",
+  "dirty": true
+ },
+ "target": "389b6ab570f1ac8dd39645d4c909af0413895908",
+ "case_set": "8d2b87e7ecec98e36ef420f5ce8f752af30dc3e3bbb2553ff916a037fdd565d0",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "bd667c0ddf9be32956800fb96b6463c6e806b40700f98a3a5e751435ce19001c",
+  "provenance": {
+   "revision": "389b6ab570f1ac8dd39645d4c909af0413895908",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/1c62931d8fa9e7af0617c689815fbfaa/zxsh",
+  "sha256": "7c3751b8fcaeb7d21b51ebdf38d54cece66483058fa77592f54df2f1a5a1b201"
+ },
+ "counts": {
+  "files": 1565,
+  "executed": 174,
+  "rejected": 61,
+  "native_test_files_as_scripts": 205,
+  "native_test_ids_executed": 0,
+  "unsupported": 1119,
+  "differ": 0,
+  "invalid": 0,
+  "unmeasured": 6
+ },
+ "cases": [
+  {
+   "id": "xsh/tests/fixtures/runtime/exported-effect-union",
+   "verdict": "unmeasured",
+   "reason": "imports a module its Rust test writes in memory"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/guarded-correspondence",
+   "verdict": "unmeasured",
+   "reason": "its Rust test resolves imports in tests/fixtures/modules/guarded-requirements"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/guarded-requirements-forwarding",
+   "verdict": "unmeasured",
+   "reason": "its Rust test resolves imports in tests/fixtures/modules/guarded-requirements"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/guarded-requirements-local-forwarding",
+   "verdict": "unmeasured",
+   "reason": "its Rust test resolves imports in tests/fixtures/modules/guarded-requirements"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/guarded-requirements-preload",
+   "verdict": "unmeasured",
+   "reason": "its Rust test resolves imports in tests/fixtures/modules/guarded-requirements"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/guarded-requirements-render",
+   "verdict": "unmeasured",
+   "reason": "its Rust test resolves imports in tests/fixtures/modules/guarded-requirements"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/candidate/atomic",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/candidate/bare-print",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/candidate/cleanup",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/candidate/cli",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/candidate/filesystem",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/candidate/functions",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/candidate/helper",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/candidate/if-branches",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/candidate/implicit-conversion",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/candidate/inline-record",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/candidate/json",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/candidate/list-in-fstring",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/candidate/module-names",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/candidate/modules",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/candidate/parallel",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/candidate/paths",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/candidate/pipelines",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/candidate/processes",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/candidate/pure-host",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/candidate/results",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/candidate/run-in-expression",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/candidate/run-statement",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/candidate/single-quotes",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/candidate/splice-field",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/candidate/tempdir-removed",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/candidate/top-level-failure",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/candidate/top-level-return",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/candidate/values",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/atomic",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/bare-print",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/busybox",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/cleanup",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/cli",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/enum-bare",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/enum-dot",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/enum-qualified",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/filesystem",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/functions",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/helper",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/if-branches",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/implicit-conversion",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/inline-record",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/json",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/lengths",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/list-in-fstring",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/match-underscore",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/module-names",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/modules",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/par-map-positional",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/parallel",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/paths",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/pipelines",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/predicate-compare",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/predicates",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/processes",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/pure-host",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/range-loop",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/redundant-parens",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/results",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/retry-or",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/run-in-expression",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/run-statement",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/scope-value",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/single-quotes",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/splice-field",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/str-len",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/tempdir-removed",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/top-level-failure",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/top-level-return",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/revised/values",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/atomic",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/bare-print",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/busybox",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/cleanup",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/cli",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/enum-bare",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/enum-dot",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/enum-qualified",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/filesystem",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/functions",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/helper",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/if-branches",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/implicit-conversion",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/inline-record",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/json",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/lengths",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/list-in-fstring",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/match-underscore",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/module-names",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/modules",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/par-map-positional",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/parallel",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/paths",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/pipelines",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/predicate-compare",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/predicates",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/processes",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/pure-host",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/range-loop",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/redundant-parens",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/results",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/retry-or",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/run-in-expression",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/run-statement",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/scope-value",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/single-quotes",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/splice-field",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/str-len",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/tempdir-removed",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/top-level-failure",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/top-level-return",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/bench/codemode/contexts/checks/selected/values",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/core/tests/test-[",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-arch",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-arp",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-awk",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-b2sum",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/core/tests/test-base32",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-base64",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-basename",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-basenc",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-awk",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-basename",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-bunzip2",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-bzcat",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-cat",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-cmp",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-comm",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-cp",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-cut",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-date",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-dd",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-diff",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-dirname",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-du",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-echo",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-expand",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-expr",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-factor",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-false",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-find",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-fold",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-grep",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-gunzip",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-gzip",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-head",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-hostid",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-hostname",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-id",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-ln",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-ls",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-md5sum",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-mkdir",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-mv",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-nl",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-od",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-paste",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-patch",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-pidof",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-printf",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-pwd",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-readlink",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-realpath",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-rev",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-rm",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-rmdir",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-sed-1",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-sed-2",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-sed-gnu",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-seq",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-sha1sum",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-sha256sum",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-sha512sum",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-sort",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-sum",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-tail",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-tar",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-taskset",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-tee",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-test",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-touch",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-tr",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-true",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-tsort",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-unexpand",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-uniq",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-unlzma",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-uptime",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-wc",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-wget",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bb-xargs",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-boot-clock",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-btop-cli",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-btop-color",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-btop-defaults",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-btop-disks",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-btop-graph",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-btop-graphs",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-btop-input",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-btop-loop",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/core/tests/test-btop-model",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-btop-performance",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-btop-process-tree",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-btop-render",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-btop-replay",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-btop-schedule",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/core/tests/test-btop-sensors",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-btop-sources",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-btop-surface",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-btop-terminal",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-btop-ui",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-bunzip2",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/core/tests/test-cat",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-chattr",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-chgrp",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-chmod",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-chown",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-chroot",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-chrt",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-cksum",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-clear",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/core/tests/test-cmp",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-comm",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/core/tests/test-compress",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-coreutils",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-cp",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-cpio",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-csplit",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-curl",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-cut",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-date",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-dd",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-depmod",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-df",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-dhcp-arp",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-dhcp-client",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-dhcp-dns",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-dhcp-frame",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-dhcp-integration",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-dhcp-machine",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-dhcp-net",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-dhcp-reference",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-dhcp-route-identity",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-dhcp-store",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-dhcp-wire",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-dhcp-world",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-diff",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-dig",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-dir",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-dircolors",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-dirname",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-dmesg",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-du",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-echo",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/core/tests/test-efibootmgr",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-egrep",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-env",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-ethtool",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-expand",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-expr",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-factor",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-false",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/core/tests/test-fatlabel",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-fd",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-fdu-delete",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-fdu-scan",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-fgrep",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-file",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-find-fixture",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-find",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-flock",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-fmt",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-fold",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-fsck.fat",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-getcap",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-getent",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-getfacl",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-getfattr",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-getty",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-basenc",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-cat",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-chmod",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-chown",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-chroot",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-cksum",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-cp",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-csplit",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-cut",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-date",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-dd",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-df",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-du",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-env",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-expand",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-expr",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-factor",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-fmt",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-fold",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-groups",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-head",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-help",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-id",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-install",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-join",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-ln",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-ls",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-misc",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-mkdir",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-mktemp",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-mv",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-nice",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-nl",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-nproc",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-od",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-paste",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-pr",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-printf",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-ptx",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-pwd",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-readlink",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-rm",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-rmdir",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-seq",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-shred",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-shuf",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-sort",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-split",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-stat",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-tac",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-tail",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-tee",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-test",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-timeout",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-touch",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-tr",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-truncate",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-tty",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-unexpand",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-uniq",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu-wc",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gnu",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-grep",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-groups",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-gunzip",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/core/tests/test-halt",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-head",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-host",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-hostid",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/core/tests/test-hostname",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-hwclock",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-id",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-ifconfig",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-ifdown",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-ifup",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-insmod",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-install",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-ionice",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-ip",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-iw",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-join",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-kill",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-ldd",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-link",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-ln",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-login",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-logname",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/core/tests/test-ls",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-lsattr",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-lscpu",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-lsipc",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-lslocks",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-lsmem",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-lsmod",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-lsns",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-lspci",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-lsusb",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-md5sum",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-mdev",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-mkdir",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-mkfifo",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-mkfs.fat",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-mknod",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-mktemp",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-modinfo",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-modprobe",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-monotonic",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-more",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-mountpoint",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-mv",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-namei",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-nc",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-net-state",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-network-slices",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-nice",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-nl",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-nohup",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-nproc",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-nsenter",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-nslookup",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-numfmt",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-nvme",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-od",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-passwd",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-paste",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-patch",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-pathchk",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-ping",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-ping6",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-pinky",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-pivot_root",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-poweroff",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-pr",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-printenv",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/core/tests/test-printf",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-prlimit",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-procps",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-pstree",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-ptx",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-pwd",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-readlink",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-realpath",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-reboot",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-reset",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-rev",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/core/tests/test-rfkill",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-rg",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-rm",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-rmdir",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-rmmod",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-route",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-sed",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-sensors",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-seq",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-setcap",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-setfacl",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-setfattr",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-setpriv",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-setsid",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/core/tests/test-sha1sum",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/core/tests/test-sha224sum",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/core/tests/test-sha256sum",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/core/tests/test-sha384sum",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/core/tests/test-sha512sum",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/core/tests/test-shred",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-shuf",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-sleep",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-smartctl",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-sort",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-split",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-ss",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-stat",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-stdbuf",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-storage",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-strings",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-stty",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-su",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-sum",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-switch_root",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-sync",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-sys-block",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-sys-ipc",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-sys-mount",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-sys-pci",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-sys-source",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-sys-usb",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-sysctl",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-syslog-kmsg-device",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-syslog-kmsg",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-syslog-libc",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-syslog-limit",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-syslog-parse",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-syslog-render",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-syslog-service",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-tac",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-tail",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-tar",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-taskset",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-tee",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-test",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-timeout",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-touch",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-tr",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-tracepath",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-traceroute",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-tree",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-true",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/core/tests/test-truncate",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-tsort",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-tty",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-tui-browser",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-tui-colors",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-tui-input",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-tui-surface",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-tui-terminal",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-udevadm",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uname",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-unexpand",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uniq",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/core/tests/test-unlink",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-unlzma",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/core/tests/test-unshare",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uptime",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-users",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-util-linux-contexts",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-util-linux-io-boundaries",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-util-linux-ipc-waiters",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-util-linux-process-regressions",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-util-linux-race-boundaries",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-util-linux-storage-regressions",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-util-linux-support",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-arch",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-b2sum",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-base32",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-base64",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-basename",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-basenc",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-cat",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-chgrp",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-chmod",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-chown",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-chroot",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-cksum-1",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-cksum-2",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-cksum-3",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-cksum-4",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-cksum-5",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-comm",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-cp-1",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-cp-2",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-cp-3",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-cp-4",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-cp-5",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-csplit-1",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-csplit-2",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-cut",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-date-1",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-date-2",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-date-3",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-dd-1",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-dd-2",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-df",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-dir",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-dircolors",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-dirname",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-du-1",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-du-2",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-echo",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-env-1",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-expand",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-expr-1",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-expr-2",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-expr-3",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-factor",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-false",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-fmt",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-fold-1",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-fold-2",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-groups",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-head",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-hostid",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-hostname",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-id",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-install-1",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-install-2",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-join",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-kill",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-link",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-ln",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-logname",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-ls-1",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-ls-2",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-ls-3",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-md5sum",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-mkdir",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-mkfifo",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-mknod",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-mktemp",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-mv-1",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-mv-2",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-nice",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-nl",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-nohup",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-nproc",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-numfmt-1",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-numfmt-2",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-numfmt-3",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-od",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-paste",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-pathchk",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-pinky",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-pr",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-printenv",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-printf-1",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-printf-2",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-ptx",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-pwd",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-readlink",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-realpath",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-rm",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-rmdir",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-seq-1",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-seq-2",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-sha1sum",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-sha224sum",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-sha256sum",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-sha384sum",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-sha512sum",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-shred",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-shuf",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-sleep",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-sort-1",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-sort-2",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-sort-3",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-split-1",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-split-2",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-stat",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-stdbuf",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-stty",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-sum",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-support",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-sync",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-tac",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-tail-1-native-only",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-tail-1",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-tail-2",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-tee",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-test-1",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-test-2",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-timeout",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-touch",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-tr-1",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-tr-2",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-tr-3",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-true",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-truncate",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-tsort",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-tty",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-uname",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-unexpand",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-uniq",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-unlink",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-uptime",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-users",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-vdir",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-wc",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-who",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-whoami",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-uu-yes",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-vdir",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-wc",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-wget",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-which",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-who",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-whoami",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-xargs",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/core/tests/test-yes",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/absence-lookups",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/archive-list",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/bare-blocks",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/block-strings",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/bytes-base64",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/bytes-utf8",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/compatibility-vocabulary",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/core-assert",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/core-causes",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/core-command-interpolation",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/core-comprehensions",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/core-constants",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/core-context-scopes",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/core-display-strings",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/core-enums",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/core-exit",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/core-fail",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/core-optional-postfix",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/core-path-literals",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/core-postfix-question",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/core-print",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/core-procs",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/core-pure-functions",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/core-records",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/core-results",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/core-statements",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/core-streams",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/crypto-ed25519-verify",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/duration-arithmetic",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/effect-error",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/effect-fs",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/error-context",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/field-labels",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/fs-read-text",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/fs-root-methods",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/fs-tempdir-in",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/fs-tempdir",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/fs-write",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/hello",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/json-decode",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/json-read",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/json-write",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/list-concatenation",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/list-element-assignment",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/list-join",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/list-splicing",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/local-inference",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/map-literals",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/module-load",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/net-validate-root-bundle",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/patch-apply",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/path-absolute",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/path-bytes",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/path-glob",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/path-read-lines",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/path-resolve",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/path-write-lines",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/process-command-argv",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/process-run",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/process-spawn",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/record-archive-entry",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/record-bindings",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/record-fs-entry",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/record-net-response",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/regex-literals",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/result-context",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/run-capture-text",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/run-statement",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/run-status",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/run-text",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/run-value",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/scalar-iteration",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/slicing",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/ssh-connect",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/str-trim",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/stream-collect",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/stream-fold",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/stream-par-map",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/stream-reduce",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/stream-sort-by",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/api/stream-where",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/template-render",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/api/value-pipelines",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/guide/01-first-script",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/guide/02-values",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/guide/03-results",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/guide/04-processes",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/guide/05-pipelines",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/guide/06-cleanup",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/guide/07-cli",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/guide/08-hosts",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/guide/rejected/01-inline-record",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/guide/rejected/02-not-negation",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/01-line-continuation",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/02-multiline-fstring",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/03-path-literals",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/04-cli-gnu",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/04-cli-main",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/05-record-defaults",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/06-generic-record",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/07-enum-match",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/08-enum-values",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/09-module-contract",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/10-error-declaration",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/11-error-match",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/12-module-contract-failure",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/13-call-arguments",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/14-collection-literals",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/15-comprehensions",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/16-conditional-expressions",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/17-type-patterns",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/18-destructuring",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/19-assert",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/20-fallback-handler",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/21-guard-modifiers",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/22-try-match-setup",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/23-try-block",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/24-retry",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/25-ctx",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/26-definitions",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/27-callable-alias",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/27-generic-values",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/28-effects",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/28-generic-procs",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/29-command-statements",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/30-scopes",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/31-run-block",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/32-run-options",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/33-redirections",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/34-captured-pipelines",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/35-spawn-wait",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/36-command-plan",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/37-signal-hook",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/38-pipelines",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/39-json-require",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/40-json-write",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/41-json-scalar-match",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/42-native-tests",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/43-env-strings",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/43-item-shorthand",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/43-positional-constructors",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/44-inferred-variants",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/44-tempdir-scope",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/45-command-continuation",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/45-error-implicit-message",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/45-path-queries",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/46-inferred-variant-patterns",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/46-path-glob",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/46-size-literals",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/47-exact-module-contract",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/47-match-else",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/47-run-argv",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/47-when",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/48-optional-binding",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/48-unless",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/48-without",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/49-exit",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/49-guard-else",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/49-path-string-literals",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/49-union-types",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/50-for-index",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/60-tempdir",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/61-atomically",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/61-fail-because",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/61-fail",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/62-errdefer",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/63-condition-propagation",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/63-env-path-list",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/63-within",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/64-try-run",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/64-write-mode",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/65-path-kind",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/66-argv-union",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/66-callable-types",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/67-as-conversion",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/67-non-empty",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/68-rel-path",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/68-text-patterns",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/69-argument-label",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/69-block-tail",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/69-empty-sentinel",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/69-guard-fail",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/69-guarded-statements",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/69-run-propagation",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/69-sets",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/69-validated-widening",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/70-cli-subcommands",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/70-nominal-type",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/71-bounded-int",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/71-with-resource",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/72-retry-backoff",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/72-wait-until",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/73-collect",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/02-nesting-depth",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/10-bare-path-literal",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/12-any-iteration",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/12-any-method",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/12-any-navigation",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/12-any-propagation",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/12-any-slice",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/12-any-spread",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/12-any-wait",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/12-dynamic-boundary",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/15-comparison-chain",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/17-range-bounds",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/18-builder-block",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/19-pipeline-parameter-names",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/20-positional-constructor-overlap",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/21-inferred-variant-context",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/22-continuation-comment",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/22-error-message-argument",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/22-with-handler",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/22-without-violation",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/23-error-constructor-arguments",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/23-match-else-arm",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/23-size-literal-range",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/23-tempdir-path",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/23-without-error",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/24-optional-binding-handler",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/24-path-literal-conversion",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/24-public-result-error",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/24-run-argv-empty",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/24-union-members",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/24-union-narrow",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/25-inferred-variant-arm",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/25-pure-statement-propagation",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/26-atomically-destination",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/26-fail-variant-family",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/26-non-exhaustive-match",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/27-fail-top-level",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/27-for-index-binding",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/27-within-yield",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/28-callable-mismatch",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/28-index-out-of-range",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/29-condition-propagation-rejected",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/29-try-run-status",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/30-conversion-pair",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/30-non-empty-unvalidated",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/30-removed-abort",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/31-conversion-context",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/31-rel-path-unvalidated",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/32-text-pattern-rejected",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/33-argument-label-positional",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/33-nominal-type-forged",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/33-run-propagation-effect",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/33-scope-result-tail",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/33-set-literal",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/33-set-rejected",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/34-bounded-int-unvalidated",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/34-cli-entry-beside-subcommands",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/34-removed-fs-function",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/34-removed-set-function",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/34-with-resource-type",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/36-wait-until-value",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/37-collect-item",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/37-collect-stage-yield",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/38-use-after-release",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/45-repeat-statement",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/rejected/46-scope-command",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/toolchain",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/spec/version",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/01-hello",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/02-largest-files",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/03-values",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/04-argv",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/05-scoped-env",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/06-paths",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/07-backup",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/08-accepted-status",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/09-typed-errors",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/10-manifest",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/10-records",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/11-access-log",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/12-host-state",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/13-ip-addresses",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/14-top-cpu",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/15-json-services",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/16-json-open-shape",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/17-effects",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/18-inference",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/19-par-map",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/20-spawn-wait",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/21-defer",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/22-edit-config",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/23-timeout",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/24-retry",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/25-retry-curl",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/26-template",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/27-preflight",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/28-env-read",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/28-tempdir-handle",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/29-env-set",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/30-cancel",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/31-interrupt",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/32-signal-hook",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/33-archive",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/project/bin/harden",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/project/lib/sshd",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/docs/snippets/tour/project/tests/test-sshd",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/assertion-failure",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/cd-scope",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/cli-args",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/cli-simple",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/cli-trace-error",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/cli-trace",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/closed-callback-import",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/closed-callback-provider",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/ergonomics-coordinated",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/ergonomics-extended",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/formal-bridge-boolean-control",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/formal-bridge-integer-assignments",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/formal-bridge-integer-calls",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/formal-bridge-integer-computed-let-calls",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/formal-bridge-integer-failures",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/formal-bridge-integer-let-calls",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/formal-bridge-integer-locals",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/formal-bridge-integer-record-local",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/formal-bridge-integer-several-let-calls",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/formal-bridge-result-control",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/formal-bridge-result-propagation",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/formal-bridge-scalar-literals",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/formal-raw-ir-collision",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/formal-raw-ir-points",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/formal-raw-ir-requirement-schema",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/fresh-result-context",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/generic-comprehension-list-builds",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/generic-env-values",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/generic-fsroot-calls",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/generic-guard-original-slot",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/generic-json-compatible",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/generic-line-loop-arguments",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/generic-opaque-record-rows",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/generic-pipeline-adapters",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/generic-pipeline-aggregates",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/generic-pipeline-callbacks",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/generic-pipeline-completion",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/generic-pipeline-folds",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/generic-pipeline-key-domains",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/generic-pipeline-keys",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/generic-pipeline-observers",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/generic-pipeline-parallel",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/generic-pipeline-reduce-by",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/generic-pipeline-shapes",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/generic-pipeline-table",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/generic-record-field-guards",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/generic-record-guard-continuations",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/guarded-opaque-records",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/guarded-requirements-benign",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/guarded-requirements-callbacks",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/guarded-requirements-declarations",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/guarded-requirements-local-reads",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/guarded-requirements-outputs",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/guarded-row-null-input",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/inferred-stream-reassignment",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/known-tag-pattern-relationships",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/lazy-stream-producers",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/lexical-shadowing",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/list-append-scaling",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/list-inference-opaque-rows",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/list-splice-opaque-fields",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/map-read-scaling",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/module-command-confusion",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/observed-module-main",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/observed-module",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/os/process-cancel-pipeline",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/os/process-cancel-run",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/os/process-cancel-spawn-scope",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/os/process-detached-release",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/os/process-group-boundary",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/os/process-nested-handles",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/os/process-wait-list-drain",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/os/root-install-feed",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/os/signal-checkpoint-defer",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/os/signal-checkpoint-loop",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/os/signal-checkpoint-selective-retry",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/os/signal-checkpoint-sleep",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/os/signal-checkpoint-wait",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/os/signal-child-disposition-reset",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/os/signal-first-wins-escalation",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/os/signal-hook-failure",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/os/signal-hook-owned-wait-escalates",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/os/signal-scope-helper-snapshot",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/os/signal-scope-snapshot",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/os/trace-correlation",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/os/trace-spawn-cancel",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/par-map-rendezvous",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/range-early-exit",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/reassign-let",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/record-list-conditionals",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/record-read-scaling",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/resource-scope-failure-tail-runtime",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/resource-scope-failure-tail",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/resource-scope-return",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/resource_producers",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/retry-no-completion",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/run-missing",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/run-trace-argv",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/stack-depth/main-mutual-recursion",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/stack-depth/main-nested-blocks",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/stack-depth/main-self-recursion",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/stack-depth/nested-lowered-result",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/stack-depth/nested-process-result",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/stack-depth/nested-result-projections",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/stack-depth/nested-result-string-transform",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/stack-depth/par-map-worker-recursion",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/stack-depth/projection-argument-order",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/stack-depth/yield-delegation-error",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/stack-depth/yield-delegation",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/trace-many-calls",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/trace-profile",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/typed-set-producers",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/worker-stage-producers",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/runtime/zero-argument-stream",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/sema/invalid/unchecked-json-boundary",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/sema/named-argument-pun-missing",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/sema/valid-proc-command",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/syntax/invalid/bad-bytes",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/syntax/invalid/proc-without-signature",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/syntax/list-pattern",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/syntax/valid/ergonomics-fix-convergence",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/syntax/valid/formatting",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/syntax/valid/language",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/syntax/valid/named-argument-forwarding",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/syntax/valid/named-argument-pun-explicit",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/syntax/valid/named-argument-pun-module",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/syntax/valid/named-argument-puns",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/syntax/valid/named-argument-spreads",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/syntax/valid/pretty",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/fixtures/syntax/valid/record-constructor-defaults",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/fixtures/syntax/valid/record-constructor-explicit",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/absence-lookups",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/api-tool",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/as-conversion",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/assert",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/assertion-merge",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/assertion-tail-context",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/assertions",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/atomically",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/basic",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/binding-defects",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/block-parameters",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/block-strings",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/boolean-guards",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/bounded-types",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/branch-mismatch",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/builtin-templates",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/bytes-length-scalar",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/call-depth",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/callable-aliases",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/callable-map",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/callable-union",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/ceremonial-propagation",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/checked-producer-contracts",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/checker-boundaries",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/checker-commands",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/checker-control-flow",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/checker-modules",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/checker-records",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/checker-results",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/checker-signal-hooks",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/checker-streams",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/cli-scoped-preparation",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/collect",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/collections",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/command-continuation",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/command-operation-boundaries",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/compact-declarations",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/compatibility-vocabulary",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/condition-propagation",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/constant-key-projections",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/constant-resolution",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/constants",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/constructor-application-boundaries",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/context-scopes",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/coverage-tool",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/declaration-hoisting",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/decoder-command-coverage",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/decoder-pattern-coverage",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/default-parameters",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/defer-blocks",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/desugar",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/diagnostic-cascades",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/diagnostic-rendering",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/discovery",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/display-strings",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/duration-arithmetic",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/dynamic-boundaries",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/dynamic-error-boundary",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/dynamic-module-imports",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/effects",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/empty-membership",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/enum-declarations",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/ergonomics-extended",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/ergonomics",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/errdefer",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/error-context-blocks",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/error-families",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/error-resource-ownership",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/exit",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/exported-effects",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/expression-boundaries",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/expression-continuations",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/expression-route-oracles",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/fail",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/fallback-blocks",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/field-labels",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/float-equality",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/for-index",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/formatter-layout",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/formatter",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/frame-apply-oracles",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/frame-format-spans",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/fresh-result-context",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/frontend-indexed",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/fs-path-frame-oracles",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-argument-closure",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-bodies",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-callable-lists",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-callable-relays",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-callables",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-captured-callables",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-closed-callbacks",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-collect-expressions",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-completion-index",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-constructors",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-conversions",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-defaults",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-deferred-effects",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-deferred-fallback",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-effect-union",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-equality",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-error-projections",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-fsroot-calls",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-generated",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-ground-captures",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-ground-producers",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-hidden-resources",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-host-results",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-index-conversion",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-lines-chain",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-membership",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-metamorphic",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-null-arguments",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-operation-boundaries",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-order",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-owner-optional",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-pattern-guards",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-pipeline-inputs",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-procedures",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-producers",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-projected-fallback",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-record-constructors",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-record-erasure",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-record-get",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-recursive-components",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-relational-constraints",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-result-storage",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-row-flow",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-safety",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-signal-iteration",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-stream-effects",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/full-inference-uint-arithmetic",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/generic-comprehension-list-builds",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/generic-constructors",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/generic-env-values",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/generic-nullary-variants",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/generic-optional-returns",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/generic-path-transforms",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/generic-pattern-conditions",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/generic-pipeline-adapters",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/generic-pipeline-aggregates",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/generic-pipeline-callbacks",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/generic-pipeline-completion",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/generic-pipeline-folds",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/generic-pipeline-key-domains",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/generic-pipeline-keys",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/generic-pipeline-observers",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/generic-pipeline-parallel",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/generic-pipeline-reduce-by",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/generic-pipeline-shapes",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/generic-pipeline-table",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/generic-proc-bare-returns",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/generic-proc-statement-bodies",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/generic-record-field-guards",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/grep-tool",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/ground-producer-contracts",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/guarded-control-proofs",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/guarded-control",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/guarded-correspondence",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/guarded-opaque-records",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/guarded-requirements",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/guarded-row-null-input",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/guarded-statements",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/handled-error-tracebacks",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/implicit-result-return",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/imported-enum-diagnostics",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/imported-exit",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/inferred-compound-list-append",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/inferred-proc-return",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/inferred-pure-result-completions",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/inferred-require",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/inferred-sort-keys",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/inferred-stream-reassignment",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/int-arithmetic-routes",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/ir-coverage-tool",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/is-empty",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/item-shorthand",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/known-tag-pattern-relationships",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/lexical-blocks",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lexical-effect-bounds",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint-annotations",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint-callables",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint-collections",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint-commands",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint-dead-code",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint-effects",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint-fix-selection",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint-guards",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint-imports",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint-list-updates",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint-locals",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint-membership",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint-named-arguments",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint-notes",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint-only-keyed-rules",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint-paths",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint-redundant-close",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint-returns",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint-rule-repairs",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint-slices-destructuring",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint-strings",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint-unused-export",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint2-accumulators",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint2-annotations",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint2-effects",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint2-expressions",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint2-guards",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint2-records",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint2-recovery",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint2-statements",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/lint2-values",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/list-assignment",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/list-inference-proof",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/list-pattern",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/list-splice-proof",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/llvm-lines-repeat-offenders",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/local-inference",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/lowered-scanners",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/lowering-coverage",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/main-callable-path",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/match-else",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/match-exhaustive",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/mistakes",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/module-command-contracts",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/named-argument-spreading",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/named-arguments",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/narrowing-loop-back-edges",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/negative-index",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/nested-accumulator-proof",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/nested-machine-bounds",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/nominal-types",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/non-empty",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/numeric-aggregate-regressions",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/opaque-any",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/operand-order-collections",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/operand-order-control-oracles",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/operand-order-host",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/operand-order-resume-oracles",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/operand-order-scalars",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/operand-order-simple-statements",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/optional-access-diagnostics",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/optional-binding",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/optional-postfix",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/par-map-claim",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/par-map-result",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/par-map-stop",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/par-map-worker-propagation",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/parametric-records",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/parser-diagnostics",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/parser-forms",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/pattern-aliases",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/pattern-conditionals",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/pattern-tests",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/private-error-alias",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/private-proc-effects",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/private-proc-returns",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/private-pure-inference",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/process-failure-ownership",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/process-stream-ownership",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/process-stream-proof",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/project-module-path",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/proof-provenance",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/public-result-errors",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/pure-error-return-domains",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/rank1-inference",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/record-constructors",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/record-contract-removal",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/record-exactness",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/record-field-arithmetic",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/record-list-conditionals",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/record-update",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/record_binding",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/regex-literals",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/repeat",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/resource-ownership",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/resource-scope-failure-tail",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/resource-scope-return",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/result-annotation-lint",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/result-chaining",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/result-contexts",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/retry-no-completion",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/retry",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/root-binding-publication",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/run-accept-cross-feature",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/run-accept-stream-capture",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/run-accept",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/run-argv",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/run-cpumax",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/run",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/runtime-type-contracts",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/scalar-iteration",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/schema-validation-boundaries",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/set",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/signal-hooks",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/signature-cli-metadata",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/signature-cli-subcommands",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/signature-cli",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/size-literals",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/slicing",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/socket-effects",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/ssh-argv",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/ssh-connect",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/ssh-exec",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/ssh-session",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stage-engine-oracles",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/stage-functions",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stage-list-stream-parity",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/statement-frame-oracles",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/statement-propagation",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/statement-route-oracles",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/statement-value-contracts",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/archive",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/args",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/argument_label",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/auth",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/bytes",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/bytes_files",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/bytes_views",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/cli",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/cli_commands_constants",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/cli_constants",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/cli_gnu",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/codec-file-context",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/codec-sequences",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/codec-table",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/codec-typed",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/codec",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/compression",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/config-codecs",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/cpu",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/cross_program_callbacks",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/cross_program_error_callbacks",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/crypto",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/diff",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/dns",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/elf",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/embedded_sealing",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/env",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/env_path_list",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/fold-callbacks",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/fs",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/fs_children",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/fs_control",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/fs_prims",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/fs_root_children",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/fs_root_command",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/fs_root_lifetime",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/fs_root_methods",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/fs_root_readlink_result",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/fs_root_symlink_labels",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/fs_root_write_atomic",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/fs_virtual_bytes",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/fs_write_mode",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/fs_xattr",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/group",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/hash",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/ini",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/io",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/json",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/linux",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/linux_block_control",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/linux_capabilities",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/linux_confined",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/linux_fileattrs",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/linux_ipc",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/linux_namespaces",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/linux_net",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/linux_netlink_fake",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/linux_netlink_route_request",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/linux_partitions",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/linux_sampling",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/linux_storage",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/locale",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/map",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/method_effects",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/methods",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/mime",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/module",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/module_schema_procedures",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/net",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/net_redirects",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/net_trust",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/numeric",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/patch",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/path",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/path_glob",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/path_kind",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/path_lines",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/path_literals",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/path_method_spelling",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/path_queries",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/path_sinks",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/path_sinks_argv",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/process",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/process_command_env",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/process_frames",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/process_prims",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/process_sched",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/process_script_path",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/random",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/record",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/regex",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/rel_path",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/remove_default",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/set",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/shlex",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/source_locks",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/sqlite",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/stage-engine-oracles",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/stage-result-contracts",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/streams",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/system",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/template",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/test",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/test_expect",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/text",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/time",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/time_boottime",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/tty_prims",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/tui",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/unix",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/unix_daemon",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/unix_poll",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/unix_process",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/unix_sessions",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/user",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stdlib/utils",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stream-loop-bindings",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/stream-options",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/stream-producers",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/string-patterns",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/sugar-conditionals",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/system-report-collect",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/system-report",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/target-typed-variants",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/tempdir-scopes",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/tempdir",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/test-declarations",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/tooling-check-session",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/tooling-check",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/tooling-commands",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/tooling-config",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/tooling-fmt",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/tooling-lint-migrations",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/tooling-lint",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/tooling-test",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/tooling-trace",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/try-capture",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/try-run",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/typed-callable-verifier",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/typed-callables",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/typed-causes",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/typed-map-keys",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/typed-scalar-route-oracles",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/typed-set-producers",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/typing-capability-witnesses",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/typing-generic-body",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/typing-generic-comprehensions",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/typing-higher-order-contracts",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/typing-imported-pure",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/uint-mutation",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/union-types",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/unix-spawn-ownership",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/value-blocks",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/value-pipeline-holes",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/verifier-corpus-witnesses",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/wait-until",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/wire-enums",
+   "verdict": "match"
+  },
+  {
+   "id": "xsh/tests/xsh/with-resource",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/within",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/without",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/xsh-cli",
+   "verdict": "unsupported"
+  },
+  {
+   "id": "xsh/tests/xsh/yield-delegation",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-04T18:40:40.672444+00:00"
+}

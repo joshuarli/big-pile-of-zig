@@ -1,0 +1,7 @@
+    Finished `verification` profile [optimized] target(s) in 0.29s
+zxsh-parity: native tests at 2c92eebef38921a7177569b86d12e3c5a4bd7936, against recorded macOS outcomes: 41 tests in 2 files: 38 passed as recorded, 0 skipped as recorded, 3 in files refused as unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+zxsh-parity: nested reference runs: 0.52s wall time
+zxsh-parity: ratchet: tests/xsh/full-inference-callables.xsh::test_full_inference_wrapper_handlers_preserve_named_and_implicit_errors matched its recorded outcome in passing.txt and no longer does
+zxsh-parity: ratchet: 1154 ids in the baseline, 1 lost, 0 new
+zxsh-parity: Z2 closing set: 38 of 856 tests and 0 of 130 files match
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261205T054251Z-native-87942.json

@@ -1,0 +1,51 @@
+err[zxsh.unsupported]: an operator on a typed error or Result is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/syslog_limit.xsh:81:64
+      return Err(problem ?? error.failure("invalid limit")) when problem != null
+                                                                 ^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an operator on a typed error or Result is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/syslog_limit.xsh:81:16
+      return Err(problem ?? error.failure("invalid limit")) when problem != null
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `Err` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/syslog_limit.xsh:81:12
+      return Err(problem ?? error.failure("invalid limit")) when problem != null
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.inferred-variant]: `.Rate` has no expected enum or error family type to select a variant from
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/syslog_limit.xsh:173:41
+    return dropped(limiter, structural ?? .Rate) when structural != null
+                                          ^^^^^ target-typed variant
+note: give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/syslog_socket.xsh:74:3
+    linux.setsockopt_int(fd, c.SOL_SOCKET, c.SO_PASSCRED, 1)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/syslog_socket.xsh:75:3
+    linux.setsockopt_int(fd, c.SOL_SOCKET, c.SO_RCVBUF, RECEIVE_BUFFER)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/syslogd.xsh:49:32
+  pure credentials(control: List[LinuxControlMessage]) -> Credentials? {
+                                 ^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/syslogd.xsh:62:60
+  proc receive(fd: Int) [process, net, error] -> Result[List[LinuxReceivedMessage], Error] {
+                                                             ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.recvfrom` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/syslogd.xsh:63:9
+    match linux.recvfrom(fd, DATAGRAM_LIMIT, 0, "close") {
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `unix.poll_fds` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/syslogd.xsh:204:17
+      let ready = unix.poll_fds(watched)?
+                  ^^^^^^^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.04s (thread time by stage: discover 0.00s, load 0.00s, check 0.04s)

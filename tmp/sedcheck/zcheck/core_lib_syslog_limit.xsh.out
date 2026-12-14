@@ -1,0 +1,21 @@
+err[zxsh.unsupported]: an operator on a typed error or Result is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/syslog_limit.xsh:81:64
+      return Err(problem ?? error.failure("invalid limit")) when problem != null
+                                                                 ^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an operator on a typed error or Result is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/syslog_limit.xsh:81:16
+      return Err(problem ?? error.failure("invalid limit")) when problem != null
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `Err` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/syslog_limit.xsh:81:12
+      return Err(problem ?? error.failure("invalid limit")) when problem != null
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.inferred-variant]: `.Rate` has no expected enum or error family type to select a variant from
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/syslog_limit.xsh:173:41
+    return dropped(limiter, structural ?? .Rate) when structural != null
+                                          ^^^^^ target-typed variant
+note: give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block
+xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)

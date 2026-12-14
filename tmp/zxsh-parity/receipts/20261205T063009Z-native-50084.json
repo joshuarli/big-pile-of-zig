@@ -1,0 +1,50 @@
+{
+ "run": "20261205T063009Z-native-50084",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "f37ac42f08365ea2d2c633869fb2aed49e1a5a9c",
+  "dirty": true
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "3cff9587e4e39bf50505bb987affbe48478d6fc305ea8d48177a63f6b7c3a3a9 restricted to tests/xsh/full-inference-callable-lists.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/z2-bitset-build/bin/zxsht",
+  "sha256": "49c55ad0ed5c5ee5c8eb3d27cd4daf3bb6ce35d008a38a746f708b8a89a24e40"
+ },
+ "counts": {
+  "files": 1,
+  "tests": 4,
+  "passed": 3,
+  "skipped": 0,
+  "unsupported": 1,
+  "differ": 0,
+  "rejected": 0,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "ratchet": "held"
+ },
+ "cases": [
+  {
+   "id": "native/tests/xsh/full-inference-callable-lists.xsh",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-05T06:30:10.728767+00:00"
+}

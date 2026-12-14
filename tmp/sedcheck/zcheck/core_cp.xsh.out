@@ -1,0 +1,275 @@
+err[zxsh.unsupported]: a record field of this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:171:51
+        pairs = [{source: from, target: dest, meta: meta, created: ! exists}] + pairs
+                                                    ^^^^ unsupported
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:270:43
+          if previous.kind == "symlink" and meta.kind != "symlink" and ! opts.symlink and ! opts.hardlink and ! opts.remove and opts.backup == "none" {
+                                            ^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:273:45
+          if command_line and previous.dev == meta.dev and previous.ino == meta.ino and opts.backup == "none" {
+                                              ^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:273:74
+          if command_line and previous.dev == meta.dev and previous.ino == meta.ino and opts.backup == "none" {
+                                                                           ^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:274:25
+            let kind = if meta.kind == "dir" { "directory" } else { "file" }
+                          ^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:278:29
+          if command_line and meta.kind != "dir" and opts.backup not in ["numbered", "t"] and opts.overwrite != "never" and opts.update != "none" {
+                              ^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:286:6
+    if meta.kind == "dir" {
+       ^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:289:26
+        if ancestor.dev == meta.dev and ancestor.ino == meta.ino {
+                           ^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:289:55
+        if ancestor.dev == meta.dev and ancestor.ino == meta.ino {
+                                                        ^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:295:10
+        if meta.dev == destination_meta.dev and meta.ino == destination_meta.ino {
+           ^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:295:47
+        if meta.dev == destination_meta.dev and meta.ino == destination_meta.ino {
+                                                ^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:318:38
+      if ! exists { mkdir_copy(target, meta.mode, opts) }
+                                       ^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:323:41
+      if ! opts.one_fs or command_line or meta.dev == root_dev {
+                                          ^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:324:37
+        let next = ancestors + [{dev: meta.dev, ino: meta.ino, path: source, kind: meta.kind}]
+                                      ^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:324:52
+        let next = ancestors + [{dev: meta.dev, ino: meta.ino, path: source, kind: meta.kind}]
+                                                     ^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:324:82
+        let next = ancestors + [{dev: meta.dev, ino: meta.ino, path: source, kind: meta.kind}]
+                                                                                   ^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:334:118
+  …and ! opts.mode and ! opts.owner and ! opts.no_mode { target.chmod((if opts.no_mode { 0o777 } else { meta.mode.bit_and(0o1777) }).clear_bits(fs.umask()?)) }
+                                                                                                        ^^^^^^^^^ field access requires a record-like value
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:335:44
+      preserve(source, target, opts, follow, meta, created:)
+                                             ^^^^ expected Record, found Unit
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:336:22
+      copies += [{dev: meta.dev, ino: meta.ino, path: target_key, kind: meta.kind}]
+                       ^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:336:37
+      copies += [{dev: meta.dev, ino: meta.ino, path: target_key, kind: meta.kind}]
+                                      ^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:336:71
+      copies += [{dev: meta.dev, ino: meta.ino, path: target_key, kind: meta.kind}]
+                                                                        ^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:345:29
+          if dest.mtime_ns >= meta.mtime_ns {
+                              ^^^^^^^^^^^^^ field access requires a record-like value
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:349:50
+              let _ = link_to_earlier_copy(target, meta, copies)?
+                                                   ^^^^ expected Record, found Unit
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:351:46
+            return Ok({copies: copies + [{dev: meta.dev, ino: meta.ino, path: target_key, kind: dest.kind}], failed: false})
+                                               ^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:351:61
+            return Ok({copies: copies + [{dev: meta.dev, ino: meta.ino, path: target_key, kind: dest.kind}], failed: false})
+                                                              ^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:382:21
+      if ! follow and meta.kind == "symlink" and same_link and ! same_name {
+                      ^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:387:69
+      if ! same_name and (source_meta.kind == "file" or (! follow and meta.kind == "symlink")) and (opts.backup != "none" or opts.remove) { unsafe_same = fals…
+                                                                      ^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:402:28
+      if opts.attributes and meta.kind == "symlink" and ! opts.remove and opts.backup == "none" {
+                             ^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:415:79
+      } else if remove_readonly or opts.remove or opts.symlink or (! follow and meta.kind == "symlink") or opts.hardlink or
+                                                                                ^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:416:21
+        (! follow and meta.kind != "file" and ! opts.attributes) {
+                      ^^^^^^^^^ field access requires a record-like value
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:439:43
+      linked = link_to_earlier_copy(target, meta, copies)?
+                                            ^^^^ expected Record, found Unit
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:443:12
+        if ! source.starts_with(p"/") and target.parent().resolve()? != p".".resolve()? {
+             ^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:449:15
+      } else if meta.kind == "symlink" {
+                ^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:451:15
+      } else if meta.kind != "file" and opts.recursive and ! opts.copy_contents {
+                ^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:452:46
+        if let Err(failure) = fs.mknod(target, meta.kind, meta.mode.bit_and(0o777),
+                                               ^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:452:57
+        if let Err(failure) = fs.mknod(target, meta.kind, meta.mode.bit_and(0o777),
+                                                          ^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:453:29
+          major: fs.dev_major(meta.rdev), minor: fs.dev_minor(meta.rdev)) {
+                              ^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:453:61
+          major: fs.dev_major(meta.rdev), minor: fs.dev_minor(meta.rdev)) {
+                                                              ^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:458:120
+          let made = fs.mknod(target, "file", if opts.mode or opts.owner { 0o600 } else if opts.no_mode { 0o666 } else { meta.mode.bit_and(0o777) })
+                                                                                                                         ^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:467:256
+  …ot in ["none", "none-fail"], mode: if opts.mode or opts.owner { 0o600 } else if opts.no_mode { 0o666 } else { meta.mode.bit_and(0o777) }, force: opts.force)
+                                                                                                                 ^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:482:30
+          let virtual_source = meta.kind == "file" and meta.blocks_512 == 0 and meta.size != result.bytes
+                               ^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:482:54
+          let virtual_source = meta.kind == "file" and meta.blocks_512 == 0 and meta.size != result.bytes
+                                                       ^^^^^^^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:482:79
+          let virtual_source = meta.kind == "file" and meta.blocks_512 == 0 and meta.size != result.bytes
+                                                                                ^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:483:53
+          let source_has_holes = ! virtual_source and meta.blocks_512 < meta.size / 512
+                                                      ^^^^^^^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:483:71
+          let source_has_holes = ! virtual_source and meta.blocks_512 < meta.size / 512
+                                                                        ^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:484:34
+          let source_has_data = if meta.kind != "file" or meta.size == 0 {
+                                   ^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:484:57
+          let source_has_data = if meta.kind != "file" or meta.size == 0 {
+                                                          ^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:487:11
+            meta.blocks_512 > 0 or virtual_source
+            ^^^^^^^^^^^^^^^ field access requires a record-like value
+
+err[zxsh.unsupported]: an operator on a typed error or Result is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:489:79
+          let offload = if opts.reflink == "auto" and opts.sparse == "auto" and result.offload_error != null {
+                                                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:495:19
+          } else if meta.kind != "file" or source_has_data or meta.size < 512 {
+                    ^^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:495:61
+          } else if meta.kind != "file" or source_has_data or meta.size < 512 {
+                                                              ^^^^^^^^^ field access requires a record-like value
+
+err[zxsh.unsupported]: an operator on a typed error or Result is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:500:136
+  …if opts.reflink == "never" or opts.sparse == "never" { "no" } else if result.reflink_error != null { gnu.strerror(result.reflink_error) } else { "unknown" }
+                                                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:513:43
+      preserve(input, target, opts, follow, meta, created:)
+                                            ^^^^ expected Record, found Unit
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:515:20
+    copies += [{dev: meta.dev, ino: meta.ino, path: target_key, kind: fs.stat(target)?.kind}]
+                     ^^^^^^^^ field access requires a record-like value
+
+err[check.field-access]: field access requires a record-like value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cp.xsh:515:35
+    copies += [{dev: meta.dev, ino: meta.ino, path: target_key, kind: fs.stat(target)?.kind}]
+                                    ^^^^^^^^ field access requires a record-like value
+xsht check: 1 file in 0.06s (thread time by stage: discover 0.00s, load 0.00s, check 0.06s)

@@ -1,0 +1,4 @@
+zxsh-parity: frontier: 1069 native files; files by gap count (11 means 11 or more): 0: 75, 1: 387, 2: 169, 3: 112, 4: 114, 5: 63, 6: 36, 7: 21, 8: 19, 9: 14, 10: 14, 11: 45
+zxsh-parity: frontier: 166 check clean (baseline 165); 3246 gaps in total (baseline 3248); 2 files fewer, 0 files more
+zxsh-parity: frontier: 75 files with all tests passed
+zxsh-parity: frontier: wrote /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-language-proof/apps/zxsh/compat/progress/frontier.tsv

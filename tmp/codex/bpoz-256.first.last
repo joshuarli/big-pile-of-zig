@@ -1,0 +1,38 @@
+BPOZ-256 lane report (branch campaign/bpoz-256, worktree .work/wt/bpoz-256, pushed at b283bb42)
+
+COMMITS
+- 613ed835 feat(zxsh): add the scalar and stdin calls the curl and wget applets use
+  (time.from_calendar, io.stdin_text, io.stdin_line, Float.round, Float.format, Str.words as host calls; new file apps/zxsh/src/host_scalar.zig; host.zig gains a str_method owner; time.monotonic was also added here, later superseded by BPOZ-254's binding)
+- 015eb7c5 feat(zxsh): keep a path write or mkdir Result as an if-let or match subject
+  (Path.write/write_atomic/mkdir as an if-let Ok/Err or match subject is its Result[Unit], lowered without propagation and without the error-effect requirement; a value match's Err(...) constructor arm takes its success type from the sibling arm, in either arm order, as in Rust)
+- 38f9d962 test(zxsh): run the scalar host helpers' unit tests
+- aeea2305 Merge branch 'main' into campaign/bpoz-256 (one-time merge after BPOZ-254 landed; selection.tsv conflict resolved keeping both sides)
+- b283bb42 fix(zxsh): keep one time.monotonic binding after the BPOZ-254 merge (the merge duplicated the Call member; BPOZ-254's binding kept, this branch's copy dropped)
+
+PAIRED CASES (apps/zxsh/parity/cases/bpoz256/, 18 rows in selection.tsv), each run against Rust XSH 2c92eebef first:
+float-round, float-format, float-format-negative, float-format-diagnostics, str-words, str-words-diagnostics, time-monotonic, time-monotonic-diagnostics, time-from-calendar, time-from-calendar-diagnostics, io-stdin-line, io-stdin-text, io-stdin-empty, io-stdin-invalid-utf8, io-stdin-invalid-utf8-line, io-stdin-diagnostics, fs-write-result-subjects, result-match-err-arm-sibling.
+
+PROOF (after the main merge, build .work/bpoz-256-build)
+- python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-256-build/bin/zxsh --case local/bpoz256-... (all 18) -> "zxsh-parity: 18 of 18 case(s) matched; 0 differ, 0 invalid"
+- Regression sample before the merge: 190 existing local cases whose ids mention match/if-let/write/mkdir -> "190 of 190 case(s) matched"
+- python3 -I scripts/zxsh-parity.py --native .work/bpoz-256-build/bin/zxsht --native-only core/tests/test-wget.xsh -> exit 1 only because of 21 new ratchet ids (baseline not updated, per lane rules): "21 tests in 1 files: 21 passed as recorded, 0 skipped as recorded, 0 unsupported, 0 differ ... ratchet: 1206 ids in the baseline, 0 lost, 21 new"
+- same for core/tests/test-curl.xsh -> exit 1 (6 new ids): "39 tests in 1 files: 6 passed as recorded, 0 skipped as recorded, 33 unsupported, 0 differ ... 0 lost, 6 new"
+- zxsht check core/wget.xsh (target checkout) -> clean, exit 0
+- zxsht check core/curl.xsh -> only err[zxsh.unsupported] "calling a type alias is not supported by zxsh yet" at core/curl.xsh:895:28 (Request(...))
+- Scratch copy of the target core/ with only curl.xsh:895 rewritten to http_transfer.Request(...): zxsht check core/curl.xsh exit 0; zxsht test core/tests/test-curl.xsh -> "test result: ok. 39 passed; 0 failed; 0 skipped" (Rust xsht: 39 passed). So the alias call is the only thing left for test-curl.
+- cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-256-build --summary all -> exit 0, "Build Summary: 17/17 steps succeeded; 519/519 tests passed"
+- ./zig build check lint -> exit 0
+
+COUNTS (closing-set IDs matching)
+- test-curl.xsh: before 6/39, after 6/39 (remaining 33 blocked only by the type-alias call, owned by BPOZ-257)
+- test-wget.xsh: before 0/21, after 21/21
+- total: before 6/60, after 27/60
+
+OPEN / RECORDED
+- core/curl.xsh:895 "calling a type alias is not supported by zxsh yet" (zxsh.unsupported), blocks the 33 remaining test-curl.xsh IDs; owner BPOZ-257 (the integrator confirmed). Not implemented here.
+- Pre-existing general differ found while writing cases, not specific to this ticket: for `let c: Str = "a b".lines()` (and split, words), Rust reports check.type-mismatch twice and for `let f: List[Int] = "a b".words()` adds a second "expected Int, found Str" mismatch; zxsh reports one. The str-words-diagnostics case therefore does not include an annotation mismatch. Unowned diagnostic-shape item (Z5 diagnostics territory).
+- Not committed, per lane rules: apps/zxsh/compat/progress/passing.txt and frontier.tsv (27 new ids for the integrator's ratchet run).
+- TLS 1.2, h2 and trust-policy: no test in either file needed them (test_curl_tls_verification and test_wget_tls_verification pass with the runner's fixture tools).
+- git status in the worktree was clean at the end; no change from the briefly started second agent was found.
+
+ACCEPTANCE: not met (all BPOZ-256-owned constructs are done and test-wget.xsh is 21/21; test-curl.xsh stays at 6/39 until BPOZ-257 lands the type-alias call; the commits say "Refs BPOZ-256")

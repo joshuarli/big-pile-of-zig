@@ -1,0 +1,57 @@
+tests/xsh/full-inference-pipeline-inputs.xsh::test_full_inference_pipeline_inputs_keep_independent_container_domains ... FAILED
+err[zxsh.unsupported]: iteration over an inferred type is not supported by zxsh yet
+  /tmp/xsh-test-89663-1796419106665588000-0-test_full_inference_pipeline_inputs_keep_independent_container_domains/script.xsh-1:2:31
+  pure collect_values(source) { source |> collect }
+                                ^^^^^^ unsupported
+
+err[zxsh.unsupported]: calling a stream before stream execution is supported is not supported by zxsh yet
+  /tmp/xsh-test-89663-1796419106665588000-0-test_full_inference_pipeline_inputs_keep_independent_container_domains/script.xsh-1:6:23
+  assert collect_values(values()) == [1, 2]
+                        ^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /tmp/xsh-test-89663-1796419106665588000-0-test_full_inference_pipeline_inputs_keep_independent_container_domains/script.xsh-1:8:21
+  let wrapped: Result[Stream[Int]] = Ok(values())
+                      ^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: calling a stream before stream execution is supported is not supported by zxsh yet
+  /tmp/xsh-test-89663-1796419106665588000-0-test_full_inference_pipeline_inputs_keep_independent_container_domains/script.xsh-1:8:39
+  let wrapped: Result[Stream[Int]] = Ok(values())
+                                        ^^^^^^^^ unsupported
+tests/xsh/full-inference-pipeline-inputs.xsh::test_full_inference_pipeline_inputs_reject_other_iteration_domains ... FAILED
+err[zxsh.unsupported]: iteration over an inferred type is not supported by zxsh yet
+  /tmp/xsh-test-89663-1796419106665588000-1-test_full_inference_pipeline_inputs_reject_other_iteration_domains/script.xsh-1:1:31
+  pure collect_values(source) { source |> collect }
+                                ^^^^^^ unsupported
+tests/xsh/full-inference-pipeline-inputs.xsh::test_full_inference_pipeline_source_views_reject_nested_result_layers ... ok
+tests/xsh/full-inference-pipeline-inputs.xsh::test_full_inference_pipeline_source_views_preserve_explicit_peeling_and_items ... FAILED
+err[zxsh.unsupported]: iterating a fallible iterable value is not supported by zxsh yet
+  /tmp/xsh-test-89663-1796419106665588000-3-test_full_inference_pipeline_source_views_preserve_explicit_peeling_and_items/script.xsh-1:1:89
+  pure collect_values(values: Result[List[Result[Int, Str]]]) -> List[Result[Int, Str]] { values |> collect }
+                                                                                          ^^^^^^ unsupported
+
+err[zxsh.unsupported]: iterating a fallible iterable value is not supported by zxsh yet
+  /tmp/xsh-test-89663-1796419106665588000-3-test_full_inference_pipeline_source_views_preserve_explicit_peeling_and_items/script.xsh-1:2:79
+  pure collect_nested(values: Result[Result[List[Int]]]) -> Result[List[Int]] { values? |> collect }
+                                                                                ^^^^^^^ unsupported
+
+err[zxsh.unsupported]: iterating a fallible iterable value is not supported by zxsh yet
+  /tmp/xsh-test-89663-1796419106665588000-3-test_full_inference_pipeline_source_views_preserve_explicit_peeling_and_items/script.xsh-1:4:96
+  proc collect_nested_stream(values: Result[Result[Stream[Int]]]) [error] -> Result[List[Int]] { values? |> collect }
+                                                                                                 ^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `Err` is not supported by zxsh yet
+  /tmp/xsh-test-89663-1796419106665588000-3-test_full_inference_pipeline_source_views_preserve_explicit_peeling_and_items/script.xsh-1:5:50
+  let values: Result[List[Result[Int, Str]]] = Ok([Err("opaque")])
+                                                   ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /tmp/xsh-test-89663-1796419106665588000-3-test_full_inference_pipeline_source_views_preserve_explicit_peeling_and_items/script.xsh-1:10:34
+  let nested_stream: Result[Result[Stream[Int]]] = Ok(Ok(source_values()))
+                                   ^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: calling a stream before stream execution is supported is not supported by zxsh yet
+  /tmp/xsh-test-89663-1796419106665588000-3-test_full_inference_pipeline_source_views_preserve_explicit_peeling_and_items/script.xsh-1:10:56
+  let nested_stream: Result[Result[Stream[Int]]] = Ok(Ok(source_values()))
+                                                         ^^^^^^^^^^^^^^^ unsupported
+test result: FAILED. 1 passed; 3 failed; 0 skipped

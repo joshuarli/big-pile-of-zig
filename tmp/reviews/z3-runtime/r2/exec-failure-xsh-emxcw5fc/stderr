@@ -1,0 +1,3 @@
+err: unix-exec-env: No such file or directory (os error 2)
+executable: /Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh
+at probe.xsh:10:1-10:8

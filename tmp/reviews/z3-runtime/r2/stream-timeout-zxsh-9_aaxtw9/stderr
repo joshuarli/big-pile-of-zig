@@ -1,0 +1,4 @@
+err[zxsh.unsupported]: `run` is not supported by zxsh yet
+  probe.xsh:1:12
+  let rows = run.stream --text --timeout=40ms sh -c "sleep 0.25; echo marker" ?
+             ^^^ unsupported

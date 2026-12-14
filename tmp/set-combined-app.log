@@ -1,0 +1,42 @@
+test
++- run test 270 pass, 3 fail, 1 crash (274 total)
+error: 'tests.test.list schema requirements are named as unsupported' failed:
+       /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/tests.zig:1755:21: 0x103e4fb5f in test.list schema requirements are named as unsupported (test)
+               .program => return error.TestUnexpectedResult,
+                           ^
+error: 'tests.test.typed error projection failure is controlled when the runtime variant is wrong' terminated with signal ABRT with stderr:
+       thread 30069805 panic: instruction not found
+       /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/tests.zig:373:9: 0x103b9919f in find (test)
+               @panic("instruction not found");
+               ^
+       /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/tests.zig:3785:32: 0x103e2b5d3 in test.typed error projection failure is controlled when the runtime variant is wrong (test)
+           const variant_test = m.find(0, .is_error_variant);
+                                      ^
+       /Users/josh/repos/big-pile-of-zig/.work/toolchain/darwin-arm64-de95c09fc7219f07bd263d99cd4090c29b95c9f141dede6426989949e6a9618d/lib/zig/compiler/test_runner.zig:143:68: 0x1036fe60f in mainServer (test)
+                       const status: TestResults.Status = if (test_fn.func()) |v| s: {
+                                                                          ^
+       /Users/josh/repos/big-pile-of-zig/.work/toolchain/darwin-arm64-de95c09fc7219f07bd263d99cd4090c29b95c9f141dede6426989949e6a9618d/lib/zig/compiler/test_runner.zig:72:26: 0x1036fec1b in main (test)
+               return mainServer(init) catch |err| panic("internal test runner failure: {t}", .{err});
+                                ^
+       /Users/josh/repos/big-pile-of-zig/.work/toolchain/darwin-arm64-de95c09fc7219f07bd263d99cd4090c29b95c9f141dede6426989949e6a9618d/lib/zig/std/start.zig:789:88: 0x1036fcb63 in callMain (test)
+           if (fn_info.param_types[0].? == std.process.Init.Minimal) return wrapMain(root.main(.{
+                                                                                              ^
+       ???:?:?: 0x1923d0d7b in start (/usr/lib/dyld)
+error: 'tests.test.typed error detection stays linear on shared type graphs' failed:
+       /Users/josh/repos/big-pile-of-zig/.work/toolchain/darwin-arm64-de95c09fc7219f07bd263d99cd4090c29b95c9f141dede6426989949e6a9618d/lib/zig/std/testing.zig:584:14: 0x1036d254b in expect (test)
+           if (!ok) return error.TestUnexpectedResult;
+                    ^
+       /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/tests.zig:3839:5: 0x103962163 in test.typed error detection stays linear on shared type graphs (test)
+           try testing
+error: 'tests.test.dynamic boundaries refuse records containing typed failures before execution' failed:
+       .expect(!table.assignable(typed, .erased_record));
+           ^
+       /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/tests.zig:3889:25: 0x103961403 in test.dynamic boundaries refuse records containing typed failures before execution (test)
+                   .program => return error.TestUnexpectedResult,
+                               ^
+failed command: ./.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/9f89eef936572e6bb232ae8f5e2909c3/test --cache-dir=./.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f --seed=0xd9299f62 --listen=-
+
+Build Summary: 7/9 steps succeeded (1 failed); 270/274 tests passed (3 failed, 1 crashed)
+test transitive failure
++- run test 270 pass, 3 fail, 1 crash (274 total)
+

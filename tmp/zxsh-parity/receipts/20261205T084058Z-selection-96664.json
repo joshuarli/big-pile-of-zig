@@ -1,0 +1,54 @@
+{
+ "run": "20261205T084058Z-selection-96664",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "f37ac42f08365ea2d2c633869fb2aed49e1a5a9c",
+  "dirty": true
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "bcc12d2c204aa965d417331806f48f37b5544c064524a3f9364a543bbf0ee9fc restricted to local/par-map-reported-failure-order,local/par-map-return-arbitration,local/pipeline-par-map-worker-cleanup-cancel,local/pipeline-par-map-workers",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/z2-par-witness-build/bin/zxsh",
+  "sha256": "4398b99fa4e90ba4883d87a22ad860caaa981379b2e1e36ca7b282ca28ceade2"
+ },
+ "counts": {
+  "match": 4,
+  "differ": 0,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/pipeline-par-map-workers",
+   "verdict": "match"
+  },
+  {
+   "id": "local/pipeline-par-map-worker-cleanup-cancel",
+   "verdict": "match"
+  },
+  {
+   "id": "local/par-map-return-arbitration",
+   "verdict": "match"
+  },
+  {
+   "id": "local/par-map-reported-failure-order",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-05T08:40:59.503336+00:00"
+}

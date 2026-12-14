@@ -1,0 +1,4 @@
+err[zxsh.unsupported]: an inferred rest parameter is not supported by zxsh yet
+  rest129.xsh:1:14
+  pure wrap(...xs) { xs }
+               ^^ unsupported

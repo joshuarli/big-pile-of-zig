@@ -1,0 +1,25 @@
+432 of 440 matched; 8 differ
+--- foo-bar-85 'foo-bar   \n'
+ref 2 ['err[check.unresolved-proc-command]: unresolved proc command `foo-bar`', '  /Users/josh/repos/big-pile-of-zig/.work/tmp/review-hyphen-matrix/foo-bar-85.xsh:1:1', '  foo-bar   ', '  ^^^^^^^^^^ unresolved proc command', 'note: XSH never looks up commands on PATH implicitly; run an external program with `run foo-bar ...`']
+cand 2 ['err[check.unresolved-proc-command]: unresolved proc command `foo-bar`', '  /Users/josh/repos/big-pile-of-zig/.work/tmp/review-hyphen-matrix/foo-bar-85.xsh:1:1', '  foo-bar   ', '  ^^^^^^^ unresolved proc command', 'note: XSH never looks up commands on PATH implicitly; run an external program with `run foo-bar ...`']
+--- print-x-85 'print-x   \n'
+ref 2 ['err[check.unresolved-proc-command]: unresolved proc command `print-x`', '  /Users/josh/repos/big-pile-of-zig/.work/tmp/review-hyphen-matrix/print-x-85.xsh:1:1', '  print-x   ', '  ^^^^^^^^^^ unresolved proc command', 'note: XSH never looks up commands on PATH implicitly; run an external program with `run print-x ...`']
+cand 2 ['err[check.unresolved-proc-command]: unresolved proc command `print-x`', '  /Users/josh/repos/big-pile-of-zig/.work/tmp/review-hyphen-matrix/print-x-85.xsh:1:1', '  print-x   ', '  ^^^^^^^ unresolved proc command', 'note: XSH never looks up commands on PATH implicitly; run an external program with `run print-x ...`']
+--- if-x-85 'if-x   \n'
+ref 2 ['err[check.unresolved-proc-command]: unresolved proc command `if-x`', '  /Users/josh/repos/big-pile-of-zig/.work/tmp/review-hyphen-matrix/if-x-85.xsh:1:1', '  if-x   ', '  ^^^^^^^ unresolved proc command', 'note: XSH never looks up commands on PATH implicitly; run an external program with `run if-x ...`']
+cand 2 ['err[check.unresolved-proc-command]: unresolved proc command `if-x`', '  /Users/josh/repos/big-pile-of-zig/.work/tmp/review-hyphen-matrix/if-x-85.xsh:1:1', '  if-x   ', '  ^^^^ unresolved proc command', 'note: XSH never looks up commands on PATH implicitly; run an external program with `run if-x ...`']
+--- foo--85 'foo-   \n'
+ref 2 ['err[check.unresolved-proc-command]: unresolved proc command `foo-`', '  /Users/josh/repos/big-pile-of-zig/.work/tmp/review-hyphen-matrix/foo--85.xsh:1:1', '  foo-   ', '  ^^^^^^^ unresolved proc command', 'note: XSH never looks up commands on PATH implicitly; run an external program with `run foo- ...`']
+cand 2 ['err[check.unresolved-proc-command]: unresolved proc command `foo-`', '  /Users/josh/repos/big-pile-of-zig/.work/tmp/review-hyphen-matrix/foo--85.xsh:1:1', '  foo-   ', '  ^^^^ unresolved proc command', 'note: XSH never looks up commands on PATH implicitly; run an external program with `run foo- ...`']
+--- a-b-c-85 'a-b-c   \n'
+ref 2 ['err[check.unresolved-proc-command]: unresolved proc command `a-b-c`', '  /Users/josh/repos/big-pile-of-zig/.work/tmp/review-hyphen-matrix/a-b-c-85.xsh:1:1', '  a-b-c   ', '  ^^^^^^^^ unresolved proc command', 'note: XSH never looks up commands on PATH implicitly; run an external program with `run a-b-c ...`']
+cand 2 ['err[check.unresolved-proc-command]: unresolved proc command `a-b-c`', '  /Users/josh/repos/big-pile-of-zig/.work/tmp/review-hyphen-matrix/a-b-c-85.xsh:1:1', '  a-b-c   ', '  ^^^^^ unresolved proc command', 'note: XSH never looks up commands on PATH implicitly; run an external program with `run a-b-c ...`']
+--- brace-expr '{ foo-bar + 1 }\n'
+ref 2 ['err[parse.expected-expression]: expected expression', '  /Users/josh/repos/big-pile-of-zig/.work/tmp/review-hyphen-matrix/brace-expr.xsh:1:3', '  { foo-bar + 1 }', '    ^^^^^^^ expected expression', '']
+cand 2 ['err[parse.expected-expression]: expected expression', '  /Users/josh/repos/big-pile-of-zig/.work/tmp/review-hyphen-matrix/brace-expr.xsh:1:3', '  { foo-bar + 1 }', '    ^^^^^^^ expected expression']
+--- not-newline-in 'foo-bar not\nin x\n'
+ref 2 ['err[parse.expected-expression]: expected expression', '  /Users/josh/repos/big-pile-of-zig/.work/tmp/review-hyphen-matrix/not-newline-in.xsh:1:1', '  foo-bar not', '  ^^^^^^^ expected expression', '']
+cand 2 ['err[parse.expected-expression]: expected expression', '  /Users/josh/repos/big-pile-of-zig/.work/tmp/review-hyphen-matrix/not-newline-in.xsh:1:1', '  foo-bar not', '  ^^^^^^^ expected expression', '']
+--- dotted-not-newline-in 'foo-bar.x not\nin y\n'
+ref 2 ['err[parse.expected-expression]: expected expression', '  /Users/josh/repos/big-pile-of-zig/.work/tmp/review-hyphen-matrix/dotted-not-newline-in.xsh:2:1', '  in y', '  ^^ expected expression']
+cand 2 ['err[zxsh.unsupported]: `in` is not supported by zxsh yet', '  /Users/josh/repos/big-pile-of-zig/.work/tmp/review-hyphen-matrix/dotted-not-newline-in.xsh:2:1', '  in y', '  ^^ unsupported']

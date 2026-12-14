@@ -1,0 +1,30 @@
+Pushed `9f3907ff11726740dbe2de09e1f3e9dc5a347d8a` to `origin/campaign/bpoz-226` with `Refs BPOZ-226`. The worktree is clean.
+
+The checker now rejects double wait, wait after cancel, and lock use after unlock. It also enforces the `process` effect for `exit` in ordinary callables. All four review witnesses now exit `2` in both shells with matching diagnostics.
+
+### Proof
+
+Commands ran from the assigned worktree with the prescribed cache and scratch paths. `$XSH` is `/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh`, `$BIN` is `.work/bpoz-226-build/bin`, and `$cases` is the zsh array of `--case local/bpoz226/<file stem>` pairs for the 40 authored files.
+
+| Command | Exit | Decisive output |
+|---|---:|---|
+| `(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-226-build)` | 0 | Installed `zxsh` and `zxsht` |
+| `python3 -I .work/tmp/bpoz226-review/pair.py double-wait wait-after-cancel lock-use-after n-exit-in-proc-lock` | 0 | Baseline Zig statuses `0, 0, 0, 4`. Final Rust and Zig statuses `2, 2, 2, 2` |
+| `python3 -I scripts/zxsh-parity.py --candidate "$BIN/zxsh" --reference "$XSH" --diagnostics exact "${cases[@]}"` | 0 | `40 of 40 case(s) matched; 0 differ, 0 invalid` |
+| `python3 -I scripts/zxsh-parity.py --candidate "$BIN/zxsh" --reference "$XSH" --case local/bpoz172-with-exit --case local/bpoz174-spawn-wait --case local/bpoz174-hook-exit --case local/bpoz214-function-exits --case local/bpoz214-unit-exits --case local/defer-exit --case local/errdefer-function-exits` | 0 | `7 of 7 case(s) matched` |
+| `python3 -I scripts/zxsh-parity.py --self-test --reference "$XSH"` | 0 | `all 100 controls produced their expected verdicts` |
+| `(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-226-build --summary all)` | 0 | `480/480 tests passed` |
+| `./zig build check lint` | 0 | Passed on rerun after correcting lint’s private error-set finding |
+| `standards select --base cf3804e3` | 0 | Selected `error-model`, `lifecycle-concurrency`, and `zig`. Reviewed directly under the lane instructions |
+| `python3 -I scripts/zxsh-parity.py --reference "$XSH" --native "$BIN/zxsht" --native-only tests/xsh/resource-ownership.xsh` | 0 | `29 unsupported`, matching the baseline run |
+| `git push -u origin campaign/bpoz-226` | 0 | Created and tracked `origin/campaign/bpoz-226` |
+
+Direct `xsht test tests/xsh/resource-ownership.xsh` from the oracle checkout exited `0` with 29 passes. The corresponding `zxsht test` exited `2` on the baseline’s typed `if let`, spawn propagation in a spliced yield, and projected assignment refusals. The commit records their locations and related tickets. The first native runner invocation invoked Cargo through the oracle link. Both oracle binary timestamps and the tracked checkout were unchanged.
+
+### Open
+
+- The selected-wait, `NetJob`, and `SshSession` release branches still need their adapters.
+- For multiple released uses in one statement, the diagnostic text and spans match individually. Rust emits them in hash-table order and zxsh emits them in source order.
+- The full parity gate and ratchet remain with the integrator.
+
+ACCEPTANCE: not met

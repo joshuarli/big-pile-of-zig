@@ -1,0 +1,93 @@
+BPOZ-280 / BPOZ-281 lane report. Branch campaign/bpoz-280 (pushed), base 32ef6027, worktree /Users/josh/repos/big-pile-of-zig/.work/wt/bpoz-280.
+
+COMMITS
+- c50b2dc1 fix(zxsh): parse a run option token by token, as Rust XSH does (Closes BPOZ-280)
+- 6a424d99 fix(zxsh): hold a module.load target to the export doc-comment rule (Closes BPOZ-281)
+
+BPOZ-280: WHAT CHANGED
+apps/zxsh/src/parser.zig (scanCommand). The literal-prefix runOption() check is replaced with a token-by-token parse that follows src/syntax/parser/command.rs:438-470:
+- An option starts with `--`. The name may be separated from it by spaces.
+- If the name is not an identifier (`--1`, `--"accept"`, `--accept-x`, `---accept`, `--` at the end of the line), zxsh reports parse.expected-ident "expected run option name after `--`". A reserved word gets the "found reserved word" form. The text stays an argv word, as in Rust.
+- An unknown identifier (`--foo`, `--version`, `--Accept=`) ends the options and is an argv word.
+- `=` may stand apart from the name. A missing `=` gives parse.expected-token "expected `=` after `--NAME`", and the value is still parsed. This yields Rust's follow-on parse.expected-command-arg, at the same column for run, run.text, run.status and spawn run with a trailing `?`.
+- A repeated option gives parse.run-option "duplicate `--NAME` option" at the previous token. This is BPOZ-235 item 6, which zxsh used to refuse as unsupported. It was the same code, so it is fixed here.
+- The value may follow `=` after spaces (`--accept= [1]`).
+- One scan serves run, every run value form (text, bytes, status, capture, stream --text/--bytes) and spawn run.
+- A stream form still refuses its options (zxsh.unsupported `run`), but only after any malformed or duplicate option is reported, so those match Rust.
+- A correctly written option is parsed and evaluated as before.
+apps/zxsh/src/tests.zig: the refusal case "run --timeout=1s --timeout=2s true" now expects parse.run-option "duplicate `--timeout` option". zxsh used to give zxsh.unsupported here; the program is still rejected.
+Paired cases: 35 under apps/zxsh/parity/cases/bpoz280/ with selection rows local/bpoz280/*. Each was run against Rust 2c92eebef first, and each differed on the base binary where the ticket says so.
+
+BPOZ-281: WHAT CHANGED
+- apps/zxsh/src/check.zig: check() takes purpose .module, and the checker runs checkDocs on the module being loaded as well as on non-entry modules. checkDocs now also covers exported type and enum declarations; Rust's check_public_docs covers every Export statement.
+- apps/zxsh/src/zxsh.zig: passes .module.
+- apps/zxsh/src/eval.zig (modulePreparationFailure): a doc diagnostic maps to "loaded module has undocumented exports: <message>" only when it is in the loaded file. It wins over other check diagnostics, because Rust checks docs before it checks the module. A doc diagnostic from a module that the loaded module imports falls through to "module `P` failed to check: ...", as in Rust.
+Answers found from Rust:
+- The failure is a Result Err that the script can handle. `module.load(p)` gives `is Err(_)` = true, and e.message = "loaded module has undocumented exports: ...". It is fatal only through `?` (exit 3).
+- An imported (`use`) module is checked too. Rust rejects it statically, exit 2, with check.missing-module-doc and check.missing-public-doc. zxsh already did this for functions and lets. It now does it for exported types and enums too; before, zxsh accepted them.
+- `load(...)?.require(C)` on an undocumented module fails with the doc failure before the contract is evaluated.
+Paired cases: 14 under apps/zxsh/parity/cases/bpoz281/ with selection rows local/bpoz281/*. They cover the three ticket witnesses (no ##!, ##! without ##, require(C)), a documented module that still loads, the Err value, let, type, enum, a type error plus missing docs, a module with no exports, an undocumented import of the loaded module (function and type), and static imports of an undocumented type and enum (import/ directory).
+
+PROOF (all from the worktree; build: cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-280-build)
+- Build: exit 0.
+- App tests: cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-280-build --summary all -> exit 0, "Build Summary: 17/17 steps succeeded". Run once per slice.
+- ./zig build check lint -> exit 0, after each slice.
+- python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-280-build/bin/zxsh --diagnostics exact --case local/bpoz280/... (35 ids) -> exit 0, "35 of 35 case(s) matched".
+- Same with the 14 local/bpoz281/* ids -> exit 0, "14 of 14 case(s) matched".
+- Structure mode, every local/bpoz171, bpoz222, bpoz229 and bpoz257 row (205 ids) -> exit 0, "205 of 205 case(s) matched" (after slice 1).
+- The 20 other local cases that use run options -> 20 of 20 matched.
+- After slice 2: every selection row whose file uses module.load or a `use` import, plus bpoz171/222/229/257/280 (423 ids) -> exit 0, "423 of 423 case(s) matched".
+- Native, --native .work/bpoz-280-build/bin/zxsht --native-only FILE. The "before" numbers come from the base build. Every file ran with "0 lost" against the 1206-id ratchet baseline:
+  tests/xsh/command-operation-boundaries.xsh: before 2t 2p 0u 0d, after 2t 2p 0u 0d, ratchet lost 0
+  tests/xsh/callable-aliases.xsh: before 15t 15p 0u 0d, after 15t 15p 0u 0d, ratchet lost 0
+  tests/xsh/constant-key-projections.xsh: before 9t 9p 0u 0d, after 9t 9p 0u 0d, ratchet lost 0
+  tests/xsh/dynamic-boundaries.xsh: before 46t 0p 46u 0d, after 46t 0p 46u 0d, ratchet lost 0
+  tests/xsh/dynamic-module-imports.xsh: before 11t 0p 11u 0d, after 11t 0p 11u 0d, ratchet lost 0
+  tests/xsh/effects.xsh: before 19t 15p 4u 0d, after 19t 15p 4u 0d, ratchet lost 0
+  tests/xsh/exported-effects.xsh: before 7t 3p 4u 0d, after 7t 3p 4u 0d, ratchet lost 0
+  tests/xsh/expression-route-oracles.xsh: before 83t 78p 5u 0d, after 83t 78p 5u 0d, ratchet lost 0
+  tests/xsh/formatter-layout.xsh: before 65t 0p 65u 0d, after 65t 0p 65u 0d, ratchet lost 0
+  tests/xsh/full-inference-ground-captures.xsh: before 8t 8p 0u 0d, after 8t 8p 0u 0d, ratchet lost 0
+  tests/xsh/full-inference-record-get.xsh: before 4t 4p 0u 0d, after 4t 4p 0u 0d, ratchet lost 0
+  tests/xsh/inferred-require.xsh: before 11t 0p 11u 0d, after 11t 0p 11u 0d, ratchet lost 0
+  tests/xsh/lexical-blocks.xsh: before 15t 10p 5u 0d, after 15t 10p 5u 0d, ratchet lost 0
+  tests/xsh/named-argument-spreading.xsh: before 13t 0p 13u 0d, after 13t 0p 13u 0d, ratchet lost 0
+  tests/xsh/operand-order-control-oracles.xsh: before 7t 4p 3u 0d, after 7t 4p 3u 0d, ratchet lost 0
+  tests/xsh/private-pure-inference.xsh: before 14t 14p 0u 0d, after 14t 14p 0u 0d, ratchet lost 0
+  tests/xsh/project-module-path.xsh: before 9t 7p 2u 0d, after 9t 7p 2u 0d, ratchet lost 0
+  tests/xsh/run.xsh: before 58t 0p 58u 0d, after 58t 0p 58u 0d, ratchet lost 0
+  tests/xsh/runtime-type-contracts.xsh: before 8t 8p 0u 0d, after 8t 8p 0u 0d, ratchet lost 0
+  tests/xsh/schema-validation-boundaries.xsh: before 8t 0p 8u 0d, after 8t 0p 8u 0d, ratchet lost 0
+  tests/xsh/stdlib/auth.xsh: before 3t 0p 3u 0d, after 3t 0p 3u 0d, ratchet lost 0
+  tests/xsh/stdlib/cross_program_callbacks.xsh: before 7t 0p 7u 0d, after 7t 0p 7u 0d, ratchet lost 0
+  tests/xsh/stdlib/cross_program_error_callbacks.xsh: before 6t 0p 6u 0d, after 6t 0p 6u 0d, ratchet lost 0
+  tests/xsh/stdlib/embedded_sealing.xsh: before 10t 4p 5u 0d, after 10t 4p 5u 0d, ratchet lost 0
+  tests/xsh/stdlib/module.xsh: before 84t 0p 84u 0d, after 84t 0p 84u 0d, ratchet lost 0
+  tests/xsh/stdlib/module_schema_procedures.xsh: before 2t 0p 2u 0d, after 2t 0p 2u 0d, ratchet lost 0
+  tests/xsh/stdlib/process_script_path.xsh: before 3t 1p 2u 0d, after 3t 1p 2u 0d, ratchet lost 0
+  tests/xsh/system-report-collect.xsh: before 7t 0p 7u 0d, after 7t 0p 7u 0d, ratchet lost 0
+  tests/xsh/system-report.xsh: before 133t 0p 133u 0d, after 133t 0p 133u 0d, ratchet lost 0
+  tests/xsh/tooling-check.xsh: before 55t 0p 55u 0d, after 55t 0p 55u 0d, ratchet lost 0
+  tests/xsh/tooling-test.xsh: before 19t 0p 19u 0d, after 19t 0p 19u 0d, ratchet lost 0
+  tests/xsh/tooling-trace.xsh: before 16t 0p 16u 0d, after 16t 0p 16u 0d, ratchet lost 0
+  tests/xsh/typed-callables.xsh: before 56t 0p 56u 0d, after 56t 0p 56u 0d, ratchet lost 0
+  tests/xsh/wire-enums.xsh: before 11t 3p 8u 0d, after 11t 3p 8u 0d, ratchet lost 0
+  tests/xsh/without.xsh: before 11t 8p 3u 0d, after 11t 8p 3u 0d, ratchet lost 0
+  tests/xsh/statement-value-contracts.xsh (uses run options): 28 of 28 passed, 0 lost.
+  There is no tests/xsh/module-contracts.xsh at the target. The module.load files above come from rg "module.load" in the Rust tests/xsh.
+
+PROCESS NOTE
+By mistake, one paired-runner call got an empty --case list and so ran the whole selection once (about 4.5 minutes, at 14:43). Result: 4618 of 4619 matched. The one differ was local/bpoz105-tar-list-compressed: the archive bytes differed in the effects digest, which is time-dependent under load. Rerun alone, it matched. No other heavy job ran at the same time. passing.txt and frontier.tsv were not touched.
+
+LEFT OPEN (not fixed; outside these tickets or a different construct)
+1. Statement-form `run.stream --text --accept echo hi` (run.X as a statement): zxsh refuses "`run` forms" in parseCommand before reaching the options. Rust gives the parse error. The expression forms (let x = run.stream ...) match. Owner: statement run forms, not ticketed.
+2. `run.lines` (not a run form): Rust gives parse.unknown-run-form; zxsh refuses `run`. Unknown run form names, not ticketed.
+3. Pre-existing value refusals stay. These are values zxsh does not parse, not options written without `=`:
+   - `run --accept=` at the end of the line: Rust gives parse.expected-expression plus expected-command-arg.
+   - `--accept=$x`: Rust gives parse.expected-expression for the `$name` form.
+   - `--timeout=1s-x`: Rust gives argv -x.
+   zxsh gives zxsh.unsupported "this `--NAME` value" for all three.
+4. Double malformations where Rust's command-arg expression parser goes further: `run --accept --accept true` (Rust parses --accept as a double negation) and `run --accept\` followed by a continuation line (Rust reports lex.unexpected-character first). zxsh reports the expected-token error, then a different follow-on.
+5. Rust reports check.orphan-doc-comment, "doc comments must immediately precede an export or appear as the module ##! doc", for loaded and imported modules alike. A loaded module with `## F.`, a blank line, then the export fails in Rust with that message. zxsh reports "exported declarations require preceding ## doc comments" instead. zxsh has no orphan-doc rule for any module. Not ticketed: please file it.
+
+ACCEPTANCE: met

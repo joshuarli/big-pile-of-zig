@@ -1,0 +1,4 @@
+err[zxsh.unsupported]: iterating this value is not supported by zxsh yet
+  /Users/josh/repos/laputa-systems/xsh/core/lib/gnu.xsh:38:21
+          for byte in suffix {
+                      ^^^^^^ unsupported

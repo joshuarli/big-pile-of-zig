@@ -1,0 +1,85 @@
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/nc.xsh:490:27
+      if let Err(failure) = linux.setsockopt_int(fd, c.SOL_SOCKET, c.SO_DEBUG, 1) {
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/nc.xsh:495:27
+      if let Err(failure) = linux.setsockopt_int(fd, c.SOL_SOCKET, c.SO_BROADCAST, 1) {
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/nc.xsh:500:27
+      if let Err(failure) = linux.setsockopt_int(fd, c.SOL_SOCKET, c.SO_RCVBUF, size) {
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/nc.xsh:505:27
+      if let Err(failure) = linux.setsockopt_int(fd, c.SOL_SOCKET, c.SO_SNDBUF, size) {
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/nc.xsh:512:27
+      if let Err(failure) = linux.setsockopt_int(fd, level, option, tos) {
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/nc.xsh:519:27
+      if let Err(failure) = linux.setsockopt_int(fd, level, option, ttl) {
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/nc.xsh:527:27
+      if let Err(failure) = linux.setsockopt_int(fd, level, option, floor) {
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/nc.xsh:550:25
+    if let Err(failure) = linux.setsockopt_int(fd, c.SOL_SOCKET, c.SO_REUSEADDR, 1) {
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.set_socket_timeout` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/nc.xsh:564:3
+    linux.set_socket_timeout(fd, c.SO_SNDTIMEO, if opts.timeout == 0 { 1 } else { opts.timeout })
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.set_socket_timeout` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/nc.xsh:566:3
+    linux.set_socket_timeout(fd, c.SO_SNDTIMEO, 0)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.getpeername` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/nc.xsh:841:20
+          let peer = linux.getpeername(fd) ?? {address: host, family: "", port: port, raw: b"", scope_id: 0}
+                     ^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/nc.xsh:902:13
+      attempt(linux.setsockopt_int(fd, c.SOL_SOCKET, c.SO_REUSEADDR, 1))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/nc.xsh:903:13
+      attempt(linux.setsockopt_int(fd, c.SOL_SOCKET, c.SO_REUSEPORT, 1))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.recvfrom` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/nc.xsh:931:19
+        let first = linux.recvfrom(fd, 1, c.MSG_PEEK) ?? {address: bound, control: [], data: b"", flags: 0, rights_closed: 0, size: 0}
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `??` on an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/nc.xsh:931:19
+        let first = linux.recvfrom(fd, 1, c.MSG_PEEK) ?? {address: bound, control: [], data: b"", flags: 0, rights_closed: 0, size: 0}
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/nc.xsh:931:82
+        let first = linux.recvfrom(fd, 1, c.MSG_PEEK) ?? {address: bound, control: [], data: b"", flags: 0, rights_closed: 0, size: 0}
+                                                                                   ^^ no unique concrete type or input relationship is established for this initializer
+
+err[zxsh.unsupported]: `linux.recvfrom` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/nc.xsh:989:19
+        let first = linux.recvfrom(fd, 1, c.MSG_PEEK)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.05s (thread time by stage: discover 0.00s, load 0.00s, check 0.05s)

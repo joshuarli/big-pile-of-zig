@@ -1,0 +1,61 @@
+tests/xsh/full-inference-callables.xsh::test_full_inference_imported_generic_alias_instantiates_int_str_bool ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_imported_generic_alias_survives_constant_field_get_and_index ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_imported_alias_flows_through_proc_result_and_producer ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_generic_callable_storage_accepts_a_typed_instance ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_inferred_alias_preserves_labels_rest_and_captures ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_conditional_callable_selection_preserves_one_contract ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_unannotated_conditional_selection_infers_one_callable ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_callable_values_in_records_keep_the_outer_scheme ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_generic_bodies_compose_rows_results_optionals_and_loops ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_generic_body_reads_a_named_constant_at_independent_types ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_operator_relationships_reuse_per_instantiation ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_operator_relationship_rejects_an_unsupported_instance ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_private_generic_calls_infer_independent_instances ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_private_module_callables_remain_inaccessible ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_dynamic_callable_does_not_gain_a_signature ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_callback_effects_flow_through_lazy_producers ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_explicit_effect_bound_rejects_callback_laundering ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_unannotated_callback_parameter_is_monomorphic_across_calls ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_sealed_binary_arithmetic_instantiates_independent_domains ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_sealed_binary_arithmetic_rejects_an_unsupported_tuple ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_sealed_binary_arithmetic_preserves_dimensions_and_collections ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_wrapper_fallback_distinguishes_optional_results_from_result_failures ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_wrapper_fields_preserve_null_and_optional_field_idempotence ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_wrapper_fields_preserve_result_propagation_and_caught_errors ... FAILED
+err[zxsh.unsupported]: guarded access on an inferred value is not supported by zxsh yet
+  /tmp/xsh-test-89620-1796419105865198000-23-test_full_inference_wrapper_fields_preserve_result_propagation_and_caught_errors/script.xsh-1:3:35
+  pure captured_name(value) { try { value?.name } }
+                                    ^^^^^^^^^^^ unsupported
+tests/xsh/full-inference-callables.xsh::test_full_inference_wrapper_fields_reject_a_second_optional_hop ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_wrapper_handlers_preserve_named_and_implicit_errors ... FAILED
+err[zxsh.unsupported]: an error fallback block on an inferred value is not supported by zxsh yet
+  /tmp/xsh-test-89620-1796419105865198000-25-test_full_inference_wrapper_handlers_preserve_named_and_implicit_errors/script.xsh-1:1:31
+  pure handled(value, backup) { value ?? { |error| backup } }
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `??` on an inferred type is not supported by zxsh yet
+  /tmp/xsh-test-89620-1796419105865198000-25-test_full_inference_wrapper_handlers_preserve_named_and_implicit_errors/script.xsh-1:1:31
+  pure handled(value, backup) { value ?? { |error| backup } }
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an error fallback block on an inferred value is not supported by zxsh yet
+  /tmp/xsh-test-89620-1796419105865198000-25-test_full_inference_wrapper_handlers_preserve_named_and_implicit_errors/script.xsh-1:3:20
+  pure item(value) { value ?? { . } }
+                     ^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `??` on an inferred type is not supported by zxsh yet
+  /tmp/xsh-test-89620-1796419105865198000-25-test_full_inference_wrapper_handlers_preserve_named_and_implicit_errors/script.xsh-1:3:20
+  pure item(value) { value ?? { . } }
+                     ^^^^^^^^^^^^^^ unsupported
+tests/xsh/full-inference-callables.xsh::test_full_inference_dynamic_return_cleanup_with_monomorphic_capture ... FAILED
+err[zxsh.unsupported]: `errdefer` is not supported by zxsh yet
+  /tmp/xsh-test-89620-1796419105865198000-26-test_full_inference_dynamic_return_cleanup_with_monomorphic_capture/script.xsh-1:5:3
+    errdefer { errors += 1 }
+    ^^^^^^^^ unsupported
+tests/xsh/full-inference-callables.xsh::test_full_inference_ordering_retains_its_domain_for_quantified_operands ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_ordering_rejects_operands_outside_its_domain ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_negation_instantiates_independent_numeric_domains ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_negation_rejects_operands_outside_its_domain ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_statement_call_classifies_the_instantiated_result ... ok
+tests/xsh/full-inference-callables.xsh::test_full_inference_empty_pure_body_is_a_generic_unit_function ... ok
+test result: FAILED. 30 passed; 3 failed; 0 skipped

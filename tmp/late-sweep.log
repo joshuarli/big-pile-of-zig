@@ -1,0 +1,66 @@
+    Finished `verification` profile [optimized] target(s) in 0.32s
+unmeasured tests/fixtures/runtime/exported-effect-union.xsh: imports a module its Rust test writes in memory
+unmeasured tests/fixtures/runtime/guarded-correspondence.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+unmeasured tests/fixtures/runtime/guarded-requirements-forwarding.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+unmeasured tests/fixtures/runtime/guarded-requirements-local-forwarding.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+unmeasured tests/fixtures/runtime/guarded-requirements-preload.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+unmeasured tests/fixtures/runtime/guarded-requirements-render.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+FAIL tests/fixtures/runtime/guarded-requirements-declarations.xsh
+  termination exit 0 != exit 2
+  stderr differs:
+  --- reference
+  --- candidate
+  err[check.effect-violation]: effect `env` required by `guarded_known_target` is not in caller's declared effects
+    guarded-requirements-declarations.xsh:17:3
+      guarded_known_target(null, 0)
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ effect `env` required by `guarded_known_target` is not in caller's declared effects
+  note: call chain: guarded_known_absence -> guarded_known_target -> guarded_known_observe
+  
+  err[check.effect-violation]: effect `error` required by `guarded_known_target` is not in caller's declared effects
+    guarded-requirements-declarations.xsh:17:3
+      guarded_known_target(null, 0)
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ effect `error` required by `guarded_known_target` is not in caller's declared effects
+  note: call chain: guarded_known_absence -> guarded_known_target
+  
+FAIL tests/xsh/schema-validation-boundaries.xsh
+  termination exit 0 != exit 2
+  stderr differs:
+  --- reference
+  --- candidate
+  err[parse.expected-token]: expected `]`
+    schema-validation-boundaries.xsh:82:39
+      let sections = table.require(Map[Str, Any])?
+                                          ^ expected `]`
+  
+  err[parse.expected-token]: expected `]`
+    schema-validation-boundaries.xsh:86:36
+      let typed = table.require(Map[Str, TableSection])?
+                                       ^ expected `]`
+  
+  err[parse.expected-token]: expected `]`
+    schema-validation-boundaries.xsh:89:38
+      let counts = object.require(Map[Str, Int])?
+                                         ^ expected `]`
+  
+  err[parse.expected-token]: expected `]`
+    schema-validation-boundaries.xsh:92:32
+      assert nested.require(Map[Str, Map[Str, Int]])?.get("outer")?.get("inner")? == 1
+                                   ^ expected `]`
+  
+  err[parse.expected-token]: expected `]`
+    schema-validation-boundaries.xsh:109:37
+      assert wrong_value.require(Map[Str, Int]) is Err(_)
+                                        ^ expected `]`
+  
+  err[parse.expected-token]: expected `]`
+    schema-validation-boundaries.xsh:111:37
+      assert not_a_table.require(Map[Str, Any]) is Err(_)
+                                        ^ expected `]`
+  
+  err[parse.expected-token]: expected `]`
+    schema-validation-boundaries.xsh:113:32
+      assert object.require(Map[Int, Int]) is Err(_)
+                                   ^ expected `]`
+  
+zxsh-parity: sweep of 1565 XSH files at 389b6ab570f1ac8dd39645d4c909af0413895908: 137 executed and matched, 51 rejected as the reference rejects them, 188 native test files matched as scripts (no test body runs), 1181 refused as unsupported, 2 divergent, 0 invalid, 6 unmeasured
+zxsh-parity: qualifying run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261203T235031Z-sweep-45406.json

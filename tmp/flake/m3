@@ -1,0 +1,7 @@
+chore(todo): file the tee flake and as-conversion false rejections
+
+BPOZ-314 records the unreproduced test-uu-tee native flake that failed
+one z5-small batch gate run; BPOZ-315 records the two checker false
+rejections the lane's atomically support exposed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

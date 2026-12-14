@@ -1,0 +1,7 @@
+Integrated: spike/ownership fast-forwarded to 150d7ad after the parent reran air (385) and score (34) suites and reviewed the diff.
+
+Retry the stopped slice with the approach you named, at higher effort: a reusable summary for the repeated btree insertion path (put/refit) that preserves the required argument facts, so the 40- and 1000-key variants finish within the existing visit budget with the freed-pointer controls intact. Do not raise the budget, add a named-API branch or corpus permission, or widen trust to get there. If it lands, continue with the ArrayList growth invariant (retained pointers still invalidated) and then body-derived intern allocation and table effects, one verified slice per commit, pushing spike/o7a-baseline after each. The two-attempt stop rule applies per slice.
+
+Independent client: the parent has commissioned it separately on branch spike/o7-independent-client from an author who cannot see the checker. Do not read that branch or tailor anything to it; the parent will add it to a new inventory version when it is ready and ask you to run it unchanged.
+
+Same host rules (Mac: at most 2 processes, ZXSH gate running; heavy work on Lisa). Report as before and end with ACCEPTANCE for O7b.

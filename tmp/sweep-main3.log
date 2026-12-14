@@ -1,0 +1,64 @@
+unmeasured tests/fixtures/runtime/exported-effect-union.xsh: imports a module its Rust test writes in memory
+unmeasured tests/fixtures/runtime/guarded-correspondence.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+unmeasured tests/fixtures/runtime/guarded-requirements-forwarding.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+unmeasured tests/fixtures/runtime/guarded-requirements-local-forwarding.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+unmeasured tests/fixtures/runtime/guarded-requirements-preload.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+unmeasured tests/fixtures/runtime/guarded-requirements-render.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+FAIL check core/nsenter.xsh
+  termination exit 0 != exit 2
+  stderr differs:
+  --- reference
+  xsht check: 1 file in _s (thread time by stage: discover _s, load _s, check _s, lower _s)
+  --- candidate
+  err[check.field-access]: field access requires a record-like value
+    <cwd>/core/nsenter.xsh:242:10
+          if status.kind == "exec" {
+             ^^^^^^^^^^^ field access requires a record-like value
+  xsht check: 1 file in _s (thread time by stage: discover _s, load _s, check _s)
+  
+FAIL check core/stat.xsh
+  termination exit 0 != exit 2
+  stderr differs:
+  --- reference
+  xsht check: 1 file in _s (thread time by stage: discover _s, load _s, check _s, lower _s)
+  --- candidate
+  err[check.type-mismatch]: type mismatch
+    <cwd>/core/stat.xsh:136:82
+          found = if index + 1 < argv.len() { {index: index + 1, offset: 0} } else { null }
+                                                                                     ^^^^ expected Record, found Null
+  
+  err[check.type-mismatch]: type mismatch
+    <cwd>/core/stat.xsh:154:86
+              found = if index + 1 < argv.len() { {index: index + 1, offset: 0} } else { null }
+                                                                                         ^^^^ expected Record, found Null
+  
+  err[check.type-mismatch]: inferred types disagree
+    <cwd>/core/stat.xsh:646:24
+            let selected = if format != "" or printf != null { render_fs_format(fmt, target, item_bytes) } else {
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Str?, found Null
+            let selected = if format != "" or printf != null { render_fs_format(fmt, target, item_bytes) } else {
+                           -------------------------------------------------------------------------------------- type inference started here
+            let selected = if format != "" or printf != null { render_fs_format(fmt, target, item_bytes) } else {
+                           -------------------------------------------------------------------------------------- type established here
+  
+  err[check.local-inference]: local type needs an annotation
+    <cwd>/core/stat.xsh:647:321
+    …k_size} {stats.fragment_size} {stats.blocks} {stats.blocks_free} {stats.blocks_available} {stats.files} {stats.files_free}")]), invalid: null, warnings: []}
+                                                                                                                                                              ^^ no unique concrete type or input relationship is established for this initializer
+  xsht check: 1 file in _s (thread time by stage: discover _s, load _s, check _s)
+  
+FAIL check core/unshare.xsh
+  termination exit 0 != exit 2
+  stderr differs:
+  --- reference
+  xsht check: 1 file in _s (thread time by stage: discover _s, load _s, check _s, lower _s)
+  --- candidate
+  err[check.field-access]: field access requires a record-like value
+    <cwd>/core/unshare.xsh:171:10
+          if status.kind == "exec" {
+             ^^^^^^^^^^^ field access requires a record-like value
+  xsht check: 1 file in _s (thread time by stage: discover _s, load _s, check _s)
+  
+zxsh-parity: sweep of 1569 XSH files at 2c92eebef38921a7177569b86d12e3c5a4bd7936: 308 executed and matched, 93 rejected as the reference rejects them, 741 native test files matched as scripts (no test body runs), 421 refused as unsupported, 3 divergent, 0 invalid, 6 unmeasured; of 387 core commands and libraries, 154 check as the reference checks them and 230 are refused as unsupported
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261206T203341Z-sweep-44652.json
+exit=1

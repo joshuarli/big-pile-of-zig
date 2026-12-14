@@ -1,0 +1,25 @@
+err[check.stream-item]: this block discards its parameter with `_`; name it instead of using `.`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_dns.xsh:121:48
+    let parsed = json.decode(text) ?? { |_| fail .Invalid("not json") }
+                                                 ^ this block discards its parameter with `_`; name it instead of using `.`
+
+err[check.stream-item]: this block discards its parameter with `_`; name it instead of using `.`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_dns.xsh:122:61
+    let item = parsed.require(ContributionJson) ?? { |_| fail .Invalid("schema") }
+                                                              ^ this block discards its parameter with `_`; name it instead of using `.`
+
+err[check.stream-item]: this block discards its parameter with `_`; name it instead of using `.`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_dns.xsh:124:70
+    let rebuilt = json.encode(ContributionJson(...item)) ?? { |_| fail .Invalid("schema") }
+                                                                       ^ this block discards its parameter with `_`; name it instead of using `.`
+
+err[check.stream-item]: this block discards its parameter with `_`; name it instead of using `.`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_dns.xsh:125:52
+    let received = json.encode(parsed) ?? { |_| fail .Invalid("schema") }
+                                                     ^ this block discards its parameter with `_`; name it instead of using `.`
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_wire.xsh:410:5
+      merged[index] = {code: existing.code, data: bytes.concat([existing.data, instance.data]), parts: existing.parts + 1}
+      ^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.00s, check 0.03s)

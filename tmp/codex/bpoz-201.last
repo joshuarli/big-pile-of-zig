@@ -1,0 +1,61 @@
+Pushed `campaign/bpoz-201` at `db650f7afa2a2993e530f9541b49f256b7f95df7`. Causes 29, 31, 37, and 41 from `e782212e` are fixed. All 24 focused cases matched Rust XSH `2c92eebef` with exact diagnostics, and all four assigned unchanged native tests reported `ok`.
+
+**Commits**
+
+- `a4246510` Preserve evaluation in ordering-chain hints.
+- `453ca09a` Preserve grouped pipeline iteration and cleanup order.
+- `00791405` Reject keyword labels as implicit bindings.
+- `c0739da0` Preserve comprehension grouping diagnostics.
+- `db650f7a` Select target variants at generic applications.
+
+**Proof commands**
+
+```zsh
+export TMPDIR="$PWD/.work/tmp" ZIG_LOCAL_CACHE_DIR=/Users/josh/repos/big-pile-of-zig/.zig-cache
+export PATH="/Users/josh/.local/bin:$PATH"
+oracle=/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh
+
+(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-201-build)
+
+args=()
+while read -r case_id remainder; do
+  args+=(--case "$case_id")
+done < <(rg '^local/bpoz201-' apps/zxsh/parity/selection.tsv)
+python3 -I scripts/zxsh-parity.py --reference "$oracle" \
+  --candidate .work/bpoz-201-build/bin/zxsh --diagnostics exact "${args[@]}"
+
+for file_name in parser-diagnostics stage-functions target-typed-variants; do
+  python3 -I scripts/zxsh-parity.py --reference "$oracle" \
+    --native .work/bpoz-201-build/bin/zxsht --native-only "tests/xsh/$file_name.xsh"
+done
+
+python3 -I scripts/zxsh-parity.py --reference "$oracle" --self-test
+./zig build check lint
+(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-201-build --summary all)
+standards select --base e782212e
+git diff --check e782212e
+git push -u origin campaign/bpoz-201
+```
+
+| Check | Exit | Decisive output |
+|---|---:|---|
+| App build | 0 | Produced `zxsh` and `zxsht` |
+| Exact parity | 0 | `24 of 24 case(s) matched; 0 differ, 0 invalid` |
+| `parser-diagnostics.xsh` | 1 | 7 passed, 15 unsupported, 12 differ. Both assigned tests passed. |
+| `stage-functions.xsh` | 1 | 4 passed, 9 unsupported, 2 differ. The assigned pull-order test passed. |
+| `target-typed-variants.xsh` | 1 | 4 passed, 11 unsupported, 1 differ. The assigned generic-family test and cause 40 both passed. |
+| Runner controls | 0 | `all 73 controls produced their expected verdicts` |
+| Check and lint | 0 | `check: static gate passed` |
+| App tests | 0 | `10/10 steps succeeded; 471/471 tests passed` |
+| Standards and diff checks | 0 | Reviewed the selected `error-model` and `zig` standards. Clean diff check. |
+| Push | 0 | `HEAD` and `origin/campaign/bpoz-201` both resolve to `db650f7a`. |
+
+**Open work**
+
+- `parser-diagnostics.xsh` still reports lexer and expression causes 24, 25, 27, 28, 34, and 47 (BPOZ-196), declaration and binding causes 26, 30, 32, 33, and 48 (BPOZ-197), and fixture staging cause 46 (BPOZ-202).
+- `stage-functions.xsh` still reports the callback fix hint in cause 36 (BPOZ-198) and observer verification in cause 38. An ungrouped named callback before a single loop brace also still differs (`parse.expected-token` in Rust, `zxsh.unsupported` in zxsh).
+- `target-typed-variants.xsh` still reports the unqualified match arm in cause 42 (BPOZ-197).
+
+The final commit uses `Refs BPOZ-201` because the tracker describes runtime causes 12, 15, 23, and 38. The integrator retains the full parity gate and ratchet update. The initial baseline command invoked the runner’s cached Cargo verification build. The Rust source tree stayed clean, and subsequent runs used the supplied binary explicitly.
+
+ACCEPTANCE: met

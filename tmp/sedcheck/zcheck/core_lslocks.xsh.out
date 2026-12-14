@@ -1,0 +1,60 @@
+err[parse.module-load]: failed to load module
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lslocks.xsh:2:1
+  use lib.locks
+  ^^^^^^^^^^^^^ `core/lib/locks.xsh` has parse errors
+
+err[parse.module-load]: failed to load module
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/locks.xsh:6:1
+  use smart_json as smart
+  ^^^^^^^^^^^^^^^^^^^^^^^ `core/lib/smart_json.xsh` has parse errors
+
+err[zxsh.unsupported]: `match` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/locks.xsh:1043:3
+    match value {
+    ^^^^^ unsupported
+
+err[zxsh.unsupported]: `match` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/smart_json.xsh:43:3
+    match value {
+    ^^^^^ unsupported
+
+err[zxsh.unsupported]: `match` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/smart_json.xsh:55:3
+    match value {
+    ^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/locks.xsh:942:7
+        widths[path_column] = if excess >= widths[path_column] - minimum { minimum } else { widths[path_column] - excess }
+        ^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/locks.xsh:954:11
+            widths[index] += 1
+            ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/locks.xsh:1149:7
+        rendered_lock.command = marker
+        ^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/locks.xsh:1156:9
+          rendered_lock.holders[holder_index] = marker
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/locks.xsh:1260:9
+          argv[index] = filter_byte_text(original)
+          ^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/locks.xsh:1262:9
+          argv[index] = "--filter=" + filter_byte_text(original[9..])
+          ^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/locks.xsh:1264:9
+          argv[index] = "-Q" + filter_byte_text(original[2..])
+          ^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.07s (thread time by stage: discover 0.00s, load 0.00s, check 0.06s)

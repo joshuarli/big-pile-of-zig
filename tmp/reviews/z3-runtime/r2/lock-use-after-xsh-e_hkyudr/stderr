@@ -1,0 +1,6 @@
+err[check.use-after-release]: `lock` is used after it was released
+  probe.xsh:3:7
+  fs.unlock(lock)?
+  ---------------- resource released here
+  print $lock.path
+        ^^^^^ released local used here

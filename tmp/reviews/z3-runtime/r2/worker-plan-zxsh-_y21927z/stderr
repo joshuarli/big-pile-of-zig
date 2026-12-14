@@ -1,0 +1,4 @@
+err[zxsh.unsupported]: external effects or nested workers in a multi-worker par-map callback are not supported by zxsh yet
+  probe.xsh:2:3
+    [1, 2] |> par-map(jobs: 2) { |n|
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported

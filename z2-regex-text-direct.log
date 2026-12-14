@@ -1,0 +1,14 @@
+tests/xsh/stdlib/text.xsh::test_text_fields_replacement_and_counts ... ok
+tests/xsh/stdlib/text.xsh::test_text_replace_preserves_noops_and_applies_unicode_matches ... ok
+tests/xsh/stdlib/text.xsh::test_text_fields_rows_aggregate_through_index_try_and_map_updates ... ok
+tests/xsh/stdlib/text.xsh::test_text_fields_outlive_their_source_and_share_no_state ... ok
+tests/xsh/stdlib/text.xsh::test_map_index_assignment_keeps_value_semantics_and_key_checks ... ok
+tests/xsh/stdlib/text.xsh::test_text_wrap_fills_lines_and_cuts_overlong_words ... ok
+tests/xsh/stdlib/text.xsh::test_text_wrap_short_unicode_lines_keep_normalization_and_trailing_line ... ok
+tests/xsh/stdlib/text.xsh::test_text_fields_selects_runs_or_literal_delimiters ... ok
+tests/xsh/stdlib/text.xsh::test_text_wrap_rejects_a_non_positive_width ... ok
+tests/xsh/stdlib/text.xsh::test_text_number_conversion_rounding_and_errors ... ok
+tests/xsh/stdlib/text.xsh::test_float_atan2_preserves_coordinate_order ... ok
+tests/xsh/stdlib/text.xsh::test_text_case_concat_and_join_keep_unicode_and_empty_edges ... ok
+tests/xsh/stdlib/text.xsh::test_text_line_pipeline_matches_crlf_unicode_and_optional_captures ... ok
+test result: ok. 13 passed; 0 failed; 0 skipped

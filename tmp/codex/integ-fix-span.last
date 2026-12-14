@@ -1,0 +1,32 @@
+**Goal** Match Rust XSH `2c92eebef` for chained propagation and error payload locations.
+
+**Done** Fast-forwarded to `ab3a9381fd493d1cfd907b7edea73a2b46284e70` and pushed `e4cd4ae0ffe4e3ae23cf70b6aac65cf19825ef8a` to `origin/campaign/integ-fix-span`. The remote head matches and the worktree is clean.
+
+Rust parses `?.method()` as a guarded member call. When its receiver is a `Result`, lowering uses the operand’s span for propagation. Plain `?` and the special `?.require(...)` form include the question mark. Both BPOZ-173 traces now match Rust at `2:8–2:25` for timeout and `2:8–2:28` for redirection. The `env.get` repro’s runtime header points at the producer at `2:11`. The invalid `x?.abs()` probe still exits 2 with `zxsh.unsupported`.
+
+**Proof**
+
+```zsh
+export PATH="$HOME/.local/bin:$PATH"
+export TMPDIR="$PWD/.work/tmp"
+export ZIG_LOCAL_CACHE_DIR=/Users/josh/repos/big-pile-of-zig/.zig-cache
+export XSH_SPAN_REFERENCE=/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh
+case_args=()
+while IFS=$'\t' read -r case_id rest; do case_args+=(--case "$case_id"); done \
+  < <(rg '^local/(error-call-span|bpoz(119|173|179|181))-' apps/zxsh/parity/selection.tsv)
+```
+
+| Command | Exit | Decisive output |
+|---|---:|---|
+| `(cd apps/zxsh && ../../zig build --prefix ../../.work/integ-fix-span-build)` | 0 | App build succeeded |
+| `python3 -I scripts/zxsh-parity.py --reference "$XSH_SPAN_REFERENCE" --candidate .work/integ-fix-span-build/bin/zxsh "${case_args[@]}"` | 0 | `117 of 117 case(s) matched; 0 differ, 0 invalid` |
+| `(cd apps/zxsh && ../../zig build test --prefix ../../.work/integ-fix-span-build --summary all)` | 0 | `10/10 steps succeeded; 472/472 tests passed` |
+| `./zig build check lint` | 0 | `check: static gate passed` |
+| `standards select --base ab3a9381fd493d1cfd907b7edea73a2b46284e70` | 0 | Selected `error-model` and `zig`, reviewed directly |
+| `git push -u origin campaign/integ-fix-span` | 0 | `c1eaf085..e4cd4ae0` pushed |
+
+**Next** The full gate and ratchet regeneration remain with the integration batch.
+
+**Needs you** Nothing.
+
+ACCEPTANCE: met

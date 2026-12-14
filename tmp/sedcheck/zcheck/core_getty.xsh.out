@@ -1,0 +1,49 @@
+err[zxsh.unsupported]: `applet.test_host` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/auth.xsh:129:19
+    Ok(account_file(applet.test_host(), env.get_or("XSH_PASSWD_FILE", "")?, p"/etc/passwd"))
+                    ^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `applet.test_host` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/auth.xsh:134:19
+    Ok(account_file(applet.test_host(), env.get_or("XSH_SHADOW_FILE", "")?, p"/etc/shadow"))
+                    ^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `applet.test_host` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/auth.xsh:139:19
+    Ok(account_file(applet.test_host(), env.get_or("XSH_NOLOGIN_FILE", "")?, p"/etc/nologin.txt"))
+                    ^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `applet.test_host` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/auth.xsh:144:23
+    return false unless applet.test_host()
+                        ^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.read_secret` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/auth.xsh:280:18
+    let password = tui.read_secret("Password: ")?
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `applet.verify_password` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/auth.xsh:281:20
+    return true when applet.verify_password(password, credential.password)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.type-mismatch]: inferred types disagree
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/getty.xsh:85:63
+  proc configure_serial(options: GettyOptions) [process, error] {
+                                                                ^ expected Result[<type needs an annotation>, auth.AuthError], found Unit
+  proc configure_serial(options: GettyOptions) [process, error] {
+                                                                - type inference started here
+  proc configure_serial(options: GettyOptions) [process, error] {
+                                                                - type established here
+
+err[zxsh.unsupported]: a record of a different shape here is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/getty.xsh:126:56
+    let env_record = if options.term == "" { {} } else { {TERM: options.term} }
+                                                         ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.read_secret` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/getty.xsh:149:16
+      username = tui.read_secret("login: ")?
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)

@@ -1,0 +1,7 @@
+chore(zxsh): park unfinished z5-tls work
+
+Campaign winddown stopped this lane mid-attempt. It holds partial TLS 1.2 negotiation, non-CA anchor, trust-policy and gzip-length changes (BPOZ-266, BPOZ-277). None of it
+passed the lane checks; resume from here, rerun the lane checks and
+review the diff before integrating.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

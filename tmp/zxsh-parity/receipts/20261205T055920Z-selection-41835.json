@@ -1,0 +1,66 @@
+{
+ "run": "20261205T055920Z-selection-41835",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "f37ac42f08365ea2d2c633869fb2aed49e1a5a9c",
+  "dirty": true
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "e87f4d5f4f07cbbb906c904b6d702b69edea1814048c6f7efe47978e26b76874 restricted to local/pure-nominal-completions,local/pure-nominal-completions-generic-constant,local/pure-nominal-completions-generic-field-limit,local/pure-nominal-completions-generic-limit,local/pure-nominal-completions-generic-list-limit,local/pure-nominal-completions-prior-check,local/pure-string-completions-generic-limit",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/z2-collection-build/bin/zxsh",
+  "sha256": "f199f4c972473d443c45729a56f343cf828d509efe91908fb401d64f2d383fbd"
+ },
+ "counts": {
+  "match": 7,
+  "differ": 0,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/pure-nominal-completions",
+   "verdict": "match"
+  },
+  {
+   "id": "local/pure-nominal-completions-generic-limit",
+   "verdict": "match"
+  },
+  {
+   "id": "local/pure-nominal-completions-generic-list-limit",
+   "verdict": "match"
+  },
+  {
+   "id": "local/pure-nominal-completions-generic-field-limit",
+   "verdict": "match"
+  },
+  {
+   "id": "local/pure-nominal-completions-prior-check",
+   "verdict": "match"
+  },
+  {
+   "id": "local/pure-nominal-completions-generic-constant",
+   "verdict": "match"
+  },
+  {
+   "id": "local/pure-string-completions-generic-limit",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-05T05:59:24.712533+00:00"
+}

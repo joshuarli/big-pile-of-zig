@@ -1,0 +1,65 @@
+err[zxsh.unsupported]: `linux.privileges` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/setpriv.xsh:105:9
+    match linux.privileges() {
+          ^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/setpriv.xsh:273:18
+    let distinct = collect { for option in matches { yield canonical(option) } }.to_set().to_list()
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.drop_bounding_capability` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/setpriv.xsh:476:29
+        if let Err(failure) = linux.drop_bounding_capability(cap) { die_with("apply bounding set", failure) }
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.set_capabilities` with named arguments is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/setpriv.xsh:484:17
+    let applied = linux.set_capabilities(effective: state.effective, permitted: state.permitted, inheritable: target)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.set_ambient_capability` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/setpriv.xsh:493:29
+        if let Err(failure) = linux.set_ambient_capability(cap, false) { die_with("apply ambient capabilities", failure) }
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.set_ambient_capability` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/setpriv.xsh:499:29
+        if let Err(failure) = linux.set_ambient_capability(cap, true) {
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.set_securebits` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/setpriv.xsh:517:25
+    if let Err(failure) = linux.set_securebits(flags) { die_with("set process securebits failed", failure) }
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `unix.exec` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/setpriv.xsh:640:91
+    let replaced = if let variables = environment { unix.exec_env(plan, variables) } else { unix.exec(plan) }
+                                                                                            ^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.set_no_new_privs` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/setpriv.xsh:665:27
+      if let Err(failure) = linux.set_no_new_privs() { die_with("disallow granting new privileges failed", failure) }
+                            ^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.set_keep_capabilities` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/setpriv.xsh:672:27
+      if let Err(failure) = linux.set_keep_capabilities(true) { die_with("set keep capabilities failed", failure) }
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.set_parent_death_signal` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/setpriv.xsh:680:27
+      if let Err(failure) = linux.set_parent_death_signal(death_signal) { die_with("set parent death signal failed", failure) }
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.set_ptracer` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/setpriv.xsh:683:27
+      if let Err(failure) = linux.set_ptracer(pid) { die_with("set ptracer", failure) }
+                            ^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/setpriv.xsh:688:12
+    } else { null }
+             ^^^^ expected Map[Str], found Null
+xsht check: 1 file in 0.05s (thread time by stage: discover 0.00s, load 0.00s, check 0.05s)

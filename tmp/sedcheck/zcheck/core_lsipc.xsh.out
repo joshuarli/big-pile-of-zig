@@ -1,0 +1,70 @@
+err[zxsh.unsupported]: `tui.cell_width` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/ipc_report.xsh:194:18
+      if first and tui.cell_width("x" + character) == 1 { leading_zero = true }
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_width` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/ipc_report.xsh:200:3
+    tui.cell_width(measured) + extra - (if leading_zero and !measured.is_empty() { 1 } else { 0 })
+    ^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_ipc.xsh:119:80
+      guard !status.is_empty() and status[0].starts_with("QSIZE:") else { return Err(InvalidObservation.QueueStatus("invalid POSIX message queue status"))? }
+                                                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Record, found Unit
+
+err[zxsh.unsupported]: this try success type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_ipc.xsh:140:15
+          yield try { read_posix_object(kind, child.path, f"/{child.name}", bytes.concat([b"/", raw_name])) }
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this try success type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_ipc.xsh:143:15
+          yield try { read_posix_object(kind, child.path, child.name, raw_name) }
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this try success type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_ipc.xsh:146:15
+          yield try { read_posix_object(kind, child.path, child.name.byte_slice(4), raw_name[4..]) }
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a proc call in a try block is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lsipc.xsh:200:41
+    let content = if let Ok(data) = try { ipc.read_process_arguments(pid) } { data } else { b"" }
+                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a proc call in a try block is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lsipc.xsh:330:21
+    let found = try { ipc.collect_posix(family) }
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a proc call in a try block is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lsipc.xsh:438:9
+    try { ipc.read_limit_text(limit) } ?? { |failure| gnu.error(f"cannot read IPC limit: {failure.message}"); exit 1 }
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.fallback-block-result]: error fallback block requires a Result value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lsipc.xsh:438:3
+    try { ipc.read_limit_text(limit) } ?? { |failure| gnu.error(f"cannot read IPC limit: {failure.message}"); exit 1 }
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ error fallback block requires a Result value
+
+err[check.unresolved-name]: unresolved name `failure`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lsipc.xsh:438:89
+    try { ipc.read_limit_text(limit) } ?? { |failure| gnu.error(f"cannot read IPC limit: {failure.message}"); exit 1 }
+                                                                                          ^^^^^^^ unresolved name
+
+err[zxsh.unsupported]: a proc call in a try block is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lsipc.xsh:442:9
+    try { ipc.read_semaphore_limits() } ?? { |failure| gnu.error(f"cannot read IPC limit: {failure.message}"); exit 1 }
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.fallback-block-result]: error fallback block requires a Result value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lsipc.xsh:442:3
+    try { ipc.read_semaphore_limits() } ?? { |failure| gnu.error(f"cannot read IPC limit: {failure.message}"); exit 1 }
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ error fallback block requires a Result value
+
+err[check.unresolved-name]: unresolved name `failure`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lsipc.xsh:442:90
+    try { ipc.read_semaphore_limits() } ?? { |failure| gnu.error(f"cannot read IPC limit: {failure.message}"); exit 1 }
+                                                                                           ^^^^^^^ unresolved name
+xsht check: 1 file in 0.11s (thread time by stage: discover 0.00s, load 0.00s, check 0.11s)

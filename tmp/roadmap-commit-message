@@ -1,0 +1,11 @@
+docs(roadmap): record the z5-reliab integration
+
+Record the merged head's gate evidence, close out the lane in the parked
+branch list, and make z5-linux the next lane. The status also preserves
+the frontier caveat: the only mismatch was the macOS /dev/fd race already
+blocked upstream as BPOZ-311, reproduced here in both interpreters rather
+than a zxsh regression.
+
+Generated with [Devin](https://devin.ai)
+
+Co-Authored-By: Devin <158243242+devin-ai-integration[bot]@users.noreply.github.com>

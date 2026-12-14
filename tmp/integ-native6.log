@@ -1,0 +1,121 @@
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+    Finished `verification` profile [optimized] target(s) in 0.42s
+FAIL dev/tests/test-repository-contracts.xsh
+  dev/tests/test-repository-contracts.xsh::test_command_inventory_matches_sources_and_pinned_scope: differ
+  dev/tests/test-repository-contracts.xsh::test_core_kernel_state_uses_typed_domain_apis: differ
+  dev/tests/test-repository-contracts.xsh::test_core_options_do_not_gain_discard_buckets: differ
+  dev/tests/test-repository-contracts.xsh::test_native_origin_exclusions_are_exact_and_explained: differ
+  dev/tests/test-repository-contracts.xsh::test_native_origins_cover_the_frozen_behavior: differ
+FAIL showcase/tests/test-jq.xsh
+  showcase/tests/test-jq.xsh::test_jq_alt_and_try: rejected
+  showcase/tests/test-jq.xsh::test_jq_arith_stream: rejected
+  showcase/tests/test-jq.xsh::test_jq_assign: rejected
+  showcase/tests/test-jq.xsh::test_jq_bindings: rejected
+  showcase/tests/test-jq.xsh::test_jq_builtins: rejected
+  showcase/tests/test-jq.xsh::test_jq_construct: rejected
+  showcase/tests/test-jq.xsh::test_jq_defs: rejected
+  showcase/tests/test-jq.xsh::test_jq_identity: rejected
+  showcase/tests/test-jq.xsh::test_jq_number_roundtrip: rejected
+  showcase/tests/test-jq.xsh::test_jq_paths: rejected
+  showcase/tests/test-jq.xsh::test_jq_pipe_index: rejected
+  showcase/tests/test-jq.xsh::test_jq_regex: rejected
+  showcase/tests/test-jq.xsh::test_jq_rejects_misspelled_json_literals: rejected
+  showcase/tests/test-jq.xsh::test_jq_stream: rejected
+  showcase/tests/test-jq.xsh::test_jq_strings: rejected
+FAIL showcase/tests/test-release-pack.xsh
+  showcase/tests/test-release-pack.xsh::test_release_pack: rejected
+  showcase/tests/test-release-pack.xsh::test_release_pack_cleans_failed_staging: rejected
+  showcase/tests/test-release-pack.xsh::test_release_pack_refuses_existing_output: rejected
+  showcase/tests/test-release-pack.xsh::test_release_pack_rejects_output_inside_input: rejected
+FAIL showcase/tests/test-wait-for.xsh
+  showcase/tests/test-wait-for.xsh::test_wait_for_total_timeout_caps_long_poll_interval: differ
+zxsh-parity: spurious: tests/xsh/assertions.xsh::test_assertion_aliases_dynamic_boundaries_and_integer_status: zxsh [('check.ignored-result', '<test>/script.xsh-2', 2, 1)]; Rust [('check.ignored-result', '<test>/script.xsh-2', 2, 2)]
+zxsh-parity: spurious: tests/xsh/assertions.xsh::test_assertion_aliases_dynamic_boundaries_and_integer_status: zxsh [('check.redundant-parens', '<test>/script.xsh-2', 2, 1)]; Rust [('check.ignored-result', '<test>/script.xsh-2', 2, 2)]
+FAIL tests/xsh/assertions.xsh
+  tests/xsh/assertions.xsh::test_assertion_aliases_dynamic_boundaries_and_integer_status: spurious
+  tests/xsh/assertions.xsh::test_assertion_aliases_dynamic_boundaries_and_integer_status: zxsh [('check.ignored-result', '<test>/script.xsh-2', 2, 1)]; Rust [('check.ignored-result', '<test>/script.xsh-2', 2, 2)]
+  tests/xsh/assertions.xsh::test_assertion_aliases_dynamic_boundaries_and_integer_status: zxsh [('check.redundant-parens', '<test>/script.xsh-2', 2, 1)]; Rust [('check.ignored-result', '<test>/script.xsh-2', 2, 2)]
+FAIL tests/xsh/block-parameters.xsh
+  tests/xsh/block-parameters.xsh::test_empty_block_pipes_require_a_name: differ
+FAIL tests/xsh/boolean-guards.xsh
+  tests/xsh/boolean-guards.xsh::test_boolean_guard_cleanup_precedes_lexical_return: rejected
+  tests/xsh/boolean-guards.xsh::test_boolean_guard_condition_error_keeps_identity_and_skips_failure: rejected
+  tests/xsh/boolean-guards.xsh::test_boolean_guard_evaluates_once_and_refines_success: rejected
+  tests/xsh/boolean-guards.xsh::test_boolean_guard_exiting_scrutinee_match_is_not_demanded_exhaustive: rejected
+  tests/xsh/boolean-guards.xsh::test_boolean_guard_failure_branch_owns_the_error: rejected
+  tests/xsh/boolean-guards.xsh::test_boolean_guard_failure_keeps_lexical_loop_target: rejected
+  tests/xsh/boolean-guards.xsh::test_boolean_guard_failure_refinement_and_status: rejected
+  tests/xsh/boolean-guards.xsh::test_boolean_guard_false_status_uses_author_failure: rejected
+  tests/xsh/boolean-guards.xsh::test_boolean_guard_keeps_its_terminal_builder: rejected
+  tests/xsh/boolean-guards.xsh::test_boolean_guard_rejects_fallthrough_and_parameters: rejected
+  tests/xsh/boolean-guards.xsh::test_lint_flow_folds_a_literal_boolean_guard: rejected
+FAIL tests/xsh/checker-commands.xsh
+  tests/xsh/checker-commands.xsh::test_checker_rejects_command_position_contract_violations: differ
+FAIL tests/xsh/checker-results.xsh
+  tests/xsh/checker-results.xsh::test_checker_rejects_ambiguous_or_non_result_tail_values: differ
+FAIL tests/xsh/command-continuation.xsh
+  tests/xsh/command-continuation.xsh::test_continuation_outside_a_command_is_rejected: differ
+FAIL tests/xsh/exit.xsh
+  tests/xsh/exit.xsh::test_exit_status_is_checked: differ
+FAIL tests/xsh/guarded-statements.xsh
+  tests/xsh/guarded-statements.xsh::test_a_guarded_statement_with_an_ignored_value_has_no_discard_fix: differ
+  tests/xsh/guarded-statements.xsh::test_guard_else_fail_without_braces_names_the_braced_form: differ
+FAIL tests/xsh/mistakes.xsh
+  tests/xsh/mistakes.xsh::test_shell_habits_name_the_xsh_spelling: differ
+FAIL tests/xsh/operand-order-host.xsh
+  tests/xsh/operand-order-host.xsh::test_tempdir_scope_captures_output_and_tempdir_cleans_up: differ
+FAIL tests/xsh/parser-diagnostics.xsh
+  tests/xsh/parser-diagnostics.xsh::test_colon_inclusive_and_stride_slices_are_rejected: differ
+  tests/xsh/parser-diagnostics.xsh::test_command_scope_spellings_are_rejected_with_the_call_line: differ
+  tests/xsh/parser-diagnostics.xsh::test_reserved_word_where_a_name_belongs_is_named_and_a_rename_is_offered: differ
+FAIL tests/xsh/project-module-path.xsh
+  tests/xsh/project-module-path.xsh::a_malformed_project_config_stops_the_run: differ
+  tests/xsh/project-module-path.xsh::a_script_without_a_project_config_has_no_project_roots: differ
+  tests/xsh/project-module-path.xsh::the_starting_directory_is_not_a_module_root: differ
+FAIL tests/xsh/stdlib/cli_gnu.xsh
+  tests/xsh/stdlib/cli_gnu.xsh::test_cli_gnu_abbreviates_long_options: rejected
+  tests/xsh/stdlib/cli_gnu.xsh::test_cli_gnu_bundles_short_options_and_attaches_values: rejected
+  tests/xsh/stdlib/cli_gnu.xsh::test_cli_gnu_diagnoses_like_getopt: rejected
+  tests/xsh/stdlib/cli_gnu.xsh::test_cli_gnu_has_no_automatic_help: rejected
+  tests/xsh/stdlib/cli_gnu.xsh::test_cli_gnu_is_available_to_parse_and_parse_full: rejected
+  tests/xsh/stdlib/cli_gnu.xsh::test_cli_gnu_names_the_program_and_phrase: rejected
+  tests/xsh/stdlib/cli_gnu.xsh::test_cli_gnu_numeric_options_read_digit_runs: rejected
+  tests/xsh/stdlib/cli_gnu.xsh::test_cli_gnu_optional_values_attach_only: rejected
+  tests/xsh/stdlib/cli_gnu.xsh::test_cli_gnu_permutation_ends_at_the_first_operand_when_disabled: rejected
+  tests/xsh/stdlib/cli_gnu.xsh::test_cli_gnu_permutes_operands_by_default: rejected
+  tests/xsh/stdlib/cli_gnu.xsh::test_cli_gnu_prepared_and_dynamic_schemas_agree: rejected
+  tests/xsh/stdlib/cli_gnu.xsh::test_cli_gnu_program_defaults_to_the_invoked_name: rejected
+  tests/xsh/stdlib/cli_gnu.xsh::test_cli_gnu_rejects_malformed_configuration: rejected
+  tests/xsh/stdlib/cli_gnu.xsh::test_cli_gnu_repeated_options_are_legal: rejected
+  tests/xsh/stdlib/cli_gnu.xsh::test_cli_gnu_reports_operand_errors_with_the_configured_status: rejected
+  tests/xsh/stdlib/cli_gnu.xsh::test_cli_gnu_stop_options_end_parsing_successfully: rejected
+  tests/xsh/stdlib/cli_gnu.xsh::test_cli_gnu_unsupported_options_fail_by_name: rejected
+FAIL tests/xsh/stdlib/process_script_path.xsh
+  tests/xsh/stdlib/process_script_path.xsh::test_module_initializer_sees_the_invoking_script: differ
+FAIL tests/xsh/tooling-check-session.xsh
+  tests/xsh/tooling-check-session.xsh::test_existing_unreadable_candidate_cannot_fall_through_to_a_later_file: differ
+  tests/xsh/tooling-check-session.xsh::test_invalid_utf8_import_keeps_its_source_boundary_code: differ
+  tests/xsh/tooling-check-session.xsh::test_invalid_utf8_stops_parsing_and_import_loading_in_every_tool: differ
+  tests/xsh/tooling-check-session.xsh::test_source_errors_stay_before_checking: differ
+  tests/xsh/tooling-check-session.xsh::test_unreadable_candidate_is_a_load_error_in_every_tool: differ
+FAIL tests/xsh/typing-capability-witnesses.xsh
+  tests/xsh/typing-capability-witnesses.xsh::test_typing_recursive_parameter_conflicts_in_both_orders: differ
+zxsh-parity: native tests at 2c92eebef38921a7177569b86d12e3c5a4bd7936, against recorded macOS outcomes: 15877 tests in 1072 files: 1833 passed as recorded, 1 skipped as recorded, 13967 unsupported, 28 differ, 47 in rejected files, 0 missing, 0 extra, 1 spurious
+zxsh-parity: nested reference runs: 8.42s wall time
+zxsh-parity: ratchet: 1206 ids in the baseline, 0 lost, 628 new
+zxsh-parity: Z2 closing set: 867 of 867 tests and 130 of 130 files match
+zxsh-parity: Z3 closing set: 249 of 315 tests and 22 of 31 files match
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261205T190118Z-native-94958.json
+real 433.64
+user 295.34
+sys 85.59

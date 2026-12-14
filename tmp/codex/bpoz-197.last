@@ -1,0 +1,40 @@
+Merged `fc4c38a6a9146b48eb4682d0437c7606949012a0` into `32361d54a9084923e19962cd491ac76ac55e8a97` and pushed `ec23e5a0febfcedfe400971239c61cdeec691e58` to `origin/campaign/bpoz-197`. The worktree is clean. The resolved self-exec test retains both ordinary exit-2 paths, including the `cd` scope, and both preparation-refusal inputs under the original assertions.
+
+| Proof command | Exit | Decisive result |
+|---|---:|---|
+| `(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-197-build)` | 0 | Built `zxsh` and `zxsht`. |
+| Exact paired runs below | 0 each | 215/215 matched. BPOZ-197 62/62, BPOZ-172 60/60, BPOZ-198 63/63, BPOZ-200 26/26, BPOZ-205 4/4. |
+| `python3 -I scripts/zxsh-parity.py --reference "$R" --self-test --native "$Z/zxsht"` | 0 | All 97 controls produced their expected verdicts. |
+| Native-only run below | 1 | 75 matched, 30 unsupported, 2 differed, zero lost. All 9 BPOZ-197 IDs passed. |
+| `(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-197-build --summary all)` | 0 | `10/10 steps succeeded; 476/476 tests passed` |
+| `./zig build check lint` | 0 | `check: static gate passed` |
+| `git diff --exit-code fc4c38a6 HEAD -- TODO.md apps/zxsh/compat/progress` | 0 | Both ratchet files match the integration parent. |
+| `git push -u origin campaign/bpoz-197` | 0 | Remote verified at `ec23e5a0febfcedfe400971239c61cdeec691e58`. |
+
+```zsh
+R=/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh
+Z=.work/bpoz-197-build/bin
+
+for lane in 197 172 198 200 205; do
+  flags=("${(@f)$(awk -F '\t' -v lane="$lane" '
+    $1 ~ ("^local/bpoz" lane "[-/]") ||
+      (lane == 172 && $1 ~ /^local\/(cd-scope|env-scope|tempdir-scope|fs-stat)/) {
+      print "--case"; print $1
+    }' apps/zxsh/parity/selection.tsv)}")
+  python3 -I scripts/zxsh-parity.py --reference "$R" \
+    --candidate "$Z/zxsh" --diagnostics exact "${flags[@]}"
+done
+
+python3 -I scripts/zxsh-parity.py --reference "$R" --native "$Z/zxsht" \
+  --native-only tests/xsh/checker-records.xsh \
+  --native-only tests/xsh/record-contract-removal.xsh \
+  --native-only tests/xsh/checker-results.xsh \
+  --native-only tests/xsh/checker-streams.xsh \
+  --native-only tests/xsh/exit.xsh \
+  --native-only tests/xsh/guarded-control-proofs.xsh \
+  --native-only tests/xsh/lexical-blocks.xsh
+```
+
+The two remaining native differences are BPOZ-196 cause 4 in `checker-results.xsh` and `exit.xsh`. The separate `Unit` parameter-block probe still lacks Rust’s `check.fallback-block-context` diagnostic.
+
+ACCEPTANCE: met

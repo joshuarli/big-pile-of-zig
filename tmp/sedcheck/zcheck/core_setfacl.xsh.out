@@ -1,0 +1,40 @@
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/perm.xsh:162:12
+      return {uid: null, gid: null} when raw == ""
+             ^^^^^^^^^^^^^^^^^^^^^^ expected Result[{gid: Int?, uid: Int?}, Error], found Record
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/perm.xsh:163:12
+      return {uid: null, gid: gid(raw)?}
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[{gid: Int?, uid: Int?}, Error], found Record
+
+err[zxsh.unsupported]: recursion with an inferred signature is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/perm.xsh:169:25
+      if let Ok(parsed) = owner(legacy) {
+                          ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a named spread in this call is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/perm.xsh:264:37
+    let result = fs.set_owner(target, ...ids, follow_symlinks: opts.dereference)
+                                      ^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/fileattrs.xsh:138:12
+      return rx"[[:space:]]".replace(raw.byte_slice(2), with: "").base64_decode()
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an open argument to a nullable parameter is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/setfacl.xsh:106:61
+          records += [{name: previous, entries: entries, uid: uid, gid: gid, special: special}]
+                                                              ^^^ unsupported
+
+err[zxsh.unsupported]: an open argument to a nullable parameter is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/setfacl.xsh:106:71
+          records += [{name: previous, entries: entries, uid: uid, gid: gid, special: special}]
+                                                                        ^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/setfacl.xsh:106:21
+          records += [{name: previous, entries: entries, uid: uid, gid: gid, special: special}]
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected {entries: List[{conditional_execute: Bool, default: Bool, id: Int?, permissions: Int, tag: Tag}], gid: Int?, name: Str, special: Int, uid: Int?}, found {entries: List[{conditional_execute: Bool, default: Bool, id: Int?, permissions: Int, tag: Tag}], gid: <type needs an annotation>?, name: Str, special: Int, uid: <type needs an annotation>?}
+xsht check: 1 file in 0.07s (thread time by stage: discover 0.00s, load 0.00s, check 0.07s)

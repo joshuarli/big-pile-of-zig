@@ -1,0 +1,72 @@
+BPOZ-300 lane (campaign/bpoz-300b, base 8ab2fac4) — final report
+
+Commits (pushed to origin/campaign/bpoz-300b):
+  34553112 feat(zxsh): install test.linux_fake and serve the bound linux calls from it
+  96b6e532 feat(zxsh): bind the linux kernel, module, clock and power calls
+
+What landed:
+- apps/zxsh/src/test_linux_fake.zig: XSH's LinuxFake. It holds the settings table, with the key order, rejection messages, and file_project u32 normalization. It writes the JSON call log the way XSH's encoder does: sorted keys, lossy UTF-8, serde escapes, byte fields as arrays, parent directories created. It also holds the fixed answers and the sysctl and mknod checks.
+- host.zig: Calls, Outputs and shapes appended at the end of their lists. They cover test.linux_fake and linux.root_device, meminfo, modules, dmesg, is_mountpoint, disk_usage, sysctl_get, sysctl_set, kill_all, mknod, insmod, rmmod, pivot_root, switch_root, hwclock, set_hwclock, set_system_clock, modinfo, module_plan, modprobe, depmod, halt, poweroff and reboot.
+- eval.zig: test.linux_fake installs the fake, and a failure in it is a Result failure of kind test-linux-fake.
+  - Under the fake, every bound linux call logs and answers as XSH does. That includes file attrs, versions and projects, partition tables, open_files, chroot, and the IPC observations, which the fake refuses.
+  - Without a fake, the calls fail with linux-unsupported. kill_all first validates its signal, and a bad one is a fatal invalid-signal error.
+  - Children started through test.run_script, test.run_xsh and test.expect are launched as `<zxsht> __test-fake-run --fake linux[.KEY=VALUE]...`, which main_xsht.zig and main.zig handle.
+- Unit tests that used linux.halt to trigger a preparation refusal (tests.zig, test_cli_timeout.zig) now use rx"(?i)a{100001}". zxsh refuses that pattern because of its size, so the same refusal path is still exercised.
+
+Proof:
+- Paired cases against Rust, with --diagnostics exact: 6 of 6 matched.
+  - Cases: local/bpoz300-linux-fake-settings, -linux-fake-calls, -linux-fake-children, -linux-fake-kernel, -kernel-calls-unsupported, -kill-all-bad-signal.
+  - Selection rows added. The xsht-test rows use ["--jobs","1"].
+- App tests: pass (`./zig build test` in apps/zxsh, exit 0, no failures).
+- `./zig build check lint`: "check: static gate passed", lint clean.
+- Sweep: base and final both have 20 FAIL lines, and the sets are identical. This change adds no FAIL line.
+- Native ratchet: 0 ids lost on every consumer run.
+
+Per-file native counts, from `--native-only` with the base build and then the final build:
+  test-chattr.xsh: before 5t: 0 passed, 0 skipped, 5 unsupported | after 5t: 0 passed, 1 skipped, 4 unsupported
+  test-depmod.xsh: before 2t: 0 passed, 0 skipped, 2 unsupported | after 2t: 2 passed, 0 skipped, 0 unsupported
+  test-dmesg.xsh: before 3t: 0 passed, 0 skipped, 3 unsupported | after 3t: 0 passed, 0 skipped, 3 unsupported
+  test-efibootmgr.xsh: before 26t: 0 passed, 0 skipped, 26 unsupported | after 26t: 9 passed, 17 skipped, 0 unsupported
+  test-halt.xsh: before 1t: 0 passed, 0 skipped, 1 unsupported | after 1t: 0 passed, 0 skipped, 1 unsupported
+  test-hwclock.xsh: before 2t: 0 passed, 0 skipped, 2 unsupported | after 2t: 1 passed, 0 skipped, 1 unsupported
+  test-ifdown.xsh: before 6t: 0 passed, 0 skipped, 6 unsupported | after 6t: 0 passed, 0 skipped, 6 unsupported
+  test-ifup.xsh: before 6t: 0 passed, 0 skipped, 6 unsupported | after 6t: 0 passed, 0 skipped, 6 unsupported
+  test-insmod.xsh: before 3t: 0 passed, 0 skipped, 3 unsupported | after 3t: 2 passed, 1 skipped, 0 unsupported
+  test-iw.xsh: before 21t: 0 passed, 0 skipped, 21 unsupported | after 21t: 0 passed, 0 skipped, 21 unsupported
+  test-lsattr.xsh: before 4t: 0 passed, 0 skipped, 4 unsupported | after 4t: 0 passed, 0 skipped, 4 unsupported
+  test-lsmod.xsh: before 2t: 0 passed, 0 skipped, 2 unsupported | after 2t: 2 passed, 0 skipped, 0 unsupported
+  test-modinfo.xsh: before 4t: 0 passed, 0 skipped, 4 unsupported | after 4t: 2 passed, 2 skipped, 0 unsupported
+  test-modprobe.xsh: before 4t: 0 passed, 0 skipped, 4 unsupported | after 4t: 3 passed, 1 skipped, 0 unsupported
+  test-nvme.xsh: before 26t: 0 passed, 0 skipped, 26 unsupported | after 26t: 0 passed, 0 skipped, 26 unsupported
+  test-pivot_root.xsh: before 1t: 0 passed, 0 skipped, 1 unsupported | after 1t: 1 passed, 0 skipped, 0 unsupported
+  test-poweroff.xsh: before 1t: 0 passed, 0 skipped, 1 unsupported | after 1t: 0 passed, 0 skipped, 1 unsupported
+  test-reboot.xsh: before 1t: 0 passed, 0 skipped, 1 unsupported | after 1t: 0 passed, 0 skipped, 1 unsupported
+  test-rmmod.xsh: before 2t: 0 passed, 0 skipped, 2 unsupported | after 2t: 2 passed, 0 skipped, 0 unsupported
+  test-ss.xsh: before 20t: 0 passed, 0 skipped, 20 unsupported | after 20t: 0 passed, 0 skipped, 20 unsupported
+  test-switch_root.xsh: before 1t: 0 passed, 0 skipped, 1 unsupported | after 1t: 1 passed, 0 skipped, 0 unsupported
+  test-sysctl.xsh: before 3t: 0 passed, 0 skipped, 3 unsupported | after 3t: 0 passed, 0 skipped, 3 unsupported
+  test-udevadm.xsh: before 17t: 0 passed, 0 skipped, 17 unsupported | after 17t: 0 passed, 0 skipped, 17 unsupported
+  linux.xsh: before 14t: 0 passed, 0 skipped, 14 unsupported | after 14t: 0 passed, 0 skipped, 14 unsupported
+  linux_ipc.xsh: before 3t: 0 passed, 0 skipped, 3 unsupported | after 3t: 1 passed, 2 skipped, 0 unsupported
+  linux_namespaces.xsh: before 12t: 0 passed, 0 skipped, 12 unsupported | after 12t: 0 passed, 0 skipped, 12 unsupported
+  linux_netlink_fake.xsh: before 5t: 0 passed, 0 skipped, 5 unsupported | after 5t: 0 passed, 0 skipped, 5 unsupported
+  linux_netlink_route_request.xsh: before 9t: 0 passed, 0 skipped, 9 unsupported | after 9t: 0 passed, 0 skipped, 9 unsupported
+  linux_storage.xsh: before 19t: 0 passed, 0 skipped, 19 unsupported | after 19t: 0 passed, 0 skipped, 19 unsupported
+
+Still refused (file: construct -> owner):
+  - halt, poweroff, reboot, sysctl, dmesg, hwclock (1 test): the detach and new_session options of process.command_argv -> process module lane (BPOZ-299 family). dmesg also needs linux.privileges -> linux module, not done here. hwclock also hits an inferred return type -> checker inference (BPOZ-289).
+  - chattr, lsattr: "this method" -> checker/method lane.
+  - ifup, ifdown: "this env form" and "assignment whose target type could not be checked" -> checker inference (BPOZ-289).
+  - udevadm: the |> operator -> language lane.
+  - nvme, ss, iw: json.encode_lines; "a Result value not propagated with ?"; stream "if let"; and/or assertions; nullable inferred storage; netlink socket calls (netlink_open, netlink_request, setsockopt_int, recvfrom, genl_family_id); applet.test_host; tui.read_secret; unix.uptime_seconds (BPOZ-293).
+  - linux.xsh: network calls (link_up, link_down, add/del_default_ipv4_route, flush_ipv4_addresses, ...) and storage calls (blkid, block_devices, loop_attach, loop_detach, fsck, ...) -> BPOZ-300. Unbound in this lane.
+  - linux_namespaces: linux.namespaces -> BPOZ-300. Unbound.
+  - linux_netlink_fake, linux_netlink_route_request: netlink calls and netlink_route_request, plus the netlink_fixture and network_replay replay paths -> BPOZ-300. Unbound.
+  - linux_storage: ata_* and other storage calls, plus the storage_fixture replay -> BPOZ-300. Unbound.
+  Across these files no test differs, is spurious, or is rejected.
+
+Left open within BPOZ-300:
+- The netlink, network and storage call surfaces, and the replay fixtures that serve them under the fake. The settings are accepted and propagated, but no call reads them yet.
+- linux.namespaces and linux.privileges.
+
+ACCEPTANCE: not met. test.linux_fake, its settings, the call log and child propagation are done and proven. The netlink, network and storage replay fixtures and their calls are still unbound, and several consumer files still stop on constructs that other labels own.

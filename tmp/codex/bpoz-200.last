@@ -1,0 +1,16 @@
+Merged integration head `599592af` into lane head `1ad5ab74` and pushed merge commit `bf246761747764c4648f5e8a9b02238cde16f461` to `origin/campaign/bpoz-200`. The remote SHA matches the clean worktree. Both ratchet files match the integration head.
+
+The checker now reports BPOZ-198’s mixed-`Result[Unit]` diagnostic before BPOZ-200 validates runtime types for poison. I also updated a self-exec test whose refusal fixture had become valid with BPOZ-172. It now exercises `cd` on the ordinary exit-2 path and `atomically {}` on the preparation-refusal path.
+
+| Proof on the merged tree | Exit | Result |
+|---|---:|---|
+| zxsh and zxsht build | 0 | Both binaries built |
+| Paired cases with exact diagnostics | 0 | BPOZ-172 28/28, BPOZ-198 63/63, BPOZ-200 26/26, BPOZ-205 4/4 |
+| App tests | 0 | 476/476 passed |
+| `./zig build check lint` | 0 | `check: static gate passed` |
+| Runner `--self-test` | 0 | All 89 controls produced their expected verdicts |
+| Five assigned native files | 1 | All six assigned IDs passed. Across 61 tests, 35 passed, 23 were unsupported, and 3 differed. Zero lost or spurious. |
+
+The three remaining native differences are `test_exit_status_is_checked` in `exit.xsh` (cause 4, BPOZ-196), `test_abort_in_an_expression_or_with_force_has_no_rewrite` in `exit.xsh` (cause 14, BPOZ-197), and `guarded_yield_and_invalid_targets_do_not_establish_continuation_proofs` in `guarded-control-proofs.xsh` (cause 16, BPOZ-197).
+
+ACCEPTANCE: met

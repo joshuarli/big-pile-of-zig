@@ -1,0 +1,346 @@
+Build Summary: 9/9 steps succeeded
+install success
++- install zxsh success
+|  +- compile exe zxsh debug native success 11s MaxRSS:1G
+|     +- WriteFile sqlite3.h cached
+|     +- compile lib sqlite3 debug native cached 42ms MaxRSS:21M
+|     +- compile lib sqlite3 debug native (reused)
+|     +- options cached
+|     +- options cached
++- install zxsht success
+   +- compile exe zxsht debug native success 11s MaxRSS:1G
+      +- WriteFile sqlite3.h (reused)
+      +- compile lib sqlite3 debug native (reused)
+      +- compile lib sqlite3 debug native (reused)
+      +- options (reused)
+      +- options (reused)
+
+    Finished `verification` profile [optimized] target(s) in 0.12s
+zxsh-parity: target 2c92eebef38921a7177569b86d12e3c5a4bd7936; reference /Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh; candidate /Users/josh/repos/big-pile-of-zig/.work/z2-import-spread-build/bin/zxsh
+ok   local/record-spread-context-overwritten-invalid
+ok   local/record-spread-context
+ok   local/record-spread-if-branches
+ok   local/record-spread-null-field
+zxsh-parity: 4 of 4 case(s) matched; 0 differ, 0 invalid
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261205T064959Z-selection-6446.json
+focused status=0
+err[zxsh.unsupported]: a non-scalar schema argument is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:1455:36
+    if let Ok(state) = value.require(ObservationState) {
+                                     ^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a non-scalar schema argument is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:1479:36
+    if let Ok(state) = value.require(SectionState) {
+                                     ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a non-scalar schema argument is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:1498:36
+    if let Ok(state) = value.require(SourceMode) {
+                                     ^^^^^^^^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:1618:12
+      return firmware_identity_xsh(value)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[{bios_vendor: Str?, bios_version: Str?, board_product: Str?, board_vendor: Str?, device_tree_compatible: List[{raw_bytes_base64: Str?, state: ObservationState, value: Str?}], device_tree_model: {raw_bytes_base64: Str?, state: ObservationState, value: Str?}, product: Str?, serial: {raw_bytes_base64: Str?, state: ObservationState, value: Str?}, source: Str, uuid: {raw_bytes_base64: Str?, state: ObservationState, value: Str?}, vendor: Str?}?, Error], found Result[{bios_vendor: Str?, bios_version: Str?, board_product: Str?, board_vendor: Str?, device_tree_compatible: List[{raw_bytes_base64: Str?, state: ObservationState, value: Str?}], device_tree_model: {raw_bytes_base64: Str?, state: ObservationState, value: Str?}, product: Str?, serial: {raw_bytes_base64: Str?, state: ObservationState, value: Str?}, source: Str, uuid: {raw_bytes_base64: Str?, state: ObservationState, value: Str?}, vendor: Str?}, Error]
+
+err[zxsh.unsupported]: `json.decode` is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2321:19
+    guard let raw = json.decode(text) else { |error|
+                    ^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.unresolved-name]: unresolved name `raw`
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2325:20
+    var normalized = raw
+                     ^^^ unresolved name
+
+err[zxsh.unsupported]: `json.set` is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2336:27
+        guard let updated = json.set(
+                            ^^^^^^^^^ unsupported
+
+err[check.unresolved-name]: unresolved name `updated`
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2348:20
+        normalized = updated
+                     ^^^^^^^ unresolved name
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2361:75
+            guard let updated = json.set(normalized, ["cpu", "idle_states", state_index, "state_index"], null) else { |error|
+                                                                            ^^^^^^^^^^^ expected Str, found Int
+
+err[zxsh.unsupported]: `json.set` is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2361:31
+            guard let updated = json.set(normalized, ["cpu", "idle_states", state_index, "state_index"], null) else { |error|
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.unresolved-name]: unresolved name `updated`
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2365:24
+            normalized = updated
+                         ^^^^^^^ unresolved name
+
+err[zxsh.unsupported]: this schema argument is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2381:46
+          guard let value = raw_legacy.require(Int?) else { |error|
+                                               ^^^^ unsupported
+
+err[check.unresolved-name]: unresolved name `value`
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2385:26
+          legacy_current = value
+                           ^^^^^ unresolved name
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2385:9
+          legacy_current = value
+          ^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this schema argument is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2389:47
+          guard let value = raw_current.require(Int?) else { |error|
+                                                ^^^^ unsupported
+
+err[check.unresolved-name]: unresolved name `value`
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2393:35
+          if has_legacy_current and value != legacy_current {
+                                    ^^^^^ unresolved name
+
+err[zxsh.unsupported]: `!=` on an inferred type is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2393:35
+          if has_legacy_current and value != legacy_current {
+                                    ^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.type-mismatch]: inferred types disagree
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2399:32
+          let replacement: Any = if legacy_current == null { null } else { legacy_current }
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Any, found <type needs an annotation>?
+          let replacement: Any = if legacy_current == null { null } else { legacy_current }
+                                 ---------------------------------------------------------- type inference started here
+          let replacement: Any = if legacy_current == null { null } else { legacy_current }
+                                 ---------------------------------------------------------- type established here
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2402:41
+            ["cpu", "frequency_policies", policy_index, "scaling_current_khz"],
+                                          ^^^^^^^^^^^^ expected Str, found Int
+
+err[zxsh.unsupported]: `json.set` is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2400:29
+          guard let updated = json.set(
+                              ^^^^^^^^^ unsupported
+
+err[check.unresolved-name]: unresolved name `updated`
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2408:22
+          normalized = updated
+                       ^^^^^^^ unresolved name
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2414:41
+            ["cpu", "frequency_policies", policy_index, "requested_current_khz"],
+                                          ^^^^^^^^^^^^ expected Str, found Int
+
+err[zxsh.unsupported]: `json.remove` is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2412:29
+          guard let updated = json.remove(
+                              ^^^^^^^^^^^^ unsupported
+
+err[check.unresolved-name]: unresolved name `updated`
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2419:22
+          normalized = updated
+                       ^^^^^^^ unresolved name
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2440:44
+                ["sensors", "thermal_zones", zone_index, "trips", trip_index, "index"],
+                                             ^^^^^^^^^^ expected Str, found Int
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2440:65
+                ["sensors", "thermal_zones", zone_index, "trips", trip_index, "index"],
+                                                                  ^^^^^^^^^^ expected Str, found Int
+
+err[zxsh.unsupported]: `json.set` is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2438:33
+              guard let updated = json.set(
+                                  ^^^^^^^^^ unsupported
+
+err[check.unresolved-name]: unresolved name `updated`
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2446:26
+              normalized = updated
+                           ^^^^^^^ unresolved name
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2462:71
+            guard let updated = json.set(normalized, ["usb", "devices", device_index, "runtime_status"], null) else { |error|
+                                                                        ^^^^^^^^^^^^ expected Str, found Int
+
+err[zxsh.unsupported]: `json.set` is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2462:31
+            guard let updated = json.set(normalized, ["usb", "devices", device_index, "runtime_status"], null) else { |error|
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.unresolved-name]: unresolved name `updated`
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2466:24
+            normalized = updated
+                         ^^^^^^^ unresolved name
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2482:78
+              guard let updated = json.set(normalized, ["sensors", "channels", channel_index, field], null) else { |error|
+                                                                               ^^^^^^^^^^^^^ expected Str, found Int
+
+err[zxsh.unsupported]: `json.set` is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2482:33
+              guard let updated = json.set(normalized, ["sensors", "channels", channel_index, field], null) else { |error|
+                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.unresolved-name]: unresolved name `updated`
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2486:26
+              normalized = updated
+                           ^^^^^^^ unresolved name
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2504:36
+              ["devices", "devices", device_index, "entry_name"],
+                                     ^^^^^^^^^^^^ expected Str, found Int
+
+err[zxsh.unsupported]: `json.set` is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2502:31
+            guard let updated = json.set(
+                                ^^^^^^^^^ unsupported
+
+err[check.unresolved-name]: unresolved name `updated`
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2510:24
+            normalized = updated
+                         ^^^^^^^ unresolved name
+
+err[zxsh.unsupported]: this json.get call is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2523:10
+        if json.get(raw_zone, ["entry_name"], null) == null {
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2549:73
+          guard let updated = json.set(normalized, ["power", "cap_zones", zone_index], wire_zone) else { |error|
+                                                                          ^^^^^^^^^^ expected Str, found Int
+
+err[zxsh.unsupported]: `json.set` is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2549:29
+          guard let updated = json.set(normalized, ["power", "cap_zones", zone_index], wire_zone) else { |error|
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.unresolved-name]: unresolved name `updated`
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2553:22
+          normalized = updated
+                       ^^^^^^^ unresolved name
+
+err[check.unresolved-name]: unresolved name `wire`
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2564:6
+    if wire.schema_version != 1 {
+       ^^^^ unresolved name
+
+err[check.unresolved-name]: unresolved name `wire`
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2567:18
+          version: wire.schema_version,
+                   ^^^^ unresolved name
+
+err[check.unresolved-name]: unresolved name `wire`
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2568:48
+          message: f"unsupported schema version {wire.schema_version}",
+                                                 ^^^^ unresolved name
+
+err[check.unresolved-name]: unresolved name `wire`
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2573:27
+    let parsed = report_xsh(wire)? |> sanitize_report_mount_options(_)
+                            ^^^^ unresolved name
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/system_report.xsh:2377:28
+        var legacy_current = null
+                             ^^^^ no unique concrete type or input relationship is established for this initializer
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/sys_source.xsh:107:9
+    root: FsRoot,
+          ^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/sys_source.xsh:254:32
+  export proc is_directory(root: FsRoot, entry: RelPath) [fs, error] -> Bool {
+                                 ^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/sys_source.xsh:263:38
+  export proc class_entry_target(root: FsRoot, entry: RelPath) [fs, error] -> ClassParentObservation {
+                                       ^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/sys_source.xsh:289:39
+  export proc class_parent_target(root: FsRoot, entry: RelPath) [fs, error] -> ClassParentObservation {
+                                        ^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/sys_source.xsh:319:31
+  export proc driver_name(root: FsRoot, source_path: RelPath) [fs, error] -> SourceRead {
+                                ^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/sys_source.xsh:112:13
+    let raw = root.read_result(source_path, max_bytes:)?
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.inferred-variant]: `.Observed` has no expected enum or error family type to select a variant from
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/sys_source.xsh:128:22
+    } else if state == .Observed {
+                       ^^^^^^^^^ target-typed variant
+note: give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block
+
+err[check.inferred-variant]: `.Observed` has no expected enum or error family type to select a variant from
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/sys_source.xsh:132:15
+    if state != .Observed {
+                ^^^^^^^^^ target-typed variant
+note: give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/sys_source.xsh:133:5
+      value = null
+      ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an open argument to a nullable parameter is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/sys_source.xsh:139:14
+        value: value,
+               ^^^^^ unsupported
+
+err[zxsh.unsupported]: an open argument to a nullable parameter is not supported by zxsh yet
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/sys_source.xsh:140:25
+        raw_bytes_base64: raw_bytes_base64,
+                          ^^^^^^^^^^^^^^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/sys_source.xsh:137:18
+      observation: {
+                   ^ expected {raw_bytes_base64: Str?, state: ObservationState, value: Str?}, found {raw_bytes_base64: <type needs an annotation>?, state: ObservationState, value: <type needs an annotation>?}
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/sys_source.xsh:136:3
+    {
+    ^ expected {errno: Int?, error_kind: Str?, observation: Record}, found {errno: Int?, error_kind: Str?, observation: Record}
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/sys_source.xsh:114:15
+    var value = null
+                ^^^^ no unique concrete type or input relationship is established for this initializer
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/sys_source.xsh:115:26
+    var raw_bytes_base64 = null
+                           ^^^^ no unique concrete type or input relationship is established for this initializer
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/sys_source.xsh:249:5
+      {value: null, state: report.RangeFailure, error_kind: "integer_out_of_range", errno: null}
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected {errno: Null, error_kind: Null, state: Null, value: Int}, found {errno: Null, error_kind: Str, state: ObservationState, value: Null}
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/.xsh-z2-2c92eebef/core/lib/sys_source.xsh:242:3
+    if let Ok(number) = raw.parse_int() {
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected {errno: Int?, error_kind: Str?, state: ObservationState?, value: Int?}, found {errno: Null, error_kind: Null, state: Null, value: Int}

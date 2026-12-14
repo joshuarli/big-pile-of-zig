@@ -1,0 +1,55 @@
+{
+ "run": "20261206T001252Z-selection-22804",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "48783cd55cba4b2b551d8cae466b7630f841cf5e",
+  "tree": "8510fd7b0d1f3ed2ba75f323aaa05cbbef1e7bdd",
+  "dirty": false,
+  "changes": []
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "2645b693fb69a1b10d364a37de503442a1c286603145cd0b2e9c1675ebbc2e88 restricted to local/bpoz171-capture-text-effect,local/bpoz171-text-effect,local/bpoz190-type-errors",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsh",
+  "sha256": "afe238499b339d90ec73c978bd936741196f9c84098764ae7d6f602ff1e62abd",
+  "origin": "supplied"
+ },
+ "counts": {
+  "match": 1,
+  "differ": 2,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/bpoz171-text-effect",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261206T001252Z-selection-22804/local__bpoz171-text-effect"
+  },
+  {
+   "id": "local/bpoz171-capture-text-effect",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261206T001252Z-selection-22804/local__bpoz171-capture-text-effect"
+  },
+  {
+   "id": "local/bpoz190-type-errors",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-06T00:12:54.199755+00:00"
+}

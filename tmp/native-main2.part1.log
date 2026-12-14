@@ -1,0 +1,168 @@
+zxsh-parity: cannot open /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/run.w59hr9yv/core__tests__test-rm.xsh/work/tmp/xsh-test-12542-1796588175487367000-15-test_rm_recursive_removes_hierarchy_deeper_than_path_max/rm-deep-1/deep/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a for removal: [Errno 63] File name too long: '/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/run.w59hr9yv/core__tests__test-rm.xsh/work/tmp/xsh-test-12542-1796588175487367000-15-test_rm_recursive_removes_hierarchy_deeper_than_path_max/rm-deep-1/deep/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a'
+zxsh-parity: fixture tools: python3 /Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15 (Python 3.15.1); python3.15 /Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15 (Python 3.15.1); openssl /opt/homebrew/Cellar/openssl@4/4.1.0/bin/openssl (OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026))
+zxsh-parity: core/tests/test-sed.xsh::sed_table_permission_cases: recorded as failed; the reference run of the same staged file: passed; scored passed
+zxsh-parity: core/tests/test-sed.xsh::sed_table_slice_09: recorded as failed; the reference run of the same staged file: passed; scored passed
+zxsh-parity: core/tests/test-sed.xsh::sed_table_slice_10: recorded as failed; the reference run of the same staged file: passed; scored passed
+zxsh-parity: core/tests/test-sed.xsh::sed_table_slice_11: recorded as failed; the reference run of the same staged file: passed; scored passed
+FAIL core/tests/test-stat.xsh
+  core/tests/test-stat.xsh::test_stat: rejected
+  core/tests/test-stat.xsh::test_stat_cached_accepts_gnu_modes_and_unique_prefixes: rejected
+  core/tests/test-stat.xsh::test_stat_cached_is_checked_in_option_order: rejected
+  core/tests/test-stat.xsh::test_stat_cached_rejects_invalid_modes_with_gnu_diagnostics: rejected
+  core/tests/test-stat.xsh::test_stat_combined_flags_and_unknown_directives: rejected
+  core/tests/test-stat.xsh::test_stat_dash_uses_standard_input: rejected
+  core/tests/test-stat.xsh::test_stat_format_errors_keep_the_directive_and_output_prefix: rejected
+  core/tests/test-stat.xsh::test_stat_format_errors_point_into_terminal_arguments: rejected
+  core/tests/test-stat.xsh::test_stat_formats_complete_device_metadata: rejected
+  core/tests/test-stat.xsh::test_stat_formats_device_kind_and_alternate_octal: rejected
+  core/tests/test-stat.xsh::test_stat_formats_timestamp_precision_and_padding: rejected
+  core/tests/test-stat.xsh::test_stat_mount_point_quoted_name_and_filesystem_format: rejected
+  core/tests/test-stat.xsh::test_stat_preserves_non_utf8_names_in_output_bytes: rejected
+  core/tests/test-stat.xsh::test_stat_printf_decodes_control_and_octal_escapes: rejected
+  core/tests/test-stat.xsh::test_stat_printf_warns_for_each_unrecognized_escape: rejected
+  core/tests/test-stat.xsh::test_stat_quotes_names_and_preserves_symlink_target: rejected
+  core/tests/test-stat.xsh::test_stat_quoting_style_is_checked_only_for_quoting_directives: rejected
+  core/tests/test-stat.xsh::test_stat_reports_missing_operand_and_escaped_quote_style: rejected
+  core/tests/test-stat.xsh::test_stat_reports_non_utf8_missing_names: rejected
+  core/tests/test-stat.xsh::test_stat_terse_default_output_and_missing_operand_status: rejected
+  core/tests/test-stat.xsh::test_stat_terse_formats_use_complete_metadata_layouts: rejected
+  timed out after 120s
+  killed by signal 9
+FAIL core/tests/test-unshare.xsh
+  core/tests/test-unshare.xsh::test_unshare_rejects_invalid_arguments: differ
+FAIL core/tests/test-uu-cp-5.xsh
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_cp_sparse_always_empty: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_cp_sparse_always_non_empty: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_cp_sparse_always_reflink_always: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_cp_sparse_invalid_option: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_cp_sparse_never_empty: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_cp_sparse_never_reflink_always: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_cp_stream_to_full: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_cp_strip_trailing_slashes: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_cp_symbolic_link_loop: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_cp_symlink_overwrite_detection: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_cp_symlink_permissions: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_cp_target_directory_is_file: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_cp_target_file_dev_null: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_cp_to_existing_file_permissions: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_cp_umask_stripping_owner_write_bit: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_cp_umask_stripping_owner_write_bit_reflink_never: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_cp_update_none_interactive_prompt_no: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_cp_verbose_preserved_link_to_dir: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_cp_verbose_write_error_is_reported: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_cp_with_dirs: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_cp_with_dirs_t: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_cp_with_options_backup_and_rem_when_dest_is_symlink: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_cp_writable_special_file_permissions: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_cp_xattr_enotsup_handling: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_cp_xattr_failure_keeps_dest_contents: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_cp_zero_sized_virtual_file_contents: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_dir_perm_race_with_preserve_mode_and_ownership: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_dir_recursive_copy: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_hard_link_file: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_no_preserve_mode: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_no_preserve_mode_with_later_preserve: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_non_utf8_dest: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_non_utf8_src: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_non_utf8_target: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_preserve_attrs_overriding_1: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_preserve_attrs_overriding_2: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_preserve_hardlink_attributes_in_directory: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_preserve_mode: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_reflink_never_sparse_always: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_remove_destination_symbolic_link_loop: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_remove_destination_with_destination_being_a_hardlink_to_source: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_remove_destination_with_destination_being_a_symlink_to_source: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_remove_destination_with_destination_being_relative_path_of_source: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_same_file_backup: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_same_file_force: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_same_file_force_backup: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_src_base_dot: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_symbolic_link_file: rejected
+  core/tests/test-uu-cp-5.xsh::test_uu_cp_symlink_mode_overwrite: rejected
+  timed out after 120s
+  killed by signal 9
+FAIL core/tests/test-uu-stat.xsh
+  core/tests/test-uu-stat.xsh::test_uu_stat_char: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_correct_metadata: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_date: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_diagnostics_plain_message_when_stderr_is_a_pipe: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_error_message_preserves_non_utf8_filename: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_format_created_seconds: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_format_created_time: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_format_hyphen_leading_as_separate_arg: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_fs_default_format_block_size_label: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_fs_default_format_quotes_name: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_invalid_arg: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_invalid_directive_after_multibyte_char: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_mount_point_basic: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_mount_point_combined_with_other_specifiers: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_mount_point_width_and_alignment: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_multi_files: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_no_such_directory_message: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_normal_format: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_percent_escaping: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_pipe_fifo: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_precision_splits_multibyte_char_in_value: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_printf: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_printf_atime_ctime_mtime_precision: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_printf_bel_etc: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_printf_invalid_directive: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_printf_octal_1: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_printf_octal_2: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_printf_octal_out_of_range: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_quoted_name_directive: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_quoting_newline_in_filename: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_quoting_style_default: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_quoting_style_env: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_quoting_style_invalid_env: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_quoting_style_locale: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_stdin_pipe_fifo1: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_stdin_pipe_fifo2: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_stdin_redirect: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_stdin_with_fs_option: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_symlinks: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_terse_normal_format: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_timestamp_format: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_timestamp_format_before_epoch: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_timestamp_format_before_epoch_truncation: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_timestamp_format_preserves_nanoseconds: differ
+  core/tests/test-uu-stat.xsh::test_uu_stat_without_argument: differ
+FAIL core/tests/test-uu-tsort.xsh
+  core/tests/test-uu-tsort.xsh::test_uu_tsort_cycle: rejected
+  core/tests/test-uu-tsort.xsh::test_uu_tsort_cycle_loop_from_file: rejected
+  core/tests/test-uu-tsort.xsh::test_uu_tsort_cycle_loop_multiple_loops_from_file: rejected
+  core/tests/test-uu-tsort.xsh::test_uu_tsort_cycle_loop_with_extra_node_from_file: rejected
+  core/tests/test-uu-tsort.xsh::test_uu_tsort_error_on_dir: rejected
+  core/tests/test-uu-tsort.xsh::test_uu_tsort_help_flag: rejected
+  core/tests/test-uu-tsort.xsh::test_uu_tsort_invalid_arg: rejected
+  core/tests/test-uu-tsort.xsh::test_uu_tsort_invalid_utf8_input: rejected
+  core/tests/test-uu-tsort.xsh::test_uu_tsort_linear_tree_graphs: rejected
+  core/tests/test-uu-tsort.xsh::test_uu_tsort_long_loop_no_stack_overflow: rejected
+  core/tests/test-uu-tsort.xsh::test_uu_tsort_loop_for_iterative_dfs_correctness: rejected
+  core/tests/test-uu-tsort.xsh::test_uu_tsort_multiple_arguments: rejected
+  core/tests/test-uu-tsort.xsh::test_uu_tsort_no_such_file: rejected
+  core/tests/test-uu-tsort.xsh::test_uu_tsort_nonexistent_file_error_includes_filename: rejected
+  core/tests/test-uu-tsort.xsh::test_uu_tsort_odd_number_of_tokens: rejected
+  core/tests/test-uu-tsort.xsh::test_uu_tsort_only_one_input_file: rejected
+  core/tests/test-uu-tsort.xsh::test_uu_tsort_posix_graph_examples: rejected
+  core/tests/test-uu-tsort.xsh::test_uu_tsort_sort_call_graph: rejected
+  core/tests/test-uu-tsort.xsh::test_uu_tsort_sort_floating_nodes: rejected
+  core/tests/test-uu-tsort.xsh::test_uu_tsort_sort_self_loop: rejected
+  core/tests/test-uu-tsort.xsh::test_uu_tsort_split_on_any_whitespace: rejected
+  core/tests/test-uu-tsort.xsh::test_uu_tsort_tsort_non_utf8_paths: rejected
+  core/tests/test-uu-tsort.xsh::test_uu_tsort_two_cycles: rejected
+  core/tests/test-uu-tsort.xsh::test_uu_tsort_version_flag: rejected
+  core/tests/test-uu-tsort.xsh::test_uu_tsort_write_error: rejected
+  timed out after 120s
+  killed by signal 9
+zxsh-parity: native tests at 2c92eebef38921a7177569b86d12e3c5a4bd7936, against recorded macOS outcomes: 13201 tests in 842 files: 5167 passed as recorded, 455 skipped as recorded, 7438 unsupported, 46 differ, 95 in rejected files, 0 missing, 0 extra, 0 spurious
+zxsh-parity: nested reference runs: 9.33s wall time
+zxsh-parity: native files slow in the reference: 0
+zxsh-parity: ratchet: 1206 ids in the baseline, 0 lost, 4436 new
+zxsh-parity: Z2 closing set: 867 of 867 tests and 130 of 130 files match
+zxsh-parity: Z3 closing set: 283 of 304 tests and 26 of 30 files match
+zxsh-parity: Z4 closing set: 122 of 161 tests and 13 of 14 files match
+zxsh-parity: Z5 closing set: 4300 of 14362 tests and 198 of 895 files match
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261206T201508Z-native-10844.json
+exit=1

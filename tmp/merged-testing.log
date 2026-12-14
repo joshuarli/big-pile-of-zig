@@ -1,0 +1,14 @@
+test
++- run test
+   +- compile test debug native 1 errors
+src/tests.zig:7244:2: error: expected type expression, found '<<'
+}
+ ^
+error: 1 compilation errors
+failed command: /Users/josh/repos/big-pile-of-zig/.work/toolchain/darwin-arm64-de95c09fc7219f07bd263d99cd4090c29b95c9f141dede6426989949e6a9618d/bin/zig test -Odebug --dep json --dep process --dep zio --dep sqlite --dep text --dep test_paths -Mroot=src/tests.zig -Odebug -Mjson=../../libs/json/src/root.zig -Odebug -Mprocess=../../libs/process/src/root.zig -Odebug --dep zio_build_options -Mzio=../../vendor/zio/src/zio.zig .zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/938ca85a65b90f1b33dc9387b34cd5f4/libsqlite3.a -Odebug -I .zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/7a14f0bde8daf1277d9b836ba5cf8b3e -Msqlite=../../libs/sqlite/src/root.zig -Odebug --dep build_options -Mtext=../../libs/text/src/root.zig -Mtest_paths=.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/9790e2b2957231c2df9850d78f2721d9/options.zig -Mzio_build_options=.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/6024c9e743dab83768b8991ec1a5f8e2/options.zig -Mbuild_options=.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/0e00e6c511eacec4e860a34e086be564/options.zig -lc --cache-dir .zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f --global-cache-dir /Users/josh/.cache/zig/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f --build-root . --name test --zig-lib-dir /Users/josh/repos/big-pile-of-zig/.work/toolchain/darwin-arm64-de95c09fc7219f07bd263d99cd4090c29b95c9f141dede6426989949e6a9618d/lib/zig/ --listen=-
+
+Build Summary: 7/10 steps succeeded (1 failed)
+test transitive failure
++- run test transitive failure
+   +- compile test debug native 1 errors
+

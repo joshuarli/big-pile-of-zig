@@ -1,0 +1,16 @@
+.*
+!.work/
+/Library/
+!.mypy_cache/
+!.pytest_cache/
+!.ruff_cache/
+!.zig-cache/
+!.parcel-cache/
+!.node_modules-sweep-*/
+!.mypy_cache-sweep-*/
+!.pytest_cache-sweep-*/
+!.ruff_cache-sweep-*/
+!.zig-cache-sweep-*/
+!.parcel-cache-sweep-*/
+!.legacy-zig-cache-sweep-*/
+!.cargo-target-sweep-*/

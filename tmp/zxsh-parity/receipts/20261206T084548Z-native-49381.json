@@ -1,0 +1,85 @@
+{
+ "run": "20261206T084548Z-native-49381",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "6eabb4e1f6d49d79cbe088bb77b73122d6941466",
+  "tree": "b76a80074511d4c773c63385e62ec338dae56c80",
+  "dirty": false,
+  "changes": []
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "6daeee44631b55ecb04b670e5c371998ce650a94fd3556a15ce25288ec7784cf restricted to core/tests/test-cat.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "fixture_tools": {
+  "python3": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "python3.15": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "openssl": {
+   "path": "/opt/homebrew/Cellar/openssl@4/4.1.0/bin/openssl",
+   "version": "OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026)"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsht",
+  "sha256": "44355de15c534f89bc418172868a0bcb013e795b2b884426d41706564ae343ef",
+  "origin": "supplied"
+ },
+ "counts": {
+  "files": 1,
+  "tests": 13,
+  "passed": 11,
+  "skipped": 1,
+  "unsupported": 0,
+  "differ": 1,
+  "rejected": 0,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "slow_in_reference": 0,
+  "ratchet": "new"
+ },
+ "cases": [
+  {
+   "id": "native/core/tests/test-cat.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261206T084548Z-native-49381/native__core__tests__test-cat.xsh",
+   "tests": {
+    "core/tests/test-cat.xsh::test_cat_accepts_non_utf8_file_path_arguments": "differ",
+    "core/tests/test-cat.xsh::test_cat_closes_each_file_before_opening_the_next": "passed",
+    "core/tests/test-cat.xsh::test_cat_file_and_stdin": "passed",
+    "core/tests/test-cat.xsh::test_cat_help_and_version_go_to_stdout": "passed",
+    "core/tests/test-cat.xsh::test_cat_invalid_option_uses_getopt_wording": "passed",
+    "core/tests/test-cat.xsh::test_cat_keeps_carriage_returns_unless_shown": "passed",
+    "core/tests/test-cat.xsh::test_cat_numbers_squeezes_and_continues_across_files": "passed",
+    "core/tests/test-cat.xsh::test_cat_preserves_non_utf8_bytes_across_chunks": "passed",
+    "core/tests/test-cat.xsh::test_cat_refuses_to_copy_a_file_onto_itself": "passed",
+    "core/tests/test-cat.xsh::test_cat_reports_each_failure_and_exits_one": "passed",
+    "core/tests/test-cat.xsh::test_cat_reports_the_gnu_symlink_loop_error": "passed",
+    "core/tests/test-cat.xsh::test_cat_show_modes_use_gnu_notation": "passed",
+    "core/tests/test-cat.xsh::test_cat_streams_show_all_from_an_unbounded_device": "skipped"
+   },
+   "candidate_wall_seconds": 4.016451208997751
+  }
+ ],
+ "finished": "2026-12-06T08:45:52.866525+00:00"
+}

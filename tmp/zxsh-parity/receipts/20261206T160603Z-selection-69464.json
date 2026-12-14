@@ -1,0 +1,367 @@
+{
+ "run": "20261206T160603Z-selection-69464",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "53137958938a52fb50cc17924a7569089b18ab7f",
+  "tree": "8b843484e8e3506a734c3a45480a5529cc589557",
+  "dirty": true,
+  "changes": [
+   "A  apps/zxsh/parity/cases/bpoz294/fifo-write-waits-for-reader.xsh",
+   "A  apps/zxsh/parity/cases/bpoz294/fs-control-diagnostics.xsh",
+   "A  apps/zxsh/parity/cases/bpoz294/fs-control.xsh",
+   "A  apps/zxsh/parity/cases/bpoz294/fs-copy-tree-diagnostics.xsh",
+   "A  apps/zxsh/parity/cases/bpoz294/fs-copy-tree.xsh",
+   "A  apps/zxsh/parity/cases/bpoz294/fs-devices-diagnostics.xsh",
+   "A  apps/zxsh/parity/cases/bpoz294/fs-devices.xsh",
+   "A  apps/zxsh/parity/cases/bpoz294/fs-gitroot.xsh",
+   "A  apps/zxsh/parity/cases/bpoz294/fs-set-owner-diagnostics.xsh",
+   "A  apps/zxsh/parity/cases/bpoz294/fs-set-owner.xsh",
+   "A  apps/zxsh/parity/cases/bpoz294/fs-statvfs-diagnostics.xsh",
+   "A  apps/zxsh/parity/cases/bpoz294/fs-statvfs.xsh",
+   "A  apps/zxsh/parity/cases/bpoz294/fs-xattr-diagnostics.xsh",
+   "A  apps/zxsh/parity/cases/bpoz294/fs-xattr.xsh",
+   "A  apps/zxsh/parity/cases/bpoz294/host-not-found-facet.xsh",
+   "A  apps/zxsh/parity/cases/bpoz294/root-relpath-argument.xsh",
+   "M  apps/zxsh/parity/selection.tsv",
+   "M  apps/zxsh/src/check.zig",
+   "UU apps/zxsh/src/eval.zig",
+   "UU apps/zxsh/src/host.zig",
+   "M  apps/zxsh/src/verify.zig"
+  ]
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "cc1721dc659ae9fc128726ab1c210a46311e84626b4ce1a2fd8079fc224ac778 restricted to local/bpoz284-range-capacity-repropagate,local/bpoz284-range-capacity-try,local/bpoz284-sigpipe-child-disposition,local/bpoz284-skip-caught,local/bpoz284-skip-proc,local/bpoz284-skip-script,local/bpoz284-skip-test-default,local/bpoz285-argument-types,local/bpoz285-effect-contract,local/bpoz285-gid-range,local/bpoz285-group-by-gid-missing,local/bpoz285-group-lookup-missing,local/bpoz285-group-name-nul,local/bpoz285-groups-missing-user,local/bpoz285-groups-primary-range,local/bpoz285-identity-records,local/bpoz285-pure-euid,local/bpoz285-pure-identity,local/bpoz285-uid-range,local/bpoz285-unix-id,local/bpoz285-user-by-uid-missing,local/bpoz285-user-lookup-missing,local/bpoz285-user-name-nul,local/bpoz294-fifo-write-waits-for-reader,local/bpoz294-fs-control,local/bpoz294-fs-control-diagnostics,local/bpoz294-fs-copy-tree,local/bpoz294-fs-copy-tree-diagnostics,local/bpoz294-fs-devices,local/bpoz294-fs-devices-diagnostics,local/bpoz294-fs-gitroot,local/bpoz294-fs-set-owner,local/bpoz294-fs-set-owner-diagnostics,local/bpoz294-fs-statvfs,local/bpoz294-fs-statvfs-diagnostics,local/bpoz294-fs-xattr,local/bpoz294-fs-xattr-diagnostics,local/bpoz294-host-not-found-facet,local/bpoz294-root-relpath-argument,local/bpoz296/captures-bytes,local/bpoz296/captures-bytes-error,local/bpoz296/compile,local/bpoz296/compile-error,local/bpoz296/compile-messages,local/bpoz296/find,local/bpoz296/literal-flags,local/bpoz296/literal-invalid,local/bpoz296/literal-triple,local/bpoz302/bool-statement,local/bpoz302/check-missing-file,local/bpoz302/check-parse-error,local/bpoz302/check-repeated-file,local/bpoz302/check-strict,local/bpoz302/check-summary,local/bpoz302/check-summary-clean,local/bpoz302/check-test-names,local/bpoz302/check-unknown-option,local/bpoz302/imported-errors-once,local/bpoz302/imported-parse-error,local/bpoz302/lint-bool-statement,local/bpoz302/lint-imported-errors-once,local/bpoz302/module-test-names,local/bpoz302/pipeline-first-field,local/bpoz302/regex-large-count,local/bpoz302/run-option-grouped,local/bpoz302/set-comprehension-multiline,local/bpoz302/set-literal-multiline,local/bpoz302/set-literal-run-option,local/bpoz302/spaced-call,local/bpoz302/spawn-unary-operand",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "exact",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "fixture_tools": {
+  "python3": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "python3.15": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "openssl": {
+   "path": "/opt/homebrew/Cellar/openssl@4/4.1.0/bin/openssl",
+   "version": "OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026)"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsh",
+  "sha256": "d0c0a73188dfe9e6be80cf0f0cf017ffdce1b891f9ec14c30234a71712cbc96a",
+  "origin": "supplied"
+ },
+ "counts": {
+  "match": 70,
+  "differ": 0,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/bpoz284-skip-proc",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz284-skip-caught",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz284-skip-test-default",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz284-skip-script",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz284-range-capacity-try",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz284-range-capacity-repropagate",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz284-sigpipe-child-disposition",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-identity-records",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-unix-id",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-user-lookup-missing",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-user-by-uid-missing",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-group-by-gid-missing",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-group-lookup-missing",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-uid-range",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-gid-range",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-user-name-nul",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-group-name-nul",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-groups-primary-range",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-groups-missing-user",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-pure-identity",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-pure-euid",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-effect-contract",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz285-argument-types",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz296/literal-flags",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz296/literal-triple",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz296/literal-invalid",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz296/compile",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz296/compile-messages",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz296/compile-error",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz296/find",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz296/captures-bytes",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz296/captures-bytes-error",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/check-summary",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/check-summary-clean",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/check-missing-file",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/check-strict",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/check-unknown-option",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/check-repeated-file",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/check-parse-error",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/check-test-names",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/imported-parse-error",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/module-test-names",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/imported-errors-once",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/bool-statement",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/lint-bool-statement",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/lint-imported-errors-once",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/regex-large-count",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/spaced-call",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/pipeline-first-field",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/run-option-grouped",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/spawn-unary-operand",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/set-literal-multiline",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/set-comprehension-multiline",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz302/set-literal-run-option",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz294-fs-xattr",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz294-fs-xattr-diagnostics",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz294-host-not-found-facet",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz294-fs-control",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz294-fs-control-diagnostics",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz294-root-relpath-argument",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz294-fifo-write-waits-for-reader",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz294-fs-devices",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz294-fs-devices-diagnostics",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz294-fs-set-owner",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz294-fs-set-owner-diagnostics",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz294-fs-gitroot",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz294-fs-copy-tree",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz294-fs-copy-tree-diagnostics",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz294-fs-statvfs",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz294-fs-statvfs-diagnostics",
+   "verdict": "match"
+  }
+ ],
+ "trace_tools": {
+  "reference": {
+   "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsht",
+   "sha256": "74ac9e27b3424fb686f2574e39f1d9cbf9f5fadc99cacd995274617c3de4bcc8"
+  },
+  "candidate": {
+   "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsht",
+   "sha256": "41a895a707c2b6192f91dc1a980864951f756b8a16f0c7e03d56fdcbc73c025e"
+  }
+ },
+ "finished": "2026-12-06T16:06:07.373475+00:00"
+}

@@ -1,0 +1,125 @@
+err[parse.module-load]: failed to load module
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_client.xsh:9:1
+  use dhcp_dns as dns_owner
+  ^^^^^^^^^^^^^^^^^^^^^^^^^ `core/lib/dhcp_dns.xsh` has parse errors
+
+err[parse.module-load]: failed to load module
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_client.xsh:12:1
+  use dhcp_net as network
+  ^^^^^^^^^^^^^^^^^^^^^^^ `core/lib/dhcp_net.xsh` has parse errors
+
+err[parse.module-load]: failed to load module
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_client.xsh:13:1
+  use dhcp_store as store
+  ^^^^^^^^^^^^^^^^^^^^^^^ `core/lib/dhcp_store.xsh` has parse errors
+
+err[parse.module-load]: failed to load module
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_live.xsh:12:1
+  use dhcp_dns as dns_owner
+  ^^^^^^^^^^^^^^^^^^^^^^^^^ `core/lib/dhcp_dns.xsh` has parse errors
+
+err[parse.module-load]: failed to load module
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_live.xsh:15:1
+  use dhcp_net as network
+  ^^^^^^^^^^^^^^^^^^^^^^^ `core/lib/dhcp_net.xsh` has parse errors
+
+err[parse.module-load]: failed to load module
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_live.xsh:16:1
+  use dhcp_store as store
+  ^^^^^^^^^^^^^^^^^^^^^^^ `core/lib/dhcp_store.xsh` has parse errors
+
+err[parse.module-load]: failed to load module
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_store.xsh:8:1
+  use dhcp_net as network
+  ^^^^^^^^^^^^^^^^^^^^^^^ `core/lib/dhcp_net.xsh` has parse errors
+
+err[parse.module-load]: failed to load module
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_apply.xsh:7:1
+  use dhcp_net as network
+  ^^^^^^^^^^^^^^^^^^^^^^^ `core/lib/dhcp_net.xsh` has parse errors
+
+err[parse.module-load]: failed to load module
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_apply.xsh:8:1
+  use dhcp_store as store
+  ^^^^^^^^^^^^^^^^^^^^^^^ `core/lib/dhcp_store.xsh` has parse errors
+
+err[zxsh.unsupported]: this `env` form is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ifup.xsh:49:13
+    let raw = env("XSH_IFUP_INTERFACES") ?? { |_|
+              ^^^ unsupported
+
+err[zxsh.unsupported]: this `env` form is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ifup.xsh:56:13
+    let raw = env("XSH_IFUP_STATE") ?? { |_|
+              ^^^ unsupported
+
+err[check.stream-item]: this block discards its parameter with `_`; name it instead of using `.`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_dns.xsh:121:48
+    let parsed = json.decode(text) ?? { |_| fail .Invalid("not json") }
+                                                 ^ this block discards its parameter with `_`; name it instead of using `.`
+
+err[check.stream-item]: this block discards its parameter with `_`; name it instead of using `.`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_dns.xsh:122:61
+    let item = parsed.require(ContributionJson) ?? { |_| fail .Invalid("schema") }
+                                                              ^ this block discards its parameter with `_`; name it instead of using `.`
+
+err[check.stream-item]: this block discards its parameter with `_`; name it instead of using `.`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_dns.xsh:124:70
+    let rebuilt = json.encode(ContributionJson(...item)) ?? { |_| fail .Invalid("schema") }
+                                                                       ^ this block discards its parameter with `_`; name it instead of using `.`
+
+err[check.stream-item]: this block discards its parameter with `_`; name it instead of using `.`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_dns.xsh:125:52
+    let received = json.encode(parsed) ?? { |_| fail .Invalid("schema") }
+                                                     ^ this block discards its parameter with `_`; name it instead of using `.`
+
+err[parse.expected-token]: expected `{` to start block
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_net.xsh:508:14
+        } else if let Mutated = feedback {
+               ^ expected `{` to start block
+
+err[check.stream-item]: this block names its parameter; write `failure` instead of `.`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_store.xsh:285:54
+    let parsed = json.decode(text) ?? { |failure| fail .NotJson(failure.message) }
+                                                       ^ this block names its parameter; write `failure` instead of `.`
+
+err[check.stream-item]: this block discards its parameter with `_`; name it instead of using `.`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_store.xsh:286:61
+    let version = json.get(parsed, ["version"]) ?? { |_| fail .Schema("version") }
+                                                              ^ this block discards its parameter with `_`; name it instead of using `.`
+
+err[check.stream-item]: this block discards its parameter with `_`; name it instead of using `.`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_store.xsh:287:50
+    let found = version.require(Int) ?? { |_| fail .Schema("version") }
+                                                   ^ this block discards its parameter with `_`; name it instead of using `.`
+
+err[check.stream-item]: this block names its parameter; write `failure` instead of `.`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_store.xsh:289:61
+    let item = parsed.require(RecordJson) ?? { |failure| fail .Schema(failure.message) }
+                                                              ^ this block names its parameter; write `failure` instead of `.`
+
+err[check.stream-item]: this block names its parameter; write `failure` instead of `.`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_store.xsh:308:67
+    let rebuilt = json.encode(document(record)) ?? { |failure| fail .Schema(failure.message) }
+                                                                    ^ this block names its parameter; write `failure` instead of `.`
+
+err[check.stream-item]: this block names its parameter; write `failure` instead of `.`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_store.xsh:309:58
+    let received = json.encode(parsed) ?? { |failure| fail .Schema(failure.message) }
+                                                           ^ this block names its parameter; write `failure` instead of `.`
+
+err[check.stream-item]: this block names its parameter; write `failure` instead of `.`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_store.xsh:364:98
+    let snapshot = root.read_result(relative, max_bytes: MAX_RECORD_BYTES + 1) ?? { |failure| fail .NotJson(failure.message) }
+                                                                                                   ^ this block names its parameter; write `failure` instead of `.`
+
+err[check.stream-item]: this block names its parameter; write `failure` instead of `.`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_store.xsh:369:46
+    let text = data.utf8() ?? { |failure| fail .NotJson(failure.message) }
+                                               ^ this block names its parameter; write `failure` instead of `.`
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_wire.xsh:410:5
+      merged[index] = {code: existing.code, data: bytes.concat([existing.data, instance.data]), parts: existing.parts + 1}
+      ^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.07s (thread time by stage: discover 0.00s, load 0.00s, check 0.07s)

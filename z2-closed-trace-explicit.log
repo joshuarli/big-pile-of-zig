@@ -1,0 +1,11 @@
+    Finished `verification` profile [optimized] target(s) in 0.13s
+FAIL tests/xsh/error-context-blocks.xsh
+  tests/xsh/error-context-blocks.xsh::test_ctx_propagation_attaches_inner_to_outer_and_preserves_error_data: differ
+zxsh-parity: native tests at 2c92eebef38921a7177569b86d12e3c5a4bd7936, against recorded macOS outcomes: 15877 tests in 1072 files: 1188 passed as recorded, 0 skipped as recorded, 14688 in files refused as unsupported, 1 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+zxsh-parity: nested reference runs: 8.40s wall time
+zxsh-parity: ratchet: tests/xsh/error-context-blocks.xsh::test_ctx_propagation_attaches_inner_to_outer_and_preserves_error_data matched its recorded outcome in passing.txt and no longer does
+zxsh-parity: ratchet: 1189 ids in the baseline, 1 lost, 0 new
+zxsh-parity: Z2 closing set: 866 of 867 tests and 129 of 130 files match
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261205T083946Z-native-84952.json
+
+status:1

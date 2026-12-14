@@ -1,0 +1,60 @@
+BPOZ-296 / BPOZ-302 lane report (branch campaign/bpoz-296, base 325b301d)
+
+Commits (all pushed to origin/campaign/bpoz-296)
+- c87c2e08 feat(zxsh): compile regex values, find matches and capture POSIX bytes (BPOZ-296 regex slice; Refs BPOZ-296)
+- 9d1faef9 feat(zxsht): match the xsht check and lint command surface (Refs BPOZ-302)
+- 21fa135d fix(zxsh): parse spaced calls, stage suffixes, spawn operands and set literals (Refs BPOZ-302)
+- c7012531 fix(regex): accept counted repetitions past 1000 as regex-lite does (Closes BPOZ-302, Closes BPOZ-296)
+
+What changed for BPOZ-302
+1. zxsht check / lint surface (apps/zxsh/src/main_xsht.zig, check.zig, zxsh.zig, handler_tools.zig)
+   - Rust's closing stderr line "xsht check|lint: N file(s) in X.XXs (thread time by stage: discover, load, check, lower|lint)". N counts distinct canonical paths, including missing ones. The stages listed are the furthest any file reached: parse failure -> load, check errors -> check, clean -> lower (check) or lint (lint).
+   - Options: --strict prints Rust's removal message (exit 2, before reading). An unknown option prints "xsht: unknown `xsht check` option '...'". --summary prints Rust's per-code block ("  no diagnostics" when empty). --annotate[=..], --compare-with and --candidate-root are refused by name ("`xsht check --annotate` is not supported by zxsh yet", etc.). Directory arguments are refused ("directory arguments to `xsht check|lint` are not supported by zxsh yet").
+   - Files are checked in Rust's path order. Identical rendered diagnostics across files print once: an imported module's errors reached from two entries appear once. A missing file prints "xsh: failed to read 'PATH': No such file or directory (os error 2)". Lint output has no blank lines between findings, as in Rust.
+   - check.duplicate-name "name conflicts with a test declaration" covers let/var (including destructuring) and use aliases. In modules it also covers proc/pure/type/error, and a repeated module test gets "duplicate module test name". A duplicate callable in a module says "duplicate module name".
+   - parse.module-load "failed to load module" at the use statement, labelled "`<import path>` has parse errors", now precedes an imported file's parse errors.
+   - check.bool-statement spans through a match arm's comma or trailing blanks, as Rust's does. A comma-terminated arm gets "insert `assert` in a braced match arm -> { assert ... }", and a parenthesised tail gets the unwrapped help.
+   - lint now refuses ("`xsht lint` rules are not supported by zxsh yet") whenever a file reaches lint rules. Before, the rules were skipped silently when another file failed. lint --fix refuses when a check diagnostic carries a fix that Rust would apply.
+   - scripts/zxsh-parity.py: new xsht-check mode. It runs "check ARGS FILE" and compares stderr including the timing line, with times masked. Four new self-test controls; the self-test passes under both structure and exact diagnostics.
+2. Parser forms (apps/zxsh/src/parser.zig)
+   - A spaced call in value context ("let total = sum (1, 2)", "f().field (1, 2)", "text.byte_len ()") is a call. A dotted statement head ("f.field (1)") stays a command and is refused as before. Inside a run option's value a spaced "(" opens the grouped command.
+   - "xs |> first .name" applies the suffix to the stage result. "first [0]" is still refused by name ("this suffix").
+   - "spawn - ! value?" takes a unary operand.
+   - Set literals and comprehensions report parse.set-literal with Rust's labels and note, instead of zxsh.unsupported "set literals". Brace classification also continues an entry across a line ending in and/or/not/in/is/as.
+3. Regex bound (libs/regex/src/root.zig, apps/zxsh/src/eval.zig)
+   - libs/regex compiles with repetition bound 100000 (the engine's maximum). The 10 MiB NFA and 32 MiB cache limits still bound memory, and matching stays linear. regex.compile("a{1001}") and rx"a{1001}" now match Rust.
+   - A pattern that fails only on an engine limit (a{100001}, (a{1000}){1000}, a{4294967295}) aborts regex.compile with zxsh.unsupported "this regex pattern is not supported by zxsh yet" and is refused as a literal. Before, regex.compile returned a generic Err.
+
+Proof (worktree, exit codes)
+- Build: cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-296-build -> exit 0.
+- App tests: ../../zig build test --prefix ../../.work/bpoz-296-build --summary all -> "Build Summary: 17/17 steps succeeded" (531 tests). The new tests cover set-literal notes and the regex runtime refusal.
+- ./zig build check lint -> exit 0.
+- libs/regex: ../../zig build test -> 14 passed, 0 failed.
+- Paired cases: 22 new rows (apps/zxsh/parity/cases/bpoz302/) plus the 9 bpoz296 rows, --diagnostics exact -> "31 of 31 case(s) matched; 0 differ, 0 invalid".
+  - xsht-check: check-summary, check-summary-clean, check-missing-file, check-strict, check-unknown-option, check-repeated-file, check-parse-error, check-test-names, imported-parse-error, module-test-names, imported-errors-once, bool-statement.
+  - xsht-lint: lint-bool-statement, lint-imported-errors-once.
+  - script: spaced-call, pipeline-first-field, run-option-grouped, spawn-unary-operand, set-literal-multiline, set-comprehension-multiline, set-literal-run-option, regex-large-count.
+- Runner self-test: --self-test and --self-test --diagnostics exact; all controls ok.
+- Native, 28 consumer files in one run: 507 tests: 130 passed as recorded, 5 skipped as recorded, 372 unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious; ratchet 0 lost, 135 new.
+  - tests/xsh/parser-forms.xsh: 19 passed, 14 unsupported, 0 differ.
+  - tests/xsh/tooling-check.xsh: 29 passed, 26 unsupported, 0 differ.
+  - tests/xsh/tooling-lint.xsh: 2 passed, 28 unsupported, 0 differ.
+  - The other 25 files are as in the BPOZ-296 slice (all regex-label refusals gone).
+- Native, all 180 files of the ratchet baseline (passing.txt): 1348 tests: 1287 passed, 61 unsupported, 0 differ, 0 spurious; ratchet 1206 ids, 0 lost, 81 new.
+- passing.txt and frontier.tsv not committed. No zxsh-parity/zxsh-progress build step, sweep or whole paired selection was run.
+
+Refused by name, recorded (too large for this lane; the tests count as unsupported)
+- xsht check --annotate (8 tooling-check tests) and --compare-with / --candidate-root (2 tests).
+- Directory arguments and project discovery for xsht check/lint (check 5 tests, lint 5 tests plus the existing discovery refusals): needs config-aware discovery (xsht-config.ini include/exclude per directory) and import-graph roots for lint.
+- xsht lint rules, and lint --fix of check-diagnostic fixes (for example the bool-statement assert fix, which Rust applies along with a full reformat).
+
+Known differences left (not exercised by any consumer test outcome)
+- Modules: "duplicate module name" for a test sharing a type or error name, and for a type sharing a function name, is not reported.
+- check.standard-module-alias ("use env as x") is not implemented in zxsh.
+- The spawn result type renders as Result[ProcessHandle, Error]; Rust says ProcessError.
+- Statement "f (1, 2)" says "expected `)`"; Rust says "expected `)` after typed command argument". Statement "f.a.b (1)" is a parse error in zxsh; Rust treats it as a command.
+- "xs |> first .name" with an unresolved receiver omits Rust's extra check.field-access.
+- {x, 2} and {x, true} are still refused rather than reported as parse.set-literal.
+- The timing line attributes all preparation time to the check stage; lower and lint print 0.00s.
+
+ACCEPTANCE: met. 0 differ, 0 spurious, 0 rejected over the 28 consumer files; 0 ratchet ids lost; all 31 new and BPOZ-296 paired cases match Rust under --diagnostics exact.

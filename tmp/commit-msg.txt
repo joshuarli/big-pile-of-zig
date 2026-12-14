@@ -1,0 +1,18 @@
+docs(roadmap): propose Z5 with its closing set and tickets
+
+Z5 takes every native test file outside the Z2 to Z4 sets that has no
+failed test in the macOS reference: 895 files and 14,362 IDs, of which
+1,511 match at 772fb48e. The closing-set rule gains two statements for
+Z5: a test skipped on macOS counts, because the runner matches a skip
+only when zxsh skips too, and the source conditions do not apply, because
+Z5 owns every remaining module as Rust XSH behaves on macOS. Under the
+old wording 287 files with 7,010 IDs, mostly applet tests with one
+platform skip, would have waited for Z6. This is decided under the
+owner's standing delegation and recorded as reversible.
+
+BPOZ-284 to BPOZ-301 are the Z5 tickets, drawn from the frontier labels
+of the closing files at 32ef6027 and ordered by files unblocked, after
+the Z4 gate review findings. Z5 stays proposed until the Z4 gate passes
+on one head.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>

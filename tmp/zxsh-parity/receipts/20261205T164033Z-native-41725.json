@@ -1,0 +1,62 @@
+{
+ "run": "20261205T164033Z-native-41725",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "e1f1676bcc3a18c828c3f84c3b1583c4ebd632db",
+  "tree": "c23e95c83ef1ac49646c5aba15a0261ef77ec640",
+  "dirty": true,
+  "changes": [
+   " M TODO.md",
+   " M docs/roadmap.md"
+  ]
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "6daeee44631b55ecb04b670e5c371998ce650a94fd3556a15ce25288ec7784cf restricted to core/tests/test-sha1sum.xsh,tests/xsh/checked-producer-contracts.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsht",
+  "sha256": "518dcdfd33739065c22f4feec763d882c35a8c2326c22c7e99371ae1f45f958d",
+  "origin": "supplied"
+ },
+ "counts": {
+  "files": 2,
+  "tests": 13,
+  "passed": 6,
+  "skipped": 0,
+  "unsupported": 2,
+  "differ": 4,
+  "rejected": 0,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 1,
+  "ratchet": "held"
+ },
+ "cases": [
+  {
+   "id": "native/core/tests/test-sha1sum.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T164033Z-native-41725/native__core__tests__test-sha1sum.xsh"
+  },
+  {
+   "id": "native/tests/xsh/checked-producer-contracts.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T164033Z-native-41725/native__tests__xsh__checked-producer-contracts.xsh"
+  }
+ ],
+ "finished": "2026-12-05T16:40:35.561251+00:00"
+}

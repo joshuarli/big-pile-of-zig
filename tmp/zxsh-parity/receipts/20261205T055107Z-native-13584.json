@@ -1,0 +1,567 @@
+{
+ "run": "20261205T055107Z-native-13584",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "f37ac42f08365ea2d2c633869fb2aed49e1a5a9c",
+  "dirty": true
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "cf2136f70aaa600a91692c57d7e52f92508d7808fce356d0a50f3b5e2a9e9ded",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/apps/zxsh/zig-out/bin/zxsht",
+  "sha256": "041fc2f3afc8186f55266e1f3800f3f44e322ae7d268caa89ea7cf78801aade4"
+ },
+ "counts": {
+  "files": 130,
+  "tests": 867,
+  "passed": 840,
+  "skipped": 0,
+  "unsupported": 26,
+  "differ": 1,
+  "rejected": 0,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "ratchet": "lost"
+ },
+ "cases": [
+  {
+   "id": "native/tests/xsh/absence-lookups.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/assertion-merge.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/assertion-tail-context.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/binding-defects.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/branch-mismatch.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/bytes-length-scalar.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/call-depth.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/callable-aliases.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/compact-declarations.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/constant-key-projections.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/constants.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/decoder-pattern-coverage.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/default-parameters.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T055107Z-native-13584/native__tests__xsh__default-parameters.xsh"
+  },
+  {
+   "id": "native/tests/xsh/diagnostic-rendering.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/empty-membership.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/ergonomics-extended.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/ergonomics.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/error-context-blocks.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/float-equality.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/frame-format-spans.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/fresh-result-context.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/frontend-indexed.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-argument-closure.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-callable-lists.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-callables.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-captured-callables.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-closed-callbacks.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-collect-expressions.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-completion-index.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-constructors.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-conversions.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-deferred-effects.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-deferred-fallback.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-effect-union.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-equality.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-error-projections.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-generated.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-ground-captures.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-index-conversion.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-lines-chain.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-membership.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-metamorphic.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-null-arguments.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-operation-boundaries.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-order.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-pipeline-inputs.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-producers.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-projected-fallback.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-record-constructors.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-record-get.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-recursive-components.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-relational-constraints.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-result-storage.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-row-flow.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-stream-effects.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-uint-arithmetic.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-comprehension-list-builds.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-constructors.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-nullary-variants.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-optional-returns.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-path-transforms.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-pattern-conditions.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-pipeline-aggregates.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-pipeline-callbacks.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-pipeline-completion.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-pipeline-folds.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-pipeline-key-domains.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-pipeline-keys.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-pipeline-observers.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-pipeline-parallel.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-pipeline-reduce-by.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-pipeline-shapes.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-pipeline-table.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-proc-bare-returns.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-record-field-guards.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/guarded-correspondence.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/guarded-opaque-records.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/guarded-requirements.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/handled-error-tracebacks.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/implicit-result-return.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/inferred-compound-list-append.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/inferred-pure-result-completions.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/inferred-sort-keys.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/inferred-stream-reassignment.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/int-arithmetic-routes.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/item-shorthand.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/known-tag-pattern-relationships.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/list-inference-proof.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/list-splice-proof.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/local-inference.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lowered-scanners.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/main-callable-path.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/match-exhaustive.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/narrowing-loop-back-edges.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/nested-accumulator-proof.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/numeric-aggregate-regressions.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/operand-order-scalars.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/parametric-records.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/private-error-alias.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/private-pure-inference.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/proof-provenance.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/pure-error-return-domains.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/rank1-inference.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/record-field-arithmetic.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/record-list-conditionals.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/record-update.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/record_binding.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/retry-no-completion.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/scalar-iteration.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/signature-cli-metadata.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/slicing.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stage-engine-oracles.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/cli_commands_constants.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/cli_constants.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/fold-callbacks.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/map.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/method_effects.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/random.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/set.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/stage-result-contracts.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/text.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stream-loop-bindings.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/typed-scalar-route-oracles.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/typed-set-producers.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/typing-generic-comprehensions.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/typing-higher-order-contracts.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/typing-imported-pure.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/value-blocks.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/value-pipeline-holes.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/yield-delegation.xsh",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-05T05:54:16.139695+00:00"
+}

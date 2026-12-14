@@ -1,0 +1,46 @@
+{
+ "run": "20261204T010142Z-selection-74339",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "deb598fac3dc05331b75b744785fecbcecd0f769",
+  "dirty": true
+ },
+ "target": "389b6ab570f1ac8dd39645d4c909af0413895908",
+ "case_set": "6a5195b746420fa3672d96fa40aa3b5d9f4722e6e5820a3222f523ae823e1760 restricted to local/result-error-field-test,local/result-error-field-unknown",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "bd667c0ddf9be32956800fb96b6463c6e806b40700f98a3a5e751435ce19001c",
+  "provenance": {
+   "revision": "389b6ab570f1ac8dd39645d4c909af0413895908",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/apps/zxsh/zig-out/bin/zxsh",
+  "sha256": "c65b59eb11cd0bc8f8e449076aa22ccc1566c4c4921a0415ff60f4bb44dd2f55"
+ },
+ "counts": {
+  "match": 2,
+  "differ": 0,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/result-error-field-test",
+   "verdict": "match"
+  },
+  {
+   "id": "local/result-error-field-unknown",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-04T01:01:43.834029+00:00"
+}

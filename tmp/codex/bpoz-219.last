@@ -1,0 +1,54 @@
+Pushed `3deca888` to `origin/campaign/bpoz-219` after the authorized merge fast-forwarded to `8fe41108`. The worktree is clean.
+
+`test_checker_rejects_invalid_spawn_wait_shapes` now passes. The wait change in `e6cf454d`, integrated by `270e0e21`, let the test reach two spawn gaps dating to `fd93f799`. The checker now reports Rust’s `check.spawn-run-kind` and `check.spawn-run-shape` diagnostics with matching spans. All four shapes from the native test match exactly, along with a combined rejection and a successful `spawn run.status` case.
+
+**Proof commands**
+
+```zsh
+export PATH="$HOME/.local/bin:$PATH" TMPDIR="$PWD/.work/tmp"
+export ZIG_LOCAL_CACHE_DIR=/Users/josh/repos/big-pile-of-zig/.zig-cache
+lane=$PWD
+oracle=/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification
+build=.work/bpoz-219-build/bin
+file=tests/xsh/checker-commands.xsh
+
+(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-219-build)
+(cd /Users/josh/.xsh-z2-2c92eebef && "$oracle/xsht" test "$file")
+(cd /Users/josh/.xsh-z2-2c92eebef && PATH="$TMPDIR/bpoz219-direct-tools:$PATH" "$lane/$build/zxsht" test "$file")
+python3 -I scripts/zxsh-parity.py --reference "$oracle/xsh" --native "$build/zxsht" --native-only "$file"
+
+python3 -I scripts/zxsh-parity.py --reference "$oracle/xsh" --candidate "$build/zxsh" --diagnostics exact \
+  --case local/bpoz219-spawn-missing-effect --case local/bpoz219-wait-checker-target \
+  --case local/bpoz219-spawn-invalid-kind --case local/bpoz219-spawn-invalid-shape \
+  --case local/bpoz219-spawn-invalid-kind-and-shape --case local/bpoz219-spawn-run-status
+
+cases=()
+for source in apps/zxsh/parity/cases/bpoz219/*.xsh; do
+  cases+=(--case "local/bpoz219-${source:t:r}")
+done
+for id in $(awk '$1 ~ /^local\/bpoz174-spawn-/ { print $1 }' apps/zxsh/parity/selection.tsv); do
+  cases+=(--case "$id")
+done
+python3 -I scripts/zxsh-parity.py --reference "$oracle/xsh" --candidate "$build/zxsh" --trace-tool "$build/zxsht" "${cases[@]}"
+
+(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-219-build --summary all)
+./zig build check lint
+standards select --base 8fe41108
+git push -u origin campaign/bpoz-219
+```
+
+| Check | Exit | Result |
+|---|---:|---|
+| App build | 0 | Built `zxsh` and `zxsht` |
+| Direct Rust test | 0 | 9 passed |
+| Direct zxsh test | 1 | Named test passed; 4 passed and 5 failed overall |
+| Native paired file | 1 | 4 matched, 5 unsupported, 0 differing, 0 spurious; 4 new ratchet IDs |
+| Exact pairs | 0 | 6 of 6 matched |
+| Lane and existing spawn pairs | 0 | 30 of 30 matched |
+| App tests | 0 | 480 of 480 passed |
+| Check and lint | 0 | `check: static gate passed` |
+| Standards and push | 0 | Three standards reviewed; local and remote HEAD match |
+
+The five existing native refusals cover `try run.text` (BPOZ-171), postfix propagation on a spawn inside a list (BPOZ-174), and `process.command_argv` options (BPOZ-173). Ratchet updates remain with the integrator.
+
+ACCEPTANCE: met

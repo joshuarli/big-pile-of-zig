@@ -1,0 +1,8 @@
+Not accepted yet: the lane contract requires zero differing tests, zero rejected files and no new sweep divergence. Your final run has 25 differ, 71 tests in 2 rejected files, and 2 divergent sweep files. Those tests were previously refused as unsupported; partial implementations now reach them and produce wrong output, which is worse than an honest refusal.
+
+Fix every one, in this order of preference:
+1. Implement the missing behaviour when it is small and inside BPOZ-291/302 (formatter layout in display-strings.xsh and formatter-layout.xsh, trace events, process operand order, stage error attribution, typed causes, btop options, lifecycle cleanup).
+2. Otherwise make zxsh refuse exactly the unsupported shape (the same unsupported refusal path the runner already classifies as unsupported, naming the construct), so that test returns to unsupported. Never refuse a shape that already matches, and never add skips, exclusions or runner changes to hide a difference.
+3. dynamic-boundaries.xsh and retry.xsh: zxsh reports check.type-mismatch where Rust accepts (a false rejection, BPOZ-287 is owned by another lane). Find which of your changes now lets these files reach the checker and make that path refuse the construct the file needs as unsupported, unless the false rejection is a small fix in code you already changed. Report the exact construct and Rust's behaviour.
+
+Then rerun the full lane checks (exact selection, whole selection, app tests, check lint, base and final sweep, full native inventory on the final ReleaseSafe build) through the slot wrappers, push campaign/z5-xsht, and report as before with per-file before/after for the 27 affected files. The gain count may drop; that is fine.

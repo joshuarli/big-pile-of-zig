@@ -1,0 +1,64 @@
+{
+ "run": "20261206T004804Z-native-79200",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "76d51923830181b2890f40d3050b58ae228da763",
+  "tree": "e948851ecb1b43428616b99b0c69796fb6fc7d90",
+  "dirty": true,
+  "changes": [
+   " M apps/zxsh/src/check.zig"
+  ]
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "6daeee44631b55ecb04b670e5c371998ce650a94fd3556a15ce25288ec7784cf restricted to tests/xsh/stdlib/path_method_spelling.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/fix-build/bin/zxsht",
+  "sha256": "806fe42f5d0caa6fd43eb31a55617dfce93ff6fdf496755dcb5c4152cb1551b0",
+  "origin": "supplied"
+ },
+ "counts": {
+  "files": 1,
+  "tests": 5,
+  "passed": 1,
+  "skipped": 0,
+  "unsupported": 4,
+  "differ": 0,
+  "rejected": 0,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "slow_in_reference": 0,
+  "ratchet": "new"
+ },
+ "cases": [
+  {
+   "id": "native/tests/xsh/stdlib/path_method_spelling.xsh",
+   "verdict": "match",
+   "tests": {
+    "tests/xsh/stdlib/path_method_spelling.xsh::test_fs_executable_still_tests_a_mode": "unsupported",
+    "tests/xsh/stdlib/path_method_spelling.xsh::test_removed_fs_function_fix_keeps_the_escapes_of_a_string_operand": "unsupported",
+    "tests/xsh/stdlib/path_method_spelling.xsh::test_removed_fs_function_names_the_path_method": "passed",
+    "tests/xsh/stdlib/path_method_spelling.xsh::test_removed_fs_function_without_a_rewrite_is_still_reported": "unsupported",
+    "tests/xsh/stdlib/path_method_spelling.xsh::test_removed_fs_functions_are_rewritten_by_lint_fix": "unsupported"
+   },
+   "candidate_wall_seconds": 0.6881179580086609
+  }
+ ],
+ "finished": "2026-12-06T00:48:05.886069+00:00"
+}

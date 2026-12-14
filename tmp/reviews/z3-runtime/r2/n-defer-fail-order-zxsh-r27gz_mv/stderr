@@ -1,0 +1,4 @@
+err[check.type-mismatch]: type mismatch
+  probe.xsh:5:11
+    let r = Err("boom")?
+            ^^^^^^^^^^^ expected Result[Unit, Error], found Result[Unit, Str]

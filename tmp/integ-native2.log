@@ -1,0 +1,656 @@
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+    Finished `verification` profile [optimized] target(s) in 0.29s
+zxsh-parity: native: cannot map captured test root /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/run.ipx_4epm/core__tests__test-gnu-cut.xsh/work/tmp/xsh-test-78184-1796489861655195000-0-test_gnu_cut_cut_log_core_0_to_18
+FAIL core/tests/test-[.xsh
+  core/tests/test-[.xsh::test_bracket_help_and_version_only_as_the_sole_argument: differ
+  core/tests/test-[.xsh::test_bracket_requires_the_closing_bracket: differ
+FAIL core/tests/test-b2sum.xsh
+  core/tests/test-b2sum.xsh::test_b2sum_check_and_strict_status: differ
+  core/tests/test-b2sum.xsh::test_b2sum_continues_after_unreadable_file: differ
+  core/tests/test-b2sum.xsh::test_b2sum_invalid_length_diagnostics: differ
+  core/tests/test-b2sum.xsh::test_b2sum_stdin_known_vector: differ
+  core/tests/test-b2sum.xsh::test_b2sum_zero_binary_and_tagged: differ
+FAIL core/tests/test-bb-awk.xsh
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_FS_assignment_29d11835: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_FS_regex_which_can_match_empty_string_98f36cab: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_F_case_0_8eab4259: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_F_case_1_3bfa390a: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_F_case_2_1798b73f: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_F_case_3_b5db778e: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_F_case_4_c9536056: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_F_case_5_32c75df1: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_F_case_6_036dd6e3: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_F_case_7_f0745f82: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_F_handles_escapes_547f57da: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_NF_in_BEGIN_77c25514: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_NF_is_empty_6d0fe97e: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_assign_while_test_e7f687cd: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_backslash_newline_eaten_with_no_trace_68a9ed7c: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_bitwise_op_d98a64b4: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_cmd_getline_6bdf67c7: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_delete_a_v_evaluates_v_once_5f6b7a5d: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_do_not_allow_str_724d0fde: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_exit_N_propagates_through_END_s_exit_30365011: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_f_and_ARGC_005000c7: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_floating_const_with_leading_zeroes_74725453: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_gsub_falls_back_to_non_extended_regex_563659b0: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_handles_empty_function_f_360001dc: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_handles_empty_function_f_arg_9bb5221b: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_handles_whitespace_before_array_subscript_eb5ef338: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_hex_const_1_5430ac3b: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_hex_const_2_ee9196a0: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_if_length_0_dd284655: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_if_operator_3df55f1c: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_if_operator_99dd1fcb: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_if_operator_de706398: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_if_operator_eb575c43: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_if_string_2a35cfdb: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_input_is_never_oct_308726e9: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_length_0_d6ab4c1c: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_length_array_3f6ea1ee: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_length_b014757d: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_long_field_sep_1dc60722: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_nested_loops_with_the_same_variable_a3461406: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_oct_const_03704cec: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_print_length_1_49e90333: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_print_length_1_5e073ea8: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_print_redirect_4323c05b: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_printf_prints_one_e1cb147b: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_properly_handles_function_from_other_scope_469c2676: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_string_cast_bug_725_9bd9eda1: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_unused_function_args_are_evaluated_d54593bb: differ
+  core/tests/test-bb-awk.xsh::test_bb_awk_awk_v_a_is_not_a_function_call_it_is_a_concatenation_312ca079: differ
+FAIL core/tests/test-bb-basename.xsh
+  core/tests/test-bb-basename.xsh::test_bb_basename_basename_does_not_remove_identical_extension_ece99a16: differ
+  core/tests/test-bb-basename.xsh::test_bb_basename_basename_works_bcaaa21c: differ
+FAIL core/tests/test-bb-bunzip2.xsh
+  core/tests/test-bb-bunzip2.xsh::test_bb_bunzip2_bunzip2_already_exists_d734c910: differ
+  core/tests/test-bb-bunzip2.xsh::test_bb_bunzip2_bunzip2_bz2_issue_11_bz2_corrupted_example_4ad0d7f2: differ
+  core/tests/test-bb-bunzip2.xsh::test_bb_bunzip2_bunzip2_bz2_issue_12_bz2_corrupted_example_46248631: differ
+  core/tests/test-bb-bunzip2.xsh::test_bb_bunzip2_bunzip2_delete_src_cb3b80fd: differ
+  core/tests/test-bb-bunzip2.xsh::test_bb_bunzip2_bunzip2_doesnt_exist_ab375dd9: differ
+  core/tests/test-bb-bunzip2.xsh::test_bb_bunzip2_bunzip2_pbzip_4m_zeros_file_90b5162f: differ
+  core/tests/test-bb-bunzip2.xsh::test_bb_bunzip2_bunzip2_reads_from_standard_input_71a35b87: differ
+  core/tests/test-bb-bunzip2.xsh::test_bb_bunzip2_bunzip2_removes_compressed_file_3d9d152d: differ
+  core/tests/test-bb-bunzip2.xsh::test_bb_bunzip2_bunzip2_stream_unpack_619a21f7: differ
+  core/tests/test-bb-bunzip2.xsh::test_bb_bunzip2_bunzip2_test_bz2_file_a9bce3bd: differ
+  core/tests/test-bb-bunzip2.xsh::test_bb_bunzip2_bunzip2_unknown_suffix_078b255b: differ
+FAIL core/tests/test-bb-bzcat.xsh
+  core/tests/test-bb-bzcat.xsh::test_bb_bzcat_bzcat_can_handle_compressed_zero_length_bzip2_files_bb1e1981: differ
+  core/tests/test-bb-bzcat.xsh::test_bb_bzcat_bzcat_can_print_many_files_5c2b7261: differ
+  core/tests/test-bb-bzcat.xsh::test_bb_bzcat_bzcat_does_not_remove_compressed_file_42211728: differ
+FAIL core/tests/test-bb-cat.xsh
+  core/tests/test-bb-cat.xsh::test_bb_cat_cat_b_ac843bd8: differ
+  core/tests/test-bb-cat.xsh::test_bb_cat_cat_e_6276c7a9: differ
+  core/tests/test-bb-cat.xsh::test_bb_cat_cat_n_17793a2a: differ
+  core/tests/test-bb-cat.xsh::test_bb_cat_cat_prints_a_file_70aae576: differ
+  core/tests/test-bb-cat.xsh::test_bb_cat_cat_prints_a_file_and_standard_input_ee00c67d: differ
+  core/tests/test-bb-cat.xsh::test_bb_cat_cat_v_03d8e57e: differ
+FAIL core/tests/test-bb-cmp.xsh
+  core/tests/test-bb-cmp.xsh::test_bb_cmp_cmp_detects_difference_5755da9f: differ
+FAIL core/tests/test-bb-comm.xsh
+  core/tests/test-bb-comm.xsh::test_bb_comm_comm_test_1_8e5d7efa: differ
+  core/tests/test-bb-comm.xsh::test_bb_comm_comm_test_2_3e78e368: differ
+  core/tests/test-bb-comm.xsh::test_bb_comm_comm_test_3_4a7b6249: differ
+  core/tests/test-bb-comm.xsh::test_bb_comm_comm_test_4_752baf4f: differ
+  core/tests/test-bb-comm.xsh::test_bb_comm_comm_test_5_59de7762: differ
+  core/tests/test-bb-comm.xsh::test_bb_comm_comm_test_6_1308f8f3: differ
+  core/tests/test-bb-comm.xsh::test_bb_comm_comm_unterminated_line_1_fe134e58: differ
+  core/tests/test-bb-comm.xsh::test_bb_comm_comm_unterminated_line_2_1ee7d021: differ
+FAIL core/tests/test-bb-cut.xsh
+  core/tests/test-bb-cut.xsh::test_bb_cut_b_encapsulated_83c0e332: differ
+  core/tests/test-bb-cut.xsh::test_bb_cut_cut_b_a_a_a_3e3cb692: differ
+  core/tests/test-bb-cut.xsh::test_bb_cut_cut_b_overlaps_1c77040b: differ
+  core/tests/test-bb-cut.xsh::test_bb_cut_cut_c_a_0c74fe52: differ
+  core/tests/test-bb-cut.xsh::test_bb_cut_cut_c_a_a6dab94b: differ
+  core/tests/test-bb-cut.xsh::test_bb_cut_cut_c_a_b_3043ac06: differ
+  core/tests/test-bb-cut.xsh::test_bb_cut_cut_c_a_b_c_d_1bced7d6: differ
+  core/tests/test-bb-cut.xsh::test_bb_cut_cut_c_b_db0acf7a: differ
+  core/tests/test-bb-cut.xsh::test_bb_cut_cut_cuts_a_character_3d323a0b: differ
+  core/tests/test-bb-cut.xsh::test_bb_cut_cut_cuts_a_closed_range_96035db4: differ
+  core/tests/test-bb-cut.xsh::test_bb_cut_cut_cuts_a_field_5a69bf20: differ
+  core/tests/test-bb-cut.xsh::test_bb_cut_cut_cuts_an_open_range_6a7f1921: differ
+  core/tests/test-bb-cut.xsh::test_bb_cut_cut_cuts_an_unclosed_range_c967f3f4: differ
+  core/tests/test-bb-cut.xsh::test_bb_cut_cut_empty_field_2_2e016172: differ
+  core/tests/test-bb-cut.xsh::test_bb_cut_cut_empty_field_a31f49a0: differ
+  core/tests/test-bb-cut.xsh::test_bb_cut_cut_f_a_902eca23: differ
+  core/tests/test-bb-cut.xsh::test_bb_cut_cut_high_low_error_0502ae9a: differ
+  core/tests/test-bb-cut.xsh::test_bb_cut_cut_show_whole_line_with_no_delim_b503b0f8: differ
+  core/tests/test-bb-cut.xsh::test_bb_cut_cut_stdin_and_multi_file_handling_80e0e8b3: differ
+  core/tests/test-bb-cut.xsh::test_bb_cut_cut_with_b_a_b_c_9c001f9c: differ
+  core/tests/test-bb-cut.xsh::test_bb_cut_cut_with_c_a_b_c_ce698d17: differ
+  core/tests/test-bb-cut.xsh::test_bb_cut_cut_with_d_f_a_s_d61fc86f: differ
+  core/tests/test-bb-cut.xsh::test_bb_cut_cut_with_d_f_a_s_n_24c311d3: differ
+  core/tests/test-bb-cut.xsh::test_bb_cut_cut_with_d_f_s_5eaead44: differ
+  core/tests/test-bb-cut.xsh::test_bb_cut_cut_with_d_f_s_69b14cae: differ
+  core/tests/test-bb-cut.xsh::test_bb_cut_cut_with_echo_c_a_820aea45: differ
+  core/tests/test-bb-cut.xsh::test_bb_cut_cut_with_echo_c_a_b_12a84efa: differ
+FAIL core/tests/test-bb-dd.xsh
+  core/tests/test-bb-dd.xsh::test_bb_dd_dd_accepts_if_0d8639a2: differ
+  core/tests/test-bb-dd.xsh::test_bb_dd_dd_accepts_of_966ca519: differ
+  core/tests/test-bb-dd.xsh::test_bb_dd_dd_copies_from_standard_input_to_standard_output_2d9a16ab: differ
+  core/tests/test-bb-dd.xsh::test_bb_dd_dd_count_bytes_29da685c: differ
+  core/tests/test-bb-dd.xsh::test_bb_dd_dd_prints_count_to_standard_error_4a3efef4: differ
+  core/tests/test-bb-dd.xsh::test_bb_dd_dd_reports_write_errors_e4045320: differ
+FAIL core/tests/test-bb-dirname.xsh
+  core/tests/test-bb-dirname.xsh::test_bb_dirname_dirname_handles_absolute_path_fb8adf49: differ
+  core/tests/test-bb-dirname.xsh::test_bb_dirname_dirname_handles_empty_path_ec301f60: differ
+  core/tests/test-bb-dirname.xsh::test_bb_dirname_dirname_handles_multiple_slashes_094e2133: differ
+  core/tests/test-bb-dirname.xsh::test_bb_dirname_dirname_handles_relative_path_7d6e27b1: differ
+  core/tests/test-bb-dirname.xsh::test_bb_dirname_dirname_handles_root_2a128156: differ
+  core/tests/test-bb-dirname.xsh::test_bb_dirname_dirname_handles_single_component_c49d2324: differ
+  core/tests/test-bb-dirname.xsh::test_bb_dirname_dirname_works_73442aa2: differ
+FAIL core/tests/test-bb-echo.xsh
+  core/tests/test-bb-echo.xsh::test_bb_echo_echo_does_not_print_newline_8b73cc6c: differ
+  core/tests/test-bb-echo.xsh::test_bb_echo_echo_prints_argument_9c6eda7e: differ
+  core/tests/test-bb-echo.xsh::test_bb_echo_echo_prints_arguments_7e7b4e96: differ
+  core/tests/test-bb-echo.xsh::test_bb_echo_echo_prints_dash_f6f44985: differ
+  core/tests/test-bb-echo.xsh::test_bb_echo_echo_prints_newline_e156a76d: differ
+  core/tests/test-bb-echo.xsh::test_bb_echo_echo_prints_non_opts_c4970089: differ
+  core/tests/test-bb-echo.xsh::test_bb_echo_echo_prints_slash_00041_f96d3345: differ
+  core/tests/test-bb-echo.xsh::test_bb_echo_echo_prints_slash_0041_43a63ff1: differ
+  core/tests/test-bb-echo.xsh::test_bb_echo_echo_prints_slash_041_718be205: differ
+  core/tests/test-bb-echo.xsh::test_bb_echo_echo_prints_slash_41_25b076e2: differ
+  core/tests/test-bb-echo.xsh::test_bb_echo_echo_prints_slash_zero_80b4d600: differ
+FAIL core/tests/test-bb-expand.xsh
+  core/tests/test-bb-expand.xsh::test_bb_expand_expand_80a37da4: differ
+  core/tests/test-bb-expand.xsh::test_bb_expand_expand_with_unicode_characher_0x394_1aded4f4: differ
+FAIL core/tests/test-bb-expr.xsh
+  core/tests/test-bb-expr.xsh::test_bb_expr_expr_big_f324ed8b: differ
+  core/tests/test-bb-expr.xsh::test_bb_expr_expr_works_2459ad09: differ
+FAIL core/tests/test-bb-factor.xsh
+  core/tests/test-bb-factor.xsh::test_bb_factor_factor_0_c12492c8: differ
+  core/tests/test-bb-factor.xsh::test_bb_factor_factor_1024_5069a16a: differ
+  core/tests/test-bb-factor.xsh::test_bb_factor_factor_13_16_a6e0ddaf: differ
+  core/tests/test-bb-factor.xsh::test_bb_factor_factor_1_dd7fb906: differ
+  core/tests/test-bb-factor.xsh::test_bb_factor_factor_2_3037000493_3037000493_8de89809: differ
+  core/tests/test-bb-factor.xsh::test_bb_factor_factor_2_3_5_7_11_13_17_19_23_29_31_37_41_43_47_222afa47: differ
+  core/tests/test-bb-factor.xsh::test_bb_factor_factor_2_5a520e3d: differ
+  core/tests/test-bb-factor.xsh::test_bb_factor_factor_2_61_1_48d66b52: differ
+  core/tests/test-bb-factor.xsh::test_bb_factor_factor_2_62_1_85e9393d: differ
+  core/tests/test-bb-factor.xsh::test_bb_factor_factor_2_64_1_7d59cf96: differ
+  core/tests/test-bb-factor.xsh::test_bb_factor_factor_3_13_16_b2f0b7b1: differ
+  core/tests/test-bb-factor.xsh::test_bb_factor_factor_3_2479700513_2479700513_c4ff9aa2: differ
+  core/tests/test-bb-factor.xsh::test_bb_factor_factor_3_37831_37831_37831_37831_d67f664c: differ
+FAIL core/tests/test-bb-false.xsh
+  core/tests/test-bb-false.xsh::test_bb_false_false_is_silent_eff3b71c: differ
+  core/tests/test-bb-false.xsh::test_bb_false_false_returns_failure_d026a992: differ
+FAIL core/tests/test-bb-find.xsh
+  core/tests/test-bb-find.xsh::test_bb_find_find_name_9fe1cb1f: differ
+  core/tests/test-bb-find.xsh::test_bb_find_find_name_b975c3ea: differ
+  core/tests/test-bb-find.xsh::test_bb_find_find_supports_minus_xdev_7ca1b085: differ
+FAIL core/tests/test-bb-fold.xsh
+  core/tests/test-bb-fold.xsh::test_bb_fold_fold_s_d8330e49: differ
+  core/tests/test-bb-fold.xsh::test_bb_fold_fold_sw66_with_unicode_input_cba04180: differ
+  core/tests/test-bb-fold.xsh::test_bb_fold_fold_w1_10fe6a61: differ
+  core/tests/test-bb-fold.xsh::test_bb_fold_fold_with_NULs_9a6deb8f: differ
+FAIL core/tests/test-bb-grep.xsh
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_F_handles_i_172677b2: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_F_handles_multiple_expessions_58769cdd: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_F_w_w_doesn_t_match_ww_72797a07: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_Fw_doesn_t_stop_on_1st_mismatch_3131d7ba: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_Fw_matches_only_words_2144e79f: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_L_exitcode_0_2_6779b1d1: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_L_exitcode_0_5f6cb4b0: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_L_exitcode_1_259183c7: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_PATTERN_can_be_a_newline_delimited_list_a0aac618: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_can_read_regexps_from_stdin_81a58b83: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_default_to_stdin_f1bfc1dd: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_e_PATTERN_can_be_a_newline_delimited_list_ea4d4b65: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_exit_success_7f2ada07: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_exit_with_error_6c763c30: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_f_EMPTY_FILE_7af5c902: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_handles_multiple_regexps_077d07d6: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_infile_specify_stdin_and_file_7fd8db97: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_input_specify_file_7504ab2f: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_no_newline_at_EOL_de5ac559: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_nofile_specify_stdin_and_nonexisting_file_a772026c: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_o_does_not_loop_forever_7a69a326: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_o_does_not_loop_forever_on_zero_length_match_76c0db6a: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_q_nofile_specify_stdin_and_nonexisting_file_match_12fe03b3: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_q_nofile_specify_stdin_and_nonexisting_file_no_match_e74f2187: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_r_on_dir_symlink_to_dir_23f340bd: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_r_on_symlink_to_dir_89b3b881: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_s_nofile_nonexisting_file_no_match_d76392a5: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_s_nofile_stdin_and_nonexisting_file_match_8964118f: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_specify_stdin_cb77b890: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_two_files_2cc08cfe: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_v_f_EMPTY_FILE_4e48c99a: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_vxf_EMPTY_FILE_4d57e0b9: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_w_doesn_t_hang_e030558d: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_w_doesn_t_stop_on_1st_mismatch_cae47651: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_w_str_doesn_t_match_str_not_at_the_beginning_28444e7f: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_w_word_doesn_t_match_wordword_77f228e1: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_w_word_match_second_word_1ed0fd9c: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_x_F_full_match_4cda351b: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_x_F_partial_match_1_5af0bb42: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_x_F_partial_match_2_8a93c142: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_x_full_match_e3810778: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_x_partial_match_1_480b88b9: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_x_partial_match_2_f717eed5: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_x_v_e_EXP1_e_EXP2_finds_nothing_if_either_EXP_matches_951af571: differ
+FAIL core/tests/test-bb-gunzip.xsh
+  core/tests/test-bb-gunzip.xsh::test_bb_gunzip_gunzip_already_exists_c740415b: differ
+  core/tests/test-bb-gunzip.xsh::test_bb_gunzip_gunzip_delete_src_9203335c: differ
+  core/tests/test-bb-gunzip.xsh::test_bb_gunzip_gunzip_doesnt_exist_88d062ab: differ
+  core/tests/test-bb-gunzip.xsh::test_bb_gunzip_gunzip_reads_from_standard_input_2cdfab61: differ
+  core/tests/test-bb-gunzip.xsh::test_bb_gunzip_gunzip_stream_unpack_7394a9ba: differ
+  core/tests/test-bb-gunzip.xsh::test_bb_gunzip_gunzip_unknown_suffix_802096c9: differ
+FAIL core/tests/test-bb-head.xsh
+  core/tests/test-bb-head.xsh::test_bb_head_head_n_negative_number_5db3067b: differ
+  core/tests/test-bb-head.xsh::test_bb_head_head_n_positive_number_e0736b2e: differ
+  core/tests/test-bb-head.xsh::test_bb_head_head_without_args_d54e9d11: differ
+FAIL core/tests/test-bb-ln.xsh
+  core/tests/test-bb-ln.xsh::test_bb_ln_ln_creates_hard_links_eb1c1963: differ
+  core/tests/test-bb-ln.xsh::test_bb_ln_ln_creates_soft_links_df61cc0d: differ
+  core/tests/test-bb-ln.xsh::test_bb_ln_ln_force_creates_hard_links_f00350b3: differ
+  core/tests/test-bb-ln.xsh::test_bb_ln_ln_force_creates_soft_links_5fef09ec: differ
+  core/tests/test-bb-ln.xsh::test_bb_ln_ln_preserves_hard_links_45d6d692: differ
+  core/tests/test-bb-ln.xsh::test_bb_ln_ln_preserves_soft_links_9e7c5311: differ
+FAIL core/tests/test-bb-md5sum.xsh
+  core/tests/test-bb-md5sum.xsh::test_bb_md5sum_md5sum_c_EMPTY_9c7796bd: differ
+  core/tests/test-bb-md5sum.xsh::test_bb_md5sum_md5sum_chunk_000: differ
+  core/tests/test-bb-md5sum.xsh::test_bb_md5sum_md5sum_chunk_001: differ
+  core/tests/test-bb-md5sum.xsh::test_bb_md5sum_md5sum_chunk_002: differ
+  core/tests/test-bb-md5sum.xsh::test_bb_md5sum_md5sum_chunk_003: differ
+  core/tests/test-bb-md5sum.xsh::test_bb_md5sum_md5sum_chunk_004: differ
+  core/tests/test-bb-md5sum.xsh::test_bb_md5sum_md5sum_chunk_005: differ
+  core/tests/test-bb-md5sum.xsh::test_bb_md5sum_md5sum_chunk_006: differ
+  core/tests/test-bb-md5sum.xsh::test_bb_md5sum_md5sum_chunk_007: differ
+  core/tests/test-bb-md5sum.xsh::test_bb_md5sum_md5sum_chunk_008: differ
+  core/tests/test-bb-md5sum.xsh::test_bb_md5sum_md5sum_chunk_009: differ
+  core/tests/test-bb-md5sum.xsh::test_bb_md5sum_md5sum_original_aggregate: differ
+  core/tests/test-bb-md5sum.xsh::test_bb_md5sum_md5sum_verifies_non_binary_file_394a9a7e: differ
+FAIL core/tests/test-bb-mkdir.xsh
+  core/tests/test-bb-mkdir.xsh::test_bb_mkdir_mkdir_makes_a_directory_8fc344dc: differ
+  core/tests/test-bb-mkdir.xsh::test_bb_mkdir_mkdir_makes_parent_directories_18f2e7ee: differ
+FAIL core/tests/test-bb-mv.xsh
+  core/tests/test-bb-mv.xsh::test_bb_mv_mv_files_to_dir_2_bc62d20c: differ
+  core/tests/test-bb-mv.xsh::test_bb_mv_mv_files_to_dir_c6eb6c9b: differ
+  core/tests/test-bb-mv.xsh::test_bb_mv_mv_follows_links_95d4c49f: differ
+  core/tests/test-bb-mv.xsh::test_bb_mv_mv_moves_empty_file_fd51fd98: differ
+  core/tests/test-bb-mv.xsh::test_bb_mv_mv_moves_file_1af36313: differ
+  core/tests/test-bb-mv.xsh::test_bb_mv_mv_moves_hardlinks_8436df55: differ
+  core/tests/test-bb-mv.xsh::test_bb_mv_mv_moves_large_file_c4d092d4: differ
+  core/tests/test-bb-mv.xsh::test_bb_mv_mv_moves_small_file_2e4033e0: differ
+  core/tests/test-bb-mv.xsh::test_bb_mv_mv_moves_symlinks_74b8a131: differ
+  core/tests/test-bb-mv.xsh::test_bb_mv_mv_moves_unreadable_files_18d15fbc: differ
+  core/tests/test-bb-mv.xsh::test_bb_mv_mv_preserves_hard_links_b7a2fb90: differ
+  core/tests/test-bb-mv.xsh::test_bb_mv_mv_preserves_links_8a719dbb: differ
+  core/tests/test-bb-mv.xsh::test_bb_mv_mv_refuses_mv_dir_to_subdir_e20c1615: differ
+  core/tests/test-bb-mv.xsh::test_bb_mv_mv_removes_source_file_e924ea67: differ
+FAIL core/tests/test-bb-nl.xsh
+  core/tests/test-bb-nl.xsh::test_bb_nl_nl_numbers_all_lines_d8c243ca: differ
+  core/tests/test-bb-nl.xsh::test_bb_nl_nl_numbers_no_lines_67272eae: differ
+  core/tests/test-bb-nl.xsh::test_bb_nl_nl_numbers_non_empty_lines_0ef71f23: differ
+FAIL core/tests/test-bb-od.xsh
+  core/tests/test-bb-od.xsh::test_bb_od_od_b_11110155: differ
+  core/tests/test-bb-od.xsh::test_bb_od_od_b_traditional_4b4de318: differ
+  core/tests/test-bb-od.xsh::test_bb_od_od_b_traditional_FILE_bf8d848f: differ
+FAIL core/tests/test-bb-paste.xsh
+  core/tests/test-bb-paste.xsh::test_bb_paste_paste_11f0d133: differ
+  core/tests/test-bb-paste.xsh::test_bb_paste_paste_back_cuted_lines_d4201998: differ
+  core/tests/test-bb-paste.xsh::test_bb_paste_paste_multi_stdin_54b109f5: differ
+  core/tests/test-bb-paste.xsh::test_bb_paste_paste_pairs_e4894c2c: differ
+  core/tests/test-bb-paste.xsh::test_bb_paste_paste_separate_9a744338: differ
+FAIL core/tests/test-bb-patch.xsh
+  core/tests/test-bb-patch.xsh::test_bb_patch_patch_FILE_PATCH_0bd88dd2: differ
+  core/tests/test-bb-patch.xsh::test_bb_patch_patch_R_with_nonexistent_old_file_3a0b4a54: differ
+  core/tests/test-bb-patch.xsh::test_bb_patch_patch_at_the_beginning_562924b8: differ
+  core/tests/test-bb-patch.xsh::test_bb_patch_patch_internal_buffering_bug_4c13bf86: differ
+  core/tests/test-bb-patch.xsh::test_bb_patch_patch_with_nonexistent_old_file_be97bfc1: differ
+  core/tests/test-bb-patch.xsh::test_bb_patch_patch_with_old_file_new_file_f9d626ef: differ
+FAIL core/tests/test-bb-printf.xsh
+  core/tests/test-bb-printf.xsh::test_bb_printf_printf_handles_multiple_flags_5c1e72db: differ
+  core/tests/test-bb-printf.xsh::test_bb_printf_printf_handles_positive_numbers_for_d_763a6a23: differ
+  core/tests/test-bb-printf.xsh::test_bb_printf_printf_handles_positive_numbers_for_f_d72e281f: differ
+  core/tests/test-bb-printf.xsh::test_bb_printf_printf_handles_positive_numbers_for_i_16d58db4: differ
+  core/tests/test-bb-printf.xsh::test_bb_printf_printf_handles_positive_numbers_for_x_566d5880: differ
+  core/tests/test-bb-printf.xsh::test_bb_printf_printf_produces_no_further_output_1_f7319920: differ
+  core/tests/test-bb-printf.xsh::test_bb_printf_printf_produces_no_further_output_2_1f148528: differ
+  core/tests/test-bb-printf.xsh::test_bb_printf_printf_repeatedly_uses_pattern_for_each_argv_f71aabda: differ
+  core/tests/test-bb-printf.xsh::test_bb_printf_printf_treats_leading_0_as_flag_72b81d0b: differ
+  core/tests/test-bb-printf.xsh::test_bb_printf_printf_understands_23_12f_a51d6e3e: differ
+  core/tests/test-bb-printf.xsh::test_bb_printf_printf_understands_8ab03c1f: differ
+  core/tests/test-bb-printf.xsh::test_bb_printf_printf_understands_Ld_cab0d3fb: differ
+  core/tests/test-bb-printf.xsh::test_bb_printf_printf_understands_b_escaped_string_4b135bfb: differ
+  core/tests/test-bb-printf.xsh::test_bb_printf_printf_understands_f_33b5a793: differ
+  core/tests/test-bb-printf.xsh::test_bb_printf_printf_understands_f_with_negative_precision_9e8285b3: differ
+  core/tests/test-bb-printf.xsh::test_bb_printf_printf_understands_f_with_negative_width_9a7a3883: differ
+  core/tests/test-bb-printf.xsh::test_bb_printf_printf_understands_f_with_negative_width_precision_8421dcfa: differ
+  core/tests/test-bb-printf.xsh::test_bb_printf_printf_understands_ld_3326e304: differ
+  core/tests/test-bb-printf.xsh::test_bb_printf_printf_understands_s_x_y_zTAIL_b72998fb: differ
+  core/tests/test-bb-printf.xsh::test_bb_printf_printf_understands_zd_ff655be6: differ
+FAIL core/tests/test-bb-pwd.xsh
+  core/tests/test-bb-pwd.xsh::test_bb_pwd_pwd_prints_working_directory_8a6b3c21: differ
+FAIL core/tests/test-bb-readlink.xsh
+  core/tests/test-bb-readlink.xsh::test_bb_readlink_readlink_f_on_a_file_47d5bb7a: differ
+  core/tests/test-bb-readlink.xsh::test_bb_readlink_readlink_f_on_a_link_92b21923: differ
+  core/tests/test-bb-readlink.xsh::test_bb_readlink_readlink_f_on_a_weird_dir_82682099: differ
+  core/tests/test-bb-readlink.xsh::test_bb_readlink_readlink_f_on_an_invalid_link_e02d1fc5: differ
+  core/tests/test-bb-readlink.xsh::test_bb_readlink_readlink_on_a_file_645c4335: differ
+  core/tests/test-bb-readlink.xsh::test_bb_readlink_readlink_on_a_link_42ac5aa6: differ
+FAIL core/tests/test-bb-realpath.xsh
+  core/tests/test-bb-realpath.xsh::test_bb_realpath_realpath_on_link_to_non_existent_file_1_2a3b13fa: differ
+  core/tests/test-bb-realpath.xsh::test_bb_realpath_realpath_on_link_to_non_existent_file_2_7ec10cc5: differ
+  core/tests/test-bb-realpath.xsh::test_bb_realpath_realpath_on_link_to_non_existent_file_3_c585f47f: differ
+  core/tests/test-bb-realpath.xsh::test_bb_realpath_realpath_on_link_to_non_existent_file_4_04f3b7ab: differ
+  core/tests/test-bb-realpath.xsh::test_bb_realpath_realpath_on_non_existent_absolute_path_1_f35b4628: differ
+  core/tests/test-bb-realpath.xsh::test_bb_realpath_realpath_on_non_existent_absolute_path_2_6e5d8bb1: differ
+  core/tests/test-bb-realpath.xsh::test_bb_realpath_realpath_on_non_existent_absolute_path_3_63c4d299: differ
+  core/tests/test-bb-realpath.xsh::test_bb_realpath_realpath_on_non_existent_absolute_path_4_eca769f9: differ
+  core/tests/test-bb-realpath.xsh::test_bb_realpath_realpath_on_non_existent_local_file_1_180b285b: differ
+  core/tests/test-bb-realpath.xsh::test_bb_realpath_realpath_on_non_existent_local_file_2_d3a70692: differ
+FAIL core/tests/test-bb-rev.xsh
+  core/tests/test-bb-rev.xsh::test_bb_rev_rev_file_with_long_line_9bc052fb: differ
+  core/tests/test-bb-rev.xsh::test_bb_rev_rev_file_with_missing_newline_f8d2ada0: differ
+  core/tests/test-bb-rev.xsh::test_bb_rev_rev_works_1bcfd0bf: differ
+FAIL core/tests/test-bb-rm.xsh
+  core/tests/test-bb-rm.xsh::test_bb_rm_rm_removes_file_a4932268: differ
+FAIL core/tests/test-bb-rmdir.xsh
+  core/tests/test-bb-rmdir.xsh::test_bb_rmdir_rmdir_removes_parent_directories_61f3cf10: differ
+FAIL core/tests/test-bb-sed-1.xsh
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_2d_2_1p_gnu_compat_9ff933da: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_G_append_hold_space_to_pattern_space_0806db3c: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_N_flushes_pattern_space_GNU_behavior_831b3f7b: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_N_stops_at_end_of_input_and_P_prints_to_first_newline_only_51c39ff0: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_N_test2_dd2e5125: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_N_test3_a115fb18: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_OR_not_cfd133ba: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_T_test_branch_7093ff38: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed__in_regex_should_not_match_newlines_only_end_of_line_07aa27d8: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_a_cmd_ended_by_double_backslash_c45dba53: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_a_cmd_understands_n_t_r_75b1f06f: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_accepts_blanks_before_command_dc187443: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_accepts_multiple_e_6edb9da8: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_accepts_newlines_in_e_e836b0cc: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_address_match_newline_2bd19987: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_append_autoinserts_newline_2_b927dfb8: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_append_autoinserts_newline_3_246a2f55: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_append_autoinserts_newline_c3afb84e: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_autoinsert_newline_7cfe5a74: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_b_branch_cafdd132: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_b_branch_with_no_label_jumps_to_end_3b0f9b6d: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_backref_from_empty_s_uses_range_regex_2f67c448: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_backref_from_empty_s_uses_range_regex_with_newline_edde14d6: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_beginning_matches_only_once_8885e36a: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_c_31e9d6a6: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_cat_plus_empty_file_3086a501: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_clusternewline_34f28451: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_d_does_not_break_n_m_matching_3c306d87: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_d_does_not_break_n_regex_matching_2_a2a03bac: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_d_does_not_break_n_regex_matching_5366f126: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_d_ends_script_iteration_2_74e32f6d: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_d_ends_script_iteration_dc1b4c8b: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_embedded_NUL_g_d82a9a6c: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_empty_file_plus_cat_4fd3d535: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_escaped_newline_in_command_2eaf03d6: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_explicit_stdin_a77887f9: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_handles_empty_lines_01877bfc: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_i_cmd_understands_n_t_r_6b284088: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_i_finishes_ranges_correctly_3c12d64c: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_i_with_address_modifies_all_files_not_only_first_48dcecf6: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_i_with_no_arg_GNUFAIL_1ae21f53: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_insert_doesn_t_autoinsert_newline_af591a21: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_leave_off_trailing_newline_fe196d74: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_lie_to_autoconf_861911e0: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_match_EOF_9bac1a29: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_match_EOF_inline_053b8c16: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_match_EOF_two_files_7c3c25c7: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_n_c172b8ce: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_n_command_must_reset_substituted_bit_9f197d47: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_n_flushes_pattern_space_terminates_early_464a9ce6: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_n_s_p_5eaea8ef: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_nested_s_f5f4c711: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_no_files_stdin_c44f9ab9: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_noprint_no_match_no_newline_fa062fa7: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_normal_newlines_a3cedd0b: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_print_autoinsert_newlines_2b788599: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_print_autoinsert_newlines_two_files_9dc06c22: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_regex_0_cmd_i_works_efba3b87: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_regex_0_i_works_0ad5389b: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_regex_N_addresses_work_1cfa74cb: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_regex_N_addresses_work_2_2eacc914: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_regex_N_addresses_work_78c5f002: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_regex_N_i_works_e23e1052: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_s_NUM_test_6956e96f: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_s_arbitrary_delimiter_17ebc540: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_s_chains2_e4f41db3: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_s_chains_141bd878: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_s_delimiter_aeec8f45: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_s_g_exhaustive_400a7450: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_s_p_6ddcad68: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_s_w_FILE_d6d1b542: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_s_with_t_GNU_ext_dd30b820: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_s_xxx_bba90a5e: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_selective_matches_insert_newline_e73e4218: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_selective_matches_noinsert_newline_2c94ec2d: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_selective_matches_with_one_nl_ff00b69e: differ
+  core/tests/test-bb-sed-1.xsh::test_bb_sed_sed_special_char_as_s_delimiter_in_pattern_e8e6c0e7: differ
+FAIL core/tests/test-bb-sed-2.xsh
+  core/tests/test-bb-sed-2.xsh::test_bb_sed_sed_special_char_as_s_delimiter_in_replacement_1_1ee3de3e: differ
+  core/tests/test-bb-sed-2.xsh::test_bb_sed_sed_special_char_as_s_delimiter_in_replacement_2_dbdaf61d: differ
+  core/tests/test-bb-sed-2.xsh::test_bb_sed_sed_stdin_twice_7a1b962e: differ
+  core/tests/test-bb-sed-2.xsh::test_bb_sed_sed_subst_write_afa9dd89: differ
+  core/tests/test-bb-sed-2.xsh::test_bb_sed_sed_t_test_branch_clears_test_bit_f8563e80: differ
+  core/tests/test-bb-sed-2.xsh::test_bb_sed_sed_t_test_branch_d349ccbb: differ
+  core/tests/test-bb-sed-2.xsh::test_bb_sed_sed_trailing_NUL_eec140c3: differ
+  core/tests/test-bb-sed-2.xsh::test_bb_sed_sed_understands_duplicate_file_name_fa19fd60: differ
+  core/tests/test-bb-sed-2.xsh::test_bb_sed_sed_understands_r_1795a75c: differ
+  core/tests/test-bb-sed-2.xsh::test_bb_sed_sed_uses_previous_regexp_f6826fce: differ
+  core/tests/test-bb-sed-2.xsh::test_bb_sed_sed_with_N_skipping_lines_past_ranges_on_next_cmds_85a3c578: differ
+  core/tests/test-bb-sed-2.xsh::test_bb_sed_sed_with_empty_match_b2218bdb: differ
+  core/tests/test-bb-sed-2.xsh::test_bb_sed_sed_zero_chars_match_replace_advances_correctly_1_d4b74b08: differ
+  core/tests/test-bb-sed-2.xsh::test_bb_sed_sed_zero_chars_match_replace_advances_correctly_2_1ffe4949: differ
+  core/tests/test-bb-sed-2.xsh::test_bb_sed_sed_zero_chars_match_replace_logic_must_not_falsely_trigger_here_1_a199c1a1: differ
+  core/tests/test-bb-sed-2.xsh::test_bb_sed_sed_zero_chars_match_replace_logic_must_not_falsely_trigger_here_2_241ef804: differ
+FAIL core/tests/test-bb-sed-gnu.xsh
+  core/tests/test-bb-sed-gnu.xsh::test_bb_sed_sed_NUL_in_command_badc0c39: differ
+  core/tests/test-bb-sed-gnu.xsh::test_bb_sed_sed_embedded_NUL_79e7c43c: differ
+  core/tests/test-bb-sed-gnu.xsh::test_bb_sed_sed_nonexistent_label_d5082b36: differ
+FAIL core/tests/test-bb-seq.xsh
+  core/tests/test-bb-seq.xsh::test_bb_seq_seq_count_by_30_adceb0f6: differ
+  core/tests/test-bb-seq.xsh::test_bb_seq_seq_count_by_30_to_4_000_a989d298: differ
+  core/tests/test-bb-seq.xsh::test_bb_seq_seq_count_by_3_f20544ed: differ
+  core/tests/test-bb-seq.xsh::test_bb_seq_seq_count_by_3_with_padding_1_544a86ed: differ
+  core/tests/test-bb-seq.xsh::test_bb_seq_seq_count_by_3_with_padding_2_9a2b2cbe: differ
+  core/tests/test-bb-seq.xsh::test_bb_seq_seq_count_by_9_6ca71d66: differ
+  core/tests/test-bb-seq.xsh::test_bb_seq_seq_count_down_by_2_cc9c7e56: differ
+  core/tests/test-bb-seq.xsh::test_bb_seq_seq_count_down_by_3_with_padding_7762371a: differ
+  core/tests/test-bb-seq.xsh::test_bb_seq_seq_count_up_by_2_3f3ca2ba: differ
+  core/tests/test-bb-seq.xsh::test_bb_seq_seq_count_wrong_way_1_34c28876: differ
+  core/tests/test-bb-seq.xsh::test_bb_seq_seq_count_wrong_way_2_6a3b4c95: differ
+  core/tests/test-bb-seq.xsh::test_bb_seq_seq_exit_with_error_1c5cdc8f: differ
+  core/tests/test-bb-seq.xsh::test_bb_seq_seq_one_argument_486b43f1: differ
+  core/tests/test-bb-seq.xsh::test_bb_seq_seq_one_argument_with_padding_e802837d: differ
+  core/tests/test-bb-seq.xsh::test_bb_seq_seq_two_arguments_equal_arbitrary_negative_step_84ffbdcd: differ
+  core/tests/test-bb-seq.xsh::test_bb_seq_seq_two_arguments_equal_arbitrary_positive_step_47756806: differ
+  core/tests/test-bb-seq.xsh::test_bb_seq_seq_two_arguments_equal_d568aa54: differ
+  core/tests/test-bb-seq.xsh::test_bb_seq_seq_two_arguments_f5e2a4a1: differ
+  core/tests/test-bb-seq.xsh::test_bb_seq_seq_two_arguments_reversed_ad51eb8d: differ
+  core/tests/test-bb-seq.xsh::test_bb_seq_seq_two_arguments_with_padding_303fce70: differ
+FAIL core/tests/test-bb-sha1sum.xsh
+  core/tests/test-bb-sha1sum.xsh::test_bb_sha1sum_sha1sum_c_EMPTY_31f096b5: differ
+  core/tests/test-bb-sha1sum.xsh::test_bb_sha1sum_sha1sum_chunk_000: differ
+  core/tests/test-bb-sha1sum.xsh::test_bb_sha1sum_sha1sum_chunk_001: differ
+  core/tests/test-bb-sha1sum.xsh::test_bb_sha1sum_sha1sum_chunk_002: differ
+  core/tests/test-bb-sha1sum.xsh::test_bb_sha1sum_sha1sum_chunk_003: differ
+  core/tests/test-bb-sha1sum.xsh::test_bb_sha1sum_sha1sum_chunk_004: differ
+  core/tests/test-bb-sha1sum.xsh::test_bb_sha1sum_sha1sum_chunk_005: differ
+  core/tests/test-bb-sha1sum.xsh::test_bb_sha1sum_sha1sum_chunk_006: differ
+  core/tests/test-bb-sha1sum.xsh::test_bb_sha1sum_sha1sum_chunk_007: differ
+  core/tests/test-bb-sha1sum.xsh::test_bb_sha1sum_sha1sum_chunk_008: differ
+  core/tests/test-bb-sha1sum.xsh::test_bb_sha1sum_sha1sum_chunk_009: differ
+  core/tests/test-bb-sha1sum.xsh::test_bb_sha1sum_sha1sum_original_aggregate: differ
+FAIL core/tests/test-bb-sha256sum.xsh
+  core/tests/test-bb-sha256sum.xsh::test_bb_sha256sum_sha256sum_c_EMPTY_4cb981a2: differ
+  core/tests/test-bb-sha256sum.xsh::test_bb_sha256sum_sha256sum_chunk_000: differ
+  core/tests/test-bb-sha256sum.xsh::test_bb_sha256sum_sha256sum_chunk_001: differ
+  core/tests/test-bb-sha256sum.xsh::test_bb_sha256sum_sha256sum_chunk_002: differ
+  core/tests/test-bb-sha256sum.xsh::test_bb_sha256sum_sha256sum_chunk_003: differ
+  core/tests/test-bb-sha256sum.xsh::test_bb_sha256sum_sha256sum_chunk_004: differ
+  core/tests/test-bb-sha256sum.xsh::test_bb_sha256sum_sha256sum_chunk_005: differ
+  core/tests/test-bb-sha256sum.xsh::test_bb_sha256sum_sha256sum_chunk_006: differ
+  core/tests/test-bb-sha256sum.xsh::test_bb_sha256sum_sha256sum_chunk_007: differ
+  core/tests/test-bb-sha256sum.xsh::test_bb_sha256sum_sha256sum_chunk_008: differ
+  core/tests/test-bb-sha256sum.xsh::test_bb_sha256sum_sha256sum_chunk_009: differ
+  core/tests/test-bb-sha256sum.xsh::test_bb_sha256sum_sha256sum_original_aggregate: differ
+FAIL core/tests/test-bb-sha512sum.xsh
+  core/tests/test-bb-sha512sum.xsh::test_bb_sha512sum_sha512sum_c_EMPTY_820a2c1d: differ
+  core/tests/test-bb-sha512sum.xsh::test_bb_sha512sum_sha512sum_chunk_000: differ
+  core/tests/test-bb-sha512sum.xsh::test_bb_sha512sum_sha512sum_chunk_001: differ
+  core/tests/test-bb-sha512sum.xsh::test_bb_sha512sum_sha512sum_chunk_002: differ
+  core/tests/test-bb-sha512sum.xsh::test_bb_sha512sum_sha512sum_chunk_003: differ
+  core/tests/test-bb-sha512sum.xsh::test_bb_sha512sum_sha512sum_chunk_004: differ
+  core/tests/test-bb-sha512sum.xsh::test_bb_sha512sum_sha512sum_chunk_005: differ
+  core/tests/test-bb-sha512sum.xsh::test_bb_sha512sum_sha512sum_chunk_006: differ
+  core/tests/test-bb-sha512sum.xsh::test_bb_sha512sum_sha512sum_chunk_007: differ
+  core/tests/test-bb-sha512sum.xsh::test_bb_sha512sum_sha512sum_chunk_008: differ
+  core/tests/test-bb-sha512sum.xsh::test_bb_sha512sum_sha512sum_chunk_009: differ
+  core/tests/test-bb-sha512sum.xsh::test_bb_sha512sum_sha512sum_original_aggregate: differ
+FAIL core/tests/test-bb-sort.xsh
+  core/tests/test-bb-sort.xsh::test_bb_sort_glibc_build_sort_c091e69c: differ
+  core/tests/test-bb-sort.xsh::test_bb_sort_glibc_build_sort_unique_3657cbb1: differ
+  core/tests/test-bb-sort.xsh::test_bb_sort_sort_2_00ec2929: differ
+  core/tests/test-bb-sort.xsh::test_bb_sort_sort_400543f8: differ
+  core/tests/test-bb-sort.xsh::test_bb_sort_sort_file_in_place_b713dfec: differ
+  core/tests/test-bb-sort.xsh::test_bb_sort_sort_h_843d36dc: differ
+  core/tests/test-bb-sort.xsh::test_bb_sort_sort_k2_2M_bfd5e7c8: differ
+  core/tests/test-bb-sort.xsh::test_bb_sort_sort_key_doesn_t_strip_leading_blanks_disables_fallback_global_sort_d009ecf1: differ
+  core/tests/test-bb-sort.xsh::test_bb_sort_sort_key_range_with_multiple_options_1a1c466e: differ
+  core/tests/test-bb-sort.xsh::test_bb_sort_sort_key_range_with_numeric_option_7d8e5bcb: differ
+  core/tests/test-bb-sort.xsh::test_bb_sort_sort_key_range_with_two_k_options_5de270ae: differ
+  core/tests/test-bb-sort.xsh::test_bb_sort_sort_numeric_146ae6c6: differ
+  core/tests/test-bb-sort.xsh::test_bb_sort_sort_one_key_858f534d: differ
+  core/tests/test-bb-sort.xsh::test_bb_sort_sort_reverse_2bccebfa: differ
+  core/tests/test-bb-sort.xsh::test_bb_sort_sort_s_u_b87ac301: differ
+  core/tests/test-bb-sort.xsh::test_bb_sort_sort_sr_stable_and_reverse_does_NOT_reverse_stable_ordering_a6b492a2: differ
+  core/tests/test-bb-sort.xsh::test_bb_sort_sort_stdin_eee0dda5: differ
+  core/tests/test-bb-sort.xsh::test_bb_sort_sort_u_should_consider_field_only_when_discarding_3bef37ea: differ
+  core/tests/test-bb-sort.xsh::test_bb_sort_sort_with_ENDCHAR_2f9d09a3: differ
+  core/tests/test-bb-sort.xsh::test_bb_sort_sort_with_non_default_leading_delim_1_a580b1bc: differ
+  core/tests/test-bb-sort.xsh::test_bb_sort_sort_with_non_default_leading_delim_2_e2f2bc21: differ
+  core/tests/test-bb-sort.xsh::test_bb_sort_sort_with_non_default_leading_delim_3_0659534e: differ
+  core/tests/test-bb-sort.xsh::test_bb_sort_sort_with_non_default_leading_delim_4_6b932e45: differ
+  core/tests/test-bb-sort.xsh::test_bb_sort_sort_z_outputs_NUL_terminated_lines_b3c756b5: differ
+FAIL core/tests/test-bb-sum.xsh
+  core/tests/test-bb-sum.xsh::test_bb_sum_sum_r_file_file_does_print_both_names_5c5c240d: differ
+  core/tests/test-bb-sum.xsh::test_bb_sum_sum_s_file_does_print_file_s_name_69cda718: differ
+FAIL core/tests/test-bb-tail.xsh
+  core/tests/test-bb-tail.xsh::test_bb_tail_tail_N_with_N_file_length_0e46d620: differ
+  core/tests/test-bb-tail.xsh::test_bb_tail_tail_c_N_with_largish_N_ea39c957: differ
+  core/tests/test-bb-tail.xsh::test_bb_tail_tail_n_works_e2be15cb: differ
+  core/tests/test-bb-tail.xsh::test_bb_tail_tail_works_18477a36: differ
+FAIL core/tests/test-bb-tee.xsh
+  core/tests/test-bb-tee.xsh::test_bb_tee_tee_appends_input_94f81e98: differ
+  core/tests/test-bb-tee.xsh::test_bb_tee_tee_tees_input_9e6cf500: differ
+FAIL core/tests/test-bb-test.xsh
+  core/tests/test-bb-test.xsh::test_bb_test_test_a_a_should_be_true_0_50f1971f: differ
+  core/tests/test-bb-test.xsh::test_bb_test_test_a_b_a_c_c_should_be_false_1_fb9d83fe: differ
+  core/tests/test-bb-test.xsh::test_bb_test_test_a_b_a_c_d_should_be_true_0_f80e517e: differ
+  core/tests/test-bb-test.xsh::test_bb_test_test_a_should_be_true_0_487251e8: differ
+  core/tests/test-bb-test.xsh::test_bb_test_test_f_a_o_b_should_be_true_0_6c9087ad: differ
+  core/tests/test-bb-test.xsh::test_bb_test_test_f_should_be_false_1_bc2bfcaf: differ
+  core/tests/test-bb-test.xsh::test_bb_test_test_f_should_be_true_0_d0eb734c: differ
+  core/tests/test-bb-test.xsh::test_bb_test_test_help_should_be_true_0_be6af107: differ
+  core/tests/test-bb-test.xsh::test_bb_test_test_lt_gt_should_be_false_1_e5a600e0: differ
+  core/tests/test-bb-test.xsh::test_bb_test_test_should_be_false_1_1528d81e: differ
+  core/tests/test-bb-test.xsh::test_bb_test_test_should_be_false_1_514462a7: differ
+  core/tests/test-bb-test.xsh::test_bb_test_test_should_be_false_1_771fa131: differ
+  core/tests/test-bb-test.xsh::test_bb_test_test_should_be_false_1_d5f5cc2b: differ
+  core/tests/test-bb-test.xsh::test_bb_test_test_should_be_true_0_172eb998: differ
+  core/tests/test-bb-test.xsh::test_bb_test_test_should_be_true_0_525e2187: differ
+  core/tests/test-bb-test.xsh::test_bb_test_test_should_be_true_0_a443163e: differ
+FAIL core/tests/test-bb-touch.xsh
+  core/tests/test-bb-touch.xsh::test_bb_touch_touch_creates_file_cfefc9ca: differ
+  core/tests/test-bb-touch.xsh::test_bb_touch_touch_does_not_create_file_f63b146e: differ
+  core/tests/test-bb-touch.xsh::test_bb_touch_touch_touches_files_after_non_existent_file_f36ed69e: differ
+FAIL core/tests/test-bb-tr.xsh
+  core/tests/test-bb-tr.xsh::test_bb_tr_tr_d_alnum_works_0fe90838: differ
+  core/tests/test-bb-tr.xsh::test_bb_tr_tr_d_works_4c9811a6: differ
+  core/tests/test-bb-tr.xsh::test_bb_tr_tr_does_not_stop_after_digit_1df15799: differ
+  core/tests/test-bb-tr.xsh::test_bb_tr_tr_does_not_treat_in_a_z_as_special_a1f0364f: differ
+  core/tests/test-bb-tr.xsh::test_bb_tr_tr_has_correct_xdigit_sequence_6b8256e6: differ
+  core/tests/test-bb-tr.xsh::test_bb_tr_tr_non_gnu_1dda373a: differ
+  core/tests/test-bb-tr.xsh::test_bb_tr_tr_understands_0_9A_F_56303524: differ
+  core/tests/test-bb-tr.xsh::test_bb_tr_tr_understands_xdigit_c44ae2ca: differ
+FAIL core/tests/test-bb-true.xsh
+  core/tests/test-bb-true.xsh::test_bb_true_true_is_silent_e6da1e57: differ
+  core/tests/test-bb-true.xsh::test_bb_true_true_returns_success_97432a79: differ
+FAIL core/tests/test-bb-unexpand.xsh
+  core/tests/test-bb-unexpand.xsh::test_bb_unexpand_unexpand_case_1_02827c99: differ
+  core/tests/test-bb-unexpand.xsh::test_bb_unexpand_unexpand_case_2_73e11d9f: differ
+  core/tests/test-bb-unexpand.xsh::test_bb_unexpand_unexpand_case_3_af6f9afe: differ
+  core/tests/test-bb-unexpand.xsh::test_bb_unexpand_unexpand_case_4_4afbd65b: differ
+  core/tests/test-bb-unexpand.xsh::test_bb_unexpand_unexpand_case_5_9f07fd51: differ
+  core/tests/test-bb-unexpand.xsh::test_bb_unexpand_unexpand_case_6_3147494b: differ
+  core/tests/test-bb-unexpand.xsh::test_bb_unexpand_unexpand_case_8_a4f94bd5: differ
+  core/tests/test-bb-unexpand.xsh::test_bb_unexpand_unexpand_flags_7c5d208d: differ
+  core/tests/test-bb-unexpand.xsh::test_bb_unexpand_unexpand_flags_a_27453cd0: differ
+  core/tests/test-bb-unexpand.xsh::test_bb_unexpand_unexpand_flags_a_t4_849b857d: differ
+  core/tests/test-bb-unexpand.xsh::test_bb_unexpand_unexpand_flags_a_t8_1fbd4252: differ
+  core/tests/test-bb-unexpand.xsh::test_bb_unexpand_unexpand_flags_f_72b2b742: differ
+  core/tests/test-bb-unexpand.xsh::test_bb_unexpand_unexpand_flags_f_t4_aeb78bbd: differ
+  core/tests/test-bb-unexpand.xsh::test_bb_unexpand_unexpand_flags_f_t8_196f0d4f: differ
+  core/tests/test-bb-unexpand.xsh::test_bb_unexpand_unexpand_flags_first_only_t4_09518562: differ
+  core/tests/test-bb-unexpand.xsh::test_bb_unexpand_unexpand_flags_t4_a_842ecc45: differ
+  core/tests/test-bb-unexpand.xsh::test_bb_unexpand_unexpand_flags_t4_f3b2f3dc: differ
+  core/tests/test-bb-unexpand.xsh::test_bb_unexpand_unexpand_flags_t4_f_297f7e9b: differ
+  core/tests/test-bb-unexpand.xsh::test_bb_unexpand_unexpand_flags_t4_first_only_e7d7b1ce: differ
+  core/tests/test-bb-unexpand.xsh::test_bb_unexpand_unexpand_flags_t8_d24e3e7b: differ
+  core/tests/test-bb-unexpand.xsh::test_bb_unexpand_unexpand_flags_t8_f_0b32d2bc: differ
+  core/tests/test-bb-unexpand.xsh::test_bb_unexpand_unexpand_flags_t8_first_only_90f29c83: differ
+FAIL core/tests/test-bb-uniq.xsh
+  core/tests/test-bb-uniq.xsh::test_bb_uniq_uniq_c_occurrence_count_3e4b4a5e: differ
+  core/tests/test-bb-uniq.xsh::test_bb_uniq_uniq_d_dups_only_83db94a5: differ
+  core/tests/test-bb-uniq.xsh::test_bb_uniq_uniq_default_to_stdin_ab41006f: differ
+  core/tests/test-bb-uniq.xsh::test_bb_uniq_uniq_exit_success_d6aeffbf: differ
+  core/tests/test-bb-uniq.xsh::test_bb_uniq_uniq_exit_with_error_6b67b52b: differ
+  core/tests/test-bb-uniq.xsh::test_bb_uniq_uniq_f_s_skip_fields_and_chars_ba2c0aaf: differ
+  core/tests/test-bb-uniq.xsh::test_bb_uniq_uniq_input_outfile_two_files_a10dab1e: differ
+  core/tests/test-bb-uniq.xsh::test_bb_uniq_uniq_input_specify_file_3a31c1af: differ
+  core/tests/test-bb-uniq.xsh::test_bb_uniq_uniq_input_specify_stdout_3ea60572: differ
+  core/tests/test-bb-uniq.xsh::test_bb_uniq_uniq_s_w_skip_fields_and_compare_max_chars_43b1cc84: differ
+  core/tests/test-bb-uniq.xsh::test_bb_uniq_uniq_specify_stdin_97f3b1fa: differ
+  core/tests/test-bb-uniq.xsh::test_bb_uniq_uniq_stdin_outfile_fc36d68b: differ
+  core/tests/test-bb-uniq.xsh::test_bb_uniq_uniq_u_and_d_produce_no_output_a3b8181d: differ
+  core/tests/test-bb-uniq.xsh::test_bb_uniq_uniq_w_compare_max_characters_0dfe30df: differ
+FAIL core/tests/test-bb-unlzma.xsh
+  core/tests/test-bb-unlzma.xsh::test_bb_unlzma_unlzma_bad_archive_1_d8f3c81c: differ
+  core/tests/test-bb-unlzma.xsh::test_bb_unlzma_unlzma_bad_archive_2_a3f8919f: differ
+  core/tests/test-bb-unlzma.xsh::test_bb_unlzma_unlzma_bad_archive_3_b6219811: differ
+FAIL core/tests/test-bb-uptime.xsh
+  core/tests/test-bb-uptime.xsh::test_bb_uptime_uptime_works_ca97fe56: differ
+FAIL core/tests/test-bb-wc.xsh
+  core/tests/test-bb-wc.xsh::test_bb_wc_wc_counts_all_b846225a: differ
+  core/tests/test-bb-wc.xsh::test_bb_wc_wc_counts_characters_ece4b91a: differ
+  core/tests/test-bb-wc.xsh::test_bb_wc_wc_counts_lines_5cf91172: differ
+  core/tests/test-bb-wc.xsh::test_bb_wc_wc_counts_words_66df776b: differ
+  core/tests/test-bb-wc.xsh::test_bb_wc_wc_prints_longest_line_length_24347826: differ
+FAIL core/tests/test-bb-xargs.xsh
+  core/tests/test-bb-xargs.xsh::test_bb_xargs_xargs_E_5ff2501b: differ
+  core/tests/test-bb-xargs.xsh::test_bb_xargs_xargs_E___stops_on_underscore_13cf3a42: differ
+  core/tests/test-bb-xargs.xsh::test_bb_xargs_xargs_does_not_stop_on_underscore_new_GNU_behavior_0df22fcd: differ
+  core/tests/test-bb-xargs.xsh::test_bb_xargs_xargs_e_without_param_6d28b950: differ
+  core/tests/test-bb-xargs.xsh::test_bb_xargs_xargs_s7_can_take_one_char_input_fd0b48d8: differ
+  core/tests/test-bb-xargs.xsh::test_bb_xargs_xargs_sNUM_test_1_1aa97aa1: differ
+  core/tests/test-bb-xargs.xsh::test_bb_xargs_xargs_sNUM_test_2_3360dc35: differ
+  core/tests/test-bb-xargs.xsh::test_bb_xargs_xargs_works_f2ed784c: differ
+FAIL core/tests/test-factor.xsh
+  core/tests/test-factor.xsh::test_factor_invalid_numbers_are_reported_and_skipped: differ
+  core/tests/test-factor.xsh::test_factor_options_follow_gnu_grammar: differ
+FAIL core/tests/test-gnu-basenc.xsh
+  core/tests/test-gnu-basenc.xsh::test_gnu_basenc_base64_log: differ
+  core/tests/test-gnu-basenc.xsh::test_gnu_basenc_large_input_log: differ
+FAIL core/tests/test-gnu-chroot.xsh
+  core/tests/test-gnu-chroot.xsh::test_gnu_chroot_chroot_fail_log: differ

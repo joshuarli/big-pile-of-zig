@@ -1,0 +1,50 @@
+{
+ "run": "20261205T084445Z-native-15698",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "f37ac42f08365ea2d2c633869fb2aed49e1a5a9c",
+  "dirty": true
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "6daeee44631b55ecb04b670e5c371998ce650a94fd3556a15ce25288ec7784cf restricted to tests/xsh/error-context-blocks.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/z2-par-witness-build/bin/zxsht",
+  "sha256": "9b2673b8242ba7fccf6802481ef0459577a8910c82badd1d5e69883b2899845a"
+ },
+ "counts": {
+  "files": 1,
+  "tests": 13,
+  "passed": 13,
+  "skipped": 0,
+  "unsupported": 0,
+  "differ": 0,
+  "rejected": 0,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "ratchet": "held"
+ },
+ "cases": [
+  {
+   "id": "native/tests/xsh/error-context-blocks.xsh",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-05T08:44:46.808282+00:00"
+}

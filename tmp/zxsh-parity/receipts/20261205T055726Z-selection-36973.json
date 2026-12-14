@@ -1,0 +1,122 @@
+{
+ "run": "20261205T055726Z-selection-36973",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "f37ac42f08365ea2d2c633869fb2aed49e1a5a9c",
+  "dirty": true
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "e87f4d5f4f07cbbb906c904b6d702b69edea1814048c6f7efe47978e26b76874 restricted to local/bpoz135-default-callee-diagnostic,local/bpoz135-default-calls,local/bpoz135-default-effect,local/bpoz135-default-empty,local/bpoz135-default-empty-record,local/bpoz135-default-forward,local/bpoz135-default-later-constant,local/bpoz135-default-later-global,local/bpoz135-default-list,local/bpoz135-default-mono,local/bpoz135-default-null,local/bpoz135-default-parameter-scope,local/bpoz135-default-primitives,local/bpoz135-default-scope,local/bpoz135-default-supplied,local/bpoz135-default-wrong,local/default-cycle-body-recovery,local/default-cycle-grounded,local/default-cycle-stream-grounded,local/default-cycle-stream-overflow,local/default-cycle-unsettled",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/z2-collection-build/bin/zxsh",
+  "sha256": "d14b53a6cff95822d3f48c811f71d5fcf2fea1e1f79dcb7fcc086d67c425f779"
+ },
+ "counts": {
+  "match": 21,
+  "differ": 0,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/bpoz135-default-calls",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz135-default-wrong",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz135-default-null",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz135-default-empty",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz135-default-empty-record",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz135-default-effect",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz135-default-forward",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz135-default-mono",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz135-default-scope",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz135-default-parameter-scope",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz135-default-list",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz135-default-later-global",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz135-default-supplied",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz135-default-primitives",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz135-default-callee-diagnostic",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bpoz135-default-later-constant",
+   "verdict": "match"
+  },
+  {
+   "id": "local/default-cycle-grounded",
+   "verdict": "match"
+  },
+  {
+   "id": "local/default-cycle-unsettled",
+   "verdict": "match"
+  },
+  {
+   "id": "local/default-cycle-body-recovery",
+   "verdict": "match"
+  },
+  {
+   "id": "local/default-cycle-stream-grounded",
+   "verdict": "match"
+  },
+  {
+   "id": "local/default-cycle-stream-overflow",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-05T05:57:32.217606+00:00"
+}

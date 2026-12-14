@@ -1,0 +1,59 @@
+{
+ "run": "20261214T065707Z-selection-67420",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "218553f85256a05ef3441fcd175510709ae84780",
+  "tree": "bfea5443c41d362ca26606e09f7d302e34df73e5",
+  "dirty": true,
+  "changes": [
+   " M apps/zxsh/parity/cases/bpoz192/stream-idle.xsh",
+   " M apps/zxsh/src/eval.zig"
+  ]
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "f0c9be9550826a5ca635fadc42dafcf45c10d9e76a7e02ef42cfbe706b8fe716 restricted to local/bpoz192-stream-hook",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": null
+ },
+ "fixture_tools": {
+  "python3": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/1afacadb4e010e824a78cbe6fa289f84ec0ffdffef228d5234a1704cbfc706f1/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "python3.15": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/1afacadb4e010e824a78cbe6fa289f84ec0ffdffef228d5234a1704cbfc706f1/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "openssl": {
+   "path": "/opt/homebrew/Cellar/openssl@4/4.1.1/bin/openssl",
+   "version": "OpenSSL 4.1.1 1 Dec 2026 (Library: OpenSSL 4.1.1 1 Dec 2026)"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/tmp/flake/zxsh-before",
+  "sha256": "103f6fc7cbdb1789495bf24d517bcd21d5600dafc8a622fc6cb0d6d15fd3553a",
+  "origin": "supplied"
+ },
+ "counts": {
+  "match": 1,
+  "differ": 0,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/bpoz192-stream-hook",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-14T06:57:11.270601+00:00"
+}

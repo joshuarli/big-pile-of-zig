@@ -1,0 +1,8 @@
+zxsh-parity: frontier: core/tests/test-gnu.xsh: 1 -> 4 gaps; new: ['`applet.current_euid`', '`process.command_argv`', '`process.run`', 'this method']
+zxsh-parity: frontier: core/tests/test-setsid.xsh: 1 -> 3 gaps; new: ['test: `spawn`', 'test: `wait`', 'test: this regex pattern']
+zxsh-parity: frontier: core/tests/test-tui-terminal.xsh: 1 -> 6 gaps; new: ['`unix.set_tty_attrs` with named arguments', '`unix.tty_attrs`', '`unix.tty_mode`', '`unix.window_size`', '`unix.write_fd`', 'this type']
+zxsh-parity: frontier: core/tests/test-wc.xsh: 1 -> 8 gaps; new: ['ERR check.type-mismatch', '`bytes.zero`', '`fs.mkfifo` with named arguments', '`process.command_argv`', '`process.command_argv` with named arguments', '`process.run`', 'this match subject', 'this method']
+zxsh-parity: frontier: 1069 native files; files by gap count (11 means 11 or more): 0: 76, 1: 397, 2: 190, 3: 122, 4: 97, 5: 56, 6: 28, 7: 15, 8: 21, 9: 17, 10: 13, 11: 37
+zxsh-parity: frontier: 168 check clean (baseline 165); 3062 gaps in total (baseline 3248); 152 files fewer, 4 files more
+zxsh-parity: frontier: 76 files with all tests passed
+zxsh-parity: frontier: wrote /Users/josh/repos/big-pile-of-zig/apps/zxsh/compat/progress/frontier.tsv

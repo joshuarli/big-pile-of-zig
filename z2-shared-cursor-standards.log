@@ -1,0 +1,9 @@
+durable-state	/Users/josh/usr/dotfiles/base/.agents/standards/durable-state.md	scripts/gate.sh: trigger 2: paths *, content \b(sqlite3|rusqlite|sqlx|diesel|psycopg|sqlalchemy|prisma|drizzle)\b
+error-model	/Users/josh/usr/dotfiles/base/.agents/standards/error-model.md	apps/zxsh/src/check.zig: trigger 1: paths *, content \berror\s*\{ (+4 more)
+os-boundaries	/Users/josh/usr/dotfiles/base/.agents/standards/os-boundaries.md	apps/zxsh/src/eval.zig: trigger 1: paths *, content \b(symlink|readlink|realpath|canonicalize|lstat|O_NOFOLLOW|openat|fsync|mkstemp|tempfile|NamedTemporaryFile|TemporaryDirectory|walkdir|os\.walk|read_dir)\b (+1 more)
+platform	/Users/josh/usr/dotfiles/base/.agents/standards/platform.md	libs/rootfs/src/confine.zig: trigger 1: paths *, content \bbuiltin\.(os|cpu)\.
+portability	/Users/josh/usr/dotfiles/base/.agents/standards/portability.md	scripts/gate.sh: trigger 1: paths *.sh (+1 more)
+python	/Users/josh/usr/dotfiles/base/.agents/standards/python.md	scripts/zxsh-inventory.py: trigger 1: paths *.py (+3 more)
+security	/Users/josh/usr/dotfiles/base/.agents/standards/security.md	libs/rootfs/tests/root_test.zig: trigger 1: paths *, content (?i)\b(password|passwd|secret|api[_-]?key|access[_-]?token|bearer|credential)s?\b
+shell	/Users/josh/usr/dotfiles/base/.agents/standards/shell.md	scripts/gate.sh: trigger 1: paths *.sh (+1 more)
+zig	/Users/josh/usr/dotfiles/base/.agents/standards/zig.md	apps/zxsh/build.zig: trigger 1: paths *.zig (+18 more)

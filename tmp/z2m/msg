@@ -1,0 +1,28 @@
+chore(zxsh): merge the match lane into z2
+
+The parked match lane (multiline and Result-constructor matches, retry
+families, proc tail matches, membership inference, annotated empty maps,
+scoped env blocks) was never run through full parity. On this merge it
+is green: 60 controls, 2,597/2,597 selected pairs, the native ratchet
+1,108 -> 1,124 ids with none lost, differing or spurious, and the Z2
+closing set 818 -> 831 of 856 tests and 118 -> 120 of 130 files,
+including handled-error-tracebacks.xsh. Frontier gaps 5,341 -> 5,332.
+
+Files that gained gaps had later constructs unmasked:
+- `match` now supported: core/tests/test-dhcp-wire.xsh,
+  core/tests/test-uu-mv-1.xsh, tests/xsh/assertions.xsh
+- `env` scope blocks now supported: core/tests/test-uu-whoami.xsh,
+  dev/tests/test-lifecycle.xsh, tests/xsh/coverage-tool.xsh,
+  tests/xsh/guarded-requirements.xsh,
+  tests/xsh/stdlib/path_sinks_argv.xsh
+- tests/xsh/ground-producer-contracts.xsh: a value block under a list
+  annotation (`let b: List[Int?] = { [1, null] }`) is checked without
+  the annotation's context. main reports the same wrong
+  check.type-mismatch; it is unmasked here, not introduced.
+
+Conflicts: main replaced the cli parse/default lowering with cli_calls
+and widened the unsupported-head guard to `cli.`; the lane's module keys
+lowering, env scope parsing and error declaration parser are kept beside
+them.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

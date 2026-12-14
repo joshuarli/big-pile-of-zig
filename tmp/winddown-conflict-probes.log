@@ -1,0 +1,28 @@
+    Finished `verification` profile [optimized] target(s) in 0.28s
+zxsh-parity: target 389b6ab570f1ac8dd39645d4c909af0413895908; reference /Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/target/aarch64-apple-darwin/verification/xsh; candidate /Users/josh/repos/big-pile-of-zig/apps/zxsh/zig-out/bin/zxsh
+ok   local/pure-error-return-domains
+ok   local/pure-nominal-completions
+ok   local/pure-nominal-completions-generic-limit
+ok   local/pure-nominal-completions-generic-list-limit
+ok   local/pure-nominal-completions-generic-field-limit
+ok   local/pure-nominal-completions-prior-check
+ok   local/pure-nominal-completions-generic-constant
+ok   local/pure-string-completions-generic-limit
+ok   local/map-literal-mixed
+ok   local/map-literal-effects
+ok   local/map-literal-defaults
+ok   local/map-literal-record-spread-reject
+ok   local/map-literal-key-failure
+ok   local/map-literal-map-key-reject
+ok   local/map-literal-any-spread-reject
+ok   local/map-literal-comprehension-field
+ok   local/map-literal-snapshots
+ok   local/map-literal-any-key-reject
+ok   local/map-literal-value-reject
+ok   local/map-literal-context-value-reject
+ok   local/map-literal-record-variable-reject
+ok   local/map-literal-path-keys
+ok   local/map-literal-uint-key
+ok   local/map-literal-uint-key-reject
+zxsh-parity: 24 of 24 case(s) matched; 0 differ, 0 invalid
+zxsh-parity: qualifying run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261204T023759Z-selection-80463.json

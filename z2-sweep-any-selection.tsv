@@ -1,0 +1,9 @@
+# Z1 paired-runner selection. Columns: case id, source, JSON argv.
+# xsh:PATH is read unchanged from the compatibility target in compat/pins.json;
+# local:PATH is under apps/zxsh/parity/. Every case must match Rust XSH.
+local/json-decode	local:cases/json-decode.xsh	[]
+local/json-decode-syntax	local:cases/json-decode-syntax.xsh	[]
+xsh/docs/snippets/spec/rejected/12-dynamic-boundary	xsh:docs/snippets/spec/rejected/12-dynamic-boundary.xsh	[]
+xsh/tests/fixtures/sema/invalid/unchecked-json-boundary	xsh:tests/fixtures/sema/invalid/unchecked-json-boundary.xsh	[]
+local/json-get-fallback	local:cases/json-get-fallback.xsh	[]
+local/json-get-fallback-unchecked	local:cases/json-get-fallback-unchecked.xsh	[]

@@ -1,0 +1,45 @@
+testingx: Running 1 test...
+testingx: 1 passed, 0 failed, 0 skipped (of 1 total) in 1ms (seed: 0xe7b17048)
+ALL TESTS PASSED
+testingx: Running 4 tests...
+testingx: 4 passed, 0 failed, 0 skipped (of 4 total) in 235ms (seed: 0x20fb34a)
+ALL TESTS PASSED
+testingx: Running 5 tests...
+testingx: 5 passed, 0 failed, 0 skipped (of 5 total) in 204ms (seed: 0x2e838566)
+ALL TESTS PASSED
+testingx: Running 13 tests...
+process deadline: 101 ms, -36 ms after the reference timer
+testingx: 13 passed, 0 failed, 0 skipped (of 13 total) in 372ms (seed: 0x64d9d32d)
+ALL TESTS PASSED
+testingx: Running 4 tests...
+xsh-contract: case process/stream-break-reaps pass
+xsh-contract: case process/stream-proof-status pass
+xsh-contract: case process/process-group-leader pass
+xsh-contract: case process/failed-spawn-hygiene pass
+testingx: 4 passed, 0 failed, 0 skipped (of 4 total) in 69ms (seed: 0x380e8f8a)
+ALL TESTS PASSED
+testingx: Running 10 tests...
+testingx: 10 passed, 0 failed, 0 skipped (of 10 total) in 1608ms (seed: 0xc522eaff)
+ALL TESTS PASSED
+testingx: Running 6 tests...
+descendant capture: 154 ms
+testingx: 6 passed, 0 failed, 0 skipped (of 6 total) in 851ms (seed: 0x7aff301b)
+ALL TESTS PASSED
+exported 49 packages to zig-out/export
+exported 49 packages to zig-out/export
+== stdx configure without testingx ==
+== external consumer build: leaf, diamond, quic-io, configured tracy ==
+== external consumer build: configured tls ==
+== external http consumer without h3 ==
+http consumer: no h3 dependency
+== fastmem execution ==
+fastmem copy/set: abcxxx
+consumer modules: Automaton Reader proto.frame.Decoder fn (comptime comptime_int, anytype) anytype
+== fastmem cross-compile: x86_64-linux-musl ==
+== zio cancellation ==
+zio cancel: Canceled
+== sqlite consumer: persistence, rows, rollback, reopen ==
+sqlite consumer: 3.54.1 persisted, iterated, rolled back and reopened
+consumer-check: sqlite closure 11 files, 10104 KiB; consumer 2099968 bytes ReleaseSafe, 1041008 bytes ReleaseSmall
+== acquisition checks ==
+consumer-check: PASS; acquired 566 files, 12120 KiB

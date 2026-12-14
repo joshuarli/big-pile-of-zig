@@ -1,0 +1,50 @@
+BPOZ-267 lane report (worktree .work/wt/bpoz-267, branch campaign/bpoz-267, base 4c251fd5)
+
+No commits; no changes in big-pile-of-zig. Rust XSH pin: laputa-systems/xsh@2c92eebef38921a7177569b86d12e3c5a4bd7936 (verification binaries under the pin checkout).
+Tip: laputa-systems/xsh origin/master = 97cab7e5e55819eb5f0a7aa4f5763cb39dfc3727 ("docs(todo): file the double-SIGTERM hang in a stalled net.download"), built in a detached worktree under .work/tmp with cargo build -j 4 --profile verification --bins (exit 0, 3m17s).
+Duplicate search: gh issue list --state all (all 46 issues read by title), gh search issues "is Record", "stats record", "par-map failure", lost_connection, gh search prs "Stats Record": no duplicates.
+
+1. Stats-shaped record literal fails `is Record` inside a function
+VERDICT: defect, FILED as laputa-systems/xsh#74: https://github.com/laputa-systems/xsh/issues/74
+  Title: fix(runtime): stats-shaped record literal fails `is Record` in functions
+  Defect basis: contradicts its own docs. docs/SPEC.md:1134 "The builtin `Record` type erases field knowledge"; docs/SPEC.md:2103 "Erased `Record` accepts any record". Cause at tip: values.rs:212 -> eval.rs:2625-2639 lowered_record_vec_or_stats makes LoweredValue::Stats/StatsBlob; type_view.rs:302 is_record returns !erased for it.
+  Reproduction (case.xsh):
+    pure inside() -> Bool {
+      let empty: Map[Int] = {}
+      let s: Any = {blanks: 1, blobs: empty, code: 2, comments: 3}
+      s is Record
+    }
+    print (inside())
+    let empty: Map[Int] = {}
+    let s: Any = {blanks: 1, blobs: empty, code: 2, comments: 3}
+    print (s is Record)
+  Command: xsh case.xsh
+  Pin 2c92eebef: "false\ntrue", exit 0.
+  Tip 97cab7e5e: "false\ntrue", exit 0 (native) and the issue's Dockerfile run as pasted with docker build --no-cache - < Dockerfile (Debian 12.12 aarch64, rustc 1.102.0-nightly 5b7b37aef): final step prints "false / true" and fails with exit code 1, as the issue states.
+  Control: same script with comments renamed to notes prints "true\ntrue" at tip.
+
+2. par-map failure arbitration between two failing items is racy
+VERDICT: not a defect (documented behavior). Not filed.
+  Why: docs/SPEC.md 13.5 (tip lines 6276-6289) says the reported item is "the first, in input order, of the items that failed on their own, meaning before their worker acted on the stop. An item the stage stopped never reports ... when several items fail independently before the stop reaches them, the earliest of those in the input is." When item 2 fails first, item 1 is either never claimed (stopped is set before its worker claims it: "no new item starts") or is interrupted at its next checkpoint, so reporting item 2 is the documented outcome. The implementation matches: pipeline.rs eval_indexed_par_map_parallel skips unclaimed items and interrupted failures, then takes the earliest remaining failure by index. Determinism between simultaneously failing items is not promised.
+  Reproduction (race.xsh):
+    let results = [1, 2] |> par-map(jobs: 2) { |n|
+      let v = f"x{n}".parse_int()?
+      v * 2
+    }
+    print ${results.len()}
+  Pin: 200 of 200 runs report "err: parse-int: invalid integer `x1`" at 2:11-2:31, exit 3 (the BPOZ-254 lane saw x2 in 1 of 40 runs under machine load).
+  Tip: 200 of 200 runs report x1, exit 3.
+
+3. tests/xsh/ssh-exec.xsh ssh_lost_connection_after_submission_is_a_submitted_transport_error fails under the loopback fixture
+VERDICT: not a defect; environment of the fixture host. Not filed.
+  Cause: the test runs "kill -9 $PPID; sleep 5" through the fixture account's login shell. scripts/zxsh-ssh-fixture.sh runs sshd as the current user, whose login shell on this host is a non-POSIX shell (ish) that does not set $PPID. The probe "echo ppid=$PPID; kill -9 $PPID" over the fixture printed "ppid=" and "kill: usage: kill [-s signal | -signal] pid ...", then "still-here"; so the connection is never cut, sleep 5 finishes and ssh.exec returns Ok with exit 0, missing false, signal "" -> the assertion "the connection survived". The reference fixture (crates/oxish-client/fixture, a container) uses a POSIX login shell.
+  Proof that Rust behaves correctly once the shell is POSIX: "exec /bin/sh -c 'ps -o pid,ppid,command -p \$PPID; kill -9 \$PPID; ...'" shows the parent is "sshd-session: <user>@notty" and the ssh client reports "Connection to 127.0.0.1 closed by remote host." (exit 255). A copy of the test (ssh-exec.xsh lines 1-70 for open_fixture plus the test) with the command changed to "exec /bin/sh -c 'kill -9 $PPID; sleep 5'" passes at the pin: "... ok 54ms; test result: ok. 1 passed".
+  Commands: PATH=/usr/bin:/bin:/usr/sbin:/sbin scripts/zxsh-ssh-fixture.sh exec <pin xsht> test --nocapture --exact-id tests/xsh/ssh-exec.xsh::ssh_lost_connection_after_submission_is_a_submitted_transport_error (run in the pin checkout)
+  Pin: FAILED 5.1s, "AssertionError.Failed: assertion failed: result.missing or result.signal != \"\": the connection survived".
+  Tip: not run under the fixture (test text unchanged at tip; the cause is the host shell, shown above, not XSH). OpenSSH_10.5p1, macOS 27.2.1, Darwin 27.2.0.
+  Follow-up for zxsh (not done, out of scope): the witness/fixture needs a POSIX login shell for the fixture account (or the id recorded as environment-dependent on this host).
+
+Cleanup: tip worktree target removed, worktree removed with git worktree remove, git -C <xsh clone> worktree prune run; the clone is still on master at fbfdcfaad with a clean status (git fetch updated origin refs only). Pulled docker image rust@sha256:8514999d... removed. Scratch left under .work/wt/bpoz-267/.work/tmp (case files, issue body, Dockerfile).
+Left open: BPOZ-267's recommendation to record the issue number in docs/roadmap.md and in the zxsh ticket was not done (no big-pile-of-zig changes allowed in this lane); the integrator records #74.
+
+ACCEPTANCE: met

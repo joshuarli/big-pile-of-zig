@@ -1,0 +1,134 @@
+{
+ "run": "20261204T023759Z-selection-80463",
+ "mode": "selection",
+ "class": "qualifying",
+ "bpoz": {
+  "revision": "f1085d414b98e7618d0abce08fec0e2167289bca",
+  "dirty": false
+ },
+ "target": "389b6ab570f1ac8dd39645d4c909af0413895908",
+ "case_set": "a13ad28df43b34484767400a796dd892beaf3595243918b30a14c2351ace43c1 restricted to local/map-literal-any-key-reject,local/map-literal-any-spread-reject,local/map-literal-comprehension-field,local/map-literal-context-value-reject,local/map-literal-defaults,local/map-literal-effects,local/map-literal-key-failure,local/map-literal-map-key-reject,local/map-literal-mixed,local/map-literal-path-keys,local/map-literal-record-spread-reject,local/map-literal-record-variable-reject,local/map-literal-snapshots,local/map-literal-uint-key,local/map-literal-uint-key-reject,local/map-literal-value-reject,local/pure-error-return-domains,local/pure-nominal-completions,local/pure-nominal-completions-generic-constant,local/pure-nominal-completions-generic-field-limit,local/pure-nominal-completions-generic-limit,local/pure-nominal-completions-generic-list-limit,local/pure-nominal-completions-prior-check,local/pure-string-completions-generic-limit",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "bd667c0ddf9be32956800fb96b6463c6e806b40700f98a3a5e751435ce19001c",
+  "provenance": {
+   "revision": "389b6ab570f1ac8dd39645d4c909af0413895908",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/apps/zxsh/zig-out/bin/zxsh",
+  "sha256": "ff1cfc939a58f0ced97ba8f5b179f5184479a4258511559c3311c7cc0fc8b8c6"
+ },
+ "counts": {
+  "match": 24,
+  "differ": 0,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/pure-error-return-domains",
+   "verdict": "match"
+  },
+  {
+   "id": "local/pure-nominal-completions",
+   "verdict": "match"
+  },
+  {
+   "id": "local/pure-nominal-completions-generic-limit",
+   "verdict": "match"
+  },
+  {
+   "id": "local/pure-nominal-completions-generic-list-limit",
+   "verdict": "match"
+  },
+  {
+   "id": "local/pure-nominal-completions-generic-field-limit",
+   "verdict": "match"
+  },
+  {
+   "id": "local/pure-nominal-completions-prior-check",
+   "verdict": "match"
+  },
+  {
+   "id": "local/pure-nominal-completions-generic-constant",
+   "verdict": "match"
+  },
+  {
+   "id": "local/pure-string-completions-generic-limit",
+   "verdict": "match"
+  },
+  {
+   "id": "local/map-literal-mixed",
+   "verdict": "match"
+  },
+  {
+   "id": "local/map-literal-effects",
+   "verdict": "match"
+  },
+  {
+   "id": "local/map-literal-defaults",
+   "verdict": "match"
+  },
+  {
+   "id": "local/map-literal-record-spread-reject",
+   "verdict": "match"
+  },
+  {
+   "id": "local/map-literal-key-failure",
+   "verdict": "match"
+  },
+  {
+   "id": "local/map-literal-map-key-reject",
+   "verdict": "match"
+  },
+  {
+   "id": "local/map-literal-any-spread-reject",
+   "verdict": "match"
+  },
+  {
+   "id": "local/map-literal-comprehension-field",
+   "verdict": "match"
+  },
+  {
+   "id": "local/map-literal-snapshots",
+   "verdict": "match"
+  },
+  {
+   "id": "local/map-literal-any-key-reject",
+   "verdict": "match"
+  },
+  {
+   "id": "local/map-literal-value-reject",
+   "verdict": "match"
+  },
+  {
+   "id": "local/map-literal-context-value-reject",
+   "verdict": "match"
+  },
+  {
+   "id": "local/map-literal-record-variable-reject",
+   "verdict": "match"
+  },
+  {
+   "id": "local/map-literal-path-keys",
+   "verdict": "match"
+  },
+  {
+   "id": "local/map-literal-uint-key",
+   "verdict": "match"
+  },
+  {
+   "id": "local/map-literal-uint-key-reject",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-04T02:38:01.526517+00:00"
+}

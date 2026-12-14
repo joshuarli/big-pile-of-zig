@@ -1,0 +1,202 @@
+{
+  "prefix": "BPOZ",
+  "next": 168,
+  "tickets": [
+    {
+      "id": "BPOZ-11",
+      "priority": "P2",
+      "title": "Native crypto technical qualification complete; owner production sign-off pending",
+      "area": "XSH campaign M3",
+      "effort": "L"
+    },
+    {
+      "id": "BPOZ-21",
+      "priority": "P2",
+      "title": "HTTP/3 frame mutation failure is reported as a successful build",
+      "area": "HTTP fuzzing",
+      "effort": "M"
+    },
+    {
+      "id": "BPOZ-22",
+      "priority": "P2",
+      "title": "Fastmem libc resolution test fails on Linux aarch64 with musl",
+      "area": "Native verification",
+      "effort": "M"
+    },
+    {
+      "id": "BPOZ-24",
+      "priority": "P2",
+      "title": "QUIC loss-recovery test failed during the fresh offline aggregate",
+      "area": "QUIC verification",
+      "effort": "M"
+    },
+    {
+      "id": "BPOZ-103",
+      "priority": "P2",
+      "title": "Process capture overflow is only visible after collection ends",
+      "area": "XSH campaign Z3",
+      "effort": "M"
+    },
+    {
+      "id": "BPOZ-104",
+      "priority": "P2",
+      "title": "SQLite wrapper does not implement XSH's sqlite module contract",
+      "area": "XSH campaign Z4",
+      "effort": "L"
+    },
+    {
+      "id": "BPOZ-105",
+      "priority": "P2",
+      "title": "Verified extraction lacks XSH's formats, codecs, ownership and special files",
+      "area": "XSH campaign Z4",
+      "effort": "L"
+    },
+    {
+      "id": "BPOZ-107",
+      "priority": "P2",
+      "title": "Z2 collection values and alias-preserving updates",
+      "area": "XSH campaign Z2",
+      "effort": "L"
+    },
+    {
+      "id": "BPOZ-108",
+      "priority": "P2",
+      "title": "Z2 receiver methods and postfix composition",
+      "area": "XSH campaign Z2",
+      "effort": "L"
+    },
+    {
+      "id": "BPOZ-109",
+      "priority": "P2",
+      "title": "Z2 declared types, record schemas and enums",
+      "area": "XSH campaign Z2",
+      "effort": "L"
+    },
+    {
+      "id": "BPOZ-110",
+      "priority": "P2",
+      "title": "Z2 Result composition, failure identity and pattern matching",
+      "area": "XSH campaign Z2",
+      "effort": "L"
+    },
+    {
+      "id": "BPOZ-111",
+      "priority": "P2",
+      "title": "Z2 effect checking, inference and parameter binding",
+      "area": "XSH campaign Z2",
+      "effort": "L"
+    },
+    {
+      "id": "BPOZ-112",
+      "priority": "P2",
+      "title": "Z2 static imports and dynamic module contracts",
+      "area": "XSH campaign Z2",
+      "effort": "L"
+    },
+    {
+      "id": "BPOZ-113",
+      "priority": "P2",
+      "title": "Z2 managed resource identity and cleanup order",
+      "area": "XSH campaign Z2",
+      "effort": "L"
+    },
+    {
+      "id": "BPOZ-119",
+      "priority": "P2",
+      "title": "zxsh does not relay SIGTERM to a running command or clean up on cancellation",
+      "area": "XSH campaign Z3",
+      "effort": "M"
+    },
+    {
+      "id": "BPOZ-135",
+      "priority": "P2",
+      "title": "Z2: parameter inference increments after BPOZ-132",
+      "area": "XSH campaign Z2",
+      "effort": "L"
+    },
+    {
+      "id": "BPOZ-156",
+      "priority": "P2",
+      "title": "macOS Path.read_text hangs after a FIFO writer closes",
+      "area": "zxsh filesystem I/O",
+      "effort": "M"
+    },
+    {
+      "id": "BPOZ-165",
+      "priority": "P2",
+      "title": "Filesystem failures under `?` stay fatal in procs that return Result",
+      "area": "XSH campaign Z2",
+      "effort": "M"
+    },
+    {
+      "id": "BPOZ-15",
+      "priority": "P3",
+      "title": "Archive-based consumer route with URL and hash is unverified",
+      "area": "Consumer exports",
+      "effort": "M"
+    },
+    {
+      "id": "BPOZ-17",
+      "priority": "P3",
+      "title": "Curated lint-rule backlog for imported sources is unfinished",
+      "area": "Lint gate",
+      "effort": "L"
+    },
+    {
+      "id": "BPOZ-18",
+      "priority": "P3",
+      "title": "Documentation covers four packages with placeholder source URLs",
+      "area": "Docs",
+      "effort": "M"
+    },
+    {
+      "id": "BPOZ-106",
+      "priority": "P3",
+      "title": "libs/sys lacks XSH's partition writers, block-device discovery and supervisor loop",
+      "area": "XSH campaign Z6",
+      "effort": "L"
+    },
+    {
+      "id": "BPOZ-126",
+      "priority": "P3",
+      "title": "Z2: own the frontier labels no other ticket covers",
+      "area": "XSH campaign Z2",
+      "effort": "M"
+    },
+    {
+      "id": "BPOZ-136",
+      "priority": "P3",
+      "title": "zxsh: Unit values as data (Unit?, List[Unit], Unit arguments)",
+      "area": "XSH campaign Z2",
+      "effort": "M"
+    },
+    {
+      "id": "BPOZ-139",
+      "priority": "P3",
+      "title": "zxsh accepts generic calls past Rust's indexed-build materialization work bound",
+      "area": "XSH campaign Z2",
+      "effort": "S"
+    },
+    {
+      "id": "BPOZ-158",
+      "priority": "P3",
+      "title": "par-map with several failing items reports a different item than Rust usually does",
+      "area": "XSH campaign Z2",
+      "effort": "M"
+    },
+    {
+      "id": "BPOZ-166",
+      "priority": "P3",
+      "title": "Err propagated through a closed callable loses its origin and call path",
+      "area": "XSH campaign Z2",
+      "effort": "M"
+    },
+    {
+      "id": "BPOZ-167",
+      "priority": "P3",
+      "title": "Early-fix refusals rewrite every type mismatch in the function body",
+      "area": "XSH campaign Z2",
+      "effort": "M"
+    }
+  ]
+}

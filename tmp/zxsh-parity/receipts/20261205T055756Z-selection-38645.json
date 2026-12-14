@@ -1,0 +1,70 @@
+{
+ "run": "20261205T055756Z-selection-38645",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "f37ac42f08365ea2d2c633869fb2aed49e1a5a9c",
+  "dirty": true
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "e87f4d5f4f07cbbb906c904b6d702b69edea1814048c6f7efe47978e26b76874 restricted to local/default-map-unanchored,local/default-unit-propagation-invalid,local/inferred-constructor-phantom-default,local/pure-nominal-completions-generic-field-limit,local/pure-nominal-completions-generic-limit,local/pure-nominal-completions-generic-list-limit,local/pure-string-completions-generic-limit",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/z2-collection-build/bin/zxsh",
+  "sha256": "d14b53a6cff95822d3f48c811f71d5fcf2fea1e1f79dcb7fcc086d67c425f779"
+ },
+ "counts": {
+  "match": 3,
+  "differ": 4,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/inferred-constructor-phantom-default",
+   "verdict": "match"
+  },
+  {
+   "id": "local/default-map-unanchored",
+   "verdict": "match"
+  },
+  {
+   "id": "local/default-unit-propagation-invalid",
+   "verdict": "match"
+  },
+  {
+   "id": "local/pure-nominal-completions-generic-limit",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T055756Z-selection-38645/local__pure-nominal-completions-generic-limit"
+  },
+  {
+   "id": "local/pure-nominal-completions-generic-list-limit",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T055756Z-selection-38645/local__pure-nominal-completions-generic-list-limit"
+  },
+  {
+   "id": "local/pure-nominal-completions-generic-field-limit",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T055756Z-selection-38645/local__pure-nominal-completions-generic-field-limit"
+  },
+  {
+   "id": "local/pure-string-completions-generic-limit",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261205T055756Z-selection-38645/local__pure-string-completions-generic-limit"
+  }
+ ],
+ "finished": "2026-12-05T05:57:57.969079+00:00"
+}

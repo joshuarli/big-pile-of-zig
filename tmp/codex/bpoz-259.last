@@ -1,0 +1,54 @@
+BPOZ-259 report: zxsh net transfers do not offer HTTP/2
+Branch campaign/bpoz-259 (base f566e1fa), pushed to origin.
+
+Commit
+- 15723167 feat(zxsh): offer HTTP/2 to net batches and jobs (Closes BPOZ-259)
+
+What changed
+- Rust contract (crates/xsh-net/src/lib.rs make_agent; src/runtime/eval/lowered_run/module_net.rs; src/runtime/eval/modules/net.rs): each agent has two clients. net.request, net.download and net.upload use NetProtocol::Http1, which offers only http/1.1 through ALPN. net.start, net.request_many and net.download_many use NetProtocol::Auto, which offers h2 and http/1.1. An idle h2 connection is shared within a pool's Auto client.
+- apps/zxsh/src/host_http.zig: Request.protocol (http1|auto). Each Agent gets auto_pool and auto_connector (ALPN h2 and http/1.1). transfer() picks the pool from the protocol.
+- apps/zxsh/src/eval.zig: two small hunks. netMany and netStart set protocol = .auto.
+- libs/http/src/client/pool.zig:
+  - Over a shared h2 mux, the request is sent in h2 form: lowercase names, the caller's Host as :authority, no connection-specific fields.
+  - The connection's dial-time progress hook is cleared before the mux takes the connection. Root cause: net_transport reuses Operation memory, so canceling a later job stopped the shared connection.
+  - head_timeout and Body.setDeadline now apply to h2 streams.
+- libs/http/src/h2/client/tls_mux.zig: Stream.setProgress and Stream.setDeadline. A stream wait polls its progress hook in poll-interval slices. A stop resets only that stream.
+- libs/http/tests/pool.zig: two new tests.
+  - An h1-form request (Host, uppercase names, Connection) reaches an h2 origin in h2 form.
+  - A stopped progress hook resets its own stream, and the shared connection stays usable (one accept, one mux).
+  - Negative control: with the setCancel(null) fix removed, the second test fails (error.TimedOut while dialing a second connection).
+- libs/http/README.md: states the new pool and h2 contract.
+- Fixture: scripts/zxsh-h2-fixture.sh with scripts/zxsh-h2-fixture.py.
+  - Stdlib Python TLS server with a minimal HPACK and h2 implementation; a fresh openssl CA and leaf certificate per run.
+  - Modes: "h2" (h2-only ALPN, serves /h2), "cancel" (h2-only, per connection the Rust sequence: warm, then slow and fast, then later, then RST slow and GOAWAY), and "auto" (h2 and http/1.1; /proto reports the protocol and connection number).
+  - `<script> exec <command>` exports XSH_NET_TEST_H2_URL, XSH_NET_TEST_H2_CANCEL_URL and XSH_NET_TEST_CA, then tears the servers down.
+- Paired case local/bpoz259/h2-transfers (apps/zxsh/parity/cases/bpoz259/h2-transfers.xsh plus a selection.tsv row).
+  - It embeds the same server code and Rust's LOCAL_HTTPS test certificate.
+  - It shows that the single request is http/1.1, the batch, job and cancel-sibling calls share one h2 connection, a later batch still uses that connection after a job cancel, download_many uses h2 on its own pool, and a single call on that pool uses http/1.1.
+  - Rust output was captured before the implementation. The base zxsh printed http/1.1 for every call.
+- Z4.witnesses.txt: the three ids with their fixture variables; the header now counts 52 ids.
+
+Proofs
+- Rust reference under the fixture: `./scripts/zxsh-h2-fixture.sh exec sh -c '<xsht test --exact-id ...>'`. Each id reported "1 passed; 0 failed; 0 skipped", EXIT 0. The ids were:
+  - tests/xsh/stdlib/net.xsh::test_net_transport_request_many_https_h2_contract
+  - tests/xsh/stdlib/net.xsh::test_net_job_cancel_keeps_h2_siblings_and_pool_healthy
+  - tests/xsh/stdlib/net.xsh::test_net_transport_download_many_https_h2_contract
+  This was rerun after the final edit to the fixture.
+- zxsht under the same fixture: all 3 ok, EXIT 0.
+- `python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-259-build/bin/zxsh --case local/bpoz259/h2-transfers`: "1 of 1 case(s) matched", EXIT 0. Regression checks local/bpoz249/batch-transfers, job-background and pool-options each matched 1 of 1.
+- `./scripts/zxsh-ssh-fixture.sh exec ./scripts/zxsh-h2-fixture.sh exec python3 -I scripts/zxsh-parity.py --native .work/bpoz-259-build/bin/zxsht --witnesses Z4`: "Z4 witnesses: 38 of 52 ids match".
+  - net.xsh: 11 of 12 match after. Before: 8 of 9, and the 3 new ids could not match, because the base build offered only http/1.1 and the witness servers offer only h2 (shown by the base-build run of the paired case).
+  - The only net.xsh id still failing is test_net_mock_empty_headers_require_a_material_response_schema: spurious, a check.local-inference location difference dating from BPOZ-247 and recorded in BPOZ-249.
+  - The other failures belong to other lanes: dns.xsh has 3 "extra" (DNS lane), and sqlite.xsh has 10 rejected and 1 unsupported (SQLite lane).
+- `--native-only tests/xsh/stdlib/net.xsh`: 24 unsupported before and after. The whole file is refused because of test.run_xsht_trace (Z5), as recorded.
+- `./zig build test-unit -Dmodule=http`: all suites passed, EXIT 0.
+- `cd apps/zxsh && ../../zig build test --summary all`: "Build Summary: 17/17 steps succeeded", EXIT 0.
+- `./zig build check lint`: EXIT 0.
+- `shellcheck --shell=sh --enable=check-extra-masked-returns scripts/zxsh-h2-fixture.sh`: clean. py_compile passes. ruff is not installed.
+
+Open
+- I did not run the full gate (zxsh-parity, zxsh-progress) or regenerate passing.txt or frontier.tsv; that is the integrator's job.
+- The fixture server code exists twice: once in scripts/zxsh-h2-fixture.py and once as a string inside the paired case, because the paired runner stages only the case file and its xsh imports.
+- On an h2 stream, cancellation latency is bounded by the mux poll interval (20 ms).
+
+ACCEPTANCE: met

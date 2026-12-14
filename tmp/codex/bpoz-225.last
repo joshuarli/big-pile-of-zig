@@ -1,0 +1,53 @@
+Pushed `950c4ad60844c3d3d2fa1cc204992b92f1e6e1cd` to `origin/campaign/bpoz-225`.
+
+Direct `run` forms and `process.run` now resolve the executable before opening redirections. `unix.exec_env` enters the enclosing `cd` scope and restores the caller’s working directory if replacement fails. The fix also matches the pinned Rust behavior where a cached executable path can survive removal, so a later launch failure can still truncate output.
+
+### Proof
+
+```zsh
+export PATH="$HOME/.local/bin:$PATH" TMPDIR="$PWD/.work/tmp"
+export ZIG_LOCAL_CACHE_DIR=/Users/josh/repos/big-pile-of-zig/.zig-cache
+ref=/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh
+cases=()
+for file in apps/zxsh/parity/cases/bpoz225/*.xsh; do
+  cases+=(--case "local/bpoz225-${${file:t}:r}")
+done
+
+# Exit 0. Build Summary: 10/10 steps succeeded
+(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-225-build --summary all)
+
+# Exit 0. 16 of 16 case(s) matched; 0 differ, 0 invalid
+python3 -I scripts/zxsh-parity.py --reference "$ref" \
+  --candidate .work/bpoz-225-build/bin/zxsh --diagnostics exact "${cases[@]}"
+
+# Exit 0. Both binaries preserved the seeded logs, left absent logs absent, and printed inner
+python3 -I .work/tmp/review-bpoz225/pair.py \
+  n-redir-truncate n-plan-truncate redir-missing-command redir-missing-plan exec-scope
+
+# Exit 0. All 100 controls produced their expected verdicts
+python3 -I scripts/zxsh-parity.py --reference "$ref" --self-test
+
+# Exit 0. 144 unsupported, 0 differ, 0 lost
+python3 -I scripts/zxsh-parity.py --reference "$ref" \
+  --native .work/bpoz-225-build/bin/zxsht \
+  --native-only tests/xsh/stdlib/unix_process.xsh \
+  --native-only tests/xsh/stdlib/process.xsh \
+  --native-only tests/xsh/stdlib/process_prims.xsh \
+  --native-only tests/xsh/run.xsh
+
+# Exit 0. Build Summary: 11/11 steps succeeded; 480/480 tests passed
+(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-225-build --summary all)
+
+# Exit 0. check: static gate passed
+./zig build check lint
+
+# Exit 0. Selected error-model, lifecycle-concurrency, and zig
+standards select --base cf3804e3
+
+# Exit 0. Branch set up to track origin/campaign/bpoz-225
+git push -u origin campaign/bpoz-225
+```
+
+Four unchanged native files still stop on existing unsupported constructs. `run.xsh` hits pipelines, descriptor redirections, `try run`, and formatted path literals. `process.xsh` hits `match spawn run` and bytes stdin forms. `process_prims.xsh` hits process primitives and `new_session`. `unix_process.xsh` hits descriptor and credential APIs and typed error facets. Adding the cat and head native files returned exit 1 solely for nine unrecorded passes, with zero losses. Ratchet regeneration and the full campaign gate remain with integration.
+
+ACCEPTANCE: met

@@ -1,0 +1,97 @@
+{
+ "run": "20261205T213343Z-selection-74037",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "578592817658d52f3f1d69942bc906856f66dafd",
+  "tree": "bd26138a89229be6586953568775f2b1e6ded4e7",
+  "dirty": false,
+  "changes": []
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "796b74264abb7e68d05ec84a47fad891f556e253ac992d596d93b94c0370007b restricted to local/bytes-as-str,local/bytes-as-str-cleanup,local/bytes-as-str-invalid,local/bytes-as-str-invalid-direct-caller,local/bytes-as-str-invalid-dynamic,local/bytes-as-str-recovery,local/bytes-as-str-typed-error,local/bytes-as-str-typed-recovery,local/bytes-as-str-uncaught,local/bytes-as-str-utf8-errors,local/membership-inferred-domains,local/path-conversion-cleanup,local/path-conversion-recover,local/path-conversion-typed-recover",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsh",
+  "sha256": "a7673bb0aa626448e05aad7132bd305eadba0a2f7d584545c4af388806a45e78",
+  "origin": "supplied"
+ },
+ "counts": {
+  "match": 14,
+  "differ": 0,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/path-conversion-recover",
+   "verdict": "match"
+  },
+  {
+   "id": "local/path-conversion-typed-recover",
+   "verdict": "match"
+  },
+  {
+   "id": "local/path-conversion-cleanup",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bytes-as-str",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bytes-as-str-recovery",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bytes-as-str-invalid",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bytes-as-str-utf8-errors",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bytes-as-str-uncaught",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bytes-as-str-invalid-dynamic",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bytes-as-str-invalid-direct-caller",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bytes-as-str-typed-error",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bytes-as-str-typed-recovery",
+   "verdict": "match"
+  },
+  {
+   "id": "local/bytes-as-str-cleanup",
+   "verdict": "match"
+  },
+  {
+   "id": "local/membership-inferred-domains",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-05T21:33:44.937905+00:00"
+}

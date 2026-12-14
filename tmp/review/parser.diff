@@ -1,0 +1,504 @@
+diff --git a/apps/zxsh/src/parser.zig b/apps/zxsh/src/parser.zig
+index 411f3eaf..ef5657c6 100644
+--- a/apps/zxsh/src/parser.zig
++++ b/apps/zxsh/src/parser.zig
+@@ -280,6 +280,14 @@ const Parser = struct {
+             if (std.mem.eql(u8, word, "test") and self.nextIsIdent()) return self.parseTest();
+             if (std.mem.eql(u8, word, "use") and self.nextIsIdent()) return self.parseUse();
+             if (std.mem.eql(u8, word, "type") and self.nextIsIdent()) return self.parseTypeDecl();
++            if (std.mem.eql(u8, word, "nominal")) {
++                self.advance();
++                if (!self.isIdent("type") or !self.nextIsIdent()) return self.unsupported(start, "this nominal declaration");
++                const declaration = try self.parseTypeDecl();
++                declaration.span = start.join(declaration.span);
++                declaration.kind.type_decl.nominal = true;
++                return declaration;
++            }
+             if (std.mem.eql(u8, word, "enum") and self.nextIsIdent()) return self.parseEnum();
+             if (std.mem.eql(u8, word, "export") and self.nextIsIdent()) return self.parseExport();
+             if (std.mem.eql(u8, word, "if")) return self.parseIf();
+@@ -454,6 +462,10 @@ const Parser = struct {
+         if (self.tok.tag == .lbracket or (self.tok.tag == .lbrace and std.mem.eql(u8, word, "const"))) return self.unsupported(self.tok.span, "destructuring");
+         if (self.tok.tag == .lbrace) {
+             const fields = (try self.parseBindingFields(null)).fields;
++            const ty = if (self.tok.tag == .colon) blk: {
++                self.advance();
++                break :blk try self.parseType();
++            } else null;
+             _ = try self.expect(.eq, "`=` in binding");
+             const value = try self.parseExpr();
+             return self.newStmt(start.join(value.span), .{ .let = .{
+@@ -462,7 +474,7 @@ const Parser = struct {
+                 .name = null,
+                 .name_span = start,
+                 .fields = fields,
+-                .ty = null,
++                .ty = ty,
+                 .value = value,
+             } });
+         }
+@@ -768,7 +780,7 @@ const Parser = struct {
+         const start = self.tok.span;
+         self.advance();
+         const word = self.text(self.tok.span);
+-        if (!eqlAny(word, &.{ "proc", "pure", "stream", "const", "let", "type", "error" })) {
++        if (!eqlAny(word, &.{ "proc", "pure", "stream", "const", "let", "type", "error", "enum" })) {
+             const what = try self.diags.fmt("`export {s}`", .{word});
+             return self.unsupported(start.join(self.tok.span), what);
+         }
+@@ -1028,6 +1040,16 @@ const Parser = struct {
+         const pattern_start = self.tok.span;
+         self.advance();
+         _ = try self.expect(.lparen, "`(`");
++        if (self.tok.tag == .dot) {
++            self.advance();
++            if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error match pattern");
++            const variant = self.text(self.tok.span);
++            self.advance();
++            const fields = if (self.tok.tag == .lbrace) (try self.parseBindingFields(null)).fields else &.{};
++            const close = try self.expect(.rparen, "`)`");
++            _ = try self.expect(.fat_arrow, "`=>`");
++            return .{ .span = pattern_start.join(close.span), .pattern = .{ .family = "", .variant = variant, .fields = fields }, .binding = null, .body = try self.parseResultArmStatement() };
++        }
+         if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error match pattern");
+         const family = self.tok.span;
+         self.advance();
+@@ -1114,7 +1136,7 @@ const Parser = struct {
+ 
+     fn startsScalarMatchArm(self: *Parser) bool {
+         return switch (self.tok.tag) {
+-            .int, .number_other, .string, .minus, .dot => true,
++            .int, .number_other, .string, .minus, .dot, .lparen => true,
+             .ident => !eqlAny(self.text(self.tok.span), &.{ "Ok", "Err" }),
+             else => false,
+         };
+@@ -1132,15 +1154,24 @@ const Parser = struct {
+             var patterns: std.ArrayList(*ast.Expr) = .empty;
+             var wildcard = false;
+             var binding: ?ast.ErrorBinding = null;
++            var alias: ?ast.ErrorBinding = null;
++            var facet: ?Span = null;
++            var error_fields: ?[]const ast.BindingField = null;
++            var error_literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
+             const current_else = self.isIdent("else");
+             if (self.isIdent("else")) {
+                 self.advance();
+                 saw_else = true;
+                 wildcard = true;
++            } else if (self.isIdent("is")) {
++                self.advance();
++                if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this match facet");
++                facet = self.tok.span;
++                self.advance();
+             } else if (self.tok.tag == .ident and !eqlAny(self.text(self.tok.span), &.{ "true", "false", "null", "_" }) and blk: {
+                 var probe = self.lex;
+                 const next = probe.next().tag;
+-                break :blk next != .lparen and next != .pipe;
++                break :blk next != .lparen and next != .pipe and next != .dot;
+             }) {
+                 binding = .{ .name = self.text(self.tok.span), .span = self.tok.span };
+                 self.advance();
+@@ -1156,13 +1187,28 @@ const Parser = struct {
+                             if (self.tok.tag != .int and self.tok.tag != .number_other) return self.unsupported(sign, "this match pattern");
+                             const literal = try self.parsePrimary();
+                             break :negative try self.newExpr(sign.join(literal.span), .{ .unary = .{ .op = .neg, .operand = literal } });
+-                        } else if (self.startsScalarMatchArm() and !self.isIdent("else")) try self.parsePostfix() else return self.unsupported(self.tok.span, "this match pattern");
++                        } else if (self.startsScalarMatchArm() and !self.isIdent("else")) pattern: {
++                            const saved = self.field_before_block;
++                            self.field_before_block = true;
++                            defer self.field_before_block = saved;
++                            break :pattern try self.parsePostfix();
++                        } else return self.unsupported(self.tok.span, "this match pattern");
+                         try patterns.append(self.arena, pattern);
+                     }
+                     if (self.tok.tag != .pipe) break;
+                     self.advance();
+                 }
+             }
++            if (self.tok.tag == .lbrace and patterns.items.len == 1 and patterns.items[0].kind == .field) {
++                error_fields = (try self.parseBindingFields(&error_literals)).fields;
++            }
++            if (self.isIdent("as")) {
++                if (patterns.items.len == 0) return self.unsupported(self.tok.span, "this match binding");
++                self.advance();
++                if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this match binding");
++                if (!self.isIdent("_")) alias = .{ .name = self.text(self.tok.span), .span = self.tok.span };
++                self.advance();
++            }
+             if (wildcard and patterns.items.len == 0 and !saw_else and !self.isIdent("if")) return self.unsupported(self.tok.span, "a standalone wildcard match arm");
+             const guard = if (self.isIdent("if")) blk: {
+                 if (current_else) {
+@@ -1174,7 +1220,7 @@ const Parser = struct {
+             } else null;
+             _ = try self.expect(.fat_arrow, "`=>`");
+             const values = try patterns.toOwnedSlice(self.arena);
+-            try arms.append(self.arena, .{ .pattern = if (values.len == 0) null else values[0], .alternatives = if (values.len == 0) &.{} else values[1..], .wildcard = wildcard, .binding = binding, .guard = guard, .value = try self.parseMatchArm(context) });
++            try arms.append(self.arena, .{ .pattern = if (values.len == 0) null else values[0], .alternatives = if (values.len == 0) &.{} else values[1..], .wildcard = wildcard, .binding = binding, .alias = alias, .facet = facet, .error_fields = error_fields, .error_literals = try error_literals.toOwnedSlice(self.arena), .guard = guard, .value = try self.parseMatchArm(context) });
+             if (self.tok.tag == .comma) self.advance() else if (self.tok.tag != .newline and self.tok.tag != .semicolon and self.tok.tag != .rbrace) return self.unsupported(self.tok.span, "this match arm separator");
+             self.skipTerminators();
+         }
+@@ -1604,8 +1650,17 @@ const Parser = struct {
+     fn parsePatternBranch(self: *Parser, start: Span, kind: enum { conditional, loop, guard }) Error!*ast.Stmt {
+         const let_span = self.tok.span;
+         self.advance();
++        if (kind != .guard and (self.isIdent("is") or self.tok.tag == .lparen or (self.tok.tag == .ident and !self.isIdent("Ok") and !self.isIdent("Err") and blk: {
++            var probe = self.lex;
++            break :blk probe.next().tag == .lparen;
++        }))) return self.parseScalarPatternBranch(start, kind == .loop);
+         var name_span: Span = undefined;
+-        const pattern: ast.IfPattern = if (self.isIdent("Ok") or (kind != .guard and self.isIdent("Err"))) blk: {
++        var binding_fields: ?[]const ast.BindingField = null;
++        const pattern: ast.IfPattern = if (self.tok.tag == .lbracket) blk: {
++            if (kind == .guard) return self.unsupported(self.tok.span, "this guard list pattern");
++            name_span = self.tok.span;
++            break :blk .{ .list = try self.parseListPattern(let_span) };
++        } else if (self.isIdent("Ok") or (kind != .guard and self.isIdent("Err"))) blk: {
+             const matches_failure = self.isIdent("Err");
+             if (matches_failure) {
+                 var probe = self.lex;
+@@ -1665,13 +1720,17 @@ const Parser = struct {
+                 break :alias at;
+             } else null;
+             break :blk .{ .text = .{ .span = span, .alias = alias } };
++        } else if (kind == .guard and self.tok.tag == .lbrace) blk: {
++            name_span = self.tok.span;
++            binding_fields = (try self.parseBindingFields(null)).fields;
++            break :blk .{ .present = let_span };
+         } else if (self.tok.tag == .ident and !isKeyword(self.text(self.tok.span))) blk: {
+             name_span = self.tok.span;
+             self.advance();
+             if (self.tok.tag != .eq) return self.unsupported(name_span, "this `if let` pattern");
+             break :blk .{ .present = let_span };
+         } else return self.unsupported(self.tok.span, "this `if let` pattern");
+-        const name = if (pattern == .error_variant or std.mem.eql(u8, self.text(name_span), "_")) null else self.text(name_span);
++        const name = if (binding_fields != null or pattern == .list or pattern == .error_variant or std.mem.eql(u8, self.text(name_span), "_")) null else self.text(name_span);
+         _ = try self.expect(.eq, "`=`");
+         const value = value: {
+             const previous = self.field_before_block;
+@@ -1719,10 +1778,78 @@ const Parser = struct {
+         if (kind == .guard and otherwise == null) return self.unsupported(self.tok.span, "this `guard` form");
+         return self.newStmt(start.join(end), .{ .if_let = .{
+             .pattern = pattern, .name = name, .name_span = name_span, .value = value, .then = then,
+-            .otherwise = otherwise, .continuation = kind == .guard, .failure_binding = failure_binding,
++            .otherwise = otherwise, .continuation = kind == .guard, .failure_binding = failure_binding, .fields = binding_fields,
+         } });
+     }
+ 
++    fn parseScalarPatternBranch(self: *Parser, start: Span, loop: bool) Error!*ast.Stmt {
++        var patterns: std.ArrayList(*ast.Expr) = .empty;
++        var field_patterns: std.ArrayList(?[]const ast.BindingField) = .empty;
++        var facet: ?Span = null;
++        if (self.isIdent("is")) {
++            self.advance();
++            if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this pattern condition");
++            facet = self.tok.span;
++            self.advance();
++        } else {
++            const grouped = self.tok.tag == .lparen;
++            if (grouped) self.advance();
++            while (true) {
++                const saved = self.field_before_block;
++                self.field_before_block = true;
++                const pattern = try self.parsePostfix();
++                self.field_before_block = saved;
++                try patterns.append(self.arena, pattern);
++                if (self.tok.tag == .lbrace and pattern.kind == .field) {
++                    try field_patterns.append(self.arena, (try self.parseBindingFields(null)).fields);
++                } else try field_patterns.append(self.arena, null);
++                if (self.tok.tag != .pipe) break;
++                self.advance();
++            }
++            if (grouped) _ = try self.expect(.rparen, "`)`");
++        }
++        var alias: ?ast.ErrorBinding = null;
++        if (self.isIdent("as")) {
++            self.advance();
++            if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this pattern alias");
++            alias = .{ .name = self.text(self.tok.span), .span = self.tok.span };
++            self.advance();
++        }
++        _ = try self.expect(.eq, "`=`");
++        const saved = self.field_before_block;
++        self.field_before_block = true;
++        const subject = try self.parseExpr();
++        self.field_before_block = saved;
++        const matched = try self.parseBlock();
++        const fallback = if (loop) try self.singleStatementBlock(try self.newStmt(start, .@"break")) else if (self.isIdent("else")) blk: {
++            self.advance();
++            break :blk try self.parseBlock();
++        } else blk: {
++            const empty = try self.arena.create(ast.Block);
++            empty.* = .{ .span = matched.span, .stmts = &.{} };
++            break :blk empty;
++        };
++        const values = try patterns.toOwnedSlice(self.arena);
++        if (values.len > 1) if (field_patterns.items[0]) |first| {
++            for (field_patterns.items[1..]) |maybe_fields| {
++                const fields = maybe_fields orelse return self.unsupported(start, "alternative error field patterns");
++                if (fields.len != first.len) return self.unsupported(start, "alternative error field patterns");
++                for (first, fields) |a, b| {
++                    if (!std.mem.eql(u8, a.name, b.name) or a.target != .name or b.target != .name) return self.unsupported(start, "alternative error field patterns");
++                    if ((a.target.name == null) != (b.target.name == null)) return self.unsupported(start, "alternative error field patterns");
++                    if (a.target.name) |name| if (!std.mem.eql(u8, name, b.target.name.?)) return self.unsupported(start, "alternative error field patterns");
++                }
++            }
++        } else for (field_patterns.items[1..]) |fields| {
++            if (fields != null) return self.unsupported(start, "alternative error field patterns");
++        };
++        const arms = try self.arena.alloc(ast.ScalarMatchArm, 2);
++        arms[0] = .{ .pattern = if (values.len == 0) null else values[0], .alternatives = if (values.len == 0) &.{} else values[1..], .error_fields = if (values.len == 0) null else field_patterns.items[0], .facet = facet, .alias = alias, .value = try self.newExpr(matched.span, .{ .block = matched }) };
++        arms[1] = .{ .pattern = null, .wildcard = true, .value = try self.newExpr(fallback.span, .{ .block = fallback }) };
++        const expression = try self.newExpr(start.join(fallback.span), .{ .scalar_match = .{ .subject = subject, .arms = arms, .pattern_condition = true } });
++        return self.newStmt(expression.span, .{ .expr = expression });
++    }
++
+     fn parseCondition(self: *Parser) Error!*ast.Expr {
+         if (self.isIdent("let")) return self.unsupported(self.tok.span, "this `if let` pattern");
+         const previous = self.field_before_block;
+@@ -3104,10 +3231,34 @@ const Parser = struct {
+             }
+             if (self.isIdent("is") and min_level <= ast.BinaryOp.eq.level()) {
+                 self.advance();
++                if (self.tok.tag == .lbracket) {
++                    const pattern = try self.parseListPattern(null);
++                    const yes = try self.newExpr(pattern.span, .{ .boolean = true });
++                    const no = try self.newExpr(pattern.span, .{ .boolean = false });
++                    const span = lhs.span.join(pattern.span);
++                    const branch = try self.newStmt(span, .{ .if_let = .{
++                        .pattern = .{ .list = pattern }, .name = null, .name_span = pattern.span, .value = lhs,
++                        .then = try self.singleStatementBlock(try self.newStmt(pattern.span, .{ .expr = yes })),
++                        .otherwise = try self.singleStatementBlock(try self.newStmt(pattern.span, .{ .expr = no })),
++                    } });
++                    lhs = try self.newExpr(span, .{ .if_let_expr = branch });
++                    continue;
++                }
+                 if (try self.parseResultPatternTest(lhs)) |test_expr| {
+                     lhs = test_expr;
+                     continue;
+                 }
++                if (self.tok.tag == .ident and !self.isIdent("Ok") and !self.isIdent("Err") and blk: {
++                    var probe = self.lex;
++                    break :blk probe.next().tag == .lparen;
++                }) {
++                    const pattern = try self.parsePostfix();
++                    const arms = try self.arena.alloc(ast.ScalarMatchArm, 2);
++                    arms[0] = .{ .pattern = pattern, .value = try self.newExpr(pattern.span, .{ .boolean = true }) };
++                    arms[1] = .{ .pattern = null, .wildcard = true, .value = try self.newExpr(pattern.span, .{ .boolean = false }) };
++                    lhs = try self.newExpr(lhs.span.join(pattern.span), .{ .scalar_match = .{ .subject = lhs, .arms = arms, .pattern_condition = true, .pattern_test = true } });
++                    continue;
++                }
+                 if (self.tok.tag != .ident or !std.ascii.isUpper(self.text(self.tok.span)[0])) return self.unsupported(self.tok.span, "this `is` pattern");
+                 const ty = try self.parseType();
+                 if (self.tok.tag == .lparen or self.tok.tag == .pipe) return self.unsupported(self.tok.span, "this `is` pattern");
+@@ -3466,53 +3617,55 @@ const Parser = struct {
+         self.bracket_depth += 1;
+         self.skipNewlines();
+ 
+-        if (self.tok.tag == .lbracket) {
+-            var entries: std.ArrayList(ast.MapEntry) = .empty;
+-            while (self.tok.tag != .rbrace) {
+-                const entry_start = self.tok.span;
+-                const key = if (self.tok.tag == .lbracket) blk: {
+-                    self.advance();
+-                    const computed = try self.parseExpr();
+-                    _ = try self.expect(.rbracket, "`]`");
+-                    break :blk computed;
+-                } else blk: {
+-                    const label = try self.expect(.ident, "a map key");
+-                    break :blk try self.newExpr(label.span, .{ .string = self.text(label.span) });
+-                };
+-                _ = try self.expect(.colon, "`:`");
+-                const value = try self.parseExpr();
+-                try entries.append(self.arena, .{ .key = key, .value = value, .span = entry_start.join(value.span) });
+-                self.skipNewlines();
+-                if (self.isIdent("for")) {
+-                    if (entries.items.len != 1) return self.unsupported(self.tok.span, "map comprehensions with earlier entries");
+-                    return self.parseMapComprehension(open, key, value);
+-                }
+-                if (self.tok.tag != .comma) break;
+-                self.advance();
+-                self.skipNewlines();
+-            }
+-            self.bracket_depth = saved_depth;
+-            const close = (try self.expect(.rbrace, "`}`")).span;
+-            return self.newExpr(open.join(close), .{ .map = try entries.toOwnedSlice(self.arena) });
+-        }
+         var fields: std.ArrayList(ast.RecordField) = .empty;
+         var spread_entries: ?std.ArrayList(ast.RecordEntry) = null;
++        var map_entries: ?std.ArrayList(ast.MapEntry) = null;
+         var dotted = false;
+         while (self.tok.tag != .rbrace) {
+-            if (self.tok.tag == .dotdot) {
++            if (self.tok.tag == .lbracket) {
++                if (dotted) return self.unsupported(self.tok.span, "computed keys in a record update");
++                if (map_entries == null) {
++                    map_entries = .empty;
++                    if (spread_entries) |entries| {
++                        for (entries.items) |entry| switch (entry) {
++                            .field => |field| try map_entries.?.append(self.arena, .{ .field = field }),
++                            .spread => |spread| try map_entries.?.append(self.arena, .{ .spread = .{ .value = spread.value, .span = spread.span } }),
++                        };
++                    } else for (fields.items) |field| try map_entries.?.append(self.arena, .{ .field = field });
++                }
++                const start = self.tok.span;
++                self.advance();
++                const key = try self.parseExpr();
++                _ = try self.expect(.rbracket, "`]`");
++                _ = try self.expect(.colon, "`:`");
++                const value = try self.parseExpr();
++                try map_entries.?.append(self.arena, .{ .pair = .{ .key = key, .value = value, .span = start.join(value.span) } });
++                self.skipNewlines();
++                if (self.isIdent("for")) {
++                    if (map_entries.?.items.len != 1) return self.unsupported(self.tok.span, "map comprehensions with earlier entries");
++                    return self.parseMapComprehension(open, key, value);
++                }
++            } else if (self.tok.tag == .dotdot) {
+                 const start = self.tok.span;
+                 self.advance();
+                 _ = try self.expect(.dot, "`.`");
+                 const value = try self.parseExpr();
+-                if (spread_entries == null) {
+-                    spread_entries = .empty;
+-                    for (fields.items) |field| try spread_entries.?.append(self.arena, .{ .field = field });
++                if (map_entries) |*entries| {
++                    try entries.append(self.arena, .{ .spread = .{ .value = value, .span = start.join(value.span) } });
++                } else {
++                    if (spread_entries == null) {
++                        spread_entries = .empty;
++                        for (fields.items) |field| try spread_entries.?.append(self.arena, .{ .field = field });
++                    }
++                    try spread_entries.?.append(self.arena, .{ .spread = .{ .value = value, .span = start.join(value.span) } });
+                 }
+-                try spread_entries.?.append(self.arena, .{ .spread = .{ .value = value, .span = start.join(value.span) } });
+             } else {
+                 const field = try self.parseRecordField();
+                 dotted = dotted or field.path_tail.len != 0;
+-                if (spread_entries) |*entries| {
++                if (map_entries) |*entries| {
++                    if (field.path_tail.len != 0) return self.unsupported(field.span, "a dotted map key");
++                    try entries.append(self.arena, .{ .field = field });
++                } else if (spread_entries) |*entries| {
+                     try entries.append(self.arena, .{ .field = field });
+                 } else {
+                     try fields.append(self.arena, field);
+@@ -3520,10 +3673,13 @@ const Parser = struct {
+             }
+             self.skipNewlines();
+             if (self.isIdent("for")) {
+-                if (spread_entries != null or dotted or fields.items.len != 1) return self.unsupported(self.tok.span, "map comprehensions with earlier entries");
++                if (map_entries != null or spread_entries != null or fields.items.len != 1) return self.unsupported(self.tok.span, "map comprehensions with earlier entries");
+                 const field = fields.items[0];
+                 if (self.text(field.name_span)[0] == '"') return self.unsupported(field.name_span, "quoted map comprehension keys");
+-                const key = try self.newExpr(field.name_span, .{ .name = field.name });
++                var key = try self.newExpr(field.name_span, .{ .name = field.name });
++                for (field.path_tail, field.path_spans) |name, name_span| {
++                    key = try self.newExpr(key.span.join(name_span), .{ .field = .{ .target = key, .name = name, .name_span = name_span } });
++                }
+                 return self.parseMapComprehension(open, key, field.value);
+             }
+             if (self.tok.tag == .comma) {
+@@ -3534,9 +3690,9 @@ const Parser = struct {
+             if (self.tok.tag != .rbrace) return self.fail("parse.expected-token", "expected `}`", self.tok.span, "expected `}`");
+         }
+         const close = self.tok.span;
+-        // The newline after the `}` ends the statement.
+         self.bracket_depth = saved_depth;
+         self.advance();
++        if (map_entries) |*entries| return self.newExpr(open.join(close), .{ .map = try entries.toOwnedSlice(self.arena) });
+         if (dotted) {
+             var entries = spread_entries orelse blk: {
+                 var named: std.ArrayList(ast.RecordEntry) = .empty;
+@@ -3545,9 +3701,7 @@ const Parser = struct {
+             };
+             return self.newExpr(open.join(close), .{ .record_update = try entries.toOwnedSlice(self.arena) });
+         }
+-        if (spread_entries) |*entries| {
+-            return self.newExpr(open.join(close), .{ .record_spread = try entries.toOwnedSlice(self.arena) });
+-        }
++        if (spread_entries) |*entries| return self.newExpr(open.join(close), .{ .record_spread = try entries.toOwnedSlice(self.arena) });
+         return self.newExpr(open.join(close), .{ .record = try fields.toOwnedSlice(self.arena) });
+     }
+ 
+@@ -3562,10 +3716,12 @@ const Parser = struct {
+         } else self.text(name_span);
+         self.advance();
+         var path_tail: std.ArrayList([]const u8) = .empty;
++        var path_spans: std.ArrayList(Span) = .empty;
+         while (self.tok.tag == .dot) {
+             self.advance();
+             const field = try self.expect(.ident, "a field name");
+             try path_tail.append(self.arena, self.text(field.span));
++            try path_spans.append(self.arena, field.span);
+         }
+         const value = if (self.tok.tag == .colon) blk: {
+             self.advance();
+@@ -3582,7 +3738,7 @@ const Parser = struct {
+                 try self.diags.fmt("write `{s}: {s}`", .{ name, self.text(value.span) });
+             try self.diags.add(.{ .code = "parse.quoted-field-label", .message = "a field label that is an identifier is written without quotes", .span = name_span, .label = "write the label bare", .note = note });
+         }
+-        return .{ .name = name, .path_tail = try path_tail.toOwnedSlice(self.arena), .name_span = name_span, .value = value, .span = name_span.join(value.span) };
++        return .{ .name = name, .path_tail = try path_tail.toOwnedSlice(self.arena), .path_spans = try path_spans.toOwnedSlice(self.arena), .name_span = name_span, .value = value, .span = name_span.join(value.span) };
+     }
+ 
+     fn parseList(self: *Parser) Error!*ast.Expr {
+@@ -3668,7 +3824,7 @@ const Parser = struct {
+         while (index > 0) {
+             index -= 1;
+             const stmt = switch (clauses.items[index]) {
+-                .iteration => |loop| try self.newStmt(open.join(close), .{ .@"for" = .{ .binding = loop.binding, .iterable = loop.iterable, .body = inner } }),
++                .iteration => |loop| try self.newStmt(open.join(close), .{ .@"for" = .{ .binding = loop.binding, .iterable = loop.iterable, .body = inner, .comprehension = true } }),
+                 .filter => |cond| try self.newStmt(open.join(close), .{ .@"if" = .{ .cond = cond, .then = inner, .otherwise = null, .comprehension_filter = true } }),
+             };
+             const body = try self.arena.create(ast.Block);
+@@ -3679,6 +3835,43 @@ const Parser = struct {
+         return self.newExpr(open.join(close), .{ .collect = inner });
+     }
+ 
++    fn parseListPattern(self: *Parser, conditional: ?Span) Error!ast.ListPattern {
++        const open = (try self.expect(.lbracket, "`[`")).span;
++        var elements: std.ArrayList(ast.ListPattern.Element) = .empty;
++        var rest = false;
++        var tail: @FieldType(ast.ListPattern, "tail") = null;
++        while (self.tok.tag != .rbracket) {
++            if (self.tok.tag == .dotdot) {
++                rest = true;
++                const dots = self.tok.span;
++                self.advance();
++                if (self.tok.tag == .ident) {
++                    if (!self.isIdent("_")) {
++                        if (conditional == null or isKeyword(self.text(self.tok.span))) return self.unsupported(self.tok.span, "this list pattern binding");
++                        tail = .{ .name = self.tok.span, .pattern = dots.join(self.tok.span) };
++                    }
++                    self.advance();
++                }
++                if (self.tok.tag == .comma) self.advance();
++                break;
++            }
++            const element: ast.ListPattern.Element = if (self.tok.tag == .string or self.tok.tag == .int or self.isIdent("true") or self.isIdent("false"))
++                .{ .literal = try self.parsePrimary() }
++            else if (self.tok.tag == .ident) blk: {
++                const name = self.tok.span;
++                const discard = self.isIdent("_");
++                if (!discard and (conditional == null or isKeyword(self.text(name)) or std.ascii.isUpper(self.text(name)[0]))) return self.unsupported(name, "this list pattern binding");
++                self.advance();
++                break :blk if (discard) .discard else .{ .binding = name };
++            } else return self.unsupported(self.tok.span, "this list pattern element");
++            try elements.append(self.arena, element);
++            if (self.tok.tag != .comma) break;
++            self.advance();
++        }
++        const close = (try self.expect(.rbracket, "`]`")).span;
++        return .{ .conditional = conditional, .elements = try elements.toOwnedSlice(self.arena), .rest = rest, .tail = tail, .span = open.join(close) };
++    }
++
+     fn parseResultPatternTest(self: *Parser, value: *ast.Expr) Error!?*ast.Expr {
+         const ok = self.isIdent("Ok");
+         if (!ok and !self.isIdent("Err")) return null;
+@@ -4145,6 +4338,7 @@ const Parser = struct {
+         defer self.bracket_depth = saved;
+         if (self.isIdent("let")) {
+             const branch = try self.parsePatternBranch(start, .conditional);
++            if (branch.kind != .if_let) return self.unsupported(branch.span, "this pattern condition expression");
+             if (branch.kind.if_let.otherwise == null) return self.fail("parse.if-expression-else", "if expressions require an `else` branch", self.tok.span, "if expressions require an `else` branch");
+             return self.newExpr(branch.span, .{ .if_let_expr = branch });
+         }

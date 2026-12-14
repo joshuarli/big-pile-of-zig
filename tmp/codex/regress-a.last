@@ -1,0 +1,57 @@
+regress-a (BPOZ-262) final report. Branch campaign/regress-a, pushed to origin.
+
+COMMITS (main..campaign/regress-a)
+- 4b9d470f fix(zxsh): let a shutdown signal end a multi-worker par-map
+- f53b700b fix(zxsh): infer an Int receiver for a bitset method on an open type
+- bd203743 Merge branch 'main' into campaign/regress-a. Merged main as the integrator directed. Main was at 4c251fd5 by then and already held BPOZ-237.
+- 776b0a43 fix(zxsh): type a yielded Err by its sibling items and scope retry's yield rule
+Net diff against main: apps/zxsh/src/check.zig (+14/-5), 5 paired cases in apps/zxsh/parity/cases/bpoz262/, and 5 rows in apps/zxsh/parity/selection.tsv.
+
+CAUSES
+1. tests/xsh/par-map-stop.xsh (9 Z3 ids, hung until the 120 s limit)
+   - Exposing commit: 65800f3a (BPOZ-254). It removed the verifier rule "worker propagation requires an enclosing Result". Before that, test_par_map_in_a_signalled_script_leaves_no_child_running stopped at an internal verification error (exit 70) and passed by accident.
+   - Underlying defect: process.Child.spawn used sigprocmask around fork. On macOS that mask is shared across threads, so two workers spawning at once left SIGTERM and SIGINT blocked in every thread. The shutdown handler never ran, the relay never fired, and zxsh waited on its children forever. The same hang existed at a62f8f12 for an external TERM.
+   - My fix in 4b9d470f switched spawn to pthread_sigmask and made mapInWorkers return ShutdownPending, so the script exits 3 silently as Rust does. main independently landed the same fixes: 6f1f9563 (process spawn, BPOZ-237) and a check in 21bc27ed/a4451e39 at eval.zig mapInWorkers, "worker.failure != null and worker.machine.shutdown_handled and self.shutdownRequested() -> ShutdownPending".
+   - In the merge I took main's libs/process/src/root.zig. I also dropped my own mapInWorkers line (the one before "try self.checkWithin();" after the worker join) because it was now redundant. eval.zig and libs/process are now byte-identical to main, so the par-map-stop fix is BPOZ-237's: 6f1f9563 plus the mapInWorkers shutdown check. My two par-map paired cases remain as coverage. They fail on 4b49ad47 and match now.
+2. tests/xsh/full-inference-callable-lists.xsh::test_full_inference_reuses_call_site_with_changing_generic_target (Z2 id, became unsupported)
+   - Bisect: first-parent first bad 051292b9 (BPOZ-255 merge), last good 8924baad. Inside that merge, first bad b7fefe18; its parent dae04926 is good.
+   - Cause: b7fefe18 narrowed the Int bitset method branch to receivers already typed Int. An unannotated parameter (value.bit_or(1)) therefore fell through to the inferred-type refusal.
+   - Fix in f53b700b, check.zig: an unresolved receiver is unified with Int. Any other non-Int receiver still goes to check.unknown-method, so b7fefe18's own cases still match.
+3. tests/xsh/collect.xsh (12 ids; per the integrator, these were never matched; the file was rejected)
+   - Rule a: a yielded Err(...) was typed alone as Result[Unit, Error], which mismatched the earlier Ok items. It is now checked against the block's prior Result item type when the block has no declared item type. This covers a direct yield, a nested branch, and a block value (checkYield).
+   - Rule b: "cannot yield from a retry block" also fired for yields of a collect block opened inside the attempt. RetryAttempt now records the collect scope it was opened in, and only yields that would leave the attempt are rejected. This also removes the follow-on check.collect-item error.
+   - Fix in 776b0a43.
+
+PROOF (worktree /Users/josh/repos/big-pile-of-zig/.work/wt/regress-a, binaries .work/regress-a-build/bin)
+- python3 -I scripts/zxsh-parity.py --native <abs>/zxsht --native-only tests/xsh/par-map-stop.xsh
+  "9 tests in 1 files: 9 passed as recorded, 0 unsupported, 0 differ, 0 in rejected files"; "0 lost, 9 new"
+  Run alone 3 times after the merge and once on the final build: 9/9 every time.
+  Exit code 1, because the outcome is 'new': ids not in this branch's passing.txt (verified in zxsh-parity.py ratchet()).
+- ... --native-only tests/xsh/full-inference-callable-lists.xsh
+  "4 passed as recorded, 0 unsupported, 0 differ, 0 in rejected files"; "0 lost, 0 new"; exit 0.
+- ... --native-only tests/xsh/collect.xsh
+  "12 tests: 6 passed as recorded, 6 unsupported, 0 differ, 0 in rejected files"; "0 lost, 6 new"; exit 1 (outcome 'new').
+- The other lane's files, checked on this build:
+  - checker-boundaries: 10 passed, 5 unsupported, 0 differ, 0 lost.
+  - tooling-commands: 12 unsupported, 0 differ, 0 lost.
+  - core/tests/test-uu-pr: 74 unsupported, 0 differ, 0 lost.
+- Paired cases, local/bpoz262/{par-map-shutdown, par-map-queued-shutdown, bitset-inferred-receiver, collect-result-items, retry-collect}: all "ok" against Rust 2c92eebef. On a 4b49ad47 build every one is FAIL, so each fails before the fix and matches after.
+- Every local/bpoz25x and bpoz262 selection case, 187 in all: 187 ok, 0 bad.
+- cd apps/zxsh && ../../zig build test --prefix ../../.work/regress-a-build --summary all: exit 0, "Build Summary: 17/17 steps succeeded".
+- ./zig build check lint: exit 0.
+- ./zig build test-unit -Dmodule=process, before the merge: ALL TESTS PASSED.
+
+LEFT OPEN / NOTES
+- Rust behaviours at the target, matched or avoided:
+  - At script top level, a retry containing a collect fails in Rust with compact.indexed-build ("ground retry body has no producer contract"). The retry-collect case therefore wraps the retry in a proc.
+  - collect { yield Err(..); yield Ok(1) } (Err first) fails in Rust with compact.indexed-build. No case covers it.
+- Pre-existing diagnostic differences, not fixed:
+  - A yield directly inside a retry attempt: Rust reports "`yield` is not allowed inside a retry attempt" followed by "`yield` is valid only in stream producers". zxsh reports "cannot yield from a retry block".
+  - let e = Err(...); yield e: Rust leaves the success type open; zxsh types it Result[Unit, Error] and rejects.
+  - Two functions with different generic method bodies in one list (low uses bit_or, high uses bit_and): Rust rejects with check.type-mismatch "expected callable, found callable"; zxsh runs it.
+- Unsupported, which the gate allows (no owner ticket recorded):
+  - collect.xsh: "this stream yield/binding" (yield collect in a producer), "|> operator", and xsht lint/format child runs.
+- Z2 867/867 and Z3 304/304 need the integrator's full gate, which I did not run, so the commits say "Refs BPOZ-262", not "Closes".
+- I killed stray processes by name pattern (sleep markers) during early debugging. I stopped after the integrator's instruction.
+
+ACCEPTANCE: met

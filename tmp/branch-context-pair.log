@@ -1,0 +1,44 @@
+    Finished `verification` profile [optimized] target(s) in 0.10s
+zxsh-parity: target 389b6ab570f1ac8dd39645d4c909af0413895908; reference /Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/target/aarch64-apple-darwin/verification/xsh; candidate /Users/josh/repos/big-pile-of-zig/apps/zxsh/zig-out/bin/zxsh
+FAIL local/optional-branch-collection-length
+  stderr differs:
+  --- reference
+  err[check.unresolved-name]: unresolved name `Choice`
+    optional-branch-collection-length.xsh:3:28
+      let selected = if flag { Choice.Ready } else { .Stopped }
+                               ^^^^^^ unresolved name
+  
+  err[check.inferred-variant]: `.Stopped` has no expected enum or error family type to select a variant from
+    optional-branch-collection-length.xsh:3:50
+      let selected = if flag { Choice.Ready } else { .Stopped }
+                                                     ^^^^^^^^ target-typed variant
+  note: give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block
+  
+  err[check.unresolved-name]: unresolved name `Choice`
+    optional-branch-collection-length.xsh:12:25
+    assert select(false) == Choice.Stopped
+                            ^^^^^^ unresolved name
+  --- candidate
+  err[check.unresolved-name]: unresolved name `Choice`
+    optional-branch-collection-length.xsh:3:28
+      let selected = if flag { Choice.Ready } else { .Stopped }
+                               ^^^^^^ unresolved name
+  
+  err[check.inferred-variant]: `.Stopped` has no expected enum or error family type to select a variant from
+    optional-branch-collection-length.xsh:3:50
+      let selected = if flag { Choice.Ready } else { .Stopped }
+                                                     ^^^^^^^^ target-typed variant
+  note: give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block
+  
+  err[zxsh.unsupported]: a value conditional with no completing branch is not supported by zxsh yet
+    optional-branch-collection-length.xsh:3:18
+      let selected = if flag { Choice.Ready } else { .Stopped }
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+  
+  err[check.unresolved-name]: unresolved name `Choice`
+    optional-branch-collection-length.xsh:12:25
+    assert select(false) == Choice.Stopped
+                            ^^^^^^ unresolved name
+  
+zxsh-parity: 0 of 1 case(s) matched; 1 differ, 0 invalid
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261204T022118Z-selection-41327.json

@@ -1,0 +1,53 @@
+test
++- run test stderr
+SKIP: Linux openat2 RESOLVE_BENEATH confinement case; host is macos (macOS uses O_RESOLVE_BENEATH in the planted-symlink case above)
+failed command: ./libs/rootfs/.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/9dd80d89357a45014eb7abc0ddbd0282/test --cache-dir=./libs/rootfs/.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f --seed=0xaf4bea7a --listen=-
+
+test
++- run test stderr
+xsh-contract: case rootfs/fs-xattr-follow-symlink pass
+xsh-contract: case rootfs/fs-xattr-invalid-inputs pass
+xsh-contract: case rootfs/fs-xattr-round-trip pass
+xsh-contract: case rootfs/metadata-preserve-attributes pass
+xsh-contract: case rootfs/metadata-sparse-copy pass
+xsh-contract: case rootfs/mkdir-parents-and-symlink-escape pass
+xsh-contract: case rootfs/rename-refuses-clobber pass
+xsh-contract: case rootfs/symlink-stays-beneath-root pass
+xsh-contract: case rootfs/transfer-collision-policy pass
+xsh-contract: case rootfs/transfer-copy-file-counters pass
+xsh-contract: case rootfs/transfer-copy-tree-nested-and-symlinks pass
+xsh-contract: case rootfs/transfer-destination-inside-source pass
+xsh-contract: case rootfs/transfer-publication-leaves-no-staging pass
+xsh-contract: case rootfs/transfer-replace-same-size-same-mtime pass
+xsh-contract: case rootfs/transfer-unsupported-fifo pass
+xsh-contract: case rootfs/write-atomic-regular-or-absent pass
+xsh-contract: case rootfs/write-atomic-replaces-symlink pass
+failed command: cd libs/rootfs/../.. && ./libs/rootfs/.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/70d277c740136a0b2a66b2ea2b06d566/test --cache-dir=./libs/rootfs/.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f --seed=0xaf4bea7a --listen=-
+
+test
++- run test stderr
+rootfs copy default: 0 kernel bytes of 33554432 streamed, 0 hole bytes
+rootfs copy buffered: 0 kernel bytes of 33554432 streamed, 0 hole bytes
+failed command: ./libs/rootfs/.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/4be2f00521b251b92b22a9ff7f7a514a/test --cache-dir=./libs/rootfs/.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f --seed=0xaf4bea7a --listen=-
+
+Build Summary: 14/14 steps succeeded; 51/51 tests passed
+test success
++- run test 16 pass (16 total) 116ms MaxRSS:3M
+|  +- compile test debug native success 1s MaxRSS:285M
++- run test 4 pass (4 total) 188ms MaxRSS:3M
+|  +- compile test debug native success 1s MaxRSS:275M
+|     +- options cached
++- run test 3 pass (3 total) 303ms MaxRSS:5M
+|  +- compile test debug native success 3s MaxRSS:467M
+|     +- options (reused)
++- run test 1 pass (1 total) 246ms MaxRSS:12M
+|  +- compile test debug native success 2s MaxRSS:377M
+|     +- options (reused)
++- run test 10 pass (10 total) 142ms MaxRSS:6M
+|  +- compile test debug native success 1s MaxRSS:288M
+|     +- options (reused)
++- run test 17 pass (17 total) 3s MaxRSS:14M
+   +- compile test debug native success 3s MaxRSS:501M
+      +- options (reused)
+
+status:0

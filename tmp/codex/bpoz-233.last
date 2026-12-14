@@ -1,0 +1,27 @@
+BPOZ-233 report (lane campaign/bpoz-233, base 703ab4eb)
+
+Commit: 0959b359 fix(zxsh): reject capitalized pattern bindings and bare atomically as Rust does (pushed to origin/campaign/bpoz-233; body says "Closes BPOZ-233")
+
+What changed
+- verify.zig: .signal now requires its result record to be exactly {name: Str, number: Int}; .wait_timeout requires args[0] to be List[ProcessHandle] and the optional payload to be exactly {index: Int, pid: Int, status: ProcessStatus} (new recordShape helper). New ill-formed IR test "the verifier checks process wait_timeout and signal operand and payload shapes" (three mutations: duration slot as the handle list, wrong optional payload record, wrong signal record).
+- check.zig: the Rust rule from src/sema/check/pattern.rs ArenaPatternKind::Binding: a name that is a known payload-free variant is a tag pattern (check.pattern-type "tag pattern `X` is for type `F`, but value has type `T`" when the subject is neither that enum, Any nor unknown); otherwise a capitalized name is check.pattern-capitalized-binding. Applied to top-level arms on every subject type (was enum/error family only), Any subjects (unknown or payload variants were refused), alternatives (1 | Foo, A | Foo, A | B-with-payload, Any A | Foo), Ok/Err payload bindings, and enum payload arguments. A rejected name still counts as a catch-all for exhaustiveness, as in Rust.
+- parser.zig: `atomically` not followed by the word `replace` is parse.expected-expression (statement head and expression position), as in Rust's reserved keyword. `atomically replace` stays refused.
+- tests.zig: "capitalized patterns on Any" now asserts check.pattern-capitalized-binding for B => on a payload variant and uses A | B on Any (Rust accepts, zxsh refuses) as the refusal; the four atomically {} refusal sources became `proc publish(dest: Path) { atomically replace dest as partial {} }` (Rust accepts, zxsh refuses); "a value Result match needs a catch-all for each side" had a third Rust-rejected refusal (Ok(P) with no variant P), now asserted as check.pattern-capitalized-binding (Rust gives the same).
+- 29 paired cases in apps/zxsh/parity/cases/bpoz233/ with selection rows local/bpoz233-*.
+
+Proof
+- cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-233-build -> exit 0
+- cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-233-build --summary all -> "Build Summary: 12/12 steps succeeded; 484/484 tests passed"
+- ./zig build check lint -> exit 0
+- python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-233-build/bin/zxsh --diagnostics exact --case local/bpoz233-<each of 29> -> "29 of 29 case(s) matched; 0 differ, 0 invalid"
+- Regression sample: the same runner over all 296 other selection cases whose source contains "match " -> "296 of 296 case(s) matched; 0 differ, 0 invalid"
+- Witnesses atomically-empty, cap-pattern-any-new/old, cap-old-A-unit reproduce identically in both binaries.
+
+Left open (not this ticket's rule, recorded)
+- Parse recovery after expected-expression inside a block or interpolation: Rust continues and reports parse.expected-token / parse.expected-terminator follow-ons (e.g. `if true { atomically }`, `print ${atomically(1)}`, also `if true { ] }`); zxsh stops at the first error. Generic parser-recovery gap; no paired case added.
+- check.unreachable-match-arm warning is not implemented in zxsh (Rust warns for an else after a catch-all arm, including after a rejected capitalized binding); paired cases put the capitalized arm last to stay on this rule. Needs a ticket.
+- `atomically replace DEST as NAME { }` is still refused (feature not implemented; no owner ticket found), including its parse.expected-keyword error when `as` is missing.
+- List/record match patterns, `for [A, b]` destructuring and Result[T, Enum] error types are still refused; Rust reports pattern-capitalized-binding / parse.expected-ident there.
+- Rust misbehaviour: `Ok(A)` on Result[E, Str] fails in Rust with compact.indexed-build (top_level_boundary_blocker); zxsh refuses it.
+
+ACCEPTANCE: met

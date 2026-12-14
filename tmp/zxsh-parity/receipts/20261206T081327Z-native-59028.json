@@ -1,0 +1,84 @@
+{
+ "run": "20261206T081327Z-native-59028",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "e90e5d714ce7eca4f3a4ac9864ea0ebe579a032c",
+  "tree": "ab15e069f51cc75af4a8066003f6a4d871b0b359",
+  "dirty": false,
+  "changes": []
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "6daeee44631b55ecb04b670e5c371998ce650a94fd3556a15ce25288ec7784cf restricted to tests/xsh/collect.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "fixture_tools": {
+  "python3": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "python3.15": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "openssl": {
+   "path": "/opt/homebrew/Cellar/openssl@4/4.1.0/bin/openssl",
+   "version": "OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026)"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsht",
+  "sha256": "e1cb3bb268cc18406a0d735588b10cf79201eff431ef77fe3c04db734155ab2b",
+  "origin": "supplied"
+ },
+ "counts": {
+  "files": 1,
+  "tests": 12,
+  "passed": 0,
+  "skipped": 0,
+  "unsupported": 0,
+  "differ": 0,
+  "rejected": 12,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "slow_in_reference": 0,
+  "ratchet": "held"
+ },
+ "cases": [
+  {
+   "id": "native/tests/xsh/collect.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261206T081327Z-native-59028/native__tests__xsh__collect.xsh",
+   "tests": {
+    "tests/xsh/collect.xsh::test_collect_formats_stably_and_is_rewritten_by_its_lint": "rejected",
+    "tests/xsh/collect.xsh::test_collect_gathers_yields_in_the_order_they_run": "rejected",
+    "tests/xsh/collect.xsh::test_collect_infers_its_item_type": "rejected",
+    "tests/xsh/collect.xsh::test_collect_inside_a_producer_keeps_its_yields": "rejected",
+    "tests/xsh/collect.xsh::test_collect_is_a_value_in_tail_and_argument_position": "rejected",
+    "tests/xsh/collect.xsh::test_collect_is_contextual_and_checked": "rejected",
+    "tests/xsh/collect.xsh::test_collect_lets_control_flow_and_failures_through": "rejected",
+    "tests/xsh/collect.xsh::test_collect_nests_and_each_block_has_its_own_list": "rejected",
+    "tests/xsh/collect.xsh::test_collect_runs_cleanup_and_scopes_inside_the_block": "rejected",
+    "tests/xsh/collect.xsh::test_prefer_collect_keeps_a_list_mutable_after_compact_index_assignment": "rejected",
+    "tests/xsh/collect.xsh::test_prefer_collect_keeps_a_list_mutable_after_multiline_index_assignment": "rejected",
+    "tests/xsh/collect.xsh::test_prefer_collect_uses_project_width_for_replacement_layout": "rejected"
+   },
+   "candidate_wall_seconds": 0.3075738750048913
+  }
+ ],
+ "finished": "2026-12-06T08:13:28.393882+00:00"
+}

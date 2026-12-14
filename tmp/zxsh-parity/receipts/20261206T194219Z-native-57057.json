@@ -1,0 +1,88 @@
+{
+ "run": "20261206T194219Z-native-57057",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "1d71b1d71fdfeaf39bc14ceb6f3e49fae8f3c494",
+  "tree": "b1d52fd5d28a302d51bab8d09ae6946ade91246f",
+  "dirty": false,
+  "changes": []
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "6daeee44631b55ecb04b670e5c371998ce650a94fd3556a15ce25288ec7784cf restricted to tests/xsh/stdlib/process_prims.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "fixture_tools": {
+  "python3": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "python3.15": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "openssl": {
+   "path": "/opt/homebrew/Cellar/openssl@4/4.1.0/bin/openssl",
+   "version": "OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026)"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsht",
+  "sha256": "6a349654d538d8d20ff070ec88e895a9eb0e26147a55a2168213c519f2942eef",
+  "origin": "supplied"
+ },
+ "counts": {
+  "files": 1,
+  "tests": 17,
+  "passed": 0,
+  "skipped": 0,
+  "unsupported": 17,
+  "differ": 0,
+  "rejected": 0,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "slow_in_reference": 0,
+  "ratchet": "held"
+ },
+ "cases": [
+  {
+   "id": "native/tests/xsh/stdlib/process_prims.xsh",
+   "verdict": "match",
+   "tests": {
+    "tests/xsh/stdlib/process_prims.xsh::test_a_group_leader_cannot_start_a_session": "unsupported",
+    "tests/xsh/stdlib/process_prims.xsh::test_children_lead_their_own_process_group_and_can_be_signaled_as_a_group": "unsupported",
+    "tests/xsh/stdlib/process_prims.xsh::test_flush_stdout_is_a_no_op_for_captured_output": "unsupported",
+    "tests/xsh/stdlib/process_prims.xsh::test_flush_stdout_reports_a_closed_pipe_unless_sigpipe_is_default": "unsupported",
+    "tests/xsh/stdlib/process_prims.xsh::test_kill_group_reports_a_missing_group_and_a_bad_signal": "unsupported",
+    "tests/xsh/stdlib/process_prims.xsh::test_new_sessions_report_their_leader": "unsupported",
+    "tests/xsh/stdlib/process_prims.xsh::test_priority_and_nice_change_only_the_calling_process": "unsupported",
+    "tests/xsh/stdlib/process_prims.xsh::test_process_identity_reads": "unsupported",
+    "tests/xsh/stdlib/process_prims.xsh::test_realtime_signals_are_named_by_offset": "unsupported",
+    "tests/xsh/stdlib/process_prims.xsh::test_rlimits_are_read_and_lowered_by_name": "unsupported",
+    "tests/xsh/stdlib/process_prims.xsh::test_shell_code_reports_exits_and_signal_deaths": "unsupported",
+    "tests/xsh/stdlib/process_prims.xsh::test_signal_actions_survive_exec": "unsupported",
+    "tests/xsh/stdlib/process_prims.xsh::test_signal_table_is_ordered_and_named": "unsupported",
+    "tests/xsh/stdlib/process_prims.xsh::test_sigpipe_action_is_the_one_the_process_started_with": "unsupported",
+    "tests/xsh/stdlib/process_prims.xsh::test_unix_exec_env_blocks_the_named_signals": "unsupported",
+    "tests/xsh/stdlib/process_prims.xsh::test_unix_exec_env_passes_bytes_values_through": "unsupported",
+    "tests/xsh/stdlib/process_prims.xsh::test_wait_timeout_returns_null_until_a_child_finishes": "unsupported"
+   },
+   "candidate_wall_seconds": 0.35694812500150874
+  }
+ ],
+ "finished": "2026-12-06T19:42:20.806781+00:00"
+}

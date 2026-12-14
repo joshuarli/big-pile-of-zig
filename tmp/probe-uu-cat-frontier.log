@@ -1,0 +1,276 @@
+exact 1/20: status 0, 0.49s, pass
+exact 2/20: status 0, 0.45s, pass
+exact 3/20: status 0, 0.46s, pass
+exact 4/20: status 0, 0.47s, pass
+exact 5/20: status 0, 0.47s, pass
+exact 6/20: status 0, 0.47s, pass
+exact 7/20: status 0, 0.49s, pass
+exact 8/20: status 0, 0.51s, pass
+exact 9/20: status 0, 0.47s, pass
+exact 10/20: status 0, 0.47s, pass
+exact 11/20: status 0, 0.47s, pass
+exact 12/20: status 0, 0.47s, pass
+exact 13/20: status 0, 0.49s, pass
+exact 14/20: status 0, 0.47s, pass
+exact 15/20: status 0, 0.48s, pass
+exact 16/20: status 0, 0.47s, pass
+exact 17/20: status 0, 0.47s, pass
+exact 18/20: status 0, 0.47s, pass
+exact 19/20: status 0, 0.47s, pass
+exact 20/20: status 0, 0.47s, pass
+full 1/50: status 0, 0.56s, pass
+full 2/50: status 0, 0.55s, pass
+full 3/50: status 0, 0.55s, pass
+full 4/50: status 0, 0.54s, pass
+full 5/50: status 0, 0.57s, pass
+full 6/50: status 0, 0.58s, pass
+full 7/50: status 0, 0.53s, pass
+full 8/50: status 0, 0.54s, pass
+full 9/50: status 0, 0.56s, pass
+full 10/50: status 0, 0.53s, pass
+full 11/50: status 0, 0.55s, pass
+full 12/50: status 1, 0.52s, bad
+full 13/50: status 0, 0.55s, pass
+full 14/50: status 0, 0.55s, pass
+full 15/50: status 0, 0.55s, pass
+full 16/50: status 0, 0.57s, pass
+full 17/50: status 0, 0.57s, pass
+full 18/50: status 0, 0.54s, pass
+full 19/50: status 1, 0.55s, bad
+full 20/50: status 0, 0.53s, pass
+full 21/50: status 0, 0.52s, pass
+full 22/50: status 0, 0.57s, pass
+full 23/50: status 1, 0.56s, bad
+full 24/50: status 0, 0.57s, pass
+full 25/50: status 0, 0.57s, pass
+full 26/50: status 0, 0.52s, pass
+full 27/50: status 0, 0.55s, pass
+full 28/50: status 0, 0.56s, pass
+full 29/50: status 0, 0.53s, pass
+full 30/50: status 0, 0.57s, pass
+full 31/50: status 0, 0.56s, pass
+full 32/50: status 0, 0.51s, pass
+full 33/50: status 0, 0.56s, pass
+full 34/50: status 0, 0.55s, pass
+full 35/50: status 0, 0.55s, pass
+full 36/50: status 0, 0.55s, pass
+full 37/50: status 0, 0.55s, pass
+full 38/50: status 0, 0.54s, pass
+full 39/50: status 1, 0.57s, bad
+full 40/50: status 0, 0.53s, pass
+full 41/50: status 0, 0.55s, pass
+full 42/50: status 0, 0.56s, pass
+full 43/50: status 0, 0.55s, pass
+full 44/50: status 1, 0.56s, bad
+full 45/50: status 0, 0.53s, pass
+full 46/50: status 0, 0.55s, pass
+full 47/50: status 0, 0.54s, pass
+full 48/50: status 0, 0.53s, pass
+full 49/50: status 0, 0.56s, pass
+full 50/50: status 0, 0.57s, pass
+probe failures: 5
+--- full-11 1
+squeeze_all_files_repeated ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_squeeze_blank_before_numbering ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_nonprinting_and_endofline ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_nonprinting_and_endofline_repeated ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_nonprinting_and_tabs ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_nonprinting_and_tabs_repeated ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_number_non_blank ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_show_all ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_show_ends ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_show_nonprinting ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_show_tabs ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_squeeze_blank ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_tabs_no_newline ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_three_directories_and_file_and_stdin ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_u_ignored ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_version_help_dev_full ... skipped: the host has no /dev/full device
+core/tests/test-uu-cat.xsh::test_uu_cat_write_fast_fallthrough_uses_flush ... skipped: macOS has no Linux procfs process command line
+core/tests/test-uu-cat.xsh::test_uu_cat_write_fast_read_error ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_write_to_self ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_write_to_self_empty ... ok
+
+failures:
+
+---- core/tests/test-uu-cat.xsh::test_uu_cat_numbered_lines_with_crlf ----
+err: AssertionError.Failed: assertion failed: r.status == 0: cat -n: expected success, status 3, stderr err: fs-stat: /dev/fd/1: Bad file descriptor (os error 9)
+executable: /Users/josh/repos/big-pile-of-zig/.work/zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/5051d3d5c022174e5a32b58e90a9ac5b/zxsh
+at /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-11-full/core/lib/textio_a1.xsh:138:14-138:55
+call path:
+  1. proc main at /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-11-full/core/cat.xsh:1:1-1:1
+  2. proc /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-11-full/core/lib/textio_a1.xsh.is_unsafe_overwrite at /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-11-full/core/cat.xsh:316:8-316:53
+
+left: 3
+right: 0
+executable: /Users/josh/repos/big-pile-of-zig/.work/zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/5051d3d5c022174e5a32b58e90a9ac5b/zxsht
+at /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-11-full/core/tests/support/uu.xsh:351:10-351:23
+call path:
+  1. proc /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-11-full/core/tests/support/uu.xsh.succeeds at /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-11-full/core/tests/test-uu-cat.xsh:29:3-29:17
+
+test result: FAILED. 36 passed; 1 failed; 5 skipped
+
+--- full-18 1
+_cat_squeeze_all_files_repeated ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_squeeze_blank_before_numbering ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_nonprinting_and_endofline ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_nonprinting_and_endofline_repeated ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_nonprinting_and_tabs ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_nonprinting_and_tabs_repeated ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_number_non_blank ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_show_all ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_show_ends ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_show_nonprinting ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_show_tabs ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_squeeze_blank ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_tabs_no_newline ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_three_directories_and_file_and_stdin ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_u_ignored ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_version_help_dev_full ... skipped: the host has no /dev/full device
+core/tests/test-uu-cat.xsh::test_uu_cat_write_fast_fallthrough_uses_flush ... skipped: macOS has no Linux procfs process command line
+core/tests/test-uu-cat.xsh::test_uu_cat_write_fast_read_error ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_write_to_self ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_write_to_self_empty ... ok
+
+failures:
+
+---- core/tests/test-uu-cat.xsh::test_uu_cat_no_options ----
+err: AssertionError.Failed: assertion failed: r.status == 0: cat alpha.txt: expected success, status 3, stderr err: fs-stat: /dev/fd/1: Bad file descriptor (os error 9)
+executable: /Users/josh/repos/big-pile-of-zig/.work/zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/5051d3d5c022174e5a32b58e90a9ac5b/zxsh
+at /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-18-full/core/lib/textio_a1.xsh:138:14-138:55
+call path:
+  1. proc main at /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-18-full/core/cat.xsh:1:1-1:1
+  2. proc /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-18-full/core/lib/textio_a1.xsh.is_unsafe_overwrite at /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-18-full/core/cat.xsh:316:8-316:53
+
+left: 3
+right: 0
+executable: /Users/josh/repos/big-pile-of-zig/.work/zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/5051d3d5c022174e5a32b58e90a9ac5b/zxsht
+at /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-18-full/core/tests/support/uu.xsh:351:10-351:23
+call path:
+  1. proc /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-18-full/core/tests/support/uu.xsh.succeeds at /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-18-full/core/tests/test-uu-cat.xsh:226:5-226:22
+
+test result: FAILED. 36 passed; 1 failed; 5 skipped
+
+--- full-22 1
+ts/test-uu-cat.xsh::test_uu_cat_stdin_nonprinting_and_endofline ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_nonprinting_and_endofline_repeated ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_nonprinting_and_tabs ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_nonprinting_and_tabs_repeated ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_number_non_blank ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_show_all ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_show_ends ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_show_nonprinting ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_show_tabs ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_squeeze_blank ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_tabs_no_newline ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_three_directories_and_file_and_stdin ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_u_ignored ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_version_help_dev_full ... skipped: the host has no /dev/full device
+core/tests/test-uu-cat.xsh::test_uu_cat_write_fast_fallthrough_uses_flush ... skipped: macOS has no Linux procfs process command line
+core/tests/test-uu-cat.xsh::test_uu_cat_write_fast_read_error ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_write_to_self ... FAILED
+core/tests/test-uu-cat.xsh::test_uu_cat_write_to_self_empty ... ok
+
+failures:
+
+---- core/tests/test-uu-cat.xsh::test_uu_cat_write_to_self ----
+err: AssertionError.Failed: assertion failed: r.status == code: cat first_file first_file second_file: expected status 1, got 3; stderr cat: first_file: input file is output file
+cat: first_file: input file is output file
+err: fs-stat: /dev/fd/1: Bad file descriptor (os error 9)
+executable: /Users/josh/repos/big-pile-of-zig/.work/zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/5051d3d5c022174e5a32b58e90a9ac5b/zxsh
+at /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-22-full/core/lib/textio_a1.xsh:138:14-138:55
+call path:
+  1. proc main at /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-22-full/core/cat.xsh:1:1-1:1
+  2. proc /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-22-full/core/lib/textio_a1.xsh.is_unsafe_overwrite at /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-22-full/core/cat.xsh:316:8-316:53
+
+left: 3
+right: 1
+executable: /Users/josh/repos/big-pile-of-zig/.work/zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/5051d3d5c022174e5a32b58e90a9ac5b/zxsht
+at /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-22-full/core/tests/support/uu.xsh:361:10-361:26
+call path:
+  1. proc /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-22-full/core/tests/support/uu.xsh.fails_with_code at /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-22-full/core/tests/test-uu-cat.xsh:398:3-398:27
+
+test result: FAILED. 36 passed; 1 failed; 5 skipped
+
+--- full-38 1
+eated ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_squeeze_blank_before_numbering ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_nonprinting_and_endofline ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_nonprinting_and_endofline_repeated ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_nonprinting_and_tabs ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_nonprinting_and_tabs_repeated ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_number_non_blank ... FAILED
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_show_all ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_show_ends ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_show_nonprinting ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_show_tabs ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_squeeze_blank ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_tabs_no_newline ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_three_directories_and_file_and_stdin ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_u_ignored ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_version_help_dev_full ... skipped: the host has no /dev/full device
+core/tests/test-uu-cat.xsh::test_uu_cat_write_fast_fallthrough_uses_flush ... skipped: macOS has no Linux procfs process command line
+core/tests/test-uu-cat.xsh::test_uu_cat_write_fast_read_error ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_write_to_self ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_write_to_self_empty ... ok
+
+failures:
+
+---- core/tests/test-uu-cat.xsh::test_uu_cat_stdin_number_non_blank ----
+err: AssertionError.Failed: assertion failed: r.status == 0: cat --number-nonblank -: expected success, status 3, stderr err: fs-stat: /dev/fd/1: Bad file descriptor (os error 9)
+executable: /Users/josh/repos/big-pile-of-zig/.work/zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/5051d3d5c022174e5a32b58e90a9ac5b/zxsh
+at /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-38-full/core/lib/textio_a1.xsh:138:14-138:55
+call path:
+  1. proc main at /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-38-full/core/cat.xsh:1:1-1:1
+  2. proc /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-38-full/core/lib/textio_a1.xsh.is_unsafe_overwrite at /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-38-full/core/cat.xsh:316:8-316:53
+
+left: 3
+right: 0
+executable: /Users/josh/repos/big-pile-of-zig/.work/zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/5051d3d5c022174e5a32b58e90a9ac5b/zxsht
+at /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-38-full/core/tests/support/uu.xsh:351:10-351:23
+call path:
+  1. proc /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-38-full/core/tests/support/uu.xsh.succeeds at /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-38-full/core/tests/test-uu-cat.xsh:164:5-164:19
+
+test result: FAILED. 36 passed; 1 failed; 5 skipped
+
+--- full-43 1
+s_repeated ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_squeeze_blank_before_numbering ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_nonprinting_and_endofline ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_nonprinting_and_endofline_repeated ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_nonprinting_and_tabs ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_nonprinting_and_tabs_repeated ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_number_non_blank ... FAILED
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_show_all ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_show_ends ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_show_nonprinting ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_show_tabs ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_squeeze_blank ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_stdin_tabs_no_newline ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_three_directories_and_file_and_stdin ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_u_ignored ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_version_help_dev_full ... skipped: the host has no /dev/full device
+core/tests/test-uu-cat.xsh::test_uu_cat_write_fast_fallthrough_uses_flush ... skipped: macOS has no Linux procfs process command line
+core/tests/test-uu-cat.xsh::test_uu_cat_write_fast_read_error ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_write_to_self ... ok
+core/tests/test-uu-cat.xsh::test_uu_cat_write_to_self_empty ... ok
+
+failures:
+
+---- core/tests/test-uu-cat.xsh::test_uu_cat_stdin_number_non_blank ----
+err: AssertionError.Failed: assertion failed: r.status == 0: cat --number-non -: expected success, status 3, stderr err: fs-stat: /dev/fd/1: Bad file descriptor (os error 9)
+executable: /Users/josh/repos/big-pile-of-zig/.work/zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/5051d3d5c022174e5a32b58e90a9ac5b/zxsh
+at /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-43-full/core/lib/textio_a1.xsh:138:14-138:55
+call path:
+  1. proc main at /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-43-full/core/cat.xsh:1:1-1:1
+  2. proc /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-43-full/core/lib/textio_a1.xsh.is_unsafe_overwrite at /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-43-full/core/cat.xsh:316:8-316:53
+
+left: 3
+right: 0
+executable: /Users/josh/repos/big-pile-of-zig/.work/zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/5051d3d5c022174e5a32b58e90a9ac5b/zxsht
+at /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-43-full/core/tests/support/uu.xsh:351:10-351:23
+call path:
+  1. proc /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-43-full/core/tests/support/uu.xsh.succeeds at /Users/josh/repos/big-pile-of-zig/.work/tmp/uu-cat-frontier-probe/work-43-full/core/tests/test-uu-cat.xsh:164:5-164:19
+
+test result: FAILED. 36 passed; 1 failed; 5 skipped
+

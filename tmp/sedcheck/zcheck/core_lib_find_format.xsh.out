@@ -1,0 +1,5 @@
+err[zxsh.unsupported]: a value-producing Result match is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/find_format.xsh:245:3
+    match fs.stat(entry.path, follow_symlinks: true) {
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.05s (thread time by stage: discover 0.00s, load 0.00s, check 0.05s)

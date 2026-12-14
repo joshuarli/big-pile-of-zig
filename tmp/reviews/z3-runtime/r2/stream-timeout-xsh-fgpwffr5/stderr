@@ -1,0 +1,7 @@
+err[runtime.error]: process timed out
+  probe.xsh:1:12
+  let rows = run.stream --text --timeout=40ms sh -c "sleep 0.25; echo marker" ?
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+err: timeout: process timed out
+executable: /Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh
+at probe.xsh:1:12-1:76

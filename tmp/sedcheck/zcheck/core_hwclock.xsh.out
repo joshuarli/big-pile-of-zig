@@ -1,0 +1,20 @@
+err[zxsh.unsupported]: the `detach` option of `process.command_argv` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/system_control.xsh:50:59
+    Ok(process.command_argv(executable, argv, new_session:, detach:))
+                                                            ^^^^^^ unsupported
+
+err[zxsh.unsupported]: the `new_session` option of `process.command_argv` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/system_control.xsh:50:45
+    Ok(process.command_argv(executable, argv, new_session:, detach:))
+                                              ^^^^^^^^^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/hwclock.xsh:29:150
+  …") }; linux.set_system_clock(epoch) } else { gnu.write_text(time.format(control.epoch_nanoseconds(epoch)?, "%Y-%m-%d %H:%M:%S.%6N%:z", utc: true)? + "\n") }
+                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Unit, Error], found Unit
+
+err[zxsh.unsupported]: an inferred return type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/hwclock.xsh:18:3
+    if opts.systohc {
+    ^^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.05s (thread time by stage: discover 0.00s, load 0.00s, check 0.05s)

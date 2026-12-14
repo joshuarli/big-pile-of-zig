@@ -1,0 +1,48 @@
+tests/xsh/typing-imported-pure.xsh::test_imported_required_pure_calls_match_local_and_module_aliases ... ok
+tests/xsh/typing-imported-pure.xsh::test_imported_source_issue_preserves_required_field_arguments ... FAILED
+err: AssertionError.Failed: assertion failed: result.status == 0: err[check.unknown-module]: only standard modules can be imported
+  /tmp/xsh-test-89686-1796419107039614000-1-test_imported_source_issue_preserves_required_field_arguments/script.xsh-1:1:1
+  use lib.sys_source as src
+  ^^^^^^^^^^^^^^^^^^^^^^^^^ unknown module
+
+err[check.unknown-module]: only standard modules can be imported
+  /tmp/xsh-test-89686-1796419107039614000-1-test_imported_source_issue_preserves_required_field_arguments/script.xsh-1:2:1
+  use lib.system_report as report
+  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unknown module
+
+err[check.unresolved-name]: unresolved name `src`
+  /tmp/xsh-test-89686-1796419107039614000-1-test_imported_source_issue_preserves_required_field_arguments/script.xsh-1:4:3
+    src.issue("meminfo", source.observation.state, source.error_kind, source.errno)
+    ^^^ unresolved name
+
+err[check.unresolved-name]: unresolved name `report`
+  /tmp/xsh-test-89686-1796419107039614000-1-test_imported_source_issue_preserves_required_field_arguments/script.xsh-1:6:48
+  let issue = source_error({observation: {state: report.ReadFailure}, error_kind: "read_failed", errno: 5})
+                                                 ^^^^^^ unresolved name
+
+err[zxsh.unsupported]: a field projection with an unbound receiver is not supported by zxsh yet
+  /tmp/xsh-test-89686-1796419107039614000-1-test_imported_source_issue_preserves_required_field_arguments/script.xsh-1:6:13
+  let issue = source_error({observation: {state: report.ReadFailure}, error_kind: "read_failed", errno: 5})
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.unresolved-name]: unresolved name `report`
+  /tmp/xsh-test-89686-1796419107039614000-1-test_imported_source_issue_preserves_required_field_arguments/script.xsh-1:8:23
+  assert issue.state == report.ReadFailure
+                        ^^^^^^ unresolved name
+
+err[check.unresolved-name]: unresolved name `report`
+  /tmp/xsh-test-89686-1796419107039614000-1-test_imported_source_issue_preserves_required_field_arguments/script.xsh-1:11:30
+  assert issue.detail.state == report.ReadFailure
+                               ^^^^^^ unresolved name
+
+left: 2
+right: 0
+executable: /Users/josh/repos/big-pile-of-zig/apps/zxsh/zig-out/bin/zxsht
+at /Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/tests/xsh/typing-imported-pure.xsh:44:10-44:28
+tests/xsh/typing-imported-pure.xsh::test_imported_generic_calls_keep_kind_and_parameter_restrictions ... ok
+tests/xsh/typing-imported-pure.xsh::test_imported_defaulted_and_rest_calls_infer_the_caller_parameter ... ok
+tests/xsh/typing-imported-pure.xsh::test_exported_value_from_a_generic_call_publishes_its_resolved_type ... ok
+tests/xsh/typing-imported-pure.xsh::test_exported_value_with_an_unresolved_type_is_rejected_in_its_module ... ok
+tests/xsh/typing-imported-pure.xsh::test_imported_callables_pass_directly_as_arguments_to_generic_callees ... ok
+tests/xsh/typing-imported-pure.xsh::test_imported_callable_arguments_keep_their_module_environment ... ok
+test result: FAILED. 7 passed; 1 failed; 0 skipped

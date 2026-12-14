@@ -1,0 +1,25 @@
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/patch.xsh:167:12
+    } else { say(text) }
+             ^^^^^^^^^ expected Result[Unit, Error], found Unit
+
+err[zxsh.unsupported]: an inferred return type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/patch.xsh:164:3
+    if opts.output == "-" {
+    ^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/patch.xsh:337:5
+      run_patches(opts, argv, strip, max_fuzz)
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Unit, Error], found Unit
+
+err[zxsh.unsupported]: this `if let` subject is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/patch.xsh:728:27
+      if let Err(failure) = created { pfatal(f"Can't create file {outname}", failure) }
+                            ^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this `if let` subject is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/patch.xsh:804:35
+              if let Err(failure) = written { pfatal(f"Can't create file {outname}", failure) }
+                                    ^^^^^^^ unsupported
+xsht check: 1 file in 0.11s (thread time by stage: discover 0.00s, load 0.00s, check 0.11s)

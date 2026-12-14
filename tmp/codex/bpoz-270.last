@@ -1,0 +1,45 @@
+BPOZ-270 lane report (branch campaign/bpoz-270, base b5cc9bc8, pushed)
+
+Commits
+- 34328b4d fix(zxsh): cross-build zxsh and zxsht for Linux musl again
+- 18e197b2 build: cross-compile zxsh for both Linux musl targets in check (Closes BPOZ-270)
+
+Errors reproduced on b5cc9bc8 (aarch64-linux-musl; x86_64-linux-musl had the same set), each once:
+- std/crypto/aes/soft.zig:318 and :338 "variable of type 'comptime_int' must be const or comptime" (encryptWide / encryptLastWide), referenced from libs/ssh/src/aesctr.zig:81 via a baseline CPU without AES.
+- archive_extract.zig:225,282,453,480,608,667,732,748,769,808 field access on void (c.Stat); :887 c.fstatat not a function.
+- archive_list.zig:155 std.c.fstat not a function.
+- compression.zig:269 std.c.fstat not a function; :314 st.dev on void.
+- eval.zig:15786 info.mode on void (isDirectory).
+- host_http.zig:432 and :1097 std.posix.system.fstat not a function; :664 and :1176 info.mode on void.
+- ssh_client.zig:281 std.c.fstat not a function.
+- Not a compile error but the same bug: host_http.zig exists() passed a void-typed buffer to std.c.stat on Linux (would write past it at runtime); fixed too.
+After the fix no further errors appeared on either target.
+
+Fix
+- New apps/zxsh/src/host_stat.zig: one Stat {mode, uid, size, device, inode, atime, mtime}. descriptor(fd) uses rootfs.observeDescriptor (the library's portable statx/fstat wrapper); at(dirfd, path, follow) uses statx on Linux and fstatat elsewhere with an explicit symlink policy, device encoded as rootfs does. All the call sites above use it; behavior on macOS is unchanged.
+- AES: libs/tls builds for a CPU with AES (apple_m1 on Linux arm64, native otherwise), so std selects aesni/armcrypto. apps/zxsh/build.zig now raises a cross target given without a CPU or with baseline to the fleet floor (aarch64: +aes,+sha2 i.e. armv8-a+crypto; x86_64: x86_64_v3 +aes,+pclmul,+adx). Explicit -Dcpu choices are left alone. No library was changed.
+- Gate: root build.zig step zxsh-cross builds zxsh and zxsht for both triples; check depends on it. Cost: ~36 s cold (fresh local cache, native macOS arm64, loaded host), 1.5 s cached. docs/commands.md updated.
+
+Proof (all in /Users/josh/repos/big-pile-of-zig/.work/wt/bpoz-270, ZIG_LOCAL_CACHE_DIR set)
+- cd apps/zxsh && ../../zig build -Dtarget=aarch64-linux-musl --prefix .work/tmp/x-arm : exit 0 (was 22 errors per exe on base); file: ELF 64-bit aarch64 static.
+- cd apps/zxsh && ../../zig build -Dtarget=x86_64-linux-musl --prefix .work/tmp/x-x86 : exit 0; ELF 64-bit x86-64 static.
+- cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-270-build : exit 0.
+- cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-270-build --summary all : exit 0, "Build Summary: 17/17 steps succeeded; 529/529 tests passed".
+- ./zig build check lint : exit 0 (includes zxsh-cross; before the baseline-CPU handling it failed with the soft.zig errors, proving the gate catches the break).
+- python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-270-build/bin/zxsh --case <all 118 local/bpoz105*, bpoz24x* rows> : exit 1, "117 of 118 case(s) matched; 1 differ, 0 invalid". The one difference, local/bpoz244-zip-corrupt (zxsh prefixes "Corrupt: " / "Open: " to the messages), is pre-existing: the base b5cc9bc8 binary built in a scratch worktree shows the identical diff. Not caused by this lane; not owned by it (archive.list zip error messages, BPOZ-244 area).
+- standards select --base b5cc9bc8: os-boundaries, platform, zig applied; code follows them (explicit follow policy, floor CPU).
+
+Linux container run (docker available: colima, pinned oci.17166969.xyz/fleet/alpine@sha256:2d75a801... from tests/peers/ssh/Dockerfile.openssh, --network none)
+Ran the aarch64 zxsh on 18 cases from bpoz241/242/243/244/105, comparing with Rust XSH run on macOS:
+- Identical stdout, stderr and exit: bpoz241-roundtrip, bpoz241-errors, bpoz242-compress-roundtrip, bpoz242-decode-failures, bpoz105-tar-extract, bpoz105-cpio-extract.
+- Identical apart from the executable path in the diagnostic: bpoz241-stdout-partial, bpoz242-compress-refusals, bpoz244-tar-truncated.
+- Environmental differences only: bpoz243-create-tar/create-cpio, bpoz244-cpio-list, open-missing, tar-limits (busybox tar/cpio instead of bsdtar: different listing formats, no --format, "./" prefixes), bpoz244-zip-list and bpoz105-zip-extract (no /usr/bin/zip in alpine), bpoz243-create-errors (musl strerror for ELOOP "Symbolic link loop (os error 40)" vs macOS errno 62 text), bpoz105-tar-policy ("493 493" vs "493 2541": the macOS bind mount drops setuid; rerun on the container's own filesystem printed "493 2541", matching Rust).
+- x86_64 binary under linux/amd64 emulation (pulled the amd64 variant of the same pinned image): bpoz241-roundtrip output identical to Rust.
+No zxsh defect found on Linux in these cases.
+
+Open
+- local/bpoz244-zip-corrupt differs on base and branch (pre-existing, outside this ticket).
+- The x86_64 floor (x86-64-v3) follows the platform standard; a CPU below it now fails at build time rather than at link. Rust XSH's release CPU target was not checked.
+- The full gate (zxsh-parity, zxsh-progress) is left to the integrator per the brief.
+
+ACCEPTANCE: met

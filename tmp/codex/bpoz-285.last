@@ -1,0 +1,121 @@
+# BPOZ-285 lane report (campaign/bpoz-285, base 40b3190f)
+
+## Commits (pushed to origin/campaign/bpoz-285)
+- 1023dcb6 feat(zxsh): bind the user, group and process identity functions
+  - new apps/zxsh/src/host_identity.zig, which reads accounts through libc as Rust does (getpwuid_r, getpwnam_r, getgrgid_r, getgrnam_r, getgrouplist, getgroups); no /etc/passwd parsing
+  - host.zig signatures; eval.zig identityCall
+  - unix.id, user.current, user.by_uid, user.lookup, user.groups(primary_gid:), group.by_gid, group.lookup, group.current, applet.current_euid, fs.umask
+  - effects follow Rust's table: user/group need fs, unix/applet need process, fs.umask needs fs
+  - error kinds and messages follow Rust: user-not-found, group-not-found, uid-range, gid-range, user-name, group-name, user-groups, user-lookup/group-lookup/unix-id errno
+  - 16 paired cases under apps/zxsh/parity/cases/bpoz285/ with selection rows
+- 73fdf81e fix(zxsh): end io.stdin_read at a FIFO's end of file on macOS
+  - Darwin poll misses FIFO EOF, which hung core/tee.xsh
+  - uses host_process.darwinFifoReadiness, as Rust's fifo_readiness_missed_by_poll does
+- 4a3b9d57 fix(zxsht): refuse a directory operand to xsht lint
+  - zxsht used to fail with "cannot read DIR: IsDir", which scored as differ in lint-fix-selection
+- 02848fa2 fix(parity): stage native fixtures whose names are not ASCII
+  - TargetTree now lists with git ls-tree -z
+  - git's quoted names had dropped core/tests/data/uutils/dd/😎💚🦊.txt from staging
+- 83bb3f90 fix(zxsh): let a native test stop on a refusal while it waits on a FIFO
+  - Path.write to a FIFO waits with nonblocking opens and checks the test deadline and, under --stop-on-unsupported, the refusal observations of live spawned children
+  - running the reference's xsh-test-helper from beside xsh in a native test is refused as unsupported
+  - new fixture test in test_cli_timeout.zig
+  - without this commit test-uu-dd-2.xsh was REJECTED (120 s watchdog) and 5 of its tests differed
+- 742ca66e chore(zxsh): record the BPOZ-285 consumer evidence (empty commit, "Closes BPOZ-285")
+
+## Proof (all run alone, in the worktree)
+- Build: `cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-285-build` → exit 0
+- App tests: `cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-285-build --summary all` → exit 0, "Build Summary: 17/17 steps succeeded; 531/531 tests passed"
+- Check and lint: `./zig build check lint` → exit 0 (includes zxsh-cross for the Linux musl targets)
+- Runner controls: `python3 -I scripts/zxsh-parity.py --self-test` → exit 0, "all 141 controls produced their expected verdicts" (needed because the runner changed)
+- Paired cases: `python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-285-build/bin/zxsh --diagnostics exact --case local/bpoz285-<16 ids>` → "16 of 16 case(s) matched; 0 differ, 0 invalid"
+  - identity-records, unix-id, user-lookup-missing, user-by-uid-missing, group-by-gid-missing, group-lookup-missing, uid-range, gid-range, user-name-nul, group-name-nul, groups-primary-range, groups-missing-user, pure-identity, pure-euid, effect-contract, argument-types
+  - each case was recorded against Rust XSH 2c92eebef before the binding existed
+- Native runs: `python3 -I scripts/zxsh-parity.py --native .work/bpoz-285-build/bin/zxsht --native-only <file>`, one file per run
+  - exit 1 means new ratchet ids only: progress for the integrator to record
+  - exit 0 means no change in passing ids
+
+Before: every consumer file was refused by the identity labels. The frontier carried only unix.id, user.*, group.*, applet.current_euid and fs.umask, and passing.txt held none of their ids. After (passed / skipped / unsupported; differ, rejected, spurious, missing and extra are 0 in every row; ratchet: 0 lost):
+
+| file | passed | skipped | unsupported | new ids |
+| --- | ---: | ---: | ---: | ---: |
+| core/tests/test-[.xsh | 4 | 0 | 0 | 4 |
+| core/tests/test-bb-cp.xsh | 0 | 0 | 23 | 0 |
+| core/tests/test-bb-test.xsh | 16 | 0 | 0 | 16 |
+| core/tests/test-chroot.xsh | 0 | 8 | 3 | 8 |
+| core/tests/test-gnu-chmod.xsh | 0 | 0 | 15 | 0 |
+| core/tests/test-gnu-df.xsh | 0 | 0 | 5 | 0 |
+| core/tests/test-gnu-rmdir.xsh | 0 | 0 | 5 | 0 |
+| core/tests/test-gnu-shuf.xsh | 0 | 1 | 1 | 1 |
+| core/tests/test-gnu-tee.xsh | 2 | 2 | 0 | 4 |
+| core/tests/test-gnu.xsh | 17 | 0 | 0 | 17 |
+| core/tests/test-id.xsh | 8 | 0 | 0 | 8 |
+| core/tests/test-mkfifo.xsh | 9 | 0 | 0 | 9 |
+| core/tests/test-shred.xsh | 0 | 1 | 8 | 1 |
+| core/tests/test-sync.xsh | 0 | 1 | 2 | 1 |
+| core/tests/test-uu-chroot.xsh | 0 | 0 | 4 | 0 |
+| core/tests/test-uu-dd-2.xsh | 0 | 8 | 60 | 8 |
+| core/tests/test-uu-md5sum.xsh | 0 | 0 | 37 | 0 |
+| core/tests/test-uu-mkfifo.xsh | 10 | 0 | 0 | 10 |
+| core/tests/test-uu-sync.xsh | 0 | 3 | 13 | 3 |
+| core/tests/test-uu-tail-2.xsh | 67 | 0 | 2 | 67 |
+| core/tests/test-uu-tee.xsh | 24 | 10 | 0 | 34 |
+| core/tests/test-uu-test-2.xsh | 26 | 0 | 0 | 26 |
+| core/tests/test-uu-whoami.xsh | 0 | 0 | 5 | 0 |
+| core/tests/test-whoami.xsh | 2 | 0 | 0 | 2 |
+| showcase/tests/test-backup-rotate.xsh | 0 | 0 | 3 | 0 |
+| tests/xsh/lint-fix-selection.xsh | 0 | 0 | 5 | 0 |
+| **total** | **185** | **34** | **191** | **219** |
+
+## Remaining refusals (file, label, count, owner) for the integrator to ticket
+Counts are the file's unsupported tests. The labels are from the nested applet or the test file.
+- core/tests/test-bb-cp.xsh (23), via core/cp.xsh:
+  - BPOZ-294: fs.mknod, fs.dev_major, fs.dev_minor, fs.xattr_get/set/list/remove, fs.set_owner with named arguments, fs.copy_file with named arguments
+  - BPOZ-288: "this FsRoot method", "this type", "this match subject", "a record field of this type", "this method"
+- core/tests/test-chroot.xsh (3) and core/tests/test-uu-chroot.xsh (4), via core/chroot.xsh:
+  - BPOZ-299 or BPOZ-294: linux.chroot
+  - no owner found in TODO.md: unix.exec
+  - BPOZ-293: unix.set_uid, unix.set_gid, unix.set_groups
+  - BPOZ-294: fs.set_owner with named arguments
+  - BPOZ-288: "this `if let` pattern", "this method"
+  - no owner found: "this Unit and Result[Unit] type join", "named argument spreads", "recursion with an inferred signature", "forward inference with an unavailable declaration-scope name"
+  - no owner found, a zxsh checker divergence: check.type-mismatch at core/lib/perm.xsh:162-163, where a bare record returned into Result[Owner, Error] is not wrapped in Ok as Rust does
+- core/tests/test-gnu-chmod.xsh (15), via core/chmod.xsh:20: BPOZ-288: `match`
+- core/tests/test-gnu-df.xsh (5), via core/df.xsh and core/lib/disk_usage.xsh:
+  - BPOZ-294: fs.statvfs, fs.mounts, fs.mount_for, fs.sync
+  - BPOZ-299: cli.tokens
+  - BPOZ-288: "this match subject"
+- core/tests/test-gnu-rmdir.xsh (5): BPOZ-288: "this method", "this match subject"
+- core/tests/test-gnu-shuf.xsh (1): "`not in` on an inferred type"; owner unclear, possibly BPOZ-266 or BPOZ-288
+- core/tests/test-shred.xsh (8):
+  - BPOZ-294: fs.fsync, fs.rename_noreplace
+  - BPOZ-288: "this method"
+- core/tests/test-sync.xsh (2) and core/tests/test-uu-sync.xsh (13), via core/sync.xsh: BPOZ-294: fs.sync, fs.sync_path with named arguments, fs.access with named arguments
+- core/tests/test-uu-dd-2.xsh (60), via core/dd.xsh:
+  - BPOZ-295: bytes.repeat_prefix_count, bytes.copy_file with named arguments
+  - BPOZ-293: unix.fadvise, unix.set_fd_flags
+  - new, no owner: the reference `xsh-test-helper` (fifo-write-acked), which zxsh does not ship (5 FIFO tests)
+- core/tests/test-uu-md5sum.xsh (37), via core/lib/checksums.xsh:
+  - BPOZ-297: hash.digest_file and hash.digest_stdin with named arguments, hash.checksum, hash.checksum_stdin
+  - BPOZ-293: unix.cpu_features
+  - BPOZ-288: "this type", "this match subject", "a record field of this type"
+- core/tests/test-uu-tail-2.xsh (2): unix.exec, no owner found
+- core/tests/test-uu-whoami.xsh (5): "this Unit and Result[Unit] type join" in the test file itself (line 40, uu.stdout_is); no owner found
+- showcase/tests/test-backup-rotate.xsh (3), via showcase/backup-rotate.xsh:
+  - BPOZ-296: regex.compile
+  - BPOZ-286: the `|>` operator
+  - BPOZ-288: "this method"
+- tests/xsh/lint-fix-selection.xsh (5): BPOZ-291 or a lint ticket: `xsht lint` options, rules, block-header edits on non-explicit files, and directory discovery (new refusal)
+
+## Notes for the integrator
+- group.current and group.lookup were bound here with the rest of the module. TODO.md lists them under BPOZ-299; strike them there.
+- Four commits change shared behaviour, so the full gate should confirm no other file moves:
+  - io.stdin_read on a macOS FIFO
+  - xsht lint DIR is refused
+  - runner staging now includes non-ASCII fixture names, which can stage more files elsewhere
+  - FIFO writes and the xsh-test-helper refusal can turn other differences into unsupported verdicts
+- The progress files are not regenerated or committed here (219 new ids).
+- Rust XSH misbehaviour: none observed. unix.id's supplementary list is getgroups(2)'s order on macOS (20,12,61,...), and zxsh matches it.
+- Each slice was not built on its own; the final head was built and tested.
+
+ACCEPTANCE: met

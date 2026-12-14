@@ -1,0 +1,68 @@
+{
+ "run": "20261206T002233Z-native-51819",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "a47f4ae4129a317f4e5db7165893ced98e637a4e",
+  "tree": "2fa0e27b9187fe5fe6e1b6745370b974f8ff90f4",
+  "dirty": false,
+  "changes": []
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "6daeee44631b55ecb04b670e5c371998ce650a94fd3556a15ce25288ec7784cf restricted to tests/xsh/par-map-result.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsht",
+  "sha256": "bba137ef95cdaa773705e10b5ad7282d8466f7ee5e37f6d16d70b54811dee54f",
+  "origin": "supplied"
+ },
+ "counts": {
+  "files": 1,
+  "tests": 11,
+  "passed": 10,
+  "skipped": 0,
+  "unsupported": 1,
+  "differ": 0,
+  "rejected": 0,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "slow_in_reference": 0,
+  "ratchet": "new"
+ },
+ "cases": [
+  {
+   "id": "native/tests/xsh/par-map-result.xsh",
+   "verdict": "match",
+   "tests": {
+    "tests/xsh/par-map-result.xsh::test_nested_par_map_cannot_write_the_outer_items_private_environment": "passed",
+    "tests/xsh/par-map-result.xsh::test_par_map_all_ok": "passed",
+    "tests/xsh/par-map-result.xsh::test_par_map_callback_return_err_fails_the_enclosing_function": "passed",
+    "tests/xsh/par-map-result.xsh::test_par_map_collect_all_retains_nominal_error_data_in_order": "passed",
+    "tests/xsh/par-map-result.xsh::test_par_map_explicit_propagation_stops_on_error": "passed",
+    "tests/xsh/par-map-result.xsh::test_par_map_only_rejects_writes_that_execute": "passed",
+    "tests/xsh/par-map-result.xsh::test_par_map_propagation_fails_the_enclosing_function_like_map": "passed",
+    "tests/xsh/par-map-result.xsh::test_par_map_rejects_hidden_writes_on_every_route": "passed",
+    "tests/xsh/par-map-result.xsh::test_par_map_tracing_rejects_an_erased_write": "unsupported",
+    "tests/xsh/par-map-result.xsh::test_par_map_uncaught_propagation_traces_the_callers": "passed",
+    "tests/xsh/par-map-result.xsh::test_par_map_worker_calls_observe_outer_capture_updates": "passed"
+   },
+   "candidate_wall_seconds": 0.9601598329900298
+  }
+ ],
+ "finished": "2026-12-06T00:22:35.233736+00:00"
+}

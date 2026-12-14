@@ -1,0 +1,31 @@
+== ./zig build test-unit -Dmodule=process
+testingx: Running 13 tests...
+process deadline: 100 ms, -2 ms after the reference timer
+testingx: 13 passed, 0 failed, 0 skipped (of 13 total) in 165ms (seed: 0x34f93b0e)
+ALL TESTS PASSED
+testingx: Running 5 tests...
+testingx: 5 passed, 0 failed, 0 skipped (of 5 total) in 88ms (seed: 0x9f695806)
+ALL TESTS PASSED
+testingx: Running 1 test...
+testingx: 1 passed, 0 failed, 0 skipped (of 1 total) in 0ms (seed: 0xb60d59e4)
+ALL TESTS PASSED
+testingx: Running 4 tests...
+testingx: 4 passed, 0 failed, 0 skipped (of 4 total) in 33ms (seed: 0xe38c9742)
+ALL TESTS PASSED
+testingx: Running 4 tests...
+xsh-contract: case process/stream-break-reaps pass
+xsh-contract: case process/stream-proof-status pass
+xsh-contract: case process/process-group-leader pass
+xsh-contract: case process/failed-spawn-hygiene pass
+testingx: 4 passed, 0 failed, 0 skipped (of 4 total) in 18ms (seed: 0xff4957ae)
+ALL TESTS PASSED
+testingx: Running 10 tests...
+testingx: 10 passed, 0 failed, 0 skipped (of 10 total) in 1331ms (seed: 0x547d8e7a)
+ALL TESTS PASSED
+testingx: Running 6 tests...
+descendant capture: 150 ms
+testingx: 6 passed, 0 failed, 0 skipped (of 6 total) in 458ms (seed: 0x5116b793)
+ALL TESTS PASSED
+exit=0
+== ./zig build --build-file apps/zxsh/build.zig test
+exit=0

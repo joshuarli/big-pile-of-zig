@@ -1,0 +1,710 @@
+err[check.redundant-parens]: parentheses do not change how this expression parses
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_sensors.xsh:255:8
+      f"{(value / 1000000.0).format(precision: 1)} THz"
+         ^^^^^^^^^^^^^^^^^^^ remove these parentheses
+help: remove the parentheses -> value / 1000000.0
+
+err[check.redundant-parens]: parentheses do not change how this expression parses
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_sensors.xsh:257:8
+      f"{(value / 1000.0).format(precision: 1)} GHz"
+         ^^^^^^^^^^^^^^^^ remove these parentheses
+help: remove the parentheses -> value / 1000.0
+
+err[check.redundant-parens]: parentheses do not change how this expression parses
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_render.xsh:57:15
+      return f"{(amount / 1048576.0).format(precision: 2)} MiB/s" when amount >= 1048576.0
+                ^^^^^^^^^^^^^^^^^^^^ remove these parentheses
+help: remove the parentheses -> amount / 1048576.0
+
+err[check.redundant-parens]: parentheses do not change how this expression parses
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_render.xsh:58:15
+      return f"{(amount / 1024.0).format(precision: 2)} KiB/s" when amount >= 1024.0
+                ^^^^^^^^^^^^^^^^^ remove these parentheses
+help: remove the parentheses -> amount / 1024.0
+
+err[check.redundant-parens]: parentheses do not change how this expression parses
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_render.xsh:76:15
+      return f"{(amount.float() / 1073741824.0).format(precision: 2)} GiB"
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ remove these parentheses
+help: remove the parentheses -> amount.float() / 1073741824.0
+
+err[check.redundant-parens]: parentheses do not change how this expression parses
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_render.xsh:78:13
+    return f"{(amount.float() / 1048576.0).format(precision: 2)} MiB" when amount >= 1048576
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ remove these parentheses
+help: remove the parentheses -> amount.float() / 1048576.0
+
+err[check.redundant-parens]: parentheses do not change how this expression parses
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_render.xsh:79:13
+    return f"{(amount.float() / 1024.0).format(precision: 2)} KiB" when amount >= 1024
+              ^^^^^^^^^^^^^^^^^^^^^^^^^ remove these parentheses
+help: remove the parentheses -> amount.float() / 1024.0
+
+err[check.redundant-parens]: parentheses do not change how this expression parses
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_render.xsh:182:8
+      f"{(rss_bytes.float() * 100.0 / value.memory.total_bytes.float()).format(precision: 1)}%"
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ remove these parentheses
+help: remove the parentheses -> rss_bytes.float() * 100.0 / value.memory.total_bytes.float()
+
+err[check.redundant-parens]: parentheses do not change how this expression parses
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_render.xsh:412:13
+    return f"{(amount / 1073741824.0).format(precision: 0)}G" when amount >= 1073741824.0
+              ^^^^^^^^^^^^^^^^^^^^^^^ remove these parentheses
+help: remove the parentheses -> amount / 1073741824.0
+
+err[check.redundant-parens]: parentheses do not change how this expression parses
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_render.xsh:413:13
+    return f"{(amount / 1048576.0).format(precision: 0)}M" when amount >= 1048576.0
+              ^^^^^^^^^^^^^^^^^^^^ remove these parentheses
+help: remove the parentheses -> amount / 1048576.0
+
+err[check.redundant-parens]: parentheses do not change how this expression parses
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_render.xsh:414:13
+    return f"{(amount / 1024.0).format(precision: 0)}K" when amount >= 1024.0
+              ^^^^^^^^^^^^^^^^^ remove these parentheses
+help: remove the parentheses -> amount / 1024.0
+
+err[check.redundant-parens]: parentheses do not change how this expression parses
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_render.xsh:421:15
+      return f"{(amount / 1073741824.0).format(precision: 0)}G/s" when amount >= 1073741824.0
+                ^^^^^^^^^^^^^^^^^^^^^^^ remove these parentheses
+help: remove the parentheses -> amount / 1073741824.0
+
+err[check.redundant-parens]: parentheses do not change how this expression parses
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_render.xsh:422:15
+      return f"{(amount / 1048576.0).format(precision: 0)}M/s" when amount >= 1048576.0
+                ^^^^^^^^^^^^^^^^^^^^ remove these parentheses
+help: remove the parentheses -> amount / 1048576.0
+
+err[check.redundant-parens]: parentheses do not change how this expression parses
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_render.xsh:423:15
+      return f"{(amount / 1024.0).format(precision: 0)}K/s" when amount >= 1024.0
+                ^^^^^^^^^^^^^^^^^ remove these parentheses
+help: remove the parentheses -> amount / 1024.0
+
+err[zxsh.unsupported]: an inferred value in nullable storage is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:207:12
+      return previous when component == child_address
+             ^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:259:17
+    let listing = root.children(p"sys/bus/pci/devices")?
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:328:7
+        parent_target = parent_bridge_address(parent_source.target, address_text)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `in` on an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:470:12
+          if parent_address in function_index_by_address {
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an inferred map key is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:471:56
+            parent_index = function_index_by_address.get(parent_address)?
+                                                         ^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:471:11
+            parent_index = function_index_by_address.get(parent_address)?
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an open argument to a nullable parameter is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:477:32
+          parent_function_index: parent_index,
+                                 ^^^^^^^^^^^^ unsupported
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:262:26
+    var parent_addresses = []
+                           ^^ no unique concrete type or input relationship is established for this initializer
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:326:25
+      var parent_target = null
+                          ^^^^ no unique concrete type or input relationship is established for this initializer
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:121:17
+    let listing = root.children(p"sys/class/block", max_entries: 4096)?
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an error facet inside this match pattern is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:387:7
+        Err(is PermissionDenied) => issues += [
+        ^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:413:7
+        parent_pci_address = sys_pci.address_in_target(target_path)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:416:27
+      let holders_listing = root.children(fp"{device_path}/holders", max_entries: 4096)?
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:417:26
+      let slaves_listing = root.children(fp"{device_path}/slaves", max_entries: 4096)?
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:457:9
+          parent_name = component
+          ^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an open argument to a nullable parameter is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:509:22
+          parent_name: parent_name,
+                       ^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an open argument to a nullable parameter is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:510:29
+          parent_pci_address: parent_pci_address,
+                              ^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:467:7
+        {
+        ^ expected {active_scheduler: Str?, available_schedulers: List[Str], discard_granularity_bytes: Int?, discard_max_bytes: Int?, disk_sequence: Int?, disk_sequence_state: ObservationState, firmware: Record, holder_indices: List[Int], holder_names: List[Str], io_counters: List[{name: Str, unit: Str, value: Int}], kind: Str, logical_sector_bytes: Int?, major: Int?, minor: Int?, model: Record, name: Str, parent_device_index: Int?, parent_name: Str?, parent_pci_address: Str?, physical_sector_bytes: Int?, read_ahead_kb: Int?, read_only: Bool?, removable: Bool?, rotational: Bool?, size_bytes: Int?, slave_indices: List[Int], slave_names: List[Str]}, found {active_scheduler: Str?, available_schedulers: List[Str], discard_granularity_bytes: Int?, discard_max_bytes: Int?, disk_sequence: Int?, disk_sequence_state: ObservationState, firmware: Record, holder_indices: List[Int], holder_names: List[Str], io_counters: List[{name: Str, unit: Str, value: Int}], kind: Str, logical_sector_bytes: Int?, major: Int?, minor: Int?, model: Record, name: Str, parent_device_index: Int?, parent_name: <type needs an annotation>?, parent_pci_address: <type needs an annotation>?, physical_sector_bytes: Int?, read_ahead_kb: Int?, read_only: Bool?, removable: Bool?, rotational: Bool?, size_bytes: Int?, slave_indices: List[Int], slave_names: List[Str]}
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:411:30
+      var parent_pci_address = null
+                               ^^^^ no unique concrete type or input relationship is established for this initializer
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:453:23
+      var parent_name = null
+                        ^^^^ no unique concrete type or input relationship is established for this initializer
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:349:25
+              let usage = root.filesystem_stats(usage_path)?
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:358:13
+              usage_total_bytes = usage.total_bytes
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:359:13
+              usage_used_bytes = usage.used_bytes
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:360:13
+              usage_available_bytes = usage.available_bytes
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an open argument to a nullable parameter is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:389:30
+            usage_total_bytes: usage_total_bytes,
+                               ^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an open argument to a nullable parameter is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:390:29
+            usage_used_bytes: usage_used_bytes,
+                              ^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an open argument to a nullable parameter is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:391:34
+            usage_available_bytes: usage_available_bytes,
+                                   ^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:376:9
+          {
+          ^ expected {filesystem: Str, major: Int, minor: Int, mount_id: Int, mount_options: List[Str], optional_fields: List[Str], parent_id: Int, root: Str, source: Str, super_options: List[Str], target: Str, usage_available_bytes: Int?, usage_state: ObservationState, usage_total_bytes: Int?, usage_used_bytes: Int?}, found {filesystem: Str, major: Int, minor: Int, mount_id: Int, mount_options: List[Str], optional_fields: List[Str], parent_id: Int, root: Str, source: Str, super_options: List[Str], target: Str, usage_available_bytes: <type needs an annotation>?, usage_state: ObservationState, usage_total_bytes: <type needs an annotation>?, usage_used_bytes: <type needs an annotation>?}
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:310:31
+        var usage_total_bytes = null
+                                ^^^^ no unique concrete type or input relationship is established for this initializer
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:311:30
+        var usage_used_bytes = null
+                               ^^^^ no unique concrete type or input relationship is established for this initializer
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:312:35
+        var usage_available_bytes = null
+                                    ^^^^ no unique concrete type or input relationship is established for this initializer
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_disks.xsh:200:77
+      let device: block.BlockDevice? = if block_index == null { null } else { current.blocks.devices[block_index ?? -1] }
+                                                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Null, found Record
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_disks.xsh:240:11
+            sector_rate(read, prior_read, elapsed_ns, gap)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected {state: RateState, value: Null}, found {state: RateState, value: Float?}
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_disks.xsh:247:11
+            sector_rate(write, prior_write, elapsed_ns, gap)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected {state: RateState, value: Null}, found {state: RateState, value: Float?}
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_terminal.xsh:13:31
+  export type Session = {attrs: UnixTtyAttrs}
+                                ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_terminal.xsh:45:31
+  export type Session = {attrs: UnixTtyAttrs, inputs: Inputs, capabilities: Capabilities}
+                                ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: calling a type alias is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_terminal.xsh:126:18
+    terminal.leave(terminal.Session(attrs: session.attrs))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.inferred-variant]: `.Braille` has no expected enum or error family type to select a variant from
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_graph.xsh:106:26
+    if capabilities.utf8 { .Braille } else { .Tty }
+                           ^^^^^^^^ target-typed variant
+note: give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block
+
+err[check.inferred-variant]: `.Tty` has no expected enum or error family type to select a variant from
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_graph.xsh:106:44
+    if capabilities.utf8 { .Braille } else { .Tty }
+                                             ^^^^ target-typed variant
+note: give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block
+
+err[zxsh.unsupported]: `>=` on an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_usb.xsh:154:19
+          } else if descriptor.offset >= configuration_end or descriptor.offset + descriptor.length > configuration_end {
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `>` on an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_usb.xsh:154:61
+          } else if descriptor.offset >= configuration_end or descriptor.offset + descriptor.length > configuration_end {
+                                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_usb.xsh:209:9
+          active = {
+          ^^^^^^^^^^ unsupported
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_usb.xsh:216:22
+            endpoints: [],
+                       ^^ no unique concrete type or input relationship is established for this initializer
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_usb.xsh:398:17
+    let listing = root.children(p"sys/bus/usb/devices", max_entries: 4096)?
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/monitor_sources.xsh:457:23
+    let hwmon_listing = root.children(p"sys/class/hwmon", max_entries: 1024)?
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/monitor_sources.xsh:458:25
+    let thermal_listing = root.children(p"sys/class/thermal", max_entries: 1024)?
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/monitor_sources.xsh:488:7
+        parent_pci_address = sys_pci.address_in_target(target)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/monitor_sources.xsh:489:7
+        parent_usb_index = usb_device_index_from_target(usb_indices, target)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/monitor_sources.xsh:492:29
+      let attribute_listing = root.children(chip_path, max_entries: 1024)?
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an open argument to a nullable parameter is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/monitor_sources.xsh:572:36
+            parent_usb_device_index: parent_usb_index,
+                                     ^^^^^^^^^^^^^^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/monitor_sources.xsh:558:9
+          {
+          ^ expected {alarm: Bool?, channel: Str, chip: Str, chip_entry_name: Str?, critical: Int?, kind: Str, label: Record, maximum: Int?, minimum: Int?, parent_device_class_index: Int?, parent_pci_function_index: Int?, parent_usb_device_index: Int?, unit: Str, value: Int?}, found {alarm: Bool?, channel: Str, chip: Str, chip_entry_name: Str?, critical: Int?, kind: Str, label: Record, maximum: Int?, minimum: Int?, parent_device_class_index: Int?, parent_pci_function_index: Int?, parent_usb_device_index: <type needs an annotation>?, unit: Str, value: Int?}
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/monitor_sources.xsh:605:22
+      let attributes = root.children(zone_path, max_entries: 256)?
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: the `|>` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/monitor_sources.xsh:642:42
+        for trip_number in trip_indices |> sort-by . {
+                                           ^^^^^^^^^ unsupported
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/monitor_sources.xsh:485:28
+      var parent_usb_index = null
+                             ^^^^ no unique concrete type or input relationship is established for this initializer
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/monitor_sources.xsh:618:24
+      var trip_indices = []
+                         ^^ no unique concrete type or input relationship is established for this initializer
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/monitor_sources.xsh:709:24
+    let supply_listing = root.children(p"sys/class/power_supply", max_entries: 1024)?
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/monitor_sources.xsh:710:21
+    let cap_listing = root.children(p"sys/class/powercap", max_entries: 1024)?
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/monitor_sources.xsh:850:64
+      issues = append_number_issue(issues, "power", f"cap_zones.{zone_path.name()}.energy_uj", energy_number)
+                                                                 ^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/monitor_sources.xsh:851:64
+      issues = append_number_issue(issues, "power", f"cap_zones.{zone_path.name()}.max_energy_range_uj", range_number)
+                                                                 ^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/monitor_sources.xsh:852:26
+      let cap_attributes = root.children(zone_path, max_entries: 256)?
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/monitor_sources.xsh:857:24
+            f"cap_zones.{zone_path.name()}.attributes",
+                         ^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/monitor_sources.xsh:875:26
+              f"cap_zones.{zone_path.name()}.{attribute.name()}",
+                           ^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/monitor_sources.xsh:887:66
+        issues = append_number_issue(issues, "power", f"cap_zones.{zone_path.name()}.{attribute.name()}", limit_number)
+                                                                   ^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/monitor_sources.xsh:896:22
+          f"cap_zones.{zone_path.name()}.constraint_{index}_name",
+                       ^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/monitor_sources.xsh:902:22
+          f"cap_zones.{zone_path.name()}.constraint_{index}_time_window_us",
+                       ^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/monitor_sources.xsh:933:27
+        if cap_paths |> any .path.name() == candidate {
+                            ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/monitor_sources.xsh:940:24
+            f"cap_zones.{zone_path.name()}.parent",
+                         ^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/monitor_sources.xsh:950:21
+          entry_name: zone_path.name(),
+                      ^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/monitor_sources.xsh:951:45
+          name: observed_source_text(name) ?? zone_path.name(),
+                                              ^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/monitor_sources.xsh:1036:17
+    let listing = root.children(p"sys/devices/system/cpu/cpufreq", max_entries: 1024)?
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.operator-type]: comparison requires Int, Float, Str, or Duration
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_sensors.xsh:348:38
+      return null when current == 0 or voltage <= 0
+                                       ^^^^^^^ comparison requires Int, Float, Str, or Duration
+
+err[check.operator-type]: comparison requires Int, Float, Str, or Duration
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_sensors.xsh:349:9
+      (if current < 0 { -current } else { current }).float() * voltage.float() / 1000000000000.0
+          ^^^^^^^ comparison requires Int, Float, Str, or Duration
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_sensors.xsh:349:24
+      (if current < 0 { -current } else { current }).float() * voltage.float() / 1000000000000.0
+                         ^^^^^^^ expected Int, found Int?
+
+err[check.optional-method]: method `float` needs a present value, found Int?
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_sensors.xsh:349:5
+      (if current < 0 { -current } else { current }).float() * voltage.float() / 1000000000000.0
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ use `?.float(...)` or test for null before calling a Int method
+
+err[check.optional-method]: method `float` needs a present value, found Int?
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_sensors.xsh:349:62
+      (if current < 0 { -current } else { current }).float() * voltage.float() / 1000000000000.0
+                                                               ^^^^^^^^^^^^^^^ use `?.float(...)` or test for null before calling a Int method
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_proc.xsh:291:17
+    let listing = root.children(p"proc", max_entries: 65536)?
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_model.xsh:268:109
+        let candidate: processes.Process? = if row.pid in previous_by_pid { previous_by_pid[row.pid] } else { null }
+                                                                                                              ^^^^ expected Record, found Null
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_model.xsh:270:66
+          if prior.start_ticks == row.start_ticks { prior } else { null }
+                                                                   ^^^^ expected Record, found Null
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_model.xsh:272:9
+          null
+          ^^^^ expected Record, found Null
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_model.xsh:308:5
+      null
+      ^^^^ expected Record, found Null
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_model.xsh:406:92
+    let storage_previous: disks.Source? = if let before = baseline { before.storage } else { null }
+                                                                                             ^^^^ expected Record, found Null
+
+err[check.inferred-variant]: `.Fresh` has no expected enum or error family type to select a variant from
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_model.xsh:423:36
+          {uid: observed_uid, state: .Fresh}
+                                     ^^^^^^ target-typed variant
+note: give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block
+
+err[check.inferred-variant]: `.Unavailable` has no expected enum or error family type to select a variant from
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_model.xsh:430:17
+          {state: .Unavailable, value: null}
+                  ^^^^^^^^^^^^ target-typed variant
+note: give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block
+
+err[check.inferred-variant]: `.Invalid` has no expected enum or error family type to select a variant from
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_model.xsh:435:19
+            {state: .Invalid, value: null}
+                    ^^^^^^^^ target-typed variant
+note: give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block
+
+err[check.inferred-variant]: `.Observed` has no expected enum or error family type to select a variant from
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_model.xsh:437:19
+            {state: .Observed, value: process_row.cpu_ticks.float() / ticks_per_second / elapsed_seconds * 100.0}
+                    ^^^^^^^^^ target-typed variant
+note: give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block
+
+err[zxsh.unsupported]: a value conditional with no completing branch is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_model.xsh:428:41
+        let average_percent: rates.Rate = if frame.uptime_seconds == null or process_row.cpu_ticks == null or
+                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_model.xsh:475:71
+          rx_bytes: if let chosen = selected { chosen.rx_bytes } else { null },
+                                                                        ^^^^ expected Int, found Null
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_model.xsh:476:71
+          tx_bytes: if let chosen = selected { chosen.tx_bytes } else { null },
+                                                                        ^^^^ expected Int, found Null
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_graphs.xsh:119:87
+    let receive_rate = if let current = selected { current.rx_bytes_per_second } else { {state: rates.Unavailable, value: null} }
+                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected {state: RateState, value: Float?}, found {state: RateState, value: Null}
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_graphs.xsh:120:88
+    let transmit_rate = if let current = selected { current.tx_bytes_per_second } else { {state: rates.Unavailable, value: null} }
+                                                                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected {state: RateState, value: Float?}, found {state: RateState, value: Null}
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_graphs.xsh:121:87
+    let disk_read_rate = if let current = disk { current.read_bytes_per_second } else { {state: rates.Unavailable, value: null} }
+                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected {state: RateState, value: Float?}, found {state: RateState, value: Null}
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_graphs.xsh:122:89
+    let disk_write_rate = if let current = disk { current.write_bytes_per_second } else { {state: rates.Unavailable, value: null} }
+                                                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected {state: RateState, value: Float?}, found {state: RateState, value: Null}
+
+err[zxsh.unsupported]: iterating this value is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_ui.xsh:331:14
+    for key in state.collapsed {
+               ^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.safe_single_line` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:65:36
+    tui.cell_right_pad(tui.cell_clip(tui.safe_single_line(value), width), width)
+                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_clip` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:65:22
+    tui.cell_right_pad(tui.cell_clip(tui.safe_single_line(value), width), width)
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_right_pad` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:65:3
+    tui.cell_right_pad(tui.cell_clip(tui.safe_single_line(value), width), width)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_slice` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:206:24
+      tui.cell_right_pad(tui.cell_slice(surface.lines[y], area.x, area.width), area.width)
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_right_pad` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:206:5
+      tui.cell_right_pad(tui.cell_slice(surface.lines[y], area.x, area.width), area.width)
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.safe_single_line` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:257:27
+      if index > 0 { row += tui.safe_single_line(separator) }
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.safe_single_line` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:268:45
+    tui.cell_right_pad(marker + tui.cell_clip(tui.safe_single_line(value), width - 2), width)
+                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_clip` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:268:31
+    tui.cell_right_pad(marker + tui.cell_clip(tui.safe_single_line(value), width - 2), width)
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_right_pad` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:268:3
+    tui.cell_right_pad(marker + tui.cell_clip(tui.safe_single_line(value), width - 2), width)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.safe_single_line` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:287:14
+    let safe = tui.safe_single_line(value)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_slice` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:290:17
+    let visible = tui.cell_slice(safe, start, width)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_slice` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:292:16
+    let before = tui.cell_slice(visible, 0, cursor_at)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_slice` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:293:15
+    let after = tui.cell_slice(visible, cursor_at + 1, width - cursor_at - 1)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_right_pad` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:294:3
+    tui.cell_right_pad(before + "_" + after, width)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.safe_single_line` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:355:14
+    let safe = tui.safe_single_line(text)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_width` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:368:20
+        let before = tui.cell_width(glyph)
+                     ^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_width` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:369:19
+        let after = tui.cell_width(glyph + character)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_width` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:370:10
+        if tui.cell_width(character) == 0 or after <= before {
+           ^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_width` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:460:20
+    return text when tui.cell_width(text) <= maximum
+                     ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_width` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:465:16
+      break when tui.cell_width(candidate) > maximum - 1
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_width` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:473:20
+    return text when tui.cell_width(text) <= maximum
+                     ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_width` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:481:17
+      let width = tui.cell_width(clusters[index])
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_width` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:491:14
+    let used = tui.cell_width(text)
+               ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_width` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:566:3
+    tui.cell_width(text)
+    ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.cell_width` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/tui_surface.xsh:623:25
+        let glyph_width = tui.cell_width(glyph)
+                          ^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_render.xsh:384:82
+    let rx_rate = if let current = selected { current.rx_bytes_per_second } else { {state: rates.Unavailable, value: null} }
+                                                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected {state: RateState, value: Float?}, found {state: RateState, value: Null}
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/btop_render.xsh:385:82
+    let tx_rate = if let current = selected { current.tx_bytes_per_second } else { {state: rates.Unavailable, value: null} }
+                                                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected {state: RateState, value: Float?}, found {state: RateState, value: Null}
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/btop.xsh:346:46
+          if sample_gauges_due { null } else { observation.telemetry },
+                                               ^^^^^^^^^^^^^^^^^^^^^ expected Null, found Record
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/btop.xsh:347:62
+          cached_mounts: if sample_storage_due { null } else { cached_mounts },
+                                                               ^^^^^^^^^^^^^ expected Null, found Record
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/btop.xsh:406:7
+        interactive_replay(loaded, count)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[Unit, Error], found Unit
+
+err[zxsh.unsupported]: an inferred return type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/btop.xsh:401:3
+    if let bundle = opts.replay {
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.42s (thread time by stage: discover 0.00s, load 0.00s, check 0.41s)

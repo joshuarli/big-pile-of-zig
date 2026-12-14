@@ -1,0 +1,20 @@
+Merged integration head `cda20cf6` into lane commit `2a2c301b` as **`342f0bc6`**, and pushed `campaign/bpoz-196`. The merge preserves both sides’ parser and checker behavior. It also corrects an incoming test that expected an unsupported refusal where both Rust and zxsh report `check.type-mismatch`.
+
+Proof was run with `TMPDIR="$PWD/.work/tmp"`, `ZIG_LOCAL_CACHE_DIR=/Users/josh/repos/big-pile-of-zig/.zig-cache`, and `$HOME/.local/bin` on `PATH`.
+
+- `cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-196-build` — exit 0.
+- `python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-196-build/bin/zxsh … --diagnostics exact`, with every `local/bpoz196-*` selection row passed as `--case` — exit 0; **60/60 matched**.
+- The same paired runner with every `local/bpoz{172,195,197,198,199,200,201}*` row passed as `--case` — exit 0; **285/285 matched**.
+- `cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-196-build --summary all` — exit 0; **477/477 tests passed**.
+- `./zig build check lint` — exit 0; `check: static gate passed`.
+- `python3 -I scripts/zxsh-parity.py --self-test` — exit 0; **all 90 controls produced their expected verdicts**.
+- `python3 -I scripts/zxsh-parity.py --native .work/bpoz-196-build/bin/zxsht --native-only tests/xsh/block-parameters.xsh --native-only tests/xsh/checker-commands.xsh --native-only tests/xsh/checker-results.xsh --native-only tests/xsh/checker-streams.xsh --native-only tests/xsh/command-continuation.xsh --native-only tests/xsh/exit.xsh --native-only tests/xsh/mistakes.xsh --native-only tests/xsh/parser-diagnostics.xsh` — exit 1; **117 tests: 63 passed as recorded, 52 unsupported, 2 differ**.
+
+The native differences remain in `mistakes.xsh` at the unassigned `assignment_without_let` diagnostic and in `parser-diagnostics.xsh` at the incoming BPOZ-172 scope-command spelling diagnostic. The earlier lane commit `7eea003f` also has a malformed coauthor trailer; it was not amended.
+
+**Goal:** Integrate and re-prove the lane against the specified head.  
+**Done:** Merge committed and pushed; targeted paired, app, runner, and repository checks passed.  
+**Next:** Resolve the remaining native differences and unsupported cases in their owning lanes.  
+**Needs you:** Nothing.
+
+ACCEPTANCE: not met

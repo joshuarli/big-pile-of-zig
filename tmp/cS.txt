@@ -1,0 +1,8 @@
+chore(todo): file the HTTP/2 fixture serial-file leak
+
+The winddown's reboot audit found an untracked .srl in the main
+checkout. scripts/zxsh-h2-fixture.sh signs with -CAcreateserial and no
+-CAserial, so OpenSSL 4.1 writes the serial file into the gate's
+working directory. Filed as BPOZ-313; the stray file was removed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

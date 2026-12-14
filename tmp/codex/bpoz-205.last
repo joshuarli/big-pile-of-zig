@@ -1,0 +1,19 @@
+Merged `d75acc55` into `campaign/bpoz-205` and pushed merge commit `4517c0ce`. The merge preserves integration’s duplicate-descriptor handoff, BPOZ-205’s unlinked-file check, and both regression tests. The original lane commits are `516fce7d`, `6b89cefe`, and `0893553e`.
+
+**Post-merge proof against Rust XSH `2c92eebef`**
+
+| Check | Exit | Decisive result |
+|---|---:|---|
+| `cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-205-build` | 0 | Built `zxsh` and `zxsht` |
+| `zxsh-parity.py --candidate` with every `local/bpoz{190,195,199,201,202,205,206}` pair | 0 | `115 of 115 case(s) matched` |
+| `zxsh-parity.py --self-test` | 0 | `all 89 controls produced their expected verdicts` |
+| `zxsh-parity.py --native` with individual `--native-only` runs for basenc, fmt, nproc, uniq, and tr | 0 each | 2, 3, 3, 2, and 79 recorded refusals respectively |
+| `zxsh-parity.py --native` with `--native-only core/tests/test-gnu-pwd.xsh` | 1 | Both tests passed. The ratchet reported `0 lost, 2 new`. |
+| Focused native checksum and archive-discovery smoke checks | 0 each | 21 recorded refusals across both files |
+| `cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-205-build --summary all` | 0 | `474/474 tests passed` |
+| `./zig build check lint` | 0 | `check: static gate passed` |
+| `git push -u origin campaign/bpoz-205` | 0 | Remote branch points to `4517c0ce` |
+
+All eight focused native runs reported zero differences and zero rejected tests. Both ratchet files match `d75acc55`. The two new `pwd` passes await the integrator’s ratchet update.
+
+ACCEPTANCE: met

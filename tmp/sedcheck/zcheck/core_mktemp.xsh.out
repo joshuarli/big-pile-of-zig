@@ -1,0 +1,15 @@
+err[zxsh.unsupported]: this Unit and Result[Unit] type join is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/mktemp.xsh:157:14
+      } else { fs.mknod(target, "file", 0o600) }
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.pattern-type]: constructor patterns require a Result value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/mktemp.xsh:158:16
+      if made is Ok(_) { report_created(target, name, opts.directory); return }
+                 ^^^^^ constructor patterns require a Result value
+
+err[zxsh.unsupported]: this `if let` subject is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/mktemp.xsh:159:27
+      if let Err(failure) = made {
+                            ^^^^ unsupported
+xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.00s, check 0.03s)

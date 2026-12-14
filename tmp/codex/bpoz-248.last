@@ -1,0 +1,45 @@
+BPOZ-248 lane report (native Claude lane, worktree .work/wt/bpoz-248, branch campaign/bpoz-248, base 2aa76446)
+
+COMMITS
+- b5025a53 feat(zxsh): own network jobs started with net.start (Refs BPOZ-248), pushed to origin/campaign/bpoz-248.
+
+WHAT CHANGED
+- New apps/zxsh/src/net_job.zig: Jobs(Value) runtime. It enforces XSH's admission limits (64 live jobs, 64 MiB reserved max_body_bytes, "net-overload" with XSH's message), gives per-evaluator ids, consumes a job once and returns "net-job-not-live" ("NetJob N is no longer live") after that. It has its own unit tests, registered in tests.zig.
+- types.zig: builtin NetJob type. host.zig: net.start, NetJob.wait, NetJob.cancel (owner net_job_method, effect net). check.zig: the NetJob type name, method dispatch, XSH's runtime-only record-literal message and check.unknown-method. check_resource.zig: tracks NetJob, and wait/cancel release it (check.use-after-release matches Rust).
+- eval.zig: Slot.net_job (share/release/equality/display/type test), netStart and netJobFinish. Jobs are owned by their creating block through the same ownHost/transferHosts/releaseActivities path spawned processes use. Scope exit, loop-control discards and the last reference all cancel and release admission. Outward assignment, return and alias keep the job. netCall was split into netOptions/netRequest with no behavior change; the 32 bpoz246/247 paired cases still match. The order follows Rust: request fields, then validate, then mock (recorded), then admission. Par-map sharing of a job joins the existing dynamic refusal for shared resources.
+
+PROOF (all run alone on the loaded host)
+- Build: cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-248-build -> exit 0, no errors.
+- Paired cases (written first and proven against the Rust binary; base zxsh refused net.start): python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-248-build/bin/zxsh --case local/bpoz248/{job-mock,job-admission,job-transport,use-after-cancel,use-within-expression,forged-job,pure-cancel,unknown-method,wait-arity,alias-cancel,start-argument} -> "11 of 11 case(s) matched; 0 differ, 0 invalid".
+- Regression check of the netCall split: the 32 local/bpoz246* and bpoz247* cases -> "32 of 32 case(s) matched".
+- App tests: cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-248-build --summary all -> "Build Summary: 17/17 steps succeeded".
+- ./zig build check lint -> exit 0.
+- standards select --base 2aa76446 -> exit 0 (selected zig, error-model, lifecycle-concurrency).
+- Witnesses: python3 -I scripts/zxsh-parity.py --native .work/bpoz-248-build/bin/zxsht --witnesses Z4 -> "Z4 witnesses: 19 of 39 ids match". The non-net failures are SQLite/DNS/SSH ids owned by other lanes.
+- --native-only tests/xsh/resource-ownership.xsh -> 29 tests, 0 passed, 29 unsupported, 0 lost (ratchet 1206, 0 lost).
+
+COUNTS
+- tests/xsh/stdlib/net.xsh NetJob witnesses: before 0 of 6 (all refused at net.start), after 5 of 6. Matching: aliases_share_one_consumption, enforces_live_job_capacity, loop_control_cleans_lexical_job_scopes, scope_cleanup_releases_admission, transfers_returned_job_ownership.
+- tests/xsh/resource-ownership.xsh: before 0 of 29, after 0 of 29. zxsht check refusals went from 56 to 43, and none of the 43 is a net.start or NetJob construct.
+
+OPEN
+1. net.xsh::test_net_start_mock_job_is_single_consumption stays rejected. The helper proc assert_completed_net_job_rejects_cancel(job: NetJob) [net] ends in the expression statement test.error_kind(...). Rust infers that proc's return type as Result[Unit] from its tail expression, so no error effect is needed and the Err returns to the caller. zxsh types it as Unit and treats the tail as statement propagation, which raises check.effect-violation "statement failure propagation requires the `error` effect" (net.xsh:111:3). The same happens without NetJob (proc f(r: Result[Unit]) [io] { test.error_kind(r, "x") }). This is a general checker construct, inferred Result[Unit] proc return from a tail. No Z4 ticket owns it; I suggest BPOZ-237.
+2. resource-ownership.xsh, refusals still present after this change, none NetJob-specific:
+   - "a non-scalar stream item": fixtures/runtime/resource_producers.xsh:22,32.
+   - "this stream yield" at resource_producers.xsh:42. This is the Stream[NetJob] producer.
+   - "a non-scalar error field" (19:39) and check.inferred-variant (54).
+   - "a command in a defer block" (104).
+   - "a non-scalar schema argument" for .require(ProcessHandle/NetJob) at 151, 153, 169, 170.
+   - "this method" at 152, 154, 188, 471.
+   - "calling a stream before stream execution is supported" (185, 192).
+   - |> (202, 459) and "a proc call in a try block" (229).
+   - "this match subject" (388), with FsRoot unresolved in require (397).
+   - Result propagation from a worker (406-450, 570, 594).
+   - process.wait_any and process.wait_ready (411, 412).
+   - `==` on an inferred type, and unknown field status (562, 586).
+   Owners: |> and the resource-ownership forms (require of handle types, non-scalar error fields, stream items) belong to BPOZ-254. The par-map worker propagation, process.wait_any/wait_ready and stream execution are BPOZ-254 or Z5 per the frontier. Because of the module import and the top-level type/error declarations, all 29 IDs remain unsupported until those land.
+3. A real (unmocked) NetJob runs its HTTP/1.1 transfer through host_http before net.start returns and keeps the outcome for wait/cancel. Responses, failures, cancel, single consumption and admission match Rust (job-transport case). XSH's driver runs the transfer concurrently, so test_net_job_progresses_while_synchronous_request_waits would need a background transport. That test skips without XSH_NET_TEST_CONCURRENT_URL. BPOZ-249 can add a concurrent task variant to net_job.Jobs (the Job/admission handle is batch-ready).
+4. The H2 sibling-cancellation witness (net.xsh ~856-872) needs h2. The adapter offers ALPN http/1.1 only, so it is not built here.
+5. Ratchet files (passing.txt, frontier.tsv) not regenerated, per the brief. The integrator records the frontier change: resource-ownership.xsh and net.xsh lose their net.start/NetJob labels.
+
+ACCEPTANCE: not met

@@ -1,0 +1,35 @@
+tests/xsh/typing-higher-order-contracts.xsh::test_full_inference_keep_preserves_callback_labels_defaults_and_call_order ... FAILED
+err[zxsh.unsupported]: a callback parameter used as data is not supported by zxsh yet
+  /tmp/xsh-test-89612-1796419105746051000-0-test_full_inference_keep_preserves_callback_labels_defaults_and_call_order/script.xsh-1:5:11
+    let _ = f(x)
+            ^^^^ unsupported
+
+err[zxsh.unsupported]: an omitted callback default or rest argument is not supported by zxsh yet
+  /tmp/xsh-test-89612-1796419105746051000-0-test_full_inference_keep_preserves_callback_labels_defaults_and_call_order/script.xsh-1:8:16
+  let returned = keep(f: named, x: 3)
+                 ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an omitted callback default or rest argument is not supported by zxsh yet
+  /tmp/xsh-test-89612-1796419105746051000-0-test_full_inference_keep_preserves_callback_labels_defaults_and_call_order/script.xsh-1:9:16
+  let reversed = keep(x: 4, f: named)
+                 ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: calling a local value is not supported by zxsh yet
+  /tmp/xsh-test-89612-1796419105746051000-0-test_full_inference_keep_preserves_callback_labels_defaults_and_call_order/script.xsh-1:11:22
+  let explicit_order = returned(payload: 5, scale: 3)
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: calling a local value is not supported by zxsh yet
+  /tmp/xsh-test-89612-1796419105746051000-0-test_full_inference_keep_preserves_callback_labels_defaults_and_call_order/script.xsh-1:12:22
+  let reversed_order = alias(scale: 4, payload: 6)
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: calling a local value is not supported by zxsh yet
+  /tmp/xsh-test-89612-1796419105746051000-0-test_full_inference_keep_preserves_callback_labels_defaults_and_call_order/script.xsh-1:13:23
+  let omitted_default = reversed(payload: 7)
+                        ^^^^^^^^^^^^^^^^^^^^ unsupported
+tests/xsh/typing-higher-order-contracts.xsh::test_full_inference_distinct_callback_binders_instantiate_independently ... ok
+tests/xsh/typing-higher-order-contracts.xsh::test_full_inference_callback_effects_follow_invocation_and_defaults ... ok
+tests/xsh/typing-higher-order-contracts.xsh::test_full_inference_omitted_callback_default_effect_cannot_escape_a_bound ... ok
+tests/xsh/typing-higher-order-contracts.xsh::test_full_inference_proc_context_accepts_pure_but_pure_context_rejects_proc ... ok
+test result: FAILED. 4 passed; 1 failed; 0 skipped

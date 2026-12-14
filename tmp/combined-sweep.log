@@ -1,0 +1,26 @@
+    Finished `verification` profile [optimized] target(s) in 0.29s
+unmeasured tests/fixtures/runtime/exported-effect-union.xsh: imports a module its Rust test writes in memory
+unmeasured tests/fixtures/runtime/guarded-correspondence.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+unmeasured tests/fixtures/runtime/guarded-requirements-forwarding.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+unmeasured tests/fixtures/runtime/guarded-requirements-local-forwarding.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+unmeasured tests/fixtures/runtime/guarded-requirements-preload.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+unmeasured tests/fixtures/runtime/guarded-requirements-render.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+FAIL tests/fixtures/runtime/guarded-requirements-declarations.xsh
+  termination exit 0 != exit 2
+  stderr differs:
+  --- reference
+  --- candidate
+  err[check.effect-violation]: effect `env` required by `guarded_known_target` is not in caller's declared effects
+    guarded-requirements-declarations.xsh:17:3
+      guarded_known_target(null, 0)
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ effect `env` required by `guarded_known_target` is not in caller's declared effects
+  note: call chain: guarded_known_absence -> guarded_known_target -> guarded_known_observe
+  
+  err[check.effect-violation]: effect `error` required by `guarded_known_target` is not in caller's declared effects
+    guarded-requirements-declarations.xsh:17:3
+      guarded_known_target(null, 0)
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ effect `error` required by `guarded_known_target` is not in caller's declared effects
+  note: call chain: guarded_known_absence -> guarded_known_target
+  
+zxsh-parity: sweep of 1565 XSH files at 389b6ab570f1ac8dd39645d4c909af0413895908: 133 executed and matched, 51 rejected as the reference rejects them, 167 native test files matched as scripts (no test body runs), 1207 refused as unsupported, 1 divergent, 0 invalid, 6 unmeasured
+zxsh-parity: qualifying run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261203T233330Z-sweep-96253.json

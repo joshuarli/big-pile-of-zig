@@ -1,0 +1,119 @@
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/laputa-systems/xsh/core/lib/gnu.xsh:28:24
+      if let Ok(value) = argument.utf8() {
+                         ^^^^^^^^^^^^^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/laputa-systems/xsh/core/lib/gnu.xsh:47:3
+    {text: text, raw: raw}
+    ^^^^^^^^^^^^^^^^^^^^^^ expected {raw: List[{marker: Str, value: Bytes}], text: List[Str]}, found {raw: List[{marker: Str, value: Bytes}], text: List[<type needs an annotation>]}
+
+err[zxsh.unsupported]: `process.script_path` is not supported by zxsh yet
+  /Users/josh/repos/laputa-systems/xsh/core/lib/gnu.xsh:63:3
+    process.script_path() ?? p"xsh"
+    ^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/laputa-systems/xsh/core/lib/gnu.xsh:68:14
+    let name = invoked_path().basename()
+               ^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `env.get_or` is not supported by zxsh yet
+  /Users/josh/repos/laputa-systems/xsh/core/lib/gnu.xsh:77:15
+    let named = env.get_or("XSH_EXECUTION_PHRASE", "") ?? ""
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/laputa-systems/xsh/core/lib/gnu.xsh:139:55
+        let char = if need > 0 and at + need <= total { raw[at..at + need].utf8() ?? "" } else { "" }
+                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/laputa-systems/xsh/core/lib/gnu.xsh:153:14
+        text = raw[at..at + 1].utf8() ?? ""
+               ^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `env.get_or` is not supported by zxsh yet
+  /Users/josh/repos/laputa-systems/xsh/core/lib/gnu.xsh:235:17
+      let found = env.get_or(name, "") ?? ""
+                  ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an exported inferred parameter with a default is not supported by zxsh yet
+  /Users/josh/repos/laputa-systems/xsh/core/lib/gnu.xsh:250:37
+  export proc quote_bytes(raw: Bytes, always = true) [env] -> Str {
+                                      ^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/laputa-systems/xsh/core/lib/gnu.xsh:252:21
+    if let Ok(text) = raw.utf8() {
+                      ^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an exported inferred parameter with a default is not supported by zxsh yet
+  /Users/josh/repos/laputa-systems/xsh/core/lib/gnu.xsh:363:52
+  export proc cannot_open(name: Str, failure: Error, mode = "reading") [process, env] -> Unit {
+                                                     ^^^^ unsupported
+
+err[zxsh.unsupported]: an exported inferred parameter with a default is not supported by zxsh yet
+  /Users/josh/repos/laputa-systems/xsh/core/lib/gnu.xsh:384:39
+  export proc usage_error(message: Str, status = 1) [process, env] -> Unit {
+                                        ^^^^^^ unsupported
+
+err[zxsh.unsupported]: an exported inferred parameter with a default is not supported by zxsh yet
+  /Users/josh/repos/laputa-systems/xsh/core/lib/gnu.xsh:391:29
+  export proc missing_operand(status = 1) [process, env] -> Unit {
+                              ^^^^^^ unsupported
+
+err[zxsh.unsupported]: an exported inferred parameter with a default is not supported by zxsh yet
+  /Users/josh/repos/laputa-systems/xsh/core/lib/gnu.xsh:396:49
+  export proc missing_operand_after(operand: Str, status = 1) [process, env] -> Unit {
+                                                  ^^^^^^ unsupported
+
+err[zxsh.unsupported]: an exported inferred parameter with a default is not supported by zxsh yet
+  /Users/josh/repos/laputa-systems/xsh/core/lib/gnu.xsh:401:41
+  export proc extra_operand(operand: Str, status = 1) [process, env] -> Unit {
+                                          ^^^^^^ unsupported
+
+err[zxsh.unsupported]: `io.write_stdout` is not supported by zxsh yet
+  /Users/josh/repos/laputa-systems/xsh/core/lib/gnu.xsh:424:25
+    if let Err(failure) = io.write_stdout(text) {
+                          ^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `io.flush_stdout` is not supported by zxsh yet
+  /Users/josh/repos/laputa-systems/xsh/core/lib/gnu.xsh:427:25
+    if let Err(failure) = io.flush_stdout() {
+                          ^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `io.write_stdout_bytes` is not supported by zxsh yet
+  /Users/josh/repos/laputa-systems/xsh/core/lib/gnu.xsh:434:25
+    if let Err(failure) = io.write_stdout_bytes(data) {
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `io.flush_stdout` is not supported by zxsh yet
+  /Users/josh/repos/laputa-systems/xsh/core/lib/gnu.xsh:437:25
+    if let Err(failure) = io.flush_stdout() {
+                          ^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `io.stdin_bytes` is not supported by zxsh yet
+  /Users/josh/repos/laputa-systems/xsh/core/lib/gnu.xsh:455:10
+    return io.stdin_bytes() when name == "-"
+           ^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/laputa-systems/xsh/core/lib/gnu.xsh:457:3
+    fp"{name}".read_bytes()
+    ^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `bytes.from_ints` is not supported by zxsh yet
+  /Users/josh/repos/laputa-systems/xsh/core/echo.xsh:82:24
+        return Ok({data: bytes.from_ints(out)?, stop: true})
+                         ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `bytes.from_ints` is not supported by zxsh yet
+  /Users/josh/repos/laputa-systems/xsh/core/echo.xsh:120:13
+    Ok({data: bytes.from_ints(out)?, stop: false})
+              ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `env.get` is not supported by zxsh yet
+  /Users/josh/repos/laputa-systems/xsh/core/echo.xsh:130:18
+    if let Ok(_) = env.get("POSIXLY_CORRECT") {
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported

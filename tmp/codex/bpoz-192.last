@@ -1,0 +1,48 @@
+Pushed `campaign/bpoz-192` with merge `54575601bac4493eba67b8edf83695babcf00159` and fix `7c13f390c70510d4d8283be934de0e90d47b5bd5`. The worktree is clean and the remote branch points to the fix.
+
+Both wrappers originally failed preparation before their child could start. The fix lets them reach the existing signal hook and process-group shutdown. Each native file passed all three tests in five consecutive runs. The cancellation tests observed the readiness marker, got wrapper exit 3, and confirmed the descendant never wrote its leak marker. The Zig compiler was active during rounds four and five.
+
+### Proof
+
+```sh
+lane_ref=/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh
+
+(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-192-build)
+(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-192-build --summary all)
+(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-192-load --summary all)
+./zig build check lint
+
+for file in showcase/tests/test-run-retry.xsh showcase/tests/test-watch-run.xsh; do
+  python3 -I scripts/zxsh-parity.py --reference "$lane_ref" \
+    --native .work/bpoz-192-build/bin/zxsht --native-only "$file"
+done
+
+python3 -I scripts/zxsh-parity.py --reference "$lane_ref" \
+  --candidate .work/bpoz-192-build/bin/zxsh --diagnostics exact \
+  --case local/bpoz192-retry-wrapper-cancel \
+  --case local/bpoz192-watch-wrapper-cancel \
+  --case local/bpoz192-walk-open-failure
+
+lane_args=()
+while IFS= read -r lane_id; do lane_args+=(--case "$lane_id"); done \
+  < <(awk -F '\t' '$1 ~ /^local\/bpoz192-/ { print $1 }' apps/zxsh/parity/selection.tsv)
+python3 -I scripts/zxsh-parity.py --reference "$lane_ref" \
+  --candidate .work/bpoz-192-build/bin/zxsh "${lane_args[@]}" \
+  --case local/bpoz215-fs-children --case local/bpoz215-fs-children-unstatted \
+  --case local/item-stage-shorthand --case local/item-stage-count \
+  --case local/item-flat-order --case local/stream-flat-map-for \
+  --case local/context-preserves-error-fields \
+  --case local/fresh-result-context-expectations \
+  --case local/fresh-result-context-branch-invalid
+
+python3 -I scripts/zxsh-parity.py --reference "$lane_ref" --self-test
+git push -u origin campaign/bpoz-192
+```
+
+- **Native** — Before the fix, each file reported `0 passed as recorded`, `2 unsupported`, `1 differ`. Each of the ten proof invocations reported `3 passed as recorded`, `0 unsupported`, `0 differ`, `0 spurious`. The runner returned 1 for `0 lost, 3 new` against the committed ratchet.
+- **Paired** — Exit 0 for `3 of 3 case(s) matched` with exact diagnostics and for `28 of 28 case(s) matched` across the lane and shared paths.
+- **Build and checks** — All exited 0. The concurrent build passed `480/480 tests`, the canonical app command reused that result, and the repository reported `check: static gate passed`. All 100 runner controls produced their expected verdicts. Push exited 0.
+
+Parent-directory and global ignore discovery for `fs.files` remain open outside the cancellation cases. Extra ShellCheck reported the same pre-existing SC2312 on the base and branch. The full gate and ratchet regeneration remain with integration.
+
+ACCEPTANCE: met

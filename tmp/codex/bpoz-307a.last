@@ -1,0 +1,46 @@
+BPOZ-307 part 1 (lane bpoz-307a): final report
+Branch campaign/bpoz-307a, base f1458518, pushed to origin.
+
+Commits
+- 28664a56 fix(zxsh): join a null branch with any value and read Status.kind (Refs BPOZ-307)
+- 32d53255 fix(zxsht): start a file's tests in test id order as XSH does (Refs BPOZ-307)
+
+Causes and rules (from Rust's checker at 2c92eebef)
+1. stat.xsh:136/154: a value `if` whose other branch is null was given an optional type only when the branch was a scalar. Rust's join_null_branches (src/sema/check/types.rs) gives Optional(payload) for any payload except Any/Unknown/Invalid; a Null or optional payload stays as it is. zxsh now does the same for every closed type (check.zig, .if_expr join).
+2. stat.xsh:646/647: in `if c { render(...) } else { {output: ..., invalid: null, warnings: []} }` zxsh inferred the else-branch record literal on its own (null and [] have no type) and failed to unify. Rust checks the later branch against the earlier branch's type (TypeExpectation::BranchCandidate). zxsh now checks a record-literal else tail against the first branch's type when that type is a closed record (checkResultAlternative).
+3. unshare.xsh:171 / nsenter.xsh:242: `status.kind` on a Status reported check.field-access. Rust's fixed_field_type (src/sema/check/expr.rs) gives Status the fields ok/success (Bool), kind (Str) and segments (List[Record]); any other field is check.unknown-field "unknown field `x` on Status". zxsh now accepts ok, success and kind (new IR instruction status_kind: "exit", "signal" or "exec", as Rust's format!("{:?}", kind).to_lowercase()), refuses segments by name ("this Status field"), and reports unknown fields as Rust does. Touched check.zig, lower.zig, ir.zig, verify.zig, eval.zig.
+4. Second-order: core/tests/test-uu-stat.xsh::test_uu_stat_multi_files differed. Root cause: Rust xsht sorts the discovered cases by id before scheduling (crates/xsht/src/xsht/test.rs:465); zxsht started them in declaration order, so test_uu_stat_char (holds a pty open) overlapped test_uu_stat_multi_files, which reads the size of /dev twice (4973 vs 4958). zxsht --jobs 1 passed; Rust passed 7/7. zxsht runTests (main_xsht.zig) now sorts the selected tests by id; reports, events and test roots follow that order. Three test_cli_timeout.zig tests that asserted declaration-ordered events now expect id order (same assertions, reordered). This is a 6-line hunk in runTests, not the worker, TestClock, WorkerFault or par-map.
+
+Paired cases (apps/zxsh/parity/cases/bpoz307/, six selection rows): if-null-record-join, if-record-literal-join, status-kind, status-unknown-field, if-null-join-shapes, if-record-literal-join-mismatch.
+- On the base: python3 -I scripts/zxsh-parity.py --candidate .work/base/bin/zxsh --reference <rust xsh> --diagnostics exact --case local/bpoz307/... (all six) -> "0 of 6 case(s) matched; 6 differ, 0 invalid"
+- Final: python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-307a-build/bin/zxsh --diagnostics exact --case ... (all six) -> "6 of 6 case(s) matched; 0 differ, 0 invalid"
+
+Proof (final build at 32d53255, binaries .work/bpoz-307a-build/bin)
+- Build: cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-307a-build -> exit 0
+- App tests: cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-307a-build --summary all -> exit 0, "Build Summary: 17/17 steps succeeded; 539/539 tests passed"
+- ./zig build check lint -> exit 0
+- Runner controls: python3 -I scripts/zxsh-parity.py --self-test --native .work/bpoz-307a-build/bin/zxsht -> exit 0, "all 187 controls produced their expected verdicts"
+- zxsht check core/stat.xsh, core/unshare.xsh, core/nsenter.xsh (from the Rust checkout) -> no diagnostics
+- Sweep, base: python3 -I scripts/zxsh-parity.py --sweep --candidate .work/base/bin/zxsh -> exit 1, FAIL check core/nsenter.xsh, core/stat.xsh, core/unshare.xsh; "3 divergent"; 154 core commands check as the reference
+- Sweep, final: python3 -I scripts/zxsh-parity.py --sweep --candidate .work/bpoz-307a-build/bin/zxsh -> exit 0, no FAIL lines, "308 executed and matched, 93 rejected as the reference rejects them, 741 native test files matched as scripts, 421 refused as unsupported, 0 divergent, 0 invalid, 6 unmeasured; of 387 core commands and libraries, 157 check as the reference checks them and 230 are refused as unsupported"
+- Six native-only runs (python3 -I scripts/zxsh-parity.py --native .work/bpoz-307a-build/bin/zxsht --native-only core/tests/<f>.xsh), each exit 1 only for ratchet "new" ids:
+  test-stat: 21 tests: 20 passed, 1 skipped, 0 unsupported, 0 differ, 0 in rejected files (was rejected at the 120 s limit)
+  test-uu-stat: 48 tests: 46 passed, 2 skipped, 0 unsupported, 0 differ, 0 in rejected files
+  test-gnu-stat: 6 tests: 4 passed, 1 skipped, 1 unsupported, 0 differ, 0 in rejected files
+  test-ethtool: 20 tests: 10 passed, 10 skipped, 0 differ, 0 in rejected files
+  test-unshare: 16 tests: 1 passed, 15 skipped, 0 differ, 0 in rejected files
+  test-nsenter: 9 tests: 9 skipped, 0 differ, 0 in rejected files
+- Full native run: python3 -I scripts/zxsh-parity.py --native .work/bpoz-307a-build/bin/zxsht > .work/tmp/native-final.log -> exit 2, stopped at core/tests/test-grep.xsh with "zxsh-parity: native: [Errno 2] No such file or directory: .../core__tests__test-grep.xsh/work/tmp/xsh-test-...-test_grep_differential_egrep_wrapper/zxsh-invocations.json" (the other lane's worker fault; no FAIL lines before it). Reran the rest by --native-only, alone:
+  files before test-grep (229 files): "2643 tests in 229 files: 868 passed as recorded, 119 skipped as recorded, 1656 unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious"; ratchet 0 lost; exit 1 (new ids only); test-gnu-od slow in the reference (265.80 s), candidate 292.27 s within the scaled limit.
+  files after test-grep, excluding test-uu-cp-5 and test-uu-tsort (840 files): "13127 tests in 840 files: 5233 passed as recorded, 456 skipped as recorded, 7438 unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious"; ratchet 0 lost; exit 1 (new ids only).
+  Logs: .work/wt/bpoz-307a/.work/tmp/native-final.log, native-final-before-grep.log, native-final-after-grep.log.
+
+Left open
+- core/tests/test-grep.xsh (worker fault, now hit at test_grep_differential_egrep_wrapper because tests start in id order), test-uu-cp-5.xsh and test-uu-tsort.xsh: BPOZ-307 part 2 lane; not run here.
+- test-gnu-stat.xsh::test_gnu_stat_stat_nanoseconds_log scores unsupported: core/ls.xsh:3128 "binding a stream with `if let`" (guard let over a stream), owned by BPOZ-288 (listed there as left).
+- Status.segments is refused by name ("this Status field is not supported by zxsh yet"); Rust supports it. No checked file needs it.
+- A record literal in the else branch whose shape differs from the first branch stays refused ("a record of a different shape here"), as on the base; Rust reports check.schema-field there.
+- Rust displays a record type built from literals as `Record?` in check.display-conversion; zxsh shows the structural type. Not exercised by these cases; not changed.
+- The integrator must regenerate passing.txt/frontier.tsv (many new ids). Note for part 2: zxsht now starts tests in id order, which changes which test-grep test meets the worker fault.
+
+ACCEPTANCE: met

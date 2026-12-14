@@ -1,0 +1,38 @@
+Fixed the Unit-result match regression and pushed `972d9507` to `origin/campaign/bpoz-213`. The authorized merge fast-forwarded to `8fe41108`, and the worktree is clean.
+
+BPOZ-214 commit `4ec99ccb`, merged in `00f0f8cf`, began passing expected Result types into value blocks. That exposed a missing function-completion context for `Ok` and `Err` match arms. The fix lets a block that ends in a statement complete as `Ok()` while preserving an `Err` from the other arm. The new paired case covers ordinary and nominal error types.
+
+**Proof commands**
+
+```zsh
+export PATH=$HOME/.local/bin:$PATH TMPDIR=$PWD/.work/tmp
+export ZIG_LOCAL_CACHE_DIR=/Users/josh/repos/big-pile-of-zig/.zig-cache
+oracle=/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh
+
+(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-213-build)  # 0
+
+typeset -a flags
+for name in ${(f)"$(awk -F '\t' '$1 ~ /^local\/(bpoz(213|214)-|scalar-match-|result-match-)/ {print $1}' apps/zxsh/parity/selection.tsv)"}; do
+  flags+=(--case "$name")
+done
+python3 -I scripts/zxsh-parity.py --reference "$oracle" \
+  --candidate .work/bpoz-213-build/bin/zxsh "${flags[@]}"  # 0
+
+python3 -I scripts/zxsh-parity.py --reference "$oracle" \
+  --native .work/bpoz-213-build/bin/zxsht \
+  --native-only tests/xsh/ground-producer-contracts.xsh  # 1, ratchet gains only
+
+(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-213-build --summary all)  # 0
+./zig build check lint  # 0
+standards select --base 8fe41108  # 0, reviewed directly
+git diff --check 8fe41108 HEAD  # 0
+git push -u origin campaign/bpoz-213  # 0
+```
+
+- Paired parity reported `39 of 39 case(s) matched; 0 differ, 0 invalid`, including `local/scalar-match-unit-completion` and the new regression case.
+- Native parity improved from one difference and one lost pass to `18 passed as recorded`, `0 differ`, and `0 lost, 11 new`. Direct `zxsht` testing also exited 0 with `18 passed; 0 failed; 0 skipped`.
+- The app suite reported `480/480 tests passed`. The static gate passed.
+
+The 11 gains were already present on the integration head. Ratchet regeneration remains with the integrator.
+
+ACCEPTANCE: met

@@ -1,0 +1,100 @@
+BPOZ-299 lane report (branch campaign/bpoz-299, base bd47dc76, head d91f656b, pushed)
+
+COMMITS (oldest first)
+  894c1eb8 feat(zxsh): observe the host through system, cpu.count and boot-clock calls
+  b1ce4813 fix(zxsh): store an Error where an optional Error is expected
+  c2e0a6ed feat(zxsh): bind the tui escape sequences and scalar-width padding
+  a40da4ec feat(zxsh): bind process signals, groups, priority and nice, and raw stderr bytes
+  567a3c55 feat(zxsh): bind the locale metadata and long-double calls
+  23282752 feat(zxsh): bind the process resource-limit calls
+  92049c18 feat(zxsh): bind the process scheduling calls
+  c2a9a48a feat(zxsh): bind env.list, env.path and env.path_entries
+  d91f656b feat(zxsh): bind cli.tokens
+All commit bodies say "Refs BPOZ-299" (acceptance not fully met).
+
+WHAT IS NOW BOUND (matching Rust XSH 2c92eebef kinds, messages, effects)
+  system.hostname/memory/os_release/execution_units, cpu.count, time.boottime/clock_resolution/duration_compact,
+  tui escapes (reset..show_cursor) + tui.left_pad/right_pad, process.signals/group_id/priority/nice,
+  io.write_stderr_bytes, system.locale_numeric_info/locale_time_info/parse_long_double/format_long_double (positional),
+  process.rlimit/rlimits/set_rlimit, process.affinity/set_affinity/scheduler/set_scheduler/scheduler_priorities/
+  io_priority/set_io_priority (Linux syscalls; ENOSYS elsewhere after Rust-order validation), env.list/path/path_entries,
+  cli.tokens.
+  Fixes found on the way: Error assignable to Error? (types.zig; core/wc.xsh false check.type-mismatch);
+  io.stdin_read with a huge count reports memory-allocation failure like Rust instead of crashing.
+  host.zig: Call/Output variants appended at the end; new Arg kind int_list appended at the end.
+
+PROOF
+  build: zig build (apps/zxsh) ok; Linux x86_64-musl cross-build ok (exit 0, ELF produced).
+  app tests: 535/535 passed (run once per slice).
+  check lint: exit 0 (each slice).
+  paired cases: 11/11 ok vs Rust (apps/zxsh/parity/cases/bpoz299: system-host, system-host-arity, tui-escapes,
+    error-optional-store, process-control, stdin-read-huge, locale-numeric, process-rlimit, process-scheduling,
+    env-listing, cli-tokens; rows local/bpoz299-* in parity/selection.tsv).
+  --native-only over the 88 consumer files (one at a time):
+    before: 1298 tests: 32 passed, 23 skipped, 1243 unsupported, 0 differ/rejected/missing/extra/spurious
+    after : 1298 tests: 99 passed, 50 skipped, 1149 unsupported, 0 differ/rejected/missing/extra/spurious
+  No file lost a pass. Changed files:
+  core/tests/test-bb-wc.xsh: pass 0->5, skip 0->0, unsupported 5->0 (of 5)
+  core/tests/test-boot-clock.xsh: pass 0->5, skip 0->0, unsupported 5->0 (of 5)
+  core/tests/test-date.xsh: pass 0->7, skip 0->1, unsupported 36->28 (of 36)
+  core/tests/test-gnu-nproc.xsh: pass 0->3, skip 0->0, unsupported 3->0 (of 3)
+  core/tests/test-hostname.xsh: pass 0->0, skip 0->1, unsupported 5->4 (of 5)
+  core/tests/test-kill.xsh: pass 0->0, skip 0->3, unsupported 27->24 (of 27)
+  core/tests/test-nice.xsh: pass 0->0, skip 0->1, unsupported 17->16 (of 17)
+  core/tests/test-nproc.xsh: pass 0->7, skip 0->0, unsupported 7->0 (of 7)
+  core/tests/test-prlimit.xsh: pass 0->0, skip 0->7, unsupported 12->5 (of 12)
+  core/tests/test-ptx.xsh: pass 0->7, skip 0->0, unsupported 7->0 (of 7)
+  core/tests/test-uu-nproc.xsh: pass 0->7, skip 0->0, unsupported 7->0 (of 7)
+  core/tests/test-uu-sort-1.xsh: pass 0->1, skip 0->3, unsupported 80->76 (of 80)
+  core/tests/test-uu-sort-2.xsh: pass 0->0, skip 0->5, unsupported 83->78 (of 83)
+  tests/xsh/stdlib/cpu.xsh: pass 0->1, skip 0->0, unsupported 1->0 (of 1)
+  tests/xsh/stdlib/embedded_sealing.xsh: pass 4->5, skip 1->1, unsupported 5->4 (of 10)
+  tests/xsh/stdlib/io.xsh: pass 0->11, skip 0->1, unsupported 12->0 (of 12)
+  tests/xsh/stdlib/locale.xsh: pass 0->2, skip 0->2, unsupported 4->0 (of 4)
+  tests/xsh/stdlib/system.xsh: pass 0->1, skip 0->2, unsupported 3->0 (of 3)
+  tests/xsh/stdlib/time.xsh: pass 0->8, skip 0->0, unsupported 8->0 (of 8)
+  tests/xsh/stdlib/time_boottime.xsh: pass 0->1, skip 0->1, unsupported 2->0 (of 2)
+  (core/tests/test-uu-wc.xsh and test-bb-wc were exercised separately after the wc fix: uu-wc 57 pass/2 skip, bb-wc 5 pass.)
+  sweep (coordinator rule): base bd47dc76 build 20 FAIL (296 matched, 506 refused, 20 divergent);
+    final d91f656b build 21 FAIL (295 matched, 489 refused, 21 divergent). The only added FAIL line is
+    docs/snippets/spec/43-env-strings.xsh, whose sole difference is the `run date` timestamp (reference 19:05:22,
+    candidate 19:05:23): a clock-second race, not a behavior change; it matched at base and uses none of the calls this
+    lane bound. 17 files moved from refused to native-matched. No other new divergent file.
+  Not run (per brief): zxsh-parity build step, zxsh-progress, sweep, whole selection; passing.txt/frontier.tsv untouched.
+
+ACCEPTANCE GAPS — this ticket's own refusals still present in consumer files
+  process.spawn (chrt, ionice, setsid, taskset, process_sched, signal-hooks), process.new_session, process.session_id,
+  the detach / new_session / cpu_max options of process.command_argv (dmesg, flock, ionice, setsid,
+  util-linux-process-regressions, unix-spawn-ownership): need the detached-spawn path of Rust's spawn_command
+  (SpawnOptions detach/new_session/ignore_hup/same_group, reaper hand-off); not started for lack of time.
+  tui.cell_width/cell_clip/cell_slice/cell_left_pad/cell_right_pad/safe_single_line (btop-*, fdu-delete, tui-surface, tui):
+  need a port of the unicode-width 0.2 str-width rules plus grapheme clustering; the repo's xenoglyph width table is a
+  different algorithm, so binding it would risk differ.
+  tui.read_secret, applet.test_host/verify_password/hash_password/su_session/login_session/sulogin_session (auth,
+  getent, passwd, su, login): applet.test_host is compile-time cfg!(feature = "native-tests") in Rust (true in the
+  verification build); zxsh has no equivalent build switch, and answering true unconditionally would enable account-file
+  overrides in production, so it was left refused pending a build-option decision.
+  cli.usage (cli, args): needs a fifth cli_schema.Operation (enum(u2) is full) and Rust's lenient schema read for usage.
+  utils.cache (utils, cross_program_callbacks; both also blocked by "a function used as a value").
+  map.empty (builtin-templates): refused only when materialized in a generic argument; that is a checker gap.
+  env.path_list (env.xsh): returns the EnvPathList snapshot type, which zxsh does not model.
+  user.add / group.add (user, group): account-file editing not started.
+  system.format_long_double with named arguments (printf family, numeric): deliberately kept refused; with it bound,
+  core/printf.xsh is rejected by checker gaps owned elsewhere (record literal in an if-expression branch not checked
+  against a declared record with optional fields; record literal returned from a Result proc not Ok-wrapped).
+
+OTHER LANES' CONSTRUCTS SEEN (file :: label :: owner)
+  dhcp-* :: bytes.pack_be/pack_le/unpack_le :: bytes lane; dhcp-* :: linux.setsockopt_bytes, json.read :: linux lane / json owner
+  dmesg, flock, setsid, util-linux-process-regressions :: linux.halt/poweroff/reboot, linux.privileges :: linux lane
+  sort family :: linux.meminfo :: linux lane; csv.decode with named arguments :: csv owner; FsRoot methods :: Path/FsRoot lane
+  prlimit :: linux.sysctl_get :: linux lane; nice/uu-nice/gnu-nice/prlimit :: unix.exec :: unix lane
+  btop-* :: unix.window_size/tty_mode/set_tty_attrs, calling a type alias :: unix lane / checker
+  hostname :: unix.set_hostname :: unix lane; uu-nohup :: unix.open_pty/set_window_size :: unix lane
+  uu-dd-2 :: bytes.repeat_prefix_count/copy_file named, unix.fadvise/set_fd_flags :: bytes lane / unix lane
+  unix_daemon, unix-spawn-ownership :: unix.daemon_start/signal_setup/take_signals/spawn_* :: unix lane
+  utils, signal-hooks, dmesg :: test.run_xsht_trace, test.linux_fake :: zxsht test-host lane
+  bb-mv/mv :: unix.duplicate_fd :: unix lane; run-accept :: the accept option of process.command_argv :: command lane
+  many files :: match/if let/is patterns, record shapes, "this method", inferred signatures, value conditionals :: pattern/checker lanes
+  kill :: an inferred return type :: checker; date :: this is pattern :: pattern lane; fs_prims :: fs.filesystem_stats :: fs owner
+
+ACCEPTANCE: not met — the ticket's process.spawn/session options, tui cell-width calls, applet auth calls, cli.usage, utils.cache, map.empty, env.path_list, user.add/group.add and the named format_long_double form remain refused.

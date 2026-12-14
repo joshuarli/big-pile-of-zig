@@ -1,0 +1,48 @@
+BPOZ-228 is fixed and pushed to `origin/campaign/bpoz-228`. Failed commands now reach observed Result callers as `Err` after cleanup. Procedure inference, `try`, and `retry` preserve the process-error type where Rust does.
+
+- `ae3214cc1f34c09c61cfc7f6aeef6900b9697d1f` — route command failures through observed Results
+- `6724f5030de7f046cf02b2b5927c8c9b5617e110` — infer process errors in recovery, closes BPOZ-228
+
+| Proof | Exit | Decisive output |
+|---|---:|---|
+| Debug build | 0 | Built `zxsh` and `zxsht` |
+| Authored cases with exact diagnostics | 0 | 34 of 34 matched, 0 differ, 0 invalid |
+| Adjacent regression cases | 0 | 33 of 33 matched, 0 differ, 0 invalid |
+| App tests | 0 | 11/11 steps succeeded, 480/480 tests passed |
+| Restricted native comparison | 1 | 15 matched, 91 unsupported, 0 differ, 0 lost. The same 15 matches were outside the ratchet on the base. |
+| Runner self-test | 0 | All 100 controls produced their expected verdicts |
+| `check lint` and standards selection | 0 | Static gate passed. Selected standards reviewed directly. |
+| Branch push | 0 | Remote branch and clean local HEAD both at `6724f503` |
+
+**Proof commands** from the lane worktree in zsh
+
+```zsh
+export TMPDIR="$PWD/.work/tmp" ZIG_LOCAL_CACHE_DIR=/Users/josh/repos/big-pile-of-zig/.zig-cache
+oracle=/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh
+runner=(/Users/josh/.local/bin/python3 -I scripts/zxsh-parity.py --reference "$oracle")
+bin=.work/bpoz-228-build/bin
+
+(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-228-build)
+cases=()
+for f in apps/zxsh/parity/cases/bpoz228/*.xsh; do cases+=(--case "local/bpoz228-${f:t:r}"); done
+"${runner[@]}" --candidate "$bin/zxsh" --diagnostics exact "${cases[@]}"
+
+cases=()
+while IFS=$'\t' read -r id _; do cases+=(--case "$id"); done < <(
+  rg '^local/(bpoz171-(status-|accept-|text-propagate|not-executable-status|payload-text-proc|payload-status-proc)|bpoz174-within/(process-recovery|body-failure|result-tail)|bpoz214-(function-exits|scoped-value|cleanup-failure|cleanup-secondary)|retry-(assert-cleanup|context-cleanup|delayed-success)|bpoz208-typed-try-)' apps/zxsh/parity/selection.tsv
+)
+"${runner[@]}" --candidate "$bin/zxsh" "${cases[@]}"
+"${runner[@]}" --native "$bin/zxsht" \
+  --native-only tests/xsh/try-capture.xsh --native-only tests/xsh/run.xsh \
+  --native-only tests/xsh/try-run.xsh --native-only tests/xsh/inferred-proc-return.xsh \
+  --native-only tests/xsh/errdefer.xsh
+"${runner[@]}" --self-test
+(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-228-build --summary all)
+./zig build check lint
+/Users/josh/.local/bin/python3 /Users/josh/.local/bin/standards select --base 476033f4
+git push -u origin campaign/bpoz-228
+```
+
+The initial probe used runner discovery, which invoked Cargo in the pinned checkout. Final proof used the prebuilt binary directly, and the Rust checkout had no tracked changes. Native coverage still has the pre-existing command pipeline and `try run` parser gaps, plus the Z5 trace helper gap in `try-capture.xsh`. A separate probe found that Rust accepts plain `run` under a mismatched `Result[Unit, Str]` annotation, which zxsh still refuses. The full gate and ratchet remain with the integrator.
+
+ACCEPTANCE: met

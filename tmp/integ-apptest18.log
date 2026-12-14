@@ -1,0 +1,31 @@
+walk: SKIP tests/non_utf8_linux.zig on macos: the recorded case needs a filename with invalid UTF-8 bytes; macos cannot create one. It runs in the Linux Alpine lane.
+Build Summary: 12/12 steps succeeded; 481/481 tests passed
+test success
++- run test 481 pass (481 total) 1m MaxRSS:75M
+   +- compile test debug native success 51s MaxRSS:1G
+      +- WriteFile sqlite3.h cached
+      +- compile lib sqlite3 debug native cached 68ms MaxRSS:21M
+      +- compile lib sqlite3 debug native (reused)
+      +- options success
+      |  +- compile exe zxsht debug native success 57s MaxRSS:1G
+      |  |  +- WriteFile sqlite3.h (reused)
+      |  |  +- compile lib sqlite3 debug native (reused)
+      |  |  +- compile lib sqlite3 debug native (reused)
+      |  |  +- translate-c cached 61ms MaxRSS:20M
+      |  |  +- options cached
+      |  |  +- options cached
+      |  |  +- translate-c success 170ms MaxRSS:21M
+      |  +- compile exe zxsh debug native success 57s MaxRSS:1G
+      |     +- WriteFile sqlite3.h (reused)
+      |     +- compile lib sqlite3 debug native (reused)
+      |     +- compile lib sqlite3 debug native (reused)
+      |     +- translate-c (reused)
+      |     +- options (reused)
+      |     +- options (reused)
+      |     +- translate-c (reused)
+      +- translate-c (reused)
+      +- options (reused)
+      +- options (reused)
+      +- translate-c (reused)
+
+test=0

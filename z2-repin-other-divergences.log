@@ -1,0 +1,67 @@
+    Finished `verification` profile [optimized] target(s) in 0.31s
+zxsh-parity: target 2c92eebef38921a7177569b86d12e3c5a4bd7936; reference /Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh; candidate /Users/josh/repos/big-pile-of-zig/.work/z2-collection-build/bin/zxsh
+ok   local/inferred-constructor-phantom-default
+ok   local/default-map-unanchored
+ok   local/default-unit-propagation-invalid
+FAIL local/pure-nominal-completions-generic-limit
+  termination exit 0 != exit 2
+  stdout differs:
+  --- reference
+  before
+  --- candidate
+  
+  stderr differs:
+  --- reference
+  --- candidate
+  err[compact.indexed-build]: this function cannot be compiled yet: generic body is outside the supported parameter projection path
+    pure-nominal-completions-generic-limit.xsh:2:32
+    pure choose(flag: Bool, value) { return Err(Failure.Bad()) when flag; value }
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this function cannot be compiled yet: generic body is outside the supported parameter projection path
+  
+FAIL local/pure-nominal-completions-generic-list-limit
+  termination exit 0 != exit 2
+  stdout differs:
+  --- reference
+  before
+  --- candidate
+  
+  stderr differs:
+  --- reference
+  --- candidate
+  err[compact.indexed-build]: this function cannot be compiled yet: generic body is outside the supported parameter projection path
+    pure-nominal-completions-generic-list-limit.xsh:2:32
+    pure choose(flag: Bool, value) { return Err(Failure.Bad()) when flag; [value] }
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this function cannot be compiled yet: generic body is outside the supported parameter projection path
+  
+FAIL local/pure-nominal-completions-generic-field-limit
+  termination exit 0 != exit 2
+  stdout differs:
+  --- reference
+  before
+  --- candidate
+  
+  stderr differs:
+  --- reference
+  --- candidate
+  err[compact.indexed-build]: this function cannot be compiled yet: generic body is outside the supported parameter projection path
+    pure-nominal-completions-generic-field-limit.xsh:2:32
+    pure choose(flag: Bool, value) { return Err(Failure.Bad()) when flag; value.x }
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this function cannot be compiled yet: generic body is outside the supported parameter projection path
+  
+FAIL local/pure-string-completions-generic-limit
+  termination exit 0 != exit 2
+  stdout differs:
+  --- reference
+  before
+  --- candidate
+  
+  stderr differs:
+  --- reference
+  --- candidate
+  err[compact.indexed-build]: this function cannot be compiled yet: generic body is outside the supported parameter projection path
+    pure-string-completions-generic-limit.xsh:1:32
+    pure choose(flag: Bool, value) { return Err("bad") when flag; value }
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this function cannot be compiled yet: generic body is outside the supported parameter projection path
+  
+zxsh-parity: 3 of 7 case(s) matched; 4 differ, 0 invalid
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261205T055756Z-selection-38645.json

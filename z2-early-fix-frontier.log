@@ -1,0 +1,5 @@
+zxsh-parity: frontier: 1072 native files; files by gap count (11 means 11 or more): 0: 143, 1: 283, 2: 179, 3: 103, 4: 52, 5: 36, 6: 20, 7: 13, 8: 16, 9: 7, 10: 4, 11: 216
+zxsh-parity: frontier: 212 check clean (baseline 212); 4933 gaps in total (baseline 4933); 0 files fewer, 0 files more
+zxsh-parity: frontier: 143 files with all tests passed
+
+status:0

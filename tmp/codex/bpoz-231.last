@@ -1,0 +1,34 @@
+BPOZ-231 lane report (branch campaign/bpoz-231, base 703ab4eb, pushed)
+
+Commits
+- 890be1fc fix(zxsh): match Rust's codes, spans and text for ten checker diagnostics (Refs BPOZ-231)
+- bb4ff29e fix(zxsh): report calls of removed fs functions as Rust does (Refs BPOZ-231)
+
+What changed (apps/zxsh/src/check.zig, parser.zig; cases in apps/zxsh/parity/cases/bpoz231/, 11 rows in selection.tsv)
+- Command-statement tail of a value function: check.type-mismatch at the statement, span running through a trailing ';' (stmt.rs check_value_block_statements_arena). Other tails (let/assign/for/assert/empty) keep check.missing-return.
+- spawn in pure: check.pure-run "`spawn` forms are not allowed in pure functions", emitted before the spawned form's own checks; the spawned command no longer adds check.pure-command/check.try-context, and a spawned plan no longer adds check.pure-effect (expr.rs check_process_effect).
+- check.match-value-exhaustive: subject span for a match in statement position, whole match in expression position (expr.rs:3190, stmt.rs:7799), for scalar, enum, Result and mixed-family matches.
+- check.with-resource: Rust message/label and note (check.rs reject_unmanaged_resource).
+- check.conversion: label "`as` does not convert A to B" plus rejected_pair_note for the Str/Path targets zxsh checks.
+- check.inferred-variant: Rust's select_inferred_variant classification (no expected type, not an enum/family, unresolved, common Error, error variant without call -> check.error-constructor, unknown variant with nearest name or sorted list); target-typed tag arity says `.Count`.
+- assert: statement span includes its ';'; pure non-Result assert says "`assert` requires a Result-returning context".
+- Removed fs functions (chmod, copy, executable(path), exists, metadata, mkdir, read_text, remove, rename, write_atomic): check.removed-fs-function with Rust message/label, Str note and rewrite help (incl. "to: " for copy/rename); the call is checked as the Path method so its result type and follow-on diagnostics match (removed_fs.rs).
+- Not-found runtime message: already matched Rust at base (script mode); kept as a regression case (run-not-found).
+
+Proof (all in the worktree, build .work/bpoz-231-build)
+- python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-231-build/bin/zxsh --diagnostics exact --case local/bpoz231-{assert-runtime,assert-span,conversion-label,inferred-variant-unexpected,inferred-variant,match-value-span,pure-process-forms,run-not-found,tail-statement-type,with-resource,removed-fs-function} --case local/bpoz216-removed-fs-write -> exit 0, "12 of 12 case(s) matched; 0 differ, 0 invalid"
+- Same runner over all 116 selection cases whose source uses spawn/wait (structure mode) on 890be1fc -> "116 of 116 case(s) matched"
+- cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-231-build --summary all -> exit 0, "Build Summary: 12/12 steps succeeded; 483/483 tests passed"
+- ./zig build check lint -> exit 0
+- standards select --base 703ab4eb -> exit 0 (zig, error-model, lifecycle-concurrency selected; reviewed, no violations)
+- Not run (per brief): zxsh-parity, zxsh-progress, sweep, full selection; frontier/passing not regenerated.
+
+Left open
+- spawn/wait types printed Result[..., Error] instead of Result[..., ProcessError]: this is a type change, not text. Tried typing spawn/wait as Result[T, ProcessError] (check + verifier): 11 of 116 spawn/wait cases regressed (zxsh.unsupported "propagating this typed error", runtime "a narrowed value was not of its proven type"). Needs typed ProcessError propagation into untyped Result and lowering/runtime support; reverted. Unowned -> needs a ticket.
+- If-statement tails in value functions (`if b { print "a" } else { print "b" }`, mixed value/unit branches) and `proc g() {}` inferred Result[Unit] at a tail: completion typing, owner BPOZ-230.
+- Command-form `fs.mkdir x`: zxsh refuses module command style at parse time (parser.zig:620); Rust gives check.removed-fs-function with a note. Unowned.
+- fs.exists/executable with extra or method args: zxsh's Path.exists(args)/Path.executable methods are refused as unsupported (honest refusal); fs.executable(mode) unsupported pre-existing.
+- removed fs call whose path argument has its own error (e.g. p"x" / "y") loses Rust's follow-on check.ignored-result (method type not kept when the receiver is poisoned).
+- Pre-existing, outside this ticket: check.pure-command phase ordering and its span not covering ';' (`pure f() -> Int { run true; 1 }`), redundant-parens on `(match ...)` tail, metadata record type display, `echo hi` bare command code.
+
+ACCEPTANCE: not met

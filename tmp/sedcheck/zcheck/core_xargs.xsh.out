@@ -1,0 +1,115 @@
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/xargs.xsh:390:131
+        Ok(found) => if found.kind == "dir" or found.mode.bit_and(0o111) == 0 { {status: 126, reason: "Permission denied"} } else { null }
+                                                                                                                                    ^^^^ expected Record, found Null
+
+err[zxsh.unsupported]: splices is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/xargs.xsh:424:47
+    let handle = if use_tty { spawn run $target @tail < /dev/tty ? } else if inherit_stdin { spawn run $target @tail ? } else { spawn run $target @tail < /dev…
+                                                ^^^^^ unsupported
+
+err[zxsh.unsupported]: splices is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/xargs.xsh:424:110
+  …dle = if use_tty { spawn run $target @tail < /dev/tty ? } else if inherit_stdin { spawn run $target @tail ? } else { spawn run $target @tail < /dev/null ? }
+                                                                                                       ^^^^^ unsupported
+
+err[zxsh.unsupported]: splices is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/xargs.xsh:424:145
+  …dle = if use_tty { spawn run $target @tail < /dev/tty ? } else if inherit_stdin { spawn run $target @tail ? } else { spawn run $target @tail < /dev/null ? }
+                                                                                                                                          ^^^^^ unsupported
+
+err[zxsh.unsupported]: a value conditional with no completing branch is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/xargs.xsh:424:73
+  …dle = if use_tty { spawn run $target @tail < /dev/tty ? } else if inherit_stdin { spawn run $target @tail ? } else { spawn run $target @tail < /dev/null ? }
+                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a value conditional with no completing branch is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/xargs.xsh:424:16
+  …dle = if use_tty { spawn run $target @tail < /dev/tty ? } else if inherit_stdin { spawn run $target @tail ? } else { spawn run $target @tail < /dev/null ? }
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a proc call in a try block is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/xargs.xsh:528:27
+          Err(problem) => { gnu.error(f"Cannot open input file {gnu.quote(cfg.input_file ?? "")}: {gnu.strerror(problem)}"); exit 1 }
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this statement in a try block is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/xargs.xsh:528:124
+          Err(problem) => { gnu.error(f"Cannot open input file {gnu.quote(cfg.input_file ?? "")}: {gnu.strerror(problem)}"); exit 1 }
+                                                                                                                             ^^^^^^ unsupported
+
+err[zxsh.unsupported]: a proc call in a try block is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/xargs.xsh:534:38
+          if file_offset == 0 { data = if let Ok(bytes_read) = reader.read_bytes() { bytes_read } else { b"" } }
+                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a proc call in a try block is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/xargs.xsh:545:9
+  …     gnu.error("WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a proc call in a try block is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/xargs.xsh:551:63
+          if length == 0 and initial_size + 1 > cfg.max_chars { gnu.error("cannot fit single argument within argument list size limit"); exit 1 }
+                                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this statement in a try block is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/xargs.xsh:551:136
+          if length == 0 and initial_size + 1 > cfg.max_chars { gnu.error("cannot fit single argument within argument list size limit"); exit 1 }
+                                                                                                                                         ^^^^^^ unsupported
+
+err[zxsh.unsupported]: a proc call in a try block is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/xargs.xsh:553:48
+          if too_long and cfg.exit_on_overflow { gnu.error("argument line too long"); exit 1 }
+                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this statement in a try block is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/xargs.xsh:553:85
+          if too_long and cfg.exit_on_overflow { gnu.error("argument line too long"); exit 1 }
+                                                                                      ^^^^^^ unsupported
+
+err[zxsh.unsupported]: a proc call in a try block is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/xargs.xsh:560:99
+            if too_large and cfg.exit_on_overflow and counted and ! too_many and ! too_many_lines { search.reject("argument list too long") }
+                                                                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a proc call in a try block is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/xargs.xsh:563:26
+              let chunks = collect {
+                           ^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a proc call in a try block is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/xargs.xsh:566:13
+              gnu.write_bytes(bytes.concat([@chunks, b"\n"]))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a proc call in a try block is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/xargs.xsh:582:30
+              if code == 124 { gnu.error(f"{command[0]}: exited with status 255; aborting") }
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a proc call in a try block is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/xargs.xsh:583:30
+              if code == 125 { gnu.error(f"{command[0]}: terminated by signal {ended.status.signal_number() ?? 0}") }
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a proc call in a try block is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/xargs.xsh:599:22
+          let chunks = collect {
+                       ^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a proc call in a try block is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/xargs.xsh:602:9
+          gnu.write_bytes(bytes.concat([@chunks, b"\n"]))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a proc call in a try block is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/xargs.xsh:618:24
+        if code == 124 { gnu.error(f"{command[0]}: exited with status 255; aborting") }
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a proc call in a try block is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/xargs.xsh:619:24
+        if code == 125 { gnu.error(f"{command[0]}: terminated by signal {ended.status.signal_number() ?? 0}") }
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.05s (thread time by stage: discover 0.00s, load 0.00s, check 0.05s)

@@ -1,0 +1,37 @@
+BPOZ-249 report: zxsh lacks bounded network batches
+Branch campaign/bpoz-249 (base 80b5d5ab), pushed to origin.
+
+Commit
+- 69cdc938 feat(zxsh): run net batches and jobs over a background transport (Refs BPOZ-249)
+
+What changed
+- New file apps/zxsh/src/net_transport.zig. Transfers run on worker threads. The driver admits 32 active and 128 pending, and further submissions get net-overload. Each total deadline runs from admission. Release cancels a transfer through the HTTP progress hook and joins it.
+- host_http: perform is split into prepare, then admittedNow and transfer. Named pools come with PoolLimits, configurePool and retire.
+- net_job: Jobs(Value, Transfer) now holds an outcome that is either done or running. A NetJob's transfer runs in the background. Cancel and scope release stop it.
+- eval/host: net.request_many and net.download_many use a sliding window. The default concurrency is 16. Results come back in input order. Mocks are intercepted through test_mock. net.pool, net.close_pool and net.close_all_pools are added.
+- Paired cases (6, rows in parity/selection.tsv): local/bpoz249/{batch-transfers,batch-shapes,batch-item-abort,batch-item-type,pool-options,job-background}
+
+Proofs
+- The 6 new paired cases each match Rust XSH 2c92eebef through the runner (1 of 1 matched each). batch-transfers and job-background were rerun 3 more times each and stayed identical.
+- The 48 earlier bpoz246, bpoz247 and bpoz248 paired cases still match.
+- ./zig build test-unit -Dmodule=zxsh: EXIT 0
+- ./zig build check lint: EXIT 0
+- Control: on the progress fixture, the base build prints "job job-alone" (the job is serialized). The new build prints "job job".
+- Exact-id runs with the fixtures: Rust and zxsh both pass test_net_transport_batch_contracts, batch_download_error_contract, error_contracts, timeout_contracts, request_wait_stops_at_a_within_deadline and job_progresses_while_synchronous_request_waits. http_contracts fails in both, because the local fixture lacks the /header-file and /upload routes.
+
+Matching witness IDs, before and after
+- tests/xsh/stdlib/net.xsh (native runner, --witnesses Z4): 5/9 before, 7/9 after.
+- tests/xsh/stdlib/net.xsh (zxsht exact-id): 6/9 before, 8/9 after.
+- Z4 overall: 19/49 before, 21/49 after.
+- --native-only tests/xsh/stdlib/net.xsh: 24 unsupported before and after. The whole file is refused because of test.run_xsht_trace (Z5) and the checker gap listed below.
+
+Open
+- The H2 cases are recorded but not built: request_many_https_h2, download_many_https_h2 and job_cancel_keeps_h2_siblings. The adapter only speaks http/1.1 over ALPN. These cases also need the XSH_NET_TEST_H2_URL, XSH_NET_TEST_H2_CANCEL_URL and XSH_NET_TEST_CA fixtures.
+- net.xsh::test_net_start_mock_job_is_single_consumption: the checker rejects a statement-position Result[Unit] in a Unit proc with check.effect-violation ("statement failure propagation requires the error effect"). Rust accepts it. No ticket owns this.
+- net.xsh::test_net_mock_empty_headers_require_a_material_response_schema: the check.local-inference location differs (zxsh 6:14, Rust 2:18). This dates from BPOZ-247.
+- test.run_xsht_trace (Z5) is missing.
+- The native runner cannot supply XSH_NET_TEST_CONCURRENT_URL. The job-background paired case covers that behavior instead.
+- Minor difference: a queued transfer whose deadline expires reports net-timeout only when a worker picks it up. Rust reports it at the moment of expiry. This is only visible with more than 32 active transfers.
+- Retired pool agents are freed only when the client is torn down.
+
+ACCEPTANCE: not met

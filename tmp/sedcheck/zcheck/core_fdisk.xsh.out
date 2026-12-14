@@ -1,0 +1,355 @@
+err[zxsh.unsupported]: an inferred value in nullable storage is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:207:12
+      return previous when component == child_address
+             ^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:259:17
+    let listing = root.children(p"sys/bus/pci/devices")?
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:328:7
+        parent_target = parent_bridge_address(parent_source.target, address_text)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `in` on an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:470:12
+          if parent_address in function_index_by_address {
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an inferred map key is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:471:56
+            parent_index = function_index_by_address.get(parent_address)?
+                                                         ^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:471:11
+            parent_index = function_index_by_address.get(parent_address)?
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an open argument to a nullable parameter is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:477:32
+          parent_function_index: parent_index,
+                                 ^^^^^^^^^^^^ unsupported
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:262:26
+    var parent_addresses = []
+                           ^^ no unique concrete type or input relationship is established for this initializer
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:326:25
+      var parent_target = null
+                          ^^^^ no unique concrete type or input relationship is established for this initializer
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:121:17
+    let listing = root.children(p"sys/class/block", max_entries: 4096)?
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an error facet inside this match pattern is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:387:7
+        Err(is PermissionDenied) => issues += [
+        ^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:413:7
+        parent_pci_address = sys_pci.address_in_target(target_path)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:416:27
+      let holders_listing = root.children(fp"{device_path}/holders", max_entries: 4096)?
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:417:26
+      let slaves_listing = root.children(fp"{device_path}/slaves", max_entries: 4096)?
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:457:9
+          parent_name = component
+          ^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an open argument to a nullable parameter is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:509:22
+          parent_name: parent_name,
+                       ^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an open argument to a nullable parameter is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:510:29
+          parent_pci_address: parent_pci_address,
+                              ^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:467:7
+        {
+        ^ expected {active_scheduler: Str?, available_schedulers: List[Str], discard_granularity_bytes: Int?, discard_max_bytes: Int?, disk_sequence: Int?, disk_sequence_state: ObservationState, firmware: Record, holder_indices: List[Int], holder_names: List[Str], io_counters: List[{name: Str, unit: Str, value: Int}], kind: Str, logical_sector_bytes: Int?, major: Int?, minor: Int?, model: Record, name: Str, parent_device_index: Int?, parent_name: Str?, parent_pci_address: Str?, physical_sector_bytes: Int?, read_ahead_kb: Int?, read_only: Bool?, removable: Bool?, rotational: Bool?, size_bytes: Int?, slave_indices: List[Int], slave_names: List[Str]}, found {active_scheduler: Str?, available_schedulers: List[Str], discard_granularity_bytes: Int?, discard_max_bytes: Int?, disk_sequence: Int?, disk_sequence_state: ObservationState, firmware: Record, holder_indices: List[Int], holder_names: List[Str], io_counters: List[{name: Str, unit: Str, value: Int}], kind: Str, logical_sector_bytes: Int?, major: Int?, minor: Int?, model: Record, name: Str, parent_device_index: Int?, parent_name: <type needs an annotation>?, parent_pci_address: <type needs an annotation>?, physical_sector_bytes: Int?, read_ahead_kb: Int?, read_only: Bool?, removable: Bool?, rotational: Bool?, size_bytes: Int?, slave_indices: List[Int], slave_names: List[Str]}
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:411:30
+      var parent_pci_address = null
+                               ^^^^ no unique concrete type or input relationship is established for this initializer
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:453:23
+      var parent_name = null
+                        ^^^^ no unique concrete type or input relationship is established for this initializer
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:349:25
+              let usage = root.filesystem_stats(usage_path)?
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:358:13
+              usage_total_bytes = usage.total_bytes
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:359:13
+              usage_used_bytes = usage.used_bytes
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:360:13
+              usage_available_bytes = usage.available_bytes
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an open argument to a nullable parameter is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:389:30
+            usage_total_bytes: usage_total_bytes,
+                               ^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an open argument to a nullable parameter is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:390:29
+            usage_used_bytes: usage_used_bytes,
+                              ^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an open argument to a nullable parameter is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:391:34
+            usage_available_bytes: usage_available_bytes,
+                                   ^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:376:9
+          {
+          ^ expected {filesystem: Str, major: Int, minor: Int, mount_id: Int, mount_options: List[Str], optional_fields: List[Str], parent_id: Int, root: Str, source: Str, super_options: List[Str], target: Str, usage_available_bytes: Int?, usage_state: ObservationState, usage_total_bytes: Int?, usage_used_bytes: Int?}, found {filesystem: Str, major: Int, minor: Int, mount_id: Int, mount_options: List[Str], optional_fields: List[Str], parent_id: Int, root: Str, source: Str, super_options: List[Str], target: Str, usage_available_bytes: <type needs an annotation>?, usage_state: ObservationState, usage_total_bytes: <type needs an annotation>?, usage_used_bytes: <type needs an annotation>?}
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:310:31
+        var usage_total_bytes = null
+                                ^^^^ no unique concrete type or input relationship is established for this initializer
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:311:30
+        var usage_used_bytes = null
+                               ^^^^ no unique concrete type or input relationship is established for this initializer
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_mount.xsh:312:35
+        var usage_available_bytes = null
+                                    ^^^^ no unique concrete type or input relationship is established for this initializer
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:527:5
+      entries = if selected == null { [] } else { [entries[selected]] }
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a value conditional with no completing branch is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:551:23
+        gnu.write_text((if "-r" in args.flags { [raw_field(value) for value in values] } else { values }).join(" ") + "\n")
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:527:37
+      entries = if selected == null { [] } else { [entries[selected]] }
+                                      ^^ no unique concrete type or input relationship is established for this initializer
+
+err[zxsh.unsupported]: `linux.blkid` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:575:16
+      metadata = linux.blkid(fp"/dev/{device.name}")?
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.block_signatures` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:741:16
+    let probed = linux.block_signatures(node)?
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.blkid` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:742:18
+    let identity = linux.blkid(node)?
+                   ^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:791:34
+            parsed = parsed * 16 + (at ?? 0) as UInt
+                                   ^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.wipe_block_signatures` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:812:34
+          if ! native.is_empty() { linux.wipe_block_signatures(fp"{name}", native) }
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.mount_all` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:861:5
+      linux.mount_all()
+      ^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.mount` with named arguments is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:871:58
+    if args.operands.len() == 1 and "remount" in options { linux.mount(b"none", fp"{args.operands[0]}", fstype: types, options:); return }
+                                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.blkid` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:875:13
+      types = linux.blkid(fp"{args.operands[0]}")?.type
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.mount` with named arguments is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:878:3
+    linux.mount(bytes.from_text(args.operands[0]), fp"{args.operands[1]}", fstype: types, options:)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.block_devices` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:889:19
+      for device in linux.block_devices()? { devices += [f"{device.path}", @[f"{partition}" for partition in device.partitions]] }
+                    ^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.blkid` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:893:16
+      let info = linux.blkid(fp"{name}")?
+                 ^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.loop_detach` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:920:35
+      for device in args.operands { linux.loop_detach(fp"{device}") }
+                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.loop_attach` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:927:18
+      let device = linux.loop_attach(fp"{args.operands[0]}")?
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.loop_attach` with named arguments is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:931:67
+    if args.flags.is_empty() and args.operands.len() == 2 { let _ = linux.loop_attach(fp"{args.operands[1]}", device: fp"{args.operands[0]}")?; return }
+                                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.loop_list` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:936:16
+    for entry in linux.loop_list()? {
+                 ^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.swapon_all` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:949:30
+      if command == "swapon" { linux.swapon_all() } else { linux.swapoff_all() }
+                               ^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.swapoff_all` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:949:58
+      if command == "swapon" { linux.swapon_all() } else { linux.swapoff_all() }
+                                                           ^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.mkswap` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:960:7
+        linux.mkswap(device)
+        ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.swapon` with named arguments is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:961:37
+      } else if command == "swapon" { linux.swapon(fp"{name}", priority:) } else { linux.swapoff(fp"{name}") }
+                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.swapoff` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:961:82
+      } else if command == "swapon" { linux.swapon(fp"{name}", priority:) } else { linux.swapoff(fp"{name}") }
+                                                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.umount_all` with named arguments is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:970:5
+      linux.umount_all(types: (args.values.get("-t") ?? "").split(",") |> where . != "")
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.umount` with named arguments is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:985:27
+      if let Err(failure) = linux.umount(fp"{name}", lazy: "-l" in args.flags, force: "-f" in args.flags) {
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.blockdev_set_read_only` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:999:61
+  …tion == "--setro" or operation == "--setrw" { linux.blockdev_set_read_only(fp"{name}", operation == "--setro") } else if operation == "--flushbufs" { linux.…
+                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.blockdev_flush` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:999:165
+  …peration == "--setro") } else if operation == "--flushbufs" { linux.blockdev_flush(fp"{name}") } else if operation == "--rereadpt" { linux.blockdev_reread_p…
+                                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.blockdev_reread_partition_table` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:999:236
+  …eration == "--flushbufs" { linux.blockdev_flush(fp"{name}") } else if operation == "--rereadpt" { linux.blockdev_reread_partition_table(fp"{name}") } else {
+                                                                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.blockdev_info` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:1000:20
+          let info = linux.blockdev_info(fp"{name}")?
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:1001:255
+  …operation == "--getpbsz" { info.physical_sector_bytes } else if operation == "--getro" { if info.read_only { 1 } else { 0 } } else { info.size_bytes / 512 }
+                                                                                                                ^ expected UInt, found Int
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:1001:266
+  …operation == "--getpbsz" { info.physical_sector_bytes } else if operation == "--getro" { if info.read_only { 1 } else { 0 } } else { info.size_bytes / 512 }
+                                                                                                                           ^ expected UInt, found Int
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:1013:43
+      let factor: UInt = if suffix == "K" { 1024 } else if suffix == "M" { 1048576 } else if suffix == "G" { 1073741824 } else { 1099511627776 }
+                                            ^^^^ expected UInt, found Int
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:1013:74
+      let factor: UInt = if suffix == "K" { 1024 } else if suffix == "M" { 1048576 } else if suffix == "G" { 1073741824 } else { 1099511627776 }
+                                                                           ^^^^^^^ expected UInt, found Int
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:1013:108
+      let factor: UInt = if suffix == "K" { 1024 } else if suffix == "M" { 1048576 } else if suffix == "G" { 1073741824 } else { 1099511627776 }
+                                                                                                             ^^^^^^^^^^ expected UInt, found Int
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:1013:128
+      let factor: UInt = if suffix == "K" { 1024 } else if suffix == "M" { 1048576 } else if suffix == "G" { 1073741824 } else { 1099511627776 }
+                                                                                                                                 ^^^^^^^^^^^^^ expected UInt, found Int
+
+err[zxsh.unsupported]: `linux.fstrim` with named arguments is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:1038:16
+    let result = linux.fstrim(fp"{name}", offset:, length:, minlen: minimum)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.fsfreeze` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:1056:3
+    linux.fsfreeze(fp"{args.operands[0]}", "-f" in args.flags)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.blockdev_reread_partition_table` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:1069:29
+        if let Err(failure) = linux.blockdev_reread_partition_table(fp"{name}") { operand_failed(name, gnu.strerror(failure)) }
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:1144:25
+        partition_index = node.byte_slice(base.byte_len()).parse_uint_positive()?
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.blockdev_info` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/storage.xsh:1264:18
+      let device = linux.blockdev_info(node)?
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.19s (thread time by stage: discover 0.00s, load 0.00s, check 0.19s)

@@ -1,0 +1,129 @@
+{
+ "run": "20261206T194332Z-native-67209",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "1d71b1d71fdfeaf39bc14ceb6f3e49fae8f3c494",
+  "tree": "b1d52fd5d28a302d51bab8d09ae6946ade91246f",
+  "dirty": true,
+  "changes": [
+   " M scripts/zxsh-parity.py"
+  ]
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "6daeee44631b55ecb04b670e5c371998ce650a94fd3556a15ce25288ec7784cf restricted to core/tests/test-sed.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "fixture_tools": {
+  "python3": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "python3.15": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "openssl": {
+   "path": "/opt/homebrew/Cellar/openssl@4/4.1.0/bin/openssl",
+   "version": "OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026)"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsht",
+  "sha256": "6a349654d538d8d20ff070ec88e895a9eb0e26147a55a2168213c519f2942eef",
+  "origin": "supplied"
+ },
+ "counts": {
+  "files": 1,
+  "tests": 50,
+  "passed": 49,
+  "skipped": 1,
+  "unsupported": 0,
+  "differ": 0,
+  "rejected": 0,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "slow_in_reference": 0,
+  "ratchet": "new"
+ },
+ "cases": [
+  {
+   "id": "native/core/tests/test-sed.xsh",
+   "verdict": "match",
+   "tests": {
+    "core/tests/test-sed.xsh::sed_append_command_accepts_a_range": "passed",
+    "core/tests/test-sed.xsh::sed_append_text_at_address": "passed",
+    "core/tests/test-sed.xsh::sed_append_text_at_negated_address": "passed",
+    "core/tests/test-sed.xsh::sed_append_text_with_quiet_mode": "passed",
+    "core/tests/test-sed.xsh::sed_basic_regex_bytes_and_errors": "passed",
+    "core/tests/test-sed.xsh::sed_bracket_expression_holds_the_delimiter": "passed",
+    "core/tests/test-sed.xsh::sed_change_text_at_one_address": "passed",
+    "core/tests/test-sed.xsh::sed_change_text_on_the_complement_of_a_range": "passed",
+    "core/tests/test-sed.xsh::sed_change_text_on_the_complement_with_quiet_mode": "passed",
+    "core/tests/test-sed.xsh::sed_change_text_replaces_an_address_range_once": "passed",
+    "core/tests/test-sed.xsh::sed_change_text_with_quiet_mode": "passed",
+    "core/tests/test-sed.xsh::sed_clustered_and_attached_option_values": "passed",
+    "core/tests/test-sed.xsh::sed_empty_regex_reuses_last_executed_expression": "passed",
+    "core/tests/test-sed.xsh::sed_empty_unterminated_prints_emit_separators": "passed",
+    "core/tests/test-sed.xsh::sed_insert_command_accepts_a_range": "passed",
+    "core/tests/test-sed.xsh::sed_insert_text_at_negated_address": "passed",
+    "core/tests/test-sed.xsh::sed_insert_text_before_address": "passed",
+    "core/tests/test-sed.xsh::sed_missing_input_reports_file_error_status": "passed",
+    "core/tests/test-sed.xsh::sed_multiple_unterminated_file_boundaries": "passed",
+    "core/tests/test-sed.xsh::sed_nul_bytes_are_ordinary_text_for_regexes": "passed",
+    "core/tests/test-sed.xsh::sed_numeric_range_opens_once_past_a_consumed_start_line": "passed",
+    "core/tests/test-sed.xsh::sed_numeric_stride_addresses": "passed",
+    "core/tests/test-sed.xsh::sed_refused_options_fail_explicitly": "passed",
+    "core/tests/test-sed.xsh::sed_spaces_branches_and_groups": "passed",
+    "core/tests/test-sed.xsh::sed_substitute_write_flag_writes_changed_records": "passed",
+    "core/tests/test-sed.xsh::sed_substitution_addresses_and_backreferences": "passed",
+    "core/tests/test-sed.xsh::sed_table_full_device_cases": "skipped",
+    "core/tests/test-sed.xsh::sed_table_permission_cases": "passed",
+    "core/tests/test-sed.xsh::sed_table_slice_01": "passed",
+    "core/tests/test-sed.xsh::sed_table_slice_02": "passed",
+    "core/tests/test-sed.xsh::sed_table_slice_03": "passed",
+    "core/tests/test-sed.xsh::sed_table_slice_04": "passed",
+    "core/tests/test-sed.xsh::sed_table_slice_05": "passed",
+    "core/tests/test-sed.xsh::sed_table_slice_06": "passed",
+    "core/tests/test-sed.xsh::sed_table_slice_07": "passed",
+    "core/tests/test-sed.xsh::sed_table_slice_08": "passed",
+    "core/tests/test-sed.xsh::sed_table_slice_09": "passed",
+    "core/tests/test-sed.xsh::sed_table_slice_10": "passed",
+    "core/tests/test-sed.xsh::sed_table_slice_11": "passed",
+    "core/tests/test-sed.xsh::sed_table_slice_12": "passed",
+    "core/tests/test-sed.xsh::sed_table_slice_13": "passed",
+    "core/tests/test-sed.xsh::sed_table_slice_14": "passed",
+    "core/tests/test-sed.xsh::sed_text_commands_expand_control_escapes": "passed",
+    "core/tests/test-sed.xsh::sed_text_commands_join_escaped_lines": "passed",
+    "core/tests/test-sed.xsh::sed_text_scripts_and_inplace": "passed",
+    "core/tests/test-sed.xsh::sed_unclosed_change_range_emits_no_replacement": "passed",
+    "core/tests/test-sed.xsh::sed_unterminated_hold_and_unclosed_change_range": "passed",
+    "core/tests/test-sed.xsh::sed_version_probe_line_matches_autoconf_check": "passed",
+    "core/tests/test-sed.xsh::sed_write_command_writes_selected_records": "passed",
+    "core/tests/test-sed.xsh::sed_write_commands_sharing_a_file_append_in_order": "passed"
+   },
+   "recorded_failures_in_reference_now": {
+    "core/tests/test-sed.xsh::sed_table_permission_cases": "passed",
+    "core/tests/test-sed.xsh::sed_table_slice_09": "passed",
+    "core/tests/test-sed.xsh::sed_table_slice_10": "passed",
+    "core/tests/test-sed.xsh::sed_table_slice_11": "passed"
+   },
+   "candidate_wall_seconds": 71.35946091701044
+  }
+ ],
+ "finished": "2026-12-06T19:45:03.058436+00:00"
+}

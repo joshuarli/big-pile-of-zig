@@ -1,0 +1,5 @@
+err[zxsh.unsupported]: a `Result` condition is not supported by zxsh yet
+  e.xsh:7:6
+    if ready(x) { return Ok(1) }
+       ^^^^^^^^ unsupported
+rc=2

@@ -1,0 +1,61 @@
+BPOZ-247 lane report (campaign/bpoz-247, base f3414ee5)
+
+COMMITS
+- 17f5ed6b feat(zxsh): mock dns calls in native tests with test.mock and test.calls  (body: "Refs BPOZ-247")
+Pushed: origin/campaign/bpoz-247.
+
+WHAT CHANGED
+- New apps/zxsh/src/test_mock.zig: the registry (Registry(Slot): mocks plus call records, one per test machine), XSH's matcher rule (every matcher field present and equal, nested records matched recursively), the mock-result contracts for every dns.* and net.* op (net.start checked as Result[NetResponse]) with XSH's exact rendered type text, and the Args table of argument records per mockable call. It has unit tests.
+- host.zig: test.mock and test.calls as host-table entries (module "test"), new Arg kinds test_context / record / any, Output test_calls (List[{args: Record, op: Str}]). matchesShape now takes anytype view.
+- eval.zig: Machine.test_mocks field, released in deinit; hostCall dispatches test_mock -> installMock, test_calls -> recordedCalls; dnsCall consults the hook first; new mockedCall/installMock/recordedCalls.
+- check.zig (one line): an empty list literal passed where Any is wanted checks as List[Any], as it already did for erased records, so Ok([]) reaches test.mock as Rust accepts it.
+- tests.zig imports test_mock.zig for its unit tests.
+
+HOOK CONTRACT (for net.request / BPOZ-246 and later adapters)
+- 1. Add the op to test_mock.Args with op() returning "module.name" and fields() giving the argument record's fields in record order (sorted by name).
+- 2. At the start of the adapter's eval call: `if (try self.mockedCall(.your_op, &.{values...}, span)) |reply| return reply;`
+- mockedCall returns null when the test installed no mock for that op, so the live operation runs and nothing is recorded. Otherwise it records the call and returns the mock's reply (a whole Result value, shared). When no mock matches it returns Err kind test-unmatched-mock with the message "no mock matched host operation `op`".
+- net.request records the caller's request record itself, not a built one. Pass a record slot to test_mocks.answer as mockedCall does, or add a variant that takes the record. The result-type contracts for net.* are already in test_mock.contracts. net.start must turn an Ok reply into a completed job (Rust module_net.rs:68-94).
+- net.request was NOT mocked: BPOZ-246 is not on main (git log main: newest 9d34d821, no BPOZ-246 merge).
+
+CONTRACT MATCHED (read from Rust 2c92eebef: module_test.rs, modules.rs intercept_test_host_call, module_dns.rs, records.rs, signature/modules.rs)
+- test.mock(ctx, op, matcher: Record, result: Any, times = 1) -> Result[Unit]. times < 1 gives Err test-mock "times must be at least 1". For dns/net ops a result that does not hold the op's type gives Err test-mock "mock result for `op` must match <type>". Extra record fields are allowed. An Err passes only when its payload is an Error (Err("text") is rejected). Other ops are accepted unchecked.
+- A rejected mock written as a statement fails the test/script, as in Rust.
+- Calls are recorded only for ops that have a mock. Mocks answer in install order while they have uses left. A mock answers before argument validation. DNS argument records: lookup {name, record="A", server="", timeout_ms=5000}, resolve_host {name, family="any"}, reverse {addr}, nameservers {}.
+- test.calls(ctx, op = "") lists every call when op is empty.
+- Scope: each test runs in a fresh Machine (eval.runTest), so mocks and calls are per test, as in Rust.
+
+PROOFS (all exit 0 unless noted)
+- Paired cases, written first and run against the Rust binary: apps/zxsh/parity/cases/bpoz247/{mock-times-and-calls,mock-result-contract,mock-arguments,mock-failed-statement,mock-argument-types}.xsh, with 5 rows in apps/zxsh/parity/selection.tsv.
+  python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-247-build/bin/zxsh --reference <rust>/xsh --case local/bpoz247/<each>
+  -> "zxsh-parity: 5 of 5 case(s) matched; 0 differ, 0 invalid"
+  These are script-mode cases with a hand-built ctx record (Rust's xsh accepts test.mock in scripts). The xsht-test mode cannot pair passing tests: the runner compares xsht's "running N tests" line and per-test timings verbatim, and zxsht prints neither. Per-test scoping was therefore checked directly: .work/tmp/explore/tests/mock-scope.xsh passes 2/2 under both xsht and zxsht. A runner normalization for this belongs to the runner lane.
+- Regression sample after the check.zig Any change: 39 selection cases whose sources mention Any -> "39 of 39 case(s) matched".
+- Native: python3 -I scripts/zxsh-parity.py --native .work/bpoz-247-build/bin/zxsht --native-only tests/xsh/stdlib/dns.xsh
+  -> "4 tests in 1 files: 3 passed as recorded, 1 skipped as recorded, 0 unsupported, 0 differ ... ratchet: 1206 ids in the baseline, 0 lost, 4 new"
+- App tests: cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-247-build --summary all -> exit 0, "15/15 steps succeeded; 505/505 tests passed"
+- ./zig build check lint -> exit 0 (rerun after the final edit).
+- standards select --base f3414ee5 -> error-model and zig apply. Both were followed: OOM is the only error, and on failure the ownership of values passed in returns to the caller.
+
+ID COUNTS (before -> after)
+- tests/xsh/stdlib/dns.xsh (witness, 4 IDs): 0 -> 4 match (3 pass, 1 fixture skip, as recorded).
+- tests/xsh/lexical-effect-bounds.xsh (5 IDs): 0 -> 0. The test.mock/test.calls refusals are gone. Remaining refusals and owners:
+  * "calling a stream before stream execution is supported" (lines 62, 75, 100) -> BPOZ-253
+  * "a var store involving an inferred type" (67, 80, 105) -> BPOZ-253
+  * "this type" NetResponse (88), and check.local-inference on `headers: []` (92) that follows from it -> BPOZ-246 (net types)
+  * net.request is not bound, so it cannot be mocked -> BPOZ-246, then add the one mockedCall line
+- tests/xsh/runtime-type-contracts.xsh (8 IDs): 0 -> 0. Remaining refusals and owners:
+  * `try` (93, 100) and "this `is` pattern" (96) -> BPOZ-251
+  * List[UInt?] literal type mismatch (32), module-contract `is` tests, EnvPathList, |>, process_error.require, module.load mismatch -> BPOZ-254
+  * "a non-scalar type pattern" (35, 36) -> BPOZ-109 per the gap owners table
+  The mock test in this file (line 92) needs only `try` and `is`. The mock path already returns a typed process failure unchanged (an Err with an Error payload holds).
+- The 13 closing IDs together: 0 -> 0. With --exact-id, test_effectful_callbacks_are_rejected_inside_without already passes alone; it does not depend on this ticket.
+
+LEFT OPEN
+- Mocking net.request/net.start/net.request_many/net.download/net.download_many once BPOZ-246 lands: one mockedCall per call, plus net.start's completed-job conversion.
+- Two pre-existing zxsh gaps found while writing cases; neither is this ticket's:
+  * `Err(...)` in an Any-typed argument is refused as "`Err` is not supported".
+  * `let x: Any = []` at top level is still refused as "an empty list without a declared type".
+- The ratchet (passing.txt/frontier.tsv) was not regenerated, by instruction; dns.xsh adds 4 new IDs.
+
+ACCEPTANCE: not met. The lane's DNS scope is done: dns.xsh 4/4, the hook, 5 paired cases, app tests, check and lint. The ticket's 13 closing IDs still stop on refusals owned by BPOZ-251, 253, 254, 109 and 246, and net.request mocks wait for BPOZ-246.

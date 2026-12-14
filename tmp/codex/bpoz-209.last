@@ -1,0 +1,46 @@
+Pushed `campaign/bpoz-209` at `d19d5fd5`. Eight of the nine assigned tests pass unchanged against XSH `2c92eebef`. The ninth now preserves `./alias` through ordinary execution and records the `xsht runtime-stats` refusal.
+
+| Assigned test | Result and cause |
+|---|---|
+| `test_existing_unreadable_candidate_cannot_fall_through_to_a_later_file`, `test_unreadable_candidate_is_a_load_error_in_every_tool` | Pass. An unreadable import stops the search with `parse.module-read`. `6b6a664b`, `32b34ef1` |
+| `test_invalid_utf8_import_keeps_its_source_boundary_code`, `test_invalid_utf8_stops_parsing_and_import_loading_in_every_tool`, `test_source_errors_stay_before_checking` | Pass. Invalid import bytes produce `source.invalid-utf8` before parsing or checking that source. `6b6a664b`, `32b34ef1` |
+| `a_malformed_project_config_stops_the_run` | Pass. Preparation rejects malformed INI and a `module_path` section. `6c65c903`, `d19d5fd5` |
+| `a_script_without_a_project_config_has_no_project_roots`, `the_starting_directory_is_not_a_module_root` | Pass. Diagnostics list the actual search paths, and default test discovery uses the test file as the import origin. `6b6a664b`, `32b34ef1` |
+| `test_module_initializer_sees_the_invoking_script` | Unsupported at `xsht runtime-stats`. The initializer prints `./alias` under both ordinary interpreters. `3cb7006e` fixes the initializer and `32b34ef1` records the refusal. Runtime stats, profile, and trace are Z5 tooling work with no separate open ticket ID found. |
+
+The five other unsupported cases in those files cover `ProcessError` diagnostics, lint rules, guarded module fields, `xsht ast`, and an inferred proc return type.
+
+### Proof
+
+```sh
+R=/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh
+B=.work/bpoz-209-build/bin
+
+(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-209-build)
+(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-209-build --summary all)
+./zig build check lint
+python3 -I scripts/zxsh-parity.py --reference "$R" --self-test --native "$B/zxsht"
+python3 -I scripts/zxsh-parity.py --reference "$R" --candidate "$B/zxsh" \
+  --case local/bpoz209-invalid-import \
+  --case local/bpoz209-unreadable-import \
+  --case local/bpoz209-malformed-project-config \
+  --case local/bpoz209-project-module-path-section \
+  --case local/bpoz209-missing-module-search \
+  --case local/bpoz209-path-parent \
+  --case local/bpoz209-module-initializer-script-path
+
+for f in tests/xsh/tooling-check-session.xsh tests/xsh/project-module-path.xsh tests/xsh/stdlib/process_script_path.xsh; do
+  python3 -I scripts/zxsh-parity.py --reference "$R" --native "$B/zxsht" --native-only "$f"
+done
+
+standards select --base d4813b70
+./zig build gate-z0
+git push -u origin campaign/bpoz-209
+```
+
+- Build, app suite, check and lint, runner controls, paired cases, standards selection, and push exited **0**. Decisive output was `477/477 tests passed`, `check: static gate passed`, `all 101 controls produced their expected verdicts`, and `7 of 7 case(s) matched; 0 differ, 0 invalid`. Lint passed after `d19d5fd5`. The app suite ran before that allocation-only correction, and the rebuild, paired cases, native checks, and lint ran afterward.
+- The focused native commands each exited **1** because they gained ratchet matches. They reported **9 passed / 2 unsupported**, **7 / 2**, and **1 / 2**, with zero differences, rejections, spurious passes, or lost matches.
+- `./zig build gate-z0` exited **1** at setup with `workspace must live outside the checkout`. Its scratch requirement conflicts with the assigned worktree boundary.
+- The initial runner invocation called Cargo’s cached verification build. Subsequent runs used the prebuilt oracle explicitly.
+
+ACCEPTANCE: not met

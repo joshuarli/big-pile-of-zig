@@ -1,0 +1,29 @@
+Build Summary: 12/12 steps succeeded; 485/485 tests passed
+test success
++- run test 485 pass (485 total) 29s MaxRSS:77M
+   +- compile test debug native success 27s MaxRSS:1G
+      +- WriteFile sqlite3.h cached
+      +- compile lib sqlite3 debug native cached 44ms MaxRSS:21M
+      +- compile lib sqlite3 debug native (reused)
+      +- options success
+      |  +- compile exe zxsht debug native cached 62ms MaxRSS:22M
+      |  |  +- WriteFile sqlite3.h (reused)
+      |  |  +- compile lib sqlite3 debug native (reused)
+      |  |  +- compile lib sqlite3 debug native (reused)
+      |  |  +- translate-c cached 40ms MaxRSS:20M
+      |  |  +- options cached
+      |  |  +- options cached
+      |  |  +- translate-c cached 38ms MaxRSS:20M
+      |  +- compile exe zxsh debug native cached 62ms MaxRSS:22M
+      |     +- WriteFile sqlite3.h (reused)
+      |     +- compile lib sqlite3 debug native (reused)
+      |     +- compile lib sqlite3 debug native (reused)
+      |     +- translate-c (reused)
+      |     +- options (reused)
+      |     +- options (reused)
+      |     +- translate-c (reused)
+      +- translate-c (reused)
+      +- options (reused)
+      +- options (reused)
+      +- translate-c (reused)
+

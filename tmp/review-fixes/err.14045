@@ -1,0 +1,44 @@
+err[check.type-mismatch]: type mismatch
+  d4_x.xsh:1:20
+  let s = [[[[1]]], [1, 2, 3, 4, 5, 6, 7, 8, 9]]
+                     ^ expected List[List[Int]], found Int
+
+err[check.type-mismatch]: type mismatch
+  d4_x.xsh:1:23
+  let s = [[[[1]]], [1, 2, 3, 4, 5, 6, 7, 8, 9]]
+                        ^ expected List[List[Int]], found Int
+
+err[check.type-mismatch]: type mismatch
+  d4_x.xsh:1:26
+  let s = [[[[1]]], [1, 2, 3, 4, 5, 6, 7, 8, 9]]
+                           ^ expected List[List[Int]], found Int
+
+err[check.type-mismatch]: type mismatch
+  d4_x.xsh:1:29
+  let s = [[[[1]]], [1, 2, 3, 4, 5, 6, 7, 8, 9]]
+                              ^ expected List[List[Int]], found Int
+
+err[check.type-mismatch]: type mismatch
+  d4_x.xsh:1:32
+  let s = [[[[1]]], [1, 2, 3, 4, 5, 6, 7, 8, 9]]
+                                 ^ expected List[List[Int]], found Int
+
+err[check.type-mismatch]: type mismatch
+  d4_x.xsh:1:35
+  let s = [[[[1]]], [1, 2, 3, 4, 5, 6, 7, 8, 9]]
+                                    ^ expected List[List[Int]], found Int
+
+err[check.type-mismatch]: type mismatch
+  d4_x.xsh:1:38
+  let s = [[[[1]]], [1, 2, 3, 4, 5, 6, 7, 8, 9]]
+                                       ^ expected List[List[Int]], found Int
+
+err[check.type-mismatch]: type mismatch
+  d4_x.xsh:1:41
+  let s = [[[[1]]], [1, 2, 3, 4, 5, 6, 7, 8, 9]]
+                                          ^ expected List[List[Int]], found Int
+
+err[check.type-mismatch]: type mismatch
+  d4_x.xsh:1:44
+  let s = [[[[1]]], [1, 2, 3, 4, 5, 6, 7, 8, 9]]
+                                             ^ expected List[List[Int]], found Int

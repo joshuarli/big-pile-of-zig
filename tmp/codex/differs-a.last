@@ -1,0 +1,48 @@
+BPOZ-255 lane differs-a (groups 1, 2, 3, 6 plus integrator item: test-assertion tail inference)
+Branch campaign/differs-a, base dae04926, pushed to origin (head 9019a300).
+
+COMMITS
+- b7fefe18 fix(zxsh): keep parentheses a postfix receiver needs and type Err arms by their sibling (group 1)
+- d4fcee6c fix(zxsh): treat ? after a run form as a propagation (group 2)
+- f2809df5 fix(zxsh): infer a plain Error subject for error-variant tests (group 3)
+- 3da44443 fix(zxsh): name the path method in its fs effect violation (group 6)
+- 98a2672e fix(zxsh): infer a Result return from a test assertion tail (integrator item)
+- 9019a300 merge of main (80b5d5ab) to reach net.start for the witness; conflicts: selection.tsv (kept both sides), eval.zig result_error_value (kept this lane's superset of main's typed_error pass-through). Its message is git's default, without the Co-Authored-By trailer; amending is not allowed.
+All commit bodies say "Refs BPOZ-255": groups 4, 5 and 7 belong to the other lane.
+
+CAUSES FOUND (Rust rule at 2c92eebef in each case)
+Group 1 (readlink/realpath, 21 ids): the reported cause was not a synthetic .paren node. There were two causes:
+  a) The Int bitset branch (bit_and/bit_or/clear_bits) checked its receiver with checkArgAs, which judges parens as standalone, so (current / shift).bit_and(7) in core/lib/fs_misc.xsh got check.redundant-parens. The branch now applies the postfix rule, takes the bitset form only for an Int receiver (Rust reports check.unknown-method otherwise), and leaves a stray ? to the propagation check so the span includes the ?. Also, Rust keeps parens around a prefix operand of a postfix (PREFIX < POSTFIX), e.g. (-f).floor(); parensRequired now does too.
+  b) match subj { Ok(v) => Ok(..), Err(failure) => Err(failure) } with no expected type typed the Err arm as Result[Unit, Error]. Rust types it by the Ok sibling in either order (resultArmExpectation).
+Group 2 (checker-commands): tryType dropped a written ? after a run form, so run.status false ? never reached checkRunFailure. RunPropagation now has status_try/capture_try: a written ? requires the error effect and a Result context (label on the run form, no capture note). A propagating run statement also reports "statement failure propagation requires the error effect" over the whole statement and is never ignored-result or type-mismatch. Rust then fails a statement-position run.status ... ? at run time ("? expected Result, found Status"). zxsh refuses that statement with zxsh.unsupported in lower.zig rather than running it differently.
+Group 3 (full-inference-pattern-guards): (1) an inferred subject matched with error-variant patterns now infers plain Error when there is a catch-all arm, an if-let or an is test; it still infers the family for an exhaustive match. (2) x is Family.Variant on an inferred subject (check.unknown-type) now infers Error first. (3) Runtime: Error-typed slots holding typed_error missed every variant arm (is_result_error_variant and result_error_value accepted only result_fail), annotated subjects included. Fixed in eval.zig. (4) A match statement arm { name } parsed as a shorthand record; Rust reads a statement arm's brace as a block unless it starts a field record.
+Group 6 (without): Path method fs violations said "path operation requires the fs effect"; Rust names the method ("method `read_text` requires the `fs` effect"), inside or outside without.
+Integrator item: hasInferredProcCompletion now admits test.error_kind/eq/ne/ok/fail tails, so an undeclared-return proc returns their Result[Unit] (no error effect). A declared Unit, a non-tail assertion and a ? tail still propagate (proven).
+
+PAIRED CASES (apps/zxsh/parity/cases/bpoz255/, rows in selection.tsv)
+postfix-operand-parens, postfix-operand-parens-diagnostics, result-match-constructor-arms, run-try-context-diagnostics, run-try-statements, error-variant-inferred-subject, error-variant-inferred-subject-diagnostics, without-nested-regions-diagnostics, path-method-fs-effect-diagnostics, test-assertion-tail-result (xsht-test), test-assertion-tail-diagnostics (xsht-test).
+
+PROOF (final build of 9019a300, binaries .work/differs-a-build/bin)
+- python3 -I scripts/zxsh-parity.py --candidate .work/differs-a-build/bin/zxsh --trace-tool .work/differs-a-build/bin/zxsht --case <all local/bpoz255*, bpoz246*, bpoz248* = 68 ids> -> exit 0, "68 of 68 case(s) matched; 0 differ, 0 invalid". Each bpoz255 case was also run with --diagnostics exact before its commit: all ok.
+- Regression subsets before commits: 156 run-form cases (156/156), 229 error-family/match/is cases (229/229), 288 path-method/without cases (288/288), all exit 0.
+- --native .work/differs-a-build/bin/zxsht --native-only <file> (exit 1 only because of new ratchet passes; 0 lost):
+  core/tests/test-bb-readlink.xsh: 6 passed, 0 differ
+  core/tests/test-bb-realpath.xsh: 10 passed, 0 differ
+  core/tests/test-gnu-readlink.xsh: 5 passed, 0 differ
+  tests/xsh/checker-commands.xsh: 5 passed, 4 unsupported, 0 differ
+  tests/xsh/full-inference-pattern-guards.xsh: 9 passed, 16 unsupported, 0 differ
+  tests/xsh/without.xsh: 8 passed, 3 unsupported, 0 differ
+  tests/xsh/stdlib/net.xsh: 24 unsupported, 0 differ (the file is refused on net.request_many etc.)
+- Witness: zxsht test --exact-id tests/xsh/stdlib/net.xsh::test_net_start_mock_job_is_single_consumption -> "1 passed" (Rust: 1 passed). --witnesses Z4: 20 of 49 match; this id is not among the failures (the remaining net.xsh witness failures are test_net_mock_empty_headers... spurious and two unsupported, owned elsewhere).
+- (cd apps/zxsh && ../../zig build test --prefix ../../.work/differs-a-build --summary all) -> exit 0, 517/517 tests passed.
+- ./zig build check lint -> exit 0.
+- standards select --base dae04926 -> exit 0.
+passing.txt / frontier.tsv not touched (integrator regenerates).
+
+LEFT OPEN / RECORDED
+- full-inference-pattern-guards::test_full_inference_error_variant_match_with_a_catch_all_arm... now scores unsupported: zxsh refuses List[Error] ("a list of an invalid item type", types.zig verifier rule; no owner known). Its sibling error_variant_tests test passes.
+- Rust misbehaviour matched by refusal: a statement-position run.status ... ? checks clean in Rust but fails at run time with "? expected Result, found Status". zxsh refuses it (lower.zig).
+- Not fixed (out of scope, noted): the error-effect wording for Path write/mkdir (Rust: "statement failure propagation"); zxsh reports p.remove() without error effect where Rust accepts it; zxsh orders without-region violations before declared-effect ones; a removed fs.* call also emits an extra effect violation in zxsh; mismatch span on a braced value arm in an expression match ({ 2 } vs 2); Int methods Rust rejects as unknown-method (Float/Bool bitset receivers) are zxsh.unsupported.
+- Merge commit 9019a300 lacks the trailer (git default message; no amend allowed).
+
+ACCEPTANCE: met

@@ -1,0 +1,10 @@
+err[zxsh.unsupported]: binding a stream with `if let` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ls.xsh:3128:24
+      guard let lister = opened else { |problem|
+                         ^^^^^^ unsupported
+
+err[check.unresolved-name]: unresolved name `lister`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ls.xsh:3202:18
+      for entry in lister {
+                   ^^^^^^ unresolved name
+xsht check: 1 file in 0.16s (thread time by stage: discover 0.00s, load 0.00s, check 0.15s)

@@ -1,0 +1,21 @@
+2026-12-05T17:41:21.935740Z ERROR rmcp::transport::worker: worker quit with fatal: Transport channel closed, when AuthRequired(AuthRequiredError { www_authenticate_header: "Bearer realm=\"OAuth\", resource_metadata=\"https://mcp.notion.com/.well-known/oauth-protected-resource/mcp\", scope=\"default\"" })
+2026-12-05T17:41:21.935892Z  WARN codex_mcp_startup: MCP server unavailable server_name="notion" reason="authentication required; sign in to the MCP server"
+2026-12-05T17:41:21.943624Z ERROR rmcp::transport::worker: worker quit with fatal: Transport channel closed, when AuthRequired(AuthRequiredError { www_authenticate_header: "Bearer realm=\"OAuth\", resource_metadata=\"https://mcp.sentry.dev/.well-known/oauth-protected-resource/mcp\"" })
+2026-12-05T17:41:21.943708Z  WARN codex_mcp_startup: MCP server unavailable server_name="sentry" reason="authentication required; sign in to the MCP server"
+2026-12-05T17:41:22.093683Z ERROR rmcp::transport::worker: worker quit with fatal: Transport channel closed, when AuthRequired(AuthRequiredError { www_authenticate_header: "Bearer realm=\"OAuth\", resource_metadata=\"https://mcp.notion.com/.well-known/oauth-protected-resource/mcp\", scope=\"default\"" })
+2026-12-05T17:41:22.093763Z  WARN codex_mcp_startup: MCP server unavailable server_name="notion" reason="authentication required; sign in to the MCP server"
+2026-12-05T17:41:22.099054Z ERROR rmcp::transport::worker: worker quit with fatal: Transport channel closed, when AuthRequired(AuthRequiredError { www_authenticate_header: "Bearer realm=\"OAuth\", resource_metadata=\"https://mcp.sentry.dev/.well-known/oauth-protected-resource/mcp\"" })
+2026-12-05T17:41:22.099116Z  WARN codex_mcp_startup: MCP server unavailable server_name="sentry" reason="authentication required; sign in to the MCP server"
+2026-12-05T17:48:29.915208Z ERROR codex_core::tools::router: error=apply_patch verification failed: Failed to find expected lines in /Users/josh/repos/big-pile-of-zig/.work/wt/bpoz-199/apps/zxsh/src/check.zig:
+            if (self.ctx.kind == .pure and self.facts.table.desc(self.ctx.ret) != .result) {
+                const message = "a statement-position `Result[Unit]` propagates its failure, which requires a Result-returning context";
+                try self.err("check.try-context", message, e.span, message);
+                return;
+2026-12-05T18:15:39.613226Z ERROR rmcp::transport::worker: worker quit with fatal: Transport channel closed, when AuthRequired(AuthRequiredError { www_authenticate_header: "Bearer realm=\"OAuth\", resource_metadata=\"https://mcp.sentry.dev/.well-known/oauth-protected-resource/mcp\"" })
+2026-12-05T18:15:39.613299Z  WARN codex_mcp_startup: MCP server unavailable server_name="sentry" reason="authentication required; sign in to the MCP server"
+2026-12-05T18:15:39.625645Z ERROR rmcp::transport::worker: worker quit with fatal: Transport channel closed, when AuthRequired(AuthRequiredError { www_authenticate_header: "Bearer realm=\"OAuth\", resource_metadata=\"https://mcp.notion.com/.well-known/oauth-protected-resource/mcp\", scope=\"default\"" })
+2026-12-05T18:15:39.625687Z  WARN codex_mcp_startup: MCP server unavailable server_name="notion" reason="authentication required; sign in to the MCP server"
+2026-12-05T18:15:39.891887Z ERROR rmcp::transport::worker: worker quit with fatal: Transport channel closed, when AuthRequired(AuthRequiredError { www_authenticate_header: "Bearer realm=\"OAuth\", resource_metadata=\"https://mcp.notion.com/.well-known/oauth-protected-resource/mcp\", scope=\"default\"" })
+2026-12-05T18:15:39.892058Z  WARN codex_mcp_startup: MCP server unavailable server_name="notion" reason="authentication required; sign in to the MCP server"
+2026-12-05T18:15:39.900873Z ERROR rmcp::transport::worker: worker quit with fatal: Transport channel closed, when AuthRequired(AuthRequiredError { www_authenticate_header: "Bearer realm=\"OAuth\", resource_metadata=\"https://mcp.sentry.dev/.well-known/oauth-protected-resource/mcp\"" })
+2026-12-05T18:15:39.900995Z  WARN codex_mcp_startup: MCP server unavailable server_name="sentry" reason="authentication required; sign in to the MCP server"

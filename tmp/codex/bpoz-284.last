@@ -1,0 +1,96 @@
+BPOZ-284 lane report (branch campaign/bpoz-284, base 40b3190f, pushed)
+
+COMMITS
+- 03628b30 feat(zxsh): run test.skip inside a proc as XSH's test-skip error
+- 5f661cfd fix(zxsh): let a try block catch a range that cannot be allocated
+- aa073569 fix(zxsh): give started commands the script's SIGPIPE disposition
+
+WHAT CHANGED
+- All 37 files had a single refused shape: test.skip inside the helper procs of core/tests/support/requires.xsh (raw_filenames, linux_kernel, host_path), conditional, guard and computed messages included. Rust types test.skip as Result[Unit] and builds Err(kind "test-skip", message, default "test skipped"); xsht reports a test that ends in that error as skipped. zxsh now lowers test.skip in a proc to a result_fail tagged test-skip (check.zig builtin test_skip_result, ir.test_skip_failure, eval kind_label), and a test ending in that error is reported skipped with the message (captureFailure maps it to the existing skip stop; runTest also classifies it). A caller can catch it as an ordinary error, and outside a test it renders like Rust (err: test-skip: ..., exit 3). Bare test.skip() in a test body now reports "test skipped" (was an empty reason).
+- Once the files prepared, two tests differed and were fixed with paired cases first:
+  * test-split::test_split_round_robin_allocation_failure_is_an_applet_error: a range that cannot be allocated was fatal in zxsh; in Rust it is a catchable error (kind range, errno 12, "Cannot allocate memory (os error 12)"). The shape capacity failure is now captured as that recoverable error and its errno carried into the caught Result.
+  * test-seq::test_seq_ends_on_a_closed_pipe_unless_the_caller_ignored_sigpipe: after process.set_signal_action("PIPE","ignore") started commands must inherit SIG_IGN (Rust applies the script's SIGPIPE disposition to every child). The process library always reset SIGPIPE to the default; the three eval.zig spawn sites (command plans, the run/process launcher, run.stream) now pass sigpipe_ignored from the current disposition. The nested-test launcher (test.run_xsh path) is left unchanged.
+
+PAIRED CASES (apps/zxsh/parity/cases/bpoz284/, 7 selection rows, each proven against the Rust binary first)
+local/bpoz284-skip-proc, -skip-caught, -skip-test-default (xsht-test), -skip-script, -range-capacity-try, -range-capacity-repropagate, -sigpipe-child-disposition.
+
+PROOF (exit codes)
+- cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-284-build : exit 0
+- cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-284-build --summary all : exit 0, "Build Summary: 17/17 steps succeeded"
+- ./zig build check lint : exit 0, "check: static gate passed"
+- python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-284-build/bin/zxsh --diagnostics exact --case <the 7 ids> : exit 0, "7 of 7 case(s) matched; 0 differ, 0 invalid"
+- python3 -I scripts/zxsh-parity.py --native .work/bpoz-284-build/bin/zxsht --native-only <file>, one run per file, final binary: every file exit 0, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious, ratchet "0 lost".
+  Before (base 40b3190f): all 37 files refused at check by test.skip (1477 ids, 0 in passing.txt).
+  After: 1477 tests: 495 passed as recorded, 73 skipped as recorded (Rust's reason text), 909 unsupported, 0 differ.
+core/tests/test-bb-pidof.xsh: 2 tests; before: check refused (test.skip), 0 in passing.txt; after: 0 passed, 1 skipped, 1 unsupported, 0 differ
+core/tests/test-dd.xsh: 45 tests; before: check refused (test.skip), 0 in passing.txt; after: 1 passed, 7 skipped, 37 unsupported, 0 differ
+core/tests/test-dircolors.xsh: 12 tests; before: check refused (test.skip), 0 in passing.txt; after: 0 passed, 1 skipped, 11 unsupported, 0 differ
+core/tests/test-expr.xsh: 14 tests; before: check refused (test.skip), 0 in passing.txt; after: 0 passed, 1 skipped, 13 unsupported, 0 differ
+core/tests/test-gnu-dd.xsh: 14 tests; before: check refused (test.skip), 0 in passing.txt; after: 0 passed, 1 skipped, 13 unsupported, 0 differ
+core/tests/test-gnu-split.xsh: 14 tests; before: check refused (test.skip), 0 in passing.txt; after: 11 passed, 2 skipped, 1 unsupported, 0 differ
+core/tests/test-ln.xsh: 42 tests; before: check refused (test.skip), 0 in passing.txt; after: 0 passed, 2 skipped, 40 unsupported, 0 differ
+core/tests/test-nsenter.xsh: 9 tests; before: check refused (test.skip), 0 in passing.txt; after: 0 passed, 2 skipped, 7 unsupported, 0 differ
+core/tests/test-seq.xsh: 15 tests; before: check refused (test.skip), 0 in passing.txt; after: 13 passed, 2 skipped, 0 unsupported, 0 differ
+core/tests/test-split.xsh: 17 tests; before: check refused (test.skip), 0 in passing.txt; after: 14 passed, 3 skipped, 0 unsupported, 0 differ
+core/tests/test-uu-basenc.xsh: 37 tests; before: check refused (test.skip), 0 in passing.txt; after: 0 passed, 2 skipped, 35 unsupported, 0 differ
+core/tests/test-uu-comm.xsh: 44 tests; before: check refused (test.skip), 0 in passing.txt; after: 0 passed, 1 skipped, 43 unsupported, 0 differ
+core/tests/test-uu-cut.xsh: 77 tests; before: check refused (test.skip), 0 in passing.txt; after: 0 passed, 2 skipped, 75 unsupported, 0 differ
+core/tests/test-uu-dd-1.xsh: 69 tests; before: check refused (test.skip), 0 in passing.txt; after: 0 passed, 2 skipped, 67 unsupported, 0 differ
+core/tests/test-uu-env-1.xsh: 49 tests; before: check refused (test.skip), 0 in passing.txt; after: 0 passed, 1 skipped, 48 unsupported, 0 differ
+core/tests/test-uu-expand.xsh: 44 tests; before: check refused (test.skip), 0 in passing.txt; after: 43 passed, 1 skipped, 0 unsupported, 0 differ
+core/tests/test-uu-fmt.xsh: 32 tests; before: check refused (test.skip), 0 in passing.txt; after: 0 passed, 1 skipped, 31 unsupported, 0 differ
+core/tests/test-uu-fold-1.xsh: 80 tests; before: check refused (test.skip), 0 in passing.txt; after: 79 passed, 1 skipped, 0 unsupported, 0 differ
+core/tests/test-uu-join.xsh: 44 tests; before: check refused (test.skip), 0 in passing.txt; after: 0 passed, 2 skipped, 42 unsupported, 0 differ
+core/tests/test-uu-kill.xsh: 50 tests; before: check refused (test.skip), 0 in passing.txt; after: 0 passed, 8 skipped, 42 unsupported, 0 differ
+core/tests/test-uu-nl.xsh: 60 tests; before: check refused (test.skip), 0 in passing.txt; after: 0 passed, 1 skipped, 59 unsupported, 0 differ
+core/tests/test-uu-numfmt-2.xsh: 90 tests; before: check refused (test.skip), 0 in passing.txt; after: 0 passed, 1 skipped, 89 unsupported, 0 differ
+core/tests/test-uu-od.xsh: 76 tests; before: check refused (test.skip), 0 in passing.txt; after: 74 passed, 2 skipped, 0 unsupported, 0 differ
+core/tests/test-uu-paste.xsh: 26 tests; before: check refused (test.skip), 0 in passing.txt; after: 24 passed, 2 skipped, 0 unsupported, 0 differ
+core/tests/test-uu-printf-2.xsh: 65 tests; before: check refused (test.skip), 0 in passing.txt; after: 0 passed, 3 skipped, 62 unsupported, 0 differ
+core/tests/test-uu-readlink.xsh: 26 tests; before: check refused (test.skip), 0 in passing.txt; after: 25 passed, 1 skipped, 0 unsupported, 0 differ
+core/tests/test-uu-realpath.xsh: 31 tests; before: check refused (test.skip), 0 in passing.txt; after: 30 passed, 1 skipped, 0 unsupported, 0 differ
+core/tests/test-uu-shuf.xsh: 70 tests; before: check refused (test.skip), 0 in passing.txt; after: 0 passed, 2 skipped, 68 unsupported, 0 differ
+core/tests/test-uu-sleep.xsh: 40 tests; before: check refused (test.skip), 0 in passing.txt; after: 36 passed, 4 skipped, 0 unsupported, 0 differ
+core/tests/test-uu-sum.xsh: 13 tests; before: check refused (test.skip), 0 in passing.txt; after: 0 passed, 2 skipped, 11 unsupported, 0 differ
+core/tests/test-uu-tac.xsh: 31 tests; before: check refused (test.skip), 0 in passing.txt; after: 0 passed, 1 skipped, 30 unsupported, 0 differ
+core/tests/test-uu-timeout.xsh: 26 tests; before: check refused (test.skip), 0 in passing.txt; after: 25 passed, 1 skipped, 0 unsupported, 0 differ
+core/tests/test-uu-tr-1.xsh: 79 tests; before: check refused (test.skip), 0 in passing.txt; after: 78 passed, 1 skipped, 0 unsupported, 0 differ
+core/tests/test-uu-tsort.xsh: 25 tests; before: check refused (test.skip), 0 in passing.txt; after: 0 passed, 2 skipped, 23 unsupported, 0 differ
+core/tests/test-uu-unexpand.xsh: 43 tests; before: check refused (test.skip), 0 in passing.txt; after: 42 passed, 1 skipped, 0 unsupported, 0 differ
+core/tests/test-uu-uptime.xsh: 7 tests; before: check refused (test.skip), 0 in passing.txt; after: 0 passed, 3 skipped, 4 unsupported, 0 differ
+core/tests/test-uu-wc.xsh: 59 tests; before: check refused (test.skip), 0 in passing.txt; after: 0 passed, 2 skipped, 57 unsupported, 0 differ
+
+REMAINING REFUSALS (all nested-script constructs owned elsewhere; file (unsupported count): label owner)
+core/tests/test-bb-pidof.xsh (1 unsupported): `regex.compile` BPOZ-296; this type BPOZ-288; a value conditional with no completing branch BPOZ-289; `not in` on an inferred type BPOZ-266
+core/tests/test-dd.xsh (37): `bytes.repeat_prefix_count` BPOZ-295; `unix.fadvise`, `unix.set_fd_flags` BPOZ-293; `bytes.copy_file` with named arguments BPOZ-294/BPOZ-295
+core/tests/test-dircolors.xsh (11): `regex.compile` BPOZ-296
+core/tests/test-expr.xsh (13): this list pattern binding BPOZ-288; assignment whose target type could not be checked BPOZ-289
+core/tests/test-gnu-dd.xsh (13): same as test-dd (BPOZ-295, BPOZ-293, BPOZ-294)
+core/tests/test-gnu-split.xsh (1, test_gnu_split_fail_log): nested core/truncate.xsh refuses `Path.touch` ("this method") BPOZ-272
+core/tests/test-ln.xsh (40): this method BPOZ-288; `cli.tokens` BPOZ-299; `fs.tempfile` (unlisted; fs module, by scope BPOZ-294); ERR check.type-mismatch BPOZ-287
+core/tests/test-nsenter.xsh (7): `linux.run_in_namespaces` with named arguments (unlisted; by scope BPOZ-300); this match subject BPOZ-288
+core/tests/test-uu-basenc.xsh (35): this method BPOZ-288; `bytes.repeat_prefix_count` BPOZ-295; this compound assignment BPOZ-289
+core/tests/test-uu-comm.xsh (43): this method BPOZ-288
+core/tests/test-uu-cut.xsh (75): this method BPOZ-288
+core/tests/test-uu-dd-1.xsh (67): BPOZ-295, BPOZ-293, BPOZ-294 (as test-dd)
+core/tests/test-uu-env-1.xsh (48): `process.signals` (unlisted; by scope BPOZ-299); this compound assignment BPOZ-289; this `env` overlay BPOZ-186
+core/tests/test-uu-fmt.xsh (31): this method BPOZ-288
+core/tests/test-uu-join.xsh (42): this list pattern binding BPOZ-288; assignment whose target type could not be checked BPOZ-289
+core/tests/test-uu-kill.xsh (42): `process.signals` (by scope BPOZ-299); an inferred return type (by scope BPOZ-289); `process.group_id` BPOZ-299
+core/tests/test-uu-nl.xsh (59): `regex.compile` BPOZ-296
+core/tests/test-uu-numfmt-2.xsh (89): this regex pattern BPOZ-296; assignment whose target type could not be checked BPOZ-289
+core/tests/test-uu-printf-2.xsh (62): `io.write_stderr_bytes`, `system.format_long_double` with named arguments BPOZ-299; a value conditional with no completing branch BPOZ-289; this method BPOZ-288
+core/tests/test-uu-shuf.xsh (68): `not in` on an inferred type BPOZ-266
+core/tests/test-uu-sum.xsh (11): `hash.checksum_stdin`, `hash.checksum` BPOZ-297; a value conditional with no completing branch BPOZ-289; this match subject BPOZ-288
+core/tests/test-uu-tac.xsh (30): `regex.compile` BPOZ-296
+core/tests/test-uu-tsort.xsh (23): a var store involving an inferred type BPOZ-289
+core/tests/test-uu-uptime.xsh (4): this type BPOZ-288; `unix.read_utmp`, `unix.uptime_seconds`, `unix.load_average` BPOZ-293
+core/tests/test-uu-wc.xsh (57): `Regex.find`, `regex.compile` BPOZ-296; `tui.left_pad` (unlisted; by scope BPOZ-299); ERR check.type-mismatch (Error? vs Error in core/wc.xsh) BPOZ-287
+Counts per label are not separable per test (one test usually hits several labels); the per-file unsupported counts above are the runner's. "by scope" means no ticket names the label yet and the owner is inferred from the ticket's scope; the integrator should confirm or file it.
+
+LEFT OPEN / NOTES
+- passing.txt and frontier.tsv were not regenerated (integrator's job); the native runs show 495+73 new ratchet ids in these files.
+- The full paired selection, the sweep and the gate were not run (lane rules). Spot check: no passing.txt ids exist in the corpus files that call process.set_signal_action.
+- The last commit body says "Refs BPOZ-284" (written before the final re-run); by the evidence above the acceptance is met, so the integrator can close the ticket on merge.
+
+ACCEPTANCE: met

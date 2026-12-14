@@ -1,0 +1,48 @@
+BPOZ-251 lane report (branch campaign/bpoz-251, base aea76867, pushed to origin)
+
+COMMITS
+- 079209cc feat(zxsh): capture one run form with try run
+- 7f282020 feat(zxsh): test inferred error variants and payload types with is
+- 97c45a90 feat(zxsh): test records, lists, maps, sets and enums on Any with is
+- 0e2c856d fix(zxsh): parse literal payloads in Result match statements
+- a5bf6887 refactor(zxsh): bound the nominal search in type patterns
+All carry "Refs BPOZ-251" (ticket not fully met, see OPEN).
+
+WHAT CHANGED
+- try run.FORM (parser PrimaryForm::Try rule): parsed as a one-form recovery block. Also matches Rust's parse.expected-token for a written ? after it, check.try-result for Status forms (plain run and run.status, with or without --accept), and check.pure-run in a pure function. try run.stream is named zxsh.unsupported, because in Rust the stream escapes the capture and fails later. There is a refusal unit test for it.
+- X is Err(.Variant) and X is Err(.Variant {..}/{lit: v}): the error family comes from the value's error type. A missing variant, or an Error with no single family, gets check.inferred-variant with Rust's two notes.
+- X is Ok(_ is T) and X is Err(_ is T): desugared to an if-let over a type test. The type test now follows Rust's error-type rule (sema/check/pattern.rs) for every is: Error, or the value's own family, always holds and is folded to a constant in lowering. An unrelated family gets "error type pattern does not match value type". A non-error type gets "type patterns require a dynamic value". A named payload gets check.pattern-test-binding.
+- value is T on Any for records, Record, List, Map, Set and enums: lowered to the Any schema check (any_require), with failure read as false. The schema check now walks Set members; it used to compare only the kind. A type that holds a nominal record gets Rust's "cannot be tested on a value of type" check.pattern-type with its note.
+- Statement match with Ok(true)/Ok(false)/Ok(null) arms: these words no longer hit the reserved-word parse.expected-pattern. The constructor match parses them, as it already did in expression position.
+- Unit tests that used a now-supported construct as their refusal example were turned into tests of the behavior, and each refusal example was replaced with one of the same kind. "this `is` pattern" now uses `n is 3`; "a non-scalar type pattern" now uses `x is Result[Int]`.
+
+PAIRED CASES (apps/zxsh/parity/cases/bpoz251/, 15 rows in selection.tsv)
+try-run-forms, try-run-status, try-run-question, try-run-stream-question, try-run-pure, try-run-proc, is-inferred-error-variant, is-inferred-error-variant-diagnostics, is-error-payload-type, is-error-payload-type-diagnostics, is-any-schema, is-any-nominal-diagnostics, is-any-collections, match-ok-literal-statement, match-err-facet-statement. Each matched the Rust binary at 2c92eebef before it was committed.
+
+PROOF (final head a5bf6887)
+- python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-251-build/bin/zxsh --diagnostics exact --case local/bpoz251-<each of 15> -> exit 0, "zxsh-parity: 15 of 15 case(s) matched; 0 differ, 0 invalid"
+- (cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-251-build --summary all) -> exit 0, "Build Summary: 13/13 steps succeeded; 489/489 tests passed"
+- ./zig build check lint -> exit 0
+- standards select --base aea76867 -> exit 0 (zig, error-model selected and reviewed)
+- Regression sample (exploratory, not the gate). 60 existing cases with is/error patterns: 60/60 matched. 283 cases with match statements: 283/283. 345 cases with require or type tests: 344/345. The one difference was local/bpoz215-broken-pipe, which uses only an existing `is Err(_)`. Rerun alone it matched once and differed once, on a fifo 'copied' effect, so it is flaky under load.
+- Native runs (--native-only, each run alone): archive.xsh, runtime-type-contracts.xsh, net_redirects.xsh and test-curl.xsh exit 0, still rejected at check by other owners' constructs. test-wget.xsh exit 1: 21 tests, 20 unsupported, 1 differ. All 21 fail because the launched applet core/wget.xsh is refused at `export nominal`. Ratchet: "1206 ids in the baseline, 0 lost, 0 new".
+
+PER FILE: refusals at start -> at end (zxsht check from /Users/josh/.xsh-z2-2c92eebef). IDs matching: 0 before -> 0 after for all five. None were in passing.txt; frontier at base: test-curl 5, test-wget 5, net_redirects 3, runtime-type-contracts 2, archive 5 labels.
+- core/tests/test-curl.xsh: start `try` at 138:15. End: no try/is refusal. Next: NetError match patterns (http_transfer.xsh:66-77, NetError.Status {status} etc.), net.request/net.download (http_transfer.xsh:111,119,134,142), unresolved NetError (test-curl.xsh:206-219). Owner BPOZ-246 (net).
+- core/tests/test-wget.xsh: start `try` at 132:15. End: checks clean. Tests run but fail because applet core/wget.xsh is refused by core/lib/monotonic.xsh:11/13/16 `export nominal`. No ticket owns this; it needs one.
+- tests/xsh/stdlib/net_redirects.xsh: start `try` at 122:15. End: no try/is refusal (Err(is Timeout) match arms pass). Next: "this type" Result[NetResponse, Error] at 144:29, NetError match patterns at 153-167, net.request/net.download at 179-307. Owner BPOZ-246.
+- tests/xsh/runtime-type-contracts.xsh: start `try` at 93:17 and 100:17, "this `is` pattern" at 96:25. End, my scope (is patterns still refused): module-contract type tests `loaded is TypeContractModule` and 3 more at 123-126 ("a module type in this position"); `paths is EnvPathList` at 133:22 ("this type"). Others: List[UInt?] literal type-mismatch at 32 (unowned); `|>` at 68 (unowned); test.mock at 94 (BPOZ-247); dns.resolve_host at 95 (dns adapter); process_error.require(Str) at 102 (unowned); module.load type-mismatch at 121 (unowned).
+- tests/xsh/stdlib/archive.xsh: start: 37 "this `is` pattern" (31:58 ... 684:60). End: all is patterns pass. Next: splice at 156:27, run.stream --bytes at 531-685, `match` at 653:3 (BPOZ-252); archive.* calls behind them (archive adapter ticket).
+- Applets and libraries: core/curl.xsh, start parse.expected-pattern Ok(true) at 855:10; end only `export nominal` in lib/monotonic.xsh (unowned). core/wget.xsh: `export nominal` only. core/lib/http_transfer.xsh: NetError patterns and net.* (BPOZ-246). core/tests/support/http_tls.xsh and core/lib/gnu.xsh: check clean.
+
+RUST OBSERVATIONS (zxsh follows xsh script mode; possible defects to file in laputa-systems/xsh)
+- Under xsht test, `v is Record` is false for a record shaped exactly {blanks: Int, blobs: Map, code: Int, comments: Int}, and `entry is Map[Any]` is false for an fs.files entry. xsh script mode gives true for both. The cause is the runtime's dedicated Stats/entry representation (src/runtime/eval.rs lowered_stats_from_record_vec). runtime-type-contracts.xsh::test_runtime_optimized_record_checks_borrow_stats_fields and ..._filesystem_entry_... expect the xsht behavior, so zxsh will differ on them once the file runs. Not filed: the issue needs a bug-report pass.
+- Rust prints an anonymous record inside the nominal-test message as `Record` (List[Record]); zxsh prints its fields. This line is left out of the paired case.
+
+OPEN
+- is patterns still refused in runtime-type-contracts.xsh: module-contract types (123-126), EnvPathList (133). Stream/Result/optional type tests on Any (Stream is used in the nested run_xsh script). These need module-contract and EnvPathList type support, not only pattern syntax.
+- try run.stream: refused (not used by these files).
+- `Err(.Variant {field})` binding in an is test: still zxsh.unsupported "bindings in an error field test"; Rust gives check.pattern-test-binding.
+- `export nominal` (core/lib/monotonic.xsh) blocks the curl and wget applets and has no owner; it needs a ticket.
+
+ACCEPTANCE: not met

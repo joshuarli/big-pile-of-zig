@@ -1,0 +1,20 @@
+Merged `2b5658325d9014525daaec1b86f3a2a737ae6416` into lane tip `f874ed948f4abb2af80f5df1b2b1e3b9538645ba` and pushed merge commit `d89c1d6d27783f79049159bef71da5f3763e7284` to `origin/campaign/bpoz-183`. The merge preserves the Debug allocator policy, brief nested preparation refusals, and integration’s exact scope-tail assertions. Both ratchet files match the integration parent.
+
+### Re-verification
+
+- `(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-183-build)` exited 0.
+- `(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-183-build --summary all)` exited 0 with `479/479 tests passed`.
+- `./zig build check lint` and standards selection exited 0.
+- `scripts/zxsh-parity.py --self-test --native …` exited 0 with all **110 controls** passing, including the brief preparation-refusal control.
+- Targeted `--candidate … --case …` parity exited 0 with **172/172 matched**, zero divergent and zero invalid. It covered the original cases and the BPOZ-172, BPOZ-196, BPOZ-207 (`par-map-`), BPOZ-208, and BPOZ-211 prefixes.
+- `git push -u origin campaign/bpoz-183` exited 0. The local and tracking heads match.
+
+| `--native-only` file | Three runs, wall time | Loaded run, wall / CPU | Decisive result |
+|---|---:|---:|---|
+| `core/tests/test-tr.xsh` | 5.83–6.28 s | 5.78 / 4.91 s | 15/15 matched every run. Exit 1 reflects 15 new ratchet matches and zero losses. |
+| `core/tests/test-uniq.xsh` | 1.83–1.90 s | 1.85 / 1.25 s | Exit 0 with all ten cases classified as unsupported. |
+| `tests/xsh/diagnostic-rendering.xsh` | 1.30–1.40 s | 1.32 / 0.86 s | Exit 0 and 4/4 matched every run. |
+
+BPOZ-183 remains open. A direct `zxsht check core/uniq.xsh` exited 2 and confirmed four preparation gaps: `rest.lower()`, `bytes.repeat_prefix_count`, an inferred variable store, and a Result `if let` subject. Those gaps block `uniq` runtime qualification.
+
+ACCEPTANCE: not met

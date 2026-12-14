@@ -1,0 +1,34 @@
+All six BPOZ-214 failures now match Rust XSH `2c92eebef`. Pushed `4ec99ccb5f1f04e47f25c5abf7760879e75d0cf0` to `origin/campaign/bpoz-214`. The worktree is clean.
+
+**Proof commands**
+
+```sh
+export PATH="$HOME/.local/bin:$PATH" TMPDIR="$PWD/.work/tmp"
+export ZIG_LOCAL_CACHE_DIR=/Users/josh/repos/big-pile-of-zig/.zig-cache
+ref=/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh
+
+(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-214-build)
+(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-214-build --summary all)
+./zig build check lint
+
+case_args=()
+while IFS= read -r id; do case_args+=(--case "$id"); done < <(awk '$1 ~ /^local\/(bpoz214-|errdefer-|defer-(secondary|stored-failure|propagated-cleanup)$)/ {print $1}' apps/zxsh/parity/selection.tsv)
+python3 -I scripts/zxsh-parity.py --reference "$ref" --candidate .work/bpoz-214-build/bin/zxsh "${case_args[@]}"
+python3 -I scripts/zxsh-parity.py --reference "$ref" --native .work/bpoz-214-build/bin/zxsht --native-only tests/xsh/errdefer.xsh
+python3 -I scripts/zxsh-parity.py --reference "$ref" --self-test
+standards select --base 46a7e119
+git push -u origin campaign/bpoz-214
+```
+
+- Build and app tests exited `0`. `480/480 tests passed`.
+- Check and lint exited `0`. `check: static gate passed`.
+- Paired parity exited `0`. `20 of 20 case(s) matched; 0 differ, 0 invalid`.
+- Native parity exited `1` because the restricted ratchet found `0 lost, 15 new`. The file reported `15 passed as recorded`, `2 unsupported`, `0 differ`, and `0 spurious`. Rust `xsht` exited `0` with all 17 passing.
+- Runner controls exited `0`. `all 99 controls produced their expected verdicts`.
+- Standards selection and push exited `0`. Reviewed the diff against `error-model` and `zig`. Local and remote commit IDs agree.
+
+**Open work**
+
+The two existing unsupported tests cover the pure-function `defer` diagnostic under BPOZ-113 and `xsht fmt` under Z5 tooling. The separate BPOZ-185 probe still differs when ordinary cleanup fails during a successful nominal `Result` return. The integrator owns the full gate and ratchet update.
+
+ACCEPTANCE: met

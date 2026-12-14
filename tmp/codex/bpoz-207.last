@@ -1,0 +1,17 @@
+Merged `359be7c29d8248b21d264083d315b436a92ed393` into `campaign/bpoz-207` and pushed merge commit `94486f06810fe4f498752bcbcb7d513bdfabb2ed`. The remote tip is verified and the worktree is clean.
+
+The verifier records destinations for both glob literals and erased `Proc` calls. A focused runtime check confirmed that glob expansion reached through an erased `Proc` still triggers the `par-map` worker guard. `TODO.md` and both ratchet files match the integration parent.
+
+| Proof | Exit | Result |
+|---|---:|---|
+| zxsh and zxsht build | 0 | Both binaries built |
+| Paired parity against Rust `2c92eebef` | 0 each | BPOZ-207 10/10, BPOZ-208 `local/bpoz208*` 23/23 |
+| zxsh app tests | 0 | `478/478 tests passed` |
+| `./zig build check lint` | 0 | `check: static gate passed` |
+| Parity runner `--self-test` | 0 | All 93 controls produced their expected verdicts |
+| `--native-only tests/xsh/par-map-result.xsh` | 1 | 10 passed, 1 unsupported, 0 differences, 0 spurious, 0 lost |
+| `git push -u origin campaign/bpoz-207` | 0 | Remote tip confirmed |
+
+The sole open BPOZ-207 test remains `test_par_map_tracing_rejects_an_erased_write`, which requires `xsht trace`.
+
+ACCEPTANCE: not met

@@ -1,0 +1,50 @@
+{
+ "run": "20261204T010546Z-native-93481",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "e190e57e139475bc26dfc2058c3cfe42eb99573e",
+  "dirty": true
+ },
+ "target": "389b6ab570f1ac8dd39645d4c909af0413895908",
+ "case_set": "dff72d84fec6cdaedd7f7853f279f89d29d41d58f84fabd31f3708ec08653125 restricted to tests/xsh/stdlib/stage-result-contracts.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "bd667c0ddf9be32956800fb96b6463c6e806b40700f98a3a5e751435ce19001c",
+  "provenance": {
+   "revision": "389b6ab570f1ac8dd39645d4c909af0413895908",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/apps/zxsh/zig-out/bin/zxsht",
+  "sha256": "6b5691ac57bedbb3e560ec67ce34e74380b0d169b424e30a8c8132ede2875ec9"
+ },
+ "counts": {
+  "files": 1,
+  "tests": 9,
+  "passed": 5,
+  "skipped": 0,
+  "unsupported": 4,
+  "differ": 0,
+  "rejected": 0,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "ratchet": "new"
+ },
+ "cases": [
+  {
+   "id": "native/tests/xsh/stdlib/stage-result-contracts.xsh",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-04T01:05:47.238573+00:00"
+}

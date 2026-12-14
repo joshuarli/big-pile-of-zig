@@ -1,0 +1,33 @@
+The singleton-list reuse change is pushed on `campaign/bpoz-194` in commits `2e2c6cf8` and `748f8679`. It removes repeated temporary-list allocations while preserving copy-on-write behavior. The measured bottleneck was expensive **linear** allocation work, not a superlinear `bytes.concat`.
+
+CPU seconds below are single exploratory runs on a busy host. The concat column includes construction of its prebuilt repeated list.
+
+| Build | Elements | Comprehension before → after | List growth before → after | Concat before → after |
+|---|---:|---:|---:|---:|
+| Debug | 10,000 | 4.850 → 0.046 | 4.682 → 0.035 | 0.019 → 0.019 |
+| Debug | 100,000 | 50.737 → 0.174 | 49.208 → 0.147 | 0.023 → 0.024 |
+| Debug | 262,143 | 149.640 → 0.420 | 154.712 → 0.430 | 0.036 → 0.047 |
+| ReleaseSafe | 10,000 | 0.009 → 0.008 | 0.007 → 0.006 | 0.004 → 0.004 |
+| ReleaseSafe | 100,000 | 0.046 → 0.032 | 0.037 → 0.027 | 0.005 → 0.005 |
+| ReleaseSafe | 262,143 | 0.108 → 0.075 | 0.104 → 0.071 | 0.012 → 0.010 |
+
+Five interleaved Debug comprehension runs at 10,000 elements gave median CPU times of 5.574 s before and 0.040 s after; ranges were 5.047–6.098 s and 0.036–0.050 s. The absolute latency perf gate remains deferred because the host was busy.
+
+Proof commands, all exit 0 unless noted:
+
+- `cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-194-build` and `../../zig build -Doptimize=ReleaseSafe --prefix ../../.work/bpoz-194-rel`: both builds passed.
+- `cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-194-build --summary all`: **472/472 passed**. The new allocation-count test failed on the original implementation.
+- `python3.15 -I scripts/zxsh-parity.py --candidate .work/bpoz-194-build/bin/zxsh --case local/bpoz194-comprehension-bytes`: **1/1 matched** Rust XSH.
+- `python3.15 -I scripts/zxsh-parity.py --self-test`: **81 controls passed**.
+- `./zig build check lint`: passed.
+- `python3.15 -I scripts/zxsh-parity.py --native .work/bpoz-194-build/bin/zxsht --native-only core/tests/test-gnu-cut.xsh`: finished; **15 unsupported**, none passed or differed. Nested scripts hit pattern-guard and regex refusals owned by BPOZ-126.
+- `python3.15 /Users/josh/.local/bin/standards select --base e7b804c4`: selected Zig; the delegated-worker direct review was applied. The plain `standards` command failed because its Python lacked `tomllib`.
+
+The map builder’s separate per-row key search remains unoptimized; it needs its own measurement and design. Peak memory was not compared. The first commit’s body contains literal newline escapes, so its attribution trailer is malformed; it was preserved because amending was prohibited. The second commit has the requested trailer. The reference runner also reported a nonblocking kache daemon-handoff failure and fell back to local compilation; filing it was outside the permitted write scope.
+
+**Goal:** Resolve the BPOZ-194 builder slowdown.  
+**Done:** Implemented and pushed the verified list-storage reuse and allocation tests.  
+**Next:** Qualify absolute latency on a quiet host and investigate the separate map lookup pattern if in scope.  
+**Needs you:** Nothing.
+
+ACCEPTANCE: not met

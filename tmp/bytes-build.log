@@ -1,0 +1,99 @@
+install
++- install zxsh
+   +- compile exe zxsh debug native 4 errors
+src/eval.zig:3701:13: error: switch must handle all possibilities
+            switch (inst.op) {
+            ^~~~~~
+src/ir.zig:84:5: note: unhandled enumeration value: 'bytes_from_ints'
+    bytes_from_ints,
+    ^~~~~~~~~~~~~~~
+src/ir.zig:25:16: note: enum 'ir.Op' declared here
+pub const Op = enum(u8) {
+               ^~~~
+referenced by:
+    drive: src/eval.zig:3571:36
+    execute: src/eval.zig:2958:26
+    7 reference(s) hidden; use '-freference-trace=9' to see all references
+src/lower.zig:3951:17: error: switch must handle all possibilities
+                switch (self.facts.builtins[inner.id]) {
+                ^~~~~~
+src/check.zig:172:5: note: unhandled enumeration value: 'bytes_from_ints'
+    bytes_from_ints,
+    ^~~~~~~~~~~~~~~
+src/check.zig:149:21: note: enum 'check.Builtin' declared here
+pub const Builtin = enum {
+                    ^~~~
+src/verify.zig:590:5: error: switch must handle all possibilities
+    switch (inst.op) {
+    ^~~~~~
+src/ir.zig:84:5: note: unhandled enumeration value: 'bytes_from_ints'
+    bytes_from_ints,
+    ^~~~~~~~~~~~~~~
+src/ir.zig:25:16: note: enum 'ir.Op' declared here
+pub const Op = enum(u8) {
+               ^~~~
+src/verify.zig:1551:12: error: switch must handle all possibilities
+    return switch (inst.op) {
+           ^~~~~~
+src/ir.zig:84:5: note: unhandled enumeration value: 'bytes_from_ints'
+    bytes_from_ints,
+    ^~~~~~~~~~~~~~~
+src/ir.zig:25:16: note: enum 'ir.Op' declared here
+pub const Op = enum(u8) {
+               ^~~~
+error: 4 compilation errors
+failed command: /Users/josh/repos/big-pile-of-zig/.work/toolchain/darwin-arm64-de95c09fc7219f07bd263d99cd4090c29b95c9f141dede6426989949e6a9618d/bin/zig build-exe -Odebug --dep json --dep process --dep zio --dep sqlite --dep text -Mroot=src/main.zig -Odebug -Mjson=../../libs/json/src/root.zig -Odebug -Mprocess=../../libs/process/src/root.zig -Odebug --dep zio_build_options -Mzio=../../vendor/zio/src/zio.zig .zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/938ca85a65b90f1b33dc9387b34cd5f4/libsqlite3.a -Odebug -I .zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/7a14f0bde8daf1277d9b836ba5cf8b3e -Msqlite=../../libs/sqlite/src/root.zig -Odebug --dep build_options -Mtext=../../libs/text/src/root.zig -Mzio_build_options=.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/6024c9e743dab83768b8991ec1a5f8e2/options.zig -Mbuild_options=.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/0e00e6c511eacec4e860a34e086be564/options.zig -lc --cache-dir .zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f --global-cache-dir /Users/josh/.cache/zig/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f --build-root . --name zxsh --zig-lib-dir /Users/josh/repos/big-pile-of-zig/.work/toolchain/darwin-arm64-de95c09fc7219f07bd263d99cd4090c29b95c9f141dede6426989949e6a9618d/lib/zig/ --listen=-
+
+install
++- install zxsht
+   +- compile exe zxsht debug native 4 errors
+src/eval.zig:3701:13: error: switch must handle all possibilities
+            switch (inst.op) {
+            ^~~~~~
+src/ir.zig:84:5: note: unhandled enumeration value: 'bytes_from_ints'
+    bytes_from_ints,
+    ^~~~~~~~~~~~~~~
+src/ir.zig:25:16: note: enum 'ir.Op' declared here
+pub const Op = enum(u8) {
+               ^~~~
+referenced by:
+    drive: src/eval.zig:3571:36
+    executeTest: src/eval.zig:2979:27
+    12 reference(s) hidden; use '-freference-trace=14' to see all references
+src/lower.zig:3951:17: error: switch must handle all possibilities
+                switch (self.facts.builtins[inner.id]) {
+                ^~~~~~
+src/check.zig:172:5: note: unhandled enumeration value: 'bytes_from_ints'
+    bytes_from_ints,
+    ^~~~~~~~~~~~~~~
+src/check.zig:149:21: note: enum 'check.Builtin' declared here
+pub const Builtin = enum {
+                    ^~~~
+src/verify.zig:590:5: error: switch must handle all possibilities
+    switch (inst.op) {
+    ^~~~~~
+src/ir.zig:84:5: note: unhandled enumeration value: 'bytes_from_ints'
+    bytes_from_ints,
+    ^~~~~~~~~~~~~~~
+src/ir.zig:25:16: note: enum 'ir.Op' declared here
+pub const Op = enum(u8) {
+               ^~~~
+src/verify.zig:1551:12: error: switch must handle all possibilities
+    return switch (inst.op) {
+           ^~~~~~
+src/ir.zig:84:5: note: unhandled enumeration value: 'bytes_from_ints'
+    bytes_from_ints,
+    ^~~~~~~~~~~~~~~
+src/ir.zig:25:16: note: enum 'ir.Op' declared here
+pub const Op = enum(u8) {
+               ^~~~
+error: 4 compilation errors
+failed command: /Users/josh/repos/big-pile-of-zig/.work/toolchain/darwin-arm64-de95c09fc7219f07bd263d99cd4090c29b95c9f141dede6426989949e6a9618d/bin/zig build-exe -Odebug --dep json --dep process --dep zio --dep sqlite --dep text -Mroot=src/main_xsht.zig -Odebug -Mjson=../../libs/json/src/root.zig -Odebug -Mprocess=../../libs/process/src/root.zig -Odebug --dep zio_build_options -Mzio=../../vendor/zio/src/zio.zig .zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/938ca85a65b90f1b33dc9387b34cd5f4/libsqlite3.a -Odebug -I .zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/7a14f0bde8daf1277d9b836ba5cf8b3e -Msqlite=../../libs/sqlite/src/root.zig -Odebug --dep build_options -Mtext=../../libs/text/src/root.zig -Mzio_build_options=.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/6024c9e743dab83768b8991ec1a5f8e2/options.zig -Mbuild_options=.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/0e00e6c511eacec4e860a34e086be564/options.zig -lc --cache-dir .zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f --global-cache-dir /Users/josh/.cache/zig/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f --build-root . --name zxsht --zig-lib-dir /Users/josh/repos/big-pile-of-zig/.work/toolchain/darwin-arm64-de95c09fc7219f07bd263d99cd4090c29b95c9f141dede6426989949e6a9618d/lib/zig/ --listen=-
+
+Build Summary: 4/9 steps succeeded (2 failed)
+install transitive failure
++- install zxsh transitive failure
+|  +- compile exe zxsh debug native 4 errors
++- install zxsht transitive failure
+   +- compile exe zxsht debug native 4 errors
+

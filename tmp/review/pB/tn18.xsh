@@ -1,0 +1,2 @@
+let r = 1.0.format_number("f", precision: 1000000)
+if let Ok(v) = r { print $v } else { print "ERR" }

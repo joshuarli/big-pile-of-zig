@@ -1,0 +1,20 @@
+err[zxsh.unsupported]: a named spread in this call is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/fd.xsh:112:32
+      for entry in fs.walk(root, ...walk_options)? |> sort-by .path {
+                                 ^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: the `|>` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/fd.xsh:112:18
+      for entry in fs.walk(root, ...walk_options)? |> sort-by .path {
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a value conditional with no completing branch is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/fd.xsh:114:24
+        let comparable = if opts.ignore_case { name.lower() } else { name }
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a value conditional with no completing branch is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/fd.xsh:129:19
+        let shown = if opts.absolute { entry.path.resolve()?.display() } else { rel_text }
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)

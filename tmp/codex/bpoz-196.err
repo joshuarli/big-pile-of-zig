@@ -1,0 +1,20 @@
+2026-12-05T18:01:00.394299Z ERROR rmcp::transport::worker: worker quit with fatal: Transport channel closed, when AuthRequired(AuthRequiredError { www_authenticate_header: "Bearer realm=\"OAuth\", resource_metadata=\"https://mcp.notion.com/.well-known/oauth-protected-resource/mcp\", scope=\"default\"" })
+2026-12-05T18:01:00.394590Z  WARN codex_mcp_startup: MCP server unavailable server_name="notion" reason="authentication required; sign in to the MCP server"
+2026-12-05T18:01:00.741964Z ERROR rmcp::transport::worker: worker quit with fatal: Transport channel closed, when AuthRequired(AuthRequiredError { www_authenticate_header: "Bearer realm=\"OAuth\", resource_metadata=\"https://mcp.sentry.dev/.well-known/oauth-protected-resource/mcp\"" })
+2026-12-05T18:01:00.742049Z  WARN codex_mcp_startup: MCP server unavailable server_name="sentry" reason="authentication required; sign in to the MCP server"
+2026-12-05T18:01:00.942598Z ERROR rmcp::transport::worker: worker quit with fatal: Transport channel closed, when AuthRequired(AuthRequiredError { www_authenticate_header: "Bearer realm=\"OAuth\", resource_metadata=\"https://mcp.notion.com/.well-known/oauth-protected-resource/mcp\", scope=\"default\"" })
+2026-12-05T18:01:00.942679Z  WARN codex_mcp_startup: MCP server unavailable server_name="notion" reason="authentication required; sign in to the MCP server"
+2026-12-05T18:01:00.949272Z ERROR rmcp::transport::worker: worker quit with fatal: Transport channel closed, when AuthRequired(AuthRequiredError { www_authenticate_header: "Bearer realm=\"OAuth\", resource_metadata=\"https://mcp.sentry.dev/.well-known/oauth-protected-resource/mcp\"" })
+2026-12-05T18:01:00.949339Z  WARN codex_mcp_startup: MCP server unavailable server_name="sentry" reason="authentication required; sign in to the MCP server"
+2026-12-05T18:39:30.455357Z ERROR codex_core::tools::router: error=apply_patch verification failed: Failed to find expected lines in /Users/josh/repos/big-pile-of-zig/.work/wt/bpoz-196/apps/zxsh/src/parser.zig:
+                slot.* = self.tok.span;
+                self.advance();
+                _ = try self.expect(.pipe, "`|");
+2026-12-05T19:58:27.577281Z ERROR rmcp::transport::worker: worker quit with fatal: Transport channel closed, when AuthRequired(AuthRequiredError { www_authenticate_header: "Bearer realm=\"OAuth\", resource_metadata=\"https://mcp.notion.com/.well-known/oauth-protected-resource/mcp\", scope=\"default\"" })
+2026-12-05T19:58:27.577979Z  WARN codex_mcp_startup: MCP server unavailable server_name="notion" reason="authentication required; sign in to the MCP server"
+2026-12-05T19:58:27.610810Z ERROR rmcp::transport::worker: worker quit with fatal: Transport channel closed, when AuthRequired(AuthRequiredError { www_authenticate_header: "Bearer realm=\"OAuth\", resource_metadata=\"https://mcp.sentry.dev/.well-known/oauth-protected-resource/mcp\"" })
+2026-12-05T19:58:27.610904Z  WARN codex_mcp_startup: MCP server unavailable server_name="sentry" reason="authentication required; sign in to the MCP server"
+2026-12-05T19:58:28.157212Z ERROR rmcp::transport::worker: worker quit with fatal: Transport channel closed, when AuthRequired(AuthRequiredError { www_authenticate_header: "Bearer realm=\"OAuth\", resource_metadata=\"https://mcp.sentry.dev/.well-known/oauth-protected-resource/mcp\"" })
+2026-12-05T19:58:28.157436Z  WARN codex_mcp_startup: MCP server unavailable server_name="sentry" reason="authentication required; sign in to the MCP server"
+2026-12-05T19:58:28.174727Z ERROR rmcp::transport::worker: worker quit with fatal: Transport channel closed, when AuthRequired(AuthRequiredError { www_authenticate_header: "Bearer realm=\"OAuth\", resource_metadata=\"https://mcp.notion.com/.well-known/oauth-protected-resource/mcp\", scope=\"default\"" })
+2026-12-05T19:58:28.174798Z  WARN codex_mcp_startup: MCP server unavailable server_name="notion" reason="authentication required; sign in to the MCP server"

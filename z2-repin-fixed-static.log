@@ -1,0 +1,58 @@
+check: static gate passed
+package	tier	module	dependencies
+aho-corasick	library	aho-corasick	testingx
+archive	library	archive	testingx
+bencode	library	bencode	stdx,testingx
+cli	library	cli	testingx
+compress	library	compress	fastmem,testingx
+cpio	library	cpio	testingx
+csv	library	csv	
+datetime	library	datetime	
+dirs	library	dirs	
+digest	library	digest	
+encoding	library	encoding	testingx,utf
+extract	library	extract	archive,compress,rootfs,shakedown,zio
+fastmem	library	fastmem	
+fuzz	tool	-	compress
+grpc	library	grpc	http,protobuf,compress,tls,testingx,stdx,zio
+html	library	html	testingx
+http	library	http	testingx,tls,cli,stdx,quic?
+image	library	image	testingx,compress
+ini	library	ini	
+json	library	json	testingx
+json5	library	json5	testingx
+metrics	library	metrics	testingx
+net	library	net	zio,testingx
+patch	library	patch	rootfs
+pg	library	pg	testingx,stdx
+posix-regex	library	posix-regex	testingx
+process	library	process	zio,testingx
+protobuf	library	protobuf	testingx,stdx
+quic	library	quic-io	tls
+rootfs	library	rootfs	shakedown,zio
+sqlite	library	sqlite	sqlite3
+shakedown	library	shakedown	zio
+sigv4	library	sigv4	testingx
+regex	library	regex	testingx
+ssh	library	ssh	testingx
+stdx	library	stdx	testingx
+sys	library	sys	testingx
+testingx	library	testingx	
+text	library	text	ucd,testingx
+tls	library	tls	stdx,testingx
+toml	library	toml	stdx,testingx
+tracy	library	tracy	testingx
+trust	library	trust	tls
+uring	library	uring	testingx
+utf	library	utf	testingx
+walk	library	walk	rootfs,zio
+websocket	library	websocket	http,stdx,testingx
+yaml	library	yaml	
+ziglint	tool	-	
+zigdoc	tool	-	ziglint
+zxsh	app	-	json,process,sqlite,text,zio
+docgen	tool	docgen	cli,stdx,testingx
+zio	support_vendor	zio	-
+sqlite3	support_vendor	-	-
+ucd	support_vendor	-	-
+status: 0

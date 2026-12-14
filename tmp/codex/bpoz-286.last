@@ -1,0 +1,74 @@
+BPOZ-286 lane report (branch campaign/bpoz-286, base 53137958, pushed head 1dad87ff)
+
+Commits
+- db90be22 feat(zxsh): run stage pipelines and count over host stream inputs
+- 488d912a feat(zxsh): accept operand-led item stages and fallible host stream inputs
+- 6dc69909 feat(zxsh): apply suffixes after take and qualified value-call stages
+- 2c06f5a8 feat(zxsh): run par-map with if-let, operand-led keys and keyed host streams
+- e00f07e9 feat(zxsh): add the enumerate stage and host stream shape inputs
+- 5ed62afc Merge main into campaign/bpoz-286 (made by the coordinator; it did not build)
+- b4301a92 fix(zxsh): keep one enumerate stage after merging main
+- 1dad87ff feat(zxsh): accept text.lines and json.lines stages without parentheses
+All bodies end "Refs BPOZ-286".
+
+Reconciliation (b4301a92)
+- The merge left lower.zig with two enumerateShape functions: the first was a splice of this branch's head and the tail of zipShape, and zipShape itself was gone. parser.zig had two enumerate branches in parseShapeStage.
+- I kept BPOZ-288's implementation (be6c898f), which is main's. Its parser accepts enumerate with or without parens, followed by a postfix. Its checker types List[{index: Int, value: T}] and reports check.stream-input. Its lowering collects a stream source before numbering it, which matches Rust's eager order of effects.
+- Host stream sources reach it through this branch's shapeInput/openHostStream, so it is correct for lists, named streams, host streams and the for-index form.
+- I deleted this branch's duplicate parser branch and lowering, and restored zipShape from main.
+- ast, check, eval and verify had no duplicates. After the fix, git diff main -- apps/zxsh/src shows only this lane's non-enumerate hunks.
+
+Proof (at 1dad87ff unless stated)
+- App tests: cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-286-build --summary all -> exit 0, "17/17 steps succeeded; 535/535 tests passed".
+- ./zig build check lint -> exit 0.
+- Paired cases (b4301a92): python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-286-build/bin/zxsh --diagnostics exact, with --case for every local/bpoz286*, bpoz288*, bpoz294*, bpoz296*, bpoz300* and bpoz302* row -> exit 0, "137 of 137 case(s) matched; 0 differ, 0 invalid".
+- Paired cases (1dad87ff), the new buffer-adapter-bare, -bare-mismatch and -bare-invalid cases -> "3 of 3 case(s) matched".
+- Native runs: python3 -I scripts/zxsh-parity.py --native .work/bpoz-286-build/bin/zxsht --native-only <file>. Every run had 0 differ, 0 in rejected files, 0 spurious and 0 lost. Results are after the change (at base, these files were refused under this ticket's labels):
+  - core/tests/test-bb-tar: 16 passed, 3 unsupported
+  - test-csplit: 3 skipped, 9 unsupported
+  - test-gnu-csplit: 1 skipped, 3 unsupported
+  - test-gnu-pr: 1/1 passed
+  - test-pr: 25/25 passed
+  - test-sys-block: 6 unsupported
+  - test-sys-usb: 7 unsupported
+  - test-tree: 2/2 passed
+  - test-uu-csplit-2: 2 skipped, 21 unsupported
+  - test-uu-pr: 74/74 passed
+  - test-uu-stdbuf: 7/7 passed
+  - showcase test-ecount: 2/2 passed
+  - showcase test-file-audit: 1 skipped, 1 unsupported
+  - showcase test-hosts-ping: 1/1 passed
+  - tests/xsh/basic: 15 passed, 1 skipped, 2 unsupported
+  - checker-control-flow: 1 passed, 7 unsupported (at 1dad87ff; it now checks clean)
+  - run-cpumax: 1 skipped, 1 unsupported
+  - stage-list-stream-parity: 6 unsupported
+  - stdlib/fs: 27 unsupported
+  - tempdir-scopes: 4 passed, 2 unsupported
+  - for-index: 10 unsupported. It is refused only by "`range`" at 43:21 (another owner).
+  - lowering-coverage: 11 passed, 3 unsupported
+  These native counts were taken at b4301a92. I re-ran checker-control-flow and stage-list-stream-parity at 1dad87ff.
+
+Remaining refusals carrying this ticket's labels
+- tests/xsh/stage-list-stream-parity.xsh 218:30 and 219:47: "the `|>` operator" for batch(...options), where options is a local record.
+  - parseBatchOptions only expands a spread of a record literal.
+  - A spread of a name needs the record's field types, so the expansion has to happen in the checker or lowering.
+  - Not done in this budget. 2 sites, 1 file.
+- Resolved in 1dad87ff: Str |> text.lines and Str |> json.lines (stage-list 25:31 and 26:46), and json.lines as a for iterable (checker-control-flow:708).
+
+Other-owner refusals in consumer files
+- test-bb-tar and showcase/file-audit: "this method".
+- fs.xsh: fs host labels, "this method", "iterating a fallible iterable value", "this stage before pipeline first".
+- test-sys-usb: inference / FsRoot / bytes.unpack_le labels.
+- for-index: "`range`".
+
+New frontier gaps exposed once |> lifted (follow-on errors after other refusals, not differences)
+- fs.xsh: check.local-inference, check.field-access.
+- test-sys-block: check.type-mismatch, check.local-inference.
+
+Known differences noted, not fixed (none in consumer tests)
+- (xs |> <shape stage>).len(): Rust reports redundant-parens; zxsh does not.
+- A multi-line .len() continuation after a take stage.
+- |> map -. is still refused.
+- json.stream on invalid JSON: Rust says "unexpected character", zxsh says "invalid JSON syntax". This happens with or without parens; it is a codec message difference.
+
+ACCEPTANCE: not met

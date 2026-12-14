@@ -1,0 +1,1 @@
+printf 'precious\n' > log

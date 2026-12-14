@@ -1,0 +1,46 @@
+{
+ "run": "20261205T070557Z-selection-26058",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "f37ac42f08365ea2d2c633869fb2aed49e1a5a9c",
+  "dirty": true
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "2b490542c60dfd02d2a0d2b6ad3b04d03f764bae7d19dfa9b0eda5b4d40564aa restricted to local/json-decode,local/json-decode-syntax",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/z2-json-decode-build/bin/zxsh",
+  "sha256": "79b035b900bc107583f4ac22e6d943cb6723ba5587ee63664dba6b30dd3d3f68"
+ },
+ "counts": {
+  "match": 2,
+  "differ": 0,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/json-decode",
+   "verdict": "match"
+  },
+  {
+   "id": "local/json-decode-syntax",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-05T07:05:58.557100+00:00"
+}

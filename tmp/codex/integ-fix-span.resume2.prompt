@@ -1,0 +1,14 @@
+Coordinator follow-up: your fix is merged into the integration head (branch main locally, ab3a9381; the merge kept your resultFailureCallSpan and crossedFailureCall and uses BPOZ-178's predicate `!view.observesFailure(f.ret)` in crossedFailureCall). First bring your branch up to it: `git merge --ff-only main` (resolve the hash with `git rev-parse main`). Rebuild. The whole paired selection on that head is 2957 of 2959; the two failures and one more divergence are yours to fix:
+
+1. local/bpoz173-command-argv-timeout-uncaught and local/bpoz173-command-argv-redirection-uncaught: `print (process.run(slow)?.exit_code()?)` — Rust says `at …:2:8-2:25`, zxsh now says 2:8-2:26. Cause I established with probes: in Rust, for `x?.method()` (a `?` immediately followed by `.name(`) the traceback origin is the operand's span, without the `?`; for a plain `x?` it is the whole `x?` (e.g. `let r = env.get("NOPE_ZZ")` then `print (r?)` gives 2:8-2:10, but `print (r?.trim())` gives 2:8-2:9 in Rust and 2:8-2:10 in zxsh). Before your change failureValue set origin at creation, which hid this for process.run; the parser builds the try at apps/zxsh/src/parser.zig near line 3651 with span e.span.join(mark). Find in the Rust source why (src/syntax/parser/expr.rs postfix handling) and match it, including what Rust underlines in check diagnostics for that form (do not regress those: `let x = 1` / `print (x?.abs())` underlines the whole `x?.abs()` in Rust with check.null-safe-field, which zxsh refuses as unsupported today; a refusal is fine, a wrong accepted span is not).
+
+2. This script:
+proc f() -> Int {
+  let r = env.get("NOPE_ZZ")
+  print (r?.trim())
+  return 1
+}
+print (f())
+Rust's err[runtime.error] header points at m.xsh:2:11 (the `env.get("NOPE_ZZ")` call, the payload's location); zxsh points at 6:8 (the call of f). You changed env.get's failures to carry no payload span. Establish with the Rust binary which producers' errors carry a payload location (probe every failureValue caller class you changed to null, and the callers added on main since your base by BPOZ-173, 119 and 181: process.run/command_argv failures, run.stream, host calls) and make each match; add paired cases under your error-call-span prefix for each class.
+
+Rules as before: targeted checks only (your cases, local/bpoz173-*, local/bpoz179-*, local/bpoz119-*, local/bpoz181-*, app tests, ./zig build check lint), no full gate, no ratchet files. Commit and push on your branch. Final report with commit ids, proof lines and ACCEPTANCE.

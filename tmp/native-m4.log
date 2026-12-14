@@ -1,0 +1,72 @@
+zxsh-parity: cannot open /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/run.83rxiz6k/core__tests__test-gnu-du.xsh/work/tmp/xsh-test-87990-1797045687366190000-14-test_gnu_du_long_from_unreadable_log/uu-1/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx for removal: [Errno 63] File name too long: '/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/run.83rxiz6k/core__tests__test-gnu-du.xsh/work/tmp/xsh-test-87990-1797045687366190000-14-test_gnu_du_long_from_unreadable_log/uu-1/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+zxsh-parity: cannot open /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/run.83rxiz6k/core__tests__test-gnu-rm.xsh/work/tmp/xsh-test-96396-1797046416141821000-7-test_gnu_rm_deep_2_log/uu-1/x/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx for removal: [Errno 63] File name too long: '/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/run.83rxiz6k/core__tests__test-gnu-rm.xsh/work/tmp/xsh-test-96396-1797046416141821000-7-test_gnu_rm_deep_2_log/uu-1/x/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+zxsh-parity: cannot open /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/run.83rxiz6k/core__tests__test-rm.xsh/work/tmp/xsh-test-1763-1797046595744014000-15-test_rm_recursive_removes_hierarchy_deeper_than_path_max/rm-deep-1/deep/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a for removal: [Errno 63] File name too long: '/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/run.83rxiz6k/core__tests__test-rm.xsh/work/tmp/xsh-test-1763-1797046595744014000-15-test_rm_recursive_removes_hierarchy_deeper_than_path_max/rm-deep-1/deep/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a'
+zxsh-parity: fixture tools: python3 /Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15 (Python 3.15.1); python3.15 /Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15 (Python 3.15.1); openssl /opt/homebrew/Cellar/openssl@4/4.1.0/bin/openssl (OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026))
+FAIL core/tests/test-bb-ln.xsh
+  core/tests/test-bb-ln.xsh::test_bb_ln_ln_force_creates_hard_links_f00350b3: differ
+  core/tests/test-bb-ln.xsh::test_bb_ln_ln_force_creates_soft_links_5fef09ec: differ
+FAIL core/tests/test-cp.xsh
+  core/tests/test-cp.xsh::test_cp_no_preserve_mode_new_directory_keeps_inherited_setgid: differ
+  core/tests/test-cp.xsh::test_cp_parents_preserves_existing_parent_modes: differ
+  core/tests/test-cp.xsh::test_cp_parents_preserves_new_parent_modes: differ
+FAIL core/tests/test-cpio.xsh
+  core/tests/test-cpio.xsh::test_cpio_absolute_names_and_no_absolute_filenames: differ
+  core/tests/test-cpio.xsh::test_cpio_append_adds_to_an_archive: differ
+  core/tests/test-cpio.xsh::test_cpio_checks_crc_checksums: differ
+  core/tests/test-cpio.xsh::test_cpio_creates_archives_byte_identical_to_gnu: differ
+  core/tests/test-cpio.xsh::test_cpio_creates_block_padded_archives_and_counts_blocks: differ
+  core/tests/test-cpio.xsh::test_cpio_default_format_is_binary_and_c_means_odc: differ
+  core/tests/test-cpio.xsh::test_cpio_deferred_hard_links_in_newc: differ
+  core/tests/test-cpio.xsh::test_cpio_directories_keep_modes_and_times: differ
+  core/tests/test-cpio.xsh::test_cpio_extraction_policies: differ
+  core/tests/test-cpio.xsh::test_cpio_extracts_gnu_archives_of_every_format: differ
+  core/tests/test-cpio.xsh::test_cpio_lists_gnu_archives_of_every_format: differ
+  core/tests/test-cpio.xsh::test_cpio_name_lists_ignore_blank_lines_and_report_missing_files: differ
+  core/tests/test-cpio.xsh::test_cpio_owner_option_and_header_truncation_warnings: differ
+  core/tests/test-cpio.xsh::test_cpio_pass_through_copies_tree_and_keeps_links: differ
+  core/tests/test-cpio.xsh::test_cpio_patterns_select_and_exclude_names: differ
+  core/tests/test-cpio.xsh::test_cpio_reads_reversed_byte_order_binary_archives: differ
+  core/tests/test-cpio.xsh::test_cpio_rename_batch_file_renames_or_skips_members: differ
+  core/tests/test-cpio.xsh::test_cpio_reports_bad_archives: differ
+  core/tests/test-cpio.xsh::test_cpio_round_trips_through_every_format: differ
+  core/tests/test-cpio.xsh::test_cpio_sparse_extraction_and_symlink_targets: differ
+  core/tests/test-cpio.xsh::test_cpio_to_stdout_and_swapped_data: differ
+  core/tests/test-cpio.xsh::test_cpio_unsupported_features_fail_explicitly: differ
+  core/tests/test-cpio.xsh::test_cpio_usage_errors_and_exit_statuses: differ
+  core/tests/test-cpio.xsh::test_cpio_verbose_names_directory_and_archive_files: differ
+zxsh-parity: core/tests/test-gnu-od.xsh: slow in the reference (246.20s); candidate 247.34s, scaled limit 738.61s
+FAIL core/tests/test-grep.xsh
+  core/tests/test-grep.xsh::test_grep_differential_operand_names_and_filters: differ
+  core/tests/test-grep.xsh::test_grep_differential_operands_stdin_and_exit_status: differ
+  core/tests/test-grep.xsh::test_grep_differential_option_parsing_and_diagnostics: differ
+  core/tests/test-grep.xsh::test_grep_differential_recursion_and_file_filters: differ
+zxsh-parity: core/tests/test-sed.xsh::sed_table_permission_cases: recorded as failed; the reference run of the same staged file: passed; scored passed
+zxsh-parity: core/tests/test-sed.xsh::sed_table_slice_09: recorded as failed; the reference run of the same staged file: passed; scored passed
+zxsh-parity: core/tests/test-sed.xsh::sed_table_slice_10: recorded as failed; the reference run of the same staged file: passed; scored passed
+zxsh-parity: core/tests/test-sed.xsh::sed_table_slice_11: recorded as failed; the reference run of the same staged file: passed; scored passed
+FAIL core/tests/test-split.xsh
+  core/tests/test-split.xsh::test_split_filter_round_robin_stops_when_filters_exit: differ
+FAIL core/tests/test-uu-ln.xsh
+  core/tests/test-uu-ln.xsh::test_uu_ln_force_ln_existing_hard_link_entry: differ
+  core/tests/test-uu-ln.xsh::test_uu_ln_force_replace_hard_link_in_symlinked_directory: differ
+  core/tests/test-uu-ln.xsh::test_uu_ln_force_replace_in_symlinked_directory: differ
+  core/tests/test-uu-ln.xsh::test_uu_ln_force_replace_never_leaves_the_destination_name_free: differ
+  core/tests/test-uu-ln.xsh::test_uu_ln_force_replace_same_inode_leaves_no_temp_file: differ
+  core/tests/test-uu-ln.xsh::test_uu_ln_relative_dst_already_symlink: differ
+  core/tests/test-uu-ln.xsh::test_uu_ln_symlink_interactive: differ
+  core/tests/test-uu-ln.xsh::test_uu_ln_symlink_interactive_overrides_force: differ
+  core/tests/test-uu-ln.xsh::test_uu_ln_symlink_no_deref_dir: differ
+  core/tests/test-uu-ln.xsh::test_uu_ln_symlink_no_deref_file: differ
+  core/tests/test-uu-ln.xsh::test_uu_ln_symlink_no_deref_file_in_destination_dir: differ
+  core/tests/test-uu-ln.xsh::test_uu_ln_symlink_overwrite_force: differ
+  core/tests/test-uu-ln.xsh::test_uu_ln_symlink_overwrite_force_overrides_interactive: differ
+zxsh-parity: native tests at 2c92eebef38921a7177569b86d12e3c5a4bd7936, against recorded macOS outcomes: 15877 tests in 1072 files: 6659 passed as recorded, 587 skipped as recorded, 8584 unsupported, 47 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+zxsh-parity: nested reference runs: 8.73s wall time
+zxsh-parity: native files slow in the reference: 1 (core/tests/test-gnu-od.xsh)
+zxsh-parity: ratchet: 1206 ids in the baseline, 0 lost, 6040 new
+zxsh-parity: Z2 closing set: 867 of 867 tests and 130 of 130 files match
+zxsh-parity: Z3 closing set: 304 of 304 tests and 30 of 30 files match
+zxsh-parity: Z4 closing set: 161 of 161 tests and 14 of 14 files match
+zxsh-parity: Z5 closing set: 5864 of 14362 tests and 316 of 895 files match
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261212T031805Z-native-79866.json
+exit=1

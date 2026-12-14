@@ -1,0 +1,70 @@
+{
+ "run": "20261205T082235Z-selection-74619",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "f37ac42f08365ea2d2c633869fb2aed49e1a5a9c",
+  "dirty": true
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "31b9a8d80d01f0b9c54b4df9f8c94cdfe3bce39c1ca9c6a699d3aff3cbee0921 restricted to local/fs-result-exists-try,local/fs-result-fatal-outside-result,local/fs-result-mkdir-fatal,local/fs-result-mkdir-statement,local/fs-result-mkdir-try,local/fs-result-read-bytes-lines-try,local/fs-result-read-text-try,local/fs-result-write-try",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/z2-fs-result-build/bin/zxsh",
+  "sha256": "d5181d38a6031212899ac0be29f9ee75ce1ecf3abc5e5aee907e7dec63a0ceef"
+ },
+ "counts": {
+  "match": 8,
+  "differ": 0,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/fs-result-mkdir-try",
+   "verdict": "match"
+  },
+  {
+   "id": "local/fs-result-mkdir-statement",
+   "verdict": "match"
+  },
+  {
+   "id": "local/fs-result-read-text-try",
+   "verdict": "match"
+  },
+  {
+   "id": "local/fs-result-read-bytes-lines-try",
+   "verdict": "match"
+  },
+  {
+   "id": "local/fs-result-exists-try",
+   "verdict": "match"
+  },
+  {
+   "id": "local/fs-result-write-try",
+   "verdict": "match"
+  },
+  {
+   "id": "local/fs-result-fatal-outside-result",
+   "verdict": "match"
+  },
+  {
+   "id": "local/fs-result-mkdir-fatal",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-05T08:22:37.040927+00:00"
+}

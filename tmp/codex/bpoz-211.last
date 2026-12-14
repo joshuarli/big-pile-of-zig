@@ -1,0 +1,28 @@
+Merged `359be7c29d8248b21d264083d315b436a92ed393` in `a3a9cace7659452f1489e6bc85da4f1b634c9e8f` and pushed `campaign/bpoz-211`. The resolution preserves BPOZ-211’s enum `if let` expressions and BPOZ-171’s nested `else if` branches. The worktree is clean, HEAD matches the remote branch, and both ratchet files match the integration commit.
+
+**Proof**
+
+`$ref` below is `/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh`. `$case_flags` contains one `--case` per matching row in `selection.tsv`: 95 BPOZ-171, 60 BPOZ-196, 23 BPOZ-208, seven BPOZ-211, and `local/bpoz172-tail-env-empty-value`.
+
+| Command | Exit | Decisive result |
+|---|---:|---|
+| `git merge 359be7c29d8248b21d264083d315b436a92ed393` | 1 | One conflict in `parser.zig`, resolved and committed as `a3a9cace`. |
+| `(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-211-build)` | 0 | Built `zxsh` and `zxsht`. |
+| `python3 -I scripts/zxsh-parity.py --reference "$ref" --candidate .work/bpoz-211-build/bin/zxsh "${case_flags[@]}"` | 0 | `186 of 186 case(s) matched; 0 differ, 0 invalid` |
+| `(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-211-build --summary all)` | 0 | `10/10 steps succeeded; 478/478 tests passed` |
+| `./zig build check lint` | 0 | Check and lint completed. |
+| `python3 -I scripts/zxsh-parity.py --reference "$ref" --self-test --native .work/bpoz-211-build/bin/zxsht` | 0 | `all 110 controls produced their expected verdicts` |
+| `git push -u origin campaign/bpoz-211` | 0 | `18476a3c..a3a9cace  campaign/bpoz-211 -> campaign/bpoz-211` |
+
+Ran `python3 -I scripts/zxsh-parity.py --reference "$ref" --native .work/bpoz-211-build/bin/zxsht --native-only "$file"` separately for each file. All four reported zero differences, rejections, and lost ratchet IDs.
+
+| `$file` | Exit | Result and remaining work |
+|---|---:|---|
+| `showcase/tests/test-jq.xsh` | 0 | All 15 unsupported. Grouped command parsing and refusal reporting were fixed in `20db8098`, `c92a3f8c`, and `0ad17753`. Recursive types, `regex.compile`, and `io.stdin_text` remain open. |
+| `showcase/tests/test-release-pack.xsh` | 0 | All four unsupported. `0dab93d3` fixed `Path.parent`. BPOZ-174 owns deferred method expressions at `showcase/release-pack.xsh:57`. Filesystem, JSON, and archive adapters remain open. |
+| `showcase/tests/test-wait-for.xsh` | 0 | All three unsupported, including `test_wait_for_total_timeout_caps_long_poll_interval`. `644b61c1` fixed refusal recording and `fc07b545` added `time.millis`. `net.request` remains open. |
+| `dev/tests/test-repository-contracts.xsh` | 1 | All five passed after the fixture staging fix in `110ceeca`. The runner reported `0 lost, 5 new` ratchet IDs, which accounts for exit 1. |
+
+The merge and requested re-verification are complete. BPOZ-211 remains open with 22 unsupported showcase tests, including gaps without a confirmed ticket owner.
+
+ACCEPTANCE: not met

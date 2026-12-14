@@ -1,0 +1,11 @@
+chore(todo): close BPOZ-300 on the integrated z5-linux lane
+
+Closes BPOZ-300. The linux module and test.linux_fake labels have left
+the regenerated frontier (36 files carried them at the lane's base; none
+do now). The umbrella gate on 08e0ae0a passed: the native run matched
+all 15,877 recorded outcomes (7,250 passed and 813 skipped as recorded,
+0 differ, rejected, missing, extra or spurious, ratchet held), all 191
+controls passed, the 5,264-case selection matched, and the sweep found
+0 divergent and 0 invalid.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

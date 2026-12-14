@@ -1,0 +1,50 @@
+BPOZ-237 lane report: multi-worker par-map Result propagation, external effects and nested workers
+
+Branch: campaign/bpoz-237 (base a736a801), pushed to origin.
+Commits:
+- a4451e39 feat(zxsh): propagate typed Results out of multi-worker par-map callbacks
+- 6f1f9563 fix(process): block signals only on the spawning thread
+- 21bc27ed feat(zxsh): run external effects and nested workers in par-map callbacks
+All commits say "Refs BPOZ-237". The defer-block commands, atomic replace and list-pattern items belong to other lanes, so this lane does not close the ticket.
+
+Ownership and cancellation rule (also in the commit messages):
+- A worker owns what it opens.
+- A SqliteDb that crosses a stage with more than one worker becomes a foreign handle. Every call on it, including the close that a with scope runs, fails with SqliteError.Closed "database handle is closed or belongs to another evaluator".
+- An SshSession is shared through an atomic reference count. exec, info and close take the session for the length of the call. A concurrent caller gets SshError.Busy "session is already in use". A session that a worker opened is closed when it leaves that worker.
+- A stage with one worker (jobs 1 or a single item) runs in the caller's evaluator, as in Rust. Handles keep their owner and output goes straight to the caller's streams.
+- A stage with more than one worker buffers each worker's stdout and stderr and adopts them when the stage succeeds or a callback leaves it. A failed stage drops them.
+- The first failing item by input index decides the stage.
+- A shutdown signal stops each worker's running child: TERM, then KILL after a 150ms grace. The stage then ends silently with exit 3.
+
+Proof (all run in the worktree through ./zig, ZIG_LOCAL_CACHE_DIR set):
+- New paired cases (16): all match Rust, and each ran 20 times with 0 failures. The cases are in apps/zxsh/parity/cases/: par-map-worker-{typed-propagate,typed-unit-proc,text-propagate-rejected,sqlite-foreign,sqlite-scope,sqlite-cleanup-foreign,sqlite-single,fs,nested,output,output-fault,print,run-capture,run-single,run-order,signal}.xsh. Their selection.tsv rows follow local/pipeline-par-map-parent-cleanup.
+- All 59 local par-map paired cases match.
+- App tests: 522/522 pass, exit 0.
+- ./zig build check lint: exit 0.
+- ./zig build test-unit -Dmodule=process: exit 0. The new test "concurrent spawns leave each thread's signal mask as it was" fails on the old sigprocmask code.
+
+IDs matching, per file, before -> after:
+- Z4 witnesses under scripts/zxsh-ssh-fixture.sh exec: 47/49 -> 49/49 (exit 0). Both of these now match:
+  - tests/xsh/stdlib/sqlite.xsh::test_sqlite_rejects_foreign_evaluator_handle
+  - tests/xsh/stdlib/sqlite.xsh::test_sqlite_cleanup_failure_preserves_primary_error
+- tests/xsh/ssh-exec.xsh::rejects_concurrent_use: zxsht passes 20/20 under the fixture, and Rust xsht passes too. The whole file is still refused for wait (lines 290 and 292, BPOZ-250) and the is pattern (line 436, BPOZ-251/BPOZ-250).
+- tests/xsh/par-map-result.xsh: 10/11 -> 10/11. The remaining test, test_par_map_tracing_rejects_an_erased_write, needs xsht trace (Z5).
+- tests/xsh/stdlib/sqlite.xsh as a whole file: unsupported -> unsupported, because of test.run_xsht_trace at line 240 (Z5). Its two witness IDs match.
+- tests/xsh/par-map-stop.xsh: refused -> 9/9 when run alone. Under contention it showed 8/9: one went-on or survivor result differed while the gate lane ran the same file at the same time, because survivors are counted system-wide.
+
+Not run, as instructed: zxsh-parity, zxsh-progress, the sweep and the whole paired selection. passing.txt and frontier.tsv are not committed.
+
+Open items:
+- A worker inside a try block still refuses a Str failure from ?. This needs worker recovery for text failures.
+- The span of a Str propagation at entry is 6:1-7:1 in Rust but the expression span in zxsh. This predates the lane and also happens in plain map.
+- zxsh refuses a non-worker Unit proc that uses ? on a Str failure, where Rust reports check.try-error. This also predates the lane.
+- These are still refused in a worker: stdin, streams, modules, test helpers, CLI values, tempdir and cd scopes, spawn, net, DNS and unix sockets, test_mock, fs_tempdir, process signal actions, and sharing a NetJob, FsRoot, stream or module handle.
+
+Incidents:
+- I ran pkill -TERM -x zxsh once, and it may have hit zxsh processes from other lanes.
+- I killed orphan "sleep 311.*" processes. Some may have come from the gate lane's par-map-stop runs.
+- I ran git stash by accident and popped it at once. Nothing was lost.
+
+Standards (standards select --base a736a801): I checked the diff against durable-state, error-model, lifecycle-concurrency and zig. Resource ownership, cancellation reach and the signal-mask fix are covered above. No further change was needed.
+
+ACCEPTANCE: met for the assigned multi-worker par-map scope. Both SQLite witnesses match (Z4 49/49) and ssh-exec rejects_concurrent_use passes. BPOZ-237 stays open for the items other lanes own.

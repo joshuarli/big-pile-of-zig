@@ -1,0 +1,14 @@
+    Finished `verification` profile [optimized] target(s) in 0.90s
+zxsh-parity: spurious: tests/xsh/list-inference-proof.xsh::test_inferred_lists_do_not_invent_unvalidated_any_fields: zxsh [('check.dynamic-boundary', '<test>/script.xsh-1', 22, 22)]; Rust [('compact.indexed-build', '<test>/script.xsh-1', 1, 1)]
+zxsh-parity: spurious: tests/xsh/list-inference-proof.xsh::test_inferred_lists_do_not_invent_unvalidated_any_fields: zxsh [('check.type-mismatch', '<test>/script.xsh-1', 23, 9)]; Rust [('compact.indexed-build', '<test>/script.xsh-1', 1, 1)]
+zxsh-parity: spurious: tests/xsh/list-inference-proof.xsh::test_inferred_lists_do_not_invent_unvalidated_any_fields: zxsh [('check.type-mismatch', '<test>/script.xsh-2', 23, 9)]; Rust [('check.dynamic-boundary', '<test>/script.xsh-2', 23, 9)]
+FAIL tests/xsh/list-inference-proof.xsh
+  tests/xsh/list-inference-proof.xsh::test_inferred_lists_do_not_invent_unvalidated_any_fields: spurious
+  tests/xsh/list-inference-proof.xsh::test_inferred_lists_do_not_invent_unvalidated_any_fields: zxsh [('check.dynamic-boundary', '<test>/script.xsh-1', 22, 22)]; Rust [('compact.indexed-build', '<test>/script.xsh-1', 1, 1)]
+  tests/xsh/list-inference-proof.xsh::test_inferred_lists_do_not_invent_unvalidated_any_fields: zxsh [('check.type-mismatch', '<test>/script.xsh-1', 23, 9)]; Rust [('compact.indexed-build', '<test>/script.xsh-1', 1, 1)]
+  tests/xsh/list-inference-proof.xsh::test_inferred_lists_do_not_invent_unvalidated_any_fields: zxsh [('check.type-mismatch', '<test>/script.xsh-2', 23, 9)]; Rust [('check.dynamic-boundary', '<test>/script.xsh-2', 23, 9)]
+zxsh-parity: native tests at 389b6ab570f1ac8dd39645d4c909af0413895908, against recorded macOS outcomes: 4 tests in 1 files: 3 passed as recorded, 0 skipped as recorded, 0 in files refused as unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 1 spurious
+zxsh-parity: nested reference runs: 0.41s wall time
+zxsh-parity: ratchet: 898 ids in the baseline, 0 lost, 2 new
+zxsh-parity: Z2 closing set: 3 of 856 tests and 0 of 130 files match
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261204T015346Z-native-53252.json

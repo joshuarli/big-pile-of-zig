@@ -1,0 +1,67 @@
+BPOZ-247 lane report, follow-up (campaign/bpoz-247)
+
+COMMITS (on top of 17f5ed6b, which is already on main)
+- f71a8381 test(parity): pair passing native tests in xsht-test cases
+- 19dff301 refactor(zxsh): let an adapter hand its own argument record to the mock hook
+- 487599a1 Merge branch 'main' into campaign/bpoz-247. This is the one authorized merge, of a62f8f12 (BPOZ-246, 251, 252, 253 and 247). It merged automatically with no conflicts.
+- 50269715 feat(zxsh): mock net transfers and typed failures in native tests
+All commits end "Refs BPOZ-247". Pushed to origin/campaign/bpoz-247.
+
+1. XSHT-TEST NORMALIZATION (scripts/zxsh-parity.py, small)
+- New test_report(): in xsht-test mode only, stdout is compared without three things that only describe the run:
+  * the `running N tests` line, dropped only when N equals the number of result lines (otherwise the report is left unchanged and still differs);
+  * the wall time on each `... ok|FAILED|skipped` line;
+  * the finishing order: each run of result lines is sorted.
+  Verdicts, the summary line, failure sections and stderr are compared exactly as before. The selection.tsv header documents this.
+- Five new --self-test controls, against cases/bpoz247/mock-scope.xsh:
+  * test-report-identical -> match
+  * test-report-run-details (fake drops the header, timings and order) -> match
+  * test-report-verdict (one ok rewritten to FAILED) -> differ
+  * test-report-dropped-result (one result removed) -> differ
+  * test-report-header-count (header count rewritten) -> differ
+- Proof: python3 -I scripts/zxsh-parity.py --self-test --reference <rust>/xsh -> "all 130 controls produced their expected verdicts" (exit 0).
+- New paired case local/bpoz247/mock-scope (xsht-test mode, two tests) shows mocks and calls reset per test. The existing bpoz238 xsht-test cases still match (9 of 9 together with mock-scope).
+
+2. NET ADAPTER REGISTRATION
+- Rust module_net.rs intercepts net.request, net.download and net.upload right after reading the request record, before any option parsing or validation. It records the caller's record as args. (net.start, request_many and download_many are intercepted too, but zxsh does not bind them yet: BPOZ-248 and BPOZ-249.)
+- zxsh netCall now begins with one hook call:
+  `if (try self.mockedReply(op, args.get(0).?, span)) |reply| return reply;`
+  mockedReply(op, record, span) is the hook for calls whose argument is already a record. mockedCall(Args, values, span) builds the record and then goes through mockedReply.
+- New paired case local/bpoz247/mock-net-transfers covers:
+  * a mocked request, its recorded args (url, method, body_text) and its response fields;
+  * an unmatched mock, which answers an invalid URL with test-unmatched-mock rather than a validation error;
+  * download with a dest matcher;
+  * a live upload before any mock (Rust's validation message, nothing recorded), then a mocked upload that is answered and recorded.
+
+3. TYPED FAILURES THROUGH test.mock
+- runtime-type-contracts.xsh:94 was refused as "erasing a typed error or Result" (zxsh refuses to pass a typed Result to Any). XSH accepts it. check.zig now accepts that erasure only while checking test.mock's arguments: a Checker.mock_result flag is set in checkHostCall for .test_mock and consulted in mismatch(). The slot reaches the evaluator unchanged, and holds() still applies the op contract.
+- New paired case local/bpoz247/mock-typed-failure covers:
+  * the ProcessError mock: `is Err(_ is ProcessError)` holds and its message is kept;
+  * an Ok typed result rejected by the contract;
+  * a typed failure accepted for dns.reverse.
+
+PROOFS (all exit 0)
+- Paired cases: python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-247-build/bin/zxsh --reference <rust>/xsh --case local/bpoz247/* -> "8 of 8 case(s) matched".
+- Regression sample: all bpoz246 and bpoz247 cases -> "32 of 32 case(s) matched".
+- Native: --native .work/bpoz-247-build/bin/zxsht --native-only on dns.xsh, lexical-effect-bounds.xsh and runtime-type-contracts.xsh -> "17 tests in 3 files: 7 passed as recorded, 1 skipped as recorded, 9 unsupported, 0 differ ... ratchet: ... 0 lost, 8 new; Z4 closing set: 4 of 161 tests".
+- App tests: cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-247-build --summary all -> "17/17 steps succeeded; 513/513 tests passed".
+- ./zig build check lint -> exit 0.
+- --self-test -> 130/130 controls.
+
+ID COUNTS (before -> after this follow-up)
+- dns.xsh (witness, 4): 4 -> 4.
+- lexical-effect-bounds.xsh (5): 0 -> 4 match, counted from the native run (whole file, not --exact-id). test_network_effects_of_an_external_stream_are_charged_at_creation, the mock test, now passes. Remaining:
+  * test_effectful_stream_creation_is_rejected_inside_without: its nested script is refused with "this stream yield is not supported" for `stream delayed_clock() -> Stream[Int] { yield time.now() }`. Unowned; it fits BPOZ-254 (unowned Z4 constructs) or the stream owner. It is not a mock construct.
+- runtime-type-contracts.xsh (8): 0 -> 0 as a file. The whole-file check still stops on refusals owned elsewhere. Under --exact-id, test_runtime_mock_type_contract_accepts_process_errors_as_errors (this ticket's ID) passes; it was refused before. Remaining, by test:
+  * nested_records_maps_and_unsigned_domains: List[UInt?] literal type mismatch at line 32 -> BPOZ-254
+  * environment_path_view, module_type_tests, filesystem_entry_checks, process_error_require: `|>` (68), process_error.require(Str) (102), module.load into Any (121), module-contract `is` (123-126), EnvPathList (133) -> BPOZ-254. "a non-scalar type pattern" -> BPOZ-109.
+  * optimized_record_checks_borrow_stats_fields: a runtime differ. `stats is Record` gives true where Rust gives false, for an Any record holding a Map field. Unowned; suggest BPOZ-254. It does not involve this ticket's change (only empty list literals and test.mock arguments changed in the checker).
+  * stream_type_tests_and_dynamic_arguments_do_not_pull: its nested script refuses Stream[Str] type tests and a function as a Proc value -> BPOZ-254 / BPOZ-109.
+- 13 closing IDs together: 0 -> 4 at file level (lexical 4). Under --exact-id, 5 pass (+ the runtime mock test).
+
+LEFT OPEN
+- Not mocked because zxsh does not bind them: net.start (BPOZ-248; it must turn an Ok mock into a completed job, per Rust module_net.rs:68-94), and net.request_many / net.download_many (BPOZ-249). For each it is one mockedReply call; their contracts are already in test_mock.contracts.
+- Unowned refusals recorded above: the nested "this stream yield" refusal in lexical-effect-bounds, and the `is Record` runtime differ in runtime-type-contracts. TODO.md was not edited, by instruction.
+- The ratchet was not regenerated, by instruction.
+
+ACCEPTANCE: not met. Everything owned by test.mock/test.calls is done and paired: DNS, net.request/download/upload, typed failures, per-test scoping, the runner normalization. The ticket's 13 closing IDs still include 8 that stop at constructs owned by BPOZ-254 / BPOZ-109 or not yet owned, so the files do not fully match.

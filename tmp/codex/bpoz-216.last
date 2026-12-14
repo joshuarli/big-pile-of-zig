@@ -1,0 +1,64 @@
+Pushed `campaign/bpoz-216` at `97deb9a29d400babb2d6f3f115706ea10dab42b2`. Both checker diagnostics match Rust exactly. The four formatter tests now receive `err[zxsh.unsupported]: formatting outside the supported guard error-handler layout`, and the formatter leaves their files byte-for-byte intact. The targeted native run recorded zero differences.
+
+| Commit | Change |
+|---|---|
+| `b9e37eef` | Merge `ce90f2ea01ce62f376efd2111f17d2d3287d6ba9` |
+| `7c53b89b` | Match Rust’s string-length and removed `fs.write` diagnostics |
+| `59af3888` | Refuse formatter input outside the supported layout before writing |
+| `97deb9a2` | Fix the optional return flagged by ZigLint `Z017` |
+
+**Proof**
+
+```sh
+export PATH=$HOME/.local/bin:$PATH TMPDIR=$PWD/.work/tmp
+export ZIG_LOCAL_CACHE_DIR=/Users/josh/repos/big-pile-of-zig/.zig-cache
+ref=/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh
+bin=.work/bpoz-216-build/bin
+
+(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-216-build)
+
+cases=()
+while IFS= read -r id; do cases+=(--case "$id"); done \
+  < <(rg -o '^local/bpoz216[^[:space:]]+' apps/zxsh/parity/selection.tsv)
+python3 -I scripts/zxsh-parity.py --reference "$ref" \
+  --candidate "$bin/zxsh" --diagnostics exact "${cases[@]}"
+
+python3 -I scripts/zxsh-parity.py --reference "$ref" --native "$bin/zxsht" \
+  --native-only tests/xsh/formatter-layout.xsh \
+  --native-only tests/xsh/checker-results.xsh \
+  --native-only tests/xsh/stdlib/path_method_spelling.xsh
+
+python3 -I scripts/zxsh-parity.py --reference "$ref" --native "$bin/zxsht" \
+  --native-only tests/xsh/diagnostic-cascades.xsh \
+  --native-only tests/xsh/mistakes.xsh \
+  --native-only tests/xsh/block-parameters.xsh
+
+(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-216-build --summary all)
+./zig build check lint
+python3 -I scripts/zxsh-parity.py --self-test
+git push -u origin campaign/bpoz-216
+```
+
+- Build and exact paired run exited **0**. The paired run reported 18 matches, 0 differences, 0 invalid cases.
+- Both native runs exited **1** because the ratchet recorded newly passing tests. The three follow-up files had 15 passes and 74 unsupported tests. The three original files had 17 passes and 5 unsupported tests. Both runs had zero differences, rejections, spurious passes, or losses.
+- App tests exited **0** with `481/481 tests passed`. The final check and lint run exited **0** with `check: static gate passed`. The runner self-test exited **0** with all 100 expected verdicts. Push exited **0**, and the working tree is clean.
+
+The formatter refusal witnesses used the exact comparator with the real `xsht fmt` and `zxsht fmt` adapters:
+
+```sh
+w=.work/tmp/tool-witness
+python3 -I scripts/zxsh-parity.py --reference "$w/reference-fmt" \
+  --candidate "$w/candidate-fmt" --diagnostics exact \
+  --selection apps/zxsh/parity/cases/bpoz216/fmt/selection.tsv \
+  --case local/bpoz216-fmt-destructuring \
+  --case local/bpoz216-fmt-grouped-run \
+  --case local/bpoz216-fmt-multiline-match \
+  --case local/bpoz216-fmt-bytes-stdin \
+  --case local/bpoz216-fmt-mixed-layout
+```
+
+The strict comparator exited **1** on the five intended refusals. The evidence check exited **0** with `formatter negatives: 5 Rust successes, 5 exact zxsh refusals, no candidate writes`. The positive `fmt`, `lint`, and `lint --fix` pairs each exited **0** with one exact match.
+
+Full formatting for the four constructs remains open. The ratchet files are identical to the pinned integration head.
+
+ACCEPTANCE: met

@@ -1,0 +1,100 @@
+err[zxsh.unsupported]: an operator on a typed error or Result is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cpio.xsh:356:6
+    if failed == null {
+       ^^^^^^^^^^^^^^ unsupported
+
+err[check.pattern-type]: constructor patterns require a Result value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cpio.xsh:1775:18
+      if result is Err(_) and opts.make_dirs {
+                   ^^^^^^ constructor patterns require a Result value
+
+err[check.pattern-type]: constructor patterns require a Result value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cpio.xsh:1781:7
+        Ok(_) => {}
+        ^^^^^ constructor patterns require a Result value
+
+err[check.pattern-type]: constructor patterns require a Result value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cpio.xsh:1782:7
+        Err(failure) => {
+        ^^^^^^^^^^^^ constructor patterns require a Result value
+
+err[check.unresolved-name]: unresolved name `failure`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cpio.xsh:1783:25
+          guard gnu.errno(failure) == 17 else {
+                          ^^^^^^^ unresolved name
+
+err[check.unresolved-name]: unresolved name `failure`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cpio.xsh:1784:68
+            return {name: name, st: call_error(state, "mkdir", name, failure)}
+                                                                     ^^^^^^^ unresolved name
+
+err[check.pattern-type]: constructor patterns require a Result value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cpio.xsh:1922:16
+      if made is Err(_) and opts.make_dirs {
+                 ^^^^^^ constructor patterns require a Result value
+
+err[check.pattern-type]: constructor patterns require a Result value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cpio.xsh:1928:7
+        Ok(_) => {}
+        ^^^^^ constructor patterns require a Result value
+
+err[check.pattern-type]: constructor patterns require a Result value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cpio.xsh:1929:7
+        Err(failure) => { return call_error(state, "open", name, failure) }
+        ^^^^^^^^^^^^ constructor patterns require a Result value
+
+err[check.unresolved-name]: unresolved name `failure`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cpio.xsh:1929:64
+        Err(failure) => { return call_error(state, "open", name, failure) }
+                                                                 ^^^^^^^ unresolved name
+
+err[check.pattern-type]: constructor patterns require a Result value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cpio.xsh:2022:18
+      if result is Err(_) and opts.make_dirs {
+                   ^^^^^^ constructor patterns require a Result value
+
+err[check.pattern-type]: constructor patterns require a Result value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cpio.xsh:2028:7
+        Ok(_) => {
+        ^^^^^ constructor patterns require a Result value
+
+err[check.pattern-type]: constructor patterns require a Result value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cpio.xsh:2031:7
+        Err(failure) => { state = call_error(state, "open", waiting.name, failure) }
+        ^^^^^^^^^^^^ constructor patterns require a Result value
+
+err[check.unresolved-name]: unresolved name `failure`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cpio.xsh:2031:73
+        Err(failure) => { state = call_error(state, "open", waiting.name, failure) }
+                                                                          ^^^^^^^ unresolved name
+
+err[check.effect-violation]: path operation requires the `error` effect
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cpio.xsh:1774:18
+      var result = file.mkdir(parents: false)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^ path operation requires the `error` effect
+
+err[check.effect-violation]: path operation requires the `error` effect
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cpio.xsh:1778:16
+        result = file.mkdir(parents: false)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^ path operation requires the `error` effect
+
+err[check.effect-violation]: path operation requires the `error` effect
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cpio.xsh:1921:16
+      var made = file.write(b"", 0)
+                 ^^^^^^^^^^^^^^^^^^ path operation requires the `error` effect
+
+err[check.effect-violation]: path operation requires the `error` effect
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cpio.xsh:1925:14
+        made = file.write(b"", 0)
+               ^^^^^^^^^^^^^^^^^^ path operation requires the `error` effect
+
+err[check.effect-violation]: path operation requires the `error` effect
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cpio.xsh:2021:18
+      var result = file.write(b"", 384)
+                   ^^^^^^^^^^^^^^^^^^^^ path operation requires the `error` effect
+
+err[check.effect-violation]: path operation requires the `error` effect
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/cpio.xsh:2025:16
+        result = file.write(b"", 384)
+                 ^^^^^^^^^^^^^^^^^^^^ path operation requires the `error` effect
+xsht check: 1 file in 0.10s (thread time by stage: discover 0.00s, load 0.00s, check 0.10s)

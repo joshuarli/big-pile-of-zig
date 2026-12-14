@@ -1,0 +1,903 @@
+diff --git a/apps/zxsh/src/lower.zig b/apps/zxsh/src/lower.zig
+index 7ecab3dc..4b170fc5 100644
+--- a/apps/zxsh/src/lower.zig
++++ b/apps/zxsh/src/lower.zig
+@@ -52,6 +52,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
+         .typed_result => |r| .{ .typed_result = r },
+         .error_family => |e| .{ .error_family = e },
+         .optional => |t| .{ .optional = t },
++        .nominal_record => |record| .{ .nominal_record = record },
+         .map => |m| .{ .map = .{ .key = m.key, .value = m.value } },
+         .record => |fields| .{ .record = fields },
+         .@"union" => |members| .{ .@"union" = members },
+@@ -297,6 +298,7 @@ const Lowerer = struct {
+         item: u32,
+         result: ir.Type,
+         enclosing_return: ir.Type,
++        recovery: ?ir.Type,
+         span: Span,
+     };
+ 
+@@ -729,7 +731,8 @@ const Lowerer = struct {
+         self.instance = instance;
+         defer self.instance = null;
+         try self.begin(instance.locals);
+-        const owns_stream = for (instance.locals) |ty| {
++        const returned = self.facts.table.desc(instance.ret);
++        const owns_stream = (returned == .typed_result and self.facts.table.desc(returned.typed_result.item) == .stream) or for (instance.locals) |ty| {
+             if (self.facts.table.desc(ty) == .stream) break true;
+         } else false;
+         if (owns_stream) {
+@@ -1212,6 +1215,10 @@ const Lowerer = struct {
+         const value = try self.blockValue(callback.body);
+         for (self.body.items) |*inst| {
+             if (inst.op == .ret) {
++                if (callback.recovery != null) {
++                    try self.diags.add(.{ .code = "zxsh.unsupported", .message = "return out of a recovered multi-worker par-map callback is not supported by zxsh yet", .span = callback.span, .label = "unsupported" });
++                    return error.Reported;
++                }
+                 inst.d = 1;
+                 continue;
+             }
+@@ -1226,6 +1233,7 @@ const Lowerer = struct {
+         try self.finish("par-map", .proc, 0, callback.result);
+         self.functions.items[function].worker_slots = .{ .start = @intCast(self.extra.items.len), .len = @intCast(captures.locals.items.len) };
+         self.functions.items[function].worker_return = callback.enclosing_return;
++        self.functions.items[function].worker_recovery = callback.recovery;
+         try self.extra.appendSlice(self.arena, captures.locals.items);
+         self.functions.items[function].captures = .{ .start = @intCast(globals.items.len), .len = @intCast(captures.globals.items.len) };
+         try globals.appendSlice(self.arena, captures.globals.items);
+@@ -1251,6 +1259,12 @@ const Lowerer = struct {
+                 .item = layout.workers,
+                 .result = self.facts.table.desc(result_type).list,
+                 .enclosing_return = self.current_return,
++                .recovery = if (self.recovery) |recovery| blk: {
++                    if (recovery.retry or !self.facts.worker_recoveries.contains(expression.id)) break :blk null;
++                    const ty = self.slots.items[recovery.result];
++                    const desc = self.facts.table.desc(ty);
++                    break :blk if (desc == .result or (desc == .typed_result and self.facts.table.desc(desc.typed_result.failure) == .error_family)) ty else null;
++                } else null,
+                 .span = expression.span,
+             });
+             try self.emit(.{ .op = .par_map, .a = result, .b = input, .c = jobs, .span = stage_span });
+@@ -1769,7 +1783,7 @@ const Lowerer = struct {
+     }
+ 
+     const DefaultBinding = struct { callee: check.Instance, span: u32, use_caller_span: bool = false };
+-    const ArgumentMode = union(enum) { normal, call: DefaultBinding, stream: DefaultBinding };
++    const ArgumentMode = union(enum) { normal, snapshot, call: DefaultBinding, stream: DefaultBinding };
+ 
+     fn lowerGivenArgument(self: *Lowerer, expression: *const ast.Expr, mode: ArgumentMode) Error!u32 {
+         const existing_slots = self.slots.items.len;
+@@ -1779,7 +1793,7 @@ const Lowerer = struct {
+             try self.emit(.{ .op = .const_unit, .a = unit });
+             return unit;
+         }
+-        if (mode == .stream and value < existing_slots) {
++        if ((mode == .stream or mode == .snapshot) and value < existing_slots) {
+             const ty = self.slots.items[value];
+             // Stream bindings are immutable and retain their cursor identity.
+             if (ty == .unit or self.facts.table.desc(ty) == .stream) return value;
+@@ -1817,7 +1831,7 @@ const Lowerer = struct {
+         @memset(out, ir.none);
+         // Prepared defaults are bound before any initializer runs.
+         switch (mode) {
+-            .normal => {},
++            .normal, .snapshot => {},
+             .call, .stream => |binding| try self.bindPreparedDefaults(sources, out, binding),
+         }
+         for (sources, out, 0..) |source, *slot, position| slot.* = if (slot.* != ir.none) slot.* else switch (source) {
+@@ -1965,6 +1979,12 @@ const Lowerer = struct {
+         const param = callee.params[index];
+         const arg_type = self.slots.items[arg];
+         const span_mode = if (origin == .dynamic_call) ir.constraint_caller_span else ir.none;
++        const view = self.facts.table.view();
++        if (view.nominal(arg_type) != null and view.recordWidthFits(arg_type, view.present(param))) {
++            const converted = try self.temp(param);
++            try self.emit(.{ .op = .record_view, .a = converted, .b = arg });
++            return converted;
++        }
+         if (arg_type != param and self.facts.table.view().recordUintConvertible(arg_type, param)) {
+             const name = if (self.facts.funcs[callee.func].decl.params[index].ty) |ty| ty.name else "Record";
+             const subject = if (origin == .parameter_default) "parameter default" else "lowered call";
+@@ -2391,11 +2411,21 @@ const Lowerer = struct {
+                 const branch = self.here();
+                 try self.emit(.{ .op = .branch, .a = failed });
+                 self.body.items[branch].b = self.here();
++                if (plan.variant) |variant| {
++                    const matches = try self.temp(.bool);
++                    const family = self.facts.table.desc(self.typeOf(m.value)).typed_result.failure;
++                    try self.emit(.{ .op = .is_result_error_variant, .a = matches, .b = value, .c = @intFromEnum(family), .d = variant });
++                    const variant_branch = self.here();
++                    try self.emit(.{ .op = .branch, .a = matches });
++                    self.body.items[variant_branch].c = self.here();
++                    try self.emit(.{ .op = .match_no_arm, .span = try self.span(s.span) });
++                    self.body.items[variant_branch].b = self.here();
++                }
+                 if (plan.failure) |slot| try self.emit(.{ .op = .result_error_value, .a = slot, .b = value, .span = try self.span(s.span) });
+                 if (plan.fields.len != 0) {
+                     const failure = try self.temp(self.facts.table.desc(self.typeOf(m.value)).typed_result.failure);
+                     try self.emit(.{ .op = .result_error_value, .a = failure, .b = value, .span = try self.span(s.span) });
+-                    try self.bindErrorFields(plan.fields, failure, 0);
++                    try self.bindErrorFields(plan.fields, failure, plan.variant orelse 0);
+                 }
+                 try self.stmt(m.failure);
+                 const skip = if (statementReturns(m.failure)) null else self.here();
+@@ -2440,10 +2470,28 @@ const Lowerer = struct {
+                 var value = try self.expr(l.value);
+                 if (l.name == null and l.fields == null) return;
+                 if (value == ir.none and self.facts.types[l.value.id] == .unit) {
+-                    value = try self.temp(.any);
++                    const unit_target = if (self.facts.bindings.get(s)) |ref| switch (ref) {
++                        .local => |slot| self.slots.items[slot] == .unit,
++                        .global => |index| irType(self.facts.globals.items[index]) == .unit,
++                        else => false,
++                    } else false;
++                    value = try self.temp(if (unit_target) .unit else .any);
+                     try self.emit(.{ .op = .const_unit, .a = value });
+                 }
+                 if (l.fields) |fields| {
++                    const wanted = self.facts.binding_record_types.get(s).?;
++                    if (self.slots.items[value] != wanted) {
++                        const converted = try self.temp(wanted);
++                        if (self.facts.table.view().recordWidthFits(self.slots.items[value], wanted)) {
++                            try self.emit(.{ .op = .record_view, .a = converted, .b = value });
++                        } else if (self.facts.table.view().recordUintConvertible(self.slots.items[value], wanted)) {
++                            const message = try self.string(try std.fmt.allocPrint(self.arena, "expected {s}, found Record", .{l.ty.?.name}));
++                            try self.emit(.{ .op = .require_uint_record, .a = converted, .b = value, .c = message, .span = try self.span(l.value.span) });
++                        } else {
++                            try self.copyInto(converted, value);
++                        }
++                        value = converted;
++                    }
+                     return self.bindRecord(fields, value);
+                 }
+                 if (self.facts.bindings.get(s)) |ref| {
+@@ -2614,7 +2662,12 @@ const Lowerer = struct {
+                     const cursor = if (direct_stream) |stream| blk: {
+                         break :blk try self.openStream(stream, iterable_span);
+                     } else blk: {
+-                        const slot = if (bound_stream) |stream| stream.slot else try self.expr(f.iterable);
++                        const slot = if (bound_stream) |stream| stream.slot else source: {
++                            const value = try self.expr(f.iterable);
++                            const desc = self.facts.table.desc(self.slots.items[value]);
++                            const item = switch (desc) { .result => |payload| payload, .typed_result => |payload| payload.item, else => break :source value };
++                            break :source try self.propagateResult(value, item, try self.spanPair(f.iterable.span, f.iterable.span), f.iterable.span);
++                        };
+                         try self.emit(.{ .op = .stream_own, .a = slot });
+                         break :blk slot;
+                     };
+@@ -2628,9 +2681,10 @@ const Lowerer = struct {
+                     self.body.items[branch].c = self.here();
+                     const item = switch (f.binding) {
+                         .name => self.facts.bindings.get(s).?.local,
+-                        .record => unreachable,
++                        .record => try self.temp(self.facts.table.view().present(self.slots.items[next])),
+                     };
+                     try self.emit(.{ .op = .unwrap, .a = item, .b = next, .span = iterable_span });
++                    if (f.binding == .record) try self.bindRecord(f.binding.record, item);
+                     try self.loops.append(self.arena, .{ .continue_target = top, .cleanup_depth = self.cleanup_depth });
+                     try self.block(f.body);
+                     try self.emit(.{ .op = .jump, .a = top });
+@@ -2667,6 +2721,12 @@ const Lowerer = struct {
+                     const value = if (source_type != value_type)
+                         try self.propagateResult(input, value_type, try self.spanPair(f.iterable.span, f.iterable.span), f.iterable.span)
+                     else input;
++                    if (self.facts.for_map_entries.get(s)) |entry_list_type| {
++                        const entries = try self.temp(entry_list_type);
++                        try self.emit(.{ .op = .map_entries, .a = entries, .b = value });
++                        try self.emit(.{ .op = .list_len, .a = limit, .b = entries });
++                        break :iterable .{ .list = entries };
++                    }
+                     const list_slot = try self.temp(value_type);
+                     try self.copyInto(list_slot, value);
+                     if (value_type == .bytes or value_type == .str) {
+@@ -3048,6 +3108,36 @@ const Lowerer = struct {
+         return text;
+     }
+ 
++    fn mapLiteral(self: *Lowerer, entries: []const ast.MapEntry, ty: ir.Type) Error!u32 {
++        const result = try self.temp(ty);
++        try self.emit(.{ .op = .map_new, .a = result, .b = try self.list(&.{}) });
++        const map = self.facts.table.desc(ty).map;
++        for (entries) |entry| switch (entry) {
++            .pair => |pair| {
++                var key = try self.expr(pair.key);
++                if (map.key == .uint and self.slots.items[key] == .int) {
++                    const converted = try self.temp(.uint);
++                    try self.emit(.{ .op = .require_uint_schema, .a = converted, .b = key, .span = try self.span(pair.key.span) });
++                    key = converted;
++                }
++                const saved = try self.temp(self.slots.items[key]);
++                try self.copyInto(saved, key);
++                const value = try self.expr(pair.value);
++                try self.emit(.{ .op = .map_set, .a = result, .b = try self.list(&.{ result, saved, value }) });
++            },
++            .field => |field| {
++                const key = if (map.key == .path) try self.constData(field.name, .path) else try self.constStr(field.name);
++                const value = try self.expr(field.value);
++                try self.emit(.{ .op = .map_set, .a = result, .b = try self.list(&.{ result, key, value }) });
++            },
++            .spread => |spread| {
++                const value = try self.expr(spread.value);
++                try self.emit(.{ .op = .map_merge, .a = result, .b = result, .c = value });
++            },
++        };
++        return result;
++    }
++
+     fn bindRecord(self: *Lowerer, fields: []const ast.BindingField, source: u32) Error!void {
+         var selected: std.ArrayList(SelectedBinding) = .empty;
+         try self.bindingFields(fields, source, &selected);
+@@ -3070,6 +3160,15 @@ const Lowerer = struct {
+ 
+     /// Lowers an expression and returns the slot holding its value, or
+     /// `ir.none` for a Unit call.
++    fn formatNumberCall(self: *Lowerer, expression: *const ast.Expr, method: anytype, receiver: u32, origin: Span) Error!u32 {
++        const input = try self.temp(.float);
++        try self.copyInto(input, receiver);
++        const args = try self.argumentsWithMode(method.args, method.named, self.facts.call_plans.get(expression.id).?, .snapshot);
++        const dst = try self.temp(self.typeOf(expression));
++        try self.emit(.{ .op = .float_format_number, .a = dst, .b = input, .c = try self.list(args), .span = try self.span(origin) });
++        return dst;
++    }
++
+     fn expr(self: *Lowerer, e: *const ast.Expr) Error!u32 {
+         if (self.facts.poly_calls.get(e.id)) |choice| {
+             const selected = try self.read(choice.selector, e.span);
+@@ -3091,7 +3190,10 @@ const Lowerer = struct {
+         }
+         if (self.facts.closed_values.get(e.id)) |target| {
+             const slot = try self.temp(self.typeOf(e));
+-            try self.emit(.{ .op = .const_closed_callable, .a = slot, .b = self.facts.function_instances[target] + 1 });
++            const instance = if (self.facts.generic_calls.contains(e.id))
++                if (self.instance) |owner| owner.calls.get(e.id).? else self.facts.entry_instances.get(e.id).?
++            else self.facts.function_instances[target];
++            try self.emit(.{ .op = .const_closed_callable, .a = slot, .b = instance + 1 });
+             return slot;
+         }
+         if (self.facts.closed_calls.get(e.id)) |receiver_ref| {
+@@ -3243,6 +3345,13 @@ const Lowerer = struct {
+                 return slot;
+             },
+             .variant_payload => |payload| {
++                if (self.facts.enum_constructors.get(e.id)) |variant| {
++                    const args = try self.arena.alloc(u32, payload.args.len);
++                    for (payload.args, args) |arg, *slot| slot.* = try self.expr(arg);
++                    const result = try self.temp(self.typeOf(e));
++                    try self.emit(.{ .op = .enum_new, .a = result, .b = variant, .c = try self.list(args) });
++                    return result;
++                }
+                 const family_type = self.typeOf(e);
+                 const family = self.facts.table.desc(family_type).error_family;
+                 const variant = family.variants[self.facts.error_variants[e.id]];
+@@ -3417,7 +3526,9 @@ const Lowerer = struct {
+                     if (item != ir.none and descriptor == .typed_result and descriptor.typed_result.failure == .str) {
+                         item = try self.convertRecordUint(item, descriptor.typed_result.item, call.args[0].span);
+                     }
+-                    try self.emit(.{ .op = .result_ok, .a = dst, .b = item });
++                    const payload = switch (descriptor) { .typed_result => |result| result.item, .result => |result| result, else => .unit };
++                    const where = if (self.facts.table.desc(payload) == .stream) try self.span(e.span) else ir.none;
++                    try self.emit(.{ .op = .result_ok, .a = dst, .b = item, .span = where });
+                     return dst;
+                 }
+                 if (result_constructor == .construct) return self.construct(e, call.args, call.named);
+@@ -3485,14 +3596,9 @@ const Lowerer = struct {
+             .record => |fields| {
+                 const ty = self.typeOf(e);
+                 if (self.facts.table.desc(ty) == .map) {
+-                    const entries = try self.arena.alloc(u32, fields.len * 2);
+-                    for (fields, 0..) |field, i| {
+-                        entries[i * 2] = try self.constStr(field.name);
+-                        entries[i * 2 + 1] = try self.expr(field.value);
+-                    }
+-                    const dst = try self.temp(ty);
+-                    try self.emit(.{ .op = .map_new, .a = dst, .b = try self.list(entries) });
+-                    return dst;
++                    const entries = try self.arena.alloc(ast.MapEntry, fields.len);
++                    for (fields, entries) |field, *entry| entry.* = .{ .field = field };
++                    return self.mapLiteral(entries, ty);
+                 }
+                 const values = try self.arena.alloc(u32, fields.len);
+                 for (fields, values) |f, *v| v.* = try self.expr(f.value);
+@@ -3510,6 +3616,14 @@ const Lowerer = struct {
+             },
+             .record_spread => |entries| {
+                 const ty = self.typeOf(e);
++                if (self.facts.table.desc(ty) == .map) {
++                    const map_entries = try self.arena.alloc(ast.MapEntry, entries.len);
++                    for (entries, map_entries) |entry, *target| target.* = switch (entry) {
++                        .field => |field| .{ .field = field },
++                        .spread => |spread| .{ .spread = .{ .value = spread.value, .span = spread.span } },
++                    };
++                    return self.mapLiteral(map_entries, ty);
++                }
+                 const operands = try self.arena.alloc(u32, self.facts.table.desc(ty).record.len);
+                 for (entries) |entry| {
+                     const value = try self.expr(entry.expression());
+@@ -3546,22 +3660,7 @@ const Lowerer = struct {
+                 }
+                 return result;
+             },
+-            .map => |entries| {
+-                const values = try self.arena.alloc(u32, entries.len * 2);
+-                for (entries, 0..) |entry, i| {
+-                    values[i * 2] = try self.expr(entry.key);
+-                    const map = self.facts.table.view().desc(self.typeOf(e)).map;
+-                    if (map.key == .uint and self.slots.items[values[i * 2]] == .int) {
+-                        const converted = try self.temp(.uint);
+-                        try self.emit(.{ .op = .require_uint_schema, .a = converted, .b = values[i * 2], .span = try self.span(entry.key.span) });
+-                        values[i * 2] = converted;
+-                    }
+-                    values[i * 2 + 1] = try self.expr(entry.value);
+-                }
+-                const dst = try self.temp(self.typeOf(e));
+-                try self.emit(.{ .op = .map_new, .a = dst, .b = try self.list(values) });
+-                return dst;
+-            },
++            .map => |entries| return self.mapLiteral(entries, self.typeOf(e)),
+             .is_result => |x| {
+                 const value = try self.expr(x.value);
+                 const failed = try self.temp(.bool);
+@@ -3605,7 +3704,19 @@ const Lowerer = struct {
+             .is_type => |x| {
+                 const value = try self.expr(x.value);
+                 const dst = try self.temp(.bool);
+-                if (self.facts.tested_error_variants.get(e.id)) |variant| {
++                if (self.facts.scalar_pattern_variants.get(e)) |variant| {
++                    try self.emit(.{ .op = .enum_is, .a = dst, .b = value, .c = variant });
++                } else if (self.facts.tested_error_facets.get(e.id)) |variants| {
++                    try self.emit(.{ .op = .const_bool, .a = dst, .b = 0 });
++                    for (variants) |variant| {
++                        const matches = try self.temp(.bool);
++                        try self.emit(.{ .op = .is_error_variant, .a = matches, .b = value, .c = variant });
++                        const branch = self.here();
++                        try self.emit(.{ .op = .branch, .a = matches, .b = branch + 1 });
++                        try self.emit(.{ .op = .const_bool, .a = dst, .b = 1 });
++                        self.body.items[branch].c = self.here();
++                    }
++                } else if (self.facts.tested_error_variants.get(e.id)) |variant| {
+                     try self.emit(.{ .op = .is_result_error_variant, .a = dst, .b = value, .c = @intFromEnum(self.facts.tested[e.id]), .d = variant });
+                 } else try self.emit(.{ .op = .is_type, .a = dst, .b = value, .c = @intFromEnum(self.facts.tested[e.id]) });
+                 return dst;
+@@ -3616,6 +3727,12 @@ const Lowerer = struct {
+                     try self.emit(.{ .op = .env_path_value, .a = dst });
+                     return dst;
+                 }
++                if (self.facts.enum_constructors.get(e.id)) |ordinal| {
++                    const result = try self.temp(self.typeOf(e));
++                    try self.ints.append(self.arena, ordinal);
++                    try self.emit(.{ .op = .const_int, .a = result, .b = @intCast(self.ints.items.len - 1) });
++                    return result;
++                }
+                 if (self.facts.builtins[e.id] == .module_member) {
+                     const value = try self.read(self.facts.refs[e.id], e.span);
+                     const ty = self.typeOf(e);
+@@ -3635,6 +3752,27 @@ const Lowerer = struct {
+                     return self.finishGuardedSelection(guard, selected);
+                 }
+                 const target_desc = self.facts.table.desc(self.slots.items[target]);
++                if (self.facts.common_error_fields.get(e.id)) |indexes| {
++                    const dst = try self.temp(self.typeOf(e));
++                    const exits = try self.arena.alloc(u32, indexes.len - 1);
++                    for (indexes, 0..) |index, variant| {
++                        const next: ?u32 = if (variant + 1 < indexes.len) blk: {
++                            const matches = try self.temp(.bool);
++                            try self.emit(.{ .op = .is_error_variant, .a = matches, .b = target, .c = @intCast(variant) });
++                            const branch_at = self.here();
++                            try self.emit(.{ .op = .branch, .a = matches, .b = branch_at + 1 });
++                            break :blk branch_at;
++                        } else null;
++                        try self.emit(.{ .op = .error_field, .a = dst, .b = target, .c = index, .d = @intCast(variant) });
++                        if (next) |branch_at| {
++                            exits[variant] = self.here();
++                            try self.emit(.{ .op = .jump });
++                            self.body.items[branch_at].c = self.here();
++                        }
++                    }
++                    for (exits) |exit_at| self.patchTarget(exit_at, self.here());
++                    return dst;
++                }
+                 if (target_desc == .error_family and target_desc.error_family.variants.len == 1 and (target_desc.error_family.variants[0].implicit_message or (target_desc.error_family.module == null and std.mem.eql(u8, target_desc.error_family.name, "AssertionError")))) {
+                     const dst = try self.temp(self.typeOf(e));
+                     if (std.mem.eql(u8, f.name, "message")) {
+@@ -3642,6 +3780,14 @@ const Lowerer = struct {
+                     } else try self.emit(.{ .op = .const_null, .a = dst });
+                     return dst;
+                 }
++                if (target_desc == .error_family and target_desc.error_family.variants.len == 1) {
++                    for (target_desc.error_family.variants[0].fields, 0..) |field, index| {
++                        if (!std.mem.eql(u8, field.name, f.name)) continue;
++                        const dst = try self.temp(field.ty);
++                        try self.emit(.{ .op = .error_field, .a = dst, .b = target, .c = @intCast(index), .d = 0 });
++                        return dst;
++                    }
++                }
+                 if (target_desc == .failure) {
+                     const ty = self.typeOf(e);
+                     const dst = try self.temp(ty);
+@@ -3722,6 +3868,19 @@ const Lowerer = struct {
+             },
+             .spread, .named_spread => unreachable,
+             .method => |m| {
++                if (self.facts.empty_map_calls.contains(e.id)) {
++                    if (self.typeOf(e) == .unit) return ir.none;
++                    const dst = try self.temp(self.typeOf(e));
++                    try self.emit(.{ .op = .map_new, .a = dst, .b = try self.list(&.{}) });
++                    return dst;
++                }
++                if (self.facts.enum_constructors.get(e.id)) |ordinal| {
++                    const args = try self.arena.alloc(u32, m.args.len);
++                    for (m.args, args) |arg, *slot| slot.* = try self.expr(arg);
++                    const result = try self.temp(self.typeOf(e));
++                    try self.emit(.{ .op = .enum_new, .a = result, .b = ordinal, .c = try self.list(args) });
++                    return result;
++                }
+                 if (self.facts.builtins[e.id] == .indexed_closed_call) {
+                     const receiver = try self.expr(m.receiver);
+                     const args = try self.arguments(m.args, m.named, self.facts.call_plans.get(e.id).?);
+@@ -4000,6 +4159,22 @@ const Lowerer = struct {
+                     return if (guard) |selection| self.finishGuardedSelection(selection, dst) else dst;
+                 }
+                 const lookup_builtin = self.facts.inferred_methods.get(e.id) orelse self.facts.builtins[e.id];
++                if (lookup_builtin == .map_set or lookup_builtin == .map_remove or lookup_builtin == .map_push) {
++                    const ty = self.typeOf(e);
++                    const original = try self.temp(ty);
++                    try self.copyInto(original, receiver);
++                    const map = self.facts.table.desc(ty).map;
++                    const key = try self.mapSetArgument(m.args[0], map.key);
++                    const updated = try self.temp(ty);
++                    if (lookup_builtin == .map_remove) {
++                        try self.emit(.{ .op = .map_remove, .a = updated, .b = try self.list(&.{ original, key }) });
++                    } else {
++                        const push = lookup_builtin == .map_push;
++                        const value = try self.mapSetArgument(m.args[1], if (push) self.facts.table.item(map.value) else map.value);
++                        try self.emit(.{ .op = if (push) .map_push else .map_set, .a = updated, .b = try self.list(&.{ original, key, value }), .span = try self.span(e.span) });
++                    }
++                    return updated;
++                }
+                 if (lookup_builtin == .map_get and self.facts.table.desc(self.slots.items[receiver]) != .list) {
+                     return self.mapLookup(.map_get, receiver, m.args[0], self.typeOf(e), try self.spanPair(e.span, e.span), false);
+                 }
+@@ -4038,15 +4213,39 @@ const Lowerer = struct {
+                     try self.emit(.{ .op = .str_replace, .a = dst, .b = present, .c = try self.list(&args) });
+                     return if (guard) |selection| self.finishGuardedSelection(selection, dst) else dst;
+                 }
++                if (self.facts.builtins[e.id] == .float_format_number) return self.formatNumberCall(e, m, receiver, e.span);
++                if (self.facts.builtins[e.id] == .float_atan2) {
++                    const input = try self.temp(.float);
++                    try self.copyInto(input, receiver);
++                    const args = try self.argumentsWithMode(m.args, m.named, self.facts.call_plans.get(e.id).?, .snapshot);
++                    const dst = try self.temp(self.typeOf(e));
++                    try self.emit(.{ .op = .float_atan2, .a = dst, .b = input, .c = args[0] });
++                    return dst;
++                }
++                if (self.facts.builtins[e.id] == .str_reverse or self.facts.builtins[e.id] == .str_count_words or self.facts.builtins[e.id] == .str_translate or self.facts.builtins[e.id] == .str_delete or self.facts.builtins[e.id] == .str_squeeze) {
++                    const input = try self.temp(.str);
++                    try self.copyInto(input, receiver);
++                    const args = try self.argumentsWithMode(m.args, m.named, self.facts.call_plans.get(e.id).?, .snapshot);
++                    const operation: ir.TextTransform = switch (self.facts.builtins[e.id]) { .str_reverse => .reverse, .str_count_words => .count_words, .str_translate => .translate, .str_delete => .delete, .str_squeeze => .squeeze, else => unreachable };
++                    const dst = try self.temp(self.typeOf(e));
++                    try self.emit(.{ .op = .str_transform, .a = dst, .b = input, .c = try self.list(args), .d = @intFromEnum(operation) });
++                    return dst;
++                }
++                if (self.facts.builtins[e.id] == .str_fields or self.facts.builtins[e.id] == .str_wrap) {
++                    const input = try self.temp(.str);
++                    try self.copyInto(input, receiver);
++                    const args = try self.arguments(m.args, m.named, self.facts.call_plans.get(e.id).?);
++                    const dst = try self.temp(self.typeOf(e));
++                    const op: ir.Op = if (self.facts.builtins[e.id] == .str_fields) .str_fields else .str_wrap;
++                    try self.emit(.{ .op = op, .a = dst, .b = input, .c = args[0], .span = try self.span(e.span) });
++                    return dst;
++                }
+                 if (self.facts.builtins[e.id] == .str_split) {
+                     const input = try self.temp(.str);
+                     try self.copyInto(input, receiver);
+-                    const separator_value = try self.expr(m.args[0]);
+-                    const separator = try self.temp(.str);
+-                    try self.copyInto(separator, separator_value);
+-                    const limit = if (m.args.len == 2) try self.expr(m.args[1]) else ir.none;
++                    const args = try self.argumentsWithMode(m.args, m.named, self.facts.call_plans.get(e.id).?, .snapshot);
+                     const dst = try self.temp(self.typeOf(e));
+-                    try self.emit(.{ .op = .str_split, .a = dst, .b = input, .c = try self.list(&.{ separator, limit }) });
++                    try self.emit(.{ .op = .str_split, .a = dst, .b = input, .c = try self.list(args) });
+                     return dst;
+                 }
+                 const method_builtin = self.facts.inferred_methods.get(e.id) orelse self.facts.builtins[e.id];
+@@ -4109,6 +4308,17 @@ const Lowerer = struct {
+                     try self.emit(.{ .op = op, .a = dst, .b = receiver });
+                     return dst;
+                 }
++                if (method_builtin == .map_values) {
++                    const dst = try self.temp(self.typeOf(e));
++                    try self.emit(.{ .op = .map_values, .a = dst, .b = receiver });
++                    return dst;
++                }
++                if (method_builtin == .nonempty_first or method_builtin == .nonempty_last) {
++                    const dst = try self.temp(self.typeOf(e));
++                    const index = try self.constInt(if (method_builtin == .nonempty_first) 0 else -1);
++                    try self.emit(.{ .op = .list_index, .a = dst, .b = receiver, .c = index, .span = try self.span(e.span) });
++                    return dst;
++                }
+                 if (method_builtin == .str_find) {
+                     const args = try self.arguments(m.args, m.named, self.facts.call_plans.get(e.id).?);
+                     const dst = try self.temp(self.typeOf(e));
+@@ -4200,9 +4410,10 @@ const Lowerer = struct {
+                     return dst;
+                 }
+                 if (self.facts.builtins[e.id] == .path_display) {
++                    const guard = if (guarded_receiver != null) try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span) else null;
+                     const dst = try self.temp(.str);
+-                    try self.emit(.{ .op = .display, .a = dst, .b = receiver });
+-                    return dst;
++                    try self.emit(.{ .op = .display, .a = dst, .b = if (guard) |selection| selection.present else receiver });
++                    return if (guard) |selection| self.finishGuardedSelection(selection, dst) else dst;
+                 }
+                 if (method_builtin == .process_exit_code) {
+                     const dst = try self.temp(self.typeOf(e));
+@@ -4241,14 +4452,16 @@ const Lowerer = struct {
+                 const dst = try self.temp(.int);
+                 const receiver_type = self.typeOf(m.receiver);
+                 const map_length = method_builtin == .map_len or
+-                    (method_builtin == .list_len and self.facts.table.desc(receiver_type) == .map);
++                    ((method_builtin == .list_len or method_builtin == .list_is_empty) and self.facts.table.desc(receiver_type) == .map);
+                 const length: ir.Op = if (map_length)
+                     .map_len
+-                else if (method_builtin == .str_is_empty or (method_builtin == .list_len and receiver_type == .bytes))
++                else if (method_builtin == .str_is_empty or ((method_builtin == .list_len or method_builtin == .list_is_empty) and (receiver_type == .str or receiver_type == .bytes)))
+                     .str_byte_len
+                 else
+                     .list_len;
+-                try self.emit(.{ .op = length, .a = dst, .b = receiver });
++                const guard = if (guarded_receiver != null) try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span) else null;
++                try self.emit(.{ .op = length, .a = dst, .b = if (guard) |selection| selection.present else receiver });
++                if (guard) |selection| return self.finishGuardedSelection(selection, dst);
+                 if (method_builtin == .list_is_empty or method_builtin == .str_is_empty) {
+                     const result = try self.temp(.bool);
+                     const zero = try self.constInt(0);
+@@ -4277,7 +4490,7 @@ const Lowerer = struct {
+                     try self.emit(.{ .op = .result_unwrap, .a = dst, .b = result, .span = try self.spanPair(inner.span, e.span) });
+                     return dst;
+                 }
+-                if (inner.kind == .method and (self.facts.dynamic_value_reads.contains(inner.id) or switch (self.facts.builtins[inner.id]) { .bytes_from_ints, .bytes_unpack_be, .indexed_closed_call, .module_load, .module_check, .fs_cwd, .process_script_path, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .error_fail, .test_error_kind, .test_eq, .test_ne, .record_get, .path_strip_prefix, .path_touch_from, .path_stream_lines, .path_stream_bytes, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .process_run, .process_exit_code, .sqlite_open, .sqlite_memory, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => true, else => false })) {
++                if (inner.kind == .method and (self.facts.dynamic_value_reads.contains(inner.id) or switch (self.facts.builtins[inner.id]) { .float_format_number, .bytes_from_ints, .bytes_unpack_be, .indexed_closed_call, .module_load, .module_check, .fs_cwd, .process_script_path, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .error_fail, .test_error_kind, .test_eq, .test_ne, .record_get, .path_strip_prefix, .path_touch_from, .path_stream_lines, .path_stream_bytes, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .process_run, .process_exit_code, .sqlite_open, .sqlite_memory, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => true, else => false })) {
+                     const value = try self.expr(inner);
+                     const origin = try self.spanPair(inner.span, e.span);
+                     return self.propagateResult(value, self.typeOf(e), origin, e.span);
+@@ -4380,7 +4593,7 @@ const Lowerer = struct {
+                         try self.emit(.{ .op = if (extended) .test_script_io else .test_script, .a = dst, .b = try self.list(if (extended) &operands else operands[0..7]), .c = kind, .span = spans });
+                     },
+                     .test_temp => try self.testTemp(inner, dst, spans),
+-                    .none, .pure_call, .indexed_closed_call, .module_load, .module_check, .fs_cwd, .process_script_path, .env_path_value, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .test_error_kind, .test_eq, .test_ne, .str_replace, .str_split, .str_find, .regex_matches, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_ints, .bytes_unpack_be, .bytes_from_text, .bytes_utf8, .process_command, .process_run, .process_exit_code, .bytes_concat, .set_from, .set_empty, .set_add, .set_remove, .set_to_list, .time_now, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .map_get, .map_len, .map_keys, .record_get, .json_get, .error_fail, .list_len, .list_join, .list_push, .list_extend, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_touch_from, .path_stream_lines, .path_stream_bytes, .path_parent, .path_normalize, .path_name, .path_basename, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .result_context, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
++                    .none, .pure_call, .indexed_closed_call, .module_load, .module_check, .fs_cwd, .process_script_path, .env_path_value, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .test_error_kind, .test_eq, .test_ne, .str_replace, .str_split, .str_fields, .str_wrap, .str_reverse, .str_count_words, .str_translate, .str_delete, .str_squeeze, .float_atan2, .float_format_number, .str_find, .regex_matches, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_ints, .bytes_unpack_be, .bytes_from_text, .bytes_utf8, .process_command, .process_run, .process_exit_code, .bytes_concat, .set_from, .set_empty, .set_add, .set_remove, .set_to_list, .time_now, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .map_get, .map_set, .map_remove, .map_push, .map_len, .map_keys, .map_values, .nonempty_first, .nonempty_last, .record_get, .json_get, .error_fail, .list_len, .list_join, .list_push, .list_extend, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_touch_from, .path_stream_lines, .path_stream_bytes, .path_parent, .path_normalize, .path_name, .path_basename, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .result_context, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
+                 }
+                 return dst;
+             },
+@@ -4567,13 +4780,18 @@ const Lowerer = struct {
+                 return result;
+             },
+             .collect => |body| {
+-                const slot = try self.temp(self.typeOf(e));
++                const ty = self.typeOf(e);
++                const nonempty = self.facts.table.desc(ty) == .nonempty;
++                const slot = try self.temp(if (nonempty) self.shapeListType(self.facts.table.item(ty)) else ty);
+                 try self.emit(.{ .op = .list_new, .a = slot, .b = try self.list(&.{}) });
+                 const outer = self.collect_slot;
+                 self.collect_slot = slot;
+                 defer self.collect_slot = outer;
+                 try self.block(body);
+-                return slot;
++                if (!nonempty) return slot;
++                const result = try self.temp(ty);
++                try self.emit(.{ .op = .list_nonempty, .a = result, .b = slot, .span = try self.span(e.span) });
++                return result;
+             },
+             .if_expr => |i| {
+                 const dst = try self.temp(self.typeOf(e));
+@@ -4666,6 +4884,14 @@ const Lowerer = struct {
+         }
+     }
+ 
++    fn mapSetArgument(self: *Lowerer, expression: *const ast.Expr, expected: ir.Type) Error!u32 {
++        const input = try self.lowerGivenArgument(expression, .snapshot);
++        if (self.facts.table.view().present(expected) != .uint or self.slots.items[input] != .int) return input;
++        const converted = try self.temp(.uint);
++        try self.emit(.{ .op = .require_uint_schema, .a = converted, .b = input, .span = try self.span(expression.span) });
++        return converted;
++    }
++
+     fn mapLookup(self: *Lowerer, op: ir.Op, receiver: u32, key_expr: *const ast.Expr, result_type: ir.Type, failure_spans: u32, propagate_validation: bool) Error!u32 {
+         var key = try self.expr(key_expr);
+         const map = self.facts.table.desc(self.slots.items[receiver]).map;
+@@ -4972,6 +5198,24 @@ const Lowerer = struct {
+         }
+     }
+ 
++    fn listPatternCondition(self: *Lowerer, value: u32, pattern: ast.ListPattern, condition: u32) Error!void {
++        const length = try self.temp(.int);
++        try self.emit(.{ .op = .list_len, .a = length, .b = value });
++        const size = try self.constInt(@intCast(pattern.elements.len));
++        try self.emit(.{ .op = if (pattern.rest) .ge else .eq, .a = condition, .b = length, .c = size });
++        var misses: std.ArrayList(u32) = .empty;
++        const element_type = self.facts.table.item(self.slots.items[value]);
++        for (pattern.elements, 0..) |entry, index| if (entry == .literal) {
++            const branch = self.here();
++            try misses.append(self.arena, branch);
++            try self.emit(.{ .op = .branch, .a = condition, .b = branch + 1 });
++            const element = try self.temp(element_type);
++            try self.emit(.{ .op = .list_index, .a = element, .b = value, .c = try self.constInt(@intCast(index)), .span = try self.span(entry.literal.span) });
++            try self.emit(.{ .op = .eq, .a = condition, .b = element, .c = try self.expr(entry.literal) });
++        };
++        for (misses.items) |branch| self.body.items[branch].c = self.here();
++    }
++
+     fn ifLet(self: *Lowerer, stmt_node: *const ast.Stmt, dst: ?u32) Error!void {
+         const pattern = stmt_node.kind.if_let;
+         const value = try self.expr(pattern.value);
+@@ -4989,6 +5233,7 @@ const Lowerer = struct {
+         }
+         const condition = try self.temp(.bool);
+         switch (kind) {
++            .list => |items| try self.listPatternCondition(value, items, condition),
+             .error_variant => try self.emit(.{ .op = .is_result_error_variant, .a = condition, .b = value, .c = @intFromEnum(subject.typed_result.failure), .d = self.facts.if_error_variants.get(stmt_node).?.variant }),
+             .ok, .err => try self.emit(.{ .op = .is_result_fail, .a = condition, .b = value }),
+             .present => try self.emit(.{ .op = .is_null, .a = condition, .b = value }),
+@@ -5001,6 +5246,22 @@ const Lowerer = struct {
+         const branch = self.here();
+         try self.emit(.{ .op = .branch, .a = condition });
+         const matched = self.here();
++        if (kind == .list) {
++            const items = kind.list;
++            const bindings = self.facts.list_pattern_bindings.get(stmt_node).?;
++            var next: usize = 0;
++            for (items.elements, 0..) |entry, index| if (entry == .binding) {
++                const item = try self.temp(self.facts.table.item(subject_type));
++                try self.emit(.{ .op = .list_index, .a = item, .b = value, .c = try self.constInt(@intCast(index)), .span = try self.span(entry.binding) });
++                try self.write(bindings[next], item);
++                next += 1;
++            };
++            if (items.tail != null) {
++                const tail = try self.temp(subject_type);
++                try self.emit(.{ .op = .list_tail, .a = tail, .b = value, .c = @intCast(items.elements.len) });
++                try self.write(bindings[next], tail);
++            }
++        }
+         if (kind == .error_variant) {
+             const plan = self.facts.if_error_variants.get(stmt_node).?;
+             const failure = try self.temp(subject.typed_result.failure);
+@@ -5009,9 +5270,9 @@ const Lowerer = struct {
+         }
+         const capture = self.facts.bindings.get(stmt_node);
+         const alias = self.facts.pattern_aliases.get(stmt_node);
+-        if (capture != null or alias != null) {
++        if (capture != null or alias != null or pattern.fields != null) {
+             const item = switch (kind) {
+-                .error_variant => unreachable,
++                .error_variant, .list => unreachable,
+                 .ok => blk: {
+                     const result = self.facts.table.desc(self.typeOf(pattern.value));
+                     const ty = if (result == .result) result.result else result.typed_result.item;
+@@ -5045,6 +5306,7 @@ const Lowerer = struct {
+             };
+             if (capture) |ref| try self.write(ref, item);
+             if (alias) |ref| try self.write(ref, item);
++            if (pattern.fields) |fields| try self.bindRecord(fields, item);
+         }
+         if (dst) |slot| try self.lowerIfValueArm(slot, .{ .block = pattern.then }) else try self.block(pattern.then);
+         const skip = self.here();
+@@ -5063,7 +5325,7 @@ const Lowerer = struct {
+         if (pattern.otherwise) |other| {
+             if (dst) |slot| try self.lowerIfValueArm(slot, .{ .block = other }) else try self.block(other);
+         }
+-        const matches_true = kind == .text or kind == .err or kind == .error_variant;
++        const matches_true = kind == .text or kind == .err or kind == .error_variant or kind == .list;
+         self.body.items[branch].b = if (matches_true) matched else fallback;
+         self.body.items[branch].c = if (matches_true) fallback else matched;
+         self.patchTarget(skip, self.here());
+@@ -5090,7 +5352,7 @@ const Lowerer = struct {
+             try self.block(i.then);
+             break :blk null;
+         } else blk: {
+-            try self.copyIfValue(dst, try self.blockValue(i.then));
++            try self.copyIfValue(dst, try self.blockValue(i.then), i.then.span);
+             const at = self.here();
+             try self.emit(.{ .op = .jump });
+             break :blk at;
+@@ -5110,15 +5372,79 @@ const Lowerer = struct {
+         var emitted_skips: usize = 0;
+         for (match.arms, 0..) |*arm, index| {
+             const variant = self.facts.scalar_match_variants.get(arm);
+-            const needs_test = !arm.wildcard and (arm.pattern != null or variant != null) and (dst == ir.none or index + 1 < match.arms.len);
+-            const branch: ?u32 = if (needs_test) test_patterns: {
+-                const tests = try self.arena.alloc(u32, arm.alternatives.len + 1);
++            const facets = self.facts.scalar_error_facets.get(arm);
++            const dynamic_enum = self.facts.scalar_dynamic_enums.get(arm);
++            const narrowed_subject = if (dynamic_enum) |ty| try self.temp(ty) else subject;
++            const needs_test = !arm.wildcard and (arm.pattern != null or variant != null or facets != null) and (dynamic_enum != null or dst == ir.none or index + 1 < match.arms.len);
++            const branch: ?u32 = if (self.facts.scalar_nonerror_facets.contains(arm)) blk: {
++                const skip = self.here();
++                try self.emit(.{ .op = .jump });
++                break :blk skip;
++            } else if (needs_test) test_patterns: {
++                const tests = try self.arena.alloc(u32, if (facets) |items| items.len else arm.alternatives.len + 1);
+                 for (tests, 0..) |*test_at, pattern_index| {
+-                    const pattern = if (variant != null) null else if (pattern_index == 0) arm.pattern.? else arm.alternatives[pattern_index - 1];
+-                    const ordinal = variant orelse if (pattern) |value| self.facts.scalar_pattern_variants.get(value) else null;
++                    const pattern = if (variant != null or facets != null) null else if (pattern_index == 0) arm.pattern.? else arm.alternatives[pattern_index - 1];
++                    const error_variant = if (facets) |items| items[pattern_index] else if (pattern) |value| self.facts.scalar_error_variants.get(value) else null;
++                    const ordinal = variant orelse (if (pattern) |value| self.facts.scalar_pattern_variants.get(value) else null) orelse error_variant;
++                    var shape = pattern;
++                    while (shape != null and shape.?.kind == .paren) shape = shape.?.kind.paren;
++                    if (self.facts.scalar_error_fields.get(arm)) |fields| if (fields.literals.len != 0) {
++                        const failures = try self.arena.alloc(u32, fields.literals.len + 1);
++                        var count: usize = 0;
++                        const tag_matches = try self.temp(.bool);
++                        try self.emit(.{ .op = .is_error_variant, .a = tag_matches, .b = subject, .c = fields.variant });
++                        failures[count] = self.here();
++                        count += 1;
++                        try self.emit(.{ .op = .branch, .a = tag_matches, .b = self.here() + 1 });
++                        const family = self.facts.table.desc(self.typeOf(match.subject)).error_family;
++                        for (arm.error_literals, fields.literals) |literal, field_index| {
++                            const field = try self.temp(family.variants[fields.variant].fields[field_index].ty);
++                            try self.emit(.{ .op = .error_field, .a = field, .b = subject, .c = field_index, .d = fields.variant });
++                            const equal = try self.compare(.eq, field, try self.expr(literal.value), literal.span);
++                            failures[count] = self.here();
++                            count += 1;
++                            try self.emit(.{ .op = .branch, .a = equal, .b = self.here() + 1 });
++                        }
++                        test_at.* = self.here();
++                        try self.emit(.{ .op = .jump });
++                        for (failures[0..count]) |failed| self.body.items[failed].c = self.here();
++                        continue;
++                    };
++                    if (ordinal != null and shape != null and (shape.?.kind == .call or shape.?.kind == .method)) {
++                        const args = if (shape.?.kind == .call) shape.?.kind.call.args else shape.?.kind.method.args;
++                        const failures = try self.arena.alloc(u32, args.len + 2);
++                        var failure_count: usize = 0;
++                        if (dynamic_enum) |ty| {
++                            const family_matches = try self.temp(.bool);
++                            try self.emit(.{ .op = .is_type, .a = family_matches, .b = subject, .c = @intFromEnum(ty) });
++                            failures[failure_count] = self.here();
++                            failure_count += 1;
++                            try self.emit(.{ .op = .branch, .a = family_matches, .b = self.here() + 1 });
++                            try self.emit(.{ .op = .any_require, .a = narrowed_subject, .b = subject, .span = try self.spanPair(match.subject.span, match.subject.span) });
++                        }
++                        const tag_matches = try self.temp(.bool);
++                        try self.emit(.{ .op = .enum_is, .a = tag_matches, .b = narrowed_subject, .c = ordinal.? });
++                        failures[failure_count] = self.here();
++                        failure_count += 1;
++                        try self.emit(.{ .op = .branch, .a = tag_matches, .b = self.here() + 1 });
++                        const enumeration = self.facts.table.desc(dynamic_enum orelse self.typeOf(match.subject)).enumeration;
++                        for (args, 0..) |arg, field_index| {
++                            if (arg.kind == .name) continue;
++                            const field = try self.temp(enumeration.payloads.?[ordinal.?][field_index]);
++                            try self.emit(.{ .op = .enum_field, .a = field, .b = narrowed_subject, .c = ordinal.?, .d = @intCast(field_index) });
++                            const equal = try self.compare(.eq, field, try self.expr(arg), arg.span);
++                            failures[failure_count] = self.here();
++                            failure_count += 1;
++                            try self.emit(.{ .op = .branch, .a = equal, .b = self.here() + 1 });
++                        }
++                        test_at.* = self.here();
++                        try self.emit(.{ .op = .jump });
++                        for (failures[0..failure_count]) |failed| self.body.items[failed].c = self.here();
++                        continue;
++                    }
+                     const matches = if (ordinal) |tag| blk: {
+                         const result_slot = try self.temp(.bool);
+-                        try self.emit(.{ .op = .enum_is, .a = result_slot, .b = subject, .c = tag });
++                        try self.emit(.{ .op = if (error_variant != null) .is_error_variant else .enum_is, .a = result_slot, .b = subject, .c = tag });
+                         break :blk result_slot;
+                     } else try self.compare(.eq, subject, try self.expr(pattern.?), match.subject.span);
+                     test_at.* = self.here();
+@@ -5126,10 +5452,47 @@ const Lowerer = struct {
+                 }
+                 const skip = self.here();
+                 try self.emit(.{ .op = .jump });
+-                for (tests) |test_at| self.body.items[test_at].b = self.here();
++                for (tests) |test_at| {
++                    if (self.body.items[test_at].op == .jump) self.patchTarget(test_at, self.here()) else self.body.items[test_at].b = self.here();
++                }
+                 break :test_patterns skip;
+             } else null;
+             if (self.facts.scalar_match_bindings.get(arm)) |ref| try self.write(ref, subject);
++            if (self.facts.scalar_match_aliases.get(arm)) |ref| try self.write(ref, subject);
++            if (self.facts.scalar_error_fields.get(arm)) |fields| {
++                if (arm.alternatives.len == 0) {
++                    try self.bindErrorFields(fields.bindings, subject, fields.variant);
++                } else {
++                    const exits = try self.arena.alloc(u32, arm.alternatives.len);
++                    for (0..arm.alternatives.len + 1) |i| {
++                        const pattern = if (i == 0) arm.pattern.? else arm.alternatives[i - 1];
++                        const alternative = self.facts.scalar_error_alternative_fields.get(pattern).?;
++                        const next: ?u32 = if (i < arm.alternatives.len) blk: {
++                            const matches = try self.temp(.bool);
++                            try self.emit(.{ .op = .is_error_variant, .a = matches, .b = subject, .c = alternative.variant });
++                            const branch_at = self.here();
++                            try self.emit(.{ .op = .branch, .a = matches, .b = branch_at + 1 });
++                            break :blk branch_at;
++                        } else null;
++                        try self.bindErrorFields(alternative.bindings, subject, alternative.variant);
++                        if (next) |branch_at| {
++                            exits[i] = self.here();
++                            try self.emit(.{ .op = .jump });
++                            self.body.items[branch_at].c = self.here();
++                        }
++                    }
++                    for (exits) |exit_at| self.patchTarget(exit_at, self.here());
++                }
++            }
++            if (self.facts.scalar_pattern_bindings.get(arm)) |bindings| {
++                const ordinal = self.facts.scalar_pattern_variants.get(arm.pattern.?).?;
++                const enumeration = self.facts.table.desc(dynamic_enum orelse self.typeOf(match.subject)).enumeration;
++                for (bindings) |binding| {
++                    const field = try self.temp(enumeration.payloads.?[ordinal][binding.field]);
++                    try self.emit(.{ .op = .enum_field, .a = field, .b = narrowed_subject, .c = ordinal, .d = binding.field });
++                    try self.write(binding.ref, field);
++                }
++            }
+             const guard_branch: ?u32 = if (arm.guard) |guard| blk: {
+                 const cond = try self.expr(guard);
+                 const at = self.here();
+@@ -5147,7 +5510,7 @@ const Lowerer = struct {
+                         value = try self.temp(.any);
+                         try self.emit(.{ .op = .const_unit, .a = value });
+                     }
+-                    try self.copyIfValue(dst, value);
++                    try self.copyIfValue(dst, value, arm.value.span);
+                 }
+                 if (branch != null or guard_branch != null or (index + 1 < match.arms.len)) {
+                     skips[emitted_skips] = self.here();
+@@ -5158,6 +5521,12 @@ const Lowerer = struct {
+             if (branch) |at| self.patchTarget(at, self.here());
+             if (guard_branch) |at| self.body.items[at].c = self.here();
+         }
++        if (dst == ir.none) {
++            const catches_all = for (match.arms) |*arm| {
++                if (arm.guard == null and (arm.wildcard or (arm.pattern == null and arm.facet == null and self.facts.scalar_match_variants.get(arm) == null))) break true;
++            } else false;
++            if (!catches_all) try self.emit(.{ .op = .match_no_arm, .span = try self.span(expression.span) });
++        }
+         for (skips[0..emitted_skips]) |skip| self.patchTarget(skip, self.here());
+         return dst;
+     }
+@@ -5196,14 +5565,18 @@ const Lowerer = struct {
+             .block => |b| if (blockTransfers(b)) {
+                 try self.block(b);
+             } else {
+-                try self.copyIfValue(dst, try self.blockValue(b));
++                try self.copyIfValue(dst, try self.blockValue(b), b.span);
+             },
+-            .@"if" => |nested| try self.copyIfValue(dst, try self.ifValue(nested)),
++            .@"if" => |nested| try self.copyIfValue(dst, try self.ifValue(nested), nested.span),
+         }
+     }
+ 
+-    fn copyIfValue(self: *Lowerer, dst: u32, source: u32) Error!void {
++    fn copyIfValue(self: *Lowerer, dst: u32, original: u32, at: Span) Error!void {
+         const dest_type = self.slots.items[dst];
++        const source = if (original != ir.none and self.recordFieldsFlow(self.slots.items[original], dest_type))
++            try self.convertRecordUint(original, dest_type, at)
++        else
++            original;
+         const view = self.facts.table.view();
+         const item: ?ir.Type = switch (view.desc(dest_type)) {
+             .result => |payload| payload,
+@@ -5227,6 +5600,18 @@ const Lowerer = struct {
+         try self.copyInto(dst, source);
+     }
+ 
++    fn recordFieldsFlow(self: *const Lowerer, source: ir.Type, target: ir.Type) bool {
++        const view = self.facts.table.view();
++        if (source == target or !view.isRecord(source) or !view.isRecord(target)) return false;
++        const from = view.desc(source).record;
++        const to = view.desc(target).record;
++        if (from.len != to.len) return false;
++        for (from, to) |a, b| {
++            if (!std.mem.eql(u8, a.name, b.name) or !view.assignable(a.ty, b.ty)) return false;
++        }
++        return true;
++    }
++
+     fn emptyMembership(self: *Lowerer, op: ast.BinaryOp) Error!u32 {
+         const result = try self.temp(.bool);
+         try self.emit(.{ .op = .const_bool, .a = result, .b = @intFromBool(op == .not_in) });

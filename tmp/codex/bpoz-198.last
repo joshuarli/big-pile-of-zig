@@ -1,0 +1,17 @@
+Merged `d75acc55a47d67b693da51e5d92643ebd0b78079` into `campaign/bpoz-198`, resolved the checker and parser conflicts, and pushed merge commit `986078b29fa5335056fb01710c8ecd5d17bd8de6`. The remote SHA matches, the worktree is clean, and both ratchet files match the integration parent.
+
+**Proof**
+
+| Check | Exit | Decisive output |
+|---|---:|---|
+| zxsh build | 0 | Built `zxsh` and `zxsht` |
+| Paired runner with `--diagnostics exact` | 0 | BPOZ-198 63/63, BPOZ-195 27/27, BPOZ-199 31/31 |
+| `--native-only` on the five lane files | 1 | All 10 assigned IDs passed. Overall 51 passed, 33 unsupported, 4 existing differences, 0 lost, 0 spurious |
+| `--self-test` | 0 | All 87 controls produced their expected verdicts |
+| App tests with `--summary all` | 0 | 473/473 tests passed |
+| `./zig build check lint` | 0 | `check: static gate passed` |
+| `git push -u origin campaign/bpoz-198` | 0 | Remote advanced from `b26e8cf4` to `986078b2` |
+
+**Still open** BPOZ-196 owns the shell-condition and slice diagnostics in `mistakes.xsh` and `parser-diagnostics.xsh` (causes 21 and 47). BPOZ-197 owns the reserved-name diagnostic in `parser-diagnostics.xsh` (48). BPOZ-199 owns the typed-to-broad `Result[Unit]` tail difference in `statement-propagation.xsh` (45).
+
+ACCEPTANCE: met

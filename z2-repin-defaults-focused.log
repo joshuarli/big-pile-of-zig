@@ -1,0 +1,25 @@
+    Finished `verification` profile [optimized] target(s) in 0.84s
+zxsh-parity: target 2c92eebef38921a7177569b86d12e3c5a4bd7936; reference /Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh; candidate /Users/josh/repos/big-pile-of-zig/.work/z2-collection-build/bin/zxsh
+ok   local/bpoz135-default-calls
+ok   local/bpoz135-default-wrong
+ok   local/bpoz135-default-null
+ok   local/bpoz135-default-empty
+ok   local/bpoz135-default-empty-record
+ok   local/bpoz135-default-effect
+ok   local/bpoz135-default-forward
+ok   local/bpoz135-default-mono
+ok   local/bpoz135-default-scope
+ok   local/bpoz135-default-parameter-scope
+ok   local/bpoz135-default-list
+ok   local/bpoz135-default-later-global
+ok   local/bpoz135-default-supplied
+ok   local/bpoz135-default-primitives
+ok   local/bpoz135-default-callee-diagnostic
+ok   local/bpoz135-default-later-constant
+ok   local/default-cycle-grounded
+ok   local/default-cycle-unsettled
+ok   local/default-cycle-body-recovery
+ok   local/default-cycle-stream-grounded
+ok   local/default-cycle-stream-overflow
+zxsh-parity: 21 of 21 case(s) matched; 0 differ, 0 invalid
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261205T055726Z-selection-36973.json

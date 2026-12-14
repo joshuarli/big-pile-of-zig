@@ -1,0 +1,58 @@
+{
+ "run": "20261205T055452Z-selection-28381",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "f37ac42f08365ea2d2c633869fb2aed49e1a5a9c",
+  "dirty": true
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "e87f4d5f4f07cbbb906c904b6d702b69edea1814048c6f7efe47978e26b76874 restricted to local/collect-direct-method-contract,local/collect-method-contract,local/empty-list-sibling-loop-method,local/empty-list-sibling-method,local/empty-list-sibling-mismatch",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/z2-collection-build/bin/zxsh",
+  "sha256": "b8b4d01aa848bd79c47d2217a64640857cc6dad626095931ab05eb5d69ee19df"
+ },
+ "counts": {
+  "match": 5,
+  "differ": 0,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/empty-list-sibling-mismatch",
+   "verdict": "match"
+  },
+  {
+   "id": "local/empty-list-sibling-method",
+   "verdict": "match"
+  },
+  {
+   "id": "local/empty-list-sibling-loop-method",
+   "verdict": "match"
+  },
+  {
+   "id": "local/collect-method-contract",
+   "verdict": "match"
+  },
+  {
+   "id": "local/collect-direct-method-contract",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-05T05:54:53.929712+00:00"
+}

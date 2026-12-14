@@ -1,0 +1,25 @@
+err[zxsh.unsupported]: `elf.inspect` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ldd.xsh:42:21
+      let inspected = elf.inspect(fp"{name}")
+                      ^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `elf.inspect` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ldd.xsh:58:18
+        let info = elf.inspect(object)?
+                   ^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a value conditional with no completing branch is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ldd.xsh:59:20
+        let search = if info.runpath != "" { info.runpath } else { info.rpath }
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `in` on an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ldd.xsh:61:23
+          continue when dependency in visited
+                        ^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ldd.xsh:53:19
+      var visited = []
+                    ^^ no unique concrete type or input relationship is established for this initializer
+xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.00s, check 0.02s)

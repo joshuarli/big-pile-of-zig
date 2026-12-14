@@ -1,0 +1,6 @@
+    Finished `verification` profile [optimized] target(s) in 0.12s
+zxsh-parity: target 2c92eebef38921a7177569b86d12e3c5a4bd7936; reference /Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh; candidate /Users/josh/repos/big-pile-of-zig/.work/z2-closed-trace-build/bin/zxsh
+ok   local/closed-call-result-trace
+ok   local/closed-call-result-trace-observed
+zxsh-parity: 2 of 2 case(s) matched; 0 differ, 0 invalid
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261205T083244Z-selection-52575.json

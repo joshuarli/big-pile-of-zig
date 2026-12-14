@@ -1,0 +1,58 @@
+{
+ "run": "20261205T065221Z-selection-13131",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "f37ac42f08365ea2d2c633869fb2aed49e1a5a9c",
+  "dirty": true
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "6e3f7b56892025b66e61c60906cba7e5a03acbe39d0489eb5c8c61e2d1267784 restricted to local/record-spread-if-branches,local/record-spread-null-field,local/require-null-result,local/require-wire-enum,local/require-wire-enum-fail",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/z2-import-enum-build/bin/zxsh",
+  "sha256": "5d92af9ea86e4ecee99afd3d8405c1dbcae8b75af7201dbd0f52d3b02f0a58de"
+ },
+ "counts": {
+  "match": 5,
+  "differ": 0,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/require-null-result",
+   "verdict": "match"
+  },
+  {
+   "id": "local/require-wire-enum",
+   "verdict": "match"
+  },
+  {
+   "id": "local/require-wire-enum-fail",
+   "verdict": "match"
+  },
+  {
+   "id": "local/record-spread-if-branches",
+   "verdict": "match"
+  },
+  {
+   "id": "local/record-spread-null-field",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-05T06:52:23.274432+00:00"
+}

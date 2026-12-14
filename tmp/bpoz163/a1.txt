@@ -1,0 +1,1 @@
+RUN /xsh/target/verification/xsh /p.xsh

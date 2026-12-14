@@ -1,0 +1,65 @@
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/fat_geometry.xsh:161:13
+    Ok({bits: layout.bits as UInt, sector_size: layout.sector as UInt, cluster_size: cluster_bytes(layout) as UInt, clusters: layout.clusters as UInt, label, …
+              ^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/fat_geometry.xsh:161:47
+    Ok({bits: layout.bits as UInt, sector_size: layout.sector as UInt, cluster_size: cluster_bytes(layout) as UInt, clusters: layout.clusters as UInt, label, …
+                                                ^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/fat_geometry.xsh:161:84
+  …its as UInt, sector_size: layout.sector as UInt, cluster_size: cluster_bytes(layout) as UInt, clusters: layout.clusters as UInt, label, serial: number(boot,…
+                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/fat_geometry.xsh:161:125
+  …r as UInt, cluster_size: cluster_bytes(layout) as UInt, clusters: layout.clusters as UInt, label, serial: number(boot, if layout.bits == 32 { 67 } else { 39…
+                                                                     ^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/fat_geometry.xsh:161:165
+  …r_size: cluster_bytes(layout) as UInt, clusters: layout.clusters as UInt, label, serial: number(boot, if layout.bits == 32 { 67 } else { 39 }, 4)? as UInt})
+                                                                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/fat_check.xsh:31:65
+        if state.repair and ! clusters.is_empty() { state.changes[clusters[-1]] = geom.eoc(state.layout) }
+                                                                  ^^^^^^^^^^^^ expected Int, found <type needs an annotation>
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/fat_check.xsh:37:65
+        if state.repair and ! clusters.is_empty() { state.changes[clusters[-1]] = geom.eoc(state.layout) }
+                                                                  ^^^^^^^^^^^^ expected Int, found <type needs an annotation>
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/fat_check.xsh:43:65
+        if state.repair and ! clusters.is_empty() { state.changes[clusters[-1]] = geom.eoc(state.layout) }
+                                                                  ^^^^^^^^^^^^ expected Int, found <type needs an annotation>
+
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/fat.xsh:26:26
+      value = value * 16 + digit as UInt
+                           ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/fat.xsh:59:12
+      size = blocks as UInt * 1024
+             ^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/fat.xsh:64:27
+      if size == 0 { size = meta.size as UInt }
+                            ^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/fat.xsh:65:15
+      if size > meta.size as UInt { gnu.error("requested volume exceeds image size"); exit 1 }
+                ^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/fat.xsh:68:159
+  … serial = volume_id(text) ?? { |failure| gnu.error(failure.message); exit 1 } } else if ! opts.invariant { serial = time.now() / 1000 as UInt % 4294967296 }
+                                                                                                                                    ^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.06s (thread time by stage: discover 0.00s, load 0.00s, check 0.06s)

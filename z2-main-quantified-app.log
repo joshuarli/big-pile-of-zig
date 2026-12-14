@@ -1,0 +1,29 @@
+Build Summary: 13/13 steps succeeded; 450/450 tests passed
+install success
++- install zxsh success
+|  +- compile exe zxsh debug native cached 64ms MaxRSS:21M
+|     +- WriteFile sqlite3.h cached
+|     +- compile lib sqlite3 debug native cached 43ms MaxRSS:21M
+|     +- compile lib sqlite3 debug native (reused)
+|     +- options cached
+|     +- options cached
++- install zxsht success
+   +- compile exe zxsht debug native cached 64ms MaxRSS:21M
+      +- WriteFile sqlite3.h (reused)
+      +- compile lib sqlite3 debug native (reused)
+      +- compile lib sqlite3 debug native (reused)
+      +- options (reused)
+      +- options (reused)
+test success
++- run test 450 pass (450 total) 2m MaxRSS:577M
+   +- compile test debug native success 11s MaxRSS:1G
+      +- WriteFile sqlite3.h (reused)
+      +- compile lib sqlite3 debug native (reused)
+      +- compile lib sqlite3 debug native (reused)
+      +- options success
+      |  +- compile exe zxsht debug native (+5 more reused dependencies)
+      |  +- compile exe zxsh debug native (+5 more reused dependencies)
+      +- options (reused)
+      +- options (reused)
+
+status=0

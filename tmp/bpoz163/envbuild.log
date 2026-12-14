@@ -1,0 +1,1388 @@
+#0 building with "default" instance using docker driver
+
+#1 [internal] load git source https://github.com/laputa-systems/xsh.git#6dc39da71968bcd8c4a155252231a36d251db0dd
+#1 CACHED
+
+#2 [internal] load metadata for ghcr.io/joshuarli/musl-toolchain@sha256:f088acc11e8573ebee6a0b15c151c1f172ad5dfe902eea0d821830048035b8dd
+#2 DONE 0.0s
+
+#3 [internal] load metadata for oci.17166969.xyz/owned-tools@sha256:be78618c72ffc8bba93ab4cab1ed965372d6a58050f749af1258f486513c2021
+#3 DONE 0.0s
+
+#4 [runtime  1/12] RUN apk add --no-cache bash make perl autoconf automake libtool gettext quilt gperf texinfo gawk help2man rsync     acl-dev libcap-dev aws-lc-dev=5.0.0-r3     musl-dev linux-headers libgcc libunwind-dev binutils tzdata zip strace     findmnt lsblk lscpu util-linux util-linux-misc iproute2-minimal pciutils usbutils cpupower     lm-sensors dmidecode libpcap xz-libs zstd-libs zlib
+#4 CACHED
+
+#5 [runtime  2/12] RUN ln -sf /usr/lib/libgcc_s.so.1 /usr/lib/libgcc_s.so
+#5 CACHED
+
+#6 [toolchain 1/1] FROM ghcr.io/joshuarli/musl-toolchain@sha256:f088acc11e8573ebee6a0b15c151c1f172ad5dfe902eea0d821830048035b8dd
+#6 resolve ghcr.io/joshuarli/musl-toolchain@sha256:f088acc11e8573ebee6a0b15c151c1f172ad5dfe902eea0d821830048035b8dd done
+#6 CACHED
+
+#7 [capture-tools  2/11] ADD --checksum=sha256:5839921a0f67d7d8fa3dacd9cd41e44c89ccb867e8a6db216d62628c7fd14b09 https://www.tcpdump.org/release/tcpdump-4.99.6.tar.gz /tcpdump.tar.gz
+#7 CACHED
+
+#8 [capture-tools  6/11] ADD --checksum=sha256:5a5d5073070cc7e0c7a7a3c6ec2a0e1780850c8b47b3e3892226b93ffcb9cb54 https://www.kernel.org/pub/linux/utils/kernel/kmod/kmod-34.2.tar.xz /kmod.tar.xz
+#8 DONE 0.0s
+
+#9 [tools 1/1] FROM oci.17166969.xyz/owned-tools@sha256:be78618c72ffc8bba93ab4cab1ed965372d6a58050f749af1258f486513c2021
+#9 resolve oci.17166969.xyz/owned-tools@sha256:be78618c72ffc8bba93ab4cab1ed965372d6a58050f749af1258f486513c2021 done
+#9 sha256:c156af22628fa666509fa20533ece1b7b0cc8d2881c16665d946fdecaa14c856 0B / 231.48MB 0.2s
+#9 ...
+
+#10 [util-linux-reference 2/4] ADD --checksum=sha256:fbd62a100ab7bb8746ba0661255c3c48185b1e9021507c624da01fbc696330ec https://www.kernel.org/pub/linux/utils/util-linux/v2.42/util-linux-2.42.4.tar.xz /util-linux.tar.xz
+#10 DONE 0.2s
+
+#9 [tools 1/1] FROM oci.17166969.xyz/owned-tools@sha256:be78618c72ffc8bba93ab4cab1ed965372d6a58050f749af1258f486513c2021
+#9 sha256:c156af22628fa666509fa20533ece1b7b0cc8d2881c16665d946fdecaa14c856 19.92MB / 231.48MB 0.5s
+#9 sha256:c156af22628fa666509fa20533ece1b7b0cc8d2881c16665d946fdecaa14c856 32.51MB / 231.48MB 0.8s
+#9 sha256:c156af22628fa666509fa20533ece1b7b0cc8d2881c16665d946fdecaa14c856 46.14MB / 231.48MB 1.2s
+#9 sha256:c156af22628fa666509fa20533ece1b7b0cc8d2881c16665d946fdecaa14c856 62.91MB / 231.48MB 1.7s
+#9 sha256:c156af22628fa666509fa20533ece1b7b0cc8d2881c16665d946fdecaa14c856 76.55MB / 231.48MB 2.0s
+#9 sha256:c156af22628fa666509fa20533ece1b7b0cc8d2881c16665d946fdecaa14c856 90.18MB / 231.48MB 2.3s
+#9 sha256:c156af22628fa666509fa20533ece1b7b0cc8d2881c16665d946fdecaa14c856 103.81MB / 231.48MB 2.6s
+#9 ...
+
+#11 [util-linux-reference 1/4] RUN apk add --no-cache linux-headers=7.0.0-r1
+#11 1.683 (1/1) Installing linux-headers (7.0.0-r1)
+#11 2.657 OK: 81.5 MiB in 60 packages
+#11 DONE 2.8s
+
+#12 [util-linux-reference 2/4] ADD --checksum=sha256:fbd62a100ab7bb8746ba0661255c3c48185b1e9021507c624da01fbc696330ec https://www.kernel.org/pub/linux/utils/util-linux/v2.42/util-linux-2.42.4.tar.xz /util-linux.tar.xz
+#12 DONE 0.0s
+
+#13 [util-linux-reference 3/4] WORKDIR /src/util-linux
+#13 DONE 0.0s
+
+#9 [tools 1/1] FROM oci.17166969.xyz/owned-tools@sha256:be78618c72ffc8bba93ab4cab1ed965372d6a58050f749af1258f486513c2021
+#9 sha256:c156af22628fa666509fa20533ece1b7b0cc8d2881c16665d946fdecaa14c856 122.68MB / 231.48MB 3.0s
+#9 sha256:c156af22628fa666509fa20533ece1b7b0cc8d2881c16665d946fdecaa14c856 137.36MB / 231.48MB 3.3s
+#9 sha256:c156af22628fa666509fa20533ece1b7b0cc8d2881c16665d946fdecaa14c856 149.95MB / 231.48MB 3.6s
+#9 sha256:c156af22628fa666509fa20533ece1b7b0cc8d2881c16665d946fdecaa14c856 164.63MB / 231.48MB 4.1s
+#9 ...
+
+#14 [capture-tools  1/11] RUN apk add --no-cache aws-lc-dev=5.0.0-r3 libpcap-dev linux-headers pkgconf xz-dev zlib-dev zstd-dev
+#14 1.753 (1/9) Installing pkgconf (2.5.1-r0)
+#14 2.597 (2/9) Installing aws-lc-dev (5.0.0-r3)
+#14 2.888 (3/9) Installing libpcap (1.10.7-r0)
+#14 3.338 (4/9) Installing libpcap-dev (1.10.7-r0)
+#14 3.546 (5/9) Installing linux-headers (7.0.0-r1)
+#14 3.701 (6/9) Installing xz-dev (5.8.4-r0)
+#14 3.776 (7/9) Installing zlib-dev (1.4-r0)
+#14 3.853 (8/9) Installing zstd (1.6.0-r1)
+#14 3.930 (9/9) Installing zstd-dev (1.6.0-r1)
+#14 4.003 Executing busybox-1.37.0-r31.trigger
+#14 4.006 OK: 85.0 MiB in 68 packages
+#14 DONE 4.2s
+
+#15 [capture-tools  2/11] ADD --checksum=sha256:5839921a0f67d7d8fa3dacd9cd41e44c89ccb867e8a6db216d62628c7fd14b09 https://www.tcpdump.org/release/tcpdump-4.99.6.tar.gz /tcpdump.tar.gz
+#15 DONE 0.0s
+
+#16 [capture-tools  3/11] WORKDIR /src/tcpdump
+#16 DONE 0.0s
+
+#9 [tools 1/1] FROM oci.17166969.xyz/owned-tools@sha256:be78618c72ffc8bba93ab4cab1ed965372d6a58050f749af1258f486513c2021
+#9 sha256:c156af22628fa666509fa20533ece1b7b0cc8d2881c16665d946fdecaa14c856 181.40MB / 231.48MB 4.5s
+#9 sha256:c156af22628fa666509fa20533ece1b7b0cc8d2881c16665d946fdecaa14c856 197.13MB / 231.48MB 5.0s
+#9 sha256:c156af22628fa666509fa20533ece1b7b0cc8d2881c16665d946fdecaa14c856 212.86MB / 231.48MB 5.4s
+#9 sha256:c156af22628fa666509fa20533ece1b7b0cc8d2881c16665d946fdecaa14c856 225.44MB / 231.48MB 5.7s
+#9 sha256:c156af22628fa666509fa20533ece1b7b0cc8d2881c16665d946fdecaa14c856 231.48MB / 231.48MB 5.9s done
+#9 extracting sha256:c156af22628fa666509fa20533ece1b7b0cc8d2881c16665d946fdecaa14c856
+#9 extracting sha256:c156af22628fa666509fa20533ece1b7b0cc8d2881c16665d946fdecaa14c856 3.0s done
+#9 DONE 8.9s
+
+#17 [runtime  3/12] RUN cargo_path="$(rustup which cargo)"     && sha256sum "$cargo_path" > /cargo.sha256     && rustup component add llvm-tools-preview     && sha256sum -c /cargo.sha256     && rm /cargo.sha256
+#17 0.215 info: downloading component llvm-tools
+#17 8.136 /root/.rustup/toolchains/nightly-2026-11-09-aarch64-unknown-linux-musl/bin/cargo: OK
+#17 DONE 8.9s
+
+#18 [util-linux-reference 4/4] RUN tar -xf /util-linux.tar.xz --strip-components=1     && ./configure --prefix=/usr --disable-nls --disable-shared --enable-static --without-python --without-udev --without-systemd --without-ncurses     && make -j2 namei mountpoint lsipc lsmem lslocks     && install -Dm755 mountpoint /stage/bin/mountpoint     && install -d /stage/usr/bin     && install -m755 namei lsipc lsmem lslocks /stage/usr/bin/
+#18 0.295 checking for gcc... /opt/llvm-musl/bin/clang
+#18 0.321 checking whether the C compiler works... yes
+#18 0.335 checking for C compiler default output file name... a.out
+#18 0.336 checking for suffix of executables... 
+#18 0.352 checking whether we are cross compiling... no
+#18 0.368 checking for suffix of object files... o
+#18 0.376 checking whether the compiler supports GNU C... yes
+#18 0.385 checking whether /opt/llvm-musl/bin/clang accepts -g... yes
+#18 0.394 checking for /opt/llvm-musl/bin/clang option to enable C11 features... none needed
+#18 0.419 checking whether /opt/llvm-musl/bin/clang understands -c and -o together... yes
+#18 0.433 checking for stdio.h... yes
+#18 0.443 checking for stdlib.h... yes
+#18 0.452 checking for string.h... yes
+#18 0.462 checking for inttypes.h... yes
+#18 0.472 checking for stdint.h... yes
+#18 0.482 checking for strings.h... yes
+#18 0.492 checking for sys/stat.h... yes
+#18 0.503 checking for sys/types.h... yes
+#18 0.514 checking for unistd.h... yes
+#18 0.525 checking for wchar.h... yes
+#18 0.536 checking for minix/config.h... no
+#18 0.548 checking whether it is safe to define __EXTENSIONS__... yes
+#18 0.561 checking whether _XOPEN_SOURCE should be defined... no
+#18 0.572 checking for a BSD-compatible install... /usr/bin/install -c
+#18 0.792 checking whether sleep supports fractional seconds... yes
+#18 0.794 checking filesystem timestamp resolution... 0.01
+#18 0.859 checking whether build environment is sane... yes
+#18 0.862 checking for a race-free mkdir -p... /bin/mkdir -p
+#18 0.862 checking for gawk... no
+#18 0.862 checking for mawk... no
+#18 0.863 checking for nawk... no
+#18 0.863 checking for awk... awk
+#18 0.863 checking whether make sets $(MAKE)... yes
+#18 0.868 checking whether make supports the include directive... yes (GNU style)
+#18 0.871 checking whether make supports nested variables... yes
+#18 0.874 checking xargs -n works... yes
+#18 0.876 checking how to create a pax tar archive... gnutar
+#18 0.880 checking dependency style of /opt/llvm-musl/bin/clang... gcc3
+#18 0.894 checking the archiver (/opt/llvm-musl/bin/llvm-ar) interface... ar
+#18 0.907 configure: Default --exec-prefix detected.
+#18 0.907 configure:   --bindir defaults to /bin
+#18 0.907 configure:   --sbindir defaults to /sbin
+#18 0.907 configure:   --libdir defaults to /lib
+#18 0.907 configure: Default --prefix detected.
+#18 0.907 configure:   --localstatedir defaults to /var
+#18 0.907 configure:   --sysconfdir defaults to /etc
+#18 0.907 configure:   --runstatedir defaults to /run
+#18 0.908 checking for gcc... (cached) /opt/llvm-musl/bin/clang
+#18 0.926 checking whether the compiler supports GNU C... (cached) yes
+#18 0.926 checking whether /opt/llvm-musl/bin/clang accepts -g... (cached) yes
+#18 0.927 checking for /opt/llvm-musl/bin/clang option to enable C11 features... (cached) none needed
+#18 0.927 checking whether /opt/llvm-musl/bin/clang understands -c and -o together... (cached) yes
+#18 0.927 checking for bison... no
+#18 0.927 checking for byacc... no
+#18 0.927 checking for a sed that does not truncate output... /bin/sed
+#18 0.929 checking for flex... no
+#18 0.929 checking for bison... no
+#18 0.931 checking build system type... aarch64-unknown-linux-musl
+#18 0.948 checking host system type... aarch64-unknown-linux-musl
+#18 0.949 checking for an ANSI C-conforming const... yes
+#18 0.959 checking for working volatile... yes
+#18 0.969 checking how to run the C preprocessor... /opt/llvm-musl/bin/clang -E
+#18 0.996 checking whether compiler handles -fno-common... yes
+#18 1.002 checking whether compiler handles -Wall... yes
+#18 1.008 checking whether compiler handles -Wextra... yes
+#18 1.013 checking whether compiler handles -Waddress-of-packed-member... yes
+#18 1.020 checking whether compiler handles -Wdiscarded-qualifiers... no
+#18 1.027 checking whether compiler handles -Wembedded-directive... yes
+#18 1.033 checking whether compiler handles -Wextra-semi... yes
+#18 1.038 checking whether compiler handles -Wformat-security... yes
+#18 1.044 checking whether compiler handles -Wimplicit-function-declaration... yes
+#18 1.050 checking whether compiler handles -Wmissing-declarations... yes
+#18 1.056 checking whether compiler handles -Wmissing-parameter-type... no
+#18 1.064 checking whether compiler handles -Wmissing-prototypes... yes
+#18 1.070 checking whether compiler handles -Wnested-externs... yes
+#18 1.075 checking whether compiler handles -Wno-missing-field-initializers... yes
+#18 1.081 checking whether compiler handles -Wold-style-definition... yes
+#18 1.088 checking whether compiler handles -Wpointer-arith... yes
+#18 1.095 checking whether compiler handles -Wredundant-decls... yes
+#18 1.101 checking whether compiler handles -Wsign-compare... yes
+#18 1.106 checking whether compiler handles -Wstrict-prototypes... yes
+#18 1.112 checking whether compiler handles -Wtype-limits... yes
+#18 1.118 checking whether compiler handles -Wuninitialized... yes
+#18 1.124 checking whether compiler handles -Wunused-but-set-parameter... yes
+#18 1.130 checking whether compiler handles -Wunused-but-set-variable... yes
+#18 1.136 checking whether compiler handles -Wunused-parameter... yes
+#18 1.141 checking whether compiler handles -Wunused-result... yes
+#18 1.147 checking whether compiler handles -Wunused-variable... yes
+#18 1.153 checking whether compiler handles -Wvla... yes
+#18 1.159 checking whether compiler handles -Walloca... yes
+#18 1.165 checking whether compiler handles -Werror=sequence-point... yes
+#18 1.171 checking whether compiler handles -Wno-clobbered... no
+#18 1.180 checking whether compiler handles -Wno-cast-function-type... yes
+#18 1.186 checking for g++... no
+#18 1.186 checking for c++... no
+#18 1.186 checking for gpp... no
+#18 1.186 checking for aCC... no
+#18 1.186 checking for CC... no
+#18 1.187 checking for cxx... no
+#18 1.187 checking for cc++... no
+#18 1.187 checking for cl.exe... no
+#18 1.187 checking for FCC... no
+#18 1.187 checking for KCC... no
+#18 1.187 checking for RCC... no
+#18 1.187 checking for xlC_r... no
+#18 1.187 checking for xlC... no
+#18 1.187 checking for clang++... clang++
+#18 1.207 checking whether the compiler supports GNU C++... yes
+#18 1.217 checking whether clang++ accepts -g... yes
+#18 1.226 checking for clang++ option to enable C++11 features... none needed
+#18 1.302 checking dependency style of clang++... gcc3
+#18 1.316 checking how to print strings... printf
+#18 1.317 checking for a sed that does not truncate output... (cached) /bin/sed
+#18 1.317 checking for grep that handles long lines and -e... /bin/grep
+#18 1.352 checking for egrep... /bin/grep -E
+#18 1.353 checking for fgrep... /bin/grep -F
+#18 1.353 checking for ld used by /opt/llvm-musl/bin/clang... /usr/bin/ld
+#18 1.358 checking if the linker (/usr/bin/ld) is GNU ld... yes
+#18 1.359 checking for BSD- or MS-compatible name lister (nm)... /usr/bin/nm -B
+#18 1.360 checking the name lister (/usr/bin/nm -B) interface... BSD nm
+#18 1.373 checking whether ln -s works... yes
+#18 1.373 checking the maximum length of command line arguments... 98304
+#18 1.374 checking how to convert aarch64-unknown-linux-musl file names to aarch64-unknown-linux-musl format... func_convert_file_noop
+#18 1.374 checking how to convert aarch64-unknown-linux-musl file names to toolchain format... func_convert_file_noop
+#18 1.374 checking for /usr/bin/ld option to reload object files... -r
+#18 1.374 checking for file... file
+#18 1.374 checking for objdump... objdump
+#18 1.374 checking how to recognize dependent libraries... pass_all
+#18 1.375 checking for dlltool... no
+#18 1.375 checking how to associate runtime and link libraries... printf %s\n
+#18 1.375 checking for ranlib... /opt/llvm-musl/bin/llvm-ranlib
+#18 1.375 checking for archiver @FILE support... @
+#18 1.389 checking for strip... strip
+#18 1.389 checking command to parse /usr/bin/nm -B output from /opt/llvm-musl/bin/clang object... ok
+#18 1.422 checking for sysroot... no
+#18 1.422 checking for a working dd... /bin/dd
+#18 1.424 checking how to truncate binary pipes... /bin/dd bs=4096 count=1
+#18 1.426 checking for mt... no
+#18 1.426 checking if : is a manifest tool... no
+#18 1.428 checking for dlfcn.h... yes
+#18 1.440 checking for objdir... .libs
+#18 1.469 checking if /opt/llvm-musl/bin/clang supports -fno-rtti -fno-exceptions... yes
+#18 1.479 checking for /opt/llvm-musl/bin/clang option to produce PIC... -fPIC -DPIC
+#18 1.479 checking if /opt/llvm-musl/bin/clang PIC flag -fPIC -DPIC works... yes
+#18 1.489 checking if /opt/llvm-musl/bin/clang static flag -static works... yes
+#18 1.505 checking if /opt/llvm-musl/bin/clang supports -c -o file.o... yes
+#18 1.518 checking if /opt/llvm-musl/bin/clang supports -c -o file.o... (cached) yes
+#18 1.518 checking whether the /opt/llvm-musl/bin/clang linker (/usr/bin/ld) supports shared libraries... yes
+#18 1.526 checking dynamic linker characteristics... GNU/Linux ld.so
+#18 1.557 checking how to hardcode library paths into programs... immediate
+#18 1.557 checking whether stripping libraries is possible... yes
+#18 1.558 checking if libtool supports shared libraries... yes
+#18 1.558 checking whether to build shared libraries... no
+#18 1.558 checking whether to build static libraries... yes
+#18 1.559 checking how to run the C++ preprocessor... clang++ -E
+#18 1.617 checking for ld used by clang++... /usr/bin/ld
+#18 1.621 checking if the linker (/usr/bin/ld) is GNU ld... yes
+#18 1.624 checking whether the clang++ linker (/usr/bin/ld) supports shared libraries... yes
+#18 1.648 checking for clang++ option to produce PIC... -fPIC -DPIC
+#18 1.648 checking if clang++ PIC flag -fPIC -DPIC works... yes
+#18 1.659 checking if clang++ static flag -static works... yes
+#18 1.677 checking if clang++ supports -c -o file.o... yes
+#18 1.690 checking if clang++ supports -c -o file.o... (cached) yes
+#18 1.690 checking whether the clang++ linker (/usr/bin/ld) supports shared libraries... yes
+#18 1.690 checking dynamic linker characteristics... (cached) GNU/Linux ld.so
+#18 1.690 checking how to hardcode library paths into programs... immediate
+#18 1.690 checking linker version script flag... --version-script
+#18 1.724 checking if version scripts can use complex wildcards... yes
+#18 1.742 checking for pkg-config... no
+#18 1.742 checking whether to build gtk-doc documentation... no
+#18 1.742 checking for gtkdoc-check... no
+#18 1.743 checking for xsltproc... no
+#18 1.743 checking for /opt/llvm-musl/bin/clang option to enable large file support... none needed
+#18 1.767 checking for /opt/llvm-musl/bin/clang option for timestamps after 2038... none needed
+#18 1.781 checking whether to enable assertions... yes
+#18 1.781 checking whether struct tm is in sys/time.h or time.h... time.h
+#18 1.790 checking for /opt/llvm-musl/bin/clang options needed to detect all undeclared functions... none needed
+#18 1.809 checking for struct tm.tm_zone... yes
+#18 1.824 checking for /opt/llvm-musl/bin/clang option for timestamps after 2038... (cached) none needed
+#18 1.824 checking whether NLS is requested... no
+#18 1.825 checking for msgfmt... no
+#18 1.826 checking for gmsgfmt... :
+#18 1.829 checking for xgettext... no
+#18 1.832 checking for msgmerge... no
+#18 1.832 checking for ld used by /opt/llvm-musl/bin/clang... /usr/bin/ld
+#18 1.842 checking if the linker (/usr/bin/ld) is GNU ld... yes
+#18 1.843 checking for shared library run path origin... done
+#18 1.852 checking for egrep -e... (cached) /bin/grep -E
+#18 1.858 checking for CFPreferencesCopyAppValue... no
+#18 1.878 checking for CFLocaleCopyCurrent... no
+#18 1.897 checking whether to use NLS... no
+#18 1.898 checking for linux/compiler.h... no
+#18 1.907 checking for linux/blkpg.h... yes
+#18 1.915 checking for linux/major.h... yes
+#18 1.924 checking for asm/io.h... no
+#18 1.937 checking for byteswap.h... yes
+#18 1.949 checking for endian.h... yes
+#18 1.961 checking for err.h... yes
+#18 1.974 checking for errno.h... yes
+#18 1.987 checking for fcntl.h... yes
+#18 2.000 checking for getopt.h... yes
+#18 2.011 checking for inttypes.h... (cached) yes
+#18 2.011 checking for lastlog.h... yes
+#18 2.023 checking for libutil.h... no
+#18 2.036 checking for linux/audit.h... yes
+#18 2.048 checking for linux/bpf.h... yes
+#18 2.062 checking for linux/blkzoned.h... yes
+#18 2.074 checking for linux/btrfs.h... yes
+#18 2.087 checking for linux/capability.h... yes
+#18 2.098 checking for linux/cdrom.h... yes
+#18 2.113 checking for linux/falloc.h... yes
+#18 2.124 checking for linux/fd.h... yes
+#18 2.137 checking for linux/fiemap.h... yes
+#18 2.149 checking for linux/landlock.h... yes
+#18 2.160 checking for linux/kcmp.h... yes
+#18 2.172 checking for linux/net_namespace.h... yes
+#18 2.183 checking for linux/nsfs.h... yes
+#18 2.195 checking for linux/openat2.h... yes
+#18 2.207 checking for linux/pr.h... yes
+#18 2.221 checking for linux/raw.h... no
+#18 2.233 checking for linux/seccomp.h... yes
+#18 2.245 checking for linux/securebits.h... yes
+#18 2.258 checking for linux/tiocl.h... yes
+#18 2.270 checking for linux/version.h... yes
+#18 2.282 checking for linux/vm_sockets_diag.h... yes
+#18 2.294 checking for linux/watchdog.h... yes
+#18 2.306 checking for linux/if_alg.h... yes
+#18 2.318 checking for locale.h... yes
+#18 2.331 checking for mntent.h... yes
+#18 2.344 checking for mqueue.h... yes
+#18 2.356 checking for net/if_dl.h... no
+#18 2.370 checking for net/if.h... yes
+#18 2.386 checking for netinet/in.h... yes
+#18 2.403 checking for paths.h... yes
+#18 2.415 checking for pty.h... yes
+#18 2.428 checking for security/pam_appl.h... no
+#18 2.441 checking for security/pam_modules.h... no
+#18 2.455 checking for semaphore.h... yes
+#18 2.468 checking for shadow.h... yes
+#18 2.480 checking for stdint.h... (cached) yes
+#18 2.480 checking for stdio_ext.h... yes
+#18 2.497 checking for stdlib.h... (cached) yes
+#18 2.497 checking for sys/auxv.h... yes
+#18 2.507 checking for sys/disk.h... no
+#18 2.520 checking for sys/disklabel.h... no
+#18 2.532 checking for sys/endian.h... no
+#18 2.546 checking for sys/file.h... yes
+#18 2.560 checking for sys/ioccom.h... no
+#18 2.575 checking for sys/ioctl.h... yes
+#18 2.588 checking for sys/io.h... yes
+#18 2.599 checking for sys/mkdev.h... no
+#18 2.617 checking for sys/mman.h... yes
+#18 2.629 checking for sys/mount.h... yes
+#18 2.643 checking for sys/param.h... yes
+#18 2.656 checking for sys/pidfd.h... no
+#18 2.670 checking for sys/prctl.h... yes
+#18 2.682 checking for sys/resource.h... yes
+#18 2.697 checking for sys/sendfile.h... yes
+#18 2.711 checking for sys/signalfd.h... yes
+#18 2.723 checking for sys/socket.h... yes
+#18 2.735 checking for sys/sockio.h... no
+#18 2.748 checking for sys/stat.h... (cached) yes
+#18 2.748 checking for sys/statfs.h... yes
+#18 2.764 checking for sys/swap.h... yes
+#18 2.779 checking for sys/syscall.h... yes
+#18 2.792 checking for sys/sysmacros.h... yes
+#18 2.804 checking for sys/time.h... yes
+#18 2.816 checking for sys/timex.h... yes
+#18 2.829 checking for sys/ttydefaults.h... yes
+#18 2.841 checking for sys/types.h... (cached) yes
+#18 2.841 checking for sys/ucred.h... no
+#18 2.855 checking for sys/un.h... yes
+#18 2.867 checking for sys/vfs.h... yes
+#18 2.879 checking for sys/xattr.h... yes
+#18 2.891 checking for unistd.h... (cached) yes
+#18 2.891 checking for utmp.h... yes
+#18 2.906 checking for utmpx.h... yes
+#18 2.918 checking for linux/fs.h... yes
+#18 2.933 checking for linux/mount.h... yes
+#18 2.942 checking for linux/gsmmux.h... yes
+#18 2.955 checking for security/pam_misc.h... no
+#18 2.963 checking whether BLK_ZONE_REP_CAPACITY is declared... yes
+#18 2.977 checking whether PR_REP_CAPACITY is declared... no
+#18 3.023 checking for security/openpam.h... no
+#18 3.034 checking for langinfo.h... yes
+#18 3.046 checking whether langinfo.h defines ALTMON_x constants... no
+#18 3.059 checking whether langinfo.h defines _NL_ABALTMON_x constants... no
+#18 3.086 checking for struct fanotify_event_info_header... yes
+#18 3.106 checking for struct mount_attr... yes
+#18 3.128 checking for enum fsconfig_command... yes
+#18 3.148 checking for struct termios.c_line... yes
+#18 3.158 checking for struct stat.st_mtim.tv_nsec... yes
+#18 3.171 checking for struct statx... yes
+#18 3.194 checking for struct statx.stx_mnt_id... yes
+#18 3.206 checking whether _NL_TIME_WEEK_1STDAY is declared... no
+#18 3.220 checking whether environ is declared... yes
+#18 3.239 checking whether strsignal is declared... yes
+#18 3.259 checking whether BPF_OBJ_NAME_LEN is declared... yes
+#18 3.279 checking whether BPF_TAG_SIZE is declared... yes
+#18 3.293 checking whether TIOCGLCKTRMIOS is declared... yes
+#18 3.303 checking whether SOCK_CLOEXEC is declared... yes
+#18 3.320 checking whether SOCK_NONBLOCK is declared... yes
+#18 3.333 checking whether SO_PASSCRED is declared... yes
+#18 3.352 checking whether VMADDR_CID_LOCAL is declared... yes
+#18 3.366 checking for cachestat... no
+#18 3.394 checking for clearenv... yes
+#18 3.414 checking for close_range... no
+#18 3.438 checking for copy_file_range... yes
+#18 3.461 checking for eaccess... yes
+#18 3.480 checking for err... yes
+#18 3.503 checking for errx... yes
+#18 3.522 checking for explicit_bzero... yes
+#18 3.542 checking for fchmodat2... no
+#18 3.564 checking for __fpending... yes
+#18 3.583 checking for __fpurge... yes
+#18 3.606 checking for fpurge... yes
+#18 3.623 checking for fnmatch... yes
+#18 3.642 checking for fsconfig... no
+#18 3.670 checking for fsmount... no
+#18 3.692 checking for fsopen... no
+#18 3.711 checking for fspick... no
+#18 3.731 checking for fsync... yes
+#18 3.754 checking for getauxval... yes
+#18 3.772 checking for getdomainname... yes
+#18 3.791 checking for getdtablesize... yes
+#18 3.809 checking for getexecname... no
+#18 3.830 checking for getmntinfo... no
+#18 3.849 checking for getrandom... yes
+#18 3.867 checking for getrlimit... yes
+#18 3.884 checking for getsgnam... no
+#18 3.904 checking for getttynam... no
+#18 3.924 checking for inotify_init... yes
+#18 3.943 checking for jrand48... yes
+#18 3.963 checking for landlock_create_ruleset... no
+#18 3.985 checking for landlock_add_rule... no
+#18 4.006 checking for landlock_restrict_self... no
+#18 4.026 checking for lchown... yes
+#18 4.047 checking for lgetxattr... yes
+#18 4.065 checking for llistxattr... yes
+#18 4.085 checking for llseek... no
+#18 4.106 checking for newlocale... yes
+#18 4.127 checking for mempcpy... yes
+#18 4.149 checking for mkostemp... yes
+#18 4.169 checking for move_mount... no
+#18 4.191 checking for mount_setattr... no
+#18 4.215 checking for nanosleep... yes
+#18 4.234 checking for ntp_gettime... no
+#18 4.254 checking for open_tree... no
+#18 4.275 checking for personality... yes
+#18 4.295 checking for pidfd_getfd... no
+#18 4.316 checking for pidfd_open... no
+#18 4.337 checking for pidfd_send_signal... no
+#18 4.360 checking for posix_fadvise... yes
+#18 4.378 checking for prctl... yes
+#18 4.395 checking for qsort_r... yes
+#18 4.412 checking for reallocarray... yes
+#18 4.430 checking for renameat2... yes
+#18 4.450 checking for rpmatch... no
+#18 4.471 checking for scandirat... no
+#18 4.494 checking for sched_setattr... no
+#18 4.519 checking for sched_setscheduler... yes
+#18 4.540 checking for __secure_getenv... no
+#18 4.565 checking for secure_getenv... yes
+#18 4.583 checking for sendfile... yes
+#18 4.604 checking for setprogname... no
+#18 4.626 checking for setresgid... yes
+#18 4.647 checking for setresuid... yes
+#18 4.665 checking for sigqueue... yes
+#18 4.687 checking for srandom... yes
+#18 4.709 checking for strnchr... no
+#18 4.732 checking for strndup... yes
+#18 4.754 checking for strnlen... yes
+#18 4.772 checking for strtod_l... yes
+#18 4.790 checking for sysconf... yes
+#18 4.809 checking for sysinfo... yes
+#18 4.833 checking for timegm... yes
+#18 4.849 checking for usleep... yes
+#18 4.867 checking for uselocale... yes
+#18 4.887 checking for utimensat... yes
+#18 4.913 checking for vwarnx... yes
+#18 4.935 checking for warn... yes
+#18 4.953 checking for warnx... yes
+#18 4.972 checking for declarations of fseeko and ftello... yes
+#18 4.988 checking for fallocate... yes
+#18 5.006 checking for futimens... yes
+#18 5.025 checking for getusershell... yes
+#18 5.045 checking for inotify_init1... yes
+#18 5.063 checking for ioperm... no
+#18 5.084 checking for iopl... no
+#18 5.107 checking for openat... yes
+#18 5.128 checking for fstatat... yes
+#18 5.147 checking for unlinkat... yes
+#18 5.166 checking for open_memstream... yes
+#18 5.183 checking for posix_fallocate... yes
+#18 5.200 checking for reboot... yes
+#18 5.218 checking for updwtmpx... yes
+#18 5.238 checking for updwtmpx... (cached) yes
+#18 5.240 checking for statx... yes
+#18 5.257 checking for syscall setns... SYS_setns
+#18 5.269 checking for syscall pidfd_getfd... SYS_pidfd_getfd
+#18 5.280 checking for syscall pidfd_open... SYS_pidfd_open
+#18 5.297 checking for syscall pidfd_send_signal... SYS_pidfd_send_signal
+#18 5.318 checking for syscall close_range... SYS_close_range
+#18 5.331 checking for syscall fsconfig... SYS_fsconfig
+#18 5.347 checking for syscall fsmount... SYS_fsmount
+#18 5.376 checking for syscall fsopen... SYS_fsopen
+#18 5.394 checking for syscall fspick... SYS_fspick
+#18 5.413 checking for syscall mount_setattr... SYS_mount_setattr
+#18 5.430 checking for syscall move_mount... SYS_move_mount
+#18 5.441 checking for syscall open_tree... SYS_open_tree
+#18 5.453 checking for syscall statmount... SYS_statmount
+#18 5.464 checking for syscall listmount... SYS_listmount
+#18 5.478 checking for isnan... no
+#18 6.027 checking for isnan in -lm... no
+#18 6.048 checking for __isnan in -lm... no
+#18 6.069 checking for clock_gettime... yes
+#18 6.087 checking for timer_create... yes
+#18 6.104 checking for pthread_atfork in -lpthread... yes
+#18 6.122 checking for rtas_get_sysparm in -lrtas... no
+#18 6.150 checking for struct sockaddr.sa_len... no
+#18 6.170 checking for library containing socket... none required
+#18 6.187 checking for dirfd... yes
+#18 6.209 checking for fts_open... no
+#18 6.231 checking for mq_open in -lrt... yes
+#18 6.249 checking whether program_invocation_short_name is defined... yes
+#18 6.259 checking whether __progname is defined... yes
+#18 6.276 checking whether IOC_OPAL_GET_STATUS is declared... yes
+#18 6.287 checking for asciidoctor... no
+#18 6.287 configure: WARNING: asciidoctor not found; not building man pages
+#18 6.287 configure: re-use already generated man-pages.
+#18 6.287 checking for po4a... no
+#18 6.287 checking whether the target supports thread-local storage... configure: WARNING: po4a not found; not building translated man pages
+#18 6.391 yes
+#18 6.393 checking for openpty in -lutil... yes
+#18 6.411 checking for union semun... no
+#18 6.421 checking for loff_t... no
+#18 6.434 checking wchar_t support... yes
+#18 6.447 checking for cpu_set_t... yes
+#18 6.484 checking for sighandler_t... yes
+#18 6.507 checking for sigset_t... yes
+#18 6.529 checking whether CPU_ALLOC is declared... yes
+#18 6.540 checking for crypt.h... yes
+#18 6.577 checking for struct nsfs_file_handle... yes
+#18 6.597 checking for ncursesw6-config... no
+#18 6.598 checking for ncursesw5-config... no
+#18 6.598 checking for ncursesw... no
+#18 6.598 checking for initscr in -lncursesw... no
+#18 6.618 checking for tinfo... no
+#18 6.618 checking for tgetent in -ltinfo... no
+#18 6.638 checking for readline in -lreadline... no
+#18 6.658 checking for sqlite3... no
+#18 6.658 configure: WARNING: sqlite3 library not found; not building liblastlog2
+#18 6.658 configure: WARNING: liblastlog2 disabled; not building pam_lastlog2
+#18 6.658 configure: WARNING: ncursesw, ncurses or slang library not found; not building cfdisk
+#18 6.659 checking for syscall unshare... SYS_unshare
+#18 6.671 checking for valid unshare() function... yes
+#18 6.689 checking for valid setns() function... yes
+#18 6.709 checking for capng_apply in -lcap-ng... no
+#18 6.729 configure: WARNING: libcap-ng library not found; not building setpriv
+#18 6.729 checking for crc32 in -lz... no
+#18 6.756 checking for magic_open in -lmagic... no
+#18 6.776 configure: WARNING: z library not found; not building cramfs
+#18 6.776 configure: WARNING: excluded for aarch64-unknown-linux-musl architecture; not building hwclock_cmos
+#18 6.777 checking for syscall swapon... SYS_swapon
+#18 6.794 checking for syscall swapoff... SYS_swapoff
+#18 6.806 checking for swapon... yes
+#18 6.829 checking for swapoff... yes
+#18 6.851 checking for syscall pidfd_open... (cached) SYS_pidfd_open
+#18 6.853 checking for valid audit arch... yes
+#18 6.863 checking for syscall prlimit64... SYS_prlimit64
+#18 6.875 checking for valid prlimit() function... yes
+#18 6.895 checking for syscall pivot_root... SYS_pivot_root
+#18 6.909 checking for shm_open... yes
+#18 6.930 checking for sem_close... yes
+#18 6.949 configure: WARNING: ncursesw, ncurses or slang library not found; not building irqtop
+#18 6.950 checking for syscall renameat2... SYS_renameat2
+#18 6.961 checking building for glibc... no
+#18 6.971 configure: WARNING: building for glibc not found; not building col
+#18 6.971 checking for syscall pidfd_open... (cached) SYS_pidfd_open
+#18 6.971 checking for libuser >= 0.58... no
+#18 6.972 configure: WARNING: raw.h header file not found; not building raw
+#18 6.972 configure: WARNING: PAM header file not found; not building chfn_chsh
+#18 6.972 configure: WARNING: PAM header file not found; not building login
+#18 6.972 configure: WARNING: PAM header file not found; not building su
+#18 6.972 configure: WARNING: PAM header file not found; not building runuser
+#18 6.972 configure: WARNING: ncursesw or ncurses libraries not found; not building ul
+#18 6.972 configure: WARNING: ncursesw or ncurses libraries not found; not building more
+#18 6.972 configure: WARNING: ncursesw or ncurses library not found; not building setterm
+#18 6.972 checking for syscall ioprio_set... SYS_ioprio_set
+#18 6.983 checking for syscall ioprio_get... SYS_ioprio_get
+#18 6.993 checking for syscall sched_getaffinity... SYS_sched_getaffinity
+#18 7.004 checking for syscall prctl... SYS_prctl
+#18 7.015 checking for syscall sched_setattr... SYS_sched_setattr
+#18 7.027 checking for syscall sched_setattr... (cached) SYS_sched_setattr
+#18 7.027 checking for syscall copy_file_range... SYS_copy_file_range
+#18 7.040 checking for libeconf... no
+#18 7.040 configure: WARNING: libpython not found; not building pylibmount
+#18 7.065 checking that generated files are newer than configure... done
+#18 7.067 configure: creating ./config.status
+#18 7.266 config.status: creating Makefile
+#18 7.474 config.status: creating libblkid/docs/Makefile
+#18 7.485 config.status: creating libblkid/docs/version.xml
+#18 7.491 config.status: creating libblkid/src/blkid.h
+#18 7.500 config.status: creating libfdisk/docs/Makefile
+#18 7.511 config.status: creating libfdisk/docs/version.xml
+#18 7.521 config.status: creating libfdisk/src/libfdisk.h
+#18 7.530 config.status: creating liblastlog2/src/lastlog2.h
+#18 7.537 config.status: creating libmount/docs/Makefile
+#18 7.548 config.status: creating libmount/docs/version.xml
+#18 7.553 config.status: creating libmount/src/libmount.h
+#18 7.567 config.status: creating libsmartcols/docs/Makefile
+#18 7.577 config.status: creating libsmartcols/docs/version.xml
+#18 7.584 config.status: creating libsmartcols/src/libsmartcols.h
+#18 7.594 config.status: creating po/Makefile.in
+#18 7.601 config.status: creating config.h
+#18 7.611 config.status: executing depfiles commands
+#18 8.708 config.status: executing libtool commands
+#18 ...
+
+#19 [runtime  4/12] RUN case "arm64" in         amd64) arch=x86_64 sha=c43f18f143cc17f49814b6c5dda8a1122d17b6bcdff9848b6f77e97b33026dfe host=x86_64-unknown-linux-musl ;;         arm64) arch=aarch64 sha=fe0a382993c36a04a505157b59503a7294db97e2ac9923e5630f8b393b78f118 host=aarch64-unknown-linux-musl ;;         *) exit 1 ;;     esac     && wget -q -O /llvm.tar.xz "https://github.com/laputa-systems/llvm-prebuilt-musl/releases/download/llvm-musl-23.1.5-dc0d9b9/clang+llvm-23.1.5-$arch-linux-musl.tar.xz"     && echo "$sha  /llvm.tar.xz" | sha256sum -c -     && mkdir /opt/llvm     && tar -xJf /llvm.tar.xz -C /opt/llvm --strip-components=1     && rm /llvm.tar.xz     && for tool in clang clang++ clang-23; do ln -s "/opt/llvm/bin/$tool" "/usr/bin/$tool"; done     && for tool in llvm-ar llvm-strip; do ln -s "/opt/llvm/bin/$tool" "/usr/local/bin/$tool"; done     && install -m 0755 "$(rustc --print sysroot)/lib/rustlib/$host/bin/rust-lld" /usr/local/bin/rust-lld
+#19 1.794 /llvm.tar.xz: OK
+#19 DONE 2.8s
+
+#18 [util-linux-reference 4/4] RUN tar -xf /util-linux.tar.xz --strip-components=1     && ./configure --prefix=/usr --disable-nls --disable-shared --enable-static --without-python --without-udev --without-systemd --without-ncurses     && make -j2 namei mountpoint lsipc lsmem lslocks     && install -Dm755 mountpoint /stage/bin/mountpoint     && install -d /stage/usr/bin     && install -m755 namei lsipc lsmem lslocks /stage/usr/bin/
+#18 8.716 config.status: executing po-directories commands
+#18 8.718 config.status: creating po/POTFILES
+#18 8.720 config.status: setting ALL_LINGUAS in configure.in is obsolete
+#18 8.721 config.status: creating po/Makefile
+#18 8.725 
+#18 8.725         util-linux  2.42.4
+#18 8.725 
+#18 8.725         prefix:                    /usr
+#18 8.725         exec prefix:               ${prefix}
+#18 8.725 
+#18 8.725         bindir:                    /bin
+#18 8.725         sbindir:                   /sbin
+#18 8.725         libdir:                    /lib
+#18 8.725         usrbin_execdir:            ${exec_prefix}/bin
+#18 8.725         usrsbin_execdir:           ${exec_prefix}/sbin
+#18 8.725         usrlib_execdir:            ${exec_prefix}/lib
+#18 8.725 
+#18 8.725         localstatedir:             /var
+#18 8.725         runstatedir:               /run
+#18 8.725         includedir:                ${prefix}/include
+#18 8.725         sysconfdir:                /etc
+#18 8.725         sysconfstaticdir:          ${prefix}/lib
+#18 8.725 
+#18 8.725         vendordir:                 
+#18 8.725 
+#18 8.725         Python:                    
+#18 8.725         Python version:            
+#18 8.725         Python libs:               
+#18 8.725 
+#18 8.725         Bash completions:          ${datarootdir}/bash-completion/completions
+#18 8.725         Systemd support:           no
+#18 8.725         Systemd unitdir:           
+#18 8.725         tmpfilesdir:               
+#18 8.725         libeconf support:          no
+#18 8.725         Btrfs support:             yes
+#18 8.725         lastlog2 support:          no
+#18 8.725         Wide-char support:         yes
+#18 8.725         libcryptsetup support:     
+#18 8.725 
+#18 8.725         Manual pages:              no
+#18 8.725         Manual pages translated:   no
+#18 8.725 
+#18 8.725         compiler:                  /opt/llvm-musl/bin/clang / clang++
+#18 8.725         suid cflags:               
+#18 8.725         ldflags:                   
+#18 8.725         suid ldflags:              
+#18 8.725         ASAN enabled:              no
+#18 8.725         Fuzzing enabled:           no
+#18 8.725         Coverage enabled           no
+#18 8.725 
+#18 8.725         cflags:                    -g -O2
+#18 8.725 
+#18 8.725         warnings:
+#18 8.725 
+#18 8.725  -fno-common -Wall -Wextra -Waddress-of-packed-member -Wembedded-directive -Wextra-semi -Wformat-security -Wimplicit-function-declaration -Wmissing-declarations -Wmissing-prototypes -Wnested-externs -Wno-missing-field-initializers -Wold-style-definition -Wpointer-arith -Wredundant-decls -Wsign-compare -Wstrict-prototypes -Wtype-limits -Wuninitialized -Wunused-but-set-parameter -Wunused-but-set-variable -Wunused-parameter -Wunused-result -Wunused-variable -Wvla -Walloca -Werror=sequence-point
+#18 8.725 
+#18 8.725  Type 'make' or 'make <utilname>' to compile.
+#18 8.725 
+#18 8.795   CC       lib/libmount_la-monotonic.lo
+#18 8.797   CC       lib/libcommon_la-blkdev.lo
+#18 ...
+
+#20 [capture-tools  4/11] RUN tar xf /tcpdump.tar.gz --strip-components=1     && LDFLAGS=-fuse-ld=mold ./configure --with-crypto --prefix=/usr     && make -j2     && install -Dm755 tcpdump /stage/usr/bin/tcpdump
+#20 0.145 checking build system type... aarch64-unknown-linux-musl
+#20 0.163 checking host system type... aarch64-unknown-linux-musl
+#20 0.163 checking for gcc... /opt/llvm-musl/bin/clang
+#20 0.185 checking whether the C compiler works... yes
+#20 0.202 checking for C compiler default output file name... a.out
+#20 0.203 checking for suffix of executables... 
+#20 0.223 checking whether we are cross compiling... no
+#20 0.254 checking for suffix of object files... o
+#20 0.260 checking whether the compiler supports GNU C... yes
+#20 0.268 checking whether /opt/llvm-musl/bin/clang accepts -g... yes
+#20 0.277 checking for /opt/llvm-musl/bin/clang option to enable C11 features... none needed
+#20 0.304 checking for inline... inline
+#20 0.312 checking for stdio.h... yes
+#20 0.322 checking for stdlib.h... yes
+#20 0.330 checking for string.h... yes
+#20 0.340 checking for inttypes.h... yes
+#20 0.350 checking for stdint.h... yes
+#20 0.360 checking for strings.h... yes
+#20 0.378 checking for sys/stat.h... yes
+#20 0.384 checking for sys/types.h... yes
+#20 0.396 checking for unistd.h... yes
+#20 0.408 checking for rpc/rpc.h... no
+#20 0.420 checking for rpc/rpcent.h... no
+#20 0.435 checking for net/if.h... yes
+#20 0.450 checking size of void *... 8
+#20 0.477 checking size of time_t... 8
+#20 0.504 checking for pkg-config... /usr/bin/pkg-config
+#20 0.504 checking pkg-config is at least version 0.17.0... yes
+#20 0.504 checking for brew... no
+#20 0.504 checking for smi.h... no
+#20 0.517 checking whether to enable the instrument functions code... no
+#20 0.517 checking whether to enable the possibly-buggy SMB printer... no
+#20 0.517 checking whether to drop root privileges by default... no
+#20 0.517 checking whether to chroot... no
+#20 0.517 checking for sys/capsicum.h... no
+#20 0.530 checking for cap_init in -lcasper... no
+#20 0.549 checking for cap_gethostbyaddr in -lcap_dns... no
+#20 0.568 checking whether to sandbox using capsicum... no
+#20 0.568 checking whether to sandbox using Casper library... no
+#20 0.568 checking for library containing gethostbyaddr... none required
+#20 0.593 checking for library containing socket... none required
+#20 0.622 checking for library containing putmsg... no
+#20 0.658 checking whether the operating system supports IPv6... yes
+#20 0.671 checking ipv6 stack type... checking how to run the C preprocessor... /opt/llvm-musl/bin/clang -E
+#20 0.701 checking for grep that handles long lines and -e... /bin/grep
+#20 0.729 checking for egrep... /bin/grep -E
+#20 0.749 linux-libinet6
+#20 0.749 You do not have inet6 library, using libc
+#20 0.749 checking for strlcat... yes
+#20 0.772 checking for strlcpy... yes
+#20 0.793 checking for strdup... yes
+#20 0.816 checking for strsep... yes
+#20 0.840 checking for getservent... yes
+#20 0.862 checking for getopt_long... yes
+#20 0.890 checking for fork... yes
+#20 0.918 checking for vfork... yes
+#20 0.946 checking for setlinebuf... yes
+#20 0.965 checking whether snprintf is suitable... yes
+#20 0.998 checking for main in -lrpc... no
+#20 1.015 checking for library containing getrpcbynumber... no
+#20 1.058 checking whether to look for a local libpcap... yes
+#20 1.058 checking for local pcap library... not found
+#20 1.062 checking whether there are .pc files for libpcap... yes
+#20 1.064 checking for pcap_loop... yes
+#20 1.090 checking for ether_ntohost... yes
+#20 1.109 checking for buggy ether_ntohost... no
+#20 1.135 checking for /opt/llvm-musl/bin/clang options needed to detect all undeclared functions... none needed
+#20 1.158 checking whether ether_ntohost is declared... no
+#20 1.171 checking whether ether_ntohost is declared... yes
+#20 1.183 checking for pcap_list_datalinks... yes
+#20 1.208 checking for pcap_free_datalinks... yes
+#20 1.230 checking for pcap_datalink_name_to_val... yes
+#20 1.252 checking for pcap_datalink_val_to_description... yes
+#20 1.277 checking for pcap_set_datalink... yes
+#20 1.300 checking for pcap_breakloop... yes
+#20 1.328 checking for pcap_create... yes
+#20 1.354 checking for pcap_set_tstamp_type... yes
+#20 1.377 checking for pcap_set_tstamp_precision... yes
+#20 1.402 checking for pcap_findalldevs... yes
+#20 1.430 checking for pcap_dump_flush... yes
+#20 1.452 checking for pcap_lib_version... yes
+#20 1.478 checking for pcap_setdirection... yes
+#20 1.499 checking for pcap_set_immediate_mode... yes
+#20 1.524 checking for pcap_dump_ftell64... yes
+#20 1.547 checking for pcap_open... no
+#20 1.569 checking for pcap_findalldevs_ex... no
+#20 1.596 checking for pcap_dump_ftell... yes
+#20 1.617 checking for pcap_set_parser_debug... no
+#20 1.673 checking whether pcap_debug is defined by libpcap... no
+#20 1.697 checking whether yydebug is defined by libpcap... no
+#20 1.718 checking for pcap_set_optimizer_debug... no
+#20 1.740 checking for bpf_dump... yes
+#20 1.759 checking for uintptr_t... yes
+#20 1.792 checking for pcap/pcap-inttypes.h... yes
+#20 1.804 checking for pcap_if_t... yes
+#20 1.829 checking for u_int8_t... yes
+#20 1.857 checking for u_int16_t... yes
+#20 1.884 checking for u_int32_t... yes
+#20 1.913 checking for u_int64_t... yes
+#20 1.941 checking for ranlib... /opt/llvm-musl/bin/llvm-ranlib
+#20 1.942 checking for ar... /opt/llvm-musl/bin/llvm-ar
+#20 1.943 checking whether to use OpenSSL/libressl libcrypto... yes
+#20 1.943 checking for libcrypto with pkg-config... found
+#20 1.946 checking for EVP_CIPHER_CTX_new... yes
+#20 1.977 checking for EVP_DecryptInit_ex... yes
+#20 2.004 checking whether to use libcap-ng... yes, if available
+#20 2.004 checking for capng_change_id in -lcap-ng... no
+#20 2.030 checking for cap-ng.h... no
+#20 2.043 checking for a BSD-compatible install... /usr/bin/install -c
+#20 2.280 configure: creating ./config.status
+#20 2.319 config.status: creating Makefile
+#20 2.334 config.status: creating tcpdump.1
+#20 2.351 config.status: creating config.h
+#20 2.358 config.status: executing .devel commands
+#20 2.373 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./fptype.c
+#20 2.373 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./tcpdump.c
+#20 2.385 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./addrtoname.c
+#20 2.499 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./addrtostr.c
+#20 2.552 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./af.c
+#20 2.567 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./ascii_strcasecmp.c
+#20 2.578 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./checksum.c
+#20 2.584 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./cpack.c
+#20 2.603 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./gmpls.c
+#20 2.618 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./in_cksum.c
+#20 2.622 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./ipproto.c
+#20 2.638 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./l2vpn.c
+#20 2.652 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./machdep.c
+#20 2.663 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./netdissect.c
+#20 2.663 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./netdissect-alloc.c
+#20 2.682 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./nlpid.c
+#20 2.693 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./ntp.c
+#20 2.699 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./oui.c
+#20 2.712 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./parsenfsfh.c
+#20 2.718 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print.c
+#20 2.765 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-802_11.c
+#20 2.768 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-802_15_4.c
+#20 3.021 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-ah.c
+#20 3.048 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-ahcp.c
+#20 3.076 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-aodv.c
+#20 3.127 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-aoe.c
+#20 3.155 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-ap1394.c
+#20 3.176 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-arcnet.c
+#20 3.183 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-arista.c
+#20 3.209 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-arp.c
+#20 3.212 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-ascii.c
+#20 3.252 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-atalk.c
+#20 3.313 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-atm.c
+#20 3.343 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-babel.c
+#20 3.361 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-bcm-li.c
+#20 3.388 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-beep.c
+#20 3.415 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-bfd.c
+#20 3.472 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-bgp.c
+#20 3.486 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-bootp.c
+#20 3.601 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-brcmtag.c
+#20 3.627 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-bt.c
+#20 3.650 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-calm-fast.c
+#20 3.677 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-carp.c
+#20 3.709 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-cdp.c
+#20 3.787 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-cfm.c
+#20 3.856 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-chdlc.c
+#20 3.889 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-cip.c
+#20 3.903 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-cnfp.c
+#20 3.911 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-dccp.c
+#20 4.005 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-decnet.c
+#20 4.022 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-dhcp6.c
+#20 4.099 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-domain.c
+#20 4.118 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-dsa.c
+#20 4.153 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-dtp.c
+#20 4.182 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-dvmrp.c
+#20 4.248 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-eap.c
+#20 4.263 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-egp.c
+#20 4.289 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-eigrp.c
+#20 4.312 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-enc.c
+#20 4.336 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-esp.c
+#20 4.371 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-ether.c
+#20 4.423 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-fddi.c
+#20 4.426 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-forces.c
+#20 4.453 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-fr.c
+#20 4.536 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-frag6.c
+#20 4.560 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-ftp.c
+#20 4.576 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-geneve.c
+#20 4.576 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-geonet.c
+#20 4.610 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-gre.c
+#20 4.610 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-hncp.c
+#20 4.674 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-hsrp.c
+#20 4.706 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-http.c
+#20 4.723 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-icmp.c
+#20 4.737 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-icmp6.c
+#20 4.792 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-igmp.c
+#20 4.845 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-igrp.c
+#20 4.888 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-ip-demux.c
+#20 4.918 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-ip.c
+#20 4.929 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-ip6.c
+#20 4.991 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-ip6opts.c
+#20 4.992 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-ipcomp.c
+#20 5.025 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-ipfc.c
+#20 5.041 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-ipnet.c
+#20 5.050 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-ipoib.c
+#20 5.069 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-ipx.c
+#20 5.076 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-isakmp.c
+#20 5.147 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-isoclns.c
+#20 5.391 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-juniper.c
+#20 5.514 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-krb.c
+#20 5.536 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-l2tp.c
+#20 5.561 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-lane.c
+#20 5.585 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-ldp.c
+#20 5.628 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-lisp.c
+#20 5.682 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-llc.c
+#20 5.729 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-lldp.c
+#20 5.787 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-lmp.c
+#20 5.909 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-loopback.c
+#20 5.936 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-lspping.c
+#20 5.950 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-lwapp.c
+#20 5.985 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-lwres.c
+#20 6.011 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-m3ua.c
+#20 6.045 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-macsec.c
+#20 6.076 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-mobile.c
+#20 6.102 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-mobility.c
+#20 6.110 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-mpcp.c
+#20 6.147 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-mpls.c
+#20 6.161 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-mptcp.c
+#20 6.176 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-msdp.c
+#20 6.208 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-msnlb.c
+#20 6.225 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-nflog.c
+#20 6.231 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-nfs.c
+#20 6.262 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-nsh.c
+#20 6.297 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-ntp.c
+#20 6.345 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-null.c
+#20 6.374 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-olsr.c
+#20 6.422 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-openflow-1.0.c
+#20 6.458 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-openflow-1.3.c
+#20 6.534 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-openflow.c
+#20 6.581 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-ospf.c
+#20 6.675 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-ospf6.c
+#20 6.782 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-pflog.c
+#20 6.808 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-pgm.c
+#20 6.815 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-pim.c
+#20 6.898 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-pktap.c
+#20 6.927 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-ppi.c
+#20 6.958 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-ppp.c
+#20 6.974 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-pppoe.c
+#20 7.018 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-pptp.c
+#20 7.078 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-ptp.c
+#20 7.116 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-radius.c
+#20 7.139 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-raw.c
+#20 7.158 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-realtek.c
+#20 7.189 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-resp.c
+#20 7.221 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-rip.c
+#20 7.250 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-ripng.c
+#20 7.272 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-rpki-rtr.c
+#20 7.293 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-rsvp.c
+#20 7.321 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-rt6.c
+#20 7.354 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-rtsp.c
+#20 7.371 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-rx.c
+#20 7.481 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-sctp.c
+#20 7.588 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-sflow.c
+#20 7.719 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-sip.c
+#20 7.736 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-sl.c
+#20 7.779 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-sll.c
+#20 7.780 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-slow.c
+#20 ...
+
+#21 [runtime  5/12] RUN for object in /usr/lib/crt*.o /usr/lib/[S]*.o; do         test -f "$object" || continue;         llvm-strip --strip-debug "$object";     done
+#21 DONE 0.4s
+
+#20 [capture-tools  4/11] RUN tar xf /tcpdump.tar.gz --strip-components=1     && LDFLAGS=-fuse-ld=mold ./configure --with-crypto --prefix=/usr     && make -j2     && install -Dm755 tcpdump /stage/usr/bin/tcpdump
+#20 7.830 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-smtp.c
+#20 7.845 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-snmp.c
+#20 7.847 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-someip.c
+#20 7.872 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-ssh.c
+#20 7.902 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-stp.c
+#20 ...
+
+#18 [util-linux-reference 4/4] RUN tar -xf /util-linux.tar.xz --strip-components=1     && ./configure --prefix=/usr --disable-nls --disable-shared --enable-static --without-python --without-udev --without-systemd --without-ncurses     && make -j2 namei mountpoint lsipc lsmem lslocks     && install -Dm755 mountpoint /stage/bin/mountpoint     && install -d /stage/usr/bin     && install -m755 namei lsipc lsmem lslocks /stage/usr/bin/
+#18 8.868   CC       lib/libcommon_la-buffer.lo
+#18 8.905   CC       lib/libcommon_la-canonicalize.lo
+#18 8.950   CC       lib/libcommon_la-color-names.lo
+#18 8.963   CC       lib/libcommon_la-crc32.lo
+#18 8.998   CC       lib/libcommon_la-crc32c.lo
+#18 8.999   CC       lib/libcommon_la-crc64.lo
+#18 9.033   CC       lib/libcommon_la-c_strtod.lo
+#18 9.034   CC       lib/libcommon_la-debug.lo
+#18 9.070   CC       lib/libcommon_la-default_shell.lo
+#18 9.077   CC       lib/libcommon_la-encode.lo
+#18 9.108   CC       lib/libcommon_la-env.lo
+#18 9.120   CC       lib/libcommon_la-fileutils.lo
+#18 9.180   CC       lib/libcommon_la-idcache.lo
+#18 9.218   CC       lib/libcommon_la-jsonwrt.lo
+#18 9.227   CC       lib/libcommon_la-mangle.lo
+#18 9.282   CC       lib/libcommon_la-match.lo
+#18 ...
+
+#22 [runtime  6/12] RUN host_libdir="$(rustc --print target-libdir)"     && ln -sf /usr/lib/libgcc_s.so.1 "${host_libdir}/libgcc_s.so"     && ln -sf /usr/lib/libgcc_s.so.1 "${host_libdir}/libgcc_s.so.1"     && ln -sf /usr/lib/libc.so "${host_libdir}/libc.so"
+#22 DONE 0.0s
+
+#23 [runtime  7/12] RUN for target in aarch64-unknown-linux-musl x86_64-unknown-linux-musl; do         llvm-ar rc "$(rustc --print target-libdir --target "$target")/libutil.a";     done
+#23 DONE 0.1s
+
+#18 [util-linux-reference 4/4] RUN tar -xf /util-linux.tar.xz --strip-components=1     && ./configure --prefix=/usr --disable-nls --disable-shared --enable-static --without-python --without-udev --without-systemd --without-ncurses     && make -j2 namei mountpoint lsipc lsmem lslocks     && install -Dm755 mountpoint /stage/bin/mountpoint     && install -d /stage/usr/bin     && install -m755 namei lsipc lsmem lslocks /stage/usr/bin/
+#18 9.290   CC       lib/libcommon_la-mbsalign.lo
+#18 9.327   CC       lib/libcommon_la-mbsedit.lo
+#18 9.382   CC       lib/libcommon_la-md5.lo
+#18 9.390   CC       lib/libcommon_la-pidutils.lo
+#18 9.435   CC       lib/libcommon_la-pwdutils.lo
+#18 9.453   CC       lib/libcommon_la-randutils.lo
+#18 9.489   CC       lib/libcommon_la-sha1.lo
+#18 9.506   CC       lib/libcommon_la-sha256.lo
+#18 9.566   CC       lib/libcommon_la-signames.lo
+#18 9.623   CC       lib/libcommon_la-strutils.lo
+#18 9.625   CC       lib/libcommon_la-strv.lo
+#18 9.723   CC       lib/libcommon_la-timeutils.lo
+#18 9.796   CC       lib/libcommon_la-ttyutils.lo
+#18 9.818   CC       lib/libcommon_la-xxhash.lo
+#18 9.845   CC       lib/libcommon_la-configs.lo
+#18 9.920   CC       lib/libcommon_la-linux_version.lo
+#18 9.929   CC       lib/libcommon_la-loopdev.lo
+#18 9.959   CC       lib/libcommon_la-pidfd-utils.lo
+#18 10.01   CC       lib/libcommon_la-cpuset.lo
+#18 ...
+
+#20 [capture-tools  4/11] RUN tar xf /tcpdump.tar.gz --strip-components=1     && LDFLAGS=-fuse-ld=mold ./configure --with-crypto --prefix=/usr     && make -j2     && install -Dm755 tcpdump /stage/usr/bin/tcpdump
+#20 7.962 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-sunatm.c
+#20 7.975 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-sunrpc.c
+#20 7.988 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-symantec.c
+#20 8.009 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-syslog.c
+#20 8.014 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-tcp.c
+#20 8.036 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-telnet.c
+#20 8.081 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-tftp.c
+#20 8.114 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-timed.c
+#20 8.137 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-tipc.c
+#20 8.143 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-token.c
+#20 8.178 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-udld.c
+#20 8.180 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-udp.c
+#20 8.208 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-unsupported.c
+#20 8.224 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-usb.c
+#20 8.264 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-vjc.c
+#20 8.294 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-vqp.c
+#20 8.294 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-vrrp.c
+#20 8.325 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-vsock.c
+#20 8.327 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-vtp.c
+#20 8.358 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-vxlan-gpe.c
+#20 8.370 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-vxlan.c
+#20 8.383 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-wb.c
+#20 8.394 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-whois.c
+#20 8.409 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-zep.c
+#20 8.441 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-zephyr.c
+#20 8.451 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./print-zeromq.c
+#20 8.484 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./signature.c
+#20 8.512 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./strtoaddr.c
+#20 8.549 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -c ./util-print.c
+#20 8.682 /opt/llvm-musl/bin/llvm-ar cr libnetdissect.a addrtoname.o addrtostr.o af.o ascii_strcasecmp.o checksum.o cpack.o gmpls.o in_cksum.o ipproto.o l2vpn.o machdep.o netdissect.o netdissect-alloc.o nlpid.o ntp.o oui.o parsenfsfh.o print.o print-802_11.o print-802_15_4.o print-ah.o print-ahcp.o print-aodv.o print-aoe.o print-ap1394.o print-arcnet.o print-arista.o print-arp.o print-ascii.o print-atalk.o print-atm.o print-babel.o print-bcm-li.o print-beep.o print-bfd.o print-bgp.o print-bootp.o print-brcmtag.o print-bt.o print-calm-fast.o print-carp.o print-cdp.o print-cfm.o print-chdlc.o print-cip.o print-cnfp.o print-dccp.o print-decnet.o print-dhcp6.o print-domain.o print-dsa.o print-dtp.o print-dvmrp.o print-eap.o print-egp.o print-eigrp.o print-enc.o print-esp.o print-ether.o print-fddi.o print-forces.o print-fr.o print-frag6.o print-ftp.o print-geneve.o print-geonet.o print-gre.o print-hncp.o print-hsrp.o print-http.o print-icmp.o print-icmp6.o print-igmp.o print-igrp.o print-ip-demux.o print-ip.o print-ip6.o print-ip6opts.o print-ipcomp.o print-ipfc.o print-ipnet.o print-ipoib.o print-ipx.o print-isakmp.o print-isoclns.o print-juniper.o print-krb.o print-l2tp.o print-lane.o print-ldp.o print-lisp.o print-llc.o print-lldp.o print-lmp.o print-loopback.o print-lspping.o print-lwapp.o print-lwres.o print-m3ua.o print-macsec.o print-mobile.o print-mobility.o print-mpcp.o print-mpls.o print-mptcp.o print-msdp.o print-msnlb.o print-nflog.o print-nfs.o print-nsh.o print-ntp.o print-null.o print-olsr.o print-openflow-1.0.o print-openflow-1.3.o print-openflow.o print-ospf.o print-ospf6.o print-pflog.o print-pgm.o print-pim.o print-pktap.o print-ppi.o print-ppp.o print-pppoe.o print-pptp.o print-ptp.o print-radius.o print-raw.o print-realtek.o print-resp.o print-rip.o print-ripng.o print-rpki-rtr.o print-rsvp.o print-rt6.o print-rtsp.o print-rx.o print-sctp.o print-sflow.o print-sip.o print-sl.o print-sll.o print-slow.o print-smtp.o print-snmp.o print-someip.o print-ssh.o print-stp.o print-sunatm.o print-sunrpc.o print-symantec.o print-syslog.o print-tcp.o print-telnet.o print-tftp.o print-timed.o print-tipc.o print-token.o print-udld.o print-udp.o print-unsupported.o print-usb.o print-vjc.o print-vqp.o print-vrrp.o print-vsock.o print-vtp.o print-vxlan-gpe.o print-vxlan.o print-wb.o print-whois.o print-zep.o print-zephyr.o print-zeromq.o signature.o strtoaddr.o util-print.o  
+#20 8.687 /opt/llvm-musl/bin/llvm-ranlib libnetdissect.a
+#20 8.688 /opt/llvm-musl/bin/clang -I.     -DHAVE_CONFIG_H   -I/usr/inet6/include -g -O2 -fuse-ld=mold -o tcpdump fptype.o tcpdump.o libnetdissect.a -lpcap  -lcrypto
+#20 DONE 8.7s
+
+#24 [capture-tools  5/11] COPY --from=tools /opt/laputa/gluon /opt/laputa/gluon
+#24 DONE 0.0s
+
+#18 [util-linux-reference 4/4] RUN tar -xf /util-linux.tar.xz --strip-components=1     && ./configure --prefix=/usr --disable-nls --disable-shared --enable-static --without-python --without-udev --without-systemd --without-ncurses     && make -j2 namei mountpoint lsipc lsmem lslocks     && install -Dm755 mountpoint /stage/bin/mountpoint     && install -d /stage/usr/bin     && install -m755 namei lsipc lsmem lslocks /stage/usr/bin/
+#18 10.09   CC       lib/libcommon_la-path.lo
+#18 ...
+
+#25 [runtime  8/12] RUN apk add --no-cache jemalloc
+#25 0.650 (1/1) Installing jemalloc (5.3.0-r6)
+#25 0.718 Executing busybox-1.37.0-r31.trigger
+#25 0.722 OK: 182.7 MiB in 150 packages
+#25 DONE 0.8s
+
+#26 [capture-tools  6/11] ADD --checksum=sha256:5a5d5073070cc7e0c7a7a3c6ec2a0e1780850c8b47b3e3892226b93ffcb9cb54 https://www.kernel.org/pub/linux/utils/kernel/kmod/kmod-34.2.tar.xz /kmod.tar.xz
+#26 DONE 0.0s
+
+#27 [capture-tools  7/11] WORKDIR /src/kmod
+#27 DONE 0.0s
+
+#28 [runtime  9/12] RUN addgroup -g 1000 compat     && adduser -D -u 1000 -G compat -h /home/compat compat
+#28 DONE 0.0s
+
+#29 [capture-tools  8/11] COPY support/kmod /kmod-support
+#29 DONE 0.0s
+
+#30 [capture-tools  9/11] COPY tests/kmod/signature-metadata.py /kmod-signature-test.py
+#30 DONE 0.0s
+
+#18 [util-linux-reference 4/4] RUN tar -xf /util-linux.tar.xz --strip-components=1     && ./configure --prefix=/usr --disable-nls --disable-shared --enable-static --without-python --without-udev --without-systemd --without-ncurses     && make -j2 namei mountpoint lsipc lsmem lslocks     && install -Dm755 mountpoint /stage/bin/mountpoint     && install -d /stage/usr/bin     && install -m755 namei lsipc lsmem lslocks /stage/usr/bin/
+#18 10.16   CC       lib/libcommon_la-sysfs.lo
+#18 10.31   CC       lib/libcommon_la-procfs.lo
+#18 10.32   CC       sys-utils/lsipc-lsipc.o
+#18 10.40   CC       sys-utils/lsipc-ipcutils.o
+#18 10.50   CC       libsmartcols/src/la-filter.lo
+#18 10.58   CC       libsmartcols/src/la-filter-param.lo
+#18 10.60   CC       libsmartcols/src/la-filter-expr.lo
+#18 10.65   CC       sys-utils/lsmem-lsmem.o
+#18 10.70   CC       misc-utils/lslocks-lslocks.o
+#18 ...
+
+#31 [runtime 10/12] RUN apk add --no-cache e2fsprogs-extra     && ln -sf /bin/bash /bin/sh     && chmod 711 /root
+#31 0.345 (1/4) Installing libcom_err (1.47.4-r0)
+#31 0.394 (2/4) Installing e2fsprogs-libs (1.47.4-r0)
+#31 0.467 (3/4) Installing e2fsprogs (1.47.4-r0)
+#31 0.530 (4/4) Installing e2fsprogs-extra (1.47.4-r0)
+#31 0.601 Executing busybox-1.37.0-r31.trigger
+#31 0.605 OK: 185.0 MiB in 154 packages
+#31 DONE 0.6s
+
+#18 [util-linux-reference 4/4] RUN tar -xf /util-linux.tar.xz --strip-components=1     && ./configure --prefix=/usr --disable-nls --disable-shared --enable-static --without-python --without-udev --without-systemd --without-ncurses     && make -j2 namei mountpoint lsipc lsmem lslocks     && install -Dm755 mountpoint /stage/bin/mountpoint     && install -d /stage/usr/bin     && install -m755 namei lsipc lsmem lslocks /stage/usr/bin/
+#18 10.80   CC       misc-utils/namei.o
+#18 10.86   CC       lib/strutils.o
+#18 10.88   CC       lib/idcache.o
+#18 10.90   CC       sys-utils/mountpoint-mountpoint.o
+#18 10.95   CC       libmount/src/la-cache.lo
+#18 11.01   CC       libmount/src/la-fs.lo
+#18 11.08   CC       libmount/src/la-fs_statmount.lo
+#18 11.18   CC       libmount/src/la-init.lo
+#18 11.20   CC       libmount/src/la-iter.lo
+#18 ...
+
+#32 [runtime 11/12] RUN apk add --no-cache dnsmasq
+#32 0.371 (1/2) Installing dnsmasq-common (2.92_p2-r0)
+#32 0.417 (2/2) Installing dnsmasq (2.92_p2-r0)
+#32 0.473   Executing dnsmasq-2.92_p2-r0.pre-install
+#32 0.490 Executing busybox-1.37.0-r31.trigger
+#32 0.494 OK: 185.5 MiB in 156 packages
+#32 DONE 0.5s
+
+#18 [util-linux-reference 4/4] RUN tar -xf /util-linux.tar.xz --strip-components=1     && ./configure --prefix=/usr --disable-nls --disable-shared --enable-static --without-python --without-udev --without-systemd --without-ncurses     && make -j2 namei mountpoint lsipc lsmem lslocks     && install -Dm755 mountpoint /stage/bin/mountpoint     && install -d /stage/usr/bin     && install -m755 namei lsipc lsmem lslocks /stage/usr/bin/
+#18 11.23   CC       libmount/src/la-lock.lo
+#18 11.24   CC       libmount/src/la-optmap.lo
+#18 11.29   CC       libmount/src/la-optlist.lo
+#18 11.30   CC       libmount/src/la-optstr.lo
+#18 11.43   CC       libmount/src/la-tab.lo
+#18 11.50   CC       libmount/src/la-tab_diff.lo
+#18 11.59   CC       libmount/src/la-tab_listmount.lo
+#18 11.67   CC       libmount/src/la-tab_parse.lo
+#18 11.70   CC       libmount/src/la-tab_update.lo
+#18 11.85   CC       libmount/src/la-test.lo
+#18 11.89   CC       libmount/src/la-utils.lo
+#18 11.89   CC       libmount/src/la-version.lo
+#18 11.94   CC       libmount/src/la-context.lo
+#18 12.03   CC       libmount/src/la-context_mount.lo
+#18 12.19   CC       libmount/src/la-context_umount.lo
+#18 ...
+
+#33 [capture-tools 10/11] RUN tar xf /kmod.tar.xz --strip-components=1     && cp /kmod-support/signature-metadata.c /kmod-support/oid-table.inc libkmod/     && python3 /kmod-support/install-signature-metadata.py     && meson setup /build --prefix=/usr --bindir=/bin --sbindir=/sbin -Dmanpages=false -Dopenssl=disabled -Dc_link_args=-fuse-ld=mold     && ninja -C /build -j2     && install -Dm755 /build/kmod /stage/bin/kmod     && mkdir -p /stage/usr/lib /stage/sbin     && install -m755 /build/libkmod.so.2.5.1 /stage/usr/lib/     && ln -s libkmod.so.2.5.1 /stage/usr/lib/libkmod.so.2     && for tool in depmod insmod lsmod modinfo modprobe rmmod; do ln -s /bin/kmod "/stage/sbin/$tool"; done     && LD_LIBRARY_PATH=/build python3 /kmod-signature-test.py /build/modinfo /src/kmod /build/signature-fixtures /kmod-support/oid-table.inc /build/libkmod.so.2.5.1
+#33 0.114 The Meson build system
+#33 0.114 Version: 1.12.1 (oxidized-meson)
+#33 0.114 Source dir: /src/kmod
+#33 0.114 Build dir: /build
+#33 0.114 Build type: native build
+#33 0.636 
+#33 0.636   Directories:
+#33 0.636     prefix                         : /usr
+#33 0.636     sysconfdir                     : /etc
+#33 0.636     bindir                         : /bin
+#33 0.636     sbindir                        : /sbin
+#33 0.636     includedir                     : /usr/include
+#33 0.636     libdir                         : /usr/lib
+#33 0.636     datadir                        : /usr/share
+#33 0.636   Kmod specific:
+#33 0.636     distconfdir                    : /usr/lib
+#33 0.636     moduledir                      : /lib/modules
+#33 0.636   Shell completions:
+#33 0.636     bashcompletiondir              : /usr/share/bash-completion/completions
+#33 0.636     fishcompletiondir              : /usr/share/fish/vendor_functions.d
+#33 0.636     zshcompletiondir               : /usr/share/zsh/site-functions
+#33 0.636   Options:
+#33 0.636     tools                          : true
+#33 0.636     logging                        : true
+#33 0.636     debug-messages                 : false
+#33 0.636     build-tests                    : false
+#33 0.636     manpages                       : false
+#33 0.636     docs                           : false
+#33 0.636     dlopen                         : []
+#33 0.636     features                       : +ZSTD +XZ +ZLIB -OPENSSL
+#33 0.636 
+#33 0.638 Build targets in project: 4
+#33 0.638 
+#33 0.638 Found ninja at: ninja
+#33 0.638 
+#33 0.639 ninja: Entering directory `/build'
+#33 0.655 [1/36] Compiling C object libshared.a.p/shared_array.c.o
+#33 0.663 [2/36] Compiling C object libshared.a.p/shared_hash.c.o
+#33 0.672 [3/36] Compiling C object libshared.a.p/shared_strbuf.c.o
+#33 0.687 [4/36] Compiling C object libshared.a.p/shared_util.c.o
+#33 0.689 [5/36] Linking static target libshared.a
+#33 0.691 [6/36] Compiling C object libkmod.so.2.5.1.p/libkmod_libkmod-builtin.c.o
+#33 0.719 [7/36] Compiling C object libkmod.so.2.5.1.p/libkmod_libkmod.c.o
+#33 0.727 [8/36] Compiling C object libkmod.so.2.5.1.p/libkmod_libkmod-config.c.o
+#33 0.745 [9/36] Compiling C object libkmod.so.2.5.1.p/libkmod_libkmod-file.c.o
+#33 0.753 [10/36] Compiling C object libkmod.so.2.5.1.p/libkmod_libkmod-elf.c.o
+#33 0.768 [11/36] Compiling C object libkmod.so.2.5.1.p/libkmod_libkmod-list.c.o
+#33 0.779 [12/36] Compiling C object libkmod.so.2.5.1.p/libkmod_libkmod-index.c.o
+#33 0.814 [13/36] Compiling C object libkmod.so.2.5.1.p/libkmod_libkmod-signature.c.o
+#33 0.821 [14/36] Compiling C object libkmod.so.2.5.1.p/libkmod_libkmod-module.c.o
+#33 0.826 [15/36] Compiling C object libkmod.so.2.5.1.p/libkmod_libkmod-file-zstd.c.o
+#33 0.839 [16/36] Compiling C object libkmod.so.2.5.1.p/libkmod_libkmod-file-xz.c.o
+#33 0.842 [17/36] Compiling C object libkmod.so.2.5.1.p/libkmod_libkmod-file-zlib.c.o
+#33 0.855 [18/36] Linking target libkmod.so.2.5.1
+#33 0.857 [19/36] Linking static target libkmod-internal.a
+#33 0.871 [20/36] Compiling C object kmod.p/tools_insmod.c.o
+#33 0.886 [21/36] Compiling C object kmod.p/tools_kmod.c.o
+#33 0.899 [22/36] Compiling C object kmod.p/tools_log.c.o
+#33 0.902 [23/36] Compiling C object kmod.p/tools_depmod.c.o
+#33 0.915 [24/36] Compiling C object kmod.p/tools_lsmod.c.o
+#33 0.921 [25/36] Compiling C object kmod.p/tools_modinfo.c.o
+#33 0.931 [26/36] Compiling C object kmod.p/tools_opt.c.o
+#33 0.943 [27/36] Compiling C object kmod.p/tools_modprobe.c.o
+#33 0.946 [28/36] Compiling C object kmod.p/tools_rmmod.c.o
+#33 0.960 [29/36] Compiling C object kmod.p/tools_static-nodes.c.o
+#33 0.973 [30/36] Linking target kmod
+#33 0.974 [31/36] Generating depmod
+#33 0.974 [32/36] Generating insmod
+#33 0.974 [33/36] Generating lsmod
+#33 0.975 [34/36] Generating modinfo
+#33 0.975 [35/36] Generating modprobe
+#33 0.976 [36/36] Generating rmmod
+#33 1.576 pkcs7: ok
+#33 1.576 no-cn: ok
+#33 1.576 unknown-issuer: ok
+#33 1.576 no-cn-last: ok
+#33 1.576 unknown-oid: ok
+#33 1.576 truncated: ok
+#33 1.576 ber-indefinite: ok
+#33 1.576 trailing-junk: ok
+#33 1.576 two-signers: ok
+#33 1.576 constructed-signature: ok
+#33 1.576 indefinite-signature: ok
+#33 1.576 legacy-sha1: ok
+#33 1.576 legacy-sha256: ok
+#33 1.576 unsigned: ok
+#33 1.576 898 object identifiers: ok
+#33 DONE 2.1s
+
+#34 [stage-5 1/4] COPY --from=tools /opt/laputa /opt/laputa
+#34 DONE 1.0s
+
+#35 [capture-tools 11/11] RUN install -Dm644 /src/tcpdump/LICENSE /stage/usr/share/licenses/tcpdump/LICENSE     && install -Dm644 /src/kmod/tools/COPYING /stage/usr/share/licenses/kmod/COPYING     && install -Dm644 /src/kmod/libkmod/COPYING /stage/usr/share/licenses/libkmod/COPYING     && install -Dm644 /kmod-support/LICENSE-APACHE /stage/usr/share/licenses/libkmod-oid/LICENSE-APACHE     && install -Dm644 /kmod-support/NOTICE /stage/usr/share/licenses/libkmod-oid/NOTICE
+#35 DONE 0.0s
+
+#18 [util-linux-reference 4/4] RUN tar -xf /util-linux.tar.xz --strip-components=1     && ./configure --prefix=/usr --disable-nls --disable-shared --enable-static --without-python --without-udev --without-systemd --without-ncurses     && make -j2 namei mountpoint lsipc lsmem lslocks     && install -Dm755 mountpoint /stage/bin/mountpoint     && install -d /stage/usr/bin     && install -m755 namei lsipc lsmem lslocks /stage/usr/bin/
+#18 12.21   CC       libmount/src/la-hooks.lo
+#18 12.29   CC       libmount/src/la-hook_mount.lo
+#18 12.34   CC       libmount/src/la-hook_mount_legacy.lo
+#18 12.42   CC       libmount/src/la-hook_mkdir.lo
+#18 12.43   CC       libmount/src/la-hook_selinux.lo
+#18 12.45   CC       libmount/src/la-hook_subdir.lo
+#18 12.47   CC       libmount/src/la-hook_owner.lo
+#18 12.53   CC       libmount/src/la-hook_idmap.lo
+#18 12.53   CC       libmount/src/la-hook_loopdev.lo
+#18 12.63   CC       libmount/src/la-hook_veritydev.lo
+#18 12.63   CC       libmount/src/la-monitor.lo
+#18 12.67   CC       libmount/src/la-monitor_utab.lo
+#18 12.72   CC       libmount/src/la-monitor_mountinfo.lo
+#18 12.75   CC       libmount/src/la-monitor_fanotify.lo
+#18 12.78   CC       libmount/src/la-btrfs.lo
+#18 12.82   CCLD     libcommon.la
+#18 12.83   CC       libblkid/src/la-init.lo
+#18 12.87   CC       libblkid/src/la-cache.lo
+#18 12.92   CC       libblkid/src/la-config.lo
+#18 12.94   CC       libblkid/src/la-dev.lo
+#18 12.99   CC       libblkid/src/la-devname.lo
+#18 ...
+
+#36 [stage-5 2/4] COPY --from=capture-tools /stage/ /
+#36 DONE 0.1s
+
+#37 [stage-5 3/4] RUN for tool in /bin/findmnt /bin/lsblk /usr/bin/lscpu /sbin/swapon /sbin/ip         /sbin/lsmod /usr/bin/lspci /usr/bin/lsusb /usr/bin/cpupower         /usr/bin/sensors /usr/sbin/dmidecode; do         test -x "$tool" || exit 1;     done
+#37 DONE 0.0s
+
+#18 [util-linux-reference 4/4] RUN tar -xf /util-linux.tar.xz --strip-components=1     && ./configure --prefix=/usr --disable-nls --disable-shared --enable-static --without-python --without-udev --without-systemd --without-ncurses     && make -j2 namei mountpoint lsipc lsmem lslocks     && install -Dm755 mountpoint /stage/bin/mountpoint     && install -d /stage/usr/bin     && install -m755 namei lsipc lsmem lslocks /stage/usr/bin/
+#18 12.99   CC       libblkid/src/la-devno.lo
+#18 13.06   CC       libblkid/src/la-encode.lo
+#18 13.09   CC       libblkid/src/la-evaluate.lo
+#18 13.12   CC       libblkid/src/la-getsize.lo
+#18 13.16   CC       libblkid/src/la-probe.lo
+#18 13.16   CC       libblkid/src/la-read.lo
+#18 13.25   CC       libblkid/src/la-resolve.lo
+#18 13.30   CC       libblkid/src/la-save.lo
+#18 13.36   CC       libblkid/src/la-tag.lo
+#18 13.42   CC       libblkid/src/la-verify.lo
+#18 13.43   CC       libblkid/src/la-version.lo
+#18 13.47   CC       libblkid/src/partitions/la-aix.lo
+#18 13.47   CC       libblkid/src/partitions/la-atari.lo
+#18 13.51   CC       libblkid/src/partitions/la-bsd.lo
+#18 13.54   CC       libblkid/src/partitions/la-dos.lo
+#18 13.57   CC       libblkid/src/partitions/la-gpt.lo
+#18 13.62   CC       libblkid/src/partitions/la-mac.lo
+#18 13.64   CC       libblkid/src/partitions/la-minix.lo
+#18 13.67   CC       libblkid/src/partitions/la-partitions.lo
+#18 13.68   CC       libblkid/src/partitions/la-sgi.lo
+#18 13.73   CC       libblkid/src/partitions/la-solaris_x86.lo
+#18 13.78   CC       libblkid/src/partitions/la-sun.lo
+#18 13.80   CC       libblkid/src/partitions/la-ultrix.lo
+#18 13.83   CC       libblkid/src/partitions/la-unixware.lo
+#18 13.85   CC       libblkid/src/superblocks/la-adaptec_raid.lo
+#18 13.88   CC       libblkid/src/superblocks/la-apfs.lo
+#18 13.89   CC       libblkid/src/superblocks/la-bcache.lo
+#18 13.92   CC       libblkid/src/superblocks/la-befs.lo
+#18 13.97   CC       libblkid/src/superblocks/la-bfs.lo
+#18 14.00   CC       libblkid/src/superblocks/la-bitlocker.lo
+#18 14.02   CC       libblkid/src/superblocks/la-bluestore.lo
+#18 14.05   CC       libblkid/src/superblocks/la-btrfs.lo
+#18 14.06   CC       libblkid/src/superblocks/la-cs_fvault2.lo
+#18 14.10   CC       libblkid/src/superblocks/la-cramfs.lo
+#18 14.11   CC       libblkid/src/superblocks/la-ddf_raid.lo
+#18 14.14   CC       libblkid/src/superblocks/la-drbd.lo
+#18 14.15   CC       libblkid/src/superblocks/la-drbdproxy_datalog.lo
+#18 14.19   CC       libblkid/src/superblocks/la-drbdmanage.lo
+#18 14.19   CC       libblkid/src/superblocks/la-exfat.lo
+#18 14.23   CC       libblkid/src/superblocks/la-exfs.lo
+#18 14.25   CC       libblkid/src/superblocks/la-ext.lo
+#18 14.28   CC       libblkid/src/superblocks/la-f2fs.lo
+#18 14.30   CC       libblkid/src/superblocks/la-gfs.lo
+#18 14.32   CC       libblkid/src/superblocks/la-hfs.lo
+#18 14.34   CC       libblkid/src/superblocks/la-highpoint_raid.lo
+#18 14.38   CC       libblkid/src/superblocks/la-hpfs.lo
+#18 14.38   CC       libblkid/src/superblocks/la-iso9660.lo
+#18 14.42   CC       libblkid/src/superblocks/la-isw_raid.lo
+#18 14.46   CC       libblkid/src/superblocks/la-jfs.lo
+#18 14.47   CC       libblkid/src/superblocks/la-jmicron_raid.lo
+#18 14.50   CC       libblkid/src/superblocks/la-linux_raid.lo
+#18 14.52   CC       libblkid/src/superblocks/la-lsi_raid.lo
+#18 14.56   CC       libblkid/src/superblocks/la-luks.lo
+#18 14.56   CC       libblkid/src/superblocks/la-lvm.lo
+#18 14.61   CC       libblkid/src/superblocks/la-minix.lo
+#18 14.61   CC       libblkid/src/superblocks/la-mpool.lo
+#18 14.65   CC       libblkid/src/superblocks/la-netware.lo
+#18 14.66   CC       libblkid/src/superblocks/la-nilfs.lo
+#18 14.69   CC       libblkid/src/superblocks/la-ntfs.lo
+#18 14.70   CC       libblkid/src/superblocks/la-refs.lo
+#18 14.74   CC       libblkid/src/superblocks/la-nvidia_raid.lo
+#18 14.74   CC       libblkid/src/superblocks/la-ocfs.lo
+#18 14.79   CC       libblkid/src/superblocks/la-promise_raid.lo
+#18 14.79   CC       libblkid/src/superblocks/la-reiserfs.lo
+#18 14.83   CC       libblkid/src/superblocks/la-romfs.lo
+#18 14.83   CC       libblkid/src/superblocks/la-scoutfs.lo
+#18 14.87   CC       libblkid/src/superblocks/la-silicon_raid.lo
+#18 14.88   CC       libblkid/src/superblocks/la-squashfs.lo
+#18 14.92   CC       libblkid/src/superblocks/la-stratis.lo
+#18 14.92   CC       libblkid/src/superblocks/la-superblocks.lo
+#18 14.96   CC       libblkid/src/superblocks/la-swap.lo
+#18 15.01   CC       libblkid/src/superblocks/la-sysv.lo
+#18 15.01   CC       libblkid/src/superblocks/la-ubi.lo
+#18 15.05   CC       libblkid/src/superblocks/la-ubifs.lo
+#18 15.05   CC       libblkid/src/superblocks/la-udf.lo
+#18 15.09   CC       libblkid/src/superblocks/la-ufs.lo
+#18 15.14   CC       libblkid/src/superblocks/la-vdo.lo
+#18 15.14   CC       libblkid/src/superblocks/la-vfat.lo
+#18 15.18   CC       libblkid/src/superblocks/la-via_raid.lo
+#18 15.20   CC       libblkid/src/superblocks/la-vmfs.lo
+#18 15.22   CC       libblkid/src/superblocks/la-vxfs.lo
+#18 15.25   CC       libblkid/src/superblocks/la-xfs.lo
+#18 15.26   CC       libblkid/src/superblocks/la-zfs.lo
+#18 15.31   CC       libblkid/src/superblocks/la-zonefs.lo
+#18 15.34   CC       libblkid/src/superblocks/la-erofs.lo
+#18 15.35   CC       libblkid/src/topology/la-topology.lo
+#18 15.38   CC       libblkid/src/topology/la-dm.lo
+#18 15.40   CC       libblkid/src/topology/la-evms.lo
+#18 15.43   CC       libblkid/src/topology/la-ioctl.lo
+#18 15.45   CC       libblkid/src/topology/la-lvm.lo
+#18 15.47   CC       libblkid/src/topology/la-md.lo
+#18 15.50   CC       libblkid/src/topology/la-sysfs.lo
+#18 15.51   CC       libsmartcols/src/la-iter.lo
+#18 15.55   CC       libsmartcols/src/la-symbols.lo
+#18 15.56   CC       libsmartcols/src/la-cell.lo
+#18 15.61   CC       libsmartcols/src/la-column.lo
+#18 15.62   CC       libsmartcols/src/la-line.lo
+#18 15.70   CC       libsmartcols/src/la-table.lo
+#18 15.71   CC       libsmartcols/src/la-print.lo
+#18 15.88   CC       libsmartcols/src/la-print-api.lo
+#18 15.90   CC       libsmartcols/src/la-version.lo
+#18 15.94   CC       libsmartcols/src/la-calculate.lo
+#18 15.94   CC       libsmartcols/src/la-grouping.lo
+#18 16.03   CC       libsmartcols/src/la-walk.lo
+#18 16.08   CC       libsmartcols/src/la-init.lo
+#18 16.09   CC       libsmartcols/src/la-filter-parser.lo
+#18 16.13   CC       libsmartcols/src/la-filter-scanner.lo
+#18 16.18   CCLD     namei
+#18 16.21   CCLD     libblkid.la
+#18 16.26   CCLD     libsmartcols.la
+#18 16.34   CCLD     lsipc
+#18 16.39   CCLD     lsmem
+#18 16.40 copying selected object files to avoid basename conflicts...
+#18 16.47   CCLD     libmount.la
+#18 16.58   CCLD     mountpoint
+#18 16.58   CCLD     lslocks
+#18 DONE 16.6s
+
+#38 [stage-5 4/4] COPY --from=util-linux-reference /stage/ /
+#38 DONE 0.0s
+
+#39 exporting to image
+#39 exporting layers
+#39 exporting layers 13.4s done
+#39 exporting manifest sha256:be541177616c467a5b74d4dcab392501cddecb3eeb0470af94cd14f102cbba65 done
+#39 exporting config sha256:00610d8232c1815c9e18180d3574908cd0e7e16e88a3b895b1efcc61653dada2 done
+#39 exporting attestation manifest sha256:f8232a33451776964232ea0436e9d4e51cfbf711915e7cca4d42c7b00a73a451 done
+#39 exporting manifest list sha256:d81ecf560106b225036b3602f592a8eec87f53c1f61950027787cfd5a46db0f9 done
+#39 pushing layers
+#39 pushing layers 1.5s done
+#39 pushing manifest for 198.19.248.254:47391/cd98db70df5ef5a8e7d245cf07a5b2cc/push/b21d878c0:latest@sha256:d81ecf560106b225036b3602f592a8eec87f53c1f61950027787cfd5a46db0f9
+#39 pushing manifest for 198.19.248.254:47391/cd98db70df5ef5a8e7d245cf07a5b2cc/push/b21d878c0:latest@sha256:d81ecf560106b225036b3602f592a8eec87f53c1f61950027787cfd5a46db0f9 0.0s done
+#39 DONE 15.0s

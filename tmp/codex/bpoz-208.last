@@ -1,0 +1,19 @@
+Merged `1ce06cff` into `337df354` and pushed merge commit `56d0f97f68393c9c8009720fcc95428193c3eef1` to `origin/campaign/bpoz-208`. The worktree is clean. TODO and both ratchet files match the integration head.
+
+The parser resolution preserves BPOZ-171’s raw command string layout and BPOZ-208’s glob pattern whitespace. The first app run found one stale BPOZ-172 assertion. Both zxsh and pinned Rust reported `check.type-mismatch` at `2:3`, so the test now requires that diagnostic.
+
+| Proof | Exit | Decisive output |
+|---|---:|---|
+| `../../zig build --prefix ../../.work/bpoz-208-build` from `apps/zxsh` | 0 | Built `zxsh` and `zxsht` |
+| Paired runner against Rust `2c92eebef` | 0 | 127/127 matched across BPOZ-171, BPOZ-208, and nine neighboring cases |
+| Paired runner for `local/bpoz172-*` | 0 | 52/52 matched |
+| `--native-only` for each assigned file | 1 each | 17, 21, and 22 matched. Zero unsupported, differing, rejected, missing, extra, or spurious results. The exits reflect 15 ratchet gains and zero losses. |
+| `../../zig build test --prefix ../../.work/bpoz-208-build --summary all` from `apps/zxsh` | 0 | 478/478 tests passed |
+| `./zig build check lint` | 0 | `check: static gate passed` |
+| `python3 -I scripts/zxsh-parity.py --reference "$oracle" --self-test` | 0 | All 93 controls produced their expected verdicts |
+| `standards select --base 337df354` | 0 | Selected error-model, Python, and Zig standards |
+| `git push -u origin campaign/bpoz-208` | 0 | `337df354..56d0f97f` pushed |
+
+The full campaign gate and ratchet regeneration remain with integration.
+
+ACCEPTANCE: met

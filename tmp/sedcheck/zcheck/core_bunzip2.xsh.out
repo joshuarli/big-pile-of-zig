@@ -1,0 +1,5 @@
+err[zxsh.unsupported]: the `|>` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/compress.xsh:590:18
+      for entry in fs.walk(fp"{name}", hidden: true)? |> sort-by .path {
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.06s (thread time by stage: discover 0.00s, load 0.00s, check 0.05s)

@@ -1,0 +1,122 @@
+{
+ "run": "20261206T173110Z-native-94023",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "258f93e49ae6ac0e44932ea377afd8daffa8060b",
+  "tree": "c632a24259a84344bf0eb5d0e4031d85c063744f",
+  "dirty": true,
+  "changes": [
+   " M scripts/zxsh-parity.py"
+  ]
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "6daeee44631b55ecb04b670e5c371998ce650a94fd3556a15ce25288ec7784cf restricted to core/tests/test-uu-chmod.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "fixture_tools": {
+  "python3": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "python3.15": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "openssl": {
+   "path": "/opt/homebrew/Cellar/openssl@4/4.1.0/bin/openssl",
+   "version": "OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026)"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsht",
+  "sha256": "aed61e04cd8c05e044a2d8b3d19162487cf6700f9128be9541329d1d69b1b591",
+  "origin": "supplied"
+ },
+ "counts": {
+  "files": 1,
+  "tests": 49,
+  "passed": 0,
+  "skipped": 1,
+  "unsupported": 48,
+  "differ": 0,
+  "rejected": 0,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "slow_in_reference": 0,
+  "ratchet": "new"
+ },
+ "cases": [
+  {
+   "id": "native/core/tests/test-uu-chmod.xsh",
+   "verdict": "match",
+   "tests": {
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_changes_from_identical_reference": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_dangling_symlink_recursive_combos": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_dereference_symlink": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_error_permissions": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_file_after_non_existing_file": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_file_symlink_after_non_existing_file": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_hyper_recursive_directory_tree_does_not_fail": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_inaccessible_file_reports_permission_denied": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_keep_setgid": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_many_options": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_no_dereference_symlink": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_non_existing_file": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_non_existing_file_silent": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_non_utf8_paths": "skipped",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_octal": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_operator_only_still_calls_syscall": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_preserve_root": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_preserve_root_symlink_during_recursion": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_preserve_root_with_paths_that_resolve_to_root": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_recursive_read_permission": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_recursive_reference_does_not_follow_inner_symlink": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_recursive_symlink_combinations": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_recursive_symlink_during_traversal": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_recursive_symlink_option_like_mode": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_recursive_symlink_to_directory_command_line": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_reference_file": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_symlink_cycles": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_symlink_non_existing_file": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_symlink_non_existing_file_recursive": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_symlink_recursive_final_traversal_flag": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_symlink_target_no_dereference": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_symlink_to_dangling_recursive_no_traverse": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_symlink_to_dangling_target_dereference": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_symlink_two_links_same_dir": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_traverse_symlink_combo": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_ugo_copy": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_chmod_ugoa": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_diagnostics_snippet_marks_a_non_octal_mode": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_gnu_invalid_mode": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_gnu_options": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_gnu_repeating_options": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_gnu_special_filenames": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_gnu_special_options": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_gnu_usage_matrix": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_invalid_arg": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_mode_after_dash_dash": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_permission_denied": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_quiet_n_verbose_used_multiple_times": "unsupported",
+    "core/tests/test-uu-chmod.xsh::test_uu_chmod_umask_conflict_reported_only_for_option_like_mode": "unsupported"
+   },
+   "candidate_wall_seconds": 3.101040750014363
+  }
+ ],
+ "finished": "2026-12-06T17:31:15.945428+00:00"
+}

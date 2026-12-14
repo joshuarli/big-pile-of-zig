@@ -1,0 +1,5 @@
+err[check.redundant-parens]: parentheses do not change how this expression parses
+  paren129.xsh:132:14
+  let w = wrap((v129))
+               ^^^^^^ remove these parentheses
+help: remove the parentheses -> v129

@@ -1,0 +1,53 @@
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+    Finished `verification` profile [optimized] target(s) in 0.62s
+FAIL core/tests/test-b2sum.xsh
+  core/tests/test-b2sum.xsh::test_b2sum_check_and_strict_status: differ
+  core/tests/test-b2sum.xsh::test_b2sum_continues_after_unreadable_file: differ
+  core/tests/test-b2sum.xsh::test_b2sum_invalid_length_diagnostics: differ
+  core/tests/test-b2sum.xsh::test_b2sum_stdin_known_vector: differ
+  core/tests/test-b2sum.xsh::test_b2sum_zero_binary_and_tagged: differ
+FAIL core/tests/test-sha1sum.xsh
+  core/tests/test-sha1sum.xsh::test_sha1sum_check_and_strict_status: differ
+  core/tests/test-sha1sum.xsh::test_sha1sum_continues_after_unreadable_file: differ
+  core/tests/test-sha1sum.xsh::test_sha1sum_stdin_known_vector: differ
+  core/tests/test-sha1sum.xsh::test_sha1sum_zero_binary_and_tagged: differ
+FAIL core/tests/test-sha224sum.xsh
+  core/tests/test-sha224sum.xsh::test_sha224sum_check_and_strict_status: differ
+  core/tests/test-sha224sum.xsh::test_sha224sum_continues_after_unreadable_file: differ
+  core/tests/test-sha224sum.xsh::test_sha224sum_stdin_known_vector: differ
+  core/tests/test-sha224sum.xsh::test_sha224sum_zero_binary_and_tagged: differ
+FAIL core/tests/test-sha256sum.xsh
+  core/tests/test-sha256sum.xsh::test_sha256sum_check_and_strict_status: differ
+  core/tests/test-sha256sum.xsh::test_sha256sum_continues_after_unreadable_file: differ
+  core/tests/test-sha256sum.xsh::test_sha256sum_stdin_known_vector: differ
+  core/tests/test-sha256sum.xsh::test_sha256sum_zero_binary_and_tagged: differ
+FAIL core/tests/test-sha384sum.xsh
+  core/tests/test-sha384sum.xsh::test_sha384sum_check_and_strict_status: differ
+  core/tests/test-sha384sum.xsh::test_sha384sum_continues_after_unreadable_file: differ
+  core/tests/test-sha384sum.xsh::test_sha384sum_stdin_known_vector: differ
+  core/tests/test-sha384sum.xsh::test_sha384sum_zero_binary_and_tagged: differ
+FAIL core/tests/test-sha512sum.xsh
+  core/tests/test-sha512sum.xsh::test_sha512sum_check_and_strict_status: differ
+  core/tests/test-sha512sum.xsh::test_sha512sum_continues_after_unreadable_file: differ
+  core/tests/test-sha512sum.xsh::test_sha512sum_stdin_known_vector: differ
+  core/tests/test-sha512sum.xsh::test_sha512sum_zero_binary_and_tagged: differ
+zxsh-parity: spurious: tests/xsh/checked-producer-contracts.xsh::test_error_transfer_in_a_proc_with_a_plain_return_type_is_bounded_by_its_error_effect: zxsh [('runtime.error', '<test>/script.xsh-1', 2, 15)]; Rust [('runtime.error', '<test>/script.xsh-1', 6, 1)]
+FAIL tests/xsh/checked-producer-contracts.xsh
+  tests/xsh/checked-producer-contracts.xsh::test_error_transfer_in_a_proc_with_a_plain_return_type_is_bounded_by_its_error_effect: spurious
+  tests/xsh/checked-producer-contracts.xsh::test_error_transfer_in_a_proc_with_a_plain_return_type_is_bounded_by_its_error_effect: zxsh [('runtime.error', '<test>/script.xsh-1', 2, 15)]; Rust [('runtime.error', '<test>/script.xsh-1', 6, 1)]
+zxsh-parity: native tests at 2c92eebef38921a7177569b86d12e3c5a4bd7936, against recorded macOS outcomes: 15877 tests in 1072 files: 1225 passed as recorded, 0 skipped as recorded, 14626 in files refused as unsupported, 25 differ, 0 in rejected files, 0 missing, 0 extra, 1 spurious
+zxsh-parity: nested reference runs: 10.77s wall time
+zxsh-parity: ratchet: 1206 ids in the baseline, 0 lost, 19 new
+zxsh-parity: Z2 closing set: 867 of 867 tests and 130 of 130 files match
+zxsh-parity: Z3 closing set: 192 of 315 tests and 7 of 31 files match
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261205T163124Z-native-69987.json

@@ -1,0 +1,50 @@
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nl80211.xsh:684:36
+  proc decode_messages(replies: List[LinuxNetlinkMessage]) -> List[Message] {
+                                     ^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.genl_family_id` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nl80211.xsh:662:22
+    guard let family = linux.genl_family_id("nl80211") else {
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.netlink_open` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nl80211.xsh:665:18
+    guard let fd = linux.netlink_open(NETLINK_GENERIC) else {
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.unresolved-name]: unresolved name `fd`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nl80211.xsh:668:11
+    Ok({fd: fd, family: family})
+            ^^ unresolved name
+
+err[check.unresolved-name]: unresolved name `family`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nl80211.xsh:668:23
+    Ok({fd: fd, family: family})
+                        ^^^^^^ unresolved name
+
+err[zxsh.unsupported]: `linux.netlink_request` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nl80211.xsh:701:9
+    match linux.netlink_request(client.fd, client.family, flags, payload) {
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.netlink_request` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nl80211.xsh:716:23
+    guard let replies = linux.netlink_request(client.fd, GENL_ID_CTRL, NLM_F_REQUEST, payload) else { |failure|
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.unresolved-name]: unresolved name `replies`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nl80211.xsh:719:16
+    for reply in replies {
+                 ^^^^^^^ unresolved name
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nl80211.xsh:738:17
+    guard let _ = linux.setsockopt_int(client.fd, SOL_NETLINK, NETLINK_ADD_MEMBERSHIP, id) else { |failure|
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.recvfrom` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nl80211.xsh:746:9
+    match linux.recvfrom(client.fd, 65536) {
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.08s (thread time by stage: discover 0.00s, load 0.00s, check 0.08s)

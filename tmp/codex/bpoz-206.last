@@ -1,0 +1,45 @@
+Pushed `campaign/bpoz-206` to `origin` at `0eb4e9e7`. The worktree is clean. Two native tests still differ on the assigned base. Each passed unchanged on its owning lane’s binary.
+
+| Test or file | Cause and disposition |
+|---|---|
+| `test_expr_dynamic_call` | Erasing a checked callable to `Pure` needed dynamic entry points, including defaults. Fixed in `d71b6c4d`. |
+| `test_expr_fs_remove` | Result-valued `tempdir` scope, owned by BPOZ-172 (`0d447a59`). The owning lane reported `test_expr_fs_remove ... ok`. |
+| `test_expr_target_variant` | Variant selection from an instantiated generic field, owned by BPOZ-201 (`db650f7a`). The owning lane reported `test_expr_target_variant ... ok`. |
+| `test_full_inference_generic_proc_builds_a_process_command_from_literals` | Already passed at `bde3046d` and passed again on the final build. |
+| `try_error_only_rejected` | An unannotated `Err` tail supplied a placeholder success type. Fixed in `62ee5d73`. |
+| `test_required_argument_label_diagnostic_offers_a_concrete_edit` | The suggested edit omitted the space after `to:`. Fixed in `1ae2d409`. |
+| `display-strings.xsh` | Escaped triple quotes caused a whole-file parse rejection. Fixed in `08b14c79`. Enum display and interpolation diagnostics were fixed in `1c212cdc` and `50856331`, with the enum app test updated in `0eb4e9e7`. Nine tests match. `xsht fmt` and `xsht lint` are recorded as unsupported under Z5 tooling. |
+| `stdlib/bytes_views.xsh` | Mixed `Path` and `Str` argv literals caused a whole-file check rejection. All four tests match after `0594c7cd`. |
+| `dev/tests/test-archive-discovery.xsh` | The test ran and differed because staging missed the project config and sibling `xsht`. `7238754e` fixed both and records `xsht check` project discovery as unsupported under Z5 tooling. |
+
+### Proof
+
+`R` was `/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh`. The paired command supplied one `--case` per `local/bpoz206-` row in `apps/zxsh/parity/selection.tsv`.
+
+| Command | Exit | Decisive output |
+|---|---:|---|
+| `(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-206-build)` | 0 | Built `zxsh` and `zxsht`. |
+| `python3 -I scripts/zxsh-parity.py --reference "$R" --candidate .work/bpoz-206-build/bin/zxsh --diagnostics exact "${case_args[@]}"` | 0 | `13 of 13 case(s) matched; 0 differ, 0 invalid` |
+| `python3 -I scripts/zxsh-parity.py --reference "$R" --self-test` | 0 | `all 83 controls produced their expected verdicts` |
+| `(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-206-build --summary all)` | 0 | `10/10 steps succeeded; 473/473 tests passed` |
+| `./zig build check lint` | 0 | Check and lint passed. |
+| `standards select --base bde3046d` and `git diff --check bde3046d` | 0 | Reviewed the four selected standards. No whitespace errors. |
+| `git push -u origin campaign/bpoz-206` | 0 | Local and upstream heads both resolve to `0eb4e9e7`. |
+
+Each file was run separately with `python3 -I scripts/zxsh-parity.py --reference "$R" --native .work/bpoz-206-build/bin/zxsht --native-only "$file"`.
+
+| Native file | Exit | Matched | Unsupported | Differ |
+|---|---:|---:|---:|---:|
+| `tests/xsh/expression-route-oracles.xsh` | 1 | 63 | 18 | 2 |
+| `tests/xsh/full-inference-procedures.xsh` | 1 | 35 | 2 | 0 |
+| `tests/xsh/statement-value-contracts.xsh` | 1 | 28 | 0 | 0 |
+| `tests/xsh/stdlib/fs_root_symlink_labels.xsh` | 1 | 1 | 2 | 0 |
+| `tests/xsh/display-strings.xsh` | 1 | 9 | 2 | 0 |
+| `tests/xsh/stdlib/bytes_views.xsh` | 1 | 4 | 0 | 0 |
+| `dev/tests/test-archive-discovery.xsh` | 0 | 0 | 1 | 0 |
+
+All seven runs reported zero rejected files and zero lost ratchet IDs. Exit 1 on the five files with zero differences came from newly matching IDs. Running `"${R%/*}/xsht" test "$file"` from the pinned Rust checkout exited 0 for every file, with 167 tests passed in total.
+
+Initial native runs invoked Cargo through automatic oracle discovery. The final proofs selected the prebuilt reference explicitly, and the oracle’s tracked tree was clean. The final commit uses `Refs BPOZ-206` because the assigned branch still reports the two lane-owned differences.
+
+ACCEPTANCE: not met

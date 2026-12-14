@@ -1,0 +1,83 @@
+{
+ "run": "20261206T070134Z-native-82533",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "675964c599a4d4d11a786dd4faca55602acf9472",
+  "tree": "3ce9e50f9138dcda811c73f7046a9bcf43b58017",
+  "dirty": false,
+  "changes": []
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "6daeee44631b55ecb04b670e5c371998ce650a94fd3556a15ce25288ec7784cf restricted to tests/xsh/full-inference-pattern-guards.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsht",
+  "sha256": "02490b5e072f7dc45c4096cd49fd29ed47b6e61ccbaeb287a019740e1b717911",
+  "origin": "supplied"
+ },
+ "counts": {
+  "files": 1,
+  "tests": 25,
+  "passed": 8,
+  "skipped": 0,
+  "unsupported": 15,
+  "differ": 2,
+  "rejected": 0,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "slow_in_reference": 0,
+  "ratchet": "new"
+ },
+ "cases": [
+  {
+   "id": "native/tests/xsh/full-inference-pattern-guards.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261206T070134Z-native-82533/native__tests__xsh__full-inference-pattern-guards.xsh",
+   "tests": {
+    "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_error_variant_match_with_a_catch_all_arm_infers_a_plain_error_subject": "differ",
+    "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_error_variant_tests_infer_a_plain_error_subject": "differ",
+    "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_fallback_on_a_null_tested_field_matches_its_annotated_twin": "passed",
+    "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_field_narrowed_record_stored_into_unnarrowed_storage_matches_its_annotated_twin": "unsupported",
+    "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_guard_call_of_a_discarded_return_pass_does_not_block_generalization": "unsupported",
+    "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_guard_with_equal_closed_branches_is_displayable_in_a_later_interpolation": "passed",
+    "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_guarded_payload_reaches_an_optional_annotation_through_else_if": "passed",
+    "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_null_guarded_local_read_inside_a_loop_matches_its_annotated_twin": "unsupported",
+    "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_null_seeded_local_assigned_an_erased_parameter_matches_its_annotated_twin": "unsupported",
+    "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_null_test_over_a_plain_field_is_the_optional_injection_twin": "passed",
+    "tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_whole_record_read_under_a_field_guard_matches_its_annotated_twin": "unsupported",
+    "tests/xsh/full-inference-pattern-guards.xsh::test_guarded_forwarded_generic_method_selects_each_receiver": "passed",
+    "tests/xsh/full-inference-pattern-guards.xsh::test_guards_with_a_known_source_stay_forwarded_through_generic_callers": "unsupported",
+    "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_guard_calls_inside_a_guard_resolve_their_local_binders_from_the_call_output": "unsupported",
+    "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_guarded_calls_with_effect_clauses_keep_each_guard_scope_own_effects": "unsupported",
+    "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_guarded_output_survives_rechecking_the_expression": "unsupported",
+    "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_guarded_source_reads_store_into_optional_fields_as_present_values": "passed",
+    "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_nested_optional_bindings_on_independent_sources_match_annotations": "passed",
+    "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_null_comparison_can_put_the_literal_first": "unsupported",
+    "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_null_matches_accept_each_payload_type": "passed",
+    "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_null_matches_on_an_unresolved_subject_match_annotations": "unsupported",
+    "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_optional_bindings_keep_payload_requirements_in_the_present_branch": "unsupported",
+    "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_ordering_inside_a_guard_keeps_its_operand_domain": "unsupported",
+    "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_unused_optional_bindings_accept_each_payload_type": "unsupported",
+    "tests/xsh/full-inference-pattern-guards.xsh::test_inferred_unused_optional_bindings_match_annotations": "unsupported"
+   },
+   "candidate_wall_seconds": 1.2994011660048272
+  }
+ ],
+ "finished": "2026-12-06T07:01:36.060752+00:00"
+}

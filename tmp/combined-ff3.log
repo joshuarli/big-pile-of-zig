@@ -1,0 +1,34 @@
+Updating a67e74f6..41b60115
+Fast-forward
+ .../parity/cases/inferred-index-list-and-map.xsh   |   3 +
+ .../parity/cases/inferred-index-map-missing.xsh    |   2 +
+ .../parity/cases/inferred-index-map-string-key.xsh |   2 +
+ .../parity/cases/inferred-index-scalar-invalid.xsh |   3 +
+ .../parity/cases/local-map-indexed-inference.xsh   |   8 +
+ .../cases/optional-branch-collection-length.xsh    |   9 +
+ .../pure-nominal-completions-generic-constant.xsh  |   3 +
+ ...ure-nominal-completions-generic-field-limit.xsh |   4 +
+ .../pure-nominal-completions-generic-limit.xsh     |   3 +
+ ...pure-nominal-completions-generic-list-limit.xsh |   4 +
+ .../cases/pure-nominal-completions-prior-check.xsh |   4 +
+ .../zxsh/parity/cases/pure-nominal-completions.xsh |  18 ++
+ .../pure-string-completions-generic-limit.xsh      |   3 +
+ apps/zxsh/parity/cases/rank1-guarded-optional.xsh  |   3 +
+ apps/zxsh/parity/selection.tsv                     |  13 +
+ apps/zxsh/src/check.zig                            | 315 +++++++++++++++++----
+ apps/zxsh/src/lower.zig                            |  35 ++-
+ apps/zxsh/src/tests.zig                            | 183 +++++++++++-
+ 18 files changed, 555 insertions(+), 60 deletions(-)
+ create mode 100644 apps/zxsh/parity/cases/inferred-index-list-and-map.xsh
+ create mode 100644 apps/zxsh/parity/cases/inferred-index-map-missing.xsh
+ create mode 100644 apps/zxsh/parity/cases/inferred-index-map-string-key.xsh
+ create mode 100644 apps/zxsh/parity/cases/inferred-index-scalar-invalid.xsh
+ create mode 100644 apps/zxsh/parity/cases/local-map-indexed-inference.xsh
+ create mode 100644 apps/zxsh/parity/cases/optional-branch-collection-length.xsh
+ create mode 100644 apps/zxsh/parity/cases/pure-nominal-completions-generic-constant.xsh
+ create mode 100644 apps/zxsh/parity/cases/pure-nominal-completions-generic-field-limit.xsh
+ create mode 100644 apps/zxsh/parity/cases/pure-nominal-completions-generic-limit.xsh
+ create mode 100644 apps/zxsh/parity/cases/pure-nominal-completions-generic-list-limit.xsh
+ create mode 100644 apps/zxsh/parity/cases/pure-nominal-completions-prior-check.xsh
+ create mode 100644 apps/zxsh/parity/cases/pure-nominal-completions.xsh
+ create mode 100644 apps/zxsh/parity/cases/pure-string-completions-generic-limit.xsh

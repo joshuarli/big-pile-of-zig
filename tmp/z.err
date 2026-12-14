@@ -1,0 +1,4 @@
+err[zxsh.unsupported]: a Unit value used as data is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/d/g1.xsh:7:9
+  let r = f(1)
+          ^^^^ unsupported

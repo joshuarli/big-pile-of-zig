@@ -1,0 +1,2 @@
+error: indexed program failed verification: function 0, instruction 3: spawn argument is not Str
+err: zxsh internal error: the indexed program failed verification

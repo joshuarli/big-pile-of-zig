@@ -1,0 +1,97 @@
+{
+ "run": "20261206T081328Z-native-59070",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "e90e5d714ce7eca4f3a4ac9864ea0ebe579a032c",
+  "tree": "ab15e069f51cc75af4a8066003f6a4d871b0b359",
+  "dirty": false,
+  "changes": []
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "6daeee44631b55ecb04b670e5c371998ce650a94fd3556a15ce25288ec7784cf restricted to tests/xsh/par-map-stop.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "fixture_tools": {
+  "python3": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "python3.15": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "openssl": {
+   "path": "/opt/homebrew/Cellar/openssl@4/4.1.0/bin/openssl",
+   "version": "OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026)"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsht",
+  "sha256": "e1cb3bb268cc18406a0d735588b10cf79201eff431ef77fe3c04db734155ab2b",
+  "origin": "supplied"
+ },
+ "counts": {
+  "files": 1,
+  "tests": 9,
+  "passed": 0,
+  "skipped": 0,
+  "unsupported": 0,
+  "differ": 0,
+  "rejected": 9,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "slow_in_reference": 0,
+  "ratchet": "held"
+ },
+ "cases": [
+  {
+   "id": "native/tests/xsh/par-map-stop.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261206T081328Z-native-59070/native__tests__xsh__par-map-stop.xsh",
+   "tests": {
+    "tests/xsh/par-map-stop.xsh::test_par_map_early_return_waits_for_running_items": "rejected",
+    "tests/xsh/par-map-stop.xsh::test_par_map_every_item_failure_stops_running_items": "rejected",
+    "tests/xsh/par-map-stop.xsh::test_par_map_in_a_cancelled_test_stops_its_workers_and_children": "rejected",
+    "tests/xsh/par-map-stop.xsh::test_par_map_in_a_signalled_script_leaves_no_child_running": "rejected",
+    "tests/xsh/par-map-stop.xsh::test_par_map_item_failure_stops_running_items": "rejected",
+    "tests/xsh/par-map-stop.xsh::test_par_map_reduce_stage_reduces_on_the_workers": "rejected",
+    "tests/xsh/par-map-stop.xsh::test_par_map_reduce_stage_stops_its_workers": "rejected",
+    "tests/xsh/par-map-stop.xsh::test_par_map_runs_to_its_end_before_a_downstream_stage_stops": "rejected",
+    "tests/xsh/par-map-stop.xsh::test_par_map_under_a_deadline_leaves_no_child_running": "rejected"
+   },
+   "candidate_wall_seconds": 120.0120497920143,
+   "reference_wall_seconds": 1.952070500003174,
+   "reference_tests": {
+    "tests/xsh/par-map-stop.xsh::test_par_map_reduce_stage_reduces_on_the_workers": "passed",
+    "tests/xsh/par-map-stop.xsh::test_par_map_under_a_deadline_leaves_no_child_running": "passed",
+    "tests/xsh/par-map-stop.xsh::test_par_map_in_a_signalled_script_leaves_no_child_running": "passed",
+    "tests/xsh/par-map-stop.xsh::test_par_map_item_failure_stops_running_items": "passed",
+    "tests/xsh/par-map-stop.xsh::test_par_map_in_a_cancelled_test_stops_its_workers_and_children": "passed",
+    "tests/xsh/par-map-stop.xsh::test_par_map_early_return_waits_for_running_items": "passed",
+    "tests/xsh/par-map-stop.xsh::test_par_map_runs_to_its_end_before_a_downstream_stage_stops": "passed",
+    "tests/xsh/par-map-stop.xsh::test_par_map_reduce_stage_stops_its_workers": "passed",
+    "tests/xsh/par-map-stop.xsh::test_par_map_every_item_failure_stops_running_items": "passed"
+   }
+  }
+ ],
+ "native_reference_tool": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsht",
+  "sha256": "74ac9e27b3424fb686f2574e39f1d9cbf9f5fadc99cacd995274617c3de4bcc8"
+ },
+ "finished": "2026-12-06T08:15:31.669305+00:00"
+}

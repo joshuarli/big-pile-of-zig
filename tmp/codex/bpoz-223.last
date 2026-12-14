@@ -1,0 +1,34 @@
+BPOZ-223 is complete in [`a09ada1d`](https://github.com/joshuarli/big-pile-of-zig/commit/a09ada1d3e38f5d22b9e2d04116b3b130d1cbd6b), pushed to `origin/campaign/bpoz-223`. The worktree is clean.
+
+zxsh now matches Rust XSH `2c92eebef` on block exit. It stops unfinished process streams, cancels and reaps children, runs defers while locks are still held, then releases the locks. Resources carried into an outer scope survive. All 11 review witnesses and the return-handle control match on exit status, stdout, stderr, and file effects. Only the control matched on the base commit.
+
+### Proof
+
+Commands ran from the assigned worktree with this zsh setup.
+
+```zsh
+export PATH="/Users/josh/usr/bin:$PATH" TMPDIR="$PWD/.work/tmp"
+export ZIG_LOCAL_CACHE_DIR=/Users/josh/repos/big-pile-of-zig/.zig-cache
+bin="$PWD/.work/bpoz-223-build/bin"
+rust=/Users/josh/.xsh-z2-2c92eebef
+files=(tests/xsh/{resource-ownership,error-resource-ownership,resource-scope-return,resource-scope-failure-tail,process-stream-proof}.xsh)
+args=(); for f in apps/zxsh/parity/cases/bpoz223/*.xsh; do args+=(--case "local/bpoz223-${f:t:r}"); done
+native_args=(); for f in "${files[@]}"; do native_args+=(--native-only "$f"); done
+```
+
+| Command | Exit | Decisive result |
+|---|---:|---|
+| `(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-223-build)` | 0 | Built `zxsh` and `zxsht` |
+| `python3 -I .work/tmp/review/pair.py n-loop-break-lock lock-scope n-lock-named n-lock-block n-if-handle n-loop-handles defer-child n-defer-used-later n-defer-block-child n-stream-block n-tempdir-child n-return-handle` | 0 | 12/12 observations matched |
+| `python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-223-build/bin/zxsh --diagnostics exact "${args[@]}"` | 0 | `27 of 27 case(s) matched; 0 differ, 0 invalid` |
+| `(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-223-build --summary all)` | 0 | `11/11 steps succeeded; 481/481 tests passed` |
+| `python3 -I scripts/zxsh-parity.py --self-test` | 0 | `all 100 controls produced their expected verdicts` |
+| `./zig build check lint` | 0 | `check: static gate passed` |
+| `standards select --base cf3804e3` | 0 | Reviewed `cli-interrupt`, `error-model`, `lifecycle-concurrency`, and `zig` |
+| `python3 -I scripts/zxsh-parity.py --native .work/bpoz-223-build/bin/zxsht "${native_args[@]}"` | 1 | `20 passed as recorded`, `29 unsupported`, `0 differ`, `0 spurious`. Ratchet reported `0 lost, 20 new`. |
+
+For each file, I also ran `(cd "$rust" && "$bin/zxsht" test "$f")` and `(cd "$rust" && target/aarch64-apple-darwin/verification/xsht test "$f")`. Both tools exited 0 on four files, including all 16 `error-resource-ownership.xsh` tests.
+
+**Remaining integration work.** On `resource-ownership.xsh`, Rust exited 0 with 29 passes. zxsh exited 2 during checking. The file still requires Z4 `net.start`, qualified typed-error patterns (BPOZ-110/185), a spawn expression inside `yield @` (BPOZ-125/171), and field assignments with unresolved target types (BPOZ-148). The integrator owns the full gate and ratchet update. The 20 new matches account for the focused native runner’s exit 1.
+
+ACCEPTANCE: met

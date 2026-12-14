@@ -1,0 +1,60 @@
+Pushed `e40278ab3c03b798a5222838d0d3a4eb434c5af7` to `origin/campaign/integ-fix-refusal`, based on `c4eddf71`. The working tree is clean. **All 84 tests in the 13 sampled files now report unsupported, with 0 differ.**
+
+**The launch path carried the refusal marker correctly.** In the complete Rust checkout, both basename cases recorded `preparation_refused: true` for `uu-launch.xsh`. In the parity workspace, `uu.xsh` failed while reading fixtures before it reached `process.run`. The runner scanned only the entry file and missed paths rooted at `s.ctx.core_dir` and paths referenced by imported helpers.
+
+| Sampled files | Cases | Failure before the fix |
+|---|---:|---|
+| `bb-basename`, `bb-cat`, `bb-comm`, `bb-dd`, `bb-dirname`, `bb-echo`, `bb-factor`, `bb-touch`, `bb-true`, `gnu-basenc`, `gnu-chroot` | 61 | The staged workspace omitted the applet and `core/aliases.json`. |
+| `bb-bunzip2` | 11 | The workspace omitted compressed BusyBox inputs, including `foo.bz2`. |
+| `bb-sha1sum` | 12 | The imported checksum helper lacked its digest table. Other cases reached the missing alias registry. |
+
+**GNU cut times out in isolation.** Its first case exceeded the 120-second file watchdog, which killed `zxsht`. Both capture readers previously tried to map the unfinished test directory to a `case_finished` event and aborted the run with exit 2. The runner now rejects the interrupted file and continues. A combined run reached SHA-1 after GNU cut and finished with **88 unsupported, 15 rejected, 0 differ**, exit 1.
+
+The remaining runtime difference reproduces without an applet. Save this as `tests/test-cut.xsh` and run `test --timeout 5s tests/test-cut.xsh` with each native runner. Pinned Rust `xsht` passed one test, exit 0. Debug `zxsht` reported `TIMEOUT after 5s`, exit 1.
+
+```xsh
+test cut_boundary { |ctx|
+  let boundary = bytes.concat([b"a" for _ in range(262143)])
+  assert boundary.len() == 262143
+}
+```
+
+**Proof commands** ran from the assigned worktree under zsh.
+
+```zsh
+export PATH="$HOME/.local/bin:$PATH" TMPDIR="$PWD/.work/tmp"
+export ZIG_LOCAL_CACHE_DIR=/Users/josh/repos/big-pile-of-zig/.zig-cache
+R=/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh
+B=.work/integ-fix-refusal-build/bin
+runner=(python3 -I scripts/zxsh-parity.py --reference "$R")
+
+(cd apps/zxsh && ../../zig build --prefix ../../.work/integ-fix-refusal-build)
+# exit 0
+
+cases=()
+for applet in bb-{basename,bunzip2,cat,comm,dd,dirname,echo,factor,sha1sum,touch,true} gnu-{basenc,chroot}; do
+  cases+=(--native-only "core/tests/test-$applet.xsh")
+done
+"${runner[@]}" --native "$B/zxsht" "${cases[@]}"
+# exit 0 — 84 unsupported, 0 differ
+
+"${runner[@]}" --native "$B/zxsht" --native-only core/tests/test-gnu-cut.xsh
+# exit 1 — timed out after 120s; 15 in rejected files
+
+"${runner[@]}" --native "$B/zxsht" "${cases[@]}" \
+  --native-only core/tests/test-gnu-cut.xsh --native-only core/tests/test-sha1sum.xsh
+# exit 1 — 103 tests in 15 files; 88 unsupported, 0 differ, 15 in rejected files
+
+"${runner[@]}" --self-test
+# exit 0 — all 81 controls produced their expected verdicts
+
+(cd apps/zxsh && ../../zig build test --prefix ../../.work/integ-fix-refusal-build --summary all)
+# exit 0 — 471/471 tests passed
+
+./zig build check lint
+# exit 0 — static gate and lint passed
+```
+
+The GNU cut runtime timeout remains open. The full native count and ratchet update remain with integration.
+
+ACCEPTANCE: met

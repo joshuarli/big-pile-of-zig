@@ -1,0 +1,67 @@
+{
+ "run": "20261206T070132Z-native-82408",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "675964c599a4d4d11a786dd4faca55602acf9472",
+  "tree": "3ce9e50f9138dcda811c73f7046a9bcf43b58017",
+  "dirty": false,
+  "changes": []
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "6daeee44631b55ecb04b670e5c371998ce650a94fd3556a15ce25288ec7784cf restricted to tests/xsh/checker-commands.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsht",
+  "sha256": "02490b5e072f7dc45c4096cd49fd29ed47b6e61ccbaeb287a019740e1b717911",
+  "origin": "supplied"
+ },
+ "counts": {
+  "files": 1,
+  "tests": 9,
+  "passed": 5,
+  "skipped": 0,
+  "unsupported": 3,
+  "differ": 1,
+  "rejected": 0,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "slow_in_reference": 0,
+  "ratchet": "new"
+ },
+ "cases": [
+  {
+   "id": "native/tests/xsh/checker-commands.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261206T070132Z-native-82408/native__tests__xsh__checker-commands.xsh",
+   "tests": {
+    "tests/xsh/checker-commands.xsh::test_checker_accepts_result_unit_proc_expression_calls": "passed",
+    "tests/xsh/checker-commands.xsh::test_checker_allows_proc_expression_splice_to_fill_the_rest_parameter": "passed",
+    "tests/xsh/checker-commands.xsh::test_checker_handles_foundation_command_plans_literals_and_context": "unsupported",
+    "tests/xsh/checker-commands.xsh::test_checker_handles_spawn_wait_process_handles": "unsupported",
+    "tests/xsh/checker-commands.xsh::test_checker_ignored_result_diagnostic_points_at_the_statement": "passed",
+    "tests/xsh/checker-commands.xsh::test_checker_rejects_command_position_contract_violations": "differ",
+    "tests/xsh/checker-commands.xsh::test_checker_rejects_foundation_contract_errors": "unsupported",
+    "tests/xsh/checker-commands.xsh::test_checker_rejects_invalid_spawn_wait_shapes": "passed",
+    "tests/xsh/checker-commands.xsh::test_checker_reports_empty_process_argv": "passed"
+   },
+   "candidate_wall_seconds": 0.29083387498394586
+  }
+ ],
+ "finished": "2026-12-06T07:01:33.643231+00:00"
+}

@@ -1,0 +1,25 @@
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/users.xsh:16:62
+  proc read_sessions(file: Path) [process, env, error] -> List[UnixUtmp] {
+                                                               ^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/users.xsh:34:40
+  proc drop_dead_sessions(sessions: List[UnixUtmp]) [process] -> List[UnixUtmp] {
+                                         ^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/users.xsh:34:69
+  proc drop_dead_sessions(sessions: List[UnixUtmp]) [process] -> List[UnixUtmp] {
+                                                                      ^^^^^^^^ unsupported
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/users.xsh:25:18
+        let none = []
+                   ^^ no unique concrete type or input relationship is established for this initializer
+
+err[zxsh.unsupported]: a value conditional with no completing branch is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/users.xsh:72:18
+    let sessions = if opts.files.len() == 1 { listed } else { drop_dead_sessions(listed) }
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.02s (thread time by stage: discover 0.00s, load 0.00s, check 0.02s)

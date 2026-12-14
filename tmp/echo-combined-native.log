@@ -1,0 +1,111 @@
+    Finished `verification` profile [optimized] target(s) in 0.12s
+FAIL core/tests/test-b2sum.xsh
+  core/tests/test-b2sum.xsh::test_b2sum_check_and_strict_status: differ
+  core/tests/test-b2sum.xsh::test_b2sum_continues_after_unreadable_file: differ
+  core/tests/test-b2sum.xsh::test_b2sum_invalid_length_diagnostics: differ
+  core/tests/test-b2sum.xsh::test_b2sum_stdin_known_vector: differ
+  core/tests/test-b2sum.xsh::test_b2sum_zero_binary_and_tagged: differ
+FAIL core/tests/test-bunzip2.xsh
+  core/tests/test-bunzip2.xsh::test_bunzip2_corrupt_stream_reports_bunzip_error: differ
+  core/tests/test-bunzip2.xsh::test_bunzip2_existing_output_is_kept_and_later_operands_run: differ
+  core/tests/test-bunzip2.xsh::test_bunzip2_unknown_suffix_is_ignored: differ
+FAIL core/tests/test-clear.xsh
+  core/tests/test-clear.xsh::test_clear_emits_ansi_without_touching_terminal: differ
+  core/tests/test-clear.xsh::test_clear_rejects_unknown_terminal: differ
+FAIL core/tests/test-comm.xsh
+  core/tests/test-comm.xsh::test_comm_operand_and_file_errors: differ
+  core/tests/test-comm.xsh::test_comm_order_checks: differ
+  core/tests/test-comm.xsh::test_comm_output_delimiter_total_and_zero: differ
+  core/tests/test-comm.xsh::test_comm_reads_standard_input_and_help: differ
+  core/tests/test-comm.xsh::test_comm_rechecks_final_pair_after_an_unpairable_record: differ
+  core/tests/test-comm.xsh::test_comm_three_columns_and_suppression: differ
+FAIL core/tests/test-factor.xsh
+  core/tests/test-factor.xsh::test_factor_clustered_factors: rejected
+  core/tests/test-factor.xsh::test_factor_exponents: rejected
+  core/tests/test-factor.xsh::test_factor_invalid_numbers_are_reported_and_skipped: rejected
+  core/tests/test-factor.xsh::test_factor_large_numbers: rejected
+  core/tests/test-factor.xsh::test_factor_numbers_between_two_to_the_64_and_66: rejected
+  core/tests/test-factor.xsh::test_factor_options_follow_gnu_grammar: rejected
+  core/tests/test-factor.xsh::test_factor_reads_standard_input_when_there_are_no_operands: rejected
+  core/tests/test-factor.xsh::test_factor_small_numbers: rejected
+FAIL core/tests/test-gunzip.xsh
+  core/tests/test-gunzip.xsh::test_gunzip_existing_output_is_kept_and_later_operands_run: differ
+  core/tests/test-gunzip.xsh::test_gunzip_unknown_suffix_is_ignored: differ
+FAIL core/tests/test-hostid.xsh
+  core/tests/test-hostid.xsh::test_hostid_help_version_and_errors: differ
+  core/tests/test-hostid.xsh::test_hostid_prints_eight_lowercase_hex_digits: differ
+FAIL core/tests/test-logname.xsh
+  core/tests/test-logname.xsh::test_logname_help_version_and_errors: differ
+  core/tests/test-logname.xsh::test_logname_without_a_login_session_reports_no_login_name: differ
+FAIL core/tests/test-numfmt.xsh
+  core/tests/test-numfmt.xsh::test_numfmt_debug_warnings: rejected
+  core/tests/test-numfmt.xsh::test_numfmt_fields_and_delimiters: rejected
+  core/tests/test-numfmt.xsh::test_numfmt_format: rejected
+  core/tests/test-numfmt.xsh::test_numfmt_format_errors: rejected
+  core/tests/test-numfmt.xsh::test_numfmt_gnu_format_limits_and_c_byte_width: rejected
+  core/tests/test-numfmt.xsh::test_numfmt_help_and_version: rejected
+  core/tests/test-numfmt.xsh::test_numfmt_input_errors_and_invalid_modes: rejected
+  core/tests/test-numfmt.xsh::test_numfmt_locale_decimal_separator: rejected
+  core/tests/test-numfmt.xsh::test_numfmt_option_errors_are_gnu_usage_errors: rejected
+  core/tests/test-numfmt.xsh::test_numfmt_padding_and_suffix: rejected
+  core/tests/test-numfmt.xsh::test_numfmt_rounding_methods: rejected
+  core/tests/test-numfmt.xsh::test_numfmt_scales_down_to_units: rejected
+  core/tests/test-numfmt.xsh::test_numfmt_scales_up_from_units: rejected
+FAIL core/tests/test-printenv.xsh
+  core/tests/test-printenv.xsh::test_printenv_help_and_version: differ
+  core/tests/test-printenv.xsh::test_printenv_names_with_equals_never_match: differ
+  core/tests/test-printenv.xsh::test_printenv_null_ends_lines_with_nul: differ
+  core/tests/test-printenv.xsh::test_printenv_prints_values_and_fails_when_a_name_is_missing: differ
+  core/tests/test-printenv.xsh::test_printenv_values_are_printed_as_bytes: differ
+  core/tests/test-printenv.xsh::test_printenv_without_names_prints_every_pair: differ
+FAIL core/tests/test-rev.xsh
+  core/tests/test-rev.xsh::test_rev_getopt_diagnostics_help_and_version: differ
+  core/tests/test-rev.xsh::test_rev_keeps_crlf_bytes_and_invalid_utf8_characters: differ
+  core/tests/test-rev.xsh::test_rev_reports_unreadable_operands_and_continues: differ
+  core/tests/test-rev.xsh::test_rev_reverses_characters_of_files_and_stdin: differ
+  core/tests/test-rev.xsh::test_rev_zero_option_uses_nul_lines: differ
+FAIL core/tests/test-sha1sum.xsh
+  core/tests/test-sha1sum.xsh::test_sha1sum_check_and_strict_status: differ
+  core/tests/test-sha1sum.xsh::test_sha1sum_continues_after_unreadable_file: differ
+  core/tests/test-sha1sum.xsh::test_sha1sum_stdin_known_vector: differ
+  core/tests/test-sha1sum.xsh::test_sha1sum_zero_binary_and_tagged: differ
+FAIL core/tests/test-sha224sum.xsh
+  core/tests/test-sha224sum.xsh::test_sha224sum_check_and_strict_status: differ
+  core/tests/test-sha224sum.xsh::test_sha224sum_continues_after_unreadable_file: differ
+  core/tests/test-sha224sum.xsh::test_sha224sum_stdin_known_vector: differ
+  core/tests/test-sha224sum.xsh::test_sha224sum_zero_binary_and_tagged: differ
+FAIL core/tests/test-sha256sum.xsh
+  core/tests/test-sha256sum.xsh::test_sha256sum_check_and_strict_status: differ
+  core/tests/test-sha256sum.xsh::test_sha256sum_continues_after_unreadable_file: differ
+  core/tests/test-sha256sum.xsh::test_sha256sum_stdin_known_vector: differ
+  core/tests/test-sha256sum.xsh::test_sha256sum_zero_binary_and_tagged: differ
+FAIL core/tests/test-sha384sum.xsh
+  core/tests/test-sha384sum.xsh::test_sha384sum_check_and_strict_status: differ
+  core/tests/test-sha384sum.xsh::test_sha384sum_continues_after_unreadable_file: differ
+  core/tests/test-sha384sum.xsh::test_sha384sum_stdin_known_vector: differ
+  core/tests/test-sha384sum.xsh::test_sha384sum_zero_binary_and_tagged: differ
+FAIL core/tests/test-sha512sum.xsh
+  core/tests/test-sha512sum.xsh::test_sha512sum_check_and_strict_status: differ
+  core/tests/test-sha512sum.xsh::test_sha512sum_continues_after_unreadable_file: differ
+  core/tests/test-sha512sum.xsh::test_sha512sum_stdin_known_vector: differ
+  core/tests/test-sha512sum.xsh::test_sha512sum_zero_binary_and_tagged: differ
+FAIL core/tests/test-uniq.xsh
+  core/tests/test-uniq.xsh::test_uniq_count_spans_stdin_chunks: differ
+  core/tests/test-uniq.xsh::test_uniq_errors_follow_gnu_wording: differ
+  core/tests/test-uniq.xsh::test_uniq_group_methods: differ
+  core/tests/test-uniq.xsh::test_uniq_help_and_version_go_to_stdout: differ
+  core/tests/test-uniq.xsh::test_uniq_input_and_output_operands: differ
+  core/tests/test-uniq.xsh::test_uniq_merges_adjacent_lines_and_counts: differ
+  core/tests/test-uniq.xsh::test_uniq_obsolete_numeric_options: differ
+  core/tests/test-uniq.xsh::test_uniq_repeated_unique_and_all_repeated: differ
+  core/tests/test-uniq.xsh::test_uniq_skips_fields_chars_and_limits_width: differ
+  core/tests/test-uniq.xsh::test_uniq_zero_terminated: differ
+FAIL core/tests/test-unlzma.xsh
+  core/tests/test-unlzma.xsh::test_unlzma_corrupt_stream_reports_corrupted_data: differ
+FAIL tests/xsh/guarded-requirements.xsh
+  tests/xsh/guarded-requirements.xsh::guarded_inferred_declaration_effects: differ
+zxsh-parity: native tests at 389b6ab570f1ac8dd39645d4c909af0413895908, against recorded macOS outcomes: 15804 tests in 1069 files: 765 passed as recorded, 0 skipped as recorded, 14953 in files refused as unsupported, 65 differ, 21 in rejected files, 0 missing, 0 extra, 0 spurious
+zxsh-parity: nested reference runs: 6.47s wall time
+zxsh-parity: ratchet: 739 ids in the baseline, 0 lost, 26 new
+zxsh-parity: Z2 closing set: 521 of 861 tests and 73 of 134 files match
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261203T233809Z-native-18647.json

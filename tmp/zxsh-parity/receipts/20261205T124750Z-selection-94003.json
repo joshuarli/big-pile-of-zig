@@ -1,0 +1,42 @@
+{
+ "run": "20261205T124750Z-selection-94003",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "3e612d656cf88fd11ead31748227c724ff67f971",
+  "dirty": true
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "96ad00d67605963aebdb6206529b82b1058102c814a32adb0c5e71a21c540f2d restricted to local/module-symlink-enum-copy-value",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/bpoz168-fix/bin/zxsh",
+  "sha256": "6d56c51230713da52f7b41aed1a6729f455d0c3b850df7e8586d9655676b7f15"
+ },
+ "counts": {
+  "match": 1,
+  "differ": 0,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/module-symlink-enum-copy-value",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-05T12:47:51.702167+00:00"
+}

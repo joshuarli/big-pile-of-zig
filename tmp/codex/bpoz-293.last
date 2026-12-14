@@ -1,0 +1,30 @@
+BPOZ-293 / BPOZ-292 lane report (branch campaign/bpoz-293, base b30caf38, pushed)
+
+Commits
+- 9ce1b0a1 fix(zio): saturate stat times outside the nanosecond range (test-touch year-0000 file panicked the runner)
+- f496af21 feat(zxsh): bind the unix descriptor, credential and host-state calls (BPOZ-293)
+- 74f9bb49 feat(zxsh): bind the unix terminal, session and process-group calls (BPOZ-292, Refs BPOZ-293)
+
+Implemented (host.zig signatures + eval.zig dispatch, Rust-matching failure kinds/messages)
+- BPOZ-293: cpu_features, duplicate_fd, set_fd_flags, fadvise, set_credentials, set_uid, set_gid, set_groups, set_resuid, set_resgid, load_average, uptime_seconds, read_utmp, set_hostname. Darwin behaviour matches Rust; Linux-only behaviours (fadvise, read_utmp, set_resuid/resgid real call, uptime) refuse by name on Linux ("unix.X on linux ... is not supported by zxsh yet").
+- BPOZ-292: open_pty, window_size, set_window_size, ttyname, controlling_tty, foreground_group, set_foreground_group, tty_session, tty_table, tty_mode, set_tty_attrs (Darwin termios tables; other targets refuse by name).
+- hostDescriptor: stdout closed at startup now fails EBADF like Rust (test-gnu-touch).
+
+Proof
+- Build: ok. App tests: EXIT=0, Build Summary 17/17 steps succeeded. ./zig build check lint (incl. Linux musl cross): EXIT=0.
+- Paired cases: cases/bpoz293/{cpu-features,host-state,fadvise,credentials,descriptors,effects,labels} and cases/bpoz292/{pty,tty-modes,effects,tty-attrs-negative,tty-attrs-wide-char}: all 12 match Rust (selection rows local/bpoz293-*, local/bpoz292-*).
+- Native --native-only before -> after, new passes: bb-dd +6, bb-touch +3, gnu-touch +13, touch +13, uu-touch +59, tail +35, uu-numfmt-1 +80, uu-shred +29, uu-split-1 +78, uu-truncate +47, getty +4, uu-cksum-1 +1. Newly prepared files whose tests skip as recorded: cksum, gnu-tty, syslog-kmsg-device, uu-dir, uu-mv-2, unix_sessions and others.
+- Sweep: base 19 FAIL, final 20 FAIL. The only added line is docs/snippets/spec/35-spawn-wait.xsh, a race: two concurrent 'make' children write stderr interleaved; reran 4x each with Rust, base zxsh and final zxsh and all three produce varying orders (incl. the interleaved one). Not caused by this change. No other FAIL line changed.
+
+Exposed defects not owned by this lane (acceptance blockers)
+- core/tests/test-stat.xsh: 21 tests base unsupported (open_pty) -> now the file is rejected (60/120 s timeout). Cause: core/stat.xsh fails zxsh check with false inference errors (check.type-mismatch "inferred types disagree"/"type mismatch", check.local-inference; stat.xsh:136,154,646,647) -- BPOZ-289. run_stat_on_terminal sends the child's stderr to the pty and reads the master only after process.run, so the large diagnostic output fills the pty buffer and the child blocks.
+- core/tests/test-uu-stat.xsh: 48 unsupported -> 45 differ, same BPOZ-289 stat.xsh cause.
+- core/tests/test-gnu-stat.xsh: differ 3 -> 4 (birthtime test), same stat.xsh path.
+- Keeping open_pty refused would hide these but would also drop the ~350 new passes above (truncate, numfmt, shred, split, tail, getty use open_pty), so I kept it bound.
+- checksums.xsh: remaining labels are BPOZ-289 inference only (check.type-mismatch at checksums.xsh:441, 541).
+- labels.xsh case trimmed of two checker divergences outside scope: mislabeled [] empty list gets an extra unsupported diagnostic; check.arity for missing labeled params reports all missing params/spans all named args (Rust: first only).
+
+Left open (owned, not implemented)
+- poll_fds, exec, spawn_process_group (and logged forms), daemon_start, signal_setup, take_signals, notify_close.
+
+ACCEPTANCE: not met (stat consumers differ/rejected via BPOZ-289 inference errors; seven owned calls remain unbound)

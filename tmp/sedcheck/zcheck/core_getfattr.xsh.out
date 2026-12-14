@@ -1,0 +1,29 @@
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/fileattrs.xsh:138:12
+      return rx"[[:space:]]".replace(raw.byte_slice(2), with: "").base64_decode()
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.inferred-variant]: `.Logical` has no expected enum or error family type to select a variant from
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/getfattr.xsh:86:77
+  …    if option.byte_len() > 2 and "--logical".starts_with(option) { walk = .Logical } else if option.byte_len() > 2 and "--physical".starts_with(option) { wa…
+                                                                             ^^^^^^^^ target-typed variant
+note: give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block
+
+err[check.inferred-variant]: `.Physical` has no expected enum or error family type to select a variant from
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/getfattr.xsh:86:164
+  …".starts_with(option) { walk = .Logical } else if option.byte_len() > 2 and "--physical".starts_with(option) { walk = .Physical } else if parts.len() == 1 {
+                                                                                                                         ^^^^^^^^^ target-typed variant
+note: give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block
+
+err[check.inferred-variant]: `.Logical` has no expected enum or error family type to select a variant from
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/getfattr.xsh:95:35
+          if letter == "L" { walk = .Logical } else if letter == "P" { walk = .Physical }
+                                    ^^^^^^^^ target-typed variant
+note: give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block
+
+err[check.inferred-variant]: `.Physical` has no expected enum or error family type to select a variant from
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/getfattr.xsh:95:77
+          if letter == "L" { walk = .Logical } else if letter == "P" { walk = .Physical }
+                                                                              ^^^^^^^^^ target-typed variant
+note: give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block
+xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.00s, check 0.03s)

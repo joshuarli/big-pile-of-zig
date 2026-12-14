@@ -1,0 +1,1 @@
+run cat < in.txt

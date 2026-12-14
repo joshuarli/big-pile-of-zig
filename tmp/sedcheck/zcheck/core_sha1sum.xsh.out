@@ -1,0 +1,10 @@
+err[zxsh.unsupported]: a record field of this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/checksums.xsh:441:80
+      return {...item, path: content[open + 1..separator.close], alternate_path: null}
+                                                                                 ^^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/checksums.xsh:541:87
+              if gnu.errno(alternate_failure) != 2 { checked_path = alternate; result = Err(alternate_failure) }
+                                                                                        ^^^^^^^^^^^^^^^^^^^^^^ expected Result[Digest, Error], found Result[Unit, Error]
+xsht check: 1 file in 0.06s (thread time by stage: discover 0.00s, load 0.00s, check 0.06s)

@@ -1,0 +1,1 @@
+cleanup error [fs-remove] at probe.xsh:4:3: /Users/josh/repos/big-pile-of-zig/.work/wt/z3-review-runtime/.work/tmp/r2/nested-cleanup-xsh-lgayx2mo/sealed: Permission denied (os error 13)

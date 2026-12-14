@@ -1,0 +1,47 @@
+BPOZ-105 lane report (worktree .work/wt/bpoz-105, branch campaign/bpoz-105, pushed at 497acec2)
+
+Commits since the previous report:
+- a629ea3b Merge main (1b71e707) into campaign/bpoz-105, as the integrator authorized.
+  Conflicts were in check.zig, host.zig, lower.zig and selection.tsv; both sides are kept:
+  - Path.mkdir keeps `parents` and takes main's effect requirement and fs_result_subjects return.
+  - host.Arg keeps rel_path and the archive policies alongside net_job.
+  - selection.tsv is the union of both sides, with no duplicate IDs.
+  - Main's collectStreamType now handles .collect() on a bound stream, so I removed this branch's
+    own bound-stream collect. Its refusal inside try/retry moved into collectStreamType.
+- 497acec2 feat(zxsh): compare an optional integer with a plain integer
+  This is Rust's equality_selection rule: either operand may match the other's expected type.
+  Accepted: UInt? == Int, Int? == UInt, either order, literal or variable. A null value compares
+  unequal. Still rejected, as in Rust: UInt? == Int?, == Float, == Str. Checker and verifier share
+  View.optionalIntegerEquality.
+  Cases: local/bpoz105-optional-integer-equality, and
+  local/bpoz105-optional-integer-equality-diagnostics, which matches under --diagnostics exact.
+Earlier commits this lane, already reported:
+- 41b2a2f3: Stream[Bytes] sources
+- 77fe081c: error facets and bound-stream collect
+- f3ba684a: FsRoot.extract
+- b8520ef0: signal cancellation
+- 802f281f, 75b7177c, 375e465c, c1ef7818, e3404e2c, 1b433623, cd0e6b83
+After the merge, BPOZ-257's optional scalar annotations did not cover the archive.xsh
+comparisons (lines 406-408 and 677 were still check.type-mismatch); 497acec2 fixes them.
+
+Final proof (merged tree, build .work/bpoz-105-build):
+- App tests 523/523 passed. ./zig build check lint: exit 0.
+- All 22 local/bpoz105-* cases match Rust 2c92eebef.
+- --native-only results:
+  - tests/xsh/stdlib/archive.xsh: 17/17 passed as recorded (0 differ, 17 new ratchet ids, 0 lost).
+  - showcase/tests/test-archive-unpack.xsh: 5/5 passed as recorded (0 lost).
+  - core/tests/test-tar.xsh: 10/10 passed as recorded (0 lost).
+
+Open items:
+1. Try-block stream-read failure. In zxsh a failure while reading a stream inside `try { }` is
+   fatal; Rust returns it as Err. This covers process streams and archive listings; probes are
+   .work/tmp/obs/sc/d.xsh and e.xsh. No closing ID needs it (archive.xsh, test-archive-unpack.xsh
+   and test-tar.xsh all pass), so I left the refusal in place: collecting a bound stream inside a
+   recovery is refused rather than allowed to differ. A for loop over a failing stream inside try
+   still differs (existing behavior, unowned).
+2. tests/xsh/stdlib/fs_root_methods.xsh is still unsupported file-wide because of other constructs.
+   Its extract test matches by hand (case root-extract). The other constructs were not investigated.
+3. Standards gate checked directly against the diff; no must-fix. Consider: the cancellation cases
+   time the signal with sleep, because the harness has no controlled-signal hook.
+
+ACCEPTANCE: met

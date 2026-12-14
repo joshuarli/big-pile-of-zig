@@ -1,0 +1,115 @@
+err[parse.module-load]: failed to load module
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lsmem.xsh:3:1
+  use lib.memory_report as report
+  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `core/lib/memory_report.xsh` has parse errors
+
+err[zxsh.unsupported]: validated types is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/memory_report.xsh:48:27
+  export type Word32 = UInt range 0..=4294967295
+                            ^^^^^ unsupported
+
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/memory_report.xsh:58:29
+    {high: (high % WORD_BASE) as Word32, low: (low % WORD_BASE) as Word32}
+                              ^^ unsupported
+
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/memory_report.xsh:64:29
+    {high: (high % WORD_BASE) as Word32, low: (low % WORD_BASE) as Word32}
+                              ^^ unsupported
+
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/memory_report.xsh:68:50
+    return {high: value.high, low: (value.low - 1) as Word32} when value.low != 0
+                                                   ^^ unsupported
+
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/memory_report.xsh:70:15
+    {high: high as Word32, low: WORD_MAX as Word32}
+                ^^ unsupported
+
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/memory_report.xsh:76:29
+    {high: (high % WORD_BASE) as Word32, low: (low % WORD_BASE) as Word32}
+                              ^^ unsupported
+
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/memory_report.xsh:110:29
+    {high: (high % WORD_BASE) as Word32, low: low as Word32}
+                              ^^ unsupported
+
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/memory_report.xsh:119:36
+      quotient: {high: quotient_high as Word32, low: (combined / divisor) as Word32},
+                                     ^^ unsupported
+
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/memory_report.xsh:127:53
+      return {high: (2147483648 + offset / WORD_BASE) as Word32, low: (offset % WORD_BASE) as Word32}
+                                                      ^^ unsupported
+
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/memory_report.xsh:130:31
+    {high: (number / WORD_BASE) as Word32, low: (number % WORD_BASE) as Word32}
+                                ^^ unsupported
+
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/memory_report.xsh:288:26
+      number = {high: high as Word32, low: (low % WORD_BASE) as Word32}
+                           ^^ unsupported
+
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/memory_report.xsh:294:60
+      number = u64_add_small({high: (WORD_MAX - number.high) as Word32, low: (WORD_MAX - number.low) as Word32}, 1)
+                                                             ^^ unsupported
+
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/memory_report.xsh:766:64
+    let magnitude = u64_add_small({high: (WORD_MAX - value.high) as Word32, low: (WORD_MAX - value.low) as Word32}, 1)
+                                                                 ^^ unsupported
+
+err[zxsh.unsupported]: the `as` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/memory_report.xsh:778:87
+      fraction = u64_add(fraction, u64_multiply_small({high: 0, low: division.remainder as Word32}, place))
+                                                                                        ^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/memory_report.xsh:489:34
+      if block.state == "online" { inventory.online_bytes = u64_add(inventory.online_bytes, block_size) } else { inventory.offline_bytes = u64_add(inventory.o…
+                                   ^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/memory_report.xsh:489:112
+  …ne" { inventory.online_bytes = u64_add(inventory.online_bytes, block_size) } else { inventory.offline_bytes = u64_add(inventory.offline_bytes, block_size) }
+                                                                                       ^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/memory_report.xsh:492:7
+        inventory.blocks[inventory.blocks.len() - 1] = {...previous, count: previous.count + 1}
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/memory_report.xsh:494:7
+        inventory.blocks += [block]
+        ^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/memory_report.xsh:499:7
+        inventory.memmap_parameter = if text.starts_with("Y") { "yes" } else if text.starts_with("N") { "no" } else if text.starts_with("force") { "force" } e…
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/memory_report.xsh:843:39
+      for index in range(shown.len()) { widths[index] = wider(widths[index], row[index].byte_len()) }
+                                        ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/memory_report.xsh:846:53
+      if opts.noheadings and shown[index] == "SIZE" { widths[index] = wider(widths[index], 5) }
+                                                      ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/memory_report.xsh:856:37
+          if shown[index] == "SIZE" { widths[index] = wider(widths[index], 5) }
+                                      ^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.00s, check 0.03s)

@@ -1,0 +1,295 @@
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:588:21
+  pure word_of(attrs: UnixTtyAttrs, field: Str) -> Int {
+                      ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:596:23
+  pure with_word(attrs: UnixTtyAttrs, field: Str, word: Int) -> UnixTtyAttrs {
+                        ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:596:63
+  pure with_word(attrs: UnixTtyAttrs, field: Str, word: Int) -> UnixTtyAttrs {
+                                                                ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:604:24
+  pure flag_named(table: UnixTtyTable, name: Str) -> UnixTtyFlag? {
+                         ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:604:52
+  pure flag_named(table: UnixTtyTable, name: Str) -> UnixTtyFlag? {
+                                                     ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:612:24
+  pure char_named(table: UnixTtyTable, name: Str) -> UnixTtyChar? {
+                         ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:612:52
+  pure char_named(table: UnixTtyTable, name: Str) -> UnixTtyChar? {
+                                                     ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:625:25
+  pure flag_active(table: UnixTtyTable, attrs: UnixTtyAttrs, name: Str) -> Bool {
+                          ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:625:46
+  pure flag_active(table: UnixTtyTable, attrs: UnixTtyAttrs, name: Str) -> Bool {
+                                               ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:633:22
+  pure set_flag(table: UnixTtyTable, attrs: UnixTtyAttrs, name: Str, on: Bool) -> UnixTtyAttrs {
+                       ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:633:43
+  pure set_flag(table: UnixTtyTable, attrs: UnixTtyAttrs, name: Str, on: Bool) -> UnixTtyAttrs {
+                                            ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:633:81
+  pure set_flag(table: UnixTtyTable, attrs: UnixTtyAttrs, name: Str, on: Bool) -> UnixTtyAttrs {
+                                                                                  ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:644:22
+  pure set_char(table: UnixTtyTable, attrs: UnixTtyAttrs, name: Str, value: Int) -> UnixTtyAttrs {
+                       ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:644:43
+  pure set_char(table: UnixTtyTable, attrs: UnixTtyAttrs, name: Str, value: Int) -> UnixTtyAttrs {
+                                            ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:644:83
+  pure set_char(table: UnixTtyTable, attrs: UnixTtyAttrs, name: Str, value: Int) -> UnixTtyAttrs {
+                                                                                    ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:654:23
+  pure set_flags(table: UnixTtyTable, attrs: UnixTtyAttrs, names: List[Str], on: Bool) -> UnixTtyAttrs {
+                        ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:654:44
+  pure set_flags(table: UnixTtyTable, attrs: UnixTtyAttrs, names: List[Str], on: Bool) -> UnixTtyAttrs {
+                                             ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:654:89
+  pure set_flags(table: UnixTtyTable, attrs: UnixTtyAttrs, names: List[Str], on: Bool) -> UnixTtyAttrs {
+                                                                                          ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:664:23
+  pure sane_char(table: UnixTtyTable, name: Str) -> Int {
+                        ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:669:25
+  pure apply_combo(table: UnixTtyTable, attrs: UnixTtyAttrs, name: Str, reversed: Bool) -> UnixTtyAttrs {
+                          ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:669:46
+  pure apply_combo(table: UnixTtyTable, attrs: UnixTtyAttrs, name: Str, reversed: Bool) -> UnixTtyAttrs {
+                                               ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:669:90
+  pure apply_combo(table: UnixTtyTable, attrs: UnixTtyAttrs, name: Str, reversed: Bool) -> UnixTtyAttrs {
+                                                                                           ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:744:23
+  proc apply_raw(attrs: UnixTtyAttrs, name: Str, reversed: Bool) [process, error] -> UnixTtyAttrs {
+                        ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:744:84
+  proc apply_raw(attrs: UnixTtyAttrs, name: Str, reversed: Bool) [process, error] -> UnixTtyAttrs {
+                                                                                     ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:750:24
+  proc apply_sane(attrs: UnixTtyAttrs) [process, error] -> UnixTtyAttrs {
+                         ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:750:58
+  proc apply_sane(attrs: UnixTtyAttrs) [process, error] -> UnixTtyAttrs {
+                                                           ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:754:25
+  pure apply_saved(attrs: UnixTtyAttrs, state: List[Int], speeds: List[Int]) -> UnixTtyAttrs {
+                          ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:754:79
+  pure apply_saved(attrs: UnixTtyAttrs, state: List[Int], speeds: List[Int]) -> UnixTtyAttrs {
+                                                                                ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:782:25
+  pure parse_saved(table: UnixTtyTable, text: Str) -> List[Int]? {
+                          ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:950:28
+  proc check_settings(table: UnixTtyTable, texts: List[Str]) [process, env, error] -> List[Setting] {
+                             ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:1054:58
+  proc read_attrs(device: Device) [process, env, error] -> UnixTtyAttrs {
+                                                           ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:1064:24
+  pure speed_item(attrs: UnixTtyAttrs) -> Str {
+                         ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:1075:24
+  pure flag_items(table: UnixTtyTable, attrs: UnixTtyAttrs, names: List[Str], everything: Bool) -> List[Str] {
+                         ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:1075:45
+  pure flag_items(table: UnixTtyTable, attrs: UnixTtyAttrs, names: List[Str], everything: Bool) -> List[Str] {
+                                              ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:1097:30
+  proc display_settings(table: UnixTtyTable, attrs: UnixTtyAttrs, device: Device, everything: Bool) [process, env, io] {
+                               ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:1097:51
+  proc display_settings(table: UnixTtyTable, attrs: UnixTtyAttrs, device: Device, everything: Bool) [process, env, io] {
+                                                    ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:1142:23
+  pure save_text(attrs: UnixTtyAttrs) -> Str {
+                        ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:1164:42
+  proc apply_attrs(device: Device, wanted: UnixTtyAttrs, moment: Str) [process, env, error] {
+                                           ^^^^^^^^^^^^ unsupported
+
+err[check.unresolved-name]: unresolved name `flag`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:630:18
+    word_of(attrs, flag.field).bit_and(flag.mask) == flag.value
+                   ^^^^ unresolved name
+
+err[check.unresolved-name]: unresolved name `flag`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:630:38
+    word_of(attrs, flag.field).bit_and(flag.mask) == flag.value
+                                       ^^^^ unresolved name
+
+err[check.unresolved-name]: unresolved name `flag`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:630:52
+    word_of(attrs, flag.field).bit_and(flag.mask) == flag.value
+                                                     ^^^^ unresolved name
+
+err[check.unresolved-name]: unresolved name `flag`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:638:29
+    let word = word_of(attrs, flag.field)
+                              ^^^^ unresolved name
+
+err[check.unresolved-name]: unresolved name `flag`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:639:33
+    let cleared = word.clear_bits(flag.mask)
+                                  ^^^^ unresolved name
+
+err[check.unresolved-name]: unresolved name `flag`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:641:20
+    with_word(attrs, flag.field, if on { cleared.bit_or(flag.value) } else { cleared })
+                     ^^^^ unresolved name
+
+err[check.unresolved-name]: unresolved name `flag`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:641:55
+    with_word(attrs, flag.field, if on { cleared.bit_or(flag.value) } else { cleared })
+                                                        ^^^^ unresolved name
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:650:3
+    chars[char.index] = value
+    ^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:758:5
+      chars[index] = state[4 + index]
+      ^^^^^^^^^^^^ unsupported
+
+err[check.unresolved-name]: unresolved name `flag`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:1082:35
+        let active = word_of(attrs, flag.field).bit_and(flag.mask) == flag.value
+                                    ^^^^ unresolved name
+
+err[check.unresolved-name]: unresolved name `flag`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:1082:55
+        let active = word_of(attrs, flag.field).bit_and(flag.mask) == flag.value
+                                                        ^^^^ unresolved name
+
+err[check.unresolved-name]: unresolved name `flag`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:1082:69
+        let active = word_of(attrs, flag.field).bit_and(flag.mask) == flag.value
+                                                                      ^^^^ unresolved name
+
+err[check.unresolved-name]: unresolved name `flag`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:1085:53
+          yield name when active and (everything or ! flag.sane)
+                                                      ^^^^ unresolved name
+
+err[check.unresolved-name]: unresolved name `flag`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:1088:31
+        } else if everything or flag.sane {
+                                ^^^^ unresolved name
+
+err[zxsh.unsupported]: this compound assignment is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:1103:7
+        head += [f"rows {size.rows}; columns {size.cols};"]
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this compound assignment is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:1108:5
+      head += [f"line = {attrs.line};"]
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.unresolved-name]: unresolved name `char`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:1117:37
+      let value = attrs.control_chars[char.index]
+                                      ^^^^ unresolved name
+
+err[check.unresolved-name]: unresolved name `char`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:1119:31
+      if everything or value != char.sane {
+                                ^^^^ unresolved name
+
+err[zxsh.unsupported]: a value conditional with no completing branch is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:1143:15
+    let cflag = if attrs.control_chars.len() != 20 and (attrs.ispeed == attrs.ospeed or attrs.ispeed == 0) {
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this compound assignment is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:1152:5
+      fields += [hex(if index < attrs.control_chars.len() { attrs.control_chars[index] } else { 0 })]
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this compound assignment is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/stty.xsh:1155:5
+      fields += [hex(attrs.ispeed), hex(attrs.ospeed)]
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.05s (thread time by stage: discover 0.00s, load 0.00s, check 0.05s)

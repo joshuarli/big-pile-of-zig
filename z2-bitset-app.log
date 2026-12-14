@@ -1,0 +1,36 @@
+test
++- run test 448 pass, 2 fail (450 total)
+error: 'tests.test.a module's function used as a value is refused, not reported as an unknown export' failed:
+       apps/zxsh/src/tests.zig:3079:21: 0x10333844f in test.a module's function used as a value is refused, not reported as an unknown export (test)
+               .program => return error.TestUnexpectedResult,
+                           ^
+error: 'tests.test.a rejected literal, sigil or operator is named by its form' failed:
+       apps/zxsh/src/tests.zig:3339:25: 0x103335353 in test.a rejected literal, sigil or operator is named by its form (test)
+                   .program => return error.TestUnexpectedResult,
+                               ^
+failed command: ./apps/zxsh/.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/c0d800f5547a25503a2630753bd8089e/test --cache-dir=./apps/zxsh/.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f --seed=0x85a61554 --listen=-
+
+Build Summary: 8/10 steps succeeded (1 failed); 448/450 tests passed (2 failed)
+test transitive failure
++- run test 448 pass, 2 fail (450 total)
+   +- compile test debug native success 20s MaxRSS:1G
+      +- WriteFile sqlite3.h cached
+      +- compile lib sqlite3 debug native cached 88ms MaxRSS:21M
+      +- compile lib sqlite3 debug native (reused)
+      +- options success
+      |  +- compile exe zxsht debug native cached 122ms MaxRSS:22M
+      |  |  +- WriteFile sqlite3.h (reused)
+      |  |  +- compile lib sqlite3 debug native (reused)
+      |  |  +- compile lib sqlite3 debug native (reused)
+      |  |  +- options cached
+      |  |  +- options cached
+      |  +- compile exe zxsh debug native cached 121ms MaxRSS:22M
+      |     +- WriteFile sqlite3.h (reused)
+      |     +- compile lib sqlite3 debug native (reused)
+      |     +- compile lib sqlite3 debug native (reused)
+      |     +- options (reused)
+      |     +- options (reused)
+      +- options (reused)
+      +- options (reused)
+
+status=1

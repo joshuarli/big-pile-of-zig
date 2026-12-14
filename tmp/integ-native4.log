@@ -1,0 +1,216 @@
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon did not accept compiler execution after startup
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+kache: warning: daemon handoff failed; using local compiler execution: daemon startup failed: control peer refused: peer PID 71588 is not the expected PID 27972: peer PID 71588 is not the expected PID 27972
+    Finished `verification` profile [optimized] target(s) in 0.17s
+FAIL core/tests/test-bb-expr.xsh
+  core/tests/test-bb-expr.xsh::test_bb_expr_expr_big_f324ed8b: differ
+FAIL core/tests/test-bb-find.xsh
+  core/tests/test-bb-find.xsh::test_bb_find_find_supports_minus_xdev_7ca1b085: differ
+FAIL core/tests/test-bb-grep.xsh
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_exit_success_7f2ada07: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_nofile_specify_stdin_and_nonexisting_file_a772026c: differ
+  core/tests/test-bb-grep.xsh::test_bb_grep_grep_s_nofile_stdin_and_nonexisting_file_match_8964118f: differ
+FAIL core/tests/test-gnu-basenc.xsh
+  core/tests/test-gnu-basenc.xsh::test_gnu_basenc_large_input_log: differ
+FAIL core/tests/test-gnu-cut.xsh
+  core/tests/test-gnu-cut.xsh::test_gnu_cut_cut_log_core_0_to_18: rejected
+  core/tests/test-gnu-cut.xsh::test_gnu_cut_cut_log_core_117_to_134: rejected
+  core/tests/test-gnu-cut.xsh::test_gnu_cut_cut_log_core_19_to_37: rejected
+  core/tests/test-gnu-cut.xsh::test_gnu_cut_cut_log_core_38_to_56: rejected
+  core/tests/test-gnu-cut.xsh::test_gnu_cut_cut_log_core_57_to_75: rejected
+  core/tests/test-gnu-cut.xsh::test_gnu_cut_cut_log_core_76_to_93: rejected
+  core/tests/test-gnu-cut.xsh::test_gnu_cut_cut_log_core_94_to_94: rejected
+  core/tests/test-gnu-cut.xsh::test_gnu_cut_cut_log_core_95_to_95: rejected
+  core/tests/test-gnu-cut.xsh::test_gnu_cut_cut_log_core_96_to_96: rejected
+  core/tests/test-gnu-cut.xsh::test_gnu_cut_cut_log_core_97_to_97: rejected
+  core/tests/test-gnu-cut.xsh::test_gnu_cut_cut_log_core_98_to_116: rejected
+  core/tests/test-gnu-cut.xsh::test_gnu_cut_cut_log_multibyte_0_to_16: rejected
+  core/tests/test-gnu-cut.xsh::test_gnu_cut_cut_log_multibyte_17_to_33: rejected
+  core/tests/test-gnu-cut.xsh::test_gnu_cut_cut_log_multibyte_34_to_49: rejected
+  core/tests/test-gnu-cut.xsh::test_gnu_cut_cut_log_single_byte_0_to_2: rejected
+  timed out after 120s
+  killed by signal 9
+FAIL core/tests/test-gnu-expr.xsh
+  core/tests/test-gnu-expr.xsh::test_gnu_expr_expr_log: rejected
+  core/tests/test-gnu-expr.xsh::test_gnu_expr_expr_multibyte_log: rejected
+  timed out after 120s
+  killed by signal 9
+FAIL core/tests/test-gnu-fmt.xsh
+  core/tests/test-gnu-fmt.xsh::test_gnu_fmt_non_space_log: differ
+FAIL core/tests/test-gnu-nproc.xsh
+  core/tests/test-gnu-nproc.xsh::test_gnu_nproc_nproc_avail_log: differ
+  core/tests/test-gnu-nproc.xsh::test_gnu_nproc_nproc_positive_log: differ
+FAIL core/tests/test-gnu-pwd.xsh
+  core/tests/test-gnu-pwd.xsh::test_gnu_pwd_argument_log: rejected
+  core/tests/test-gnu-pwd.xsh::test_gnu_pwd_pwd_option_log: rejected
+FAIL core/tests/test-gnu-uniq.xsh
+  core/tests/test-gnu-uniq.xsh::test_gnu_uniq_uniq_collate_log: differ
+FAIL core/tests/test-uu-b2sum.xsh
+  core/tests/test-uu-b2sum.xsh::test_uu_b2sum_b2sum_missing_file: differ
+FAIL core/tests/test-uu-cksum-3.xsh
+  core/tests/test-uu-cksum-3.xsh::test_uu_cksum_check_failed_to_read: differ
+FAIL core/tests/test-uu-cksum-4.xsh
+  core/tests/test-uu-cksum-4.xsh::test_uu_cksum_nonexisting_file_out: differ
+  core/tests/test-uu-cksum-4.xsh::test_uu_cksum_one_nonexisting_file: differ
+FAIL core/tests/test-uu-dirname.xsh
+  core/tests/test-uu-dirname.xsh::test_uu_dirname_all_dot_slash_variations: rejected
+  core/tests/test-uu-dirname.xsh::test_uu_dirname_dirname_non_utf8_paths: rejected
+  core/tests/test-uu-dirname.xsh::test_uu_dirname_dot_slash_component_preservation: rejected
+  core/tests/test-uu-dirname.xsh::test_uu_dirname_emoji_handling: rejected
+  core/tests/test-uu-dirname.xsh::test_uu_dirname_empty: rejected
+  core/tests/test-uu-dirname.xsh::test_uu_dirname_existing_behavior_preserved: rejected
+  core/tests/test-uu-dirname.xsh::test_uu_dirname_invalid_arg: rejected
+  core/tests/test-uu-dirname.xsh::test_uu_dirname_missing_operand: rejected
+  core/tests/test-uu-dirname.xsh::test_uu_dirname_multiple_paths_comprehensive: rejected
+  core/tests/test-uu-dirname.xsh::test_uu_dirname_path_with_trailing_slashes: rejected
+  core/tests/test-uu-dirname.xsh::test_uu_dirname_path_without_trailing_slashes: rejected
+  core/tests/test-uu-dirname.xsh::test_uu_dirname_path_without_trailing_slashes_and_zero: rejected
+  core/tests/test-uu-dirname.xsh::test_uu_dirname_pwd: rejected
+  core/tests/test-uu-dirname.xsh::test_uu_dirname_repeated_zero: rejected
+  core/tests/test-uu-dirname.xsh::test_uu_dirname_root: rejected
+  core/tests/test-uu-dirname.xsh::test_uu_dirname_trailing_dot: rejected
+  core/tests/test-uu-dirname.xsh::test_uu_dirname_trailing_dot_edge_cases: rejected
+  core/tests/test-uu-dirname.xsh::test_uu_dirname_trailing_dot_emoji: rejected
+  core/tests/test-uu-dirname.xsh::test_uu_dirname_trailing_dot_multiple_paths: rejected
+  core/tests/test-uu-dirname.xsh::test_uu_dirname_trailing_dot_non_utf8: rejected
+  core/tests/test-uu-dirname.xsh::test_uu_dirname_trailing_dot_with_zero_flag: rejected
+  killed by signal 6
+FAIL core/tests/test-uu-expr-2.xsh
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_and: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_builtin_functions_precedence: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_complex_arithmetic: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_deeply_nested_expression: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_deeply_nested_length: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_emoji_operations: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_escape: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_arithmetic_double_dash_positive: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_arithmetic_emptysub: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_arithmetic_fail_a: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_arithmetic_fail_c: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_arithmetic_integer_division: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_arithmetic_minus0: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_arithmetic_modulo_remainder: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_arithmetic_multiplication: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_arithmetic_neg_large_no_dash: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_arithmetic_neg_small_no_dash: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_arithmetic_orempty: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_arithmetic_oror: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_arithmetic_parens_add_mod: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_arithmetic_parens_div_mod_minus: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_arithmetic_parens_div_nested_mod: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_arithmetic_parens_mod_minus: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_arithmetic_parens_simple_mod: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_arithmetic_se0: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_arithmetic_se1: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_arithmetic_se2: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_arithmetic_se3: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_arithmetic_se4: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_arithmetic_se5: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_arithmetic_se6: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_arithmetic_subtraction: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_arithmetic_two_negatives_added: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_i1: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_i2: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_i3: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_i4: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_i5: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_i6: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_i7: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_m1: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_m2: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_m3: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_m4: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_m5: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_m6: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_m7: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_mb_length_ascii_middle: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_mb_length_ascii_prefix: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_mb_length_ascii_suffix: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_mb_length_expression: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_mb_length_full: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_mb_length_incomplete_end: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_mb_length_invalid_seq: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_s1: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_s2: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_s3: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_s4: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_s5: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_s6: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_s7: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_expr_multibyte_arithmetic_s8: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_invalid_substr: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_invalid_syntax: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_length: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_length_fail: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_locale_aware_expr_collating: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_long_input: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_missing_closing_parenthesis_reports_syntax_error: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_no_arguments: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_num_str_comparison: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_or: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_parenthesis: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_parenthesized_short_circuit_dead_branches: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_regex_caret: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_regex_catastrophic_backtracking: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_regex_dollar: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_regex_empty: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_regex_leftmost_longest_match_semantics: rejected
+  core/tests/test-uu-expr-2.xsh::test_uu_expr_regex_newline: rejected
+  timed out after 120s
+  killed by signal 9
+FAIL core/tests/test-uu-sha1sum.xsh
+  core/tests/test-uu-sha1sum.xsh::test_uu_sha1sum_check_file_not_found_warning: differ
+  core/tests/test-uu-sha1sum.xsh::test_uu_sha1sum_sha1_missing_file: differ
+FAIL core/tests/test-uu-sha224sum.xsh
+  core/tests/test-uu-sha224sum.xsh::test_uu_sha224sum_sha224_missing_file: differ
+FAIL core/tests/test-uu-sha256sum.xsh
+  core/tests/test-uu-sha256sum.xsh::test_uu_sha256sum_sha256_missing_file: differ
+FAIL core/tests/test-uu-sha384sum.xsh
+  core/tests/test-uu-sha384sum.xsh::test_uu_sha384sum_sha384_missing_file: differ
+FAIL core/tests/test-uu-sha512sum.xsh
+  core/tests/test-uu-sha512sum.xsh::test_uu_sha512sum_sha512_missing_file: differ
+FAIL core/tests/test-uu-tr-2.xsh
+  core/tests/test-uu-tr-2.xsh::test_uu_tr_truncate_non_utf8_set: differ
+FAIL dev/tests/test-archive-discovery.xsh
+  dev/tests/test-archive-discovery.xsh::test_project_discovery_skips_archived_xsh_and_keeps_explicit_files: rejected
+FAIL tests/xsh/display-strings.xsh
+  tests/xsh/display-strings.xsh::test_display_block_strings_allow_braces_and_breaks_on_indented_lines: rejected
+  tests/xsh/display-strings.xsh::test_display_strings_escape_braces_and_keep_dollars_and_hashes_as_text: rejected
+  tests/xsh/display-strings.xsh::test_display_strings_interpolate_a_str_backed_enum_as_its_wire_string: rejected
+  tests/xsh/display-strings.xsh::test_display_strings_parse_each_interpolation_as_an_expression: rejected
+  tests/xsh/display-strings.xsh::test_display_strings_reject_an_enum_without_wire_strings: rejected
+  tests/xsh/display-strings.xsh::test_display_strings_reject_malformed_interpolations_at_exact_columns: rejected
+  tests/xsh/display-strings.xsh::test_display_strings_reject_shell_style_dollar_interpolation: rejected
+  tests/xsh/display-strings.xsh::test_display_strings_round_trip_through_the_formatter: rejected
+  tests/xsh/display-strings.xsh::test_missing_f_prefix_lint_adds_the_prefix: rejected
+  tests/xsh/display-strings.xsh::test_path_display_strings_join_native_path_bytes: rejected
+  tests/xsh/display-strings.xsh::test_str_backed_enums_display_in_print_and_command_words: rejected
+FAIL tests/xsh/expression-route-oracles.xsh
+  tests/xsh/expression-route-oracles.xsh::test_expr_dynamic_call: differ
+  tests/xsh/expression-route-oracles.xsh::test_expr_fs_remove: differ
+  tests/xsh/expression-route-oracles.xsh::test_expr_target_variant: differ
+FAIL tests/xsh/full-inference-procedures.xsh
+  tests/xsh/full-inference-procedures.xsh::test_full_inference_generic_proc_builds_a_process_command_from_literals: differ
+FAIL tests/xsh/statement-value-contracts.xsh
+  tests/xsh/statement-value-contracts.xsh::try_error_only_rejected: differ
+FAIL tests/xsh/stdlib/bytes_views.xsh
+  tests/xsh/stdlib/bytes_views.xsh::test_bytes_view_command_builder_uses_input_redirection: rejected
+  tests/xsh/stdlib/bytes_views.xsh::test_bytes_view_is_command_stdin_not_a_file_path: rejected
+  tests/xsh/stdlib/bytes_views.xsh::test_empty_bytes_view_is_empty_child_stdin: rejected
+  tests/xsh/stdlib/bytes_views.xsh::test_forwarded_bytes_view_preserves_binary_child_stdin: rejected
+FAIL tests/xsh/stdlib/fs_root_symlink_labels.xsh
+  tests/xsh/stdlib/fs_root_symlink_labels.xsh::test_required_argument_label_diagnostic_offers_a_concrete_edit: differ
+zxsh-parity: native tests at 2c92eebef38921a7177569b86d12e3c5a4bd7936, against recorded macOS outcomes: 15877 tests in 1072 files: 1500 passed as recorded, 0 skipped as recorded, 14214 unsupported, 27 differ, 136 in rejected files, 0 missing, 0 extra, 0 spurious
+zxsh-parity: nested reference runs: 6.90s wall time
+zxsh-parity: ratchet: 1206 ids in the baseline, 0 lost, 294 new
+zxsh-parity: Z2 closing set: 867 of 867 tests and 130 of 130 files match
+zxsh-parity: Z3 closing set: 224 of 315 tests and 11 of 31 files match
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261205T173925Z-native-13787.json

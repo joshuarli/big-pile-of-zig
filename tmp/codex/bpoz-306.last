@@ -1,0 +1,49 @@
+BPOZ-306 lane report (branch campaign/bpoz-306, base b8a02454, pushed to origin)
+
+Commits (oldest first):
+- da445d26 fix(zxsh): propagate a failed time.sleep with ?            (kind 9, lower.zig)
+- 1fe7c31e fix(zxsh): convert a record payload of Ok to the declared Result item   (kind 6, lower.zig)
+- 1d363369 fix(zxsh): refuse a Str value as a tempdir path            (kind 5, check.zig)
+- 9a36b9d5 fix(zxsh): drop five false check errors that Rust XSH accepts   (kind 4, check.zig + lower.zig)
+- 00805073 fix(zxsh): read a run inside a typed command argument as Rust does   (kind 1, parser.zig)
+- 763145f1 fix(zxsh): report a capitalized member of a standard module as Rust does   (kind 2, check.zig)
+- 57164780 fix(zxsh): name the first missing CLI argument in Rust's order   (kind 3, cli.zig)
+- 25624fde fix(zxsh): include an adjacent ? in a grouped run capture's span   (kind 8, parser.zig)
+- c0a8efea chore(zxsh): record the BPOZ-306 sweep proof and the spawn-wait race   (empty commit, kind 7 finding, Closes BPOZ-306)
+
+Rules (each stated in its commit body):
+- 9: time_sleep joins the builtins whose Result the ? lowering propagates (was unreachable at lower.zig:5485).
+- 6: Ok(record) converts its Int-to-UInt record payload to the item of any Result type it builds, not only Result[T, Str].
+- 5: the tempdir path is checked as a Path: Path/RelPath values or a string literal typed by the path-literal rule; any other Str (incl. f-strings) is check.type-mismatch.
+- 4 (kept small; exactly these hunks in check.zig/lower.zig):
+  * Path field .ext -> existing Path.ext host call (check field branch + lower .field branch).
+  * pathLiteralAs applied to the membership needle over List/Set items and to scalar match literal patterns.
+  * membership with a list-literal right operand checks it as List[lhs] (was lhs, the + / == rule).
+  * new liftUnitResult (implicit proc result or fs write/mkdir result) used by both match subjects and is Ok/Err; an is subject waives the error effect like a match subject.
+  * new grouped_command_target + commandTargetNeedsParens: a spawn/wait target paren holding ? or a guarded selector is not redundant (Rust grouping.rs Slot::CommandTarget).
+- 1: the paren opening a typed command argument does not count as a parenthesized expression for commands inside it; its missing ) is "expected `)` after typed command argument" at the end of the command; a ( right after bare word text is parse.command-call-expr with the word as written (was unsupported).
+- 2: unbound standard module name + capitalized member (env excluded) -> check.module-member "standard module `M` has no function `X`" over M.X.
+- 3: missing required CLI argument reported in byte-wise name order (Rust BTreeMap), not declaration order.
+- 8: a run capture inside brackets ends after an adjacent ?; at statement level it does not.
+- 7: not a zxsh defect. Rust XSH races: 60 reference runs of 35-spawn-wait printed all-first 34x, test-first 19x, and interleaved within a line 7x (both children inherit stderr). zxsh shows the same outcomes. No order forced.
+
+Proof:
+- Build: cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-306-build -> exit 0.
+- App tests: cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-306-build --summary all -> exit 0, "Build Summary: 17/17 steps succeeded".
+- ./zig build check lint -> exit 0.
+- Paired cases: python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-306-build/bin/zxsh --diagnostics exact --case <22 local/bpoz306-* ids> -> "22 of 22 case(s) matched; 0 differ, 0 invalid". Each case was proven against Rust; the kind 9/6 cases fail on the base build (panic / exit 70).
+- Regression spot checks (structural, default diagnostics): affected existing local cases (tempdir 19, is/in/spawn/wait/.ext 486, cli 254, std-module 32, run-in-brackets 12) all matched. One accidental broad run of 3952 local cases under --diagnostics exact showed 48 diffs; all 48 match under the default structural comparison, and 47 of them differ the same way on the base build under exact (the 48th, bpoz105-tar-codecs, was load flake and matches on rerun).
+- Sweep base: python3 -I scripts/zxsh-parity.py --sweep --candidate .work/bpoz-306-base/bin/zxsh -> exit 1, "19 divergent" (35-spawn-wait passed by race that run).
+- Sweep final: python3 -I scripts/zxsh-parity.py --sweep --candidate .work/bpoz-306-build/bin/zxsh -> exit 0, "308 executed and matched, 93 rejected as the reference rejects them, 682 native test files matched as scripts, 480 refused as unsupported, 0 divergent, 0 invalid, 6 unmeasured". No divergent file added.
+- Native tests/xsh: --native .../zxsht --native-only tests/xsh on base and final: both "5210 tests in 476 files: 2063 passed as recorded, 32 skipped as recorded, 3115 unsupported, 0 differ", "1206 ids in the baseline, 0 lost"; per-file verdicts identical (0 changed). Both exit 1 only for the ratchet's "917 new" ids, which the integrator records.
+
+Left open / noted (not in the sweep):
+- 35-spawn-wait stays racy in Rust itself; the sweep can flake on it in either implementation.
+- Rust duplicates check.module-member (and unresolved-name) for a nested field in a top-level let initializer (`let x = fs.Kind.File` reports twice); zxsh reports once. Not emulated; also true before this change for unresolved-name.
+- Lower-case std module members as values (`let z = fs.files`, Rust: "standard module function `fs.files` must be called") still report unresolved-name in zxsh: needs each module's function list.
+- `pure f(n: Int) -> Result[P] { Ok({port: n}) }` with a negative n: Rust fails at the call with "return violates UInt constraint in Result[Record, Error]"; zxsh (was an IR verification failure before) now fails at the Ok with "value violates UInt constraint in List[Record]".
+- A conversion failure inside a pure function returning a record Result (`Ok({port: s as Int})` with bad input): zxsh reports the call site without Rust's inner span and call path (pre-existing).
+- `Str as UInt` / parse_uint still type as Int in zxsh (Rust: UInt for as, Result[Int] for parse_uint); `Ok(s as UInt)` in Result[UInt] is a false check error. Owner: inference lane (BPOZ-289) area; not touched.
+- `proc g() -> Result[UInt] [error]` gives parse.expected-token in zxsh vs Rust's check.type-application (pre-existing, unowned here).
+
+ACCEPTANCE: met

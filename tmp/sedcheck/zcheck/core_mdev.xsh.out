@@ -1,0 +1,98 @@
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/mdev.xsh:55:38
+  proc environment_value(entries: List[EnvRawEntry], name: Str) -> Bytes? {
+                                       ^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/mdev.xsh:61:36
+  proc configured_path(entries: List[EnvRawEntry], name: Str, fallback: Bytes) [error] -> Result[Path] {
+                                     ^^^^^^^^^^^ unsupported
+
+err[check.inferred-variant]: `.AliasSuppress` has no expected enum or error family type to select a variant from
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/mdev.xsh:287:13
+      alias = .AliasSuppress
+              ^^^^^^^^^^^^^^ target-typed variant
+note: give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block
+
+err[check.inferred-variant]: `.AliasRenameAndLink` has no expected enum or error family type to select a variant from
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/mdev.xsh:292:32
+      alias = if marker == ">" { .AliasRenameAndLink(alias_field.field.byte_slice(1)) } else { .AliasRename(alias_field.field.byte_slice(1)) }
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ target-typed variant
+note: give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block
+
+err[check.inferred-variant]: `.AliasRename` has no expected enum or error family type to select a variant from
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/mdev.xsh:292:94
+      alias = if marker == ">" { .AliasRenameAndLink(alias_field.field.byte_slice(1)) } else { .AliasRename(alias_field.field.byte_slice(1)) }
+                                                                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ target-typed variant
+note: give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block
+
+err[zxsh.unsupported]: a value conditional with no completing branch is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/mdev.xsh:292:13
+      alias = if marker == ">" { .AliasRenameAndLink(alias_field.field.byte_slice(1)) } else { .AliasRename(alias_field.field.byte_slice(1)) }
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/mdev.xsh:357:93
+    let uevent_env = if let Ok(loaded) = read_uevent_env(uevent_path, true) { loaded } else { {} }
+                                                                                              ^^ expected Map[Bytes], found Record
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/mdev.xsh:373:81
+    let numbers = if action == .DeviceAdd { read_dev_numbers(sysfs_path) } else { {major: null, minor: null} }
+                                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^ expected {major: Int?, minor: Int?}, found {major: Null, minor: Null}
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/mdev.xsh:396:22
+    let full_path = if sysfs_path.starts_with(p"/") { sysfs_path } else { path_join(cwd, sysfs_path.bytes())? }
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/mdev.xsh:397:22
+    let root_path = if paths.sysfs_root.starts_with(p"/") { paths.sysfs_root } else { path_join(cwd, paths.sysfs_root.bytes())? }
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this command environment is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/mdev.xsh:621:28
+    let status = process.run(process.command_argv(p"/bin/sh", words, env: environment))?
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `unix.signal_setup` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/mdev.xsh:748:3
+    unix.signal_setup(signals)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `process.new_session` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/mdev.xsh:765:13
+      let _ = process.new_session()?
+              ^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `unix.take_signals` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/mdev.xsh:789:19
+      let pending = unix.take_signals()?
+                    ^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `unix.take_signals` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/mdev.xsh:793:30
+      let pending_after_poll = unix.take_signals()?
+                               ^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.recvfrom` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/mdev.xsh:818:24
+    let message_result = linux.recvfrom(socket, UEVENT_BUFFER_SIZE, constants.MSG_DONTWAIT.bit_or(constants.MSG_TRUNC))
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `unix.daemon_start` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/mdev.xsh:742:16
+    let status = unix.daemon_start(command, ["HUP", "INT", "TERM"])?
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.netlink_open` with named arguments is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/mdev.xsh:781:16
+    let socket = linux.netlink_open(constants.NETLINK_KOBJECT_UEVENT, groups: 1)?
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/mdev.xsh:782:11
+    let _ = linux.setsockopt_int(socket, constants.SOL_SOCKET, constants.SO_RCVBUF, 2097152)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.05s (thread time by stage: discover 0.00s, load 0.00s, check 0.05s)

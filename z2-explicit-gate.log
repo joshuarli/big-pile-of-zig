@@ -1,0 +1,35 @@
+Build Summary: 9/9 steps succeeded
+install success
++- install zxsh success
+|  +- compile exe zxsh debug native cached 59ms MaxRSS:21M
+|     +- WriteFile sqlite3.h cached
+|     +- compile lib sqlite3 debug native cached 41ms MaxRSS:21M
+|     +- compile lib sqlite3 debug native (reused)
+|     +- options cached
+|     +- options cached
++- install zxsht success
+   +- compile exe zxsht debug native cached 59ms MaxRSS:22M
+      +- WriteFile sqlite3.h (reused)
+      +- compile lib sqlite3 debug native (reused)
+      +- compile lib sqlite3 debug native (reused)
+      +- options (reused)
+      +- options (reused)
+
+    Finished `verification` profile [optimized] target(s) in 0.11s
+FAIL core/tests/test-btop-defaults.xsh
+  core/tests/test-btop-defaults.xsh::test_btop_default_constants_match_upstream: differ
+FAIL tests/xsh/llvm-lines-repeat-offenders.xsh
+  tests/xsh/llvm-lines-repeat-offenders.xsh::test_llvm_lines_repeat_offenders_keeps_numeric_failures_and_unknown_totals: differ
+  tests/xsh/llvm-lines-repeat-offenders.xsh::test_llvm_lines_repeat_offenders_preserves_text_and_json_reports: differ
+FAIL tests/xsh/stdlib/record.xsh
+  tests/xsh/stdlib/record.xsh::test_schema_runtime_names_the_wrong_kind_of_value_for_a_record_slot: differ
+FAIL tests/xsh/wire-enums.xsh
+  tests/xsh/wire-enums.xsh::test_wire_enum_map_values_and_missing_defaults: differ
+  tests/xsh/wire-enums.xsh::test_wire_enum_nested_json_round_trip: differ
+  tests/xsh/wire-enums.xsh::test_wire_enum_strings_preserve_case_escapes_and_unicode: differ
+zxsh-parity: native tests at 2c92eebef38921a7177569b86d12e3c5a4bd7936, against recorded macOS outcomes: 15877 tests in 1072 files: 1184 passed as recorded, 0 skipped as recorded, 14686 in files refused as unsupported, 7 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+zxsh-parity: nested reference runs: 7.15s wall time
+zxsh-parity: ratchet: 1154 ids in the baseline, 0 lost, 30 new
+zxsh-parity: Z2 closing set: 867 of 867 tests and 130 of 130 files match
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261205T074252Z-native-52374.json
+status:1

@@ -1,0 +1,9 @@
+    Finished `verification` profile [optimized] target(s) in 0.29s
+zxsh-parity: native tests at 389b6ab570f1ac8dd39645d4c909af0413895908, against recorded macOS outcomes: 15804 tests in 1069 files: 1124 passed as recorded, 0 skipped as recorded, 14680 in files refused as unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+zxsh-parity: nested reference runs: 4.94s wall time
+zxsh-parity: ratchet: 1124 ids in the baseline, 0 lost, 0 new
+zxsh-parity: Z2 closing set: 831 of 856 tests and 120 of 130 files match
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/wt/z2-match/.work/tmp/zxsh-parity/receipts/20261204T172821Z-native-71228.json
+zxsh-parity: frontier: 1069 native files; files by gap count (11 means 11 or more): 0: 128, 1: 287, 2: 178, 3: 107, 4: 54, 5: 35, 6: 27, 7: 13, 8: 15, 9: 7, 10: 4, 11: 214
+zxsh-parity: frontier: 206 check clean (baseline 206); 5332 gaps in total (baseline 5332); 0 files fewer, 0 files more
+zxsh-parity: frontier: 128 files with all tests passed

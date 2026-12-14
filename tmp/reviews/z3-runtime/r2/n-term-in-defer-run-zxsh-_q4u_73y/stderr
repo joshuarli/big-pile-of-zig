@@ -1,0 +1,4 @@
+err[zxsh.unsupported]: a command in a defer block is not supported by zxsh yet
+  probe.xsh:3:11
+    let s = run.status /bin/sleep 1
+            ^^^^^^^^^^^^^^^^^^^^^^^ unsupported

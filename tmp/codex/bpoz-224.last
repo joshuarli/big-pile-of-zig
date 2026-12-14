@@ -1,0 +1,33 @@
+BPOZ-224 lane report (branch campaign/bpoz-224, base 703ab4eb, pushed)
+
+Commits
+- 4907322b fix(zxsh): let cleanup finish under shutdown and interrupt sleep (Refs BPOZ-224)
+- 17c96f86 test(zxsh): pair a second signal during shutdown cleanup (Closes BPOZ-224)
+
+What changed (apps/zxsh/src/eval.zig, README, 17 paired cases under apps/zxsh/parity/cases/bpoz224/ plus a selection row for each)
+- Rust rule (eval.rs:4456-4462, enter_cleanup_action at 4580): a non-forced shutdown lets deferred cleanup run to completion. In zxsh each unwind job now records whether it is running a deferred action (Unwind.cleanup). shutdownRequested() is false inside cleanup. A new checkpoint, cleanupShutdownPending, handles a signal that arrives during cleanup the way Rust's service_pending_signal does there:
+  - a pending hook runs inside the action (hook_in_cleanup). Its exit status, or the default 3, is recorded in shutdown_exit, and the action continues;
+  - a live child owned by an enclosing scope is canceled with the canceled failure;
+  - otherwise the status 3 is recorded.
+  Once no cleanup is active, shutdown_exit stops the script at the next instruction, unless a failure is already propagating (then that failure wins, as in Rust). When the script ends normally (halt / top-level return), it exits with shutdown_exit.
+- time.sleep (lowered_run.rs:5962-5975): it now sleeps in 10 ms slices and returns as soon as a shutdown is pending or a hook escalation arrives. Inside cleanup, a pending hook rewinds the sleep; the hook runs, then the sleep resumes to its original wake time (sleep_resume).
+- An interrupted `wait h?` / `wait [..]?`: waitHandle now marks its canceled failure plan_shutdown, as commandPlan does. Before this fix the failure did not carry the marker, so the next instruction took the silent shutdown path. It now reports "err: canceled: process work was canceled by signal 15", with the call path.
+- A second signal during cleanup does not force it to stop in Rust (shutdown_force comes only from a forced abort). zxsh already behaved this way, and a paired case now covers it.
+
+Proof (all run from the worktree with ZIG_LOCAL_CACHE_DIR set)
+- cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-224-build -> exit 0
+- python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-224-build/bin/zxsh --diagnostics exact --case local/bpoz224-<each of 17> -> exit 0, "zxsh-parity: 17 of 17 case(s) matched; 0 differ, 0 invalid" (two consecutive runs)
+- The same 16 cases (all except defer-second-signal) against the pre-change .work/main-build zxsh: 12 differ. wait-match is a control, defer-second-signal matched before the change, and the 3 sleep timing cases (sleep-term, sleep-hook, sleep-child) differ on the old build.
+- Regression set: 386 selection cases matching bpoz192|bpoz223|bpoz224|signal|hook|bpoz190|within|defer|sleep|shutdown|cancel|bpoz171|bpoz174|wait|spawn, --diagnostics exact -> 383 of 386 match. The three that differ (bpoz171-text-effect, bpoz171-capture-text-effect: a missing check.try-context; bpoz190-type-errors: exact mode only) differ on the base build too.
+- cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-224-build --summary all -> exit 0, "Build Summary: 12/12 steps succeeded; 483/483 tests passed"
+- ./zig build check lint -> exit 0
+- --native .work/bpoz-224-build/bin/zxsht --native-only on tests/xsh/{signal-hooks,defer-blocks,errdefer,checker-signal-hooks}.xsh -> "0 lost" for each (4, 15 and 2 new ids reported for the integrator)
+- Reviewer witnesses (pair.py, ready file + TERM): n-term-in-defer-steps, n-term-in-proc-defer, n-term-in-defer, n-sleep-term (0.28 s, was 3.0 s), n-sleep-hook-marker, n-term-sleep-child (no late file), n-wait-term-plain, n-wait-term-proc, n-wait-ignore-term, n-wait-term-match, idle-signal, signal-cleanup: stdout, stderr (apart from the binary path) and file effects match Rust.
+
+Left open (not this ticket)
+- Commands, runs and spawns inside a defer block are refused (zxsh.unsupported "a command in a defer block"). That blocks witnesses n-term-in-defer-run and a spawn-in-defer variant. Owner: whichever ticket owns the defer-command refusal.
+- Pre-existing span difference: when a signal cancels a live handle while a proc body runs, Rust attributes the canceled error to the top-level statement (e.g. "at p.xsh:10:1-10:4" for f()?), and zxsh attributes it to the inner instruction. This shows up with or without cleanup (witnesses in .work/tmp/probe/handlebody and handledefer2). Needs a ticket (BPOZ-192 area).
+- Pre-existing: a failing top-level defer after a successful body. Rust reports it as the primary error (exit 3), zxsh as "cleanup error [...]" (exit 0) (probe deferfail). Because of this, a hook that fails inside cleanup differs in the same way (probe hookerr).
+- Pre-existing parse/check message differences seen in passing: the parse.expected-token wording "expected `)` after typed command argument"; a one-column caret difference in a check.effect-violation span; time.monotonic is unsupported.
+
+ACCEPTANCE: met

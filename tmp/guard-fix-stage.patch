@@ -1,0 +1,50 @@
+diff --git a/apps/zxsh/src/check.zig b/apps/zxsh/src/check.zig
+index 0f913cab..40314e04 100644
+--- a/apps/zxsh/src/check.zig
++++ b/apps/zxsh/src/check.zig
+@@ -12940,6 +12950,7 @@ const Checker = struct {
+                 if (guard) |comparison| {
+                     const source = self.facts.types[comparison.subject.id];
+                     const present = comparison.present_outcome == outcome;
++                    try self.facts.null_guard_tests.put(self.arena, cond.id, comparison);
+                     for (info.expressions.items[expression_start..]) |id| try info.guarded_expressions.append(self.arena, .{ .expression = id, .source = source, .present = present });
+                     for (operator_start..info.operator_requirements.items.len) |site| try info.guarded_requirements.append(self.arena, .{ .kind = .operator, .index = site, .source = source, .present = present });
+                     for (projection_start..info.projection_requirements.items.len) |site| try info.guarded_requirements.append(self.arena, .{ .kind = .projection, .index = site, .source = source, .present = present });
+@@ -16472,13 +16483,12 @@ const Checker = struct {
+                 const guard = for (info.guarded_requirements.items) |entry| {
+                     if (entry.kind == .projection and entry.index == index and entry.present and try self.applicationType(entry.source, scheme.variables, call.arguments) == .null) break entry.source;
+                 } else unreachable;
+-                if (!self.guardLocalType(info, requirement.types.field_type, guard)) {
+-                    try self.unsupported(call.span, "an inferred guarded value escaping an absent branch");
+-                    return .poison;
+-                }
+                 const value = try self.applicationType(requirement.types.field_type, scheme.variables, call.arguments);
+-                if (self.facts.table.desc(value) == .variable) try self.unifyTypes(value, .bool, call.span);
+-                continue;
++                if (!self.facts.table.isOpen(value)) continue;
++                if (self.guardLocalType(info, requirement.types.field_type, guard)) {
++                    if (self.facts.table.desc(value) == .variable) try self.unifyTypes(value, .bool, call.span);
++                    continue;
++                }
+             }
+             if (requirement.selection == .callback) {
+                 switch (try self.forwardCallbackRequirement(call, requirement)) {
+diff --git a/apps/zxsh/src/tests.zig b/apps/zxsh/src/tests.zig
+index bb6a1519..ab10b3d1 100644
+--- a/apps/zxsh/src/tests.zig
++++ b/apps/zxsh/src/tests.zig
+@@ -7205,8 +7205,12 @@ test "inferred null guarded projections close only branch-local types" {
+     const program = try zxsh.prepare(arena, "guard.xsh", source, .run);
+     try testing.expect(program == .program);
+     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
+-    const escaping = "pure selected(value) { if value != null { value.x } else { \"fallback\" } }\nprint \"before\"\nlet _ = selected(null)\n";
+-    switch (try zxsh.prepare(arena, "escaping.xsh", escaping, .run)) {
++    const escaping = "pure selected(value) { if value != null { value.x } else { \"fallback\" } }\nassert selected(null) == \"fallback\"\n";
++    const selected = try zxsh.prepare(arena, "escaping.xsh", escaping, .run);
++    try testing.expect(selected == .program);
++    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ selected, 0 });
++    const invalid = "pure selected(value, flag) -> Int { if flag != null { value + 1 } else { 0 } }\nprint \"before\"\nlet _ = selected(\"bad\", \"present\")\n";
++    switch (try zxsh.prepare(arena, "invalid.xsh", invalid, .run)) {
+         .program => return error.TestUnexpectedResult,
+         .rejected => |result| try testing.expect(result.diagnostics.len != 0),
+     }

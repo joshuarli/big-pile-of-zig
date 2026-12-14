@@ -1,0 +1,64 @@
+BPOZ-261 lane report (branch campaign/bpoz-261, base 1b71e707, pushed to origin/campaign/bpoz-261 at 98a40e3b)
+
+Summary: the three in-scope constructs match Rust. runtime-type-contracts.xsh is still 7 of 8: its last test needs a stream held in Any (BPOZ-258, not on main yet). Per the integrator I did not wait for it and did not merge main.
+
+Commits (each body says "Refs BPOZ-261"; the ticket is not fully met)
+98a40e3b fix(zxsh): reject propagating an unchecked Any and answer Stream[Unit] tests
+6a24fde4 fix(zxsh): admit stream parameters on a Proc handle
+100d50f8 fix(zxsh): test a dynamic value against Stream[T] without pulling it
+1bcde8be fix(zxsh): bind a named proc to a Proc-annotated let
+811cb787 fix(zxsh): read typed environment values through env.Str, env.Path and env.PathList
+What changed
+1. Typed environment reads (811cb787). env.Str.NAME, env.Path.NAME and env.PathList.NAME follow Rust's check_env_typed_field_arena and its EnvGet/EnvPath/EnvPathList lowering.
+   - Types: Result[Str], Result[Path], Result[List[Path]]. `?` on them is accepted.
+   - Any other namespace: check.unknown-env-namespace. In a pure function: check.pure-effect.
+   - An unannotated immutable `let x = env.Path.NAME`: check.module-member at `env.Path`, as Rust does. `var` and annotated lets are accepted.
+   - Rust records no effect for these reads. A proc or stream whose declared or inferred effects lack env (io counts) fails the indexed build: zxsh reports compact.indexed-build at 1:1. Rust's message also carries IR indexes that zxsh does not reproduce.
+   - Runtime: env_get carries the read kind in operand d (ir.EnvRead).
+     * Path: keeps non-UTF-8 bytes; a missing variable reads Ok(p"") (Rust's EnvPath has no fallback).
+     * PathList: splits on ':' and keeps empty entries; an unset variable fails env-missing.
+2. `let callable: Proc = hold` binds a named proc (1bcde8be). The annotation now gives the initializer context, reaching the existing liftProcHandle and Proc.call path.
+3. `x is Stream[T]` on Any (100d50f8). True for any stream whatever T, so the stream is never pulled. A static value gives check.pattern-type; a union without the member gives "is not a member".
+4. Stream parameters on a Proc handle (6a24fde4). types.supportsProcHandleArgument is shared by the checker and the verifier. The call-time check compares only the stream tag. A wrong argument fails as in Rust: "lowered call expected Stream[Int], found Int".
+5. Integrator follow-up (98a40e3b):
+   a. The Pure.call crash is fixed. `?` on an Any operand is now check.dynamic-boundary with Rust's message and span, instead of a panic in lower.zig exprValue (unreachable on pure_call).
+      - Cause: Pure.call returns Any, and the method propagation path accepted it.
+      - Forms checked against Rust:
+        * crashed before, now match: Pure.call(...)? as a print operand, in a let, through an erased alias (`type Doubler = pure(...)`; `let erased: Pure = typed`), on a Pure parameter, and in a try block.
+        * `?` on an Any name, call or index: was "`?` on this expression" unsupported, now matches.
+        * unchanged and still matching: Pure.call without `?`, Proc.call with and without `?`.
+      - In an unannotated try block whose tail is that propagation, check.try-success-type is also reported, as Rust does.
+      - No crash remains in any form probed. Forms that still differ without crashing:
+        * `typed.call(2)?` on a typed pure callable: zxsh refuses "this method"; Rust reports check.unknown-method.
+        * `let handlers: List[Pure] = [twice]`: zxsh refuses "a function used as a value"; Rust accepts.
+        Both predate this lane.
+   b. `is Stream[Unit]` now answers false on a non-stream, as Rust does. Rust is true for any stream, and so is zxsh's rule, but that cannot be paired until BPOZ-258. The pattern is tested as Stream[Any], since a Unit stream item is not representable in the type table, and the union message still names Stream[Unit]. Stream[Stream[Int]] and an unknown item type (check.unknown-type) also match.
+
+Paired cases: 22 under apps/zxsh/parity/cases/bpoz261/, one row each in selection.tsv, each run against Rust 2c92eebef.
+- env-typed-reads, -unknown-namespace, -pure, -effect-contract, -inferred-contract, -let-member, -io-effect
+- proc-value, proc-value-pure-mismatch, proc-value-stream-parameter
+- stream-type-test-values, -static, -union, -unit, -unit-union
+- pure-call-propagated, -propagated-let, -erased-alias, -parameter, -try-block, -unpropagated, any-propagated
+
+Proof (rerun after 98a40e3b)
+- cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-261-build: exit 0.
+- cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-261-build --summary all: exit 0, "Build Summary: 17/17 steps succeeded; 520/520 tests passed".
+- ./zig build check lint: exit 0.
+- python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-261-build/bin/zxsh --diagnostics exact, on the 9 cases of item 5: "9 of 9 case(s) matched; 0 differ, 0 invalid".
+- python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-261-build/bin/zxsh, on all 22 bpoz261 cases with structure diagnostics: "22 of 22 case(s) matched; 0 differ, 0 invalid". The env-typed-*-contract cases match only structurally, because zxsh omits Rust's IR indexes from the compact.indexed-build message.
+- python3 -I scripts/zxsh-parity.py --native .work/bpoz-261-build/bin/zxsht --native-only tests/xsh/runtime-type-contracts.xsh: exit 1.
+  * "8 tests in 1 files: 7 passed as recorded, 0 skipped as recorded, 1 unsupported, 0 differ".
+  * "ratchet: 1206 ids in the baseline, 0 lost, 7 new". Exit 1 is progress the baseline does not record yet; the integrator records it. The earlier report said exit 0 because a pipe masked the status.
+- standards select --base 1b71e707: exit 0 (zig, error-model and lifecycle-concurrency apply; reviewed).
+- runtime-type-contracts.xsh IDs matching: before 7 of 8 (main 1b71e707), after 7 of 8.
+
+Left open
+- test_runtime_stream_type_tests_and_dynamic_arguments_do_not_pull, the 8th ID. Its only remaining refusal is "calling a stream before stream execution is supported" (`let held: Any = values(marker)`, owner BPOZ-258, not on main). The other lines of its nested script work on this branch with non-stream values, and their wrong-argument errors are paired.
+- tests/xsh/stdlib/env.xsh and core/ls.xsh no longer refuse typed env reads. Their remaining refusals are other constructs:
+  * env.xsh: the Unit and Result[Unit] join, and an unpropagated Result in test.error_kind.
+  * ls.xsh: "this constant form", and bytes.unpack_le in core/lib/capability.xsh.
+- These still differ from Rust; they were there before this lane and are out of scope:
+  * `let x = env.get` and `let y = fs.read`: zxsh says check.unresolved-name, Rust says check.module-member.
+  * The two Pure.call differences listed in item 5a.
+
+ACCEPTANCE: not met

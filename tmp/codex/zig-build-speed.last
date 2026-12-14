@@ -1,0 +1,39 @@
+Pushed three verified commits to `chore/zig-build-speed` at `1ca212e1`. The worktree is clean. **The largest measured cost was running the gates.** Indexing local fixtures once cut the full paired selection from **453 to 195 seconds**. Batching Git reads cut standalone progress from **809 to 318 seconds**, with the same native verdicts and frontier counts.
+
+**Use `./zig build zxsh-build --prefix "$OUT"` from the repository root for lane installs.** It builds the exact `zxsh` and `zxsht` artifacts consumed by the gates. After one checker edit, this cut the install-and-gate compilation from four executable compiles to two. [Lane commands](/Users/josh/repos/big-pile-of-zig/.work/wt/zig-build-speed/docs/commands.md:287)
+
+### Measurements
+
+Times are **wall / CPU seconds**, measured with `/usr/bin/time -lp`. CPU is user plus system time. These were single full runs on a shared 10-core arm64 Mac with variable load. The repeated comparisons below give a better estimate of reproducibility.
+
+| Work and command | Before | After | What ran |
+|---|---:|---:|---|
+| Fresh lane, then immediate repeat · `(cd apps/zxsh && ../../zig build --prefix "$OUT")` | 124.50 / 47.47 | 5.33 / 0.36 | First build used a private snapshot of the populated shared cache. Repeat hit in the same checkout. |
+| One-line `check.zig` edit · same command | 80.20 / 37.22 | — | Both executables rebuilt. Restoring the line took 73.08 / 37.39. |
+| Edited install plus gate compilation · app-root install then root `zxsh-build`, versus two root `zxsh-build` installs | 35.36 / 62.04 | 18.10 / 30.08 | Four executable compiles fell to two. Both installed binaries matched the gate artifacts byte for byte. |
+| Native test binary · `zxsht test core/tests/test-echo.xsh` | 11.18 / 4.60 | 5.08 / 3.85 | 10/10 passed both times. Load varied between runs. |
+| App tests · `(cd apps/zxsh && ../../zig build test --summary all)` | 636.09 / 205.52 | — | 465/465 passed. The test runner reported nine minutes executing and one minute compiling. |
+| Whole selection · `python3 -I scripts/zxsh-parity.py --candidate "$BIN"` | 453.06 / 290.74 | 195.11 / 141.47 | All 2,793 ordered verdicts matched. |
+| Pinned fixture preparation · `TargetTree.fixtures`, `closure`, and `read` over `native_paths()` | 196.33 / 132.13 | 21.96 / 21.93 | Identical digest over 34,744 staged entries. Git processes fell from 8,285 to two. |
+| `./zig build zxsh-progress --summary all` | 808.50 / 627.88 | 318.27 / 276.80 | Both retained 1,206 passing IDs and 4,930 frontier gaps. Only the second run had warm gate binaries. |
+| `./zig build zxsh-parity --summary all` | — | 681.78 / 534.47 | One full run, 13/13 steps passed. |
+
+Across **five interleaved pairs**, median CPU for a 32-case selection fell from **4.46 to 2.30 seconds**. The respective ranges were 4.18–4.58 and 2.21–2.45. For a nine-file preparation sample, median CPU fell from **7.48 to 1.12 seconds**, with ranges of 7.32–7.82 and 1.07–1.25. The isolated preparation result measures the Git change independently of compiler cache warmth.
+
+### What landed
+
+| Commit | Change |
+|---|---|
+| `6c3db08f` | Index the 2,647-file local parity fixture directory once per runner. Each case still stages fresh contents and executes both interpreters. |
+| `970e9e03` | Add the root `zxsh-build` install step and document the lane workflow. An injected checker compile error failed both executable builds. |
+| `1ca212e1` | Read pinned fixture blobs through one `git cat-file --batch` process per target tree. Normal exit, an exception, and SIGTERM all reaped the child. |
+
+`./zig build check lint` passed before each commit. Full parity passed all 72 controls and all 2,793 paired cases. Its 1,569-file sweep recorded zero divergences, zero invalid results, and the six documented unmeasured files. The runner classified the pre-commit receipts as exploratory because the final change was still in the worktree.
+
+### Cache, kache, and remaining options
+
+- **The shared Zig cache gives partial reuse across worktrees.** Generated option modules hit. Both executables and SQLite rebuilt at the same commit with the same launcher, compiler namespace, and cache directories. App-root manifests recorded absolute sibling-library paths. Even with identical compiler arguments and identical `check.zig` digests, the SQLite archives had different bytes and their DWARF identified the producing checkout.
+- **Git’s `--cow` optimization works for checkout, but did not produce a Zig compile hit.** Git verified 16,715 cloned files. The sampled checker and library source retained donor mtimes and had distinct inodes. The warm donor build took **1.41 / 0.26**. The CoW worktree rebuilt SQLite and both executables in **23.35 / 35.67**. Its immediate repeat took **1.52 / 0.27**.
+- **The installed `kache` has Rust and C-family drivers, including `zigcc`, but no native Zig `build-exe` or `build-lib` adapter.** My recommendation is to pursue relocatable inputs and emitted debug paths in the owned Zig compiler first. Zig already discovers dependencies. A kache adapter would also have to implement Zig’s `--listen=-` protocol and key the compiler, target, flags, module graph, imports, embeds, generated files, C headers, SDK, and link inputs. Git blob IDs can accelerate clean tracked inputs. Dirty and generated inputs still need content validation.
+- **Compiler experiments did not justify changing the development defaults.** `-fincremental` panicked in Mach-O object loading. I stopped the self-hosted Debug backend after it had consumed 89 CPU seconds without finishing. Optimizing only the test root in ReleaseSafe failed to link sanitizer symbols. I deferred splitting compile units because an ordinary source-file split still leaves one compilation per executable, and the root install already eliminated the duplicate pair.
+- **Runner parallelism and oracle reuse remain fleet-level decisions.** The primary oracle observations took 0.47–0.52 seconds of a 1.47–1.62-second, 32-case sample. Nested reference replay took about 7–10 seconds per progress run. Reusing primary observations safely would require keys for staged bytes, arguments, environment, host tools, and observation rules. With roughly a dozen concurrent lanes, I would measure completed lanes per hour before adding per-lane workers. Full parity already includes progress when both are needed at the same revision.

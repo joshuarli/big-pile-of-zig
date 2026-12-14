@@ -1,0 +1,5 @@
+err[zxsh.unsupported]: the `|>` operator is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/ps.xsh:133:44
+      "pcpu" | "%cpu" => { ordered = ordered |> sort-by(desc: reverse) (if .runtime_seconds <= 0 { 0 } else { .cpu_ticks * 1000 / .ticks_per_second / .runtime…
+                                             ^^ unsupported
+xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)

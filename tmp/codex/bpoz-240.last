@@ -1,0 +1,28 @@
+BPOZ-240 — zxsh DNS adapter (lane report, after merge of the integration head)
+
+Branch campaign/bpoz-240, pushed. Commits:
+- f1ad54a9 feat(net): add platform host resolution, reverse lookup and resolv.conf parsing (Refs BPOZ-240)
+- 4a28d4dc feat(zxsh): bind the dns module and env.bool (Refs BPOZ-240)
+- b5c747ab test(zxsh): cover the dns adapter's argument order and literal answers (Closes BPOZ-240)
+- 0b418717 Merge integration head eb1f52fc into campaign/bpoz-240 (coordinator-authorized)
+
+Work: libs/net gains net.resolver (getaddrinfo full distinct host list with optional worker-thread limit, getnameinfo reverse, resolv.conf nameserver parsing, XSH server/IP parsing and formatting) plus question/opcode checks in dns.parseResponse, with unit tests and README. zxsh binds dns.lookup/resolve_host/reverse/nameservers and env.bool through the host table (host.zig), eval dispatch, and apps/zxsh/src/host_dns.zig. Paired cases in apps/zxsh/parity/cases/bpoz240/ (invalid arguments, localhost, explicit server with a self-started loopback UDP fixture, env.bool, effects) and 5 xsh:core/host.xsh rows, each proven against Rust.
+
+Merge: conflicts in apps/zxsh/src/eval.zig (imports), apps/zxsh/src/host.zig (Call enum, signature table), build/graph_data.zig (zxsh deps) were union additions; both sides kept (dns + env.bool beside net.validate_root_bundle; host_dns beside host_net; deps include net and trust). No ratchet files touched.
+
+Proof at 0b418717:
+- build: exit 0
+- paired: 10 bpoz240/host rows + 5 local/bpoz239-* rows -> exit 0, "zxsh-parity: 15 of 15 case(s) matched; 0 differ, 0 invalid"
+- app tests: exit 0, "13/13 steps succeeded; 488/488 tests passed"
+- ./zig build check lint: exit 0, "check: static gate passed"
+- --self-test: exit 0, "all 116 controls produced their expected verdicts"
+- ./zig build test-unit -Dmodule=net: exit 0, all suites pass
+- --native-only core/tests/test-host.xsh: 2 passed as recorded, 0 differ, "1206 ids in the baseline, 0 lost, 2 new" (exit 1 = unrecorded progress only)
+- --native-only tests/xsh/stdlib/dns.xsh: exit 0, 4 unsupported (whole file refused by test.mock/test.calls, owner BPOZ-247)
+- --native-only tests/xsh/stdlib/net_trust.xsh (BPOZ-239 file): 2 passed as recorded, 0 differ, "0 lost, 2 new" (exit 1 = unrecorded progress only)
+
+Closing-set counts: core/tests/test-host.xsh 0/2 before, 2/2 after. dns.xsh witness file 0/4 both (BPOZ-247); its three non-mock tests pass in zxsht on a mock-free copy with the fixture, and the paired cases cover them against Rust.
+
+Left open: ratchet regeneration (integrator); dns.xsh file-level refusal (BPOZ-247); documented differences: generic message for malformed DNS replies and local socket failures, random query ID.
+
+ACCEPTANCE: met

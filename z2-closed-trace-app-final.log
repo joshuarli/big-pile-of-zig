@@ -1,0 +1,25 @@
+Build Summary: 10/10 steps succeeded; 458/458 tests passed
+test success
++- run test 458 pass (458 total) 2m MaxRSS:615M
+   +- compile test debug native success 12s MaxRSS:1G
+      +- WriteFile sqlite3.h cached
+      +- compile lib sqlite3 debug native cached 40ms MaxRSS:21M
+      +- compile lib sqlite3 debug native (reused)
+      +- options success
+      |  +- compile exe zxsht debug native cached 86ms MaxRSS:22M
+      |  |  +- WriteFile sqlite3.h (reused)
+      |  |  +- compile lib sqlite3 debug native (reused)
+      |  |  +- compile lib sqlite3 debug native (reused)
+      |  |  +- options cached
+      |  |  +- options cached
+      |  +- compile exe zxsh debug native cached 87ms MaxRSS:21M
+      |     +- WriteFile sqlite3.h (reused)
+      |     +- compile lib sqlite3 debug native (reused)
+      |     +- compile lib sqlite3 debug native (reused)
+      |     +- options (reused)
+      |     +- options (reused)
+      +- options (reused)
+      +- options (reused)
+
+
+status:0

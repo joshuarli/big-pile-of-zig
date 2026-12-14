@@ -1,0 +1,4334 @@
+{
+ "run": "20261205T124812Z-native-94403",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "3e612d656cf88fd11ead31748227c724ff67f971",
+  "dirty": true
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "6daeee44631b55ecb04b670e5c371998ce650a94fd3556a15ce25288ec7784cf",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/5e91d155415ac7afdcf700636891f205/zxsht",
+  "sha256": "174078ffd4381667b46c212cba1f9c2896c49785f63c28bdbd434cf1fbe765bb"
+ },
+ "counts": {
+  "files": 1072,
+  "tests": 15877,
+  "passed": 1189,
+  "skipped": 0,
+  "unsupported": 14688,
+  "differ": 0,
+  "rejected": 0,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "ratchet": "held"
+ },
+ "cases": [
+  {
+   "id": "native/core/tests/test-[.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-arch.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-arp.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-awk.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-b2sum.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-base32.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-base64.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-basename.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-basenc.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-awk.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-basename.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-bunzip2.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-bzcat.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-cat.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-cmp.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-comm.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-cp.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-cut.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-date.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-dd.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-diff.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-dirname.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-du.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-echo.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-expand.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-expr.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-factor.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-false.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-find.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-fold.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-grep.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-gunzip.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-gzip.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-head.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-hostid.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-hostname.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-id.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-ln.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-ls.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-md5sum.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-mkdir.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-mv.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-nl.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-od.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-paste.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-patch.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-pidof.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-printf.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-pwd.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-readlink.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-realpath.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-rev.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-rm.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-rmdir.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-sed-1.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-sed-2.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-sed-gnu.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-seq.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-sha1sum.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-sha256sum.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-sha512sum.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-sort.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-sum.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-tail.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-tar.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-taskset.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-tee.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-test.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-touch.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-tr.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-true.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-tsort.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-unexpand.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-uniq.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-unlzma.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-uptime.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-wc.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-wget.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bb-xargs.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-boot-clock.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-btop-cli.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-btop-color.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-btop-defaults.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-btop-disks.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-btop-graph.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-btop-graphs.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-btop-input.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-btop-loop.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-btop-model.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-btop-performance.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-btop-process-tree.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-btop-render.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-btop-replay.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-btop-schedule.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-btop-sensors.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-btop-sources.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-btop-surface.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-btop-terminal.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-btop-ui.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-bunzip2.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-cat.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-chattr.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-chgrp.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-chmod.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-chown.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-chroot.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-chrt.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-cksum.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-clear.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-cmp.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-comm.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-compress.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-coreutils.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-cp.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-cpio.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-csplit.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-curl.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-cut.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-date.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-dd.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-depmod.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-df.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-dhcp-arp.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-dhcp-client.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-dhcp-dns.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-dhcp-frame.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-dhcp-integration.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-dhcp-machine.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-dhcp-net.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-dhcp-reference.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-dhcp-route-identity.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-dhcp-store.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-dhcp-wire.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-dhcp-world.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-diff.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-dig.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-dir.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-dircolors.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-dirname.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-dmesg.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-du.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-echo.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-efibootmgr.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-egrep.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-env.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-ethtool.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-expand.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-expr.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-factor.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-false.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-fatlabel.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-fd.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-fdu-delete.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-fdu-scan.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-fgrep.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-file.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-find-fixture.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-find.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-flock.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-fmt.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-fold.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-fsck.fat.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-getcap.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-getent.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-getfacl.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-getfattr.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-getty.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-basenc.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-cat.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-chmod.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-chown.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-chroot.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-cksum.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-cp.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-csplit.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-cut.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-date.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-dd.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-df.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-du.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-env.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-expand.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-expr.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-factor.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-fmt.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-fold.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-groups.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-head.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-help.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-id.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-install.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-join.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-ln.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-ls.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-misc.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-mkdir.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-mktemp.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-mv.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-nice.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-nl.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-nproc.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-od.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-paste.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-pr.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-printf.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-ptx.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-pwd.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-readlink.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-rm.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-rmdir.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-seq.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-shred.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-shuf.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-sort.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-split.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-stat.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-tac.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-tail.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-tee.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-test.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-timeout.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-touch.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-tr.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-truncate.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-tty.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-unexpand.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-uniq.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu-wc.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gnu.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-grep.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-groups.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-gunzip.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-halt.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-head.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-host.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-hostid.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-hostname.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-hwclock.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-id.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-ifconfig.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-ifdown.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-ifup.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-insmod.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-install.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-ionice.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-ip.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-iw.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-join.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-kill.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-ldd.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-link.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-ln.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-login.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-logname.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-ls.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-lsattr.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-lscpu.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-lsipc.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-lslocks.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-lsmem.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-lsmod.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-lsns.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-lspci.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-lsusb.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-md5sum.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-mdev.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-mkdir.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-mkfifo.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-mkfs.fat.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-mknod.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-mktemp.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-modinfo.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-modprobe.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-monotonic.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-more.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-mountpoint.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-mv.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-namei.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-nc.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-net-state.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-network-slices.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-nice.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-nl.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-nohup.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-nproc.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-nsenter.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-nslookup.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-numfmt.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-nvme.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-od.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-passwd.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-paste.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-patch.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-pathchk.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-ping.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-ping6.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-pinky.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-pivot_root.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-poweroff.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-pr.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-printenv.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-printf.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-prlimit.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-procps.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-pstree.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-ptx.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-pwd.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-readlink.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-realpath.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-reboot.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-reset.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-rev.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-rfkill.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-rg.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-rm.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-rmdir.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-rmmod.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-route.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-sed.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-sensors.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-seq.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-setcap.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-setfacl.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-setfattr.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-setpriv.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-setsid.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-sha1sum.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-sha224sum.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-sha256sum.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-sha384sum.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-sha512sum.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-shred.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-shuf.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-sleep.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-smartctl.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-sort.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-split.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-ss.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-stat.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-stdbuf.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-storage.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-strings.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-stty.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-su.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-sum.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-switch_root.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-sync.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-sys-block.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-sys-ipc.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-sys-mount.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-sys-pci.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-sys-source.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-sys-usb.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-sysctl.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-syslog-kmsg-device.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-syslog-kmsg.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-syslog-libc.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-syslog-limit.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-syslog-parse.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-syslog-render.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-syslog-service.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-tac.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-tail.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-tar.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-taskset.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-tee.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-test.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-timeout.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-touch.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-tr.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-tracepath.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-traceroute.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-tree.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-true.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-truncate.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-tsort.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-tty.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-tui-browser.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-tui-colors.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-tui-input.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-tui-surface.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-tui-terminal.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-udevadm.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uname.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-unexpand.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uniq.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-unlink.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-unlzma.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-unshare.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uptime.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-users.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-util-linux-contexts.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-util-linux-io-boundaries.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-util-linux-ipc-waiters.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-util-linux-process-regressions.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-util-linux-race-boundaries.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-util-linux-storage-regressions.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-util-linux-support.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-arch.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-b2sum.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-base32.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-base64.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-basename.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-basenc.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-cat.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-chgrp.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-chmod.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-chown.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-chroot.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-cksum-1.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-cksum-2.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-cksum-3.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-cksum-4.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-cksum-5.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-comm.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-cp-1.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-cp-2.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-cp-3.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-cp-4.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-cp-5.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-csplit-1.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-csplit-2.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-cut.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-date-1.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-date-2.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-date-3.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-dd-1.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-dd-2.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-df.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-dir.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-dircolors.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-dirname.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-du-1.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-du-2.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-echo.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-env-1.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-expand.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-expr-1.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-expr-2.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-expr-3.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-factor.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-false.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-fmt.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-fold-1.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-fold-2.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-groups.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-head.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-hostid.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-hostname.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-id.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-install-1.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-install-2.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-join.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-kill.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-link.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-ln.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-logname.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-ls-1.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-ls-2.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-ls-3.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-md5sum.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-mkdir.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-mkfifo.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-mknod.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-mktemp.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-mv-1.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-mv-2.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-nice.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-nl.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-nohup.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-nproc.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-numfmt-1.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-numfmt-2.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-numfmt-3.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-od.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-paste.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-pathchk.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-pinky.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-pr.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-printenv.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-printf-1.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-printf-2.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-ptx.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-pwd.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-readlink.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-realpath.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-rm.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-rmdir.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-seq-1.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-seq-2.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-sha1sum.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-sha224sum.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-sha256sum.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-sha384sum.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-sha512sum.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-shred.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-shuf.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-sleep.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-sort-1.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-sort-2.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-sort-3.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-split-1.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-split-2.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-stat.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-stdbuf.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-stty.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-sum.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-support.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-sync.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-tac.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-tail-1-native-only.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-tail-1.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-tail-2.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-tee.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-test-1.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-test-2.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-timeout.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-touch.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-tr-1.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-tr-2.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-tr-3.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-true.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-truncate.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-tsort.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-tty.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-uname.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-unexpand.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-uniq.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-unlink.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-uptime.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-users.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-vdir.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-wc.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-who.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-whoami.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-uu-yes.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-vdir.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-wc.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-wget.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-which.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-who.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-whoami.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-xargs.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/core/tests/test-yes.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/dev/tests/test-archive-discovery.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/dev/tests/test-bench.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/dev/tests/test-cargo-steps.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/dev/tests/test-docs.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/dev/tests/test-fuzz.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/dev/tests/test-gates.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/dev/tests/test-images.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/dev/tests/test-lifecycle.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/dev/tests/test-native-workflows.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/dev/tests/test-ratchets.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/dev/tests/test-repository-contracts.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/dev/tests/test-source-metrics.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/dev/tests/test-stage-runner.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/dev/tests/test-targets.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/dev/tests/test-tour-html.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/dev/tests/test-verification.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-archive-unpack.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-backup-rotate.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-batch-rename.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-bench.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-bump-version.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-bytes-inspect.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-csv-query.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-dedup.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-df.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-dot-env-run.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-ecount.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-env-diff.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-file-audit.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-file-report.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-flamegraph.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-git-digest.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-hosts-ping.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-hyperfine.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-jq.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-json-diff.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-loc.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-music-convert.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-parse-log.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-path-audit.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-perf-collapse.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-px.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-release-pack.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-rgrep.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-run-retry.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-secret-scan.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-todo-scan.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-tokei.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-wait-for.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-watch-run.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-webp-dir.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/showcase/tests/test-xfetch.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/absence-lookups.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/api-tool.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/as-conversion.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/assert.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/assertion-merge.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/assertion-tail-context.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/assertions.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/atomically.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/basic.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/binding-defects.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/block-parameters.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/block-strings.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/boolean-guards.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/bounded-types.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/branch-mismatch.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/builtin-templates.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/bytes-length-scalar.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/call-argument-binding.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/call-depth.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/callable-aliases.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/callable-map.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/callable-union.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/ceremonial-propagation.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/checked-producer-contracts.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/checker-boundaries.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/checker-commands.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/checker-control-flow.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/checker-modules.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/checker-records.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/checker-results.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/checker-signal-hooks.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/checker-streams.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/cli-scoped-preparation.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/collect.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/collections.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/command-continuation.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/command-operation-boundaries.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/compact-declarations.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/compatibility-vocabulary.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/condition-propagation.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/constant-key-projections.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/constant-resolution.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/constants.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/constructor-application-boundaries.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/context-scopes.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/coverage-tool.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/declaration-hoisting.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/decoder-command-coverage.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/decoder-pattern-coverage.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/default-parameters.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/defer-blocks.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/desugar.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/diagnostic-cascades.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/diagnostic-rendering.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/discovery.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/display-strings.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/duration-arithmetic.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/dynamic-boundaries.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/dynamic-error-boundary.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/dynamic-module-imports.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/effects.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/empty-membership.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/enum-declarations.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/ergonomics-extended.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/ergonomics.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/errdefer.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/error-context-blocks.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/error-families.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/error-resource-ownership.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/exit.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/exported-effects.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/expression-boundaries.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/expression-continuations.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/expression-route-oracles.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/fail.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/fallback-blocks.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/field-labels.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/float-equality.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/for-index.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/formatter-layout.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/formatter.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/frame-apply-oracles.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/frame-format-spans.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/fresh-result-context.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/frontend-indexed.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/fs-path-frame-oracles.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-argument-closure.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-bodies.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-callable-lists.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-callable-relays.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-callables.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-captured-callables.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-closed-callbacks.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-collect-expressions.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-completion-index.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-constructors.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-conversions.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-defaults.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-deferred-effects.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-deferred-fallback.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-effect-union.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-equality.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-error-projections.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-fsroot-calls.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-generated.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-ground-captures.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-ground-producers.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-hidden-resources.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-host-results.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-index-conversion.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-lines-chain.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-membership.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-metamorphic.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-null-arguments.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-operation-boundaries.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-order.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-owner-optional.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-pattern-guards.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-pipeline-inputs.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-procedures.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-producers.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-projected-fallback.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-record-constructors.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-record-erasure.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-record-get.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-recursive-components.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-relational-constraints.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-result-storage.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-row-flow.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-safety.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-signal-iteration.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-stream-effects.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/full-inference-uint-arithmetic.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-comprehension-list-builds.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-constructors.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-env-values.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-nullary-variants.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-optional-returns.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-path-transforms.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-pattern-conditions.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-pipeline-adapters.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-pipeline-aggregates.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-pipeline-callbacks.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-pipeline-completion.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-pipeline-folds.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-pipeline-key-domains.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-pipeline-keys.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-pipeline-observers.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-pipeline-parallel.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-pipeline-reduce-by.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-pipeline-shapes.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-pipeline-table.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-proc-bare-returns.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-proc-statement-bodies.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/generic-record-field-guards.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/grep-tool.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/ground-producer-contracts.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/guarded-control-proofs.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/guarded-control.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/guarded-correspondence.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/guarded-opaque-records.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/guarded-requirements.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/guarded-row-null-input.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/guarded-statements.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/handled-error-tracebacks.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/implicit-result-return.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/imported-enum-diagnostics.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/imported-exit.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/inferred-compound-list-append.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/inferred-proc-return.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/inferred-pure-result-completions.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/inferred-require.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/inferred-sort-keys.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/inferred-stream-reassignment.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/int-arithmetic-routes.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/ir-coverage-tool.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/is-empty.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/item-shorthand.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/known-tag-pattern-relationships.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lexical-blocks.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lexical-effect-bounds.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint-annotations.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint-callables.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint-collections.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint-commands.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint-dead-code.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint-effects.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint-fix-selection.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint-guards.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint-imports.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint-list-updates.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint-locals.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint-membership.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint-named-arguments.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint-notes.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint-only-keyed-rules.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint-paths.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint-redundant-close.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint-returns.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint-rule-repairs.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint-slices-destructuring.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint-strings.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint-unused-export.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint2-accumulators.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint2-annotations.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint2-effects.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint2-expressions.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint2-guards.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint2-records.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint2-recovery.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint2-statements.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lint2-values.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/list-assignment.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/list-inference-proof.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/list-pattern.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/list-splice-proof.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/llvm-lines-repeat-offenders.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/local-inference.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lowered-scanners.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/lowering-coverage.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/main-callable-path.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/match-else.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/match-exhaustive.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/mistakes.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/module-command-contracts.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/named-argument-spreading.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/named-arguments.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/narrowing-loop-back-edges.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/negative-index.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/nested-accumulator-proof.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/nested-machine-bounds.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/nominal-types.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/non-empty.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/numeric-aggregate-regressions.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/opaque-any.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/operand-order-collections.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/operand-order-control-oracles.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/operand-order-host.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/operand-order-resume-oracles.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/operand-order-scalars.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/operand-order-simple-statements.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/optional-access-diagnostics.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/optional-binding.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/optional-postfix.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/par-map-claim.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/par-map-result.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/par-map-stop.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/par-map-work-list.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/par-map-worker-propagation.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/parametric-records.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/parser-diagnostics.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/parser-forms.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/pattern-aliases.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/pattern-conditionals.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/pattern-tests.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/private-error-alias.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/private-proc-effects.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/private-proc-returns.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/private-pure-inference.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/process-failure-ownership.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/process-stream-ownership.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/process-stream-proof.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/project-module-path.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/proof-provenance.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/public-result-errors.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/pure-error-return-domains.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/rank1-inference.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/record-constructors.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/record-contract-removal.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/record-exactness.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/record-field-arithmetic.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/record-list-conditionals.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/record-update.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/record_binding.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/regex-literals.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/repeat.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/resource-ownership.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/resource-scope-failure-tail.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/resource-scope-return.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/result-annotation-lint.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/result-chaining.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/result-contexts.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/retry-no-completion.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/retry.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/root-binding-publication.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/run-accept-cross-feature.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/run-accept-stream-capture.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/run-accept.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/run-argv.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/run-cpumax.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/run.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/runtime-type-contracts.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/scalar-arithmetic-depth.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/scalar-iteration.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/schema-validation-boundaries.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/set.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/signal-hooks.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/signature-cli-metadata.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/signature-cli-subcommands.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/signature-cli.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/size-literals.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/slicing.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/socket-effects.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/ssh-argv.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/ssh-connect.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/ssh-exec.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/ssh-session.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stage-engine-oracles.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stage-functions.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stage-list-stream-parity.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/statement-frame-oracles.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/statement-propagation.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/statement-route-oracles.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/statement-value-contracts.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/archive.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/args.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/argument_label.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/auth.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/bytes.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/bytes_files.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/bytes_views.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/cli.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/cli_commands_constants.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/cli_constants.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/cli_gnu.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/codec-file-context.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/codec-sequences.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/codec-table.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/codec-typed.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/codec.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/compression.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/config-codecs.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/cpu.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/cross_program_callbacks.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/cross_program_error_callbacks.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/crypto.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/diff.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/dns.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/elf.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/embedded_sealing.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/env.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/env_path_list.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/fold-callbacks.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/fs.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/fs_children.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/fs_control.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/fs_prims.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/fs_root_children.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/fs_root_command.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/fs_root_lifetime.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/fs_root_methods.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/fs_root_readlink_result.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/fs_root_symlink_labels.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/fs_root_write_atomic.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/fs_virtual_bytes.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/fs_write_mode.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/fs_xattr.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/group.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/hash.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/ini.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/io.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/json.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/linux.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/linux_block_control.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/linux_capabilities.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/linux_confined.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/linux_fileattrs.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/linux_ipc.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/linux_namespaces.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/linux_net.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/linux_netlink_fake.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/linux_netlink_route_request.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/linux_partitions.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/linux_sampling.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/linux_storage.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/locale.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/map.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/method_effects.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/methods.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/mime.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/module.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/module_schema_procedures.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/net.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/net_redirects.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/net_trust.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/numeric.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/patch.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/path.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/path_glob.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/path_kind.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/path_lines.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/path_literals.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/path_method_spelling.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/path_queries.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/path_sinks.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/path_sinks_argv.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/process.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/process_command_env.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/process_frames.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/process_prims.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/process_sched.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/process_script_path.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/random.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/record.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/regex.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/rel_path.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/remove_default.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/set.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/shlex.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/source_locks.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/sqlite.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/stage-engine-oracles.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/stage-result-contracts.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/streams.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/system.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/template.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/test.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/test_expect.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/text.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/time.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/time_boottime.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/tty_prims.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/tui.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/unix.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/unix_daemon.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/unix_poll.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/unix_process.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/unix_sessions.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/user.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stdlib/utils.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stream-loop-bindings.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stream-options.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/stream-producers.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/string-patterns.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/sugar-conditionals.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/system-report-collect.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/system-report.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/target-typed-variants.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/tempdir-scopes.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/tempdir.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/test-declarations.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/tooling-check-session.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/tooling-check.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/tooling-commands.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/tooling-config.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/tooling-fmt.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/tooling-lint-migrations.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/tooling-lint.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/tooling-test.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/tooling-trace.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/try-capture.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/try-run.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/typed-callable-verifier.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/typed-callables.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/typed-causes.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/typed-map-keys.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/typed-scalar-route-oracles.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/typed-set-producers.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/typing-capability-witnesses.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/typing-generic-body.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/typing-generic-comprehensions.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/typing-higher-order-contracts.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/typing-imported-pure.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/uint-mutation.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/union-types.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/unix-spawn-ownership.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/value-blocks.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/value-pipeline-holes.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/verifier-corpus-witnesses.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/wait-until.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/wire-enums.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/with-resource.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/within.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/without.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/xsh-cli.xsh",
+   "verdict": "match"
+  },
+  {
+   "id": "native/tests/xsh/yield-delegation.xsh",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-05T12:52:00.094448+00:00"
+}

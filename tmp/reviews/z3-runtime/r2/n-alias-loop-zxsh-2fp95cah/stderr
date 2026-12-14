@@ -1,0 +1,10 @@
+err[check.ignored-result]: `.push` returns a new list and leaves `xs` unchanged; this statement discards it
+  probe.xsh:5:3
+    xs.push(cur)
+    ^^^^^^^^^^^^ `.push` returns a new list and leaves `xs` unchanged; this statement discards it
+note: append in place with `xs += [value]` on a `var`
+
+err[check.display-conversion]: value of type `List[List[Int]]` cannot be displayed by print
+  probe.xsh:13:7
+  print $xs (snap[0]) (rec.v[0]) (m["a"][0]) (cur[0])
+        ^^^ this value is `List[List[Int]]`

@@ -1,0 +1,85 @@
+{
+ "run": "20261206T070136Z-native-83025",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "675964c599a4d4d11a786dd4faca55602acf9472",
+  "tree": "3ce9e50f9138dcda811c73f7046a9bcf43b58017",
+  "dirty": false,
+  "changes": []
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "6daeee44631b55ecb04b670e5c371998ce650a94fd3556a15ce25288ec7784cf restricted to tests/xsh/lint-dead-code.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsht",
+  "sha256": "02490b5e072f7dc45c4096cd49fd29ed47b6e61ccbaeb287a019740e1b717911",
+  "origin": "supplied"
+ },
+ "counts": {
+  "files": 1,
+  "tests": 27,
+  "passed": 5,
+  "skipped": 0,
+  "unsupported": 19,
+  "differ": 3,
+  "rejected": 0,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "slow_in_reference": 0,
+  "ratchet": "new"
+ },
+ "cases": [
+  {
+   "id": "native/tests/xsh/lint-dead-code.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261206T070136Z-native-83025/native__tests__xsh__lint-dead-code.xsh",
+   "tests": {
+    "tests/xsh/lint-dead-code.xsh::test_lint_callable_edges_include_reachable_defaults_and_ignore_shadowed_cli_values": "unsupported",
+    "tests/xsh/lint-dead-code.xsh::test_lint_callable_reachability_uses_import_aliases_and_reports_shared_modules_once": "unsupported",
+    "tests/xsh/lint-dead-code.xsh::test_lint_config_disables_dead_code_diagnostics_without_disabling_other_lints": "unsupported",
+    "tests/xsh/lint-dead-code.xsh::test_lint_counts_a_record_type_annotation_as_a_type_use": "unsupported",
+    "tests/xsh/lint-dead-code.xsh::test_lint_flow_carries_atomic_body_returns_to_the_enclosing_sequence": "unsupported",
+    "tests/xsh/lint-dead-code.xsh::test_lint_flow_keeps_producer_returns_inside_the_producer": "passed",
+    "tests/xsh/lint-dead-code.xsh::test_lint_flow_preserves_defer_try_and_sugar_continuations": "unsupported",
+    "tests/xsh/lint-dead-code.xsh::test_lint_flow_preserves_guard_fail_pacing_and_builder_transfers": "unsupported",
+    "tests/xsh/lint-dead-code.xsh::test_lint_follows_declared_callable_resolution_past_local_bindings": "unsupported",
+    "tests/xsh/lint-dead-code.xsh::test_lint_keeps_code_after_loop_break_reachable_but_reports_dead_loop_body": "passed",
+    "tests/xsh/lint-dead-code.xsh::test_lint_keeps_following_code_reachable_after_conditional_exit_and_zero_iteration_loop": "passed",
+    "tests/xsh/lint-dead-code.xsh::test_lint_keeps_native_tests_exports_and_recursive_callables_live": "unsupported",
+    "tests/xsh/lint-dead-code.xsh::test_lint_keeps_pattern_condition_fallback_reachable": "passed",
+    "tests/xsh/lint-dead-code.xsh::test_lint_keeps_the_main_of_a_module_that_is_also_run_directly": "unsupported",
+    "tests/xsh/lint-dead-code.xsh::test_lint_reports_dead_code_after_all_match_arms_exit": "passed",
+    "tests/xsh/lint-dead-code.xsh::test_lint_reports_dead_code_after_all_returning_match": "differ",
+    "tests/xsh/lint-dead-code.xsh::test_lint_reports_dead_code_after_exit": "unsupported",
+    "tests/xsh/lint-dead-code.xsh::test_lint_reports_dead_code_after_match_without_a_normal_no_arm_path": "differ",
+    "tests/xsh/lint-dead-code.xsh::test_lint_reports_dead_code_after_return": "unsupported",
+    "tests/xsh/lint-dead-code.xsh::test_lint_reports_one_dead_region_after_loop_branches_exit": "differ",
+    "tests/xsh/lint-dead-code.xsh::test_lint_reports_unused_callable_but_keeps_main_calls_and_dynamic_references_live": "unsupported",
+    "tests/xsh/lint-dead-code.xsh::test_lint_reports_unused_module_callable_without_reporting_exported_module_api": "unsupported",
+    "tests/xsh/lint-dead-code.xsh::test_lint_reports_unused_private_const": "unsupported",
+    "tests/xsh/lint-dead-code.xsh::test_lint_resource_scope_body_fields_shadow_top_level_callables": "unsupported",
+    "tests/xsh/lint-dead-code.xsh::test_lint_resource_scope_initializer_resolves_outer_callable_before_binding": "unsupported",
+    "tests/xsh/lint-dead-code.xsh::test_lint_resource_scope_initializers_use_prior_bindings_and_names_do_not_escape": "unsupported",
+    "tests/xsh/lint-dead-code.xsh::test_lint_signal_hooks_use_final_top_level_bindings_and_order_findings_by_source": "unsupported"
+   },
+   "candidate_wall_seconds": 1.153226624999661
+  }
+ ],
+ "finished": "2026-12-06T07:01:37.944002+00:00"
+}

@@ -1,0 +1,498 @@
+unmeasured tests/fixtures/runtime/exported-effect-union.xsh: imports a module its Rust test writes in memory
+unmeasured tests/fixtures/runtime/guarded-correspondence.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+unmeasured tests/fixtures/runtime/guarded-requirements-forwarding.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+unmeasured tests/fixtures/runtime/guarded-requirements-local-forwarding.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+unmeasured tests/fixtures/runtime/guarded-requirements-preload.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+unmeasured tests/fixtures/runtime/guarded-requirements-render.xsh: its Rust test resolves imports in tests/fixtures/modules/guarded-requirements
+FAIL bench/codemode/contexts/checks/candidate/run-in-expression.xsh
+  stderr differs:
+  --- reference
+  err[parse.command-call-expr]: command args cannot contain call expressions; try `$hi).trim()` or bind to a let first
+    run-in-expression.xsh:1:22
+    print (run.text echo hi).trim()
+                         ^^^^^^^^ command args cannot contain call expressions; try `$hi).trim()` or bind to a let first
+  help: use `$` shorthand -> $hi).trim()
+  
+  err[parse.expected-token]: expected `)` after typed command argument
+    run-in-expression.xsh:1:32
+    print (run.text echo hi).trim()
+                                   ^ expected `)` after typed command argument
+  --- candidate
+  err[parse.command-call-expr]: command args cannot contain call expressions; try `$.trim()` or bind to a let first
+    run-in-expression.xsh:1:25
+    print (run.text echo hi).trim()
+                            ^^^^^ command args cannot contain call expressions; try `$.trim()` or bind to a let first
+  help: use `$` shorthand -> $.trim()
+  
+FAIL bench/codemode/contexts/checks/revised/enum-qualified.xsh
+  stderr differs:
+  --- reference
+  err[check.module-member]: standard module `archive` has no function `Format`
+    enum-qualified.xsh:2:44
+      archive.create(fp"{dir}/a.tar", dir, [], archive.Format.Tar)
+                                               ^^^^^^^^^^^^^^ standard module members are functions, not values
+  --- candidate
+  err[check.unresolved-name]: unresolved name `archive`
+    enum-qualified.xsh:2:44
+      archive.create(fp"{dir}/a.tar", dir, [], archive.Format.Tar)
+                                               ^^^^^^^ unresolved name
+  
+FAIL bench/codemode/contexts/checks/revised/run-in-expression.xsh
+  stderr differs:
+  --- reference
+  err[parse.command-call-expr]: command args cannot contain call expressions; try `$hi).trim()` or bind to a let first
+    run-in-expression.xsh:1:22
+    print (run.text echo hi).trim()
+                         ^^^^^^^^ command args cannot contain call expressions; try `$hi).trim()` or bind to a let first
+  help: use `$` shorthand -> $hi).trim()
+  
+  err[parse.expected-token]: expected `)` after typed command argument
+    run-in-expression.xsh:1:32
+    print (run.text echo hi).trim()
+                                   ^ expected `)` after typed command argument
+  --- candidate
+  err[parse.command-call-expr]: command args cannot contain call expressions; try `$.trim()` or bind to a let first
+    run-in-expression.xsh:1:25
+    print (run.text echo hi).trim()
+                            ^^^^^ command args cannot contain call expressions; try `$.trim()` or bind to a let first
+  help: use `$` shorthand -> $.trim()
+  
+FAIL bench/codemode/contexts/checks/selected/enum-qualified.xsh
+  stderr differs:
+  --- reference
+  err[check.module-member]: standard module `archive` has no function `Format`
+    enum-qualified.xsh:2:44
+      archive.create(fp"{dir}/a.tar", dir, [], archive.Format.Tar)
+                                               ^^^^^^^^^^^^^^ standard module members are functions, not values
+  --- candidate
+  err[check.unresolved-name]: unresolved name `archive`
+    enum-qualified.xsh:2:44
+      archive.create(fp"{dir}/a.tar", dir, [], archive.Format.Tar)
+                                               ^^^^^^^ unresolved name
+  
+FAIL bench/codemode/contexts/checks/selected/run-in-expression.xsh
+  stderr differs:
+  --- reference
+  err[parse.command-call-expr]: command args cannot contain call expressions; try `$hi).trim()` or bind to a let first
+    run-in-expression.xsh:1:22
+    print (run.text echo hi).trim()
+                         ^^^^^^^^ command args cannot contain call expressions; try `$hi).trim()` or bind to a let first
+  help: use `$` shorthand -> $hi).trim()
+  
+  err[parse.expected-token]: expected `)` after typed command argument
+    run-in-expression.xsh:1:32
+    print (run.text echo hi).trim()
+                                   ^ expected `)` after typed command argument
+  --- candidate
+  err[parse.command-call-expr]: command args cannot contain call expressions; try `$.trim()` or bind to a let first
+    run-in-expression.xsh:1:25
+    print (run.text echo hi).trim()
+                            ^^^^^ command args cannot contain call expressions; try `$.trim()` or bind to a let first
+  help: use `$` shorthand -> $.trim()
+  
+FAIL core/tests/test-lsmem.xsh
+  termination exit 0 != exit 2
+  stderr differs:
+  --- reference
+  --- candidate
+  err[check.type-mismatch]: type mismatch
+    <cwd>/core/tests/support/util_linux.xsh:255:29
+      assert reference.args in [["--version"], ["-V"]] and reference.args == candidate.args
+                                ^^^^^^^^^^^^^ expected Str, found List[Str]
+  
+  err[check.type-mismatch]: type mismatch
+    <cwd>/core/tests/support/util_linux.xsh:255:44
+      assert reference.args in [["--version"], ["-V"]] and reference.args == candidate.args
+                                               ^^^^^^ expected Str, found List[Str]
+  
+  err[check.type-mismatch]: type mismatch
+    <cwd>/core/tests/support/util_linux.xsh:255:10
+      assert reference.args in [["--version"], ["-V"]] and reference.args == candidate.args
+             ^^^^^^^^^^^^^^ expected Str, found List[Str]
+  
+FAIL core/tests/test-util-linux-io-boundaries.xsh
+  termination exit 0 != exit 2
+  stderr differs:
+  --- reference
+  --- candidate
+  err[check.type-mismatch]: type mismatch
+    <cwd>/core/tests/support/util_linux.xsh:255:29
+      assert reference.args in [["--version"], ["-V"]] and reference.args == candidate.args
+                                ^^^^^^^^^^^^^ expected Str, found List[Str]
+  
+  err[check.type-mismatch]: type mismatch
+    <cwd>/core/tests/support/util_linux.xsh:255:44
+      assert reference.args in [["--version"], ["-V"]] and reference.args == candidate.args
+                                               ^^^^^^ expected Str, found List[Str]
+  
+  err[check.type-mismatch]: type mismatch
+    <cwd>/core/tests/support/util_linux.xsh:255:10
+      assert reference.args in [["--version"], ["-V"]] and reference.args == candidate.args
+             ^^^^^^^^^^^^^^ expected Str, found List[Str]
+  
+FAIL core/tests/test-uu-cp-5.xsh
+  termination exit 0 != exit 2
+  stderr differs:
+  --- reference
+  --- candidate
+  err[check.pattern-type]: constructor patterns require a Result value
+    <cwd>/core/tests/test-uu-cp-5.xsh:638:38
+      if source.write("kept content") is Err(_) or destination.mkdir() is Err(_) {
+                                         ^^^^^^ constructor patterns require a Result value
+  
+  err[check.pattern-type]: constructor patterns require a Result value
+    <cwd>/core/tests/test-uu-cp-5.xsh:638:71
+      if source.write("kept content") is Err(_) or destination.mkdir() is Err(_) {
+                                                                          ^^^^^^ constructor patterns require a Result value
+  
+FAIL core/tests/test-uu-mkdir.xsh
+  termination exit 0 != exit 2
+  stderr differs:
+  --- reference
+  --- candidate
+  err[check.redundant-parens]: parentheses do not change how this expression parses
+    <cwd>/core/tests/test-uu-mkdir.xsh:450:23
+        let jobs = [spawn (uu.command(separate, "mkdir", ["-p", target.display()],
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ remove these parentheses
+  help: remove the parentheses -> uu.command(separate, "mkdir", ["-p", target.display()],
+        stdout: uu.at(separate, f"stdout-{worker}"), stderr: uu.at(separate, f"stderr-{worker}"), timeout: 30s)?
+  
+  err[check.redundant-parens]: parentheses do not change how this expression parses
+    <cwd>/core/tests/test-uu-mkdir.xsh:465:23
+        let jobs = [spawn (uu.command(separate, "mkdir", [target.display()],
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ remove these parentheses
+  help: remove the parentheses -> uu.command(separate, "mkdir", [target.display()],
+        stdout: uu.at(separate, f"stdout-{worker}"), stderr: uu.at(separate, f"stderr-{worker}"), timeout: 30s)?
+  
+FAIL docs/snippets/spec/04-cli-main.xsh
+  stderr differs:
+  --- reference
+  missing required argument dest
+  
+  Copy a build artifact.
+  
+  usage: 04-cli-main SRC DEST [OPTIONS]
+  
+  arguments:
+    SRC  Path
+    DEST  Path
+  
+  options:
+    --jobs JOBS  UInt, default: 4
+    --verbose  Bool, default: false
+    -h, --help  show this help
+  --- candidate
+  missing required argument src
+  
+  Copy a build artifact.
+  
+  usage: 04-cli-main SRC DEST [OPTIONS]
+  
+  arguments:
+    SRC  Path
+    DEST  Path
+  
+  options:
+    --jobs JOBS  UInt, default: 4
+    --verbose  Bool, default: false
+    -h, --help  show this help
+  
+FAIL docs/snippets/spec/15-comprehensions.xsh
+  termination exit 0 != exit 2
+  stderr differs:
+  --- reference
+  --- candidate
+  err[check.field-access]: field access requires a record-like value
+    15-comprehensions.xsh:6:50
+    let objects = [fp"{src}.o" for src in sources if src.ext == "c"]
+                                                     ^^^^^^^ field access requires a record-like value
+  
+FAIL docs/snippets/spec/35-spawn-wait.xsh
+  stderr differs:
+  --- reference
+  make: *** No rule to make target `test'.  Stop.
+  make: *** No rule to make target `all'.  Stop.
+  err: not-found: executable not found: "/srv/app/server"
+  executable: <xsh-bin>
+  at 35-spawn-wait.xsh:5:14-5:53
+  --- candidate
+  make: *** No rule to make target `all'.  Stop.
+  make: *** No rule to make target `test'.  Stop.
+  err: not-found: executable not found: "/srv/app/server"
+  executable: <xsh-bin>
+  at 35-spawn-wait.xsh:5:14-5:53
+  
+FAIL docs/snippets/spec/49-path-string-literals.xsh
+  termination exit 0 != exit 2
+  stderr differs:
+  --- reference
+  --- candidate
+  err[check.type-mismatch]: type mismatch
+    49-path-string-literals.xsh:11:18
+      let repeated = "/etc/hosts" in seen
+                     ^^^^^^^^^^^^ expected Path, found Str
+  
+  err[check.type-mismatch]: type mismatch
+    49-path-string-literals.xsh:13:5
+        "hosts" | "resolv.conf" => "network",
+        ^^^^^^^ expected RelPath, found Str
+  
+  err[check.type-mismatch]: type mismatch
+    49-path-string-literals.xsh:13:15
+        "hosts" | "resolv.conf" => "network",
+                  ^^^^^^^^^^^^^ expected RelPath, found Str
+  
+FAIL docs/snippets/spec/67-as-conversion.xsh
+  termination exit 0 != exit 70
+  stdout differs:
+  --- reference
+  localhost 8080 1.5 3 -12
+  --- candidate
+  
+  stderr differs:
+  --- reference
+  --- candidate
+  error: indexed program failed verification: function 1, instruction 10: bad result success
+  err: zxsh internal error: the indexed program failed verification
+  
+FAIL docs/snippets/spec/rejected/23-tempdir-path.xsh
+  termination exit 2 != exit 0
+  stdout differs:
+  --- reference
+  --- candidate
+  /tmp/stage
+  
+  stderr differs:
+  --- reference
+  err[check.type-mismatch]: type mismatch
+    23-tempdir-path.xsh:4:20
+    tempdir scratch at stage { # error: check.type-mismatch
+                       ^^^^^ expected Path, found Str
+  --- candidate
+  
+FAIL docs/snippets/tour/13-ip-addresses.xsh
+  stderr differs:
+  --- reference
+  err: not-found: executable not found: "ip"
+  executable: <xsh-bin>
+  at 13-ip-addresses.xsh:6:25-6:50
+  --- candidate
+  err: not-found: executable not found: "ip"
+  executable: <xsh-bin>
+  at 13-ip-addresses.xsh:6:25-6:49
+  
+FAIL docs/snippets/tour/21-defer.xsh
+  termination exit 0 != exit 2
+  stdout differs:
+  --- reference
+  rotating
+  removed staging
+  released lock
+  rotate failed
+  left behind: 0
+  --- candidate
+  
+  stderr differs:
+  --- reference
+  --- candidate
+  err[check.pattern-type]: constructor patterns require a Result value
+    21-defer.xsh:23:5
+        Ok(_) => print "rotated"
+        ^^^^^ constructor patterns require a Result value
+  
+  err[check.pattern-type]: constructor patterns require a Result value
+    21-defer.xsh:24:5
+        Err(_) => print "rotate failed"
+        ^^^^^^ constructor patterns require a Result value
+  
+FAIL tests/fixtures/runtime/os/process-cancel-spawn-scope.xsh
+  termination exit 3 != signal 6
+  stderr differs:
+  --- reference
+  err[runtime.error]: list index
+    process-cancel-spawn-scope.xsh:1:17
+    let ready = fp"{args[0]}"
+                    ^^^^^^^
+  err: index-out-of-range: list index
+  executable: <xsh-bin>
+  at process-cancel-spawn-scope.xsh:1:17-1:24
+  --- candidate
+  thread 33861470 panic: reached unreachable code
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:5485:2333: 0x1045a6577 in exprValue (zxsh)
+                      .none, .cli_call, .pure_call, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .env_path_value, .env_typed_read, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .test_error_kind, .test_eq, .test_ne, .test_ok, .test_fail, .str_replace, .str_split, .str_fields, .str_wrap, .str_reverse, .str_count_words, .str_translate, .str_delete, .str_squeeze, .float_atan2, .float_format_number, .str_find, .regex_matches, .regex_captures, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_ints, .bytes_unpack_be, .bytes_from_text, .bytes_utf8, .process_command, .process_run, .process_exit_code, .status_ok, .status_exited, .status_signaled, .status_exited_with, .bytes_concat, .set_from, .set_empty, .set_add, .set_remove, .set_to_list, .time_now, .time_millis, .time_sleep, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .map_get, .map_set, .map_remove, .map_push, .map_len, .map_keys, .map_values, .nonempty_first, .nonempty_last, .record_get, .json_get, .json_encode, .json_decode, .json_edit, .error_fail, .test_skip_result, .list_len, .list_join, .list_push, .list_extend, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_touch_from, .path_stream_lines, .path_stream_bytes, .path_parent, .path_normalize, .path_name, .path_basename, .path_write, .path_write_atomic, .path_mkdir, .host_call, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .result_context, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction, .int_float, .float_pow, .process_shell_code, .float_ceil, .str_parse_float, .process_handle_pid, .process_handle_cancel, .process_kill, .process_kill_group, .process_current_pid, .process_signal, .process_wait_timeout, .process_wait_any, .process_wait_ready, .process_list => unreachable,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:3676:80: 0x10456261f in expr (zxsh)
+          if (!self.facts.result_conditions.contains(e.id)) return self.exprValue(e);
+                                                                                 ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:7014:36: 0x1045ebd93 in statementExpr (zxsh)
+          const value = try self.expr(e);
+                                     ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:2719:48: 0x1045bb7d3 in stmt (zxsh)
+              .expr => |e| try self.statementExpr(e),
+                                                 ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:443:26: 0x10468e237 in lowerEntry (zxsh)
+              try self.stmt(s);
+                           ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:37:21: 0x10455be0f in lower (zxsh)
+      try l.lowerEntry(top.items, if (entry.len != 0) entry[0] else null);
+                      ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/zxsh.zig:212:32: 0x1044e4dc7 in prepareLoaded (zxsh)
+      const lowered = lower.lower(arena, source, modules, loaded.order, &facts, &diags, purpose == .module) catch |err| switch (err) {
+                                 ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/zxsh.zig:92:61: 0x104b69c03 in prepareScript (zxsh)
+          .loaded => |loaded| .{ .prepared = try prepareLoaded(arena, loaded, purpose) },
+                                                              ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/zxsh.zig:284:64: 0x104b672a3 in prepareEntry (zxsh)
+      if (!selected_cli and !help_requested) return prepareScript(arena, options.io, options.env, options.path, text, .run);
+                                                                 ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/zxsh.zig:321:34: 0x10380ab43 in runScript (zxsh)
+      const prepared = prepareEntry(options, text) catch |err| switch (err) {
+                                   ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/main.zig:90:26: 0x10380da7b in run (zxsh)
+      return zxsh.runScript(.{
+                           ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/cli_main.zig:21:17: 0x10380685f in run__func_848 (zxsh)
+      return entry(init.args, &env, gpa);
+                  ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/main.zig:30:39: 0x10380694f in main (zxsh)
+      return @import("cli_main.zig").run(init, run);
+                                        ^
+  /Users/josh/repos/big-pile-of-zig/.work/toolchain/darwin-arm64-de95c09fc7219f07bd263d99cd4090c29b95c9f141dede6426989949e6a9618d/lib/zig/std/start.zig:789:88: 0x103806c37 in callMain (zxsh)
+      if (fn_info.param_types[0].? == std.process.Init.Minimal) return wrapMain(root.main(.{
+                                                                                         ^
+  ???:?:?: 0x18d3bcd7b in start (/usr/lib/dyld)
+  
+FAIL tests/fixtures/runtime/os/process-nested-handles.xsh
+  termination exit 3 != signal 6
+  stderr differs:
+  --- reference
+  err[runtime.error]: list index
+    process-nested-handles.xsh:1:18
+    let ready1 = fp"{args[0]}"
+                     ^^^^^^^
+  err: index-out-of-range: list index
+  executable: <xsh-bin>
+  at process-nested-handles.xsh:1:18-1:25
+  --- candidate
+  thread 33861767 panic: reached unreachable code
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:5485:2333: 0x103a4e577 in exprValue (zxsh)
+                      .none, .cli_call, .pure_call, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .env_path_value, .env_typed_read, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .test_error_kind, .test_eq, .test_ne, .test_ok, .test_fail, .str_replace, .str_split, .str_fields, .str_wrap, .str_reverse, .str_count_words, .str_translate, .str_delete, .str_squeeze, .float_atan2, .float_format_number, .str_find, .regex_matches, .regex_captures, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_ints, .bytes_unpack_be, .bytes_from_text, .bytes_utf8, .process_command, .process_run, .process_exit_code, .status_ok, .status_exited, .status_signaled, .status_exited_with, .bytes_concat, .set_from, .set_empty, .set_add, .set_remove, .set_to_list, .time_now, .time_millis, .time_sleep, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .map_get, .map_set, .map_remove, .map_push, .map_len, .map_keys, .map_values, .nonempty_first, .nonempty_last, .record_get, .json_get, .json_encode, .json_decode, .json_edit, .error_fail, .test_skip_result, .list_len, .list_join, .list_push, .list_extend, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_touch_from, .path_stream_lines, .path_stream_bytes, .path_parent, .path_normalize, .path_name, .path_basename, .path_write, .path_write_atomic, .path_mkdir, .host_call, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .result_context, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction, .int_float, .float_pow, .process_shell_code, .float_ceil, .str_parse_float, .process_handle_pid, .process_handle_cancel, .process_kill, .process_kill_group, .process_current_pid, .process_signal, .process_wait_timeout, .process_wait_any, .process_wait_ready, .process_list => unreachable,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:3676:80: 0x103a0a61f in expr (zxsh)
+          if (!self.facts.result_conditions.contains(e.id)) return self.exprValue(e);
+                                                                                 ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:7014:36: 0x103a93d93 in statementExpr (zxsh)
+          const value = try self.expr(e);
+                                     ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:2719:48: 0x103a637d3 in stmt (zxsh)
+              .expr => |e| try self.statementExpr(e),
+                                                 ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:2666:26: 0x103a94cd3 in blockWithLabel (zxsh)
+              try self.stmt(s);
+                           ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:2658:35: 0x103ac6aab in block (zxsh)
+          return self.blockWithLabel(b, ir.none);
+                                    ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:2923:31: 0x103a6fa9b in stmt (zxsh)
+                  try self.block(w.body);
+                                ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:909:26: 0x103b3248f in lowerFunc (zxsh)
+              try self.stmt(s);
+                           ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:38:60: 0x103a04007 in lower (zxsh)
+      for (facts.instances.items) |*instance| try l.lowerFunc(facts.funcs[instance.func], instance);
+                                                             ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/zxsh.zig:212:32: 0x10398cdc7 in prepareLoaded (zxsh)
+      const lowered = lower.lower(arena, source, modules, loaded.order, &facts, &diags, purpose == .module) catch |err| switch (err) {
+                                 ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/zxsh.zig:92:61: 0x104011c03 in prepareScript (zxsh)
+          .loaded => |loaded| .{ .prepared = try prepareLoaded(arena, loaded, purpose) },
+                                                              ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/zxsh.zig:284:64: 0x10400f2a3 in prepareEntry (zxsh)
+      if (!selected_cli and !help_requested) return prepareScript(arena, options.io, options.env, options.path, text, .run);
+                                                                 ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/zxsh.zig:321:34: 0x102cb2b43 in runScript (zxsh)
+      const prepared = prepareEntry(options, text) catch |err| switch (err) {
+                                   ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/main.zig:90:26: 0x102cb5a7b in run (zxsh)
+      return zxsh.runScript(.{
+                           ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/cli_main.zig:21:17: 0x102cae85f in run__func_848 (zxsh)
+      return entry(init.args, &env, gpa);
+                  ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/main.zig:30:39: 0x102cae94f in main (zxsh)
+      return @import("cli_main.zig").run(init, run);
+                                        ^
+  /Users/josh/repos/big-pile-of-zig/.work/toolchain/darwin-arm64-de95c09fc7219f07bd263d99cd4090c29b95c9f141dede6426989949e6a9618d/lib/zig/std/start.zig:789:88: 0x102caec37 in callMain (zxsh)
+      if (fn_info.param_types[0].? == std.process.Init.Minimal) return wrapMain(root.main(.{
+                                                                                         ^
+  ???:?:?: 0x18d3bcd7b in start (/usr/lib/dyld)
+  
+FAIL tests/fixtures/runtime/os/trace-spawn-cancel.xsh
+  termination exit 3 != signal 6
+  stderr differs:
+  --- reference
+  err[runtime.error]: list index
+    trace-spawn-cancel.xsh:1:18
+    let helper = fp"{args[0]}"
+                     ^^^^^^^
+  err: index-out-of-range: list index
+  executable: <xsh-bin>
+  at trace-spawn-cancel.xsh:1:18-1:25
+  --- candidate
+  thread 33862292 panic: reached unreachable code
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:5485:2333: 0x1038ee577 in exprValue (zxsh)
+                      .none, .cli_call, .pure_call, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .env_path_value, .env_typed_read, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .test_error_kind, .test_eq, .test_ne, .test_ok, .test_fail, .str_replace, .str_split, .str_fields, .str_wrap, .str_reverse, .str_count_words, .str_translate, .str_delete, .str_squeeze, .float_atan2, .float_format_number, .str_find, .regex_matches, .regex_captures, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_ints, .bytes_unpack_be, .bytes_from_text, .bytes_utf8, .process_command, .process_run, .process_exit_code, .status_ok, .status_exited, .status_signaled, .status_exited_with, .bytes_concat, .set_from, .set_empty, .set_add, .set_remove, .set_to_list, .time_now, .time_millis, .time_sleep, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .map_get, .map_set, .map_remove, .map_push, .map_len, .map_keys, .map_values, .nonempty_first, .nonempty_last, .record_get, .json_get, .json_encode, .json_decode, .json_edit, .error_fail, .test_skip_result, .list_len, .list_join, .list_push, .list_extend, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_touch_from, .path_stream_lines, .path_stream_bytes, .path_parent, .path_normalize, .path_name, .path_basename, .path_write, .path_write_atomic, .path_mkdir, .host_call, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .result_context, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction, .int_float, .float_pow, .process_shell_code, .float_ceil, .str_parse_float, .process_handle_pid, .process_handle_cancel, .process_kill, .process_kill_group, .process_current_pid, .process_signal, .process_wait_timeout, .process_wait_any, .process_wait_ready, .process_list => unreachable,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:3676:80: 0x1038aa61f in expr (zxsh)
+          if (!self.facts.result_conditions.contains(e.id)) return self.exprValue(e);
+                                                                                 ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:7014:36: 0x103933d93 in statementExpr (zxsh)
+          const value = try self.expr(e);
+                                     ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:2719:48: 0x1039037d3 in stmt (zxsh)
+              .expr => |e| try self.statementExpr(e),
+                                                 ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:2666:26: 0x103934cd3 in blockWithLabel (zxsh)
+              try self.stmt(s);
+                           ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:2658:35: 0x103966aab in block (zxsh)
+          return self.blockWithLabel(b, ir.none);
+                                    ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:2923:31: 0x10390fa9b in stmt (zxsh)
+                  try self.block(w.body);
+                                ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:443:26: 0x1039d6237 in lowerEntry (zxsh)
+              try self.stmt(s);
+                           ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/lower.zig:37:21: 0x1038a3e0f in lower (zxsh)
+      try l.lowerEntry(top.items, if (entry.len != 0) entry[0] else null);
+                      ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/zxsh.zig:212:32: 0x10382cdc7 in prepareLoaded (zxsh)
+      const lowered = lower.lower(arena, source, modules, loaded.order, &facts, &diags, purpose == .module) catch |err| switch (err) {
+                                 ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/zxsh.zig:92:61: 0x103eb1c03 in prepareScript (zxsh)
+          .loaded => |loaded| .{ .prepared = try prepareLoaded(arena, loaded, purpose) },
+                                                              ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/zxsh.zig:284:64: 0x103eaf2a3 in prepareEntry (zxsh)
+      if (!selected_cli and !help_requested) return prepareScript(arena, options.io, options.env, options.path, text, .run);
+                                                                 ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/zxsh.zig:321:34: 0x102b52b43 in runScript (zxsh)
+      const prepared = prepareEntry(options, text) catch |err| switch (err) {
+                                   ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/main.zig:90:26: 0x102b55a7b in run (zxsh)
+      return zxsh.runScript(.{
+                           ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/cli_main.zig:21:17: 0x102b4e85f in run__func_848 (zxsh)
+      return entry(init.args, &env, gpa);
+                  ^
+  /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/main.zig:30:39: 0x102b4e94f in main (zxsh)
+      return @import("cli_main.zig").run(init, run);
+                                        ^
+  /Users/josh/repos/big-pile-of-zig/.work/toolchain/darwin-arm64-de95c09fc7219f07bd263d99cd4090c29b95c9f141dede6426989949e6a9618d/lib/zig/std/start.zig:789:88: 0x102b4ec37 in callMain (zxsh)
+      if (fn_info.param_types[0].? == std.process.Init.Minimal) return wrapMain(root.main(.{
+                                                                                         ^
+  ???:?:?: 0x18d3bcd7b in start (/usr/lib/dyld)
+  
+zxsh-parity: sweep of 1569 XSH files at 2c92eebef38921a7177569b86d12e3c5a4bd7936: 299 executed and matched, 86 rejected as the reference rejects them, 678 native test files matched as scripts (no test body runs), 480 refused as unsupported, 20 divergent, 0 invalid, 6 unmeasured
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261206T185614Z-sweep-84333.json

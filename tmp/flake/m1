@@ -1,0 +1,11 @@
+test(zxsh): assert only timing-independent relays in stream-hook
+
+The case recorded whether the stream's child received TERM before or
+after the hook wrote hook-ready. A TERM after the hook depends on load:
+in 400 parity-runner runs against 40 CPU hogs, the pinned Rust reference
+left relayed-after in 39 and its sh printed a "Killed: 9" job report in 4
+more, while zxsh never did. The trap now records only a TERM that arrives
+before the hook, and sh's job reports go to /dev/null; the same loaded
+loop matched 400 of 400.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

@@ -1,0 +1,31 @@
+test
++- run test 448 pass, 1 fail (449 total)
+error: 'tests.test.inferred pure nominal failures join plain completions' failed:
+       /Users/josh/repos/big-pile-of-zig/apps/zxsh/src/tests.zig:9874:21: 0x1011fb36f in test.inferred pure nominal failures join plain completions (test)
+               .program => return error.TestUnexpectedResult,
+                           ^
+failed command: ./.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f/o/2548b9c9177d23f8bd327f7e02ffb754/test --cache-dir=./.zig-cache/3c8a122ab5b2e028519f2add88b060136036f28b5b2701fca8df66b51d2b212f --seed=0x888cd124 --listen=-
+
+Build Summary: 8/10 steps succeeded (1 failed); 448/449 tests passed (1 failed)
+test transitive failure
++- run test 448 pass, 1 fail (449 total)
+   +- compile test debug native success 1m MaxRSS:1G
+      +- WriteFile sqlite3.h cached
+      +- compile lib sqlite3 debug native cached 158ms MaxRSS:21M
+      +- compile lib sqlite3 debug native (reused)
+      +- options success
+      |  +- compile exe zxsht debug native cached 52s MaxRSS:22M
+      |  |  +- WriteFile sqlite3.h (reused)
+      |  |  +- compile lib sqlite3 debug native (reused)
+      |  |  +- compile lib sqlite3 debug native (reused)
+      |  |  +- options cached
+      |  |  +- options cached
+      |  +- compile exe zxsh debug native cached 51s MaxRSS:22M
+      |     +- WriteFile sqlite3.h (reused)
+      |     +- compile lib sqlite3 debug native (reused)
+      |     +- compile lib sqlite3 debug native (reused)
+      |     +- options (reused)
+      |     +- options (reused)
+      +- options (reused)
+      +- options (reused)
+

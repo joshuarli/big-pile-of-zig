@@ -1,0 +1,176 @@
+tests/xsh/guarded-requirements.xsh::guarded_requirement_imports ... FAILED
+err: AssertionError.Failed: assertion failed: output.status == 0: err[check.ignored-result]: ignored `Str` value
+  /tmp/xsh-test-89678-1796419106912773000-0-guarded_requirement_imports/guarded-requirement-modules-1/guarded_preload.xsh:5:22
+    if value == null { "absent" } else {
+                       ^^^^^^^^ bind it, return it, or discard it with `let _ = ...`
+help: discard with `let _ =` -> let _ = 
+
+err[zxsh.unsupported]: this `env` overlay is not supported by zxsh yet
+  /tmp/xsh-test-89678-1796419106912773000-0-guarded_requirement_imports/guarded-requirement-modules-1/guarded_preload.xsh:6:9
+      env ({XSH_GUARDED_REQUIREMENT_TEST: value}) { env.get("XSH_GUARDED_REQUIREMENT_TEST")? }?
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.missing-return]: function can fall through without returning its declared type
+  /tmp/xsh-test-89678-1796419106912773000-0-guarded_requirement_imports/guarded-requirement-modules-1/guarded_preload.xsh:4:75
+  export proc typed_preload(value: Str?) [env, error] -> Result[Str, Error] {
+                                                                            ^ function can fall through without returning its declared type
+
+err[check.ignored-result]: ignored `Str` value
+  /tmp/xsh-test-89678-1796419106912773000-0-guarded_requirement_imports/guarded-requirement-modules-1/guarded_preload.xsh:12:22
+    if value == null { "absent" } else {
+                       ^^^^^^^^ bind it, return it, or discard it with `let _ = ...`
+help: discard with `let _ =` -> let _ = 
+
+err[zxsh.unsupported]: this `env` overlay is not supported by zxsh yet
+  /tmp/xsh-test-89678-1796419106912773000-0-guarded_requirement_imports/guarded-requirement-modules-1/guarded_preload.xsh:13:9
+      env ({XSH_GUARDED_REQUIREMENT_TEST: value}) { env.get("XSH_GUARDED_REQUIREMENT_TEST")? }?
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.missing-return]: function can fall through without returning its declared type
+  /tmp/xsh-test-89678-1796419106912773000-0-guarded_requirement_imports/guarded-requirement-modules-1/guarded_preload.xsh:11:63
+  export proc preload(value) [env, error] -> Result[Str, Error] {
+                                                                ^ function can fall through without returning its declared type
+
+left: 2
+right: 0
+executable: /Users/josh/repos/big-pile-of-zig/apps/zxsh/zig-out/bin/zxsht
+at /Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/tests/xsh/guarded-requirements.xsh:12:12-12:30
+tests/xsh/guarded-requirements.xsh::guarded_requirements_without_payload_consumption ... ok
+tests/xsh/guarded-requirements.xsh::guarded_callback_effects_and_absence ... FAILED
+err[zxsh.unsupported]: a callback parameter used as data is not supported by zxsh yet
+  /tmp/xsh-test-89678-1796419106912773000-2-guarded_callback_effects_and_absence/script.xsh-1:20:31
+    if action != null { let _ = action(value)? }
+                                ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a callback parameter used as data is not supported by zxsh yet
+  /tmp/xsh-test-89678-1796419106912773000-2-guarded_callback_effects_and_absence/script.xsh-1:25:31
+    if action != null { let _ = action(value)? }
+                                ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an argument whose callable target is not statically known is not supported by zxsh yet
+  /tmp/xsh-test-89678-1796419106912773000-2-guarded_callback_effects_and_absence/script.xsh-1:30:3
+    guarded_inferred_callback(null, 0)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an argument whose callable target is not statically known is not supported by zxsh yet
+  /tmp/xsh-test-89678-1796419106912773000-2-guarded_callback_effects_and_absence/script.xsh-1:40:11
+    let _ = guarded_fixed_callback(action, guarded_argument(1)?)?
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an argument whose callable target is not statically known is not supported by zxsh yet
+  /tmp/xsh-test-89678-1796419106912773000-2-guarded_callback_effects_and_absence/script.xsh-1:41:11
+    let _ = guarded_fixed_callback(present, guarded_argument(2)?)?
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an argument whose callable target is not statically known is not supported by zxsh yet
+  /tmp/xsh-test-89678-1796419106912773000-2-guarded_callback_effects_and_absence/script.xsh-1:42:11
+    let _ = guarded_fixed_callback(missing, guarded_argument(3)?)?
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an argument whose callable target is not statically known is not supported by zxsh yet
+  /tmp/xsh-test-89678-1796419106912773000-2-guarded_callback_effects_and_absence/script.xsh-1:43:11
+    let _ = guarded_fixed_callback(null, guarded_argument(4)?)?
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an argument whose callable target is not statically known is not supported by zxsh yet
+  /tmp/xsh-test-89678-1796419106912773000-2-guarded_callback_effects_and_absence/script.xsh-1:44:11
+    let _ = guarded_inferred_callback(action, guarded_argument(5)?)?
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an argument whose callable target is not statically known is not supported by zxsh yet
+  /tmp/xsh-test-89678-1796419106912773000-2-guarded_callback_effects_and_absence/script.xsh-1:45:11
+    let _ = guarded_inferred_callback(present, guarded_argument(6)?)?
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an argument whose callable target is not statically known is not supported by zxsh yet
+  /tmp/xsh-test-89678-1796419106912773000-2-guarded_callback_effects_and_absence/script.xsh-1:46:11
+    let _ = guarded_inferred_callback(missing, guarded_argument(7)?)?
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an argument whose callable target is not statically known is not supported by zxsh yet
+  /tmp/xsh-test-89678-1796419106912773000-2-guarded_callback_effects_and_absence/script.xsh-1:47:11
+    let _ = guarded_inferred_callback(null, guarded_argument(8)?)?
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+tests/xsh/guarded-requirements.xsh::guarded_callback_effect_imports ... FAILED
+err: AssertionError.Failed: assertion failed: output.status == 0: err[zxsh.unsupported]: a callback parameter used as data is not supported by zxsh yet
+  /tmp/xsh-test-89678-1796419106912773000-3-guarded_callback_effect_imports/guarded-callback-modules-1/guarded_callbacks.xsh:5:31
+    if action != null { let _ = action(value)? }
+                                ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a callback parameter used as data is not supported by zxsh yet
+  /tmp/xsh-test-89678-1796419106912773000-3-guarded_callback_effect_imports/guarded-callback-modules-1/guarded_callbacks.xsh:11:31
+    if action != null { let _ = action(value)? }
+                                ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an argument whose callable target is not statically known is not supported by zxsh yet
+  /tmp/xsh-test-89678-1796419106912773000-3-guarded_callback_effect_imports/guarded-callback-modules-1/guarded_callbacks.xsh:22:3
+    relay(null, 0)
+    ^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a callback parameter used as data is not supported by zxsh yet
+  /tmp/xsh-test-89678-1796419106912773000-3-guarded_callback_effect_imports/script.xsh-2:21:31
+    if action != null { let _ = action(value)? }
+                                ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a callback parameter used as data is not supported by zxsh yet
+  /tmp/xsh-test-89678-1796419106912773000-3-guarded_callback_effect_imports/script.xsh-2:26:31
+    if action != null { let _ = action(value)? }
+                                ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an argument whose callable target is not statically known is not supported by zxsh yet
+  /tmp/xsh-test-89678-1796419106912773000-3-guarded_callback_effect_imports/script.xsh-2:31:3
+    guarded_inferred_callback(null, 0)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an argument whose callable target is not statically known is not supported by zxsh yet
+  /tmp/xsh-test-89678-1796419106912773000-3-guarded_callback_effect_imports/script.xsh-2:41:11
+    let _ = guarded_callbacks.fixed(action, guarded_argument(1)?)?
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an argument whose callable target is not statically known is not supported by zxsh yet
+  /tmp/xsh-test-89678-1796419106912773000-3-guarded_callback_effect_imports/script.xsh-2:42:11
+    let _ = guarded_callbacks.fixed(present, guarded_argument(2)?)?
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an argument whose callable target is not statically known is not supported by zxsh yet
+  /tmp/xsh-test-89678-1796419106912773000-3-guarded_callback_effect_imports/script.xsh-2:43:11
+    let _ = guarded_callbacks.fixed(missing, guarded_argument(3)?)?
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an argument whose callable target is not statically known is not supported by zxsh yet
+  /tmp/xsh-test-89678-1796419106912773000-3-guarded_callback_effect_imports/script.xsh-2:44:11
+    let _ = guarded_callbacks.fixed(null, guarded_argument(4)?)?
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an argument whose callable target is not statically known is not supported by zxsh yet
+  /tmp/xsh-test-89678-1796419106912773000-3-guarded_callback_effect_imports/script.xsh-2:45:11
+    let _ = guarded_callbacks.relay(action, guarded_argument(5)?)?
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an argument whose callable target is not statically known is not supported by zxsh yet
+  /tmp/xsh-test-89678-1796419106912773000-3-guarded_callback_effect_imports/script.xsh-2:46:11
+    let _ = guarded_callbacks.relay(present, guarded_argument(6)?)?
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an argument whose callable target is not statically known is not supported by zxsh yet
+  /tmp/xsh-test-89678-1796419106912773000-3-guarded_callback_effect_imports/script.xsh-2:47:11
+    let _ = guarded_callbacks.relay(missing, guarded_argument(7)?)?
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an argument whose callable target is not statically known is not supported by zxsh yet
+  /tmp/xsh-test-89678-1796419106912773000-3-guarded_callback_effect_imports/script.xsh-2:48:11
+    let _ = guarded_callbacks.relay(null, guarded_argument(8)?)?
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.effect-violation]: effect `error` required by `relay` is not in caller's declared effects
+  /tmp/xsh-test-89678-1796419106912773000-3-guarded_callback_effect_imports/guarded-callback-modules-1/guarded_callbacks.xsh:22:3
+    relay(null, 0)
+    ^^^^^^^^^^^^^^ effect `error` required by `relay` is not in caller's declared effects
+note: call chain: absent -> relay -> invoke
+
+left: 2
+right: 0
+executable: /Users/josh/repos/big-pile-of-zig/apps/zxsh/zig-out/bin/zxsht
+at /Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/tests/xsh/guarded-requirements.xsh:35:10-35:28
+tests/xsh/guarded-requirements.xsh::guarded_inferred_declaration_effects ... ok
+test result: FAILED. 2 passed; 3 failed; 0 skipped

@@ -1,0 +1,68 @@
+BPOZ-289 lane report (branch campaign/bpoz-289, base 745fa1b0, worktree .work/wt/bpoz-289)
+
+COMMITS (all pushed; origin/campaign/bpoz-289 = c87c6bb06df5ae25b9aff7a0c8227d7189a77b20)
+  fb0ed6fe feat(zxsh): validate Map, Set and NonEmpty schema arguments of require
+  73ece82f feat(zxsh): iterate a fallible stream a module method returns
+  09fa4bb0 feat(zxsh): join a list whose item type is still inferred
+  8818ec25 feat(zxsh): append to an element of a list with an inferred item type
+  75f901cc feat(zxsh): infer a nullable local and a typed store from later uses
+  df9b3ce6 feat(zxsh): infer a list's item type from a membership test
+  c87c6bb0 fix(zxsh): construct AssertionError values and let a match arm exit
+  Every body ends "Refs BPOZ-289" (the ticket is not fully met).
+
+PROOF (cwd = worktree, ZIG_LOCAL_CACHE_DIR=/Users/josh/repos/big-pile-of-zig/.zig-cache)
+  cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-289-build -> exit 0
+  cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-289-build --summary all -> exit 0
+    "Build Summary: 17/17 steps succeeded; 536/536 tests passed"
+  ./zig build check lint -> exit 0, "check: static gate passed"
+  Paired cases, all ok with exact diagnostics:
+    python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-289-build/bin/zxsh --diagnostics exact --case local/bpoz289-<name>
+    33 case files under apps/zxsh/parity/cases/bpoz289/, each with a selection.tsv row. Every case matched Rust ("1 of 1 case(s) matched; 0 differ").
+  Regression guard (tests/xsh, native-only):
+    python3 -I scripts/zxsh-parity.py --native /Users/josh/repos/big-pile-of-zig/.work/bpoz-289-base/bin/zxsht --native-only tests/xsh -> exit 1 (expected for a partial run)
+    python3 -I scripts/zxsh-parity.py --native .work/bpoz-289-build/bin/zxsht --native-only tests/xsh -> exit 1
+    Both runs: files 476, tests 5210, passed 2044, skipped 32, unsupported 3134, differ 0, rejected 0, spurious 0.
+    The per-test verdict diff between the two receipts has 0 lines, so no verdict changed.
+  Sweep (coordinator rule): python3 -I scripts/zxsh-parity.py --sweep --candidate <zxsh>
+    base (.work/bpoz-289-base/bin/zxsh): 19 divergent (FAIL), 299 executed and matched, 497 refused
+    final (c87c6bb0): 20 divergent (FAIL), 298 executed and matched, 494 refused, 665 native test files matched as scripts
+    The FAIL list differs from the base only by docs/snippets/spec/35-spawn-wait.xsh. That is a stderr race between two concurrent `make` children: repeated runs of the Rust xsh, the base zxsh and the final zxsh all interleave the two lines differently from run to run. My change does not cause it.
+    An intermediate sweep (at df9b3ce6) also flagged core/tests/test-sed.xsh: lifting the join refusal exposed two existing false check errors. c87c6bb0 fixes both: AssertionError.Failed(...) as a constructor, and a Result match arm block that ends in exit. test-sed is no longer divergent.
+  Consumer native runs (python3 -I scripts/zxsh-parity.py --native <zxsht> --native-only core/tests/<file>.xsh), base -> final:
+  test-mktemp base: 10 tests in 1 files: 0 passed as recorded, 0 skipped as recorded, 10 unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+  test-mktemp new: 10 tests in 1 files: 0 passed as recorded, 5 skipped as recorded, 5 unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+  test-bb-tsort base: 20 tests in 1 files: 0 passed as recorded, 0 skipped as recorded, 20 unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+  test-bb-tsort new: 20 tests in 1 files: 20 passed as recorded, 0 skipped as recorded, 0 unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+  test-tsort base: 5 tests in 1 files: 0 passed as recorded, 1 skipped as recorded, 4 unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+  test-tsort new: 5 tests in 1 files: 4 passed as recorded, 1 skipped as recorded, 0 unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+  test-bb-grep base: 44 tests in 1 files: 0 passed as recorded, 0 skipped as recorded, 44 unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+  test-bb-grep new: 44 tests in 1 files: 44 passed as recorded, 0 skipped as recorded, 0 unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+  test-egrep base: 1 tests in 1 files: 0 passed as recorded, 0 skipped as recorded, 1 unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+  test-egrep new: 1 tests in 1 files: 1 passed as recorded, 0 skipped as recorded, 0 unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+  test-fgrep base: 1 tests in 1 files: 0 passed as recorded, 0 skipped as recorded, 1 unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+  test-fgrep new: 1 tests in 1 files: 1 passed as recorded, 0 skipped as recorded, 0 unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+  test-shuf base: 7 tests in 1 files: 0 passed as recorded, 1 skipped as recorded, 6 unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+  test-shuf new: 7 tests in 1 files: 6 passed as recorded, 1 skipped as recorded, 0 unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+  test-sed base: 50 tests in 1 files: 0 passed as recorded, 0 skipped as recorded, 50 unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+  test-sed new: 50 tests in 1 files: 45 passed as recorded, 1 skipped as recorded, 0 unsupported, 4 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+  test-sed: Rust xsht fails the same 4 tests on this host. The fixtures under core/tests/data/sed/fixtures are mode 600 in this checkout, while the recorded macOS outcomes expect 644. zxsh's output matches Rust's on this host. This is a host artifact, not a zxsh divergence.
+
+LEFT OPEN (file, label, owner)
+  core/mktemp.xsh (test-mktemp, 5 unsupported): env.path (owner unassigned). Also the join of Unit and Result[Unit, Error]: Rust types a call to a proc with no declared return as Result[Unit, Error], and zxsh types it as Unit (BPOZ-289, not done).
+  "assignment whose target type could not be checked" (20 files): this is a cascade from parse-phase refusals: match arms, if-let and list/record patterns, validated types and FsRoot methods (BPOZ-288); parse.expected-token keyword field labels in patterns; and parse.module-load.
+  sys_pci, sys_block, sys_mount, monitor_sources, icmp: var-store and local-inference refusals that cascade from FsRoot root.children and filesystem_stats (BPOZ-288) and bytes.unpack_le (bytes lane).
+  dynamic-module-imports, system-report-collect: dynamic module signatures (BPOZ-289). Child programs can only call scalar pure methods across the runtime calling convention.
+  typed-callable-verifier: an inferred rest parameter (BPOZ-289).
+  uu-yes: inferred mixed Result failure types (BPOZ-289).
+  uu-du-1: recursion with an inferred signature, plus a var store (BPOZ-289).
+  uu-tail-1: an inferred return type, plus false "expected Bytes or Path" mismatches (BPOZ-289).
+  53 core scripts: a value conditional with no completing branch (BPOZ-289).
+  require(Union[...]) and the require_stripped/require_exact generic schema arguments: still refused as "a generic schema argument" (BPOZ-289).
+  record-exactness: still unsupported.
+  `value += ch` on a nullable local: zxsh refuses it, while Rust reports check.operator-type (BPOZ-289).
+  Error variant type names: zxsh writes `E` and `AssertionError` where Rust writes `E.Failed` and `AssertionError.Failed` in diagnostics. This predates my work and applies to every error family.
+  The zxsh fs.tempdir cleanup reports "temporary root was moved or replaced" (fs lane).
+  A NUL path in a Set constant gets an extra type-mismatch.
+  Not done: a native run of the whole core/tests prefix. It ran past 18 minutes and I stopped it (only PIDs I started). Per-file runs of the touched consumers are above.
+
+ACCEPTANCE: not met

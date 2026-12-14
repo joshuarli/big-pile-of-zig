@@ -1,0 +1,49 @@
+Pushed `campaign/bpoz-195` at `24c8ea0c`. Causes 1, 2, 3, and 27 now match Rust XSH `2c92eebef`. All 27 authored cases matched with exact diagnostics, and all four assigned native tests passed.
+
+| Commit | Change |
+|---|---|
+| `89e89367` | Diagnose `//` and infix `div`, including Rust’s repeated diagnostic at a precedence boundary |
+| `00e7399a` | Check handler parameter arity, scope, and exterior headers |
+| `8c041193` | Report unchecked `List.get` and `Map.get` result boundaries |
+| `24c8ea0c` | Match Rust’s comment handling around guard headers |
+
+**Proof commands**
+
+```zsh
+export PATH="$HOME/.local/bin:$PATH" TMPDIR="$PWD/.work/tmp"
+export ZIG_LOCAL_CACHE_DIR=/Users/josh/repos/big-pile-of-zig/.zig-cache
+oracle=/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh
+
+(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-195-build)
+(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-195-build --summary all)
+./zig build check lint
+standards select --base e782212e
+git diff --check e782212e..HEAD
+
+case_args=()
+for file in apps/zxsh/parity/cases/bpoz195/*.xsh; do
+  case_args+=(--case "local/bpoz195-${file:t:r}")
+done
+python3 -I scripts/zxsh-parity.py --reference "$oracle" \
+  --candidate .work/bpoz-195-build/bin/zxsh --diagnostics exact $case_args
+python3 -I scripts/zxsh-parity.py --reference "$oracle" --self-test
+for file in block-parameters builtin-templates parser-diagnostics; do
+  python3 -I scripts/zxsh-parity.py --reference "$oracle" \
+    --native .work/bpoz-195-build/bin/zxsht --native-only "tests/xsh/$file.xsh"
+done
+git push -u origin campaign/bpoz-195
+```
+
+The build, app tests, check and lint, standards selection, diff check, paired cases, runner controls, and push all exited **0**. The decisive lines were `471/471 tests passed`, `check: static gate passed`, `27 of 27 case(s) matched; 0 differ, 0 invalid`, and `all 73 controls produced their expected verdicts`. I reviewed the selected `error-model` and `zig` standards directly. Both `xsht check` and `zxsht check` exited **2** on the two dynamic lookup witnesses and emitted the same two `check.dynamic-boundary` diagnostics.
+
+| Native file | Exit | Matched | Unsupported | Differed |
+|---|---:|---:|---:|---:|
+| `block-parameters.xsh` | 1 | 3 | 5 | 1 |
+| `builtin-templates.xsh` | 1 | 5 | 4 | 0 |
+| `parser-diagnostics.xsh` | 1 | 6 | 15 | 13 |
+
+Each native run found newly passing IDs for the integration ratchet and lost zero baseline IDs. The remaining `block-parameters.xsh` difference is cause 50, `parse.block-params` for empty pipes. The remaining `parser-diagnostics.xsh` differences are causes 24, 25, 28, 34, and 47 under BPOZ-196, causes 26, 29–33, and 48 under BPOZ-197, and cause 46 under BPOZ-202.
+
+The last commit uses `Refs BPOZ-195` because the ticket prose also names fold arity and empty pipes, causes 9 and 50. Full parity and ratchet regeneration remain with the integrator.
+
+ACCEPTANCE: met

@@ -1,0 +1,34 @@
+BPOZ-227 lane report (branch campaign/bpoz-227, base 703ab4eb, pushed to origin)
+
+Commits
+- 8773b81b fix(process): kill a cancelled group only while its leader runs (Refs BPOZ-227)
+- 4e820d11 fix(zxsh): remove a temporary root through its own descriptor (Closes BPOZ-227)
+
+What changed
+1. libs/process/src/status.zig cancelGroup: SIGTERM the group, wait up to the grace; SIGKILL the group only if the leader is still running then (and once more after reaping, as Rust's cancel_managed does). Matches Rust process.rs:3127-3150 and the Cancellation tick at process.rs:3285. Contract tests added in libs/process/src/tests.zig for both branches: "a group whose leader exits within the grace is not killed" (fails on the old code, checked) and "a group whose leader outlives the grace is killed".
+2. apps/zxsh/src/eval.zig process.run(plan) timeout: Rust (process.rs:1695-1700) SIGKILLs the group at once with no SIGTERM. zxsh used cancelGroup with a 1 s grace. It now uses killGroup. Without this, the cancelGroup fix would have regressed this path. It also fixes a divergence that was there before: the leader's TERM trap ran in zxsh (case plan-timeout-term).
+3. apps/zxsh/src/temp_root.zig (new) ports Rust TempRoot::remove_directory, named_parent, temporary_root_unlinked and empty_directory_tree (fs.rs:2171-2446). The name is unlinked only while it still refers to the opened directory. A moved or replaced root is left in place, and an already-unlinked root counts as removed. The tree is emptied through the descriptor, and sealed subdirectories get owner access (fchmod; on EACCES, fchmodat on macOS and O_PATH plus /proc on Linux). eval.zig uses it on release (best effort, as Rust's Drop does) and in close(). close() errors are now "could not remove temporary root: <reason>", with no path suffix, as in Rust.
+4. makeTemporaryDirectory creates with 0o777 before the umask, not 0o700. Rust gives both fs.tempdir() and the tempdir scope 0755 under the default umask (checked with ls -ld on both binaries). The moved-root cases observe this. No other ticket owns it.
+
+Paired cases (apps/zxsh/parity/cases/bpoz227/, 21 rows local/bpoz227-* in selection.tsv). Each was run against Rust 2c92eebef. Before the fix, these differed: parmap/within/plan-within/stream-within-leader-exits, plan-timeout-term, temproot-replaced/moved/sealed/close/close-replaced/close-moved/close-denied. These already matched and are kept as branch guards: the *-leader-holds cases, plan-timeout-leader-exits, temproot-symlink/unlinked/close-unlinked.
+Determinism: ready/go files. The descendant inherits SIG_IGN for TERM before the leader installs its exit trap, and waits for a go file that the script writes after the cancellation returns. The par-map sibling waits for the leader's ready file through an external sh, because zxsh rejects fs effects in a multi-worker par-map callback (see Open).
+
+Proof (final committed tree, rebuilt)
+- cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-227-build -> exit 0
+- python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-227-build/bin/zxsh --case local/bpoz227-<each of 21> -> exit 0, "zxsh-parity: 21 of 21 case(s) matched; 0 differ, 0 invalid"
+- Regression subset (146 selection rows matching tempdir|temproot|within|par-map|timeout|cancel|fs-root|grandchild|descendant) -> "146 of 146 case(s) matched; 0 differ, 0 invalid"
+- Review witnesses (worker-grandchild, n-within-grandchild, n-temproot-replaced, n-temproot-sealed, n-temproot-scope) with the reviewer's pair.py pointed at this build: identical stdout, stderr (apart from the path) and files for xsh and zxsh (true true / true true / true true / false + fs-chmod ENOENT / false)
+- ./zig build test-unit -Dmodule=process -> exit 0 (all 8 test binaries ALL TESTS PASSED). The new leader test fails on the pre-fix status.zig ("FAIL: a group whose leader exits within the grace is not killed").
+- cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-227-build --summary all -> exit 0, "Build Summary: 12/12 steps succeeded; 483/483 tests passed"
+- ./zig build check lint -> exit 0
+- cd apps/zxsh && ../../zig build -Dtarget=aarch64-linux-musl -> exit 0 (compiles the Linux-only branches of temp_root.zig, not run)
+- --native-only tests/xsh/{tempdir,par-map-stop,resource-ownership,within,with-resource,stdlib/fs,wait-until}.xsh -> 0 differ, 0 lost in every file (par-map-stop 9/9 and with-resource 19/20 pass as recorded; the rest are unsupported as before)
+
+Open / recorded
+- zxsh rejects fs effects (for example p"x".exists()) in a multi-worker par-map callback: "external effects or nested workers in a multi-worker par-map callback are not supported by zxsh yet". This predates the ticket and belongs to the par-map/worker work, not BPOZ-227. The cases work around it with an external sh.
+- Rust's time.sleep(10ms) polling loop takes about 70 ms per iteration at the target. The cases bound their wait loops at 40 x 25 ms so the kill branches finish quickly under both binaries.
+- The xsht test-deadline paths (eval.zig cancelGroup calls for the test clock and test-run-xsh) now follow the same leader rule. No paired case exists for them because they are only reachable from xsht.
+- The Linux O_PATH plus /proc chmod path is compiled but not executed (no Linux host in this lane).
+- passing.txt and frontier.tsv were not touched.
+
+ACCEPTANCE: met

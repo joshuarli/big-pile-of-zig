@@ -1,0 +1,100 @@
+err[zxsh.unsupported]: an inferred value in nullable storage is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:207:12
+      return previous when component == child_address
+             ^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:259:17
+    let listing = root.children(p"sys/bus/pci/devices")?
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:328:7
+        parent_target = parent_bridge_address(parent_source.target, address_text)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `in` on an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:470:12
+          if parent_address in function_index_by_address {
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an inferred map key is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:471:56
+            parent_index = function_index_by_address.get(parent_address)?
+                                                         ^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:471:11
+            parent_index = function_index_by_address.get(parent_address)?
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an open argument to a nullable parameter is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:477:32
+          parent_function_index: parent_index,
+                                 ^^^^^^^^^^^^ unsupported
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:262:26
+    var parent_addresses = []
+                           ^^ no unique concrete type or input relationship is established for this initializer
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_pci.xsh:326:25
+      var parent_target = null
+                          ^^^^ no unique concrete type or input relationship is established for this initializer
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:121:17
+    let listing = root.children(p"sys/class/block", max_entries: 4096)?
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an error facet inside this match pattern is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:387:7
+        Err(is PermissionDenied) => issues += [
+        ^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:413:7
+        parent_pci_address = sys_pci.address_in_target(target_path)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:416:27
+      let holders_listing = root.children(fp"{device_path}/holders", max_entries: 4096)?
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: this FsRoot method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:417:26
+      let slaves_listing = root.children(fp"{device_path}/slaves", max_entries: 4096)?
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a var store involving an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:457:9
+          parent_name = component
+          ^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an open argument to a nullable parameter is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:509:22
+          parent_name: parent_name,
+                       ^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: an open argument to a nullable parameter is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:510:29
+          parent_pci_address: parent_pci_address,
+                              ^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:467:7
+        {
+        ^ expected {active_scheduler: Str?, available_schedulers: List[Str], discard_granularity_bytes: Int?, discard_max_bytes: Int?, disk_sequence: Int?, disk_sequence_state: ObservationState, firmware: Record, holder_indices: List[Int], holder_names: List[Str], io_counters: List[{name: Str, unit: Str, value: Int}], kind: Str, logical_sector_bytes: Int?, major: Int?, minor: Int?, model: Record, name: Str, parent_device_index: Int?, parent_name: Str?, parent_pci_address: Str?, physical_sector_bytes: Int?, read_ahead_kb: Int?, read_only: Bool?, removable: Bool?, rotational: Bool?, size_bytes: Int?, slave_indices: List[Int], slave_names: List[Str]}, found {active_scheduler: Str?, available_schedulers: List[Str], discard_granularity_bytes: Int?, discard_max_bytes: Int?, disk_sequence: Int?, disk_sequence_state: ObservationState, firmware: Record, holder_indices: List[Int], holder_names: List[Str], io_counters: List[{name: Str, unit: Str, value: Int}], kind: Str, logical_sector_bytes: Int?, major: Int?, minor: Int?, model: Record, name: Str, parent_device_index: Int?, parent_name: <type needs an annotation>?, parent_pci_address: <type needs an annotation>?, physical_sector_bytes: Int?, read_ahead_kb: Int?, read_only: Bool?, removable: Bool?, rotational: Bool?, size_bytes: Int?, slave_indices: List[Int], slave_names: List[Str]}
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:411:30
+      var parent_pci_address = null
+                               ^^^^ no unique concrete type or input relationship is established for this initializer
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/sys_block.xsh:453:23
+      var parent_name = null
+                        ^^^^ no unique concrete type or input relationship is established for this initializer
+xsht check: 1 file in 0.11s (thread time by stage: discover 0.00s, load 0.00s, check 0.11s)

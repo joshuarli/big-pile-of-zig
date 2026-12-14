@@ -1,0 +1,12 @@
+    Finished `verification` profile [optimized] target(s) in 0.33s
+FAIL tests/xsh/fresh-result-context.xsh
+  tests/xsh/fresh-result-context.xsh::fresh_result_context: differ
+FAIL tests/xsh/full-inference-callables.xsh
+  tests/xsh/full-inference-callables.xsh::test_full_inference_dynamic_callable_does_not_gain_a_signature: differ
+FAIL tests/xsh/private-pure-inference.xsh
+  tests/xsh/private-pure-inference.xsh::test_private_pure_inference_reachable_paths_and_containers: differ
+zxsh-parity: native tests at 389b6ab570f1ac8dd39645d4c909af0413895908, against recorded macOS outcomes: 15804 tests in 1069 files: 775 passed as recorded, 0 skipped as recorded, 15026 in files refused as unsupported, 3 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+zxsh-parity: nested reference runs: 5.62s wall time
+zxsh-parity: ratchet: 745 ids in the baseline, 0 lost, 30 new
+zxsh-parity: Z2 closing set: 530 of 859 tests and 79 of 132 files match
+zxsh-parity: qualifying run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261204T000149Z-native-94168.json

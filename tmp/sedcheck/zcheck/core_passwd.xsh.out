@@ -1,0 +1,50 @@
+err[zxsh.unsupported]: `applet.test_host` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/auth.xsh:129:19
+    Ok(account_file(applet.test_host(), env.get_or("XSH_PASSWD_FILE", "")?, p"/etc/passwd"))
+                    ^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `applet.test_host` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/auth.xsh:134:19
+    Ok(account_file(applet.test_host(), env.get_or("XSH_SHADOW_FILE", "")?, p"/etc/shadow"))
+                    ^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `applet.test_host` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/auth.xsh:139:19
+    Ok(account_file(applet.test_host(), env.get_or("XSH_NOLOGIN_FILE", "")?, p"/etc/nologin.txt"))
+                    ^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `applet.test_host` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/auth.xsh:144:23
+    return false unless applet.test_host()
+                        ^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.read_secret` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/auth.xsh:280:18
+    let password = tui.read_secret("Password: ")?
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `applet.verify_password` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/auth.xsh:281:20
+    return true when applet.verify_password(password, credential.password)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.read_secret` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/passwd.xsh:54:15
+    let first = tui.read_secret("New password: ")?
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `tui.read_secret` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/passwd.xsh:55:16
+    let second = tui.read_secret("Retype password: ")?
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `applet.hash_password` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/passwd.xsh:62:3
+    applet.hash_password(first, algorithm)?
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/passwd.xsh:98:7
+        0
+        ^ expected Result[Int, Error], found Int
+xsht check: 1 file in 0.01s (thread time by stage: discover 0.00s, load 0.00s, check 0.01s)

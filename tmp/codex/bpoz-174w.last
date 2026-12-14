@@ -1,0 +1,39 @@
+Pushed merge commit `13e4c642` to `origin/campaign/bpoz-174w`. Its parents are the lane head `8ccc3480` and integration head `c4eddf71`. The worktree is clean, and `passing.txt` and `frontier.tsv` match `c4eddf71` byte for byte.
+
+The merge preserves the `within` implementation from `4b9f4dd1` alongside signal relay, `run.stream`, process plans, and try-block recovery. Eight new paired cases cover their interactions, including expiry while a child is already handling a relayed signal.
+
+| Targeted check | Exit | Decisive output |
+|---|---:|---|
+| zxsh build | 0 | `9/9 steps succeeded` |
+| Paired cases | 0 | `102 of 102 case(s) matched; 0 differ, 0 invalid` |
+| App tests | 0 | `471/471 tests passed` |
+| Check and lint | 0 | `8/8 steps succeeded` |
+| Two requested native files | 0 | `26 tests in 2 files`, `26 unsupported`, `0 differ` |
+
+The paired run included all 42 `within` cases and all 60 cases in the four requested integration groups. An earlier run saw an intermittent extra cleanup diagnostic from Rust in `local/bpoz181-invalid-utf8`. The unchanged 102-case rerun passed.
+
+Neither native file reports `within` as a refusal. Remaining labels are `cd`, `run`, and `this defer expression` in `par-map-stop.xsh`, and `spawn` and `this defer expression` in `test-timeout.xsh`. BPOZ-174 remains open for the main lane. The integrator owns the full campaign gate.
+
+<details>
+<summary>Exact proof commands</summary>
+
+Run from the assigned worktree with the configured shared Zig cache and worktree `TMPDIR`.
+
+```sh
+(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-174w-build --summary all)
+
+awk -F '\t' '$1 ~ "^local/(bpoz174-within/|bpoz119-|bpoz103-|bpoz181-|try-retry-)" {print "--case", $1}' apps/zxsh/parity/selection.tsv |
+  xargs python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-174w-build/bin/zxsh
+
+(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-174w-build --summary all)
+
+./zig build check lint --summary all
+
+python3 -I scripts/zxsh-parity.py --native .work/bpoz-174w-build/bin/zxsht \
+  --native-only tests/xsh/par-map-stop.xsh \
+  --native-only core/tests/test-timeout.xsh
+```
+
+</details>
+
+ACCEPTANCE: met

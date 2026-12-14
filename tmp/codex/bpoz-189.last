@@ -1,0 +1,59 @@
+All **26 native tests pass** at XSH `2c92eebef` after fast-forwarding to `d4813b70`: 17 GNU stdlib tests, six cat tests, and three head tests. Both `xsht` and `zxsht` also passed the unchanged GNU file directly from the Rust checkout.
+
+Two fixes are pushed to `origin/campaign/bpoz-189`. The worktree is clean.
+
+- [`4613872d`](https://github.com/joshuarli/big-pile-of-zig/commit/4613872db7d21e03dba0e682b3d5e16a15568d22) fixes the whole-file rejection. `test.run_script` rejected its helper’s `env` parameter with `expected Record, found Record`. The checker and verifier now accept a `Record` whose fields are known at runtime.
+- [`5a0df892`](https://github.com/joshuarli/big-pile-of-zig/commit/5a0df892a7744955e3a32f0ea2e72f4463e9188c) closes BPOZ-189. `parsed.item.len()` now returns the length when populated and produces Rust’s runtime type error at the call when cleared. Paired cases also verify cleared flags, aliased fields, and argument evaluation before failed dispatch. The README difference is removed.
+
+**Proof commands** ran from the lane worktree with this zsh setup.
+
+```zsh
+export TMPDIR="$PWD/.work/tmp" PATH="$HOME/.local/bin:$PATH"
+export ZIG_LOCAL_CACHE_DIR=/Users/josh/repos/big-pile-of-zig/.zig-cache
+pin=/Users/josh/.xsh-z2-2c92eebef
+rust=$pin/target/aarch64-apple-darwin/verification
+bin=$PWD/.work/bpoz-189-build/bin
+runner=(python3 -I scripts/zxsh-parity.py --reference "$rust/xsh")
+gnu=tests/xsh/stdlib/cli_gnu.xsh
+
+paired() {
+  local id
+  local -a cases
+  while IFS= read -r id; do cases+=(--case "$id"); done \
+    < <(rg "$1" apps/zxsh/parity/selection.tsv | cut -f1)
+  "${runner[@]}" --candidate "$bin/zxsh" "${cases[@]}"
+}
+
+(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-189-build)
+# Exit 0
+
+paired '^local/cli-gnu-'
+# Exit 0 — 50 of 50 matched; 0 differ, 0 invalid
+
+paired '^local/(cli-descriptor-|record-get-|pipeline-table-|record-update-dotted|test-argv-)'
+# Exit 0 — 42 of 42 matched; 0 differ, 0 invalid
+
+(cd "$pin" && PATH="$rust:$PATH" "$rust/xsht" test -j 1 "$gnu")
+(cd "$pin" && PATH="$TMPDIR/zig-tools:$PATH" "$bin/zxsht" test \
+  --events-jsonl "$TMPDIR/follow-direct.jsonl" "$gnu")
+# Both exit 0 — 17 passed; 0 failed; 0 skipped
+
+"${runner[@]}" --native "$bin/zxsht" --native-only "$gnu" \
+  --native-only core/tests/test-bb-cat.xsh \
+  --native-only core/tests/test-bb-head.xsh
+# Exit 1 — 26 passed as recorded, 0 differ, 0 rejected, 0 spurious
+# Ratchet: 0 lost, 26 new
+
+"${runner[@]}" --self-test
+# Exit 0 — all 90 controls produced their expected verdicts
+
+./zig build check lint
+# Exit 0
+
+(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-189-build --summary all)
+# Exit 0 — 10/10 steps succeeded; 477/477 tests passed
+```
+
+The native runner’s exit 1 records the 26 newly passing IDs. The ratchet update remains with the integrator.
+
+ACCEPTANCE: met

@@ -1,0 +1,25 @@
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/perm.xsh:162:12
+      return {uid: null, gid: null} when raw == ""
+             ^^^^^^^^^^^^^^^^^^^^^^ expected Result[{gid: Int?, uid: Int?}, Error], found Record
+
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/perm.xsh:163:12
+      return {uid: null, gid: gid(raw)?}
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Result[{gid: Int?, uid: Int?}, Error], found Record
+
+err[zxsh.unsupported]: recursion with an inferred signature is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/perm.xsh:169:25
+      if let Ok(parsed) = owner(legacy) {
+                          ^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a named spread in this call is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/perm.xsh:264:37
+    let result = fs.set_owner(target, ...ids, follow_symlinks: opts.dereference)
+                                      ^^^^^^ unsupported
+
+err[zxsh.unsupported]: this method is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/fileattrs.xsh:138:12
+      return rx"[[:space:]]".replace(raw.byte_slice(2), with: "").base64_decode()
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.06s (thread time by stage: discover 0.00s, load 0.00s, check 0.06s)

@@ -1,0 +1,29 @@
+BPOZ-300 lane report (branch campaign/bpoz-300, base 0fdafd91, head 0b0ccd17, pushed to origin)
+
+Commits
+- 189e827e feat(zxsh): bind the linux file-attribute, IPC, partition and sampling calls
+- 049b19ff feat(zxsh): bind linux.run_in_namespaces with its named arguments
+- 0b0ccd17 feat(zxsh): bind linux socket calls, net_constants and FIFO reads
+All three say "Refs BPOZ-300".
+
+What was bound
+- linux.file_attrs/set_file_attrs/file_version/set_file_version/file_project/set_file_project, partition_table/write_partition_table, posix_semaphore_value, posix_message_queue_messages, system_v_semaphore_element, sample, open_files, chroot: same typed signatures and effects as Rust. On macOS they fail with Rust's kinds and messages (linux-unsupported or unsupported-platform). On Linux each one refuses by name: "`linux.X` on Linux is not supported by zxsh yet".
+- linux.run_in_namespaces: all 12 named arguments, typed Result[Status, ProcessError]. invalid-argument validation runs first and matches Rust (unshare names, propagation, uid/gid u32, mount_proc/propagation need mnt, map_root_user needs user). On macOS the call fails with unsupported-platform "namespaces are only available on Linux". On Linux it refuses by name.
+- linux.net_constants: a pure record of 323 constants (apps/zxsh/src/linux_net_constants.zig). linux.socket/bind/listen/connect/sendto/accept/shutdown/getsockname: Rust's signatures and effects, failing with kind "unsupported" and "linux-<name> requires Linux". The type table can't hold the Union[Record, Bytes] socket address, so the checker accepts it as Any and reports the union mismatch itself (check.zig checkSocketAddresses).
+- Fix: Path.read_bytes/read_text/read_lines never returned on a macOS FIFO, because readFileAlloc sizes the read from stat (0 for a pipe). FIFOs are now read in chunks to EOF (eval.zig readFifo). test-uu-cat.xsh exposed this once these calls let it run.
+
+Proof (worktree /Users/josh/repos/big-pile-of-zig/.work/wt/bpoz-300)
+- Paired: python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-300-build/bin/zxsh --reference <xsh 2c92eebef> --diagnostics exact --case local/bpoz300-* (18 cases) -> "18 of 18 case(s) matched; 0 differ, 0 invalid"
+- App tests: cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-300-build --summary all -> exit 0, "17/17 steps succeeded; 531/531 tests passed"
+- Lint: ./zig build check lint -> exit 0 (after hoisting a try-in-return, Z017)
+- Native (--native-only, one file at a time): test-uu-cat 42 passed (was 42 rejected, a FIFO hang); socket-effects 1 passed 7 unsupported; full-inference-ground-producers 9 passed 2 unsupported 0 differ (7 before); test-syslog-kmsg 4 passed 3 skipped; within.xsh 17 passed; lowering-coverage 11 passed. linux_fileattrs, linux_partitions, linux_sampling, test-dhcp-route-identity and test-syslog-libc now skip as recorded instead of being refused. Ratchet: 0 lost on every run.
+- Manual FIFO check: Path.read_bytes on a FIFO fed 131072 bytes -> prints 131072 (before: hang).
+- Not run, per the brief: zxsh-parity build step, zxsh-progress, sweep, whole paired selection. passing.txt and frontier.tsv are not committed.
+
+Open items (left for BPOZ-300 or the next lane)
+1. test.linux_fake: not bound. Used by 34 files: 28 core/tests (test-chattr, depmod, dmesg, efibootmgr, halt, hwclock, ifdown, ifup, insmod, ip, iw, lsattr, lsmod, modinfo, modprobe, net-state, nvme, pivot_root, poweroff, reboot, rfkill, rmmod, smartctl, ss, storage, switch_root, sysctl, udevadm) and tests/xsh/stdlib linux_ipc, linux_namespaces, linux_netlink_fake, linux_netlink_route_request, linux_storage, linux. Rust's version is a settings table, JSON call logs, netlink/network/storage replay fixtures, and propagation into test.run_xsh/test.run_script/test.expect (runner.rs run_script_with_test_fakes, module_linux.rs). It needs its own slice in the shared test-runner code. Owner: BPOZ-300.
+2. test.unix_fake: not bound. Used by 3 files: core/tests/test-reset.xsh, tests/xsh/full-inference-record-erasure.xsh, tests/xsh/stdlib/unix.xsh. Same mechanism (modules/unix.rs UnixFake plus replay). Owner: BPOZ-300.
+3. On Linux the bound linux.* calls refuse by name; the real Linux primitives are not implemented.
+4. Owned elsewhere, seen in bound files: core/unshare.xsh (test-nsenter: 7 unsupported) needs process.signals and the Status .kind field (check.field-access); fs_root_write_atomic (5 unsupported) needs FsRoot methods and match subjects; Err(ProcessError.Spawn) match patterns.
+
+ACCEPTANCE: not met

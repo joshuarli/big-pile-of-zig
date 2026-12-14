@@ -1,0 +1,24 @@
+Pushed `cb799e2e0852d433cc3185a58d1e436ccfe5b157` to `origin/campaign/bpoz-220`. The commit closes BPOZ-220, and the worktree is clean.
+
+On the base revision, a 0.30-second watchdog rejected the candidate even though the stand-in reference finished in 0.84 seconds. A separate stand-in left a live grandchild in a nested process group. The fix verifies that the watched session has stopped before restaging and measures the pinned reference before granting one scaled retry.
+
+### Proof
+
+`$ref` was `/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh`.
+
+| Command | Exit | Decisive result |
+|---|---:|---|
+| `(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-220-build)` | 0 | Installed `zxsh` and `zxsht`. |
+| `python3 -I scripts/zxsh-parity.py --reference "$ref" --self-test` | 0 | All 105 controls passed, including scaled retry, scaled timeout, fast-reference rejection, reference cap, and grandchild cleanup. |
+| `python3 -I scripts/zxsh-parity.py --native .work/bpoz-220-build/bin/zxsht --native-only core/tests/test-gnu-od.xsh --reference "$ref"` | 1 | Seven passed, zero differed or were rejected. The ratchet found **0 lost, 7 new** IDs and accounted for exit 1. |
+| `sh "$TMPDIR/bpoz220-fast.sh"` | 0 | All ten interleaved runs passed all 14 tests. No file used the scaled limit. |
+| `./zig build check lint` | 0 | `check: static gate passed`. Lint completed successfully. |
+| `git push -u origin campaign/bpoz-220` | 0 | Remote branch matches the local commit. |
+
+For `test-gnu-od.xsh`, Rust took **437.81 s** and the zxsh retry took **542.82 s**, under a **1,313.42 s** scaled limit. Both passed `test_gnu_od_big_w_log`, `test_gnu_od_od_N_log`, `test_gnu_od_od_endian_log`, `test_gnu_od_od_float_log`, `test_gnu_od_od_j_log`, `test_gnu_od_od_multiple_t_log`, and `test_gnu_od_od_x8_log`. The full-size run preceded the final staging and portability refinements. The final self-test, receipt control, and SIGINT cleanup control passed afterward. [Native receipt](/Users/josh/repos/big-pile-of-zig/.work/wt/bpoz-220/.work/tmp/zxsh-parity/receipts/20261205T221423Z-native-57626.json)
+
+Across five pairs, the median paired wall-time ratios were **0.990×** for `test-echo.xsh`, **1.016×** for `test-false.xsh`, and **1.072×** for `test-true.xsh`. Wall-time ranges overlapped, and paired median CPU-time ratios stayed within 2.4% of base.
+
+**Open for integration:** the full gate and ratchet regeneration remain pending. `zxsht check` passed for `test-gnu-od.xsh`, so the frontier will exercise that file under its separate 60-second test watchdog.
+
+ACCEPTANCE: met

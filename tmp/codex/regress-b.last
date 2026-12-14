@@ -1,0 +1,39 @@
+BPOZ-262 lane regress-b (branch campaign/regress-b, base 4b49ad47, pushed to origin)
+
+Commits:
+- 80662033 fix(zxsh): reject a type that expands past XSH's type size limit
+- 45223abe fix(zxsh): reject a type that reuses a built-in or standard record name
+- 6fa9ad14 fix(zxsh): refuse xsht help instead of printing zxsht usage
+- ff319e09 fix(zxsh): observe every child process.run starts in a native test
+All say "Refs BPOZ-262". The ticket's collect, par-map-stop and full-inference parts belong to another lane.
+
+Cause: these are tests that run for the first time, not broken rules. At a62f8f12 and b5a77b70, frontier.tsv shows checker-boundaries.xsh refused whole for `cd`, tooling-commands.xsh refused for `cd` scopes and `run`, and test-uu-pr.xsh refused for `process.command_argv` among others. When later lanes added support for those constructs, the tests started running and exposed gaps that were already there, so no bisect commit is to blame. The fixes do not undo anything another commit did on purpose: all 162 bpoz25* paired cases still match.
+
+1. checker-boundaries type size (3 ids). zxsh had no type size limit. types.zig now records each type's node count, expanded as a tree, with saturating arithmetic (max_type_size = 65536, as in Rust constraints.rs). check.zig reports check.type-size "type exceeds the supported size" in two places, as Rust does: at an annotation in resolveType (the innermost name, e.g. L6 inside List[L6]), and at a record literal. A list annotation that resolved to poison no longer adds a refusal for an empty list without a type.
+   One choice: the record literal check is skipped while checking a constant initializer. Rust rejects that case through its constant preparation limit (check.const), which zxsh does not model yet. The unit test "nested constants share record types and values" covers it, and it already accepted a program Rust rejects before this change.
+2. checker-boundaries conflicting standard record name (1 id). zxsh rejected only Error and Result. It now rejects Rust's full name set (BuiltinTypeName plus xsh_registry record_schemas) with check.duplicate-name. Like Rust, it still registers the declaration, so the conflict is reported once.
+3. tooling-commands help (2 ids). The help reference is part of the Z5 tooling scope, and zxsht already refuses help, grep and grammar there. `xsht -h`/`--help`, `test --help`/`-h`, and `check`/`fmt --help` now refuse with zxsh.unsupported instead of printing zxsht usage or calling --help an unknown option.
+4. test-uu-pr large offset (1 id). process.run gave a child a preparation observation only when the child was the candidate zxsh. This test runs /bin/sh, which execs zxsh on uu-launch.xsh, which execs zxsh on pr.xsh; zxsh refuses pr.xsh (`|>`), but the refusal never reached the test. The direct run forms already observe every child, and roadmap rule says a refusal travels through sh -c. process.run now does the same.
+
+Paired cases (apps/zxsh/parity/cases/bpoz262/, 4 rows in selection.tsv): standard-record-type-name, type-size-at-limit, type-size-annotation, type-size-record-literal. Against the Rust binary, Rust exits 2 with check.duplicate-name or check.type-size on three of them; type-size-at-limit is accepted at exactly 65536 nodes.
+New unit test: "a zxsh refusal reaches the test through a shell that process.run starts". It fails at base (523/524) and passes with the fix.
+
+Proof (worktree, binaries in .work/regress-b-build):
+- python3 -I scripts/zxsh-parity.py --candidate .work/regress-b-build/bin/zxsh --diagnostics exact --case local/bpoz262-{standard-record-type-name,type-size-at-limit,type-size-annotation,type-size-record-literal} -> exit 0, "4 of 4 case(s) matched; 0 differ, 0 invalid". The 4b49ad47 build gives exit 1, "1 of 4 matched; 3 differ" (only the at-limit case matches).
+- bpoz25* paired cases (162) -> "162 of 162 case(s) matched; 0 differ, 0 invalid"
+- --native .work/regress-b-build/bin/zxsht --native-only tests/xsh/checker-boundaries.xsh -> "15 tests: 10 passed as recorded, 5 unsupported, 0 differ, 0 in rejected files"; ratchet "0 lost, 10 new"
+- --native-only tests/xsh/tooling-commands.xsh -> "12 tests: 0 passed, 12 unsupported, 0 differ, 0 in rejected files"; "0 lost"
+- --native-only core/tests/test-uu-pr.xsh -> "74 tests: 74 unsupported, 0 differ, 0 in rejected files"; "0 lost"
+- cd apps/zxsh && ../../zig build test --prefix ../../.work/regress-b-build --summary all -> exit 0, "17/17 steps succeeded; 524/524 tests passed"
+- ./zig build check lint -> exit 0
+- python3 -I scripts/zxsh-parity.py --self-test -> exit 0, "all 139 controls produced their expected verdicts"
+
+Left open:
+- I did not run the full gate or the ratchet regeneration; the integrator runs both. checker-boundaries adds 10 new passing ids.
+- Error family names and enum constructors that reuse built-in names, which Rust also rejects, are not ported; no test in scope needs them.
+- zxsh does not model Rust's constant preparation limit (check.const); a nested constant record past the size limit is still accepted.
+- The spawn path (375e465c) still observes only candidate children; a spawn through sh would hide a refusal the same way. It was not needed here, and other lanes are editing that code.
+- process.run now passes ZXSH_TEST_PREPARATION_OBSERVATION to non-zxsh children in native tests, as run forms already did. A test that prints a non-zxsh child's environment would see it.
+- Process note: one early edit went to the integration checkout by mistake through a relative path. I moved it to the worktree within a minute and restored the integration checkout to clean with git checkout of the two files; it has had no other changes.
+
+ACCEPTANCE: met

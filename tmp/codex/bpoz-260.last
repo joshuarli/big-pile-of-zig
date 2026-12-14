@@ -1,0 +1,36 @@
+BPOZ-260 lane report (branch campaign/bpoz-260, base f566e1fa, pushed)
+
+Commits
+- 352ef174 fix(zxsht): run only the tests --exact-id names in a cleanly prepared file
+- 4fba8c28 fix(check): report open empty lists at their let initializer and erase open values to Any
+- 67c01e2e test(zxsh): record the Z4 witness proof for the DNS and net mock ids (empty commit; body "Closes BPOZ-260")
+
+Causes
+(1) DNS "extra": the runner was right. zxsht honored --exact-id only when part of a file was refused (selectedText path in prepareTests). If the whole file prepared, the run loop in apps/zxsh/src/main_xsht.zig ran every test. dns.xsh prepares whole, so each single-id witness run emitted case_finished for the other three DNS tests. witness_report merges verdicts across runs, so those ids scored "extra" and overwrote their own matches (test_dns_explicit_server_transport is not a witness, but it showed up as extra the same way). Fix: the run loop skips a test that no exact id names (exactSelected). The runner is unchanged, so it needed no new control.
+(2) net mock "spurious": Rust seeds a named let whose record or list initializer contains a fresh empty list as one aggregate (local_inference.rs local_seed_kind/contains_fresh_empty_list) and finalizes its type as a whole. It reports one check.local-inference at the initializer, with every open empty list as a "type inference started here" origin ("material type needs an annotation" in tests; "local type needs an annotation" in procs). zxsh reported at each [] instead. Separately, passing an open value to an Any parameter (the test.mock result, or a proc's Any parameter) unified Any with the open type and raised check.type-mismatch. Rust erases the value without binding, so only local-inference remains. Fix in apps/zxsh/src/check.zig: a Checker field aggregate_initializer, an EmptyInitializer.aggregate span, reportOpenAggregate, freshEmptyListWithin, and in checkArgType an erased_open bypass when want == .any and the actual is not a bare variable.
+
+Paired cases (apps/zxsh/parity/cases/bpoz260/, rows in apps/zxsh/parity/selection.tsv)
+local/bpoz260-exact-id-clean-file, local/bpoz260-exact-id-clean-file-two, local/bpoz260-mock-empty-headers, local/bpoz260-aggregate-origins, local/bpoz260-open-any-argument, local/bpoz260-aggregate-local, local/bpoz260-open-any-resolved.
+On the base build every case differs (exact-id cases 0 of 1; the five check cases 0 of 1 each under --diagnostics exact). With the fix every case matches (1 of 1 each). The eight bpoz238 exact-id cases still match.
+
+Proof commands (worktree, ZIG_LOCAL_CACHE_DIR exported)
+- cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-260-build -> exit 0
+- cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-260-build --summary all -> exit 0, "Build Summary: 17/17 steps succeeded"
+- ./zig build check lint -> exit 0
+- python3 -I scripts/zxsh-parity.py [--diagnostics exact] --candidate .work/bpoz-260-build/bin/zxsh --case <each bpoz260 case> -> "1 of 1 case(s) matched" each
+- scripts/zxsh-ssh-fixture.sh exec python3 -I scripts/zxsh-parity.py --native .work/bpoz-260-build/bin/zxsht --witnesses Z4 -> exit 1, "Z4 witnesses: 38 of 49 ids match". The only failing file is witness/tests/xsh/stdlib/sqlite.xsh: 11 SQLite ids, owned by BPOZ-104. No dns.xsh or net.xsh id fails.
+- python3 -I scripts/zxsh-parity.py --native .work/bpoz-260-build/bin/zxsht --native-only tests/xsh/stdlib/dns.xsh -> "4 tests in 1 files: 3 passed as recorded, 1 skipped as recorded, 0 unsupported, 0 differ, ... 0 extra, 0 spurious". Exit 1 because this exploratory run moves the ratchet ("4 new"); the integrator regenerates it.
+- python3 -I scripts/zxsh-parity.py --native ... --native-only tests/xsh/stdlib/net.xsh -> exit 0, "24 tests ... 24 unsupported". The whole file is refused for test.run_xsht_trace (Z5), as the Z4 scope decisions record.
+- python3 -I scripts/zxsh-parity.py --self-test -> exit 0, "all 139 controls produced their expected verdicts"
+- zxsht test --exact-id tests/xsh/stdlib/net.xsh::test_net_mock_empty_headers_require_a_material_response_schema -> "1 passed"
+
+ID counts
+- dns.xsh witness ids: 0 of 3 matched before, 3 of 3 after. Under --native-only: 4 of 4 as recorded before and after.
+- net.xsh witness ids: 7 of 8 before, 8 of 8 after. Under --native-only: 0 of 24 before and after (file refused for test.run_xsht_trace; Z5).
+- Z4 witnesses overall: 35 of 49 on main, 38 of 49 now. All remaining failures are SQLite (BPOZ-104).
+
+Left open (not widened)
+- An empty list nested inside list elements of a let initializer, for example {b: [], a: [[]]} or [{a: []}, {a: []}], is still refused with zxsh.unsupported ("an empty list without a declared type"). It was refused before this lane too; Rust reports one local-inference at the initializer.
+- The integrator's full gate and the ratchet regeneration (passing.txt/frontier.tsv) were not run, as instructed.
+
+ACCEPTANCE: met

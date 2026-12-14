@@ -1,0 +1,7 @@
+zxsh-parity: target 389b6ab570f1ac8dd39645d4c909af0413895908; reference /Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/target/aarch64-apple-darwin/verification/xsh; candidate /Users/josh/repos/big-pile-of-zig/.work/wt/BPOZ-164/apps/zxsh/zig-out/bin/zxsh
+ok   local/annotated-list-block
+ok   local/annotated-list-block-null-rejected
+ok   local/annotated-block-type-rejected
+zxsh-parity: 3 of 3 case(s) matched; 0 differ, 0 invalid
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/wt/BPOZ-164/.work/tmp/zxsh-parity/receipts/20261205T021047Z-selection-33977.json
+BPOZ-164 SMOKE COMPLETE

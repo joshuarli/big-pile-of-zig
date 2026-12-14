@@ -1,0 +1,88 @@
+BPOZ-294 lane report, round 2 (branch campaign/bpoz-294, continued from merge 672a8854, pushed 326c9010..de90bdcb)
+
+COMMITS THIS ROUND (oldest first; round-one commits 29817aa9..326c9010 are merged on main)
+c008296c fix(zxsh): keep the test observation through a wrapper that starts zxsh
+ea1af255 feat(zxsh): change a file's owner or group through fs.chown and fs.chgrp
+484a3360 feat(zxsh): bind FsRoot.mkdir and name the FsStat record type
+f2f8d2de feat(zxsh): copy one file through fs.copy_file
+ca420843 feat(zxsh): create scratch files through fs.tempfile
+c6760b3b feat(zxsh): name an unused sibling path through fs.temp_sibling
+5ba12ccd feat(zxsh): list mounts through fs.mounts and fs.mount_for
+de90bdcb test(zxsh): give the shell wrapper test a typed environment map
+All bodies say "Refs BPOZ-294".
+
+PROOF (env: ZIG_LOCAL_CACHE_DIR=/Users/josh/repos/big-pile-of-zig/.zig-cache, TMPDIR=<wt>/.work/tmp, PATH with $HOME/.local/bin first plus the rustup bin)
+1. cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-294-build   -> exit 0
+2. cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-294-build --summary all   -> exit 0, "Build Summary: 17/17 steps succeeded; 534/534 tests passed"
+   (The first run exit 1: the new wrapper test's launcher passed a record literal where unix.exec_env needs a Map[Str, Bytes]. de90bdcb fixes the test; rerun exit 0.)
+3. ./zig build check lint   -> exit 0 (./zig build zxsh-cross was also run after each Linux-path change -> no errors)
+4. python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-294-build/bin/zxsh --case local/bpoz294-<28 ids> --diagnostics exact
+   -> "zxsh-parity: 28 of 28 case(s) matched; 0 differ, 0 invalid"
+   New cases: fs-chown(+diagnostics), fs-root-mkdir(+diagnostics), fs-copy-file(+diagnostics), fs-tempfile(+diagnostics), fs-temp-sibling(+diagnostics), fs-mounts(+diagnostics)
+5. python3 -I scripts/zxsh-parity.py --native .work/bpoz-294-build/bin/zxsht --native-only <file>, once per consumer file
+
+NATIVE-ONLY COUNTS PER CONSUMER FILE
+Before (base 71b95fc6): passing.txt held 0 ids for all 24 files.
+After this round (total | passed | skipped | unsupported | differ | rejected):
+core/tests/test-chmod.xsh | 21 0 passed as recorded, 2 skipped as recorded, 19 unsupported, 0 differ, 0 in rejected files
+core/tests/test-cp.xsh | 62 0 passed as recorded, 8 skipped as recorded, 54 unsupported, 0 differ, 0 in rejected files
+core/tests/test-getfattr.xsh | 5 0 passed as recorded, 0 skipped as recorded, 5 unsupported, 0 differ, 0 in rejected files
+core/tests/test-gnu-wc.xsh | 7 0 passed as recorded, 1 skipped as recorded, 6 unsupported, 0 differ, 0 in rejected files
+core/tests/test-mkfifo.xsh | 9 9 passed as recorded, 0 skipped as recorded, 0 unsupported, 0 differ, 0 in rejected files
+core/tests/test-mknod.xsh | 10 10 passed as recorded, 0 skipped as recorded, 0 unsupported, 0 differ, 0 in rejected files
+core/tests/test-patch.xsh | 14 0 passed as recorded, 0 skipped as recorded, 14 unsupported, 0 differ, 0 in rejected files
+core/tests/test-pathchk.xsh | 3 3 passed as recorded, 0 skipped as recorded, 0 unsupported, 0 differ, 0 in rejected files
+core/tests/test-setfattr.xsh | 5 0 passed as recorded, 0 skipped as recorded, 5 unsupported, 0 differ, 0 in rejected files
+core/tests/test-uu-chmod.xsh | 49 0 passed as recorded, 1 skipped as recorded, 47 unsupported, 1 differ, 0 in rejected files
+core/tests/test-uu-cp-1.xsh | 77 0 passed as recorded, 0 skipped as recorded, 77 unsupported, 0 differ, 0 in rejected files
+core/tests/test-uu-cp-3.xsh | 80 0 passed as recorded, 5 skipped as recorded, 75 unsupported, 0 differ, 0 in rejected files
+core/tests/test-uu-mknod.xsh | 12 12 passed as recorded, 0 skipped as recorded, 0 unsupported, 0 differ, 0 in rejected files
+core/tests/test-uu-mv-1.xsh | 80 0 passed as recorded, 22 skipped as recorded, 58 unsupported, 0 differ, 0 in rejected files
+core/tests/test-uu-pathchk.xsh | 9 9 passed as recorded, 0 skipped as recorded, 0 unsupported, 0 differ, 0 in rejected files
+core/tests/test-uu-test-1.xsh | 80 80 passed as recorded, 0 skipped as recorded, 0 unsupported, 0 differ, 0 in rejected files
+core/tests/test-which.xsh | 4 4 passed as recorded, 0 skipped as recorded, 0 unsupported, 0 differ, 0 in rejected files
+showcase/tests/test-df.xsh | 2 0 passed as recorded, 0 skipped as recorded, 2 unsupported, 0 differ, 0 in rejected files
+showcase/tests/test-git-digest.xsh | 3 2 passed as recorded, 1 skipped as recorded, 0 unsupported, 0 differ, 0 in rejected files
+tests/xsh/full-inference-bodies.xsh | 152 0 passed as recorded, 0 skipped as recorded, 152 unsupported, 0 differ, 0 in rejected files
+tests/xsh/full-inference-owner-optional.xsh | 1 1 passed as recorded, 0 skipped as recorded, 0 unsupported, 0 differ, 0 in rejected files
+tests/xsh/stdlib/fs_control.xsh | 8 0 passed as recorded, 0 skipped as recorded, 8 unsupported, 0 differ, 0 in rejected files
+tests/xsh/stdlib/fs_root_lifetime.xsh | 8 8 passed as recorded, 0 skipped as recorded, 0 unsupported, 0 differ, 0 in rejected files
+tests/xsh/stdlib/fs_xattr.xsh | 3 0 passed as recorded, 0 skipped as recorded, 3 unsupported, 0 differ, 0 in rejected files
+Totals: 138 passed and 40 skipped as recorded (up from 0). 1 differ, explained below. 0 rejected.
+
+THE ONE DIFFER (test-uu-chmod::test_uu_chmod_chmod_hyper_recursive_directory_tree_does_not_fail)
+This is an artifact of the worktree's path length, not a behaviour difference. The test makes 400 nested "a/" directories. Under this worktree, the runner's scene path is 1034 bytes, so fs-mkdir fails with ENAMETOOLONG (os error 63).
+- Rust's xsht fails the same way at that path: TMPDIR=<wt>/.work/tmp/zxsh-parity/run.9vrsxkny/core__tests__test-uu-chmod.xsh/work/tmp xsht test --exact-id ... -> "FAILED ... fs-mkdir: ...: File name too long".
+- At a shorter TMPDIR (<wt>/.work/tmp), zxsht --stop-on-unsupported reports "err[zxsh.unsupported]: `match` is not supported by zxsh yet", a refusal from the nested core/chmod.xsh.
+- In the integration checkout the same scene path is 1016 bytes (18 bytes shorter), which is under PATH_MAX, so the test is refused there, not differing.
+- The other exposed differ, test_uu_chmod_umask_conflict_reported_only_for_option_like_mode, was a real loss of the nested refusal: uu-launch.xsh applies a umask through /bin/sh, and that hop dropped the observation. c008296c fixes it, and the test is now refused by name (chmod.xsh match).
+
+BOUND THIS ROUND
+fs.chown, fs.chgrp (user/group records from host_identity), FsRoot.mkdir (mode, parents; exact mode via fchmod), the FsStat and FsMount record type names, fs.copy_file (all named arguments; sparse extents, macOS hole punching, forced replacement, same-file and kind checks), fs.tempfile, fs.temp_sibling, fs.mounts, fs.mount_for.
+Also: a missing required FsRoot parameter is now check.arity, as in Rust.
+
+REMAINING LABELS (file | construct | owner)
+- test-uu-chmod, test-chmod | core/chmod.xsh `match` form | not BPOZ-294; owner not determined in this lane
+- test-cp, test-uu-cp-1, test-uu-cp-3 | cp.xsh: a record field of type FsStat in a record literal; Path.starts_with; `!= null` on Error? | check/language lanes (BPOZ-288/302)
+- test-uu-mv-1 | mv.xsh: `??` on an inferred type; a record of a different shape; inferred recursion; Path.remove_dir; Path.starts_with; cli.tokens (BPOZ-299) | language and Path-method lanes
+- test-patch | patch.xsh: an inferred return type; Path.write with positional mode; Path.remove_dir; an `if let` subject | language and Path-method lanes
+- test-getfattr, test-setfattr | fileattrs.xsh: a regex method (rx.replace) | BPOZ-296
+- test-gnu-wc | nested wc.xsh: regex and tui.left_pad | BPOZ-296/299
+- test-df | df.xsh: bytes.human (BPOZ-295), cli.tokens (BPOZ-299), the |> operator | other lanes
+- full-inference-bodies | a `with` scope whose value has an inferred type | BPOZ-289
+- fs_control, fs_xattr | an and/or assertion form | BPOZ-290
+
+OPEN / NOTES
+- All BPOZ-294 fs functions named in the ticket are now bound. No test in the 24 files differs, except the path-length artifact above.
+- fs.mounts builds its rows eagerly as a snapshot stream. Rust runs statvfs per row while the stream is pulled, so on a non-EACCES/EPERM statvfs failure Rust fails mid-stream, while zxsh fails at the call.
+- On Linux, fs.copy_file tries FICLONE and copy_file_range as Rust does, but it does not have Rust's virtual-source (procfs) check. Those paths only compile in the cross builds; they were not run.
+- Differences I found that were already there, not fixed and kept out of the cases:
+  - For `let _: T = <Unit call>` and `?` forms, Rust reports an extra type mismatch.
+  - zxsh refuses "a record of a different shape" where Rust reports a type mismatch (fs.chgrp given a UserRecord).
+  - Rust adds "incorrect standard API arity" for FsRoot.write with too few arguments.
+- f2f8d2de put the CopyMethod declaration at column 0. It was reindented in 5ba12ccd.
+- Not committed, as instructed: passing.txt and frontier.tsv.
+
+Why acceptance is not met: every fs function in the ticket is bound and proven against Rust. But test_uu_chmod_chmod_hyper_recursive_directory_tree_does_not_fail still reads "differ" in this worktree, and this lane could not rerun it at the integration checkout's shorter path. The consumer files are also still mostly refused, by constructs other lanes own.
+
+ACCEPTANCE: not met

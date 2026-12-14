@@ -1,0 +1,300 @@
+worktree /Users/josh/repos/big-pile-of-zig
+HEAD cfed9b609918e0087d40df509390078d989b82cd
+branch refs/heads/campaign/dec3-filesystem-observation
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-absence
+HEAD d62b518590a6621f52f7a8f18c425bc4d2468592
+branch refs/heads/campaign/dec3-absence
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-assert-tail
+HEAD f242da95527658782b4afb756673b3c45db4f1ac
+branch refs/heads/campaign/dec3-assert-tail
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-assertions-repair
+HEAD 1c0398c1d2b23822c6e59c586dc0683ae3633a2f
+branch refs/heads/campaign/dec3-assertions-repair
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-callable-inference
+HEAD 615d63b8d0180f2247b2ad12078672b76d0cd573
+branch refs/heads/campaign/dec3-callable-inference
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-callable-inference-integrated
+HEAD 41962b38bfd166cbbb67994fa03edc9f8b161b11
+branch refs/heads/campaign/dec3-callable-inference-integrated
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-cancellation
+HEAD 68805f81a2b71c1225d84b424959d5bd953867e3
+branch refs/heads/campaign/dec3-cancellation
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-cause-context
+HEAD 6a840947d2931ad08971d4cfd7633cb6e92a9f60
+branch refs/heads/campaign/dec3-cause-context
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-closed-callbacks
+HEAD b82cf1520cb219f43974464be156daf63a030d8d
+branch refs/heads/campaign/dec3-closed-callbacks-current
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-combined-proof
+HEAD 41b601151f298f2ba0389a7678ce6914476312e7
+branch refs/heads/campaign/dec3-combined-proof
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-comprehension-typing
+HEAD 3c9f2ec81d9e0bf0e937dbfad70285d18a00a62c
+branch refs/heads/campaign/dec3-comprehension-typing
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-constants
+HEAD 060481c4070a84a2a5a403dd825c1b1d43e7f759
+branch refs/heads/campaign/dec3-constants
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-constants-close
+HEAD 5de93bd9354f67812051f5695264dc1a9a5c5a7b
+branch refs/heads/campaign/dec3-constants-close
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-correspondence
+HEAD a6674f772406fd73259be33c5b48ddf69cb8ce4c
+branch refs/heads/campaign/dec3-correspondence
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-diagnostic-cascades
+HEAD 9041df1e3cffe7364c3f9e12a95b7b85572e2191
+branch refs/heads/campaign/dec3-diagnostic-cascades
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-effect-union
+HEAD 58ef8d41009fa6b5eb628bdaa0ee0a9f8b5caa28
+branch refs/heads/campaign/dec3-effect-union
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-enum
+HEAD fd0a0d045a3633a9dc56bc756d8b5cdfdae75025
+branch refs/heads/campaign/dec3-variant-backing
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-enum-exhaustive
+HEAD 01a3c3a2e57e863430d38a409485c37ab2a9b851
+branch refs/heads/campaign/dec3-enum-exhaustive
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-enum-proof
+HEAD 87536615f614254018281b34fdfd04264d86b83b
+branch refs/heads/campaign/dec3-enum-proof
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-env-path-membership
+HEAD 40ed0d2a430aac1922c1706f22101f448860a12f
+branch refs/heads/campaign/dec3-env-path-membership
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-equality-complete
+HEAD 601accf30fa117f19a7cecf97cd78283433aafef
+branch refs/heads/campaign/dec3-equality-complete
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-fresh-context
+HEAD 7f1a2a21d875c356ce8530c3017e38ad5d119cd3
+branch refs/heads/campaign/dec3-fresh-context
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-generic-comprehension
+HEAD 4ed98ca58fefc3c5d6344de6a829dc453a2ce24f
+branch refs/heads/campaign/dec3-generic-comprehension
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-generic-index
+HEAD 177919c08838cf566591842436d19f429bc56de4
+branch refs/heads/campaign/dec3-generic-index
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-generic-membership
+HEAD e3de23bc986a5d64a77c9ff2ac27dfbc15b8b0e7
+branch refs/heads/campaign/dec3-generic-membership
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-gnu-host
+HEAD 1b7c6e2f3eb240cfc8127cc90822f5e8eb507173
+branch refs/heads/campaign/dec3-gnu-host
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-guard-consolidation
+HEAD eda962ed16b9fa3c98eb977a8ee9cd98ff2a89de
+branch refs/heads/campaign/dec3-guard-consolidation
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-guarded
+HEAD ead01d95296c2c4a572ba7c295ac1193dcf6fbe2
+branch refs/heads/campaign/dec3-guarded
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-guarded-match
+HEAD f02c3a8e48402c4ecb61ade17868d08063cb0df1
+branch refs/heads/campaign/dec3-guarded-match
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-inference-index
+HEAD 44256c74649b50b842720399c509c156e34c911c
+branch refs/heads/campaign/dec3-inference-index
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-inferred-equality
+HEAD 15c3df373d7467c482aea3b6bccbb86d743f8646
+branch refs/heads/campaign/dec3-inferred-equality
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-language-proof
+HEAD fc1369e9234add425edb3c027b8d99854a2bd813
+branch refs/heads/main
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-lines-inference
+HEAD 76f5c92803ab4034afa155e8c958a23671792bea
+branch refs/heads/campaign/dec3-lines-inference
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-linux
+HEAD 83e8701b60d9842fe181730bbedbd308768cb00a
+branch refs/heads/campaign/dec3-linux-proof-d87
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-linux-890
+HEAD ca4bb570422bd28c952214e90ee27254cd3b46c1
+branch refs/heads/campaign/dec3-linux-890
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-linux-bda
+HEAD 5e685fe9844bea5fb748670717c847a2189b9e99
+branch refs/heads/campaign/dec3-linux-bda
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-map-literals
+HEAD a2860b69e6ca36b3c9b4a4402180079a4e634d72
+branch refs/heads/campaign/dec3-map-literals
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-method-effects
+HEAD bfffc821c094cfac23eeb8a1beb63dea139b7508
+branch refs/heads/campaign/dec3-method-effects
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-method-effects-integrated
+HEAD 3956b17b95e8afc152efefa43d2b334c2e203110
+branch refs/heads/campaign/dec3-method-effects-integrated
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-module-replay
+HEAD ad4bb3fdc6a00046dabb6408e92338a26551de0b
+branch refs/heads/campaign/dec3-module-replay
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-native-qualification
+HEAD 0d19ce71205e85319900bb7810a916badb565c3d
+branch refs/heads/campaign/dec3-native-qualification
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-nominal-records
+HEAD 7f85c2fb004acff49df23af772b48aab2f4f03f1
+branch refs/heads/campaign/dec3-nominal-records
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-patterns
+HEAD ff1e9d4d038daddc1e2a0d4bbd85a22126ad8570
+branch refs/heads/campaign/dec3-pattern-conditions
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-payload
+HEAD 3a9a5292915383cef34f317159da3b718d9a3485
+branch refs/heads/campaign/dec3-payload
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-poly-correspondence
+HEAD cb744e1ef39879ec6c6117e45eb7e1471eff0fc5
+branch refs/heads/campaign/dec3-poly-correspondence
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-portable-proof
+HEAD 5cf0a5b0ec5c6f0b506312169d46348ad52599c1
+detached
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-private-pure-closure
+HEAD 2251df8a0b4dd1f45637b5e54bd75038bde95f53
+branch refs/heads/campaign/dec3-private-pure-closure
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-private-pure-final
+HEAD fbe9ec78827446c89af22e01aece437d9f77d1fa
+branch refs/heads/campaign/dec3-private-pure-final
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-process-observe
+HEAD 176c85502839a1009b1902aa6b76f9f283d835f6
+branch refs/heads/campaign/dec3-process-observe
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-pure-propagation
+HEAD c9e4f3e7d67b76bd0da22780d1fd064557c727c6
+branch refs/heads/campaign/dec3-pure-propagation
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-rank1
+HEAD fe2e7de2e9ab813cf4864cd1437d50fbf06988cf
+branch refs/heads/campaign/dec3-rank1
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-record-binding
+HEAD 722dc80906d5ac8ba0d56f8d057184abcc575a44
+branch refs/heads/campaign/dec3-record-binding
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-record-list
+HEAD c778b7062d63ed0d803e034aa99a67953d561395
+branch refs/heads/campaign/dec3-record-list
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-recursive-streams
+HEAD 6cb05a1cf853667efbd2ba71ccbd5084f67cda15
+branch refs/heads/campaign/dec3-recursive-streams
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-release-regressions
+HEAD 82d8edf58d6aecab4152c9ed519078a10ab33785
+branch refs/heads/campaign/dec3-release-regressions
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-retry-tail
+HEAD 5589718970d963ceb70b158f597e5769f183682b
+branch refs/heads/campaign/dec3-retry-tail
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-run-argv
+HEAD 661dbf44beff1c29a92c9c1d80f4425b1d0a71ab
+branch refs/heads/campaign/dec3-run-argv
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-safety-review
+HEAD 890988d7a3bf8e8db053b4ea0dc1ddccfbe34a94
+detached
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-scalar-iteration
+HEAD 2a9b3a21b4a99a64bfa298b26a9912e47ce953d5
+branch refs/heads/campaign/dec3-scalar-iteration
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-scalar-recovery
+HEAD ec106791d28b436c0235036766a63ca66f859656
+branch refs/heads/campaign/dec3-scalar-recovery
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-scoped-path
+HEAD 682c918dd52f3700523639c313e1aa40e3032173
+branch refs/heads/campaign/dec3-scoped-path
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-set-inference
+HEAD ce37f763b3ec133a5945f4d13697bc49526a6682
+branch refs/heads/campaign/dec3-set-inference
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-stage-consumer
+HEAD 4654f1a764c0a00ac00dcf0baefe7340dba12d66
+branch refs/heads/campaign/dec3-stage-consumer
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-stdlib-random
+HEAD ee519a7aff8255d2c614937b0afc4199bebb5471
+branch refs/heads/campaign/dec3-stdlib-random
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-stdlib-set
+HEAD 898a27d9090d545d22494e069919196b15392617
+branch refs/heads/campaign/dec3-stdlib-set
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-stdlib-text
+HEAD a19a317b321acc911cd21bfc1eedce58732ad1bc
+branch refs/heads/campaign/dec3-stdlib-text
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-stdlib-text-current
+HEAD b1172adbf62e6152c48e5072d9344f5837724a8f
+branch refs/heads/campaign/dec3-stdlib-text-current
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-tag-decoder
+HEAD b272e1fb2523692b5f7810c042ae13bf48b3bf10
+branch refs/heads/campaign/dec3-tag-decoder-integrated
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-value-blocks
+HEAD 94a99eb3b9dec951e3252ab335613874c6484a80
+branch refs/heads/campaign/dec3-value-blocks
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-value-blocks-current
+HEAD 8f49b9afafd108514b3813cd28b75c7352cb4b58
+branch refs/heads/campaign/dec3-value-blocks-current
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-worker-allocator
+HEAD 3db6c515c1133ce10deb2a46467bd1bc16d98de3
+branch refs/heads/campaign/dec3-worker-allocator
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-worker-recovery
+HEAD 9c01e2c58ecd75cf84c31c753edb6940a612e469
+branch refs/heads/campaign/dec3-worker-recovery
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/dec3-worker-recovery-port
+HEAD 6a960df3df1527fa4e5d4a91c34254a5bb4321c9
+branch refs/heads/campaign/dec3-worker-recovery-port
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/standards-gate-d87cdc800c55
+HEAD d87cdc800c5544cf477fea8f920aece9b0f3513f
+detached
+
+worktree /Users/josh/repos/big-pile-of-zig/.work/wt/standards-gate-e1c85539bd8b
+HEAD e1c85539bd8b01a60f7ce8530fb55c14b5686361
+detached
+

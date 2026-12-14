@@ -1,0 +1,34 @@
+Pushed `f7220ba868c9bfdfb112bb519c9e2864b5a66aaa` to `origin/campaign/bpoz-229`. The commit closes BPOZ-229 and the worktree is clean.
+
+zxsh now matches Rust XSH `2c92eebef` on the reviewed command-word characters and continuations, `run` delimiters, expression-string interpolation, and match aliases. I updated the existing tests to assert Rust’s missing-command diagnostics and used a raw string in the process test to preserve its generated child script.
+
+### Proof
+
+`ref` was `/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh` and `scratch` was `.work/tmp/bpoz229`.
+
+| Command | Exit | Decisive result |
+|---|---:|---|
+| `(cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-229-build)` | 0 | Built `zxsh` and `zxsht` |
+| `python3 -I scripts/zxsh-parity.py --reference "$ref" --candidate .work/bpoz-229-build/bin/zxsh --selection "$scratch/cases.tsv" --diagnostics exact` | 0 | 57 of 57 matched, 0 differ, 0 invalid |
+| `python3 -I scripts/zxsh-parity.py --reference "$ref" --candidate .work/bpoz-229-build/bin/zxsh --selection "$scratch/regression.tsv"` | 0 | 315 of 315 matched, 0 differ, 0 invalid |
+| `python3 -I "$scratch/corpus.py" core verified` and `cmp "$scratch/core-before.json" "$scratch/core-verified.json"` | 0 each | 966 files with identical per-file diagnostics, 15 parser or lexer diagnostics total |
+| `(cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-229-build --summary all)` | 0 | 11/11 steps succeeded, 480/480 tests passed |
+| `python3 -I scripts/zxsh-parity.py --reference "$ref" --self-test` | 0 | All 100 controls produced their expected verdicts |
+| `./zig build check lint` and `standards select --base 476033f4` | 0 each | Check and lint passed, and I reviewed the diff against the selected standards |
+| `git push -u origin campaign/bpoz-229` | 0 | Created the remote branch and set its upstream |
+
+The scoped native command was:
+
+```sh
+python3 -I scripts/zxsh-parity.py --reference "$ref" \
+  --native .work/bpoz-229-build/bin/zxsht \
+  --native-only tests/xsh/command-continuation.xsh \
+  --native-only tests/xsh/expression-continuations.xsh \
+  --native-only tests/xsh/pattern-aliases.xsh \
+  --native-only tests/xsh/parser-diagnostics.xsh \
+  --native-only tests/xsh/mistakes.xsh
+```
+
+It exited 1 with `0 lost, 27 new`. Of 60 tests, 27 matched, 33 remain unsupported, and zero differed. The native backslash-placement test passed. The commit records the remaining labels and their owners. The full gate and ratchet regeneration remain with the integrator.
+
+ACCEPTANCE: met

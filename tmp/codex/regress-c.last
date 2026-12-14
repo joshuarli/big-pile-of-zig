@@ -1,0 +1,45 @@
+BPOZ-268 lane regress-c: final report
+Branch campaign/regress-c (base e7480a97), pushed to origin.
+
+Commits
+- b8b2c9c4 fix(zio): report EILSEQ path names as BadPathName and carry the errno to XSH (Refs BPOZ-268)
+- 0dd5ae54 fix(zxsh): accept splices whose items are argv-convertible unions or UInt (Closes BPOZ-268)
+
+Cause 1 (27 ids in 24 files, plus test-md5sum's alternate-format id)
+- On macOS APFS, creating a name that is not valid UTF-8 fails with EILSEQ. zio's errno mappers had no case for it and called unexpectedError, so XSH saw "Unexpected" with no errno.
+- Rust at 2c92eebef: the failure carries errno 92 and the message "<path display>: Illegal byte sequence (os error 92)". The kinds are fs-write and fs-mkdir; rename and copy use "<a> -> <b>"; symlink gives the bare message. A read of the same name is ENOENT.
+- Fix in vendor/zio/src/os/fs.zig: .ILSEQ now maps to error.BadPathName, as std.Io.Threaded does, in 11 mappers: errnoToFileOpenError (open and create), DirOpen, DirRename, DirDeleteFile, DirDeleteDir, DirCreateDir, FileStat, SymLink, ReadLink, HardLink and DirAccess. SymLinkError, ReadLinkError and HardLinkError gain BadPathName.
+- Unit tests: a portable mapping test in os/fs.zig, and a darwin test in fs.zig on a real temp directory (create, mkdir, symlink, hard link and rename report BadPathName; open reports FileNotFound). Both ran, with none skipped, under -Dtest-filter.
+- The local divergence is recorded in vendor/zio/README.md, under "Local changes in big-pile-of-zig", following docs/provenance.md ("recorded in the library's own documentation"). zio is not a Baskingspot library, so no upstream draft is needed.
+- In apps/zxsh/src/eval.zig, fileErrorDetail maps BadPathName to the platform EILSEQ errno with strerror text. The path failure messages (pathFailure, pathErrnoFailure and the two read-failure sites) now show the path lossily, as Rust's Path::display does, instead of putting raw bytes into a Str.
+- Group 3 (test-md5sum alternate_format...) had the same cause and is fixed by this commit.
+
+Cause 2 (test-head, 16 ids rejected)
+- At test-head.xsh lines 189 and 200, args is a List[Union[Str, Path]].
+- Rust's Type::can_be_argv_item (src/sema/types.rs) accepts Str, Int, UInt, Bool, Path and Duration, and a union when every member converts. zxsh accepted only a fixed scalar list, in both check.zig and verify.zig.
+- The rule now lives once, in types.View.isArgvItem, and both callers use it.
+
+Paired cases (apps/zxsh/parity/cases/bpoz268/, rows in selection.tsv)
+- local/bpoz268-illegal-byte-sequence: write, write_atomic, write with mode, mkdir, mkdir with parents, symlink, rename, rename with overwrite: false, copy, and the read.
+- local/bpoz268-splice-union-argv: a Str|Path union, a UInt list, and an Int|Bool|Duration union.
+- local/bpoz268-splice-union-argv-refused: a Str|Bytes union, which Rust rejects with check.argv-conversion.
+- Each was proven against the Rust binary.
+
+Proof (all on head 0dd5ae54)
+- python3 -I scripts/zxsh-parity.py --candidate .work/regress-c-build/bin/zxsh --case local/bpoz268-illegal-byte-sequence --case local/bpoz268-splice-union-argv --case local/bpoz268-splice-union-argv-refused --diagnostics exact -> exit 0, "3 of 3 case(s) matched; 0 differ, 0 invalid"
+- python3 -I scripts/zxsh-parity.py --native <abs>/.work/regress-c-build/bin/zxsht --native-only core/tests/test-<name>.xsh, run for each of the 25 files: base32, base64, cat, cut, expand, fmt, join, md5sum, more, nl, paste, readlink, realpath, shuf, sum, tac, touch, truncate, tsort, unexpand, unlink, uu-base64, uu-dircolors, uu-unlink and head. Every file: 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious.
+  - test-head: 12 passed as recorded, 4 skipped as recorded.
+  - test-cat: 11 passed as recorded, 2 skipped as recorded.
+  - Every target id in the other files is now "skipped as recorded". Their remaining ids are unsupported, owned elsewhere.
+- ./zig build test-unit -Dmodule=zio -> exit 0, "816 of 816 tests passed, 27 skipped"
+- (cd vendor/zio && ../../zig build test -Dtest-filter='illegal byte sequence') -> both new tests ran, 0 skipped
+- (cd apps/zxsh && ../../zig build test --prefix ../../.work/regress-c-build --summary all) -> exit 0, "Build Summary: 17/17 steps succeeded; 525/525 tests passed"
+- ./zig build check lint -> exit 0
+- standards select --base e7480a97 -> exit 0 (os-boundaries, platform and zig selected and reviewed). The lossy path conversion happens only at message presentation, which matches Rust.
+
+Left open / notes
+- Path.touch() is refused by zxsh (zxsh.unsupported, "this method"), so the paired case leaves touch out. It belongs to whichever ticket owns Path.touch.
+- Other failure messages still embed a raw non-UTF-8 path in a Str. They are outside this ticket and were not changed. Examples: openFileLines and openFileLinesResult (the eval.zig fs-read stream opens), the propagateOrdinary path messages around eval.zig lines 8266/8366/8378, and glob-read.
+- The integrator still has to run the full gate and regenerate passing.txt and frontier.tsv. They were not committed, as the brief requires.
+
+ACCEPTANCE: met

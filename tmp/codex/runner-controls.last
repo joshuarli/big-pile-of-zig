@@ -1,0 +1,55 @@
+runner-controls lane report: fixture tools and frontier nested refusals (Refs BPOZ-246)
+Branch campaign/runner-controls, fast-forwarded to 9cf2f949, then commit 550e19626b736f08101c580da81a95972aa507fd (pushed).
+
+1. Fixture tools (scripts/zxsh-parity.py)
+- Cause: the native runner's PATH was SYSTEM_PATH plus xsh/xsht (plus python3 only for test-repository-contracts). The reference
+  recorded its outcomes with python3 (3.11+), python3.15 and Homebrew openssl on PATH (apps/zxsh/compat/reference/README.md).
+  So http_tls.xsh:12 failed with 'executable not found: "python3.15"'.
+- Survey of external programs launched by the Z4 closing files and core/tests/support: perl, sleep, true, false, cat, sh, tar are
+  in SYSTEM_PATH. python3.15 is needed by core/tests/support/http_tls.xsh (curl and wget TLS tests). No Z4 file launches openssl,
+  curl or nc. python3 and openssl are needed elsewhere (test-repository-contracts, util-linux/syslog support, test-gnu-cksum).
+- FIXTURE_TOOLS = python3, python3.15, openssl. Each is resolved once from the invoking PATH (python3 = the running interpreter,
+  as before). Each is recorded with its path and version in the receipt ('fixture_tools') and printed by --native and --frontier.
+  Each is linked onto PATH only for files or cases whose staged .xsh sources launch it by bare name; absolute paths don't count.
+  This replaces the REPOSITORY_CONTRACTS special cases. Applies to native, witness, frontier and paired (run_case, also the sweep).
+- Missing tool: a paired case becomes 'invalid' naming the tool, and a witness id becomes 'fixture-absent' with a message.
+  A native file dies (exit 2) naming the tool if any test would score other than passed/skipped/unsupported; otherwise it prints
+  a notice. A frontier row dies if it has FAIL-without-diagnostic, ERR or CRASH labels.
+- Controls (new, 6): fixture-tool-needs; fixture-tool-present (paired, the tool's output reaches both runs: match);
+  fixture-tool-missing (invalid); native-fixture-missing-differ/-rejected (refused); native-fixture-missing-unsupported (accepted).
+- Real missing-tool run: PATH=/opt/homebrew/bin:/usr/bin:/bin <python3.15> -I scripts/zxsh-parity.py --reference <rust xsh>
+  --native <BPOZ-251 zxsht> --native-only core/tests/test-wget.xsh -> exit 2, "zxsh-parity: native: core/tests/test-wget.xsh
+  launches the fixture tool(s) python3.15, which the invoking PATH lacks; put them on PATH and rerun".
+- BPOZ-246 note: its paired TLS cases hard-code /Users/josh/.local/bin/python3.15. They can now say python3.15 by name.
+
+2. Frontier nested refusal label
+- Cause: the frontier ran `zxsht test` with neither xsh nor xsht on PATH, so nested `run xsh ...` failed with
+  'executable not found' and rows read "test: FAIL without a diagnostic". Running with xsh on PATH alone changed nothing,
+  because the nested diagnostics never reach the test report.
+- Fix: the frontier now runs tests like the native runner, with xsh/xsht (and the needed fixture tools) on PATH and
+  --stop-on-unsupported. The reference timing run gets Rust xsh/xsht on PATH.
+- zxsh change: the brief nested refusal carried only the first unsupported reason, which would have hidden labels
+  (test-unlzma lost `fs.walk` with named arguments etc.). zxsh.zig now marks every distinct unsupported reason, and
+  eval.zig reports each as its own err[zxsh.unsupported] line. The preparation-output control now stages two refused constructs
+  (new constant REFUSED_NAMED_CALL) and requires both lines. It FAILs on the BPOZ-251 build (old behaviour) and passes now.
+- Rows that would change (measured on the 213 check-clean files with this build, old runner vs new; check labels are unaffected
+  and other files run no tests): core/tests/test-b2sum, test-bunzip2, test-comm, test-gunzip, test-hostid, test-sha1sum,
+  test-sha224sum, test-sha256sum, test-sha384sum, test-sha512sum, test-uniq, test-unlzma. In each, "test: FAIL without a
+  diagnostic" is replaced by the hidden refusal labels; no other label leaves. Examples: test-sha*sum and test-b2sum get
+  8 hash/unix labels; test-uniq gets `bytes.repeat_prefix_count`, a var store involving an inferred type, this `if let` subject;
+  test-comm drops FAIL-without-diagnostic and keeps "this method". Separately, the committed frontier.tsv is already stale
+  against main: the old runner on this build also differs from it (43 files fewer, 6 more on that subset). frontier.tsv is not
+  regenerated (integrator).
+
+Proof
+- self-test --native .work/runner-controls-build/bin/zxsht: exit 0, "all 156 controls produced their expected verdicts".
+- Paired bpoz202/check-preparation + bpoz232/preparation-descriptor --diagnostics exact: exit 0, "2 of 2 case(s) matched".
+- --native-only (main + this change): test-wget 21 unsupported, 0 differ, exit 0. test-curl 39 unsupported, 0 differ, exit 0.
+  test-echo 10 passed, error-context-blocks 13 passed, stage-result-contracts 9 passed (each exit 0, 0 lost).
+  test-repository-contracts 5 passed, 0 differ ("0 lost, 5 new", so exit 1 = unrecorded progress).
+  With BPOZ-251 binaries: test-wget 21 unsupported, 0 differ (was 1 differ: the python3.15 failure).
+- App tests: exit 0, 503/503 passed. ./zig build check lint: exit 0.
+
+Left open: regenerate frontier.tsv at integration. BPOZ-246's TLS cases can switch to python3.15 by name.
+
+ACCEPTANCE: met

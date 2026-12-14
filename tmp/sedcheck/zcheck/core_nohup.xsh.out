@@ -1,0 +1,5 @@
+err[zxsh.unsupported]: `unix.exec` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/nohup.xsh:105:25
+    if let Err(failure) = unix.exec(plan) {
+                          ^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.00s, check 0.03s)

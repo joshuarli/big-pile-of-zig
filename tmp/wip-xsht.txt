@@ -1,0 +1,7 @@
+chore(zxsh): park unfinished z5-xsht work
+
+Campaign winddown stopped this lane mid-attempt. It holds partial fixes for the 25 native differences and 2 rejected files the lane left after 323c68b7 (BPOZ-291, BPOZ-302). None of it
+passed the lane checks; resume from here, rerun the lane checks and
+review the diff before integrating.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

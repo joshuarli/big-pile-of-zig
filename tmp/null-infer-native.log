@@ -1,0 +1,8 @@
+    Finished `verification` profile [optimized] target(s) in 0.63s
+FAIL tests/xsh/local-inference.xsh
+  tests/xsh/local-inference.xsh::earlier_nullable_operations_use_the_fixed_solved_type: differ
+zxsh-parity: native tests at 389b6ab570f1ac8dd39645d4c909af0413895908, against recorded macOS outcomes: 34 tests in 1 files: 24 passed as recorded, 0 skipped as recorded, 9 in files refused as unsupported, 1 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious
+zxsh-parity: nested reference runs: 0.00s wall time
+zxsh-parity: ratchet: 898 ids in the baseline, 0 lost, 13 new
+zxsh-parity: Z2 closing set: 24 of 856 tests and 0 of 130 files match
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261204T023213Z-native-68979.json

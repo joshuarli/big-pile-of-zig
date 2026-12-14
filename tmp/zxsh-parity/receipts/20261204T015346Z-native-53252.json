@@ -1,0 +1,51 @@
+{
+ "run": "20261204T015346Z-native-53252",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "e028ff5e8365b9d806f9bb4f99a970268654668f",
+  "dirty": true
+ },
+ "target": "389b6ab570f1ac8dd39645d4c909af0413895908",
+ "case_set": "dff72d84fec6cdaedd7f7853f279f89d29d41d58f84fabd31f3708ec08653125 restricted to tests/xsh/list-inference-proof.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "bd667c0ddf9be32956800fb96b6463c6e806b40700f98a3a5e751435ce19001c",
+  "provenance": {
+   "revision": "389b6ab570f1ac8dd39645d4c909af0413895908",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/apps/zxsh/zig-out/bin/zxsht",
+  "sha256": "bf319870007e560037bcfbb06fc755e74ac850f8d49cc6ddf09e0edd8a809760"
+ },
+ "counts": {
+  "files": 1,
+  "tests": 4,
+  "passed": 3,
+  "skipped": 0,
+  "unsupported": 0,
+  "differ": 0,
+  "rejected": 0,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 1,
+  "ratchet": "new"
+ },
+ "cases": [
+  {
+   "id": "native/tests/xsh/list-inference-proof.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261204T015346Z-native-53252/native__tests__xsh__list-inference-proof.xsh"
+  }
+ ],
+ "finished": "2026-12-04T01:53:48.521871+00:00"
+}

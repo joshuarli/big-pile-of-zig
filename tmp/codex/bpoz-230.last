@@ -1,0 +1,32 @@
+BPOZ-230 lane report (branch campaign/bpoz-230, base 703ab4eb)
+
+Commit: f898ca49 fix(zxsh): accept fail match arms and dead value tails as Rust does (pushed to origin/campaign/bpoz-230; body ends "Closes BPOZ-230")
+
+Witnesses reproduced against Rust 2c92eebef and the base build, then fixed. Cause and change:
+1. fail match arms at a Unit tail (apps/zxsh/src/check.zig statementContains/armsContain): the containsFail walk never looked inside expression statements, so fail inside match arms (braced or braceless, scalar or Ok/Err, statement Result matches) left an unannotated proc Unit. Every fail was then check.type-mismatch. The walk now descends into blocks, scalar/Result match arms and result_match success/failure.
+2. fail in test bodies (check.zig info.ret for tests, the .fail statement check; lower.zig .fail): the test's Err return was discarded, so the test passed, while Rust fails it ("validation: code"). Tests now get Result[Unit] only for env scopes, not for fail. Lowering propagates fail like 'return <Result[Unit]>' already did. Outcomes now match Rust. The failure detail text differs the same way the existing '?' path already does.
+3. Value branch with a dead tail after return (check.zig divergingBlockValue/blockTailValue): the tail is now checked against the expected type, giving Rust's type-mismatch on a wrong type, and the branch has no type. Both branches diverging is accepted; the "a value conditional with no completing branch" refusal is gone.
+4. Nested mixed value-if (endsInValue + blockValueExpected): a block whose tail is a mixed value if now ends in a value.
+5. An unannotated proc whose completion would be an inferred non-Unit Result, such as 'match x { 1 => fail "a"; else => 5 }', is now refused with "an inferred non-Unit Result return type". Without this it would get a wrong check.type-mismatch.
+App test restored: "a value conditional whose branches both return early completes its function" now asserts status 0, empty stderr, stdout "1 2\n" (Rust's output). Added app test "a fail statement or fail match arm in a test body fails that test" (failed/passed/failed).
+
+Proof (all run alone, from the worktree):
+- cd apps/zxsh && ../../zig build --prefix ../../.work/bpoz-230-build  -> exit 0
+- python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-230-build/bin/zxsh --diagnostics exact --case local/bpoz230-<each of 25>  -> "zxsh-parity: 25 of 25 case(s) matched; 0 differ, 0 invalid"
+- cd apps/zxsh && ../../zig build test --prefix ../../.work/bpoz-230-build --summary all  -> exit 0, "Build Summary: 12/12 steps succeeded; 484/484 tests passed"
+- python3 -I scripts/zxsh-parity.py --native .work/bpoz-230-build/bin/zxsht --native-only <23 tests/xsh files containing fail statements/arms, incl. fail.xsh, stdlib/source_locks.xsh, parser-diagnostics.xsh>  -> "337 tests in 23 files: 146 passed as recorded, 0 skipped as recorded, 191 unsupported, 0 differ, 0 in rejected files, 0 missing, 0 extra, 0 spurious"; "ratchet: 1206 ids in the baseline, 0 lost, 79 new"
+- ./zig build check lint  -> exit 0
+- standards select --base 703ab4eb  -> exit 0 (zig, error-model selected; diff follows them)
+- xsht test comparison on a staged tests/ dir: test bodies with fail arms / bare fail now FAILED/ok/FAILED like Rust (previously all ok, or rejected).
+passing.txt / frontier.tsv not touched (integrator regenerates; 79 new ratchet ids are available).
+
+Paired cases (apps/zxsh/parity/cases/bpoz230/*.xsh, rows local/bpoz230-*): fail-arms-result-unit-proc(-try), fail-arms-scalar, fail-arm-mixed-completes, fail-arm-mixed-fails, fail-arms-braced, fail-arm-braced-after-print, fail-arm-nested-in-if, fail-arms-not-tail, fail-arms-declared-unit (reject), fail-arm-declared-int (reject), fail-arms-declared-result-unit, fail-arm-declared-result-int, value-if-return-then-tail, value-if-no-completing-branch(-inferred, -mismatch), value-if-nested-mixed(-inferred, -proc, -initializer, -mismatch), value-if-nested-both-return, value-if-else-if-dead-tail, value-if-dead-tail-mismatch.
+
+Left open (neighbors outside this ticket, recorded not worked around):
+- 'proc g(x: Int) { match x { 1 => fail "one"; else => 5 } }' and 'proc g(x: Int) { if x == 1 { fail "one" } else { 5 } }': Rust infers Result[Int] and prints 5. zxsh fixes an unannotated proc with fail at Result[Unit] before checking. The match form is now a named refusal ("an inferred non-Unit Result return type"). The if form already gave check.ignored-result at base and still does. Owner: inferred return types (no ticket found; needs one).
+- Top-level 'match x { 1 => fail "one"; ... }': both report check.return-outside-callable, but Rust's span of a braceless fail arm includes the trailing ';' (1:16 width 11 vs zxsh 10). This is the parser span of the fail statement (parser.zig:521). Owner: parser/diagnostics lane.
+- 'let v = match r { Ok(c) => c; Err(e) => fail "y" }' (Rust parse errors; zxsh "match not supported") and '_ =>' arms (Rust parse.match-wildcard-arm; zxsh match unsupported): parser match-expression owners.
+- A test body with both an env scope and fail keeps Result[Unit] as its return type. Its fail still returns an Err that the runner discards. Fixing it needs the test runner to inspect the returned Result (eval.zig executeTest).
+- Failure detail text for a failing test differs from Rust ("err: validation: ...\nexecutable...\nat..." vs "validation: ..."). This was already true for '?' in tests; native outcomes match.
+
+ACCEPTANCE: met

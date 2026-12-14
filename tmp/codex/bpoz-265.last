@@ -1,0 +1,22 @@
+BPOZ-265 report (branch campaign/bpoz-265, worktree /Users/josh/repos/big-pile-of-zig/.work/wt/bpoz-265)
+
+Commit: 5c5548dc21ebd83293d9813dd1328fdcc43c8e53 fix(zxsh-parity): restore directory access before removing run roots (Closes BPOZ-265). Pushed.
+
+Change (scripts/zxsh-parity.py only):
+- remove_tree(path) -> list[str]: lstat-walks the tree top-down, adds u+rwx to each real directory (chmod with follow_symlinks=False where supported; symlinks are never descended or chmodded), then shutil.rmtree with onexc/onerror collecting failures. A non-directory path is unlinked. Returns remaining problems.
+- discard(path): remove_tree and print each remaining problem to stderr as "zxsh-parity: cannot remove ...".
+- All 9 ignore_errors removals now use discard (native per-file base, witness base, gaps workdir x3, gaps tools dir, frontier/native/selection run_dir). The two strict shutil.rmtree(base) calls in the native slow-reference rerun now raise OSError(first problem) from remove_tree, keeping their raise-on-failure behavior.
+- New self-test controls (removal_controls): removal-sealed-directory (tree/sealed/inner/held, inner and sealed chmod 000, removed with no problems) and removal-symlink-not-followed (links to an outside 0500 dir holding a 0400 file, one link inside a mode-000 dir; tree removed, outside modes and content unchanged).
+
+Proof:
+- python3 -I scripts/zxsh-parity.py --self-test -> exit 0; "ok   control removal-sealed-directory: removed", "ok   control removal-symlink-not-followed: removed, outside intact", "zxsh-parity: all 141 controls produced their expected verdicts".
+- Mutation check: with remove_tree replaced by shutil.rmtree(ignore_errors=True), both new controls FAIL (2 of 2).
+- python3 -I scripts/zxsh-parity.py --candidate .work/bpoz-265-build/bin/zxsh --case local/bpoz227-temproot-close --case local/bpoz227-temproot-sealed -> exit 0, "2 of 2 case(s) matched; 0 differ, 0 invalid". .work/tmp/zxsh-parity before: evidence receipts; after: evidence receipts (no run.*).
+- Note: at this build both zxsh and Rust XSH clean their own sealed tempdirs, so these two cases no longer leave residue even with the base runner. To reproduce the defect, a fake candidate that leaves $TMPDIR/locked/inner (mode 000) was run on local/bpoz227-temproot-sealed: the base (b355b52e) runner left run.xiqrfnut behind; the fixed runner left none. (Leftover removed manually afterwards.)
+- ./zig build check lint -> EXIT=0.
+- zxsh built with cd apps/zxsh && ../../zig build --prefix <wt>/.work/bpoz-265-build (succeeded).
+- scripts/__pycache__ removed; worktree clean.
+
+Open: none. Remaining removal failures are reported on stderr but do not change the run's exit status (design choice: a residue is not a parity verdict).
+
+ACCEPTANCE: met

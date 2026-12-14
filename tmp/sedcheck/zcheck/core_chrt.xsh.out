@@ -1,0 +1,10 @@
+err[zxsh.unsupported]: `process.threads` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/chrt.xsh:133:24
+    if let Ok(threads) = process.threads(pid) {
+                         ^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `unix.exec` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/chrt.xsh:410:25
+    if let Err(failure) = unix.exec(process.command_argv(command, operands[command_at..])) {
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.00s, check 0.03s)

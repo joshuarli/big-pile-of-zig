@@ -1,0 +1,10 @@
+err[parse.expected-token]: expected `{` to start block
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_net.xsh:508:14
+        } else if let Mutated = feedback {
+               ^ expected `{` to start block
+
+err[zxsh.unsupported]: assignment whose target type could not be checked is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/dhcp_wire.xsh:410:5
+      merged[index] = {code: existing.code, data: bytes.concat([existing.data, instance.data]), parts: existing.parts + 1}
+      ^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.03s (thread time by stage: discover 0.00s, load 0.00s, check 0.02s)

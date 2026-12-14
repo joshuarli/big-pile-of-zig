@@ -1,0 +1,19 @@
+err[parse.expected-expression]: expected expression
+  method129.xsh:131:20
+  let m = [v129].map(|x| x)
+                     ^ expected expression
+
+err[parse.expected-token]: expected `)` after call arguments
+  method129.xsh:131:20
+  let m = [v129].map(|x| x)
+                     ^ expected `)` after call arguments
+
+err[parse.expected-terminator]: expected statement terminator
+  method129.xsh:131:25
+  let m = [v129].map(|x| x)
+                          ^ expected statement terminator
+
+err[parse.expected-expression]: expected expression
+  method129.xsh:131:25
+  let m = [v129].map(|x| x)
+                          ^ expected expression

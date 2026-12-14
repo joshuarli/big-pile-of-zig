@@ -1,0 +1,88 @@
+{
+ "run": "20261206T084553Z-native-49604",
+ "mode": "native",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "6eabb4e1f6d49d79cbe088bb77b73122d6941466",
+  "tree": "b76a80074511d4c773c63385e62ec338dae56c80",
+  "dirty": false,
+  "changes": []
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "6daeee44631b55ecb04b670e5c371998ce650a94fd3556a15ce25288ec7784cf restricted to core/tests/test-head.xsh",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "fixture_tools": {
+  "python3": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "python3.15": {
+   "path": "/Users/josh/.local/share/buildlib/cache/cpython/0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3/bin/python3.15",
+   "version": "Python 3.15.1"
+  },
+  "openssl": {
+   "path": "/opt/homebrew/Cellar/openssl@4/4.1.0/bin/openssl",
+   "version": "OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026)"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/main-build/bin/zxsht",
+  "sha256": "44355de15c534f89bc418172868a0bcb013e795b2b884426d41706564ae343ef",
+  "origin": "supplied"
+ },
+ "counts": {
+  "files": 1,
+  "tests": 16,
+  "passed": 0,
+  "skipped": 0,
+  "unsupported": 0,
+  "differ": 0,
+  "rejected": 16,
+  "missing": 0,
+  "extra": 0,
+  "spurious": 0,
+  "slow_in_reference": 0,
+  "ratchet": "held"
+ },
+ "cases": [
+  {
+   "id": "native/core/tests/test-head.xsh",
+   "verdict": "differ",
+   "evidence": "/Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/evidence/20261206T084553Z-native-49604/native__core__tests__test-head.xsh",
+   "tests": {
+    "core/tests/test-head.xsh::test_head_accepts_non_utf8_file_path_arguments": "rejected",
+    "core/tests/test-head.xsh::test_head_counts_accept_gnu_suffixes_and_reject_others": "rejected",
+    "core/tests/test-head.xsh::test_head_elided_standard_input_is_rewound_to_the_unprinted_tail": "rejected",
+    "core/tests/test-head.xsh::test_head_elides_the_tail_with_a_leading_minus": "rejected",
+    "core/tests/test-head.xsh::test_head_getopt_diagnostics_and_help": "rejected",
+    "core/tests/test-head.xsh::test_head_headers_quote_names_and_follow_the_open_result": "rejected",
+    "core/tests/test-head.xsh::test_head_keeps_non_utf8_bytes_and_crlf": "rejected",
+    "core/tests/test-head.xsh::test_head_leaves_unread_standard_input_for_the_next_reader": "rejected",
+    "core/tests/test-head.xsh::test_head_lines_bytes_and_obsolete_counts": "rejected",
+    "core/tests/test-head.xsh::test_head_obsolete_option_letters_are_read_in_order": "rejected",
+    "core/tests/test-head.xsh::test_head_reads_a_regular_file_shorter_than_its_stat_size": "rejected",
+    "core/tests/test-head.xsh::test_head_reads_standard_input_across_chunks": "rejected",
+    "core/tests/test-head.xsh::test_head_reports_a_failed_standard_output_write": "rejected",
+    "core/tests/test-head.xsh::test_head_reports_an_immediate_standard_output_write_failure": "rejected",
+    "core/tests/test-head.xsh::test_head_zero_count_reads_nothing": "rejected",
+    "core/tests/test-head.xsh::test_head_zero_terminated_lines": "rejected"
+   },
+   "candidate_wall_seconds": 0.31974916701437905
+  }
+ ],
+ "finished": "2026-12-06T08:45:54.349705+00:00"
+}

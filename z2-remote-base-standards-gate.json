@@ -1,0 +1,18 @@
+{
+  "standards": [
+    "durable-state",
+    "error-model",
+    "os-boundaries",
+    "platform",
+    "portability",
+    "python",
+    "security",
+    "shell",
+    "zig"
+  ],
+  "worktree": "/Users/josh/repos/big-pile-of-zig/.work/wt/standards-gate-258844a98024",
+  "brief": "/Users/josh/repos/big-pile-of-zig/.work/wt/standards-gate-258844a98024/.work/tmp/standards-gate/brief.md",
+  "diff": "/Users/josh/repos/big-pile-of-zig/.work/wt/standards-gate-258844a98024/.work/tmp/standards-gate/change.diff",
+  "retire": "worktree-retire --into 258844a980248a4c99903fb4c7f640ce42d3a302 --discard-ignored /Users/josh/repos/big-pile-of-zig/.work/wt/standards-gate-258844a98024",
+  "unreviewed": []
+}

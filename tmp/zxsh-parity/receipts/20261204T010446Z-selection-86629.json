@@ -1,0 +1,42 @@
+{
+ "run": "20261204T010446Z-selection-86629",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "e190e57e139475bc26dfc2058c3cfe42eb99573e",
+  "dirty": true
+ },
+ "target": "389b6ab570f1ac8dd39645d4c909af0413895908",
+ "case_set": "2ed400e1f7cce30706cc0fb17a03b0c627da613c15b54dbb12b9bba238243737 restricted to local/par-map-recovery-fault",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-389b6ab570f1ac8dd39645d4c909af0413895908/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "bd667c0ddf9be32956800fb96b6463c6e806b40700f98a3a5e751435ce19001c",
+  "provenance": {
+   "revision": "389b6ab570f1ac8dd39645d4c909af0413895908",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/apps/zxsh/zig-out/bin/zxsh",
+  "sha256": "0b3942b37b08737018b0aed1b5cf572915a59faf3ecef847004da42bbf63b5ea"
+ },
+ "counts": {
+  "match": 1,
+  "differ": 0,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/par-map-recovery-fault",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-04T01:04:46.998692+00:00"
+}

@@ -1,0 +1,39 @@
+Build Summary: 9/9 steps succeeded
+install success
++- install zxsh success
+|  +- compile exe zxsh debug native success 11s MaxRSS:1G
+|     +- WriteFile sqlite3.h cached
+|     +- compile lib sqlite3 debug native cached 40ms MaxRSS:21M
+|     +- compile lib sqlite3 debug native (reused)
+|     +- options cached
+|     +- options cached
++- install zxsht success
+   +- compile exe zxsht debug native success 11s MaxRSS:1G
+      +- WriteFile sqlite3.h (reused)
+      +- compile lib sqlite3 debug native (reused)
+      +- compile lib sqlite3 debug native (reused)
+      +- options (reused)
+      +- options (reused)
+
+    Finished `verification` profile [optimized] target(s) in 0.11s
+zxsh-parity: target 2c92eebef38921a7177569b86d12e3c5a4bd7936; reference /Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh; candidate /Users/josh/repos/big-pile-of-zig/.work/z2-fs-root-record-build/bin/zxsh
+ok   local/record-projection-width-branch
+ok   local/fs-root-read
+FAIL local/if-let-contextual-record
+  termination exit 0 != exit 2
+  stderr differs:
+  --- reference
+  --- candidate
+  err[check.type-mismatch]: type mismatch
+    if-let-contextual-record.xsh:10:5
+        {value: null, state: RangeFailure, error_kind: "bad_number", errno: null}
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected {errno: Null, error_kind: Null, state: Null, value: Int}, found {errno: Null, error_kind: Str, state: State, value: Null}
+  
+  err[check.type-mismatch]: type mismatch
+    if-let-contextual-record.xsh:4:3
+      if let Ok(number) = raw.parse_int() {
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected {errno: Int?, error_kind: Str?, state: State?, value: Int?}, found {errno: Null, error_kind: Null, state: Null, value: Int}
+  
+zxsh-parity: 2 of 3 case(s) matched; 1 differ, 0 invalid
+zxsh-parity: exploratory run; receipt /Users/josh/repos/big-pile-of-zig/.work/tmp/zxsh-parity/receipts/20261205T073214Z-selection-44394.json
+status:1

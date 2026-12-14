@@ -1,0 +1,433 @@
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 451B done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/xsh-env:latest
+#2 DONE 0.0s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [internal] preparing inline document
+#4 DONE 0.0s
+
+#5 [1/5] FROM docker.io/library/xsh-env:latest@sha256:d81ecf560106b225036b3602f592a8eec87f53c1f61950027787cfd5a46db0f9
+#5 resolve docker.io/library/xsh-env:latest@sha256:d81ecf560106b225036b3602f592a8eec87f53c1f61950027787cfd5a46db0f9 done
+#5 sha256:fe45453402ec844d6e767b12d03597ce12022f85754b621b0f60dd43712a4e3d 2.36MB / 2.36MB 0.0s done
+#5 extracting sha256:fe45453402ec844d6e767b12d03597ce12022f85754b621b0f60dd43712a4e3d 0.0s done
+#5 DONE 0.1s
+
+#4 [internal] preparing inline document
+#4 DONE 0.0s
+
+#6 [2/5] ADD https://codeload.github.com/laputa-systems/xsh/tar.gz/6dc39da71968bcd8c4a155252231a36d251db0dd /xsh.tar.gz
+#6 DONE 2.9s
+
+#6 [2/5] ADD https://codeload.github.com/laputa-systems/xsh/tar.gz/6dc39da71968bcd8c4a155252231a36d251db0dd /xsh.tar.gz
+#6 DONE 2.9s
+
+#7 [2/5] ADD https://codeload.github.com/laputa-systems/xsh/tar.gz/6dc39da71968bcd8c4a155252231a36d251db0dd /xsh.tar.gz
+#7 DONE 0.0s
+
+#8 [3/5] RUN mkdir /xsh && tar -xzf /xsh.tar.gz -C /xsh --strip-components=1 && cd /xsh && cargo build --profile verification --bin xsh
+#8 0.815     Updating `mycrates` index
+#8 1.033     Updating `mycrates-mirror` index
+#8 1.033     Updating git repository `https://github.com/laputa-systems/hickory-dns`
+#8 5.155  Downloading crates ...
+#8 5.300   Downloaded laputa-deser-ini v0.10.3 (registry `mycrates`)
+#8 5.336   Downloaded once_cell v1.21.4 (registry `mycrates-mirror`)
+#8 5.338   Downloaded openssl-probe v0.2.1 (registry `mycrates-mirror`)
+#8 5.340   Downloaded option-ext v0.2.0 (registry `mycrates-mirror`)
+#8 5.347   Downloaded laputa-deser-json v0.10.3 (registry `mycrates`)
+#8 5.349   Downloaded percent-encoding v2.3.2 (registry `mycrates-mirror`)
+#8 5.361   Downloaded laputa-deser-toml v0.10.3 (registry `mycrates`)
+#8 5.362   Downloaded laputa-event-listener-strategy v0.3.0 (registry `mycrates-mirror`)
+#8 5.363   Downloaded laputa-futures-lite v0.3.0 (registry `mycrates`)
+#8 5.364   Downloaded laputa-ignore v0.4.33 (registry `mycrates`)
+#8 5.365   Downloaded laputa-piper v0.3.0 (registry `mycrates-mirror`)
+#8 5.376   Downloaded laputa-globset v0.4.20 (registry `mycrates`)
+#8 5.386   Downloaded liblzma v0.4.9 (registry `mycrates-mirror`)
+#8 5.387   Downloaded simdutf8 v0.1.5 (registry `mycrates-mirror`)
+#8 5.389   Downloaded laputa-deser-value v0.10.3 (registry `mycrates`)
+#8 5.390   Downloaded laputa-parking v0.3.0 (registry `mycrates-mirror`)
+#8 5.394   Downloaded rustc-hash v2.1.3 (registry `mycrates-mirror`)
+#8 5.395   Downloaded rustls-native-certs v0.8.5 (registry `mycrates-mirror`)
+#8 5.396   Downloaded sha1 v0.11.0 (registry `mycrates-mirror`)
+#8 5.397   Downloaded smallvec v1.15.2 (registry `mycrates-mirror`)
+#8 5.398   Downloaded sponge-cursor v0.1.0 (registry `mycrates-mirror`)
+#8 5.398   Downloaded tinyvec v1.13.3 (registry `mycrates-mirror`)
+#8 5.400   Downloaded writeable v0.6.4 (registry `mycrates-mirror`)
+#8 5.401   Downloaded rustls-pemfile v2.2.0 (registry `mycrates-mirror`)
+#8 5.402   Downloaded sm3 v0.5.0 (registry `mycrates-mirror`)
+#8 5.403   Downloaded try-lock v0.2.5 (registry `mycrates-mirror`)
+#8 5.403   Downloaded utf_types v1.0.0 (registry `mycrates-mirror`)
+#8 5.407   Downloaded laputa-deser-yaml v0.10.3 (registry `mycrates`)
+#8 5.409   Downloaded subtle v2.6.1 (registry `mycrates-mirror`)
+#8 5.410   Downloaded thiserror-impl v2.0.18 (registry `mycrates-mirror`)
+#8 5.410   Downloaded typenum v1.20.1 (registry `mycrates-mirror`)
+#8 5.415   Downloaded rustls-pki-types v1.15.0 (registry `mycrates-mirror`)
+#8 5.416   Downloaded slab v0.4.12 (registry `mycrates-mirror`)
+#8 5.417   Downloaded stable_deref_trait v1.2.1 (registry `mycrates-mirror`)
+#8 5.417   Downloaded synstructure v0.14.0 (registry `mycrates-mirror`)
+#8 5.418   Downloaded tinystr v0.8.5 (registry `mycrates-mirror`)
+#8 5.419   Downloaded yoke v0.8.4 (registry `mycrates-mirror`)
+#8 5.420   Downloaded zmij v1.0.23 (registry `mycrates-mirror`)
+#8 5.421   Downloaded untrusted v0.9.0 (registry `mycrates-mirror`)
+#8 5.421   Downloaded zstd-safe v7.3.0 (registry `mycrates-mirror`)
+#8 5.422   Downloaded serde v1.0.228 (registry `mycrates-mirror`)
+#8 5.424   Downloaded zeroize v1.9.0 (registry `mycrates-mirror`)
+#8 5.424   Downloaded laputa-deser-derive v0.10.3 (registry `mycrates`)
+#8 5.425   Downloaded serde_core v1.0.228 (registry `mycrates-mirror`)
+#8 5.427   Downloaded tar v0.4.46 (registry `mycrates-mirror`)
+#8 5.428   Downloaded url v2.5.8 (registry `mycrates-mirror`)
+#8 5.430   Downloaded laputa-fastrand v0.3.0 (registry `mycrates-mirror`)
+#8 5.431   Downloaded tracing-attributes v0.1.31 (registry `mycrates-mirror`)
+#8 5.442   Downloaded rustls-webpki v0.103.16 (registry `mycrates-mirror`)
+#8 5.444   Downloaded laputa-event-listener v0.3.0 (registry `mycrates-mirror`)
+#8 5.445   Downloaded want v0.3.2 (registry `mycrates-mirror`)
+#8 5.446   Downloaded zerofrom-derive v0.1.8 (registry `mycrates-mirror`)
+#8 5.446   Downloaded zstd v0.13.3 (registry `mycrates-mirror`)
+#8 5.447   Downloaded libbz2-rs-sys v0.2.5 (registry `mycrates-mirror`)
+#8 5.448   Downloaded same-file v1.0.6 (registry `mycrates-mirror`)
+#8 5.449   Downloaded walkdir v2.5.0 (registry `mycrates-mirror`)
+#8 5.451   Downloaded tracing-core v0.1.36 (registry `mycrates-mirror`)
+#8 5.453   Downloaded zerotrie v0.2.5 (registry `mycrates-mirror`)
+#8 5.455   Downloaded laputa-deser-csv v0.10.3 (registry `mycrates`)
+#8 5.456   Downloaded zerovec v0.11.9 (registry `mycrates-mirror`)
+#8 5.459   Downloaded rustls-graviola v0.4.0 (registry `mycrates-mirror`)
+#8 5.460   Downloaded utf8_iter v1.1.0 (registry `mycrates-mirror`)
+#8 5.461   Downloaded yoke-derive v0.8.4 (registry `mycrates-mirror`)
+#8 5.462   Downloaded thiserror v2.0.18 (registry `mycrates-mirror`)
+#8 5.464   Downloaded vcpkg v0.2.15 (registry `mycrates-mirror`)
+#8 5.482   Downloaded tempfile v3.27.0 (registry `mycrates-mirror`)
+#8 5.483   Downloaded zerofrom v0.1.8 (registry `mycrates-mirror`)
+#8 5.484   Downloaded sha2 v0.11.0 (registry `mycrates-mirror`)
+#8 5.485   Downloaded shlex v2.0.1 (registry `mycrates-mirror`)
+#8 5.486   Downloaded zerovec-derive v0.11.7 (registry `mycrates-mirror`)
+#8 5.487   Downloaded unicode-ident v1.0.24 (registry `mycrates-mirror`)
+#8 5.488   Downloaded laputa-h2-futures-lite v0.4.20-beta.2 (registry `mycrates-mirror`)
+#8 5.492   Downloaded sha3 v0.12.0 (registry `mycrates-mirror`)
+#8 5.493   Downloaded shake v0.1.0 (registry `mycrates-mirror`)
+#8 5.494   Downloaded laputa-deser-core v0.10.3 (registry `mycrates`)
+#8 5.500   Downloaded rusqlite v0.43.0 (registry `mycrates-mirror`)
+#8 5.504   Downloaded syn v2.0.118 (registry `mycrates-mirror`)
+#8 5.509   Downloaded laputa-hyper-futures-lite v1.12.0-beta.1 (registry `mycrates-mirror`)
+#8 5.513   Downloaded unicode-width v0.2.2 (registry `mycrates-mirror`)
+#8 5.516   Downloaded zlib-rs v0.6.8 (registry `mycrates-mirror`)
+#8 5.519   Downloaded regex-syntax v0.8.11 (registry `mycrates-mirror`)
+#8 5.523   Downloaded laputa-polling v0.3.0 (registry `mycrates-mirror`)
+#8 5.524   Downloaded rustls v0.23.46 (registry `mycrates-mirror`)
+#8 5.530   Downloaded syn v3.0.9 (registry `mycrates-mirror`)
+#8 5.536   Downloaded libmimalloc-sys v0.1.49 (registry `mycrates-mirror`)
+#8 5.545   Downloaded rustix v1.1.4 (registry `mycrates-mirror`)
+#8 5.556   Downloaded tracing v0.1.44 (registry `mycrates-mirror`)
+#8 5.565   Downloaded laputa-rustix v1.1.6 (registry `mycrates`)
+#8 5.575   Downloaded regex-automata v0.4.18 (registry `mycrates-mirror`)
+#8 5.584   Downloaded libc v0.2.191 (registry `mycrates-mirror`)
+#8 5.604   Downloaded zstd-sys v2.1.0+zstd.1.5.7 (registry `mycrates-mirror`)
+#8 5.614   Downloaded liblzma-sys v0.4.9 (registry `mycrates-mirror`)
+#8 5.637   Downloaded ring v0.17.14 (registry `mycrates-mirror`)
+#8 5.659   Downloaded libsqlite3-sys v0.40.0 (registry `mycrates-mirror`)
+#8 5.684   Downloaded linux-raw-sys v0.12.1 (registry `mycrates-mirror`)
+#8 5.721   Downloaded pin-project-lite v0.2.17 (registry `mycrates-mirror`)
+#8 5.723   Downloaded pkg-config v0.3.34 (registry `mycrates-mirror`)
+#8 5.724   Downloaded potential_utf v0.1.6 (registry `mycrates-mirror`)
+#8 5.724   Downloaded proc-macro2 v1.0.106 (registry `mycrates-mirror`)
+#8 5.726   Downloaded quote v1.0.46 (registry `mycrates-mirror`)
+#8 5.727   Downloaded rand v0.10.3 (registry `mycrates-mirror`)
+#8 5.729   Downloaded rand_core v0.10.1 (registry `mycrates-mirror`)
+#8 5.729   Downloaded autocfg v1.5.1 (registry `mycrates-mirror`)
+#8 5.730   Downloaded base64 v0.23.1 (registry `mycrates-mirror`)
+#8 5.732   Downloaded bitflags v2.13.0 (registry `mycrates-mirror`)
+#8 5.734   Downloaded block-buffer v0.12.0 (registry `mycrates-mirror`)
+#8 5.734   Downloaded memchr v2.8.1 (registry `mycrates-mirror`)
+#8 5.737   Downloaded bytes v1.11.1 (registry `mycrates-mirror`)
+#8 5.739   Downloaded cc v1.2.66 (registry `mycrates-mirror`)
+#8 5.740   Downloaded cfg-if v1.0.4 (registry `mycrates-mirror`)
+#8 5.741   Downloaded chacha20 v0.10.2 (registry `mycrates-mirror`)
+#8 5.742   Downloaded const-oid v0.10.2 (registry `mycrates-mirror`)
+#8 5.743   Downloaded constant_time_eq v0.4.2 (registry `mycrates-mirror`)
+#8 5.744   Downloaded critical-section v1.2.0 (registry `mycrates-mirror`)
+#8 5.745   Downloaded crossbeam-channel v0.5.15 (registry `mycrates-mirror`)
+#8 5.747   Downloaded crossbeam-deque v0.8.6 (registry `mycrates-mirror`)
+#8 5.747   Downloaded crossbeam-epoch v0.9.18 (registry `mycrates-mirror`)
+#8 5.748   Downloaded crypto-common v0.2.2 (registry `mycrates-mirror`)
+#8 5.749   Downloaded data-encoding v2.11.0 (registry `mycrates-mirror`)
+#8 5.750   Downloaded diffy v0.5.0 (registry `mycrates-mirror`)
+#8 5.751   Downloaded directories v6.0.0 (registry `mycrates-mirror`)
+#8 5.752   Downloaded dirs-sys v0.5.0 (registry `mycrates-mirror`)
+#8 5.752   Downloaded displaydoc v0.2.7 (registry `mycrates-mirror`)
+#8 5.753   Downloaded equivalent v1.0.2 (registry `mycrates-mirror`)
+#8 5.754   Downloaded errno v0.3.14 (registry `mycrates-mirror`)
+#8 5.754   Downloaded fallible-iterator v0.3.0 (registry `mycrates-mirror`)
+#8 5.755   Downloaded fallible-streaming-iterator v0.1.9 (registry `mycrates-mirror`)
+#8 5.755   Downloaded fastrand v2.4.1 (registry `mycrates-mirror`)
+#8 5.756   Downloaded find-msvc-tools v0.1.9 (registry `mycrates-mirror`)
+#8 5.756   Downloaded flate2 v1.1.9 (registry `mycrates-mirror`)
+#8 5.758   Downloaded fnv v1.0.7 (registry `mycrates-mirror`)
+#8 5.759   Downloaded foldhash v0.2.0 (registry `mycrates-mirror`)
+#8 5.759   Downloaded md-5 v0.11.0 (registry `mycrates-mirror`)
+#8 5.760   Downloaded mimalloc v0.1.52 (registry `mycrates-mirror`)
+#8 5.760   Downloaded form_urlencoded v1.2.2 (registry `mycrates-mirror`)
+#8 5.761   Downloaded futures-channel v0.3.34 (registry `mycrates-mirror`)
+#8 5.762   Downloaded futures-core v0.3.34 (registry `mycrates-mirror`)
+#8 5.762   Downloaded futures-io v0.3.34 (registry `mycrates-mirror`)
+#8 5.763   Downloaded futures-rustls v0.26.0 (registry `mycrates-mirror`)
+#8 5.764   Downloaded futures-sink v0.3.33 (registry `mycrates-mirror`)
+#8 5.764   Downloaded futures-task v0.3.34 (registry `mycrates-mirror`)
+#8 5.765   Downloaded getrandom v0.4.2 (registry `mycrates-mirror`)
+#8 5.766   Downloaded h12tiny-client v0.9.0 (registry `mycrates-mirror`)
+#8 5.767   Downloaded h12tiny-core v0.9.0 (registry `mycrates-mirror`)
+#8 5.768   Downloaded http-body-util v0.1.4 (registry `mycrates-mirror`)
+#8 5.768   Downloaded hybrid-array v0.4.12 (registry `mycrates-mirror`)
+#8 5.769   Downloaded icu_collections v2.4.0 (registry `mycrates-mirror`)
+#8 5.772   Downloaded icu_locale_core v2.4.0 (registry `mycrates-mirror`)
+#8 5.775   Downloaded icu_normalizer_data v2.4.0 (registry `mycrates-mirror`)
+#8 5.776   Downloaded log v0.4.33 (registry `mycrates-mirror`)
+#8 5.777   Downloaded bzip2 v0.6.1 (registry `mycrates-mirror`)
+#8 5.778   Downloaded cpufeatures v0.3.0 (registry `mycrates-mirror`)
+#8 5.779   Downloaded crossbeam-utils v0.8.21 (registry `mycrates-mirror`)
+#8 5.780   Downloaded digest v0.11.3 (registry `mycrates-mirror`)
+#8 5.781   Downloaded filetime v0.2.29 (registry `mycrates-mirror`)
+#8 5.782   Downloaded getrandom v0.2.17 (registry `mycrates-mirror`)
+#8 5.783   Downloaded h12tiny-client-normalize v0.9.0 (registry `mycrates-mirror`)
+#8 5.783   Downloaded h12tiny-tls-system v0.9.0 (registry `mycrates-mirror`)
+#8 5.784   Downloaded http v1.5.0 (registry `mycrates-mirror`)
+#8 5.786   Downloaded httparse v1.10.1 (registry `mycrates-mirror`)
+#8 5.787   Downloaded ipnet v2.12.2 (registry `mycrates-mirror`)
+#8 5.788   Downloaded itoa v1.0.18 (registry `mycrates-mirror`)
+#8 5.788   Downloaded laputa-async-channel v0.3.0 (registry `mycrates-mirror`)
+#8 5.789   Downloaded laputa-async-executor v0.3.0 (registry `mycrates`)
+#8 5.790   Downloaded laputa-async-io v0.3.0 (registry `mycrates`)
+#8 5.791   Downloaded laputa-async-net v0.3.0 (registry `mycrates`)
+#8 5.792   Downloaded laputa-concurrent-queue v0.3.0 (registry `mycrates-mirror`)
+#8 5.792   Downloaded laputa-deser v0.10.3 (registry `mycrates`)
+#8 5.795   Downloaded portable-atomic v1.15.0 (registry `mycrates-mirror`)
+#8 5.798   Downloaded rawzip v0.5.2 (registry `mycrates-mirror`)
+#8 5.802   Downloaded arrayvec v0.7.8 (registry `mycrates-mirror`)
+#8 5.803   Downloaded blake3 v1.8.7 (registry `mycrates-mirror`)
+#8 5.807   Downloaded http-body v1.1.0 (registry `mycrates-mirror`)
+#8 5.808   Downloaded icu_provider v2.4.0 (registry `mycrates-mirror`)
+#8 5.809   Downloaded idna_adapter v1.2.1 (registry `mycrates-mirror`)
+#8 5.809   Downloaded indexmap v2.14.0 (registry `mycrates-mirror`)
+#8 5.811   Downloaded jobserver v0.1.35 (registry `mycrates-mirror`)
+#8 5.812   Downloaded keccak v0.2.2 (registry `mycrates-mirror`)
+#8 5.813   Downloaded laputa-async-task v0.3.0 (registry `mycrates-mirror`)
+#8 5.814   Downloaded laputa-atomic-waker v0.3.0 (registry `mycrates-mirror`)
+#8 5.815   Downloaded laputa-blocking v0.3.0 (registry `mycrates-mirror`)
+#8 5.815   Downloaded litemap v0.8.3 (registry `mycrates-mirror`)
+#8 5.816   Downloaded bstr v1.12.1 (registry `mycrates-mirror`)
+#8 5.821   Downloaded hashbrown v0.17.1 (registry `mycrates-mirror`)
+#8 5.824   Downloaded lzma-rust2 v0.16.5 (registry `mycrates-mirror`)
+#8 5.828   Downloaded aho-corasick v1.1.4 (registry `mycrates-mirror`)
+#8 5.831   Downloaded icu_properties_data v2.4.0 (registry `mycrates-mirror`)
+#8 5.835   Downloaded idna v1.1.0 (registry `mycrates-mirror`)
+#8 5.837   Downloaded icu_properties v2.4.0 (registry `mycrates-mirror`)
+#8 5.840   Downloaded futures-util v0.3.34 (registry `mycrates-mirror`)
+#8 5.845   Downloaded icu_normalizer v2.4.0 (registry `mycrates-mirror`)
+#8 5.922 warning: File system loop found: /xsh/core/tests/data/grep/fx/dl/real/up points to an ancestor /xsh/core/tests/data/grep/fx/dl
+#8 5.922 warning: File system loop found: /xsh/core/tests/data/grep/fx/dl/alias/up points to an ancestor /xsh/core/tests/data/grep/fx/dl
+#8 5.949    Compiling libc v0.2.191
+#8 5.949    Compiling proc-macro2 v1.0.106
+#8 5.949    Compiling quote v1.0.46
+#8 5.949    Compiling unicode-ident v1.0.24
+#8 5.950    Compiling cfg-if v1.0.4
+#8 5.950    Compiling shlex v2.0.1
+#8 5.952    Compiling find-msvc-tools v0.1.9
+#8 5.952    Compiling pin-project-lite v0.2.17
+#8 5.952    Compiling pkg-config v0.3.34
+#8 6.026    Compiling portable-atomic v1.15.0
+#8 6.030    Compiling crossbeam-utils v0.8.21
+#8 6.063    Compiling stable_deref_trait v1.2.1
+#8 6.074    Compiling critical-section v1.2.0
+#8 6.099    Compiling futures-core v0.3.34
+#8 6.116    Compiling bitflags v2.13.0
+#8 6.147    Compiling typenum v1.20.1
+#8 6.159    Compiling zeroize v1.9.0
+#8 6.199    Compiling itoa v1.0.18
+#8 6.410    Compiling laputa-parking v0.3.0
+#8 6.426    Compiling linux-raw-sys v0.12.1
+#8 6.431    Compiling futures-io v0.3.34
+#8 6.591    Compiling laputa-fastrand v0.3.0
+#8 6.696    Compiling syn v3.0.9
+#8 6.712    Compiling rustix v1.1.4
+#8 6.904    Compiling const-oid v0.10.2
+#8 6.929    Compiling smallvec v1.15.2
+#8 6.979    Compiling once_cell v1.21.4
+#8 7.018    Compiling jobserver v0.1.35
+#8 7.121    Compiling laputa-futures-lite v0.3.0 (registry `mycrates`)
+#8 7.171    Compiling cc v1.2.66
+#8 7.195    Compiling hybrid-array v0.4.12
+#8 7.219    Compiling syn v2.0.118
+#8 7.243    Compiling rustls-pki-types v1.15.0
+#8 7.244    Compiling litemap v0.8.3
+#8 7.296    Compiling foldhash v0.2.0
+#8 7.421    Compiling bytes v1.11.1
+#8 7.506    Compiling writeable v0.6.4
+#8 7.705    Compiling getrandom v0.4.2
+#8 7.743    Compiling block-buffer v0.12.0
+#8 7.814    Compiling crypto-common v0.2.2
+#8 7.841    Compiling utf_types v1.0.0
+#8 7.847    Compiling slab v0.4.12
+#8 8.036    Compiling utf8_iter v1.1.0
+#8 8.076    Compiling http v1.5.0
+#8 8.162    Compiling hashbrown v0.17.1
+#8 8.532    Compiling digest v0.11.3
+#8 8.549    Compiling cpufeatures v0.3.0
+#8 8.557    Compiling laputa-concurrent-queue v0.3.0
+#8 8.593    Compiling icu_properties_data v2.4.0
+#8 8.636    Compiling laputa-atomic-waker v0.3.0
+#8 8.701    Compiling synstructure v0.14.0
+#8 8.708    Compiling icu_normalizer_data v2.4.0
+#8 8.756    Compiling zstd-sys v2.1.0+zstd.1.5.7
+#8 8.972    Compiling equivalent v1.0.2
+#8 9.009    Compiling autocfg v1.5.1
+#8 9.022    Compiling log v0.4.33
+#8 9.035    Compiling untrusted v0.9.0
+#8 9.065    Compiling thiserror v2.0.18
+#8 9.123    Compiling rustls v0.23.46
+#8 9.165    Compiling laputa-deser-core v0.10.3 (registry `mycrates`)
+#8 9.183    Compiling zmij v1.0.23
+#8 9.194    Compiling rustls-webpki v0.103.16
+#8 9.271    Compiling indexmap v2.14.0
+#8 9.335    Compiling laputa-async-io v0.3.0 (registry `mycrates`)
+#8 9.602    Compiling tracing-core v0.1.36
+#8 9.647    Compiling zerofrom-derive v0.1.8
+#8 10.11    Compiling zerofrom v0.1.8
+#8 10.23    Compiling yoke-derive v0.8.4
+#8 10.24    Compiling zerovec-derive v0.11.7
+#8 10.25    Compiling displaydoc v0.2.7
+#8 10.68    Compiling laputa-event-listener v0.3.0
+#8 10.77    Compiling yoke v0.8.4
+#8 10.78    Compiling subtle v2.6.1
+#8 10.87    Compiling httparse v1.10.1
+#8 10.89    Compiling zerotrie v0.2.5
+#8 11.05    Compiling laputa-event-listener-strategy v0.3.0
+#8 11.13    Compiling zerovec v0.11.9
+#8 11.24    Compiling graviola v0.4.5 (/xsh/crates/oxish-client/vendor/graviola)
+#8 11.41    Compiling tracing-attributes v0.1.31
+#8 11.44    Compiling thiserror-impl v2.0.18
+#8 11.73    Compiling tinystr v0.8.5
+#8 11.89    Compiling icu_locale_core v2.4.0
+#8 12.01    Compiling potential_utf v0.1.6
+#8 12.16    Compiling icu_collections v2.4.0
+#8 12.32    Compiling tracing v0.1.44
+#8 12.37    Compiling laputa-polling v0.3.0
+#8 12.64    Compiling http-body v1.1.0
+#8 12.67    Compiling liblzma-sys v0.4.9
+#8 12.71    Compiling data-encoding v2.11.0
+#8 12.85    Compiling icu_provider v2.4.0
+#8 12.97    Compiling fnv v1.0.7
+#8 13.01    Compiling futures-sink v0.3.33
+#8 13.06    Compiling laputa-async-task v0.3.0
+#8 13.32    Compiling icu_properties v2.4.0
+#8 13.56    Compiling icu_normalizer v2.4.0
+#8 14.75    Compiling laputa-rustix v1.1.6 (registry `mycrates`)
+#8 14.75    Compiling memchr v2.8.1
+#8 14.95    Compiling try-lock v0.2.5
+#8 15.00    Compiling zstd-safe v7.3.0
+#8 15.02    Compiling want v0.3.2
+#8 15.12    Compiling idna_adapter v1.2.1
+#8 15.15    Compiling aho-corasick v1.1.4
+#8 15.17    Compiling laputa-h2-futures-lite v0.4.20-beta.2
+#8 15.40    Compiling laputa-async-channel v0.3.0
+#8 15.96    Compiling laputa-piper v0.3.0
+#8 16.26    Compiling libmimalloc-sys v0.1.49
+#8 16.40    Compiling futures-channel v0.3.34
+#8 16.57    Compiling rand_core v0.10.1
+#8 16.67    Compiling openssl-probe v0.2.1
+#8 16.89    Compiling regex-syntax v0.8.11
+#8 17.06    Compiling percent-encoding v2.3.2
+#8 17.28    Compiling vcpkg v0.2.15
+#8 17.72    Compiling libsqlite3-sys v0.40.0
+#8 17.89    Compiling form_urlencoded v1.2.2
+#8 18.10    Compiling regex-automata v0.4.18
+#8 19.34    Compiling rustls-native-certs v0.8.5
+#8 19.58    Compiling chacha20 v0.10.2
+#8 19.79    Compiling laputa-hyper-futures-lite v1.12.0-beta.1
+#8 20.36    Compiling laputa-blocking v0.3.0
+#8 20.90    Compiling idna v1.1.0
+#8 21.97    Compiling sha2 v0.11.0
+#8 22.93    Compiling base64 v0.23.1
+#8 23.14    Compiling libbz2-rs-sys v0.2.5
+#8 23.19    Compiling zlib-rs v0.6.8
+#8 23.49    Compiling simdutf8 v0.1.5
+#8 23.61    Compiling futures-task v0.3.34
+#8 23.70    Compiling rustc-hash v2.1.3
+#8 23.75    Compiling h12tiny-tls-system v0.9.0
+#8 23.75    Compiling futures-util v0.3.34
+#8 24.09    Compiling zstd v0.13.3
+#8 24.46    Compiling bzip2 v0.6.1
+#8 24.65    Compiling lzma-rust2 v0.16.5
+#8 25.13    Compiling liblzma v0.4.9
+#8 25.13    Compiling url v2.5.8
+#8 25.29    Compiling bstr v1.12.1
+#8 25.74    Compiling flate2 v1.1.9
+#8 26.13    Compiling h12tiny-core v0.9.0
+#8 26.28    Compiling laputa-async-net v0.3.0 (registry `mycrates`)
+#8 26.28    Compiling rand v0.10.3
+#8 27.41    Compiling rustls-graviola v0.4.0
+#8 27.44    Compiling futures-rustls v0.26.0
+#8 27.51    Compiling oxish-proto v0.2.0 (/xsh/crates/oxish-client/vendor/oxish-proto)
+#8 27.52    Compiling h12tiny-client-normalize v0.9.0
+#8 27.66    Compiling keccak v0.2.2
+#8 27.86    Compiling blake3 v1.8.7
+#8 27.90    Compiling filetime v0.2.29
+#8 28.04    Compiling crossbeam-epoch v0.9.18
+#8 28.09    Compiling xsh-registry v0.0.1 (/xsh/crates/xsh-registry)
+#8 28.66    Compiling sponge-cursor v0.1.0
+#8 28.74    Compiling tinyvec v1.13.3
+#8 28.96    Compiling same-file v1.0.6
+#8 28.96    Compiling option-ext v0.2.0
+#8 28.99    Compiling ipnet v2.12.2
+#8 29.07    Compiling walkdir v2.5.0
+#8 29.39    Compiling hickory-proto v0.26.3 (https://github.com/laputa-systems/hickory-dns?rev=bd37cafbdd86112a6da32878f8c9bab22e14377e#bd37cafb)
+#8 29.89    Compiling dirs-sys v0.5.0
+#8 30.23    Compiling oxish-graviola v0.2.0 (/xsh/crates/oxish-client/vendor/oxish-graviola)
+#8 30.30    Compiling crossbeam-deque v0.8.6
+#8 30.47    Compiling tar v0.4.46
+#8 30.56    Compiling xsh v0.0.1 (/xsh)
+#8 30.60    Compiling h12tiny-client v0.9.0
+#8 30.79    Compiling xsh-codec v0.0.1 (/xsh/crates/xsh-codec)
+#8 30.82    Compiling laputa-globset v0.4.20 (registry `mycrates`)
+#8 30.84    Compiling xsh-root v0.0.1 (/xsh/crates/xsh-root)
+#8 31.37    Compiling laputa-async-executor v0.3.0 (registry `mycrates`)
+#8 31.69    Compiling http-body-util v0.1.4
+#8 31.72    Compiling laputa-deser-derive v0.10.3 (registry `mycrates`)
+#8 31.95    Compiling rustls-pemfile v2.2.0
+#8 32.22    Compiling crossbeam-channel v0.5.15
+#8 32.22    Compiling constant_time_eq v0.4.2
+#8 32.42    Compiling fastrand v2.4.1
+#8 32.47    Compiling fallible-iterator v0.3.0
+#8 32.70    Compiling fallible-streaming-iterator v0.1.9
+#8 32.82    Compiling arrayvec v0.7.8
+#8 32.94    Compiling rawzip v0.5.2
+#8 32.97    Compiling graviola-cpu v0.0.1 (/xsh/crates/graviola-cpu)
+#8 33.05    Compiling xsh-net v0.0.1 (/xsh/crates/xsh-net)
+#8 33.32    Compiling tempfile v3.27.0
+#8 33.75    Compiling xsh-archive v0.0.1 (/xsh/crates/xsh-archive)
+#8 34.24    Compiling mimalloc v0.1.52
+#8 34.29    Compiling laputa-ignore v0.4.33 (registry `mycrates`)
+#8 34.47    Compiling oxish-client v0.1.0 (/xsh/crates/oxish-client)
+#8 34.52    Compiling directories v6.0.0
+#8 34.60    Compiling laputa-deser v0.10.3 (registry `mycrates`)
+#8 34.64    Compiling sha3 v0.12.0
+#8 34.92    Compiling shake v0.1.0
+#8 35.02    Compiling laputa-deser-yaml v0.10.3 (registry `mycrates`)
+#8 35.13    Compiling laputa-deser-json v0.10.3 (registry `mycrates`)
+#8 38.47    Compiling laputa-deser-toml v0.10.3 (registry `mycrates`)
+#8 39.17    Compiling laputa-deser-csv v0.10.3 (registry `mycrates`)
+#8 40.00    Compiling laputa-deser-value v0.10.3 (registry `mycrates`)
+#8 40.89    Compiling laputa-deser-ini v0.10.3 (registry `mycrates`)
+#8 41.00    Compiling diffy v0.5.0
+#8 41.17    Compiling sha1 v0.11.0
+#8 41.19    Compiling sm3 v0.5.0
+#8 41.54    Compiling md-5 v0.11.0
+#8 41.62    Compiling unicode-width v0.2.2
+#8 41.64    Compiling regex-lite v0.1.9 (/xsh/third_party/regex-lite)
+#8 46.36    Compiling rusqlite v0.43.0
+#8 CANCELED
+ERROR: failed to build: failed to solve: Canceled: context canceled

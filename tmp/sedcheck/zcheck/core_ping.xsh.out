@@ -1,0 +1,135 @@
+err[check.type-mismatch]: type mismatch
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/icmp.xsh:291:3
+  …{errno: errno, origin: data.byte_at(4) ?? 0, kind: data.byte_at(5) ?? 0, code: data.byte_at(6) ?? 0, info: info, offender: sockaddr_text(data[16..]), payloa…
+   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^… expected {code: Int, errno: Int, info: Int, kind: Int, offender: Str, origin: Int, payload: Bytes, port: Int, stamp_ns: Int?, ttl: Int?}?, found Record
+
+err[zxsh.unsupported]: `linux.recvfrom` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/icmp.xsh:298:13
+    let got = linux.recvfrom(fd, max_bytes, flags)?
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.recvfrom` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/icmp.xsh:317:13
+    let got = linux.recvfrom(fd, 65600, c.MSG_ERRQUEUE.bit_or(c.MSG_DONTWAIT)) ?? { |failure|
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.fallback-block-result]: error fallback block requires a Result value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/icmp.xsh:317:13
+    let got = linux.recvfrom(fd, 65600, c.MSG_ERRQUEUE.bit_or(c.MSG_DONTWAIT)) ?? { |failure|
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ error fallback block requires a Result value
+
+err[check.unresolved-name]: unresolved name `failure`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/icmp.xsh:318:26
+      return Ok(null) when failure.errno == 11
+                           ^^^^^^^ unresolved name
+
+err[check.unresolved-name]: unresolved name `failure`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/icmp.xsh:319:16
+      return Err(failure)
+                 ^^^^^^^ unresolved name
+
+err[zxsh.unsupported]: `linux.setsockopt_bytes` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/icmp.xsh:360:5
+      linux.setsockopt_bytes(fd, c.SOL_ICMPV6, c.ICMPV6_FILTER, filter)
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_bytes` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/icmp.xsh:362:5
+      linux.setsockopt_bytes(fd, c.SOL_RAW, c.ICMP_FILTER, bytes.pack_le(4294967294, 4)?)
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/icmp.xsh:371:3
+    linux.setsockopt_int(sock.fd, c.SOL_SOCKET, c.SO_TIMESTAMPNS, 1)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/icmp.xsh:373:5
+      linux.setsockopt_int(sock.fd, c.SOL_IPV6, c.IPV6_RECVHOPLIMIT, 1)
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/icmp.xsh:374:5
+      linux.setsockopt_int(sock.fd, c.SOL_IPV6, c.IPV6_RECVERR, 1)
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/icmp.xsh:376:5
+      linux.setsockopt_int(sock.fd, c.SOL_IP, c.IP_RECVTTL, 1)
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/icmp.xsh:377:5
+      linux.setsockopt_int(sock.fd, c.SOL_IP, c.IP_RECVERR, 1)
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/icmp.xsh:385:3
+    linux.setsockopt_int(fd, c.SOL_SOCKET, c.SO_TIMESTAMPNS, 1)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.set_socket_timeout` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/icmp.xsh:386:3
+    linux.set_socket_timeout(fd, c.SO_RCVTIMEO, 1000)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_bytes` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/ping.xsh:393:5
+      linux.setsockopt_bytes(fd, c.SOL_SOCKET, c.SO_BINDTODEVICE, bytes.from_text(device))
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_bytes` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/ping.xsh:407:27
+      if let Err(failure) = linux.setsockopt_bytes(sock.fd, c.SOL_SOCKET, c.SO_BINDTODEVICE, bytes.from_text(device)) {
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/ping.xsh:414:27
+      if let Err(failure) = linux.setsockopt_int(sock.fd, ip_level, unicast, hops) {
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/ping.xsh:419:27
+      if let Err(failure) = linux.setsockopt_int(sock.fd, ip_level, multicast, hops) {
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/ping.xsh:426:27
+      if let Err(failure) = linux.setsockopt_int(sock.fd, ip_level, option, bits) {
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/ping.xsh:445:27
+      if let Err(failure) = linux.setsockopt_int(sock.fd, ip_level, option, mode) {
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/ping.xsh:451:27
+      if let Err(failure) = linux.setsockopt_int(sock.fd, c.SOL_SOCKET, c.SO_MARK, value) {
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/ping.xsh:457:27
+      if let Err(failure) = linux.setsockopt_int(sock.fd, c.SOL_SOCKET, c.SO_SNDBUF, value) {
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/ping.xsh:463:27
+      if let Err(failure) = linux.setsockopt_int(sock.fd, c.SOL_SOCKET, c.SO_DEBUG, 1) {
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/ping.xsh:469:27
+      if let Err(failure) = linux.setsockopt_int(sock.fd, c.SOL_SOCKET, c.SO_DONTROUTE, 1) {
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/ping.xsh:475:27
+      if let Err(failure) = linux.setsockopt_int(sock.fd, c.SOL_SOCKET, c.SO_BROADCAST, 1) {
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.setsockopt_int` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/ping.xsh:482:27
+      if let Err(failure) = linux.setsockopt_int(sock.fd, ip_level, option, 0) {
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.07s (thread time by stage: discover 0.00s, load 0.00s, check 0.06s)

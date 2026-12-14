@@ -1,0 +1,5 @@
+0 true 3
+process handle is no longer live
+cancel after wait is a no-op
+true
+done

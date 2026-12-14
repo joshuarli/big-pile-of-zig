@@ -1,0 +1,19 @@
+chore(zxsh): record the z5-linux batch's native progress
+
+Native run on the z5-linux merge head, ReleaseSafe with native-tests,
+oracle 2c92eebef, under the SSH and HTTP/2 fixtures: 15,877 tests in
+1,072 files, 7,250 passed and 813 skipped as recorded, 7,814
+unsupported, 0 differ, 0 rejected, missing, extra or spurious. The
+ratchet holds 8,063 ids: 213 new, none lost. Z2 867/867, Z3 304/304,
+Z4 161/161, Z5 6,681/14,362 tests in 386/895 files.
+
+Frontier: 850 check-clean files (from 831) and 1,444 gaps (from 1,673).
+The linux module and test-fake labels BPOZ-300 owned are gone. One file
+gained gaps because the lane's linux storage work lets it run further
+and unmasks later constructs, the pattern the second batch recorded;
+no file lost a passing test:
+- core/tests/test-util-linux-storage-regressions.xsh: 1 -> 8; new: test: ERR parse.module-load, test: FAIL without a diagnostic and later inference labels
+
+Generated with [Devin](https://devin.ai)
+
+Co-Authored-By: Devin <158243242+devin-ai-integration[bot]@users.noreply.github.com>

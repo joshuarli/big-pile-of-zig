@@ -1,0 +1,70 @@
+err[zxsh.unsupported]: `linux.nvme_admin_command` with named arguments is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nvme_cli.xsh:654:5
+      linux.nvme_admin_command(dev.fd, opcode, length, nsid:, cdw10:, cdw11:, cdw12:, cdw13:, cdw14:, timeout_ms: dev.timeout_ms)
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.nvme_admin` with named arguments is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nvme_cli.xsh:656:5
+      linux.nvme_admin(dev.fd, opcode, length, nsid:, cdw10:, cdw11:, cdw12:, cdw13:, cdw14:, timeout_ms: dev.timeout_ms)
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: a value conditional with no completing branch is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nvme_cli.xsh:653:17
+    let outcome = if change {
+                  ^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.nvme_namespace_id` is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nvme_cli.xsh:708:9
+    match linux.nvme_namespace_id(dev.fd) {
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: calling a local value is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nvme_cli.xsh:734:16
+        for _ in range(low) { shifted = shifted / 2 }
+                 ^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: calling a local value is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nvme_cli.xsh:736:16
+        for _ in range(high - low + 1) { span = span * 2 }
+                 ^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: calling a local value is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nvme_cli.xsh:741:16
+        for _ in range(field) { power = power * 2 }
+                 ^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.nvme_admin` with named arguments is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nvme_cli.xsh:1540:21
+        let outcome = linux.nvme_admin(fd, OPCODE_IDENTIFY, 4096, nsid:, cdw10: 0)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[zxsh.unsupported]: `linux.storage_candidates` with named arguments is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nvme_cli.xsh:1560:15
+    let found = linux.storage_candidates(sys_root:, dev_root:) ?? { |failure|
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.fallback-block-result]: error fallback block requires a Result value
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nvme_cli.xsh:1560:15
+    let found = linux.storage_candidates(sys_root:, dev_root:) ?? { |failure|
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ error fallback block requires a Result value
+
+err[check.unresolved-name]: unresolved name `failure`
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nvme_cli.xsh:1561:65
+      fail(false, f"Failed to scan nvme subsystems: {gnu.strerror(failure)}")
+                                                                  ^^^^^^^ unresolved name
+
+err[zxsh.unsupported]: `??` on an inferred type is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nvme_cli.xsh:1560:15
+    let found = linux.storage_candidates(sys_root:, dev_root:) ?? { |failure|
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsupported
+
+err[check.local-inference]: local type needs an annotation
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nvme_cli.xsh:1562:5
+      []
+      ^^ no unique concrete type or input relationship is established for this initializer
+
+err[zxsh.unsupported]: this Unit and Result[Unit] type join is not supported by zxsh yet
+  /Users/josh/repos/big-pile-of-zig/.work/tmp/sedcheck/tree/core/lib/nvme_cli.xsh:1684:20
+      "smart-log" => smart_log(rest)
+                     ^^^^^^^^^^^^^^^ unsupported
+xsht check: 1 file in 0.07s (thread time by stage: discover 0.00s, load 0.00s, check 0.07s)

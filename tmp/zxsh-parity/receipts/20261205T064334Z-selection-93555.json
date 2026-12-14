@@ -1,0 +1,50 @@
+{
+ "run": "20261205T064334Z-selection-93555",
+ "mode": "selection",
+ "class": "exploratory",
+ "bpoz": {
+  "revision": "f37ac42f08365ea2d2c633869fb2aed49e1a5a9c",
+  "dirty": true
+ },
+ "target": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+ "case_set": "426c02ce84379d899f109ac3cda39bd23582bf40ead82af535f3e44667af7470 restricted to local/main-quantified-rest-empty,local/main-quantified-rest-missing,local/main-quantified-rest-supplied",
+ "host": {
+  "system": "Darwin",
+  "release": "27.2.0",
+  "machine": "arm64"
+ },
+ "execution": "native",
+ "diagnostics": "structure",
+ "reference": {
+  "path": "/Users/josh/.xsh-z2-2c92eebef/target/aarch64-apple-darwin/verification/xsh",
+  "sha256": "211f902ac61628a7e70231b220245b960a3d308d052f1ecca638866df22f4440",
+  "provenance": {
+   "revision": "2c92eebef38921a7177569b86d12e3c5a4bd7936",
+   "built": "by this runner in .work/tmp/xsh-oracle, verification profile"
+  }
+ },
+ "candidate": {
+  "path": "/Users/josh/repos/big-pile-of-zig/.work/z2-main-quantified-build/bin/zxsh",
+  "sha256": "3c3a6f3d76dce57a70d5cf9d2a88e32a0a1f831721f42fc1f2020cf4aa7ea6b0"
+ },
+ "counts": {
+  "match": 3,
+  "differ": 0,
+  "invalid": 0
+ },
+ "cases": [
+  {
+   "id": "local/main-quantified-rest-supplied",
+   "verdict": "match"
+  },
+  {
+   "id": "local/main-quantified-rest-empty",
+   "verdict": "match"
+  },
+  {
+   "id": "local/main-quantified-rest-missing",
+   "verdict": "match"
+  }
+ ],
+ "finished": "2026-12-05T06:43:34.584756+00:00"
+}
