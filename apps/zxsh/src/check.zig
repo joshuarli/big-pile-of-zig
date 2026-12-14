@@ -12754,7 +12754,7 @@ const Checker = struct {
                     }
                 }
                 const descriptor = self.facts.table.desc(value);
-                if (value != .unit and value != .any and !value.isScalar() and descriptor != .list and descriptor != .set and descriptor != .result and descriptor != .typed_result and !self.facts.table.view().isOptional(value)) {
+                if (value != .unit and value != .any and value != .process_status and !value.isScalar() and descriptor != .list and descriptor != .set and descriptor != .result and descriptor != .typed_result and !self.facts.table.view().isOptional(value)) {
                     try self.unsupported(e.span, "this try success type");
                     return .poison;
                 }
