@@ -1259,6 +1259,10 @@ pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, 
     if (c.collection_method_without_contract and !c.producer_contracts_required and !diags.has()) {
         try c.compactGroundFailure();
     }
+    if (c.defer_cleared_read and !diags.has()) {
+        const message = "indexed IR could not encode `full_ir_verification`: a narrowed read follows a deferred cleanup that assigns it";
+        try c.err("compact.indexed-build", message, .{ .start = 0, .end = 1 }, message);
+    }
     if (c.generic_argument_too_deep) |span| if (!diags.has()) {
         const message = "indexed IR could not encode `full_ir_verification`: generic call argument nesting is too deep";
         try c.err("compact.indexed-build", message, span, message);
@@ -1420,6 +1424,8 @@ const Narrowing = struct {
     state: NarrowingState,
     declared: Type,
     mutable: bool,
+    /// A deferred cleanup that assigns the place ran after the proof.
+    defer_cleared: bool = false,
 
     fn readType(fact: Narrowing) Type {
         return switch (fact.state) {
@@ -1643,6 +1649,7 @@ const Checker = struct {
     /// reaches that verifier only after checking succeeds.
     /// Where Rust reports it: the enclosing function, or the script start.
     generic_argument_too_deep: ?Span = null,
+    defer_cleared_read: bool = false,
     env_typed_reads: std.ArrayList(u32) = .empty,
     propagated_any: ?Span = null,
     excluded_calls: std.ArrayList(ExcludedCall) = .empty,
@@ -2750,12 +2757,17 @@ const Checker = struct {
                 if (matches) for (found.params, entry.params, found.syntax.params, entry.syntax.params) |got, want, got_param, want_param| {
                     if (!self.facts.table.assignable(got, want) or got_param.rest != want_param.rest) matches = false;
                 };
+                if (matches and try self.contractParameterMismatch(found.syntax.params, entry.syntax.params) != null) matches = false;
                 if (entry.syntax.effects) |effects| {
                     var expected: EffectSet = .empty;
                     for (effects) |effect| expected.insert(effect);
                     var provided: EffectSet = .empty;
                     for (found.syntax.effects orelse &.{}) |effect| provided.insert(effect);
                     if (found.syntax.effects == null or !provided.eql(expected)) matches = false;
+                }
+                if (matches and original == null and self.schemaDeclarationsDiffer(module, found.syntax, entry.syntax)) {
+                    try issues.append(self.arena, .{ .name = entry.syntax.name, .message = try self.diags.fmt("mismatched export `{s}`: the export does not satisfy the contract's schema declarations", .{entry.syntax.name}) });
+                    continue;
                 }
                 if (matches) {
                     if (found.ret != entry.ret) return self.unsupported(stmt.span, "a module contract with a widened return type");
@@ -2765,7 +2777,12 @@ const Checker = struct {
                     continue;
                 }
             }
-            try issues.append(self.arena, .{ .name = entry.syntax.name, .message = try self.diags.fmt("mismatched export `{s}`: its kind or signature differs from the contract", .{entry.syntax.name}) });
+            const reason = if (actual == .callable and actual.callable.syntax.kind == entry.syntax.kind) try self.contractParameterMismatch(actual.callable.syntax.params, entry.syntax.params) else null;
+            const message = if (reason) |why|
+                try self.diags.fmt("mismatched export `{s}`: {s}", .{ entry.syntax.name, why })
+            else
+                try self.diags.fmt("mismatched export `{s}`: its kind or signature differs from the contract", .{entry.syntax.name});
+            try issues.append(self.arena, .{ .name = entry.syntax.name, .message = message });
         }
         const values = try self.arena.dupe(ContractValue, checked.values);
         std.mem.sort(ContractValue, values, {}, struct {
@@ -3799,9 +3816,50 @@ const Checker = struct {
         while (i > 0) {
             i -= 1;
             const n = self.narrowings.items[i];
-            if (n.path.len == 0 and std.meta.eql(n.ref, binding.ref)) return n.readType();
+            if (n.path.len == 0 and std.meta.eql(n.ref, binding.ref)) {
+                if (n.defer_cleared and n.state == .typed) self.defer_cleared_read = true;
+                return n.readType();
+            }
         }
         return binding.ty;
+    }
+
+    /// Deferred cleanups run when their block ends, so a proof about a place
+    /// one of them assigns no longer holds after it. Pinned XSH lets such a
+    /// read through checking and refuses it at IR verification.
+    fn clearNarrowingsAssignedByDefers(self: *Checker, block: *const ast.Block) void {
+        var any = false;
+        for (block.stmts) |stmt| if (stmt.kind == .deferred and !stmt.kind.deferred.on_error) {
+            self.clearNarrowingsAssignedIn(stmt.kind.deferred.body);
+            any = true;
+        };
+        if (!any or block.stmts.len == 0) return;
+        const tail = block.stmts[block.stmts.len - 1];
+        if (tail.kind != .expr) return;
+        const value = unparen(tail.kind.expr);
+        if (value.kind != .name) return;
+        const binding = self.lookup(value.kind.name) orelse return;
+        _ = self.narrowed(binding);
+    }
+
+    fn clearNarrowingsAssignedIn(self: *Checker, block: *const ast.Block) void {
+        for (block.stmts) |stmt| switch (stmt.kind) {
+            .assign => |a| if (a.target == null) if (self.lookup(a.name)) |binding| {
+                for (self.narrowings.items) |*n| if (n.path.len == 0 and std.meta.eql(n.ref, binding.ref)) {
+                    n.defer_cleared = true;
+                };
+            },
+            .@"if" => |i| {
+                self.clearNarrowingsAssignedIn(i.then);
+                if (i.otherwise) |o| switch (o) {
+                    .block => |b| self.clearNarrowingsAssignedIn(b),
+                    .@"if" => |nested| self.clearNarrowingsAssignedIn(&.{ .span = nested.span, .stmts = &.{nested} }),
+                };
+            },
+            .@"while" => |w| self.clearNarrowingsAssignedIn(w.body),
+            .@"for" => |f| self.clearNarrowingsAssignedIn(f.body),
+            else => {},
+        };
     }
 
     const Projection = struct { ref: Ref, path: []const []const u8, mutable: bool };
@@ -5080,6 +5138,44 @@ const Checker = struct {
             if (try self.fieldContext(own, schema[i].name)) |context| try self.provideSchemaContext(arg, context);
         }
         for (named) |arg| if (try self.fieldContext(own, arg.name)) |context| try self.provideSchemaContext(arg.value, context);
+    }
+
+    /// Whether a contract entry names a record schema where the export names
+    /// one with other field defaults, as pinned XSH's `keeps_schemas_of`
+    /// refuses although the record types are the same.
+    fn schemaDeclarationsDiffer(self: *Checker, export_module: u32, found: ast.ModuleExport, expected: ast.ModuleExport) bool {
+        for (found.params, expected.params) |got, want| {
+            if (schemasDiffer(self.writtenSchema(export_module, got.ty), self.writtenSchema(self.module, want.ty))) return true;
+        }
+        return schemasDiffer(self.writtenSchema(export_module, found.ret), self.writtenSchema(self.module, expected.ret));
+    }
+
+    fn schemasDiffer(found: ?[]const SchemaField, expected: ?[]const SchemaField) bool {
+        const got = found orelse return false;
+        const want = expected orelse return false;
+        if (got.len != want.len) return true;
+        for (want) |field| {
+            const other = for (got) |candidate| {
+                if (std.mem.eql(u8, candidate.name, field.name)) break candidate;
+            } else return true;
+            if ((other.default == null) != (field.default == null)) return true;
+        }
+        return false;
+    }
+
+    /// The record schema `written` names from `module`'s top level.
+    fn writtenSchema(self: *Checker, module: u32, written: ?*const ast.TypeExpr) ?[]const SchemaField {
+        const value = written orelse return null;
+        if (value.args.len != 0 or value.optional) return null;
+        const target_module = if (value.module) |alias| target: {
+            const binding = if (module == self.scope_module) self.lookup(alias) else for (self.module_top[module]) |member| {
+                if (std.mem.eql(u8, member.name, alias)) break member;
+            } else null;
+            if (binding == null or binding.?.ref != .module) return null;
+            break :target binding.?.ref.module;
+        } else module;
+        const target = self.module_types[target_module].get(value.name) orelse return null;
+        return self.type_decls.items[target].schema;
     }
 
     fn aliasedSchema(self: *Checker, value: *const ast.TypeExpr) ?[]const SchemaField {
@@ -7281,6 +7377,7 @@ const Checker = struct {
             try self.checkListedStmt(stmt, if (!last) .command else if (tail == .unit_completion) .unit_tail else .statement_tail);
             if (alwaysReturns(stmt)) self.ctx.return_reachable = false;
         }
+        self.clearNarrowingsAssignedByDefers(block);
     }
 
     fn recordDeadCode(self: *Checker, block: *const ast.Block) error{OutOfMemory}!void {
@@ -8409,6 +8506,21 @@ const Checker = struct {
                 binding.false_proofs = try false_proofs.toOwnedSlice(self.arena);
             }
         }
+    }
+
+    /// Pinned XSH's `contract_signature_mismatch` reasons that depend only on
+    /// how the parameters are written: count, rest markers, names and defaults.
+    fn contractParameterMismatch(self: *Checker, found: []const ast.Param, expected: []const ast.Param) error{OutOfMemory}!?[]const u8 {
+        if (found.len != expected.len) {
+            return try self.diags.fmt("the contract declares {d} parameter{s}, the export takes {d} parameter{s}", .{ expected.len, if (expected.len == 1) "" else "s", found.len, if (found.len == 1) "" else "s" });
+        }
+        for (found, expected, 1..) |got, want, position| {
+            if (got.rest != want.rest) return try self.diags.fmt("parameter {d} is a rest parameter on one side only", .{position});
+            if (!std.mem.eql(u8, got.name, want.name)) return try self.diags.fmt("parameter {d} is named `{s}`, expected `{s}`", .{ position, got.name, want.name });
+            if (got.default == null and want.default != null) return try self.diags.fmt("parameter {d} has a default in the contract, the export has none", .{position});
+            if (got.default != null and want.default == null) return try self.diags.fmt("parameter {d} has a default in the export, the contract declares none", .{position});
+        }
+        return null;
     }
 
     noinline fn checkAssignment(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
@@ -20349,6 +20461,7 @@ const Checker = struct {
         defer self.ctx.excluded = saved_bounds;
         try self.pushScope();
         defer self.popScope();
+        defer self.clearNarrowingsAssignedByDefers(block);
         const unit_completion = if (position == .proc_completion and expected == self.ctx.ret) switch (self.facts.table.desc(expected.?)) {
             .result => |item| item == .unit,
             .typed_result => |result| result.item == .unit,
