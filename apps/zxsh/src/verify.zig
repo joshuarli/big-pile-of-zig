@@ -1820,7 +1820,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const item: ir.Type = if (inst.c == 1) .bytes else .str;
             if (descriptor != .stream or descriptor.stream != item or inst.span == ir.none) return "bad run_stream result";
             const flags: ir.RunFlags = @bitCast(inst.d);
-            if (flags.unused != 0 or flags.accept or flags.cpumax or flags.redirect_order != 0 or flags.stdin != .none or flags.stdout != .none or flags.stderr != .none) return "bad run_stream flags";
+            if (flags.unused != 0 or flags.cpumax or flags.redirect_order != 0 or flags.stdin != .none or flags.stdout != .none or flags.stderr != .none) return "bad run_stream flags";
             const args = operands(p, inst.b) orelse return "run operands out of bounds";
             if (args.len <= flags.trailing()) return "run has no argv";
             for (args[0 .. args.len - flags.trailing()]) |arg| if (!isRunWord(s, arg)) return "run argument is not Str or Path";

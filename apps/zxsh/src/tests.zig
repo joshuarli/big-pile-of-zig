@@ -351,6 +351,45 @@ test "wire enum string concatenation is both executable and searchable" {
     try testing.expectEqualSlices(u32, &.{@intCast(std.mem.indexOf(u8, text, "\"rea\"").?)}, found);
 }
 
+test "refactor rewrites only retries with the selected filter order" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const input =
+        "let a = retry [0ms] on (F.Busy | F.Timeout) { fetch(\"café\")? }\n" ++
+        "let b = retry [0ms] on (F.Timeout | F.Busy) { fetch(\"other\")? }\n";
+    const source = try zxsh.Source.init(arena, "retry.xsh", input);
+    const pattern = try grep.parse(arena, "retry [DELAY] on (F.Busy | F.Timeout) { fetch(ARG)? }");
+    const edits = try grep.replacements(arena, pattern, "retry [DELAY] on (F.Busy | F.Timeout) { load(ARG)? }", source);
+    try testing.expectEqual(@as(usize, 1), edits.len);
+    try testing.expectEqualStrings("retry [0ms] on (F.Busy | F.Timeout) { load(\"café\")? }", edits[0].replacement);
+}
+
+test "a rejected zero exit remains a successful Status in the error payload" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let result: Result[Unit, Error] = try {
+        \\  let status = run.status --accept=[1] /bin/sh -c "exit 0"
+        \\}
+        \\match result {
+        \\  Err(failure) => {
+        \\    match failure {
+        \\      ProcessError.UnexpectedExit {status: child} => {
+        \\        guard child != null else { exit 99 }
+        \\        assert child.ok
+        \\        assert child.exit_code()? == 0
+        \\      }
+        \\      else => exit 98
+        \\    }
+        \\  }
+        \\  else => exit 97
+        \\}
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "as Int on a value that is not Str is named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -3283,7 +3322,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "run printf @g\"*.txt\"\n",
         "let args = [\"printf\", \"ready\"]\nlet rows = run.stream @args\n",
         "type Plugin = module {\n  proc run()\n}\n",
-        "run.stream --text --accept=[0] ls\n",
+        "run.stream --text --cpumax=1 ls\n",
         "let x = fp\"\"\"abc\"\"\"\n",
         "let v = Err(1)\n",
     };
@@ -4298,6 +4337,7 @@ test "run.stream --text prepares, and a refused part of it names the run" {
         "proc count() -> Result[Int] {\n  let rows = run.stream --text printf hi\n  var n = 0\n  for row in rows { n = n + 1 }\n  return Ok(n)\n}\n",
         "let rows = run.stream --bytes printf hi\nfor chunk in rows { print ${chunk.len()} }\n",
         "let rows = run.stream --bytes --timeout=1s printf hi\n",
+        "let rows = run.stream --bytes --accept=[0] printf hi\n",
         "let rows = run.stream --text --timeout=1s printf hi\n",
         "let rows = run.stream --text FOO=bar printenv FOO\n",
     }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
@@ -4309,7 +4349,6 @@ test "run.stream --text prepares, and a refused part of it names the run" {
         code: []const u8 = "zxsh.unsupported",
         message: []const u8 = "`run` is not supported by zxsh yet",
     }{
-        .{ .source = "let rows = run.stream --bytes --accept=[0] printf hi\n" },
         .{ .source = "let rows = run.stream --text --cpumax=1 printf hi\n" },
         .{ .source = "let rows = run.stream --text FOO=@vars printenv FOO\n" },
         .{ .source = "let rows = run.stream --text\n", .code = "parse.expected-command-arg", .message = "expected command argument" },
@@ -9505,7 +9544,7 @@ test "process candidate observation distinguishes preparation refusal from exit 
     const source =
         \\test rejected { |ctx|
         \\  let dir = test.temp_dir(ctx)?
-        \\  let source = test.temp_file(ctx, contents: b"proc publish(dest: Path) { let rows = run.stream --text --accept=[0] echo }\n")?
+        \\  let source = test.temp_file(ctx, contents: b"proc publish(dest: Path) { let rows = run.stream --text --cpumax=1 echo }\n")?
         \\  let out = fp"{dir}/out"
         \\  let err = fp"{dir}/err"
         \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, source], dir, {}, b"", out, err))?
@@ -9515,7 +9554,7 @@ test "process candidate observation distinguishes preparation refusal from exit 
         \\}
         \\test shared_redirect { |ctx|
         \\  let dir = test.temp_dir(ctx)?
-        \\  let source = test.temp_file(ctx, contents: b"proc publish(dest: Path) { let rows = run.stream --text --accept=[0] echo }\n")?
+        \\  let source = test.temp_file(ctx, contents: b"proc publish(dest: Path) { let rows = run.stream --text --cpumax=1 echo }\n")?
         \\  let out = fp"{dir}/combined"
         \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, source], dir, {}, b"", out, out))?
         \\  assert status.exit_code()? == 2
@@ -9553,7 +9592,7 @@ test "process candidate observation distinguishes preparation refusal from exit 
         \\}
         \\test runtime_refusal_after_output { |ctx|
         \\  let dir = test.temp_dir(ctx)?
-        \\  let source = test.temp_file(ctx, contents: b"print \"before\"\np\"helper.xsh\".write(\"proc publish(dest: Path) { let rows = run.stream --text --accept=[0] echo }\\n\")\nlet loaded = module.load(p\"helper.xsh\")?\n")?
+        \\  let source = test.temp_file(ctx, contents: b"print \"before\"\np\"helper.xsh\".write(\"proc publish(dest: Path) { let rows = run.stream --text --cpumax=1 echo }\\n\")\nlet loaded = module.load(p\"helper.xsh\")?\n")?
         \\  let out = fp"{dir}/out"
         \\  let err = fp"{dir}/err"
         \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, source], dir, {}, b"", out, err))?
@@ -9742,7 +9781,7 @@ test "replacement zxsh reports preparation refusal without exposing its observat
         .{ .child = "cd (p\".\") {}\nprint ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n", .refused = false },
         .{ .child = "let name = system.uname()\nprint ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n", .refused = false },
         .{ .child = "let report = rx\"(?i)a{100001}\"\n", .refused = true },
-        .{ .child = "proc publish(dest: Path) { let rows = run.stream --text --accept=[0] echo }\n", .refused = true },
+        .{ .child = "proc publish(dest: Path) { let rows = run.stream --text --cpumax=1 echo }\n", .refused = true },
     }) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "replacement.xsh", .data = case.child });
         var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;

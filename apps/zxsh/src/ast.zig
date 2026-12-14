@@ -32,7 +32,6 @@ pub const TypeExpr = struct {
     variant_spans: []const Span = &.{},
     variant_payloads: ?[]const []const *TypeExpr = null,
     wire_values: ?[]const []const u8 = null,
-    wire_expressions: []const *Expr = &.{},
     error_variants: []const ErrorVariant = &.{},
     module_contract: ?ModuleContract = null,
     callable_type: ?CallableType = null,

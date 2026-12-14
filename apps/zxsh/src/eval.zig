@@ -1095,7 +1095,7 @@ test "module failure allocation cleans up on error" {
     try std.testing.checkAllAllocationFailures(std.testing.allocator, check, .{});
 }
 
-const FailureContext = struct { kind: Str, message: ?Str };
+const FailureContext = struct { kind: Str, message: ?Str, span: ?@import("source.zig").Span = null };
 const FailureAnnotations = struct { refs: u32, cause: ?Slot, contexts: []FailureContext };
 
 const ResultFailure = struct {
@@ -1229,6 +1229,8 @@ const ProcessLines = struct {
     foreground: ?std.Io.File,
     name: []u8,
     timeout: ?*ProcessStreamTimeout,
+    accept: ?std.StaticBitSet(256) = null,
+    trace_start: ?RuntimeTrace.Start = null,
     pending: std.ArrayList(u8) = .empty,
     start: usize = 0,
     captured: usize = 0,
@@ -1611,6 +1613,7 @@ const OwnedResource = struct {
 
 const BlockScope = struct {
     label: ?Str = null,
+    label_span: u32 = ir.none,
     hosts: ?*OwnedResource = null,
 };
 
@@ -1681,7 +1684,7 @@ const Failure = union(enum) {
     command: struct { kind: Command, argv: []const []const u8, span: u32 },
     /// A process failure XSH reports without the command line, such as a
     /// timeout or an overflowing capture.
-    process: struct { kind: []const u8, message: []const u8, span: u32, show_detail: bool = false },
+    process: struct { kind: []const u8, message: []const u8, span: u32, show_detail: bool = false, status: ?ProcessStatus = null },
     /// A `run.stream` child that exited nonzero, reported where the stream
     /// was started.
     stream_exit: struct { name: []const u8, code: u32, span: u32 },
@@ -2793,7 +2796,7 @@ const Machine = struct {
         const contexts = try self.heap.alloc(FailureContext, count + @intFromBool(kind != null));
         for (contexts[0..count], 0..) |*dst, index| {
             const entry = old.?.contexts[index];
-            dst.* = .{ .kind = share(.{ .str = entry.kind }).str, .message = if (entry.message) |value| share(.{ .str = value }).str else null };
+            dst.* = .{ .kind = share(.{ .str = entry.kind }).str, .message = if (entry.message) |value| share(.{ .str = value }).str else null, .span = entry.span };
         }
         if (kind) |value| contexts[count] = .{ .kind = share(.{ .str = value }).str, .message = if (message) |text| share(.{ .str = text }).str else null };
         annotations.* = .{ .refs = 1, .cause = if (cause) |value| share(value) else if (old) |value| if (value.cause) |previous| share(previous) else null else null, .contexts = contexts };
@@ -2840,8 +2843,12 @@ const Machine = struct {
     fn messageErrorPayload(self: *Machine, family: ir.Type, variant: u32, message: []const u8) Error!*TypedError {
         const text = try self.ownStr(try self.heap.dupe(u8, message));
         errdefer self.release(text);
-        const fields = try self.heap.dupe(Slot, &.{text});
+        const schema = self.p.types[@intFromEnum(family)].error_family.variants[variant].fields;
+        const fields = try self.heap.alloc(Slot, schema.len);
         errdefer self.heap.free(fields);
+        for (schema, fields) |field, *value| {
+            value.* = if (std.mem.eql(u8, field.name, "message")) text else .none;
+        }
         const typed = try self.heap.create(TypedError);
         typed.* = .{ .refs = 1, .family = family, .variant = variant, .fields = fields };
         return typed;
@@ -2904,6 +2911,8 @@ const Machine = struct {
         errdefer self.heap.free(fields);
         for (typed.fields, fields) |field, *dst| dst.* = share(field);
         const message: ?Str = if (decorated) share(.{ .str = failure.detail.text }).str else if (typed.contextual_message) |text| share(.{ .str = text }).str else null;
+        errdefer for (fields) |field| self.release(field);
+        errdefer if (message) |value| self.release(.{ .str = value });
         const copy = try self.heap.create(TypedError);
         if (failure.annotations) |annotations| annotations.refs += 1;
         copy.* = .{ .refs = 1, .family = typed.family, .variant = typed.variant, .fields = fields, .contextual_message = message, .process_exit = typed.process_exit, .annotations = failure.annotations };
@@ -3199,7 +3208,7 @@ const Machine = struct {
             const kind = (try self.transferSlot(.{ .str = entry.kind }, span)).str;
             errdefer self.release(.{ .str = kind });
             const message = if (entry.message) |text| (try self.transferSlot(.{ .str = text }, span)).str else null;
-            dst.* = .{ .kind = kind, .message = message };
+            dst.* = .{ .kind = kind, .message = message, .span = entry.span };
             initialized += 1;
         }
         copy.* = .{ .refs = 1, .cause = cause, .contexts = contexts };
@@ -5603,6 +5612,11 @@ const Machine = struct {
         for (self.cleanups.items[base..]) |cleanup| {
             if (cleanup == .scope and cleanup.scope.label != null) break;
         } else return;
+        if (self.host.trace != null) {
+            const annotations = try self.contextAnnotations(failure.annotations, base);
+            if (failure.annotations) |old| self.releaseAnnotations(old);
+            failure.annotations = annotations;
+        }
         var temporary: std.heap.ArenaAllocator = .init(self.heap);
         defer temporary.deinit();
         const detail = (try failure.detail.display(temporary.allocator())).bytes;
@@ -5621,6 +5635,97 @@ const Machine = struct {
                 read.contextual_message = owned.str.bytes;
             },
         }
+    }
+
+    fn contextAnnotations(self: *Machine, prior: ?*FailureAnnotations, base: usize) Error!?*FailureAnnotations {
+        const old = if (prior) |value| value.contexts else &.{};
+        var count: usize = old.len;
+        for (self.cleanups.items[base..]) |cleanup| {
+            if (cleanup == .scope and cleanup.scope.label != null) count += 1;
+        }
+        if (count == old.len) {
+            if (prior) |value| value.refs += 1;
+            return prior;
+        }
+        const annotations = try self.heap.create(FailureAnnotations);
+        errdefer self.heap.destroy(annotations);
+        const contexts = try self.heap.alloc(FailureContext, count);
+        for (old, contexts[0..old.len]) |entry, *dst| {
+            dst.* = .{ .kind = share(.{ .str = entry.kind }).str, .message = if (entry.message) |value| share(.{ .str = value }).str else null, .span = entry.span };
+        }
+        var next = old.len;
+        var scopes = std.mem.reverseIterator(self.cleanups.items[base..]);
+        while (scopes.next()) |cleanup| {
+            if (cleanup != .scope) continue;
+            const label = cleanup.scope.label orelse continue;
+            const at = cleanup.scope.label_span;
+            contexts[next] = .{
+                .kind = staticText("ctx").str,
+                .message = share(.{ .str = label }).str,
+                .span = if (at == ir.none) null else self.p.spans[at],
+            };
+            next += 1;
+        }
+        annotations.* = .{ .refs = 1, .cause = if (prior) |value| if (value.cause) |cause| share(cause) else null else null, .contexts = contexts };
+        return annotations;
+    }
+
+    fn traceErrorDetail(self: *Machine, trace: *RuntimeTrace, value: Slot) Error!RuntimeTrace.ErrorDetail {
+        const result = if (value == .result_fail) value.result_fail else null;
+        const typed = if (result) |failure| failure.typed else value.typed_error;
+        const identity = if (result) |failure| failure.errorVariant() else ErrorVariantIdentity{ .family = typed.?.family, .variant = typed.?.variant };
+        const family = if (identity) |id| self.p.types[@intFromEnum(id.family)].error_family else null;
+        const variant = if (family) |decl| decl.variants[identity.?.variant] else null;
+        const annotations = if (result) |failure| failure.annotations else typed.?.annotations;
+        const prior = if (annotations) |entry| entry.contexts[0..@min(entry.contexts.len, 16)] else &.{};
+        const contexts = try self.arena.alloc(RuntimeTrace.ErrorContext, prior.len);
+        for (prior, contexts) |entry, *out| out.* = .{
+            .kind = entry.kind.bytes,
+            .message = if (entry.message) |message| message.bytes else null,
+            .span = if (entry.span) |span| try trace.location(self.host.source, span) else null,
+        };
+        const kind = if (result) |failure| failure.kindName() else try self.namedFailureLabel(typed.?);
+        const message = if (result) |failure| (try failure.detail.display(self.arena)).bytes else if (typed.?.contextual_message) |text| text.bytes else if (@import("types.zig").streamErrorMessageField(variant.?)) |index| typed.?.fields[index].str.bytes else kind;
+        const span = if (result) |failure| failure.payload_span else null;
+        return .{
+            .contexts = contexts,
+            .facets = if (variant) |decl| decl.facets else &.{},
+            .family = if (family) |decl| decl.name else "Error",
+            .kind = kind,
+            .message = message,
+            .span = if (span) |at| if (at != ir.none) try trace.location(self.host.source, self.p.spans[at]) else null else null,
+            .status = if (typed) |error_value| if (error_value.process_exit) |code| .{ .kind = "exit", .code = code, .success = code == 0 } else null else null,
+            .variant = if (variant) |decl| decl.name else kind,
+        };
+    }
+
+    fn tracePropagation(self: *Machine, failure: *ResultFailure, at: u32, base: usize) Error!void {
+        const trace = self.host.trace orelse return;
+        if (!trace.raw or trace.format == .flamegraph or at == ir.none) return;
+        if (failure.annotations) |annotations| {
+            if (annotations.cause) |cause| {
+                const display = try self.propagatedFailure(failure, at, null);
+                defer self.release(.{ .result_fail = display });
+                try self.contextualizeResult(display, base);
+                const detail = try self.traceErrorDetail(trace, .{ .result_fail = display });
+                var causes: std.ArrayList(RuntimeTrace.ErrorDetail) = .empty;
+                var next: ?Slot = cause;
+                while (next) |value| {
+                    if (causes.items.len == error_cause_depth_limit) break;
+                    try causes.append(self.arena, try self.traceErrorDetail(trace, value));
+                    const entry = if (value == .result_fail) value.result_fail.annotations else value.typed_error.annotations;
+                    next = if (entry) |previous| previous.cause else null;
+                }
+                const chain: RuntimeTrace.ErrorChain = .{ .causes = causes.items, .causes_truncated = next != null, .detail = detail, .kind = detail.kind, .message = detail.message };
+                _ = try trace.begin("result.propagate", null, null, self.host.source, self.p.spans[at], trace.script.id, .{
+                    .result_propagate = .{ .kind = failure.kindName(), .chain = chain },
+                });
+                return;
+            }
+        }
+        _ = try trace.begin("result.propagate", null, null, self.host.source, self.p.spans[at], trace.script.id, .{
+            .result_propagate = .{ .kind = failure.kindName(), .chain = null },
+        });
     }
 
     fn contextualizeRetryNominal(self: *Machine, failure: *ResultFailure) Error!void {
@@ -15106,10 +15211,12 @@ const Machine = struct {
                 .label = process_failure.kind,
                 .detail = .fromText(process_failure.message),
                 .payload_span = process_failure.span,
+                .process_exit = if (process_failure.status) |status| if (status == .exited) status.exited else null else null,
             },
             else => unreachable,
         };
         captured.detail = .fromText(try self.contextMessage(captured.detail.text.bytes, base));
+        if (self.host.trace != null) captured.annotations = try self.contextAnnotations(null, base);
         const kind = captured.label.?;
         if (std.mem.eql(u8, kind, "not-found")) captured.facets.insert(.not_found);
         if (std.mem.eql(u8, kind, "timeout")) captured.facets.insert(.timeout);
@@ -15135,6 +15242,7 @@ const Machine = struct {
             },
             .error_variant = failure.errorVariant(),
             .typed = null,
+            .annotations = if (self.host.trace != null) try self.contextAnnotations(failure.annotations, base) else null,
             .process_exit = if (failure.typed) |typed| typed.process_exit else null,
             .facets = failure.facets,
             .cli_stop = failure.cli_stop,
@@ -15235,10 +15343,10 @@ const Machine = struct {
             if (captured.recoverable) |*error_value| error_value.typed = share(.{ .typed_error = typed }).typed_error;
         };
         if (self.failure.? == .result_failure) if (self.failure.?.result_failure.annotations) |annotations| {
-            if (captured.recoverable) |*error_value| {
+            if (captured.recoverable) |*error_value| if (error_value.annotations == null) {
                 annotations.refs += 1;
                 error_value.annotations = annotations;
-            }
+            };
         };
         if (self.failure.? == .result_failure) self.release(.{ .result_fail = self.failure.?.result_failure });
         self.failure = null;
@@ -15277,6 +15385,11 @@ const Machine = struct {
             if (!@import("types.zig").isProcessErrorFamily(family)) break :process_error null;
             const payload = try self.messageErrorPayload(variant.family, variant.variant, captured.detail.text.bytes);
             payload.process_exit = captured.process_exit;
+            if (captured.process_exit) |code| {
+                for (family.variants[variant.variant].fields, payload.fields) |field, *value| {
+                    if (std.mem.eql(u8, field.name, "status")) value.* = .{ .process_status = .{ .exited = code } };
+                }
+            }
             break :process_error payload;
         } else null;
         if (captured.annotations) |annotations| annotations.refs += 1;
@@ -18920,7 +19033,7 @@ const Machine = struct {
                     if (inst.c == ir.frame_scope) continue;
                     try self.cleanups.ensureUnusedCapacity(self.heap, 1 + @as(usize, inst.b));
                     const label = if (inst.d != ir.none) share(s[inst.d]).str else null;
-                    self.cleanups.appendAssumeCapacity(.{ .scope = .{ .label = label } });
+                    self.cleanups.appendAssumeCapacity(.{ .scope = .{ .label = label, .label_span = inst.span } });
                     if (inst.b != 0) {
                         self.parallel_depth += 1;
                         self.cleanups.appendAssumeCapacity(.{ .parallel_item = s[inst.a].int });
@@ -19148,6 +19261,10 @@ const Machine = struct {
                         const returns_text = returns_result and prior.typed_string and self.p.types[@intFromEnum(f.ret)] == .typed_result;
                         const call: ?ResultCall = if (returns_result and !returns_text and !worker_transfer and (f.kind == .proc or f.kind == .pure)) .{ .func = frame.func, .span = frame.call_span } else null;
                         const failure = try self.propagatedFailure(prior, inst.span, call);
+                        self.tracePropagation(failure, inst.span, if (frame.recovery) |recovery| recovery.cleanup_base else frame.cleanup_base) catch |err| {
+                            self.release(.{ .result_fail = failure });
+                            return err;
+                        };
                         if (returns_text) failure.origin = null;
                         if (inst.op == .result_propagate and prior.typed_string and self.p.types[@intFromEnum(f.ret)] == .result) {
                             failure.kind_label = "propagated";
@@ -22752,7 +22869,7 @@ const Machine = struct {
         const status_data = accept == null and (form == .status or form == .capture_text or form == .capture_bytes);
         if (!accepted and !status_data) {
             if (accept != null) return switch (status) {
-                .exited => |code| self.fail(.{ .process = .{ .kind = "unexpected-exit", .message = try std.fmt.allocPrint(self.arena, "`{s}` exited with unaccepted status {d}", .{ argv[0], code }), .span = inst.span } }),
+                .exited => |code| self.rejectedExit(argv[0], code, inst.span),
                 .signal => |signal| self.fail(.{ .process = .{ .kind = "signal", .message = try std.fmt.allocPrint(self.arena, "`{s}` was terminated by signal {d}", .{ argv[0], signal }), .span = inst.span } }),
                 .exec => unreachable,
             };
@@ -23004,20 +23121,31 @@ const Machine = struct {
         const args = items[0 .. items.len - flags.trailing()];
         var trailing = items[args.len..];
         const limit = if (flags.timeout) s[takeOperand(&trailing)].duration else null;
+        const accept = if (flags.accept) try self.acceptedExitCodes(s[takeOperand(&trailing)], inst.span) else null;
         const argv = try self.heap.alloc([]const u8, args.len);
         defer self.heap.free(argv);
         for (args, argv) |slot, *arg| arg.* = commandWordBytes(s[slot]);
         var environment: ?std.process.Environ.Map = null;
         defer if (environment) |*map| map.deinit();
+        var trace_env: std.ArrayList(RuntimeTrace.Environment) = .empty;
+        defer trace_env.deinit(self.heap);
         if (flags.overlays != 0) {
             environment = try self.activeEnv().clone(self.heap);
             for (0..flags.overlays) |_| {
                 const name = s[takeOperand(&trailing)].str.bytes;
-                try environment.?.put(name, s[takeOperand(&trailing)].str.bytes);
+                const value = s[takeOperand(&trailing)].str.bytes;
+                try environment.?.put(name, value);
+                if (self.host.trace != null) try trace_env.append(self.heap, .{ .name = name, .value = value });
             }
         }
         try self.host.out.flush();
         try self.host.err.flush();
+        const trace_start = if (self.host.trace) |trace|
+            try trace.begin("run.start", argv[0], "run", self.host.source, self.p.spans[inst.span], trace.script.id, .{
+                .run_start = .{ .target = argv[0], .args = argv[1..], .cwd = self.cwd, .env = trace_env.items },
+            })
+        else
+            null;
         const foreground = foregroundTerminal();
         const deadline = timeoutDeadline(io, limit);
         var child = process.Child.spawn(self.host.gpa, io, .{
@@ -23066,6 +23194,8 @@ const Machine = struct {
             .foreground = foreground,
             .name = name,
             .timeout = timeout,
+            .accept = accept,
+            .trace_start = trace_start,
             .bytes = inst.c == 1,
         };
         self.live_process_lines.append(&lines.node);
@@ -23195,7 +23325,7 @@ const Machine = struct {
         }
         if (lines.deferred) |term| {
             self.closeProcessLines(cursor);
-            return self.processStreamFailed(lines.name, term, cursor.origin);
+            return self.processStreamFailed(lines, term, cursor.origin);
         }
         while (true) {
             const unread = lines.pending.items[lines.start..];
@@ -23260,7 +23390,17 @@ const Machine = struct {
             }) |term| break term;
         };
         const expired = self.stopProcessStreamTimeout(lines);
+        const pid = child.status.pid;
         self.finishProcessLines(lines);
+        if (lines.trace_start) |start| {
+            const status: RuntimeTrace.Status = switch (term) {
+                .exited => |code| .{ .kind = "exit", .code = code, .success = code == 0 },
+                .signal, .stopped => .{ .kind = "signal", .code = null, .success = false },
+            };
+            try self.host.trace.?.finish("run.end", null, "run", self.host.source, self.p.spans[cursor.origin], start, .{
+                .run_end = .{ .pid = pid, .status = status },
+            }, lines.name);
+        }
         if (expired) {
             self.closeProcessLines(cursor);
             return self.fail(streamTimeout(cursor));
@@ -23272,13 +23412,17 @@ const Machine = struct {
         }
         const rest = lines.pending.items[lines.start..];
         lines.start = lines.pending.items.len;
-        if (!term.succeeded()) {
+        const accepted = if (lines.accept) |codes|
+            term == .exited and term.exited < 256 and codes.isSet(term.exited)
+        else
+            term.succeeded();
+        if (!accepted) {
             if (rest.len != 0) {
                 lines.deferred = term;
                 return self.processLine(cursor, rest);
             }
             self.closeProcessLines(cursor);
-            return self.processStreamFailed(lines.name, term, cursor.origin);
+            return self.processStreamFailed(lines, term, cursor.origin);
         }
         if (rest.len != 0) return self.processLine(cursor, rest);
         self.closeProcessLines(cursor);
@@ -23304,16 +23448,25 @@ const Machine = struct {
         return self.ownStr(try self.heap.dupe(u8, line));
     }
 
-    fn processStreamFailed(self: *Machine, name: []const u8, term: process.Term, span: u32) (Error || error{Failed}) {
-        const kept = try self.arena.dupe(u8, name);
+    fn processStreamFailed(self: *Machine, lines: *const ProcessLines, term: process.Term, span: u32) (Error || error{Failed}) {
+        const kept = try self.arena.dupe(u8, lines.name);
         return switch (term) {
-            .exited => |code| self.fail(.{ .stream_exit = .{ .name = kept, .code = code, .span = span } }),
+            .exited => |code| if (lines.accept != null) self.rejectedExit(kept, code, span) else self.fail(.{ .stream_exit = .{ .name = kept, .code = code, .span = span } }),
             .signal, .stopped => |signal| self.fail(.{ .adapter_error = .{
                 .kind = "signal",
                 .message = try std.fmt.allocPrint(self.arena, "`{s}` was terminated by signal {d}", .{ kept, signal }),
                 .span = span,
             } }),
         };
+    }
+
+    fn rejectedExit(self: *Machine, name: []const u8, code: u32, span: u32) (Error || error{Failed}) {
+        return self.fail(.{ .process = .{
+            .kind = "unexpected-exit",
+            .message = try std.fmt.allocPrint(self.arena, "`{s}` exited with unaccepted status {d}", .{ name, code }),
+            .span = span,
+            .status = .{ .exited = code },
+        } });
     }
 
     fn commandCanceled(self: *Machine, signal: u8, span: u32) (Error || error{Failed})!void {

@@ -26,12 +26,31 @@ pub const Trace = struct {
     };
 
     pub const Status = struct { code: ?u32, kind: []const u8, success: bool };
+    pub const ErrorContext = struct { kind: []const u8, message: ?[]const u8, span: ?Location };
+    pub const ErrorDetail = struct {
+        contexts: []const ErrorContext,
+        facets: []const []const u8,
+        family: []const u8,
+        kind: []const u8,
+        message: []const u8,
+        span: ?Location,
+        status: ?Status,
+        variant: []const u8,
+    };
+    pub const ErrorChain = struct {
+        causes: []const ErrorDetail,
+        causes_truncated: bool,
+        detail: ErrorDetail,
+        kind: []const u8,
+        message: []const u8,
+    };
     pub const Environment = struct { name: []const u8, value: []const u8 };
     pub const Payload = union(enum) {
         none,
         core: []const []const u8,
         run_start: struct { target: []const u8, args: []const []const u8, cwd: []const u8, env: []const Environment },
         run_end: struct { pid: ?i32 = null, status: ?Status = null },
+        result_propagate: struct { kind: []const u8, chain: ?ErrorChain },
     };
 
     const Location = struct {
@@ -54,7 +73,7 @@ pub const Trace = struct {
         location: Location,
     };
 
-    fn location(self: *Trace, source: source_mod.Source, span: source_mod.Span) std.mem.Allocator.Error!Location {
+    pub fn location(self: *Trace, source: source_mod.Source, span: source_mod.Span) std.mem.Allocator.Error!Location {
         const file = source.fileAt(span.start);
         const from = source.position(span.start);
         const to: source_mod.Position = if (span.end == file.end and file.end > file.start and source.text[file.end - 1] == '\n')
@@ -77,7 +96,7 @@ pub const Trace = struct {
         };
     }
 
-    pub fn begin(self: *Trace, kind: []const u8, name: []const u8, api: ?[]const u8, source: source_mod.Source, span: source_mod.Span, parent: ?usize, payload: Payload) Error!Start {
+    pub fn begin(self: *Trace, kind: []const u8, name: ?[]const u8, api: ?[]const u8, source: source_mod.Source, span: source_mod.Span, parent: ?usize, payload: Payload) Error!Start {
         self.mutex.lockUncancelable(self.io);
         defer self.mutex.unlock(self.io);
         const start: Start = .{
@@ -201,12 +220,22 @@ pub const Trace = struct {
                 try json.write(run.status);
                 try json.objectField("type");
             },
+            .result_propagate => |result| {
+                if (result.chain) |chain| {
+                    try json.objectField("error");
+                    try json.write(chain);
+                }
+                try json.objectField("error_kind");
+                try json.write(result.kind);
+                try json.objectField("type");
+            },
         }
         try json.write(switch (payload) {
             .none => "none",
             .core => "core",
             .run_start => "run.start",
             .run_end => "run.end",
+            .result_propagate => "result.propagate",
         });
         try json.endObject();
     }
@@ -232,6 +261,10 @@ pub const Trace = struct {
     fn textPayload(out: *std.Io.Writer, payload: Payload) std.Io.Writer.Error!void {
         switch (payload) {
             .none => {},
+            .result_propagate => |result| {
+                try out.writeAll(" error_kind=");
+                try std.json.Stringify.value(result.kind, .{}, out);
+            },
             .core => |args| try textArgs(out, args),
             .run_start => |run| {
                 try out.writeAll(" target=");
