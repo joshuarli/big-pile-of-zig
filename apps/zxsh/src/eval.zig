@@ -1131,6 +1131,9 @@ const ResultFailure = struct {
     }
 };
 
+/// Pinned XSH's `ERROR_CAUSE_DEPTH_LIMIT`: a report lists at most this many causes.
+const error_cause_depth_limit = 32;
+
 const TypedError = struct {
     refs: u32,
     family: ir.Type,
@@ -1138,6 +1141,9 @@ const TypedError = struct {
     fields: []Slot,
     contextual_message: ?Str = null,
     process_exit: ?u32 = null,
+    /// The cause and contexts it carried as a failure, kept when a match
+    /// takes it out of an `Err` so a later `Err(value)` restores them.
+    annotations: ?*FailureAnnotations = null,
 };
 const StreamCursor = struct {
     refs: u32,
@@ -2281,7 +2287,9 @@ const Machine = struct {
     hook_in_cleanup: bool = false,
     sleep_resume: ?struct { frame: usize, pc: u32, wake: std.Io.Clock.Timestamp } = null,
     signal_capture: ?*SignalCapture = null,
-    signal_hooks: [2]?struct { target: u32, span: u32, captures: []Slot, pre_cancel_ms: u64 } = @splat(null),
+    /// `ignore_pending_primary`: the signal was already recorded when the hook
+    /// was armed, so it takes the unhooked path as in pinned XSH.
+    signal_hooks: [2]?struct { target: u32, span: u32, captures: []Slot, pre_cancel_ms: u64, ignore_pending_primary: bool = false } = @splat(null),
     hook_frame: ?usize = null,
     running_hook: ir.HookSignal = .interrupt,
     hook_deadline: ?std.Io.Clock.Timestamp = null,
@@ -2731,6 +2739,7 @@ const Machine = struct {
                 value.refs -= 1;
                 if (value.refs == 0) {
                     if (value.contextual_message) |message| self.release(.{ .str = message });
+                    if (value.annotations) |annotations| self.releaseAnnotations(annotations);
                     for (value.fields) |field| self.release(field);
                     self.heap.free(value.fields);
                     self.heap.destroy(value);
@@ -2880,7 +2889,25 @@ const Machine = struct {
         for (variant.facets) |name| if (ir.ErrorFacet.fromDeclaredName(name)) |facet| {
             facets.insert(facet);
         };
-        return .{ .detail = .{ .text = message }, .kind_label = label, .errno = self.typedErrorErrno(value), .facets = facets, .refs = 1, .typed = share(.{ .typed_error = value }).typed_error };
+        if (value.annotations) |annotations| annotations.refs += 1;
+        return .{ .detail = .{ .text = message }, .kind_label = label, .errno = self.typedErrorErrno(value), .facets = facets, .refs = 1, .typed = share(.{ .typed_error = value }).typed_error, .annotations = value.annotations };
+    }
+
+    /// The typed error a failure holds, carrying the failure's cause and
+    /// contexts, and its context-decorated message when it has contexts.
+    fn annotatedTypedError(self: *Machine, typed: *TypedError, failure: *const ResultFailure) Error!*TypedError {
+        const variant = self.p.types[@intFromEnum(typed.family)].error_family.variants[typed.variant];
+        const plain = if (typed.contextual_message) |text| text.bytes else if (@import("types.zig").streamErrorMessageField(variant)) |index| typed.fields[index].str.bytes else null;
+        const decorated = failure.detail == .text and if (plain) |text| !std.mem.eql(u8, failure.detail.text.bytes, text) else false;
+        if (typed.annotations == failure.annotations and !decorated) return share(.{ .typed_error = typed }).typed_error;
+        const fields = try self.heap.alloc(Slot, typed.fields.len);
+        errdefer self.heap.free(fields);
+        for (typed.fields, fields) |field, *dst| dst.* = share(field);
+        const message: ?Str = if (decorated) share(.{ .str = failure.detail.text }).str else if (typed.contextual_message) |text| share(.{ .str = text }).str else null;
+        const copy = try self.heap.create(TypedError);
+        if (failure.annotations) |annotations| annotations.refs += 1;
+        copy.* = .{ .refs = 1, .family = typed.family, .variant = typed.variant, .fields = fields, .contextual_message = message, .process_exit = typed.process_exit, .annotations = failure.annotations };
+        return copy;
     }
 
     fn namedFailureLabel(self: *Machine, value: *const TypedError) Error![]const u8 {
@@ -3245,7 +3272,9 @@ const Machine = struct {
                 errdefer self.heap.destroy(copy);
                 const message: ?Str = if (typed.contextual_message) |text| (try self.transferSlot(.{ .str = text }, span)).str else null;
                 errdefer if (message) |text| self.release(.{ .str = text });
-                copy.* = .{ .refs = 1, .family = typed.family, .variant = typed.variant, .fields = try self.transferSlots(typed.fields, span), .contextual_message = message, .process_exit = typed.process_exit };
+                const annotations = if (typed.annotations) |notes| try self.transferAnnotations(notes, span) else null;
+                errdefer if (annotations) |notes| self.releaseAnnotations(notes);
+                copy.* = .{ .refs = 1, .family = typed.family, .variant = typed.variant, .fields = try self.transferSlots(typed.fields, span), .contextual_message = message, .process_exit = typed.process_exit, .annotations = annotations };
                 break :blk .{ .typed_error = copy };
             },
             .result_fail => |failure| blk: {
@@ -17083,6 +17112,18 @@ const Machine = struct {
         }
     }
 
+    /// The innermost context scope (`env`, `cd`, ...) of the running frame,
+    /// which every global it assigns outlives.
+    fn contextScopeSpan(self: *const Machine) ?u32 {
+        const frame = self.frames.items[self.frames.items.len - 1];
+        var index = self.cleanups.items.len;
+        while (index > frame.cleanup_base) {
+            index -= 1;
+            if (self.cleanups.items[index] == .context) return self.cleanups.items[index].context;
+        }
+        return null;
+    }
+
     fn checkContextExit(self: *Machine, index: usize, span: u32) Error!void {
         const job = &self.unwinds.items[index];
         const frame = self.frames.items[job.owner];
@@ -17689,7 +17730,25 @@ const Machine = struct {
             @intFromEnum(std.posix.SIG.TERM) => .terminate,
             else => return null,
         };
-        return if (self.signal_hooks[@intFromEnum(signal)] != null) signal else null;
+        const hook = self.signal_hooks[@intFromEnum(signal)] orelse return null;
+        return if (hook.ignore_pending_primary) null else signal;
+    }
+
+    /// Native-test seam of pinned XSH: holds arming after the handler is
+    /// installed, writing `ready` and waiting for `release` in the named
+    /// directory, so a test records a signal inside the arming window.
+    fn pauseSignalHookArming(self: *Machine) !void {
+        if (!@import("zxsh_options").native_tests) return;
+        const root = self.host.env.get("XSH_INTERNAL_TEST_SIGNAL_HOOK_ARMING") orelse return;
+        const ready = try std.fs.path.join(self.arena, &.{ root, "ready" });
+        try std.Io.Dir.cwd().writeFile(self.host.io, .{ .sub_path = ready, .data = "" });
+        const marker = try std.fs.path.join(self.arena, &.{ root, "release" });
+        const deadline = timeoutDeadline(self.host.io, 30_000);
+        while (true) {
+            if (std.Io.Dir.cwd().statFile(self.host.io, marker, .{})) |_| return else |_| {}
+            if (deadlineReached(self.host.io, deadline)) return error.Timeout;
+            try self.host.io.sleep(.fromMilliseconds(1), .awake);
+        }
     }
 
     fn propagatingInterruptedPlan(self: *Machine) bool {
@@ -17811,11 +17870,17 @@ const Machine = struct {
                     const saved = try self.arena.alloc(Slot, captures.len);
                     for (self.p.captures[captures.start..captures.end()], saved) |index, *slot| slot.* = share(self.globals[index]);
                     if (self.signal_hooks[inst.a]) |previous| for (previous.captures) |value| self.release(value);
+                    self.pauseSignalHookArming() catch |err| return self.propagate("signal-hook", @errorName(err), inst.span);
+                    const number: u32 = switch (@as(ir.HookSignal, @enumFromInt(inst.a))) {
+                        .interrupt => @intFromEnum(std.posix.SIG.INT),
+                        .terminate => @intFromEnum(std.posix.SIG.TERM),
+                    };
                     self.signal_hooks[inst.a] = .{
                         .target = inst.b,
                         .span = inst.span,
                         .captures = saved,
                         .pre_cancel_ms = if (inst.d == ir.none) 150 else @bitCast(self.p.ints[inst.d]),
+                        .ignore_pending_primary = shutdown.primary.load(.acquire) == number,
                     };
                 },
                 .cli_call => try self.cliCall(s, inst, self.p.slot_types[f.slots.start + inst.a]),
@@ -18612,6 +18677,9 @@ const Machine = struct {
                 },
                 .store_global => {
                     if (self.parallel_worker) |worker| try self.checkGlobalWrite(inst.a, worker.stage.span);
+                    if (self.contextScopeSpan()) |scope| if (carriesResource(s[inst.b])) {
+                        return self.propagate("context-scope-escape", "a live producer or host handle cannot escape through an outer assignment", if (inst.span != ir.none) inst.span else scope);
+                    };
                     try self.transferToGlobal(s[inst.b]);
                     self.store(&self.globals[inst.a], share(s[inst.b]));
                     self.initialized[inst.a] = true;
@@ -18975,10 +19043,11 @@ const Machine = struct {
                         if (failure.typed_null) .none else .{ .str = failure.detail.text }
                     else if (view.desc(ty) == .failure)
                         .{ .result_fail = failure }
-                    else blk: {
+                    else {
                         const typed = failure.typed orelse return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
                         if (typed.family != ty) return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
-                        break :blk .{ .typed_error = typed };
+                        self.store(&s[inst.a], .{ .typed_error = try self.annotatedTypedError(typed, failure) });
+                        continue;
                     };
                     self.store(&s[inst.a], share(value));
                 },
@@ -20232,6 +20301,9 @@ const Machine = struct {
                 .list_extend_global => {
                     if (self.parallel_worker) |worker| try self.checkGlobalWrite(inst.a, worker.stage.span);
                     if (!self.initialized[inst.a]) return self.fail(.{ .uninitialized = .{ .global = inst.a, .span = frame.call_span } });
+                    if (self.contextScopeSpan()) |scope| if (carriesResource(s[inst.b])) {
+                        return self.propagate("context-scope-escape", "a live producer or host handle cannot escape through an outer assignment", if (inst.span != ir.none) inst.span else scope);
+                    };
                     const other = s[inst.b].list;
                     try self.transferToGlobal(s[inst.b]);
                     try self.extend(&self.globals[inst.a], other, other.items.items.len);
@@ -23318,7 +23390,7 @@ const Machine = struct {
     fn writeErrorCause(self: *Machine, w: *std.Io.Writer, initial: Slot) Error!void {
         var cause = initial;
         var depth: usize = 0;
-        while (depth < 256) : (depth += 1) {
+        while (depth < error_cause_depth_limit) : (depth += 1) {
             try w.writeAll("caused by: ");
             if (cause == .result_fail) {
                 const failure = cause.result_fail;
@@ -23335,11 +23407,12 @@ const Machine = struct {
                 try w.print("{s}: ", .{try self.namedFailureLabel(typed)});
                 const message = if (typed.contextual_message) |text| text.bytes else if (@import("types.zig").streamErrorMessageField(variant)) |index| typed.fields[index].str.bytes else family.name;
                 try writeDebugString(w, message);
+                if (typed.annotations) |annotations| try self.writeErrorAnnotations(w, annotations);
                 try w.writeByte('\n');
-                return;
+                cause = if (typed.annotations) |annotations| annotations.cause orelse return else return;
             } else unreachable;
         }
-        try w.writeAll("caused by: error cause depth exceeded\n");
+        try w.writeAll("cause chain truncated\n");
     }
 
     fn reportFailure(self: *Machine, w: *std.Io.Writer, failure: Failure, worker: ?*const WorkerFault) Error!void {
