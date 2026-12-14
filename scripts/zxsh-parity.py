@@ -84,7 +84,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path
 from typing import Literal, NoReturn
@@ -1139,11 +1139,11 @@ def judge(reference: Observation, candidate: Observation, allow_unsupported: boo
 def run_case(reference: Path, candidate: Path, case: Case, target: str, base: Path, timeout: float,
              allow_unsupported: bool, fixtures: dict[str, FixtureTool] | None = None, *,
              wall_clock: bool = False, concurrent_stderr: bool = False) -> Outcome:
-    if case.mode == 'darwin-script' and platform.system() != 'Darwin':
-        return Outcome('invalid', ['Needs environment: this witness must run on Darwin'])
     script = case_bytes(case, target)
     if script is None:
         return Outcome('invalid', [f'missing: {case.source} does not exist at {target}'])
+    if case.mode == 'darwin-script' and platform.system() != 'Darwin':
+        return Outcome('needs_environment', ['Needs environment: this witness must run on Darwin'])
     operand, files = staging(case, target, script)
     if case.mode == 'xsht-test' and case.source.startswith('xsh:'):
         operand = case.source.removeprefix('xsh:')
@@ -1286,7 +1286,8 @@ def new_run_dir(directory: Path | None) -> Path:
 
 
 def print_outcome(label: str, outcome: Outcome) -> None:
-    tag = {'match': 'ok  ', 'differ': 'FAIL', 'invalid': 'INVALID', 'unsupported': 'unsupported'}[outcome.verdict]
+    tag = {'match': 'ok  ', 'differ': 'FAIL', 'invalid': 'INVALID', 'unsupported': 'unsupported',
+           'needs_environment': 'SKIP'}[outcome.verdict]
     print(f'{tag} {label}')
     for difference in outcome.differences if outcome.verdict != 'unsupported' else []:
         print('  ' + difference.replace('\n', '\n  '))
@@ -1303,7 +1304,7 @@ def run_selection(reference: Path, candidate: Path, cases: list[Case], target: s
             label: {'path': str(tool), 'sha256': digest(tool)}
             for label, tool in zip(('reference', 'candidate'), trace_binaries, strict=True)
         }
-    counts = {'match': 0, 'differ': 0, 'invalid': 0}
+    counts = {'match': 0, 'differ': 0, 'invalid': 0, 'needs_environment': 0}
     for case in cases:
         ref, cand = trace_binaries if case.mode in TOOL_MODES else (reference, candidate)
         outcome = run_case(ref, cand, case, target, run_dir / case.case_id.replace('/', '__'), timeout, False)
@@ -1311,9 +1312,10 @@ def run_selection(reference: Path, candidate: Path, cases: list[Case], target: s
         receipt.record(case.case_id, outcome)
         print_outcome(case.case_id, outcome)
     print(f'zxsh-parity: {counts["match"]} of {len(cases)} case(s) matched'
-          f'; {counts["differ"]} differ, {counts["invalid"]} invalid')
+          f'; {counts["differ"]} differ, {counts["invalid"]} invalid,'
+          f' {counts["needs_environment"]} need environment')
     receipt.write(counts)
-    return 0 if counts['match'] == len(cases) else 1
+    return 1 if counts['differ'] or counts['invalid'] else 0
 
 
 def sweep_checked_paths(target: str) -> list[str]:
@@ -2357,9 +2359,13 @@ def selection_controls(directory: Path) -> tuple[int, int]:
     base = directory / 'darwin'
     with patch.object(platform, 'system', return_value='Linux'):
         outcome = run_case(fixture, fixture, case, '', base, DEFAULT_TIMEOUT, False)
-    ok = outcome.verdict == 'invalid' and outcome.differences[0].startswith('Needs environment:') and not base.exists()
+        missing = run_case(fixture, fixture, replace(case, source='local:controls/absent.xsh'),
+                           '', base, DEFAULT_TIMEOUT, False)
+    ok = outcome.verdict == 'needs_environment' and outcome.differences[0].startswith('Needs environment:') and not base.exists()
     print(f'{"ok  " if ok else "FAIL"} control darwin-script-on-linux: {outcome.verdict}')
-    return 2, failures + (not ok)
+    missing_ok = missing.verdict == 'invalid' and missing.differences[0].startswith('missing:')
+    print(f'{"ok  " if missing_ok else "FAIL"} control missing-darwin-script-on-linux: {missing.verdict}')
+    return 3, failures + (not ok) + (not missing_ok)
 
 
 def provenance_controls(directory: Path, target: str) -> tuple[int, int]:

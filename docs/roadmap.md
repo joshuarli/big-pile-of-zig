@@ -36,9 +36,10 @@ the Linux passing ratchet and Z5 integration are not yet qualified.
 The status redirection and explicit completion-effect diagnostics now match
 in three focused Linux musl selection cases. Runtime timeout propagation
 and captured status result typing remain open.
-The Darwin-only kernel rejection witness is invalid on Linux: it assumes
-those calls are unsupported, but Linux can execute them. Its Darwin coverage
-is unchanged; Linux coverage needs a separately qualified fixture.
+The Darwin-only kernel rejection witness reports **Needs environment** on
+Linux, not a pass or an invalid case: it assumes those calls are unsupported,
+but Linux can execute them. Its Darwin coverage is unchanged; Linux coverage
+needs a separately qualified fixture.
 **Needs environment:** Rust native tests reported that this VM's container
 cannot create the required private mount, IPC, PID or network namespaces.
 Those skips do not qualify the corresponding fixtures.
