@@ -6,6 +6,46 @@ const ResetEvent = os_thread.ResetEvent;
 const os_time = @import("../../os/time.zig");
 const Duration = @import("../../time.zig").Duration;
 
+test "ev.ThreadPool: worker spawn failure under RLIMIT_AS completes work inline" {
+    if (builtin.os.tag != .linux or builtin.single_threaded) return error.SkipZigTest;
+
+    var pool: ev.ThreadPool = undefined;
+    try pool.init(.{});
+    defer pool.deinit();
+
+    const Job = struct {
+        ran: bool = false,
+        completed: bool = false,
+
+        fn run(work: *ev.Work) void {
+            const self: *@This() = @ptrCast(@alignCast(work.userdata));
+            self.ran = true;
+        }
+
+        fn complete(context: ?*anyopaque, _: *ev.Work) void {
+            const self: *@This() = @ptrCast(@alignCast(context));
+            self.completed = true;
+        }
+    };
+    var job: Job = .{};
+    var work = ev.Work.init(Job.run, &job);
+    work.completion_context = &job;
+    work.completion_fn = Job.complete;
+
+    const limit = try std.posix.getrlimit(.AS);
+    {
+        try std.posix.setrlimit(.AS, .{ .cur = 1, .max = limit.max });
+        defer std.posix.setrlimit(.AS, limit) catch unreachable;
+        pool.submit(&work);
+    }
+
+    try std.testing.expectEqual(@as(usize, 0), pool.running_threads.load(.monotonic));
+    try std.testing.expectEqual(@as(usize, 0), pool.queue_size);
+    try std.testing.expect(job.ran);
+    try std.testing.expect(job.completed);
+    try work.getResult();
+}
+
 test "ev.ThreadPool: one task" {
     var thread_pool: ev.ThreadPool = undefined;
     try thread_pool.init(.{
