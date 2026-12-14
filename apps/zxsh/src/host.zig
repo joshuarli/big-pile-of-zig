@@ -3331,6 +3331,10 @@ const linux_records = [_]struct { name: []const u8, fields: []const ShapeField }
 };
 
 pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!?types.Type {
+    if (std.mem.eql(u8, name, "UnixPty")) {
+        const record = try shapeType(&unix_pty_fields, table, arena);
+        return record;
+    }
     const tty_shape: ?[]const ShapeField = if (std.mem.eql(u8, name, "UnixTtyTable")) &unix_tty_table_fields else if (std.mem.eql(u8, name, "UnixTtyFlag")) &unix_tty_flag_fields else if (std.mem.eql(u8, name, "UnixTtyChar")) &unix_tty_char_fields else null;
     if (tty_shape) |fields| {
         const record = try shapeType(fields, table, arena);
