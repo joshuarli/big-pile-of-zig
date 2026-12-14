@@ -1568,6 +1568,33 @@ LINUX_ENVIRONMENT_FAILURES = {
          'host utmp contains run_level records; the fixture requires none'),
 }
 
+MOUNTPOINT_SHOW_FAILURES = {
+    'core/tests/test-mountpoint.xsh::test_mountpoint_option_prefixes_clusters_and_argument_errors':
+        'reference.status == candidate.status: left: 1 right: 0',
+    'core/tests/test-mountpoint.xsh::test_mountpoint_show_deleted_working_directory':
+        'result.exit_code()? == 0 left: 1 right: 0',
+    'core/tests/test-mountpoint.xsh::test_mountpoint_show_on_a_real_mount_and_non_mount_path':
+        'reference.status == candidate.status: left: 1 right: 0',
+}
+MOUNTPOINT_SHOW_UNAVAILABLE = 'util-linux mountpoint --show reports that this system does not support it'
+
+
+@cache
+def mountpoint_show_unavailable() -> bool:
+    try:
+        probe = subprocess.run(['/bin/mountpoint', '--show', '--', '/'], env={'LC_ALL': 'C'},
+                               stdin=subprocess.DEVNULL, capture_output=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return (probe.returncode == 1 and probe.stdout == b''
+            and probe.stderr == b'mountpoint: --show is not supported on this system\n')
+
+
+def linux_environment_reason(case_id: str) -> str:
+    if case_id in MOUNTPOINT_SHOW_FAILURES:
+        return MOUNTPOINT_SHOW_UNAVAILABLE
+    return LINUX_ENVIRONMENT_FAILURES[case_id][1]
+
 
 def live_failure_verdict(candidate: dict | None, reference: dict | None, fixture_failure: str | None = None) -> str:
     """Scores a test the reference failed when its outcome was recorded by
@@ -1614,16 +1641,18 @@ def live_failure_verdicts(reference: Path, path: str, files: dict[str, Staged], 
     usable = not reference_invalid(observed) and (observed.exited(0) or observed.exited(1))
     live = finished_cases(events) if usable else {}
     candidate = finished_cases(base / 'events.jsonl')
-    fixtures = LINUX_ENVIRONMENT_FAILURES if platform == LINUX else {}
+    fixtures = {case_id: detail for case_id, (detail, _) in LINUX_ENVIRONMENT_FAILURES.items()} if platform == LINUX else {}
+    if platform == LINUX and MOUNTPOINT_SHOW_FAILURES.keys() & set(case_ids) and mountpoint_show_unavailable():
+        fixtures.update(MOUNTPOINT_SHOW_FAILURES)
     verdicts = {case_id: live_failure_verdict(candidate.get(case_id), live.get(case_id),
-                                             fixtures.get(case_id, (None, None))[0])
+                                             fixtures.get(case_id))
                 for case_id in case_ids}
     outcomes = {case_id: live[case_id]['outcome'] if case_id in live else 'missing' for case_id in case_ids}
     for case_id, verdict in verdicts.items():
         print(f'zxsh-parity: {case_id}: the reference run of the same staged file: '
               f'{outcomes[case_id]}; scored {verdict}')
         if verdict == 'needs_environment':
-            print(f'zxsh-parity: {case_id}: Needs environment: {fixtures[case_id][1]}')
+            print(f'zxsh-parity: {case_id}: Needs environment: {linux_environment_reason(case_id)}')
     return verdicts, outcomes
 
 
@@ -1633,9 +1662,11 @@ def live_reference_needed(case_id: str, expected: str | None, verdict: str,
         return False
     if expected == 'failed':
         return True
-    fixture = LINUX_ENVIRONMENT_FAILURES.get(case_id) if platform == LINUX else None
+    if platform != LINUX:
+        return False
+    fixture = LINUX_ENVIRONMENT_FAILURES.get(case_id, (None, None))[0] or MOUNTPOINT_SHOW_FAILURES.get(case_id)
     return bool(fixture and candidate and candidate['outcome'] == 'failed'
-                and fixture[0] in failure_detail(candidate))
+                and fixture in failure_detail(candidate))
 
 
 def recorded_failure_controls() -> tuple[int, int]:
@@ -1660,7 +1691,9 @@ def recorded_failure_controls() -> tuple[int, int]:
         print(f'{"ok  " if verdict == expected else "FAIL"} control recorded-failure-{label}: {verdict}')
         failures += verdict != expected
     fixture_checks = 0
-    for label, (detail, _) in LINUX_ENVIRONMENT_FAILURES.items():
+    fixture_details = {label: detail for label, (detail, _) in LINUX_ENVIRONMENT_FAILURES.items()}
+    fixture_details.update(MOUNTPOINT_SHOW_FAILURES)
+    for label, detail in fixture_details.items():
         for suffix, reference, expected in (
             ('same-fixture-failure', reference_failed(detail), 'needs_environment'),
             ('reference-passed', passed, 'differ'),
@@ -1867,7 +1900,7 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
             print_outcome(path, outcome)
         entry = receipt.record(f'native/{path}', outcome)
         entry['tests'] = verdicts
-        needs_environment = {case_id: LINUX_ENVIRONMENT_FAILURES[case_id][1] for case_id, verdict in verdicts.items()
+        needs_environment = {case_id: linux_environment_reason(case_id) for case_id, verdict in verdicts.items()
                              if verdict == 'needs_environment'}
         if needs_environment:
             entry['needs_environment'] = needs_environment

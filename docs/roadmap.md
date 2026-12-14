@@ -90,9 +90,10 @@ needs a separately qualified fixture.
 cannot create the required private mount, IPC, PID or network namespaces.
 Those skips do not qualify the corresponding fixtures. Three remaining
 `mountpoint` comparisons reach the fixture's util-linux 2.42.4
-`mountpoint --show` path, where `statmount` returns `ENOSYS`. They are still
-scored as differences in the receipt; qualify them on a host with that
-facility rather than changing the pinned XSH mount lookup to fail.
+`mountpoint --show` path, where `statmount` returns `ENOSYS`. The native
+runner labels those comparisons only when the installed utility reports that
+`--show` is unavailable and both XSH and ZXSH encounter the matching
+assertion failure. Qualify them on a host with that facility.
 
 **Before the retarget (2026-12-13).** `campaign/z5-small` merged on `main` at `04927cca`. Its lane checks passed on `ff8f89fa`: selection 5,349/5,349, sweep 0 divergent, full native run 0 differ and 0 rejected with 71 new (ratchet 8,134 ids, 857 check-clean files, 1,413 gaps in `8930a753`). No single batch gate run on `main` was clean: four runs each failed on one load-dependent case that also fails the pre-merge binary. Two are fixed: `baffb583` (`bpoz192-stream-hook`; the pinned Rust reference relays TERM after an overrun hook) and `19734d8e` (`bpoz192-stream-idle`; an empty ready marker), each with 0 failures in at least 200 loaded runs. BPOZ-314 (`test-uu-tee` warn-nopipe) is open. Use a `-Dzxsh-native-tests=true` build for any manual parity run.
 
