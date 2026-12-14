@@ -4069,6 +4069,30 @@ test "a module function in an inferred callable list retains its import" {
     }
 }
 
+test "an imported module can export a function named require" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{
+        .sub_path = "helper.xsh",
+        .data = "##! Helper.\n## Returns its argument.\nexport pure require(value: Str) -> Str { value }\n",
+    });
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    var env: std.process.Environ.Map = .init(arena);
+    try env.put("XSH_MODULE_PATH", root);
+    const path = try std.fs.path.join(arena, &.{ root, "main.xsh" });
+    const source = "use helper as record\nassert record.require(\"demo\") == \"demo\"\n";
+    const result = (try zxsh.prepareScript(arena, testing.io, &env, path, source, .run)).prepared;
+    const program = switch (result) {
+        .program => |p| p.ir,
+        .rejected => return error.TestUnexpectedResult,
+    };
+    const status, _ = try execute(arena, program);
+    try testing.expectEqual(@as(u8, 0), status);
+}
+
 test "test children search the inherited module path, then the test file's project roots" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -8521,6 +8545,26 @@ test "a type view stays valid while later types are interned" {
     try testing.expect(view.containsTypedError(closed));
     try testing.expectEqual(@as(u32, 0), view.desc(open).variable);
     try testing.expect(!view.containsTypedError(open));
+}
+
+test "builtin error families cannot be redeclared" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const declarations = [_][]const u8{
+        "error ArchiveError =\n  Unsafe(entry: Path, format: Str) | Open(target: Path)\n" ++
+            "proc open() -> Result[Unit, ArchiveError] { return Err(ArchiveError.Open(p\"missing.tar\")) }\n",
+        "type CodecError = Str\n",
+    };
+    const spans = [_][]const u8{ "Unsafe(entry: Path, format: Str)", "type CodecError = Str" };
+    for (declarations, spans) |source, span| {
+        const result = try zxsh.prepare(arena, "t.xsh", source, .run);
+        try testing.expect(result == .rejected);
+        try testing.expectEqual(@as(usize, 1), result.rejected.diagnostics.len);
+        const diagnostic = result.rejected.diagnostics[0];
+        try testing.expectEqualStrings("check.duplicate-name", diagnostic.code);
+        try testing.expectEqualStrings(span, result.rejected.source.slice(diagnostic.span));
+    }
 }
 
 test "every archive call fails with the one ArchiveError family" {
