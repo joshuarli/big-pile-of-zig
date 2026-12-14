@@ -44,6 +44,7 @@ diagnostics: ?*Diagnostics,
 /// Stands in when the caller passed none, so the failure path has one shape.
 fallback: Diagnostics,
 depth: u32,
+preserve_numeric_utc: bool,
 
 /// A position to report errors against, taken before the bytes are read.
 const Mark = struct {
@@ -67,6 +68,7 @@ pub fn init(allocator: Allocator, source: []const u8, diagnostics: ?*Diagnostics
         .diagnostics = diagnostics,
         .fallback = .empty,
         .depth = 0,
+        .preserve_numeric_utc = false,
     };
 }
 
@@ -545,8 +547,11 @@ fn parseDatetime(self: *Parser) Error!Datetime {
         );
     };
     if (found) |datetime| {
+        var value = datetime.value;
+        const suffix = text[datetime.len - 1];
+        value.numeric_offset = self.preserve_numeric_utc and value.kind == .offset and value.offset_minutes == 0 and suffix != 'Z' and suffix != 'z';
         self.advanceBy(datetime.len);
-        return datetime.value;
+        return value;
     }
     return self.failHere("expected a datetime", .{});
 }

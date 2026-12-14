@@ -64,6 +64,8 @@ pub const ParseOptions = struct {
     /// Filled on `error.SyntaxError`. Untouched when the parse succeeds, and
     /// on `error.OutOfMemory`. Null means the caller wants only the error.
     diagnostics: ?*Diagnostics = null,
+    /// Retain numeric UTC spelling for Datetime.writeCalendar.
+    preserve_numeric_utc: bool = false,
 };
 
 /// A parsed document and the memory that holds it.
@@ -97,6 +99,7 @@ pub fn parseFromSlice(
     var arena: ArenaAllocator = .init(allocator);
     errdefer arena.deinit();
     var parser: Parser = .init(arena.allocator(), source, options.diagnostics);
+    parser.preserve_numeric_utc = options.preserve_numeric_utc;
     const root = try parser.parse();
     return .{ .arena = arena, .root = root };
 }
@@ -113,6 +116,7 @@ pub fn parseFromSliceLeaky(
     options: ParseOptions,
 ) ParseError!Document {
     var parser: Parser = .init(allocator, source, options.diagnostics);
+    parser.preserve_numeric_utc = options.preserve_numeric_utc;
     const root = try parser.parse();
     return .{ .arena = null, .root = root };
 }

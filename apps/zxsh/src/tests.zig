@@ -13232,6 +13232,20 @@ test "nested xsht tests defer argument handling to the child tool" {
     };
 }
 
+test "TOML calendar values decode as strings" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let text = "date = 2026-10-26\nlocal = 1979-05-27 07:32:00\nclock = 07:32:00.1200\noffset = [1979-05-27T07:32:00+00:00, 1979-05-27t07:32:00z]\n"
+        \\print (json.encode(toml.decode(text)?)?)
+        \\test.error_kind(toml.decode("x = inf\n"), "CodecError.Overflow")
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("{\"clock\":\"07:32:00.12\",\"date\":\"2026-10-26\",\"local\":\"1979-05-27T07:32:00\",\"offset\":[\"1979-05-27T07:32:00+00:00\",\"1979-05-27T07:32:00Z\"]}\n", ran.stdout);
+}
+
 test "list patterns around codec error variants remain unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
