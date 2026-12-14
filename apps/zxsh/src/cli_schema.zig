@@ -684,8 +684,8 @@ pub const Reader = struct {
                 if (!matches.present[other]) continue;
                 const reset = matches.specs[other];
                 if (!matches.gnu and reset.repeated and reset.default == null) return matches.reader.unsupported("a cli conflict that resets a repeated option");
-                matches.output[other] = reset.default orelse if (reset.flag) Datum{ .boolean = false } else .null;
-                matches.sources[other] = if (reset.default != null or reset.flag) "default" else "absent";
+                matches.output[other] = reset.default orelse if (reset.repeated) Datum{ .list = &.{} } else if (reset.flag) Datum{ .boolean = false } else .null;
+                matches.sources[other] = if (reset.default != null or (reset.flag and !reset.repeated)) "default" else "absent";
                 matches.lists[other] = .empty;
                 matches.present[other] = false;
             };

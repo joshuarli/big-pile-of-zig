@@ -2935,6 +2935,21 @@ test "cli calls release their records and failures on allocation failure" {
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
 
+test "GNU conflicts restore empty lists for both repeated flags and options" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\const schema = {gnu: {}, tag: {form: "--tag", kind: "List[Str]"}, flag: {form: "--flag", kind: "List[Bool]", flag: true}, clear: {form: "--clear", default: false, conflicts: ["tag", "flag"]}}
+        \\let reset = cli.parse_full(["--tag", "old", "--flag", "--clear"], schema)?
+        \\assert reset.values.tag.len() == 0
+        \\assert reset.values.flag.len() == 0
+        \\assert reset.sources.get("tag")? == "absent"
+        \\assert reset.sources.get("flag")? == "absent"
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "regex captures are released on reuse and allocation failure" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
