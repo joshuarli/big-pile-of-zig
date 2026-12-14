@@ -6453,6 +6453,33 @@ const list_append_scaling =
     \\
 ;
 
+test "local Str compound append has linear allocation traffic and preserves aliases" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\proc main() [io, env, error] {
+        \\  let size = env.int("SIZE", 128)?
+        \\  var padding = ""
+        \\  for _ in range(size) { padding += " " }
+        \\  let alias = padding
+        \\  padding += "x"
+        \\  assert alias.byte_len() == size
+        \\  assert !alias.ends_with("x")
+        \\  assert padding.byte_len() == size + 1
+        \\  assert padding.ends_with("x")
+        \\  padding += padding
+        \\  assert padding.byte_len() == 2 * (size + 1)
+        \\}
+        \\
+    ;
+    const small = try runCounted(state.allocator(), source, &.{.{ "SIZE", "1024" }});
+    const large = try runCounted(state.allocator(), source, &.{.{ "SIZE", "8192" }});
+    try testing.expectEqual(@as(u8, 0), small.status);
+    try testing.expectEqual(@as(u8, 0), large.status);
+    try testing.expectEqual(@as(u64, 0), large.stats.live_bytes);
+    try testing.expect(large.stats.allocated_bytes < small.stats.allocated_bytes * 12);
+}
+
 test "appending to a list held once grows it in place: traffic is linear in its length" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

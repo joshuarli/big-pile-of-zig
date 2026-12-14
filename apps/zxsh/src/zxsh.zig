@@ -119,19 +119,37 @@ pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: P
     return prepareLoadedAnalyzed(arena, loaded, purpose, null);
 }
 
+test "checking an import closure reuses the AST from import discovery" {
+    const testing = std.testing;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "empty.xsh", .data = "" });
+    const imported = "##! Calendar answers.\n## Returns the answer.\nexport pure answer() -> Int { 42 }\n";
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "lib.xsh", .data = imported });
+    const cwd = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const entry = "use empty\nuse lib\nassert lib.answer() == 42";
+    const loaded = (try loader.load(arena, testing.io, cwd, "main.xsh", entry, null)).loaded;
+    try testing.expectEqualStrings(entry ++ "\n\n" ++ imported, loaded.source.text);
+
+    var analysis: Analysis = undefined;
+    const prepared = try prepareLoadedAnalyzed(arena, loaded, .run, &analysis);
+    if (prepared == .rejected) {
+        for (prepared.rejected.diagnostics) |d| std.debug.print("unexpected diagnostic {s}: {s}\n", .{ d.code, d.message });
+        return error.TestUnexpectedResult;
+    }
+    try testing.expectEqual(loaded.parsed[0].program.?.stmts.ptr, analysis.entry.stmts.ptr);
+}
+
 fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: Purpose, analysis: ?*Analysis) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
-    const inputs = try arena.alloc(source_mod.Input, loaded.files.len);
-    for (loaded.files, inputs) |file, *input| input.* = .{
-        .path = file.display,
-        .text = if (file.invalid_utf8_offset != null) try source_mod.lossyUtf8(arena, file.text) else file.text,
-    };
-    const source = try Source.initFiles(arena, inputs);
+    const source = loaded.source;
     var diags: diag.List = .{ .arena = arena };
     const modules = try arena.alloc(check.Module, loaded.files.len);
     const unparsed = try arena.alloc(bool, loaded.files.len);
     @memset(unparsed, false);
-    var next_id: u32 = 0;
-    for (loaded.files, source.files, modules, 0..) |file, range, *module, i| {
+    for (loaded.files, source.files, loaded.parsed, modules, 0..) |file, range, parsed, *module, i| {
         const before = diags.items.items.len;
         defer unparsed[i] = diags.items.items.len != before;
         if (file.invalid_utf8_offset) |offset| {
@@ -139,8 +157,8 @@ fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, purpos
             try diags.add(.{ .phase = 0, .code = "source.invalid-utf8", .message = "source file is not valid UTF-8", .span = .{ .start = start, .end = start }, .label = "invalid UTF-8 starts here" });
             continue;
         }
-        const program = try parser.parseFile(arena, source, range, next_id, &diags);
-        next_id = program.expr_count;
+        const program = parsed.program.?;
+        try diags.items.appendSlice(arena, parsed.diagnostics);
         var next_import: usize = 0;
         for (program.stmts) |stmt| {
             if (stmt.kind != .use) continue;
@@ -208,7 +226,7 @@ fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, purpos
         };
         if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
     }
-    var facts = try check.check(arena, source, modules, loaded.order, next_id, &diags, switch (purpose) {
+    var facts = try check.check(arena, source, modules, loaded.order, loaded.expr_count, &diags, switch (purpose) {
         .lint_dead_code => .lint_dead_code,
         .module => .module,
         .run, .tests => .run,
