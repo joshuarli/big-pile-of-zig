@@ -120,11 +120,18 @@ fn codepointLength(rest: []const u8) usize {
 }
 
 pub fn format(alloc: std.mem.Allocator, epoch_ns: i64, fmt: []const u8, utc: bool) CalendarError![]u8 {
+    return formatParts(alloc, secondsOf(epoch_ns), @mod(epoch_ns, nanos_per_second), fmt, utc);
+}
+
+pub fn formatMillis(alloc: std.mem.Allocator, epoch_ms: i64, fmt: []const u8, utc: bool) CalendarError![]u8 {
+    return formatParts(alloc, @divFloor(epoch_ms, 1000), @mod(epoch_ms, 1000) * 1_000_000, fmt, utc);
+}
+
+fn formatParts(alloc: std.mem.Allocator, seconds: i64, nanoseconds: i64, fmt: []const u8, utc: bool) CalendarError![]u8 {
     if (fmt.len > format_limit) return error.FormatTooLarge;
     if (std.mem.indexOfScalar(u8, fmt, 0) != null) return error.FormatContainsNul;
 
-    var tm = try calendarTm(epoch_ns, utc);
-    const seconds = secondsOf(epoch_ns);
+    var tm = try calendarTmSeconds(seconds, utc);
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(alloc);
 
@@ -179,7 +186,7 @@ pub fn format(alloc: std.mem.Allocator, epoch_ns: i64, fmt: []const u8, utc: boo
 
         var piece: []u8 = undefined;
         if (std.mem.eql(u8, spec, "N") and colons == 0) {
-            const digits = try paddedDecimal(alloc, @mod(epoch_ns, nanos_per_second), 9, '0');
+            const digits = try paddedDecimal(alloc, nanoseconds, 9, '0');
             defer alloc.free(digits);
             const count = requested orelse 9;
             piece = try alloc.alloc(u8, count);

@@ -688,6 +688,41 @@ test "CLI stdout discards broken pipes but preserves other write failures" {
     try testing.expectError(error.WriteFailed, failed.interface.writeAll("longer than the buffer"));
 }
 
+test "checked stderr flush reports an absent descriptor only when output is pending" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const script = try zxsh.prepare(arena, "t.xsh",
+        \\io.flush_stderr()?
+        \\io.write_stderr("pending")?
+        \\if let Err(failure) = io.flush_stderr() {
+        \\  assert failure.errno == 9
+        \\} else { assert false }
+        \\io.flush_stderr()?
+        \\
+    , .run);
+    try testing.expect(script == .program);
+    const program = script.program;
+    var env: std.process.Environ.Map = .init(arena);
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err_buffer: [256]u8 = undefined;
+    var err: std.Io.Writer = .fixed(&err_buffer);
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = testing.allocator,
+        .io = testing.io,
+        .out = &out.writer,
+        .err = &err,
+        .stderr_file = .stderr(),
+        .stderr_closed = true,
+        .executable = "zxsh",
+        .args = &.{},
+        .env = &env,
+        .source = program.source,
+    }, program.ir);
+    try testing.expectEqualStrings("", err.buffered());
+    try testing.expectEqual(@as(u8, 0), status);
+}
+
 const sample =
     \\pure add(a: Int, b: Int) -> Int {
     \\  return a + b
@@ -2466,6 +2501,26 @@ test "regex captures are released on reuse and allocation failure" {
     var heap = test_heap.init();
     defer _ = heap.deinit();
     try testing.checkAllAllocationFailures(heap.allocator(), runUnderAllocator, .{ program, 0 });
+}
+
+test "repeated regex captures reuse compiled search storage" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var allocated: [2]u64 = undefined;
+    for ([_]usize{ 1, 32 }, &allocated) |count, *bytes| {
+        const ran = try runCounted(arena, try std.fmt.allocPrint(arena,
+            \\for _ in range({d}) {{
+            \\  assert rx"^([0-9]*)(.*)$".captures("12B") == ["12B", "12", "B"]
+            \\}}
+            \\assert rx"^(a)$".captures("a") == ["a", "a"]
+            \\
+        , .{count}), &.{});
+        try testing.expectEqualStrings("", ran.stderr);
+        try testing.expectEqual(@as(u8, 0), ran.status);
+        bytes.* = ran.stats.allocated_bytes;
+    }
+    try testing.expect(allocated[1] < 2 * allocated[0]);
 }
 
 test "entry stream captures are refused" {
@@ -5489,6 +5544,79 @@ test "regex.compile aborts as unsupported on a pattern only over the engine's li
     }
 }
 
+test "run passes a standalone Path as raw argv bytes" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\let path = b"file\xff" as Path
+        \\let out = run.bytes /usr/bin/printf "%s" $path
+        \\assert out == b"file\xff"
+        \\print ${path.display()}
+        \\print $path
+        \\eprint $path
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("file�\nfile�\n", ran.stdout);
+    try testing.expectEqualStrings("file�\n", ran.stderr);
+}
+
+test "Linux UDP sockets preserve datagram length and source address" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\let c = linux.net_constants()
+        \\let receiver = linux.socket(c.AF_INET, c.SOCK_DGRAM)?
+        \\defer unix.close_fd(receiver)
+        \\linux.bind(receiver, {family: "inet", address: "127.0.0.1", port: 0})?
+        \\let dest = linux.getsockname(receiver)?
+        \\let sender = linux.socket(c.AF_INET, c.SOCK_DGRAM)?
+        \\defer unix.close_fd(sender)
+        \\assert linux.sendto(sender, b"hello", dest.raw)? == 5
+        \\let message = linux.recvfrom(receiver, 2, c.MSG_DONTWAIT)?
+        \\assert message.data == b"he"
+        \\assert message.size == 5
+        \\assert message.address.address == "127.0.0.1"
+        \\assert message.address.port > 0
+        \\assert linux.sendto(sender, b"", dest.raw)? == 0
+        \\assert linux.recvfrom(receiver, 2, c.MSG_DONTWAIT)?.data == b""
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "Linux nice returns EACCES for an unprivileged priority increase" {
+    if (@import("builtin").os.tag != .linux or std.c.geteuid() == 0) return error.SkipZigTest;
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\if let Err(failure) = process.nice(-40) {
+        \\  assert failure.errno == 13
+        \\} else {
+        \\  assert process.priority()? == -20
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "Linux sysctl_get returns the file contents without trailing whitespace" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\let text = linux.sysctl_get("fs.nr_open")?
+        \\assert text == text.trim()
+        \\assert text.parse_int_decimal()? > 0
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 /// Prepares and runs `text` with `env` as its whole environment, counting
 /// what the run allocates. The test allocator also fails the test on a leak.
 fn runCounted(arena: std.mem.Allocator, text: []const u8, env: []const [2][]const u8) !Ran {
@@ -8364,6 +8492,31 @@ test "contextual failure diagnostics show the cause and context" {
     try testing.expect(std.mem.indexOf(u8, err.written(), "caused by: Error.validation: \"inner\"") != null);
 }
 
+test "Bytes.split preserves empty fields and splits an empty separator by raw byte" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\assert b"::a::::b::".split(b"::") == [b"", b"a", b"", b"b", b""]
+        \\assert b"".split(b"x") == [b""]
+        \\assert b"".split(b"").len() == 0
+        \\assert b"\xc3\xa9".split(b"") == [b"\xc3", b"\xa9"]
+        \\let pieces = bytes.from_text("a:b").split(b":")
+        \\assert pieces == [b"a", b"b"]
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "time.format_ms preserves negative fractions and dates outside the nanosecond range" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\assert time.format_ms(-1, "%Y-%m-%d %H:%M:%S.%N %s", utc: true)? == "1969-12-31 23:59:59.999000000 -1"
+        \\assert time.format_ms(16725225600000, "%Y-%m-%d", utc: true)? == "2500-01-01"
+        \\assert time.format_ms(0, "%999999999999999999999Y", utc: true) is Err(_)
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "bytes utf8 returns a checked result" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -8921,6 +9074,46 @@ test "a shell wrapper handed this zxsh keeps the observation of the script it st
         try testing.expectEqual(@as(usize, if (case.refused) 1 else 0), records.items.len);
         if (case.refused) try testing.expect(records.items[0].preparation_refused);
     }
+}
+
+test "Linux CLI starts a script under RLIMIT_NOFILE=5" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data = "print \"started\"\n" });
+    const candidate = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ "/bin/sh", "-c", "ulimit -n 5 && exec \"$1\" child.xsh", "sh", candidate },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqualStrings("", result.stderr);
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    try testing.expectEqualStrings("started\n", result.stdout);
+}
+
+test "Linux CLI preserves the inherited stack limit" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data =
+        \\let limit = process.rlimit("stack")?
+        \\print ${limit.soft ?? 0}
+        \\
+    });
+    const candidate = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ "/bin/sh", "-c", "ulimit -S -s 4096 && exec \"$1\" child.xsh", "sh", candidate },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqualStrings("", result.stderr);
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    try testing.expectEqualStrings("4194304\n", result.stdout);
 }
 
 test "nested scripts keep the runner working directory and a sanitized temporary path" {

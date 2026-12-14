@@ -3599,7 +3599,7 @@ const Lowerer = struct {
                 const validation: ir.SpawnOperandCheck = if (index == 0) .command_splice else .argv_splice;
                 try self.emit(.{ .op = .spawn_operand_check, .a = items, .b = @intFromEnum(validation), .span = try self.span(word.span) });
                 try args.append(self.arena, items);
-            } else try args.append(self.arena, try self.wordText(word));
+            } else try args.append(self.arena, if (cmd.kind == .run) try self.argvWord(word) else try self.wordText(word));
         }
         if (timeout) |slot| try args.append(self.arena, slot);
         if (accept) |slot| try args.append(self.arena, slot);
@@ -3664,11 +3664,11 @@ const Lowerer = struct {
                 const slot = if (redirect.stream == .stdin and flags.stdin == .bytes)
                     try self.expr(redirect.target.parts[0].value)
                 else
-                    try self.spawnWord(redirect.target);
+                    try self.checkedSpawnWord(redirect.target, try self.wordText(redirect.target));
                 redirect_slots.set(redirect.stream, slot);
                 redirects = redirects[1..];
             } else {
-                try args.append(self.arena, try self.spawnWord(words[0]));
+                try args.append(self.arena, try self.checkedSpawnWord(words[0], try self.argvWord(words[0])));
                 words = words[1..];
             }
         }
@@ -3689,14 +3689,21 @@ const Lowerer = struct {
                 return dst;
             }
         }
-        return self.spawnWord(word);
+        return self.checkedSpawnWord(word, try self.wordText(word));
     }
 
-    fn spawnWord(self: *Lowerer, word: ast.Word) Error!u32 {
-        const value = try self.wordText(word);
+    fn checkedSpawnWord(self: *Lowerer, word: ast.Word, value: u32) Error!u32 {
         const validation: ir.SpawnOperandCheck = if (word.parts.len == 1 and word.parts[0] == .value) .argv_item else .word;
         try self.emit(.{ .op = .spawn_operand_check, .a = value, .b = @intFromEnum(validation), .span = try self.span(word.span) });
         return value;
+    }
+
+    fn argvWord(self: *Lowerer, word: ast.Word) Error!u32 {
+        if (word.parts.len == 1 and word.parts[0] == .value) {
+            const value = word.parts[0].value;
+            if (self.typeOf(value) == .path) return self.expr(value);
+        }
+        return self.wordText(word);
     }
 
     fn wordText(self: *Lowerer, word: ast.Word) Error!u32 {

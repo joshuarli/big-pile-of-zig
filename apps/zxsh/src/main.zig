@@ -94,9 +94,11 @@ pub fn runScript(argv_source: std.process.Args, env: *std.process.Environ.Map, g
     if (stdout_absent and std.c.open("/dev/null", .{ .ACCMODE = .WRONLY }) != 1) return error.Unexpected;
     const stderr_closed = try descriptorClosed(2);
     if (stderr_closed and std.c.open("/dev/null", .{ .ACCMODE = .WRONLY }) != 2) return error.Unexpected;
-    var runtime = try zio.Runtime.init(gpa, .{});
-    defer runtime.deinit();
-    const io = runtime.io();
+    const runtime = if (lowDescriptorLimit()) null else try zio.Runtime.init(gpa, .{});
+    defer if (runtime) |rt| rt.deinit();
+    var threaded: std.Io.Threaded = if (runtime == null) .init(gpa, .{ .argv0 = .init(argv_source) }) else undefined;
+    defer if (runtime == null) threaded.deinit();
+    const io = if (runtime) |rt| rt.io() else threaded.io();
 
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
@@ -235,6 +237,12 @@ pub fn runScript(argv_source: std.process.Args, env: *std.process.Environ.Map, g
         }
     }
     return result;
+}
+
+fn lowDescriptorLimit() bool {
+    if (@import("builtin").os.tag != .linux) return false;
+    const limit = std.posix.getrlimit(.NOFILE) catch return false;
+    return limit.cur <= 5;
 }
 
 fn descriptorClosed(fd: std.posix.fd_t) !bool {

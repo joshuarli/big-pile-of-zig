@@ -172,14 +172,14 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
             },
             .host_call => switch (std.enums.fromInt(host.Call, inst.c) orelse return false) {
                 .fs_lock, .fs_unlock, .bytes_squeeze, .regex_replace, .system_long_double_precision,
-                .bytes_chunks, .bytes_lower, .bytes_zero, .bytes_unpack_float, .bytes_pack_le, .bytes_pack_be, .bytes_unpack_le, .bytes_repeat_prefix_count, .bytes_human, .bytes_zero_at, .bytes_resize, .bytes_copy, .bytes_copy_file, .hash_md5, .hash_sha1, .hash_sha256, .hash_sha512, .hash_md5_file, .hash_sha1_file, .hash_sha256_file, .hash_sha512_file, .bytes_md5, .bytes_sha1, .bytes_sha256, .bytes_sha512, .digest_hex, .digest_base64, .hash_crc32, .hash_crc32c, .hash_digest_file, .hash_digest_stdin, .hash_checksum, .hash_checksum_stdin, .hash_parse_check_line, .hash_verify_md5, .hash_verify_sha1, .hash_verify_sha256, .hash_verify_sha512, .float_abs, .float_floor, .float_round, .str_words, .float_log, .regex_find_bytes, .regex_compile, .regex_find, .regex_captures_bytes, .regex_captures_host_bytes, .net_validate_root_bundle,
+                .bytes_chunks, .bytes_split, .bytes_lower, .bytes_zero, .bytes_unpack_float, .bytes_pack_le, .bytes_pack_be, .bytes_unpack_le, .bytes_repeat_prefix_count, .bytes_human, .bytes_zero_at, .bytes_resize, .bytes_copy, .bytes_copy_file, .hash_md5, .hash_sha1, .hash_sha256, .hash_sha512, .hash_md5_file, .hash_sha1_file, .hash_sha256_file, .hash_sha512_file, .bytes_md5, .bytes_sha1, .bytes_sha256, .bytes_sha512, .digest_hex, .digest_base64, .hash_crc32, .hash_crc32c, .hash_digest_file, .hash_digest_stdin, .hash_checksum, .hash_checksum_stdin, .hash_parse_check_line, .hash_verify_md5, .hash_verify_sha1, .hash_verify_sha256, .hash_verify_sha512, .float_abs, .float_floor, .float_round, .str_words, .float_log, .regex_find_bytes, .regex_compile, .regex_find, .regex_captures_bytes, .regex_captures_host_bytes, .net_validate_root_bundle,
                 .fs_stat, .root_close, .root_path, .root_exists, .root_open_root, .root_read_text, .root_write, .fs_link, .fs_mkfifo,
                 .path_parse_bytes, .path_metadata, .path_is_file, .path_is_symlink, .path_readlink, .path_symlink, .path_chmod, .path_remove, .path_rename, .path_truncate, .path_copy,
                 .path_remove_dir, .path_unlink, .path_touch, .path_relative_to, .path_components, .path_hardlink, .path_glob, .path_rglob, .root_read_bytes, .root_mkdir, .root_symlink, .root_readlink, .bytes_compare, .bytes_strings, .float_sqrt,
                 .root_chmod, .root_remove, .root_rename,
                 .root_stat, .root_read_regular, .root_write_atomic,
                 .root_children, .root_filesystem_stats,
-                .bytes_read_at, .bytes_write_at, .env_entries, .env_bool, .process_which, .system_uname, .io_flush_stderr, .time_format, .time_monotonic, .time_to_calendar, .time_seconds, .time_from_calendar, .float_format,
+                .bytes_read_at, .bytes_write_at, .env_entries, .env_bool, .process_which, .system_uname, .io_flush_stderr, .time_format, .time_format_ms, .time_monotonic, .time_to_calendar, .time_seconds, .time_from_calendar, .float_format,
                 .fs_children, .fs_files, .fs_walk, .fs_set_times, .path_ext, .process_argv_words, .status_signal_number,
                 .compression_transform, .compression_gzip_name, .archive_compress, .archive_decompress, .archive_decompress_bytes, .archive_list, .archive_create,
                 .ssh_connect, .ssh_connect_all, .ssh_info, .ssh_close, .ssh_certainty, .ssh_exec, .fs_tempdir, .net_start, .net_job_wait, .net_job_cancel, .test_mock => {},
@@ -1787,7 +1787,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (flags.unused != 0 or flags.accept or flags.cpumax or flags.redirect_order != 0 or flags.stdin != .none or flags.stdout != .none or flags.stderr != .none) return "bad run_stream flags";
             const args = operands(p, inst.b) orelse return "run operands out of bounds";
             if (args.len <= flags.trailing()) return "run has no argv";
-            for (args[0 .. args.len - flags.trailing()]) |arg| if (!s.is(arg, .str)) return "run argument is not Str";
+            for (args[0 .. args.len - flags.trailing()]) |arg| if (!isRunWord(s, arg)) return "run argument is not Str or Path";
             return verifyRunOperands(s, args, flags);
         },
         .assert, .assert_capture => {
@@ -2056,7 +2056,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                     if (value != .list or value.list != .int) return "run accept is not List[Int]";
                 },
                 .cpumax => if (!s.is(inst.a, .int)) return "run cpumax is not Int",
-                .word, .argv_item => if (!s.is(inst.a, .str)) return "run word is not Str",
+                .word => if (!s.is(inst.a, .str)) return "run word is not Str",
+                .argv_item => if (!isRunWord(s, inst.a)) return "run argument is not Str or Path",
                 .argv_splice, .command_splice => if (!isArgvSplice(s, inst.a)) return "run splice is not a List of argv items",
             }
         },
@@ -2403,11 +2404,15 @@ fn isArgvSplice(s: Slots, slot: u32) bool {
     return descriptor == .list and s.table().isArgvItem(descriptor.list);
 }
 
+fn isRunWord(s: Slots, slot: u32) bool {
+    return s.is(slot, .str) or s.is(slot, .path);
+}
+
 fn verifyRunOperands(s: Slots, args: []const u32, flags: ir.RunFlags) ?[]const u8 {
     const trailing = flags.trailing();
     if (args.len <= trailing) return "run has no argv";
     const argv = args[0 .. args.len - trailing];
-    for (argv) |arg| if (!s.is(arg, .str) and !isArgvSplice(s, arg)) return "run argument is not Str";
+    for (argv) |arg| if (!isRunWord(s, arg) and !isArgvSplice(s, arg)) return "run argument is not Str or Path";
     var next = argv.len;
     if (flags.timeout) {
         if (!s.is(args[next], .duration)) return "run timeout is not Duration";
