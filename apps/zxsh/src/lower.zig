@@ -5418,6 +5418,12 @@ const Lowerer = struct {
                     else => null,
                 };
                 if (string_op) |op| {
+                    if (guarded_receiver != null and op == .str_byte_len) {
+                        const selection = try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span);
+                        const length = try self.temp(.int);
+                        try self.emit(.{ .op = op, .a = length, .b = selection.present });
+                        return self.finishGuardedSelection(selection, length);
+                    }
                     const dst = try self.temp(self.typeOf(e));
                     const receiver_ty = self.slots.items[receiver];
                     const present = if (self.facts.guarded_inferred_methods.contains(e.id)) self.facts.table.view().present(receiver_ty) else receiver_ty;

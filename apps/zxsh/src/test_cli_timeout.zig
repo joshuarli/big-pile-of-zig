@@ -63,6 +63,33 @@ test "ordinary zxsh ignores observation variable paths without touching files" {
     try testing.expectEqual(.named_pipe, (try tmp.dir.statFile(io, "fifo", .{})).kind);
 }
 
+test "native parity reports requests for prepared images and frontend statistics as unsupported" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\test prepared { |ctx|
+        \\  let script = test.temp_file(ctx, contents: b"print hello\n")?
+        \\  let cache = fp"{ctx.temp_root}/cache"
+        \\  let ran = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, script], ctx.temp_root, {XSH_PREPARED_CACHE: cache.display()}, b""))?
+        \\}
+        \\test statistics { |ctx|
+        \\  let script = test.temp_file(ctx, contents: b"print hello\n")?
+        \\  let report = run.capture --text "zxsht" "frontend-stats" "--json" script
+        \\}
+    ;
+    _ = try runFixture(arena, tmp.dir, source, .{ .watchdog = .fromSeconds(20), .stop_on_refusal = true, .jobs = "1" });
+    const data = try tmp.dir.readFileAlloc(testing.io, "events.jsonl", arena, .limited(64 * 1024));
+    var rows = std.mem.splitScalar(u8, data, '\n');
+    for ([_]CaseOutcome{
+        .{ .case_id = "fixture.xsh::prepared", .outcome = "failed", .detail = "err[zxsh.unsupported]: prepared image caching is not supported by zxsh yet\n" },
+        .{ .case_id = "fixture.xsh::statistics", .outcome = "failed", .detail = "err[zxsh.unsupported]: `xsht frontend-stats` is not supported by zxsh yet\n" },
+    }) |expected| try testing.expectEqualDeep(expected, try std.json.parseFromSliceLeaky(CaseOutcome, arena, rows.next().?, .{}));
+    try testing.expectEqualStrings("", rows.rest());
+}
+
 test "zxsht continues after a cooperative native timeout" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -431,6 +458,7 @@ fn runFixture(arena: std.mem.Allocator, dir: std.Io.Dir, source: []const u8, opt
     try dir.writeFile(io, .{ .sub_path = "fixture.xsh", .data = source });
     var env: std.process.Environ.Map = .init(arena);
     try env.put("TMPDIR", cwd);
+    if (options.stop_on_refusal) try env.put("PATH", cwd);
 
     var args: std.ArrayList([]const u8) = .empty;
     try args.appendSlice(arena, &.{ zxsht, "test", "--timeout", "1s", "--events-jsonl", options.sink, "fixture.xsh" });

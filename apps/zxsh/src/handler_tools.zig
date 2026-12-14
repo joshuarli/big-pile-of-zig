@@ -14,7 +14,8 @@ pub fn migrationOnly(diagnostics: []const diag.Diagnostic) bool {
     if (diagnostics.len == 0) return false;
     for (diagnostics) |finding| {
         if (!std.mem.eql(u8, finding.code, "parse.block-header-migration") and
-            !std.mem.eql(u8, finding.code, "parse.compatibility-vocabulary")) return false;
+            !std.mem.eql(u8, finding.code, "parse.compatibility-vocabulary") and
+            (!std.mem.eql(u8, finding.code, "check.compatibility-vocabulary") or finding.migration_edit == null)) return false;
     }
     return true;
 }
@@ -31,35 +32,11 @@ fn unportedMigrationOnly(diagnostics: []const diag.Diagnostic) bool {
     return unported;
 }
 
-fn unportedVocabularyMigration(source: zxsh.Source, diagnostics: []const diag.Diagnostic) ?[]const u8 {
-    var byte_count = false;
-    var argv_shorthand = false;
-    const entry = source.files[0];
-    for (diagnostics) |finding| {
-        if (finding.span.start < entry.start or finding.span.end > entry.end) return null;
-        if (std.mem.eql(u8, finding.code, "check.unknown-method") and
-            std.mem.eql(u8, finding.message, "unknown method `count_bytes` on Str") and
-            std.mem.endsWith(u8, source.slice(finding.span), ".count_bytes()"))
-        {
-            byte_count = true;
-        } else if (std.mem.eql(u8, finding.code, "check.unresolved-name") and
-            std.mem.eql(u8, finding.message, "unresolved name `ARGV`"))
-        {
-            const left = std.mem.trimEnd(u8, source.text[entry.start..finding.span.start], " \t");
-            const right = std.mem.trimStart(u8, source.text[finding.span.end..entry.end], " \t");
-            argv_shorthand = argv_shorthand or (std.mem.endsWith(u8, left, "{") and std.mem.startsWith(u8, right, "}"));
-        } else return null;
-    }
-    if (argv_shorthand) return "the lint migration of ARGV record shorthand to `ARGV: args` is not supported by zxsh yet";
-    if (byte_count) return "the lint migration from Str.count_bytes to Str.byte_len is not supported by zxsh yet";
-    return null;
-}
-
 pub fn renderMigrationWarnings(err: *std.Io.Writer, source: zxsh.Source, diagnostics: []const diag.Diagnostic) !void {
     for (diagnostics, 0..) |finding, i| {
         if (i != 0) try err.writeByte('\n');
         var warning = finding;
-        warning.code = if (std.mem.eql(u8, finding.code, "parse.compatibility-vocabulary")) "lint.compatibility-vocabulary" else "lint.block-header";
+        warning.code = if (std.mem.eql(u8, finding.code, "parse.block-header-migration")) "lint.block-header" else "lint.compatibility-vocabulary";
         warning.severity = .warn;
         warning.primary_marker = '^';
         try diag.render(err, source, warning);
@@ -95,7 +72,6 @@ pub fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
         .rejected => |r| legacy: {
             if (unportedMigrationOnly(r.diagnostics)) return .{ .unsupported = "lint fixes for removed `type` enum declarations and `record.require` calls are not supported by zxsh yet" };
             if (!migrationOnly(r.diagnostics)) {
-                if (unportedVocabularyMigration(r.source, r.diagnostics)) |message| return .{ .unsupported = message };
                 var checker_edits: std.ArrayList(diag.SourceEdit) = .empty;
                 for (r.diagnostics) |finding| {
                     const edit = finding.fix_edit orelse break;
@@ -120,7 +96,8 @@ pub fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
                         return .{ .unsupported = "lint fixes for removed FsRoot module calls are not supported by zxsh yet" };
                     }
                     const help = finding.help orelse continue;
-                    if (std.mem.indexOf(u8, help, " -> ") != null) return .{ .unsupported = "lint fixes beyond guard error-handler headers are not supported by zxsh yet" };
+                    if (!std.mem.eql(u8, finding.code, "check.compatibility-vocabulary") and std.mem.indexOf(u8, help, " -> ") != null)
+                        return .{ .unsupported = "lint fixes beyond guard error-handler headers are not supported by zxsh yet" };
                 }
                 try diag.renderAll(err, r.source, r.diagnostics);
                 return .{ .status = .rejected };
@@ -138,17 +115,25 @@ pub fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
             }
             break :legacy legacy_edits.items;
         },
-        .program => |p| {
-            const modern_edits = try zxsh.parser.handlerHeaderEdits(arena, p.source);
-            if (modern_edits.len == 0) return .{ .unsupported = "lint fixes beyond guard error-handler headers are not supported by zxsh yet" };
-            return .{ .status = .ok };
-        },
+        .program => return .{ .status = .ok },
     };
-    const rewritten = (try applyEdits(arena, original, edits)) orelse {
+    var rewritten = (try applyEdits(arena, original, edits)) orelse {
         return .{ .unsupported = "overlapping block-header edits are not supported by zxsh yet" };
     };
     if (std.mem.eql(u8, original, rewritten)) return .{ .status = .ok };
-    const checked = (try prepare(arena, io, env, err, path, rewritten)) orelse return .{ .status = .rejected };
+    var checked = (try prepare(arena, io, env, err, path, rewritten)) orelse return .{ .status = .rejected };
+    if (checked == .rejected and migrationOnly(checked.rejected.diagnostics)) stage: {
+        const r = checked.rejected;
+        var later: std.ArrayList(diag.SourceEdit) = .empty;
+        for (r.diagnostics) |finding| {
+            if (!std.mem.eql(u8, finding.code, "check.compatibility-vocabulary")) break :stage;
+            const edit = finding.migration_edit orelse break :stage;
+            if (edit.span.end > r.source.files[0].end) break :stage;
+            try later.append(arena, edit);
+        }
+        rewritten = (try applyEdits(arena, rewritten, later.items)) orelse break :stage;
+        checked = (try prepare(arena, io, env, err, path, rewritten)) orelse return .{ .status = .rejected };
+    }
     if (checked == .rejected) {
         try diag.renderAll(err, checked.rejected.source, checked.rejected.diagnostics);
         return .{ .status = .rejected };
