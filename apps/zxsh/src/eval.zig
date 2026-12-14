@@ -16932,7 +16932,7 @@ const Machine = struct {
         if (self.nearestWithin()) |scope| if (deadlineReached(self.host.io, scope.when)) return error.WithinExpired;
     }
 
-    fn sleepDuration(self: *Machine, millis: u64, span: u32) error{Failed, WithinExpired}!void {
+    fn sleepDuration(self: *Machine, millis: u64, span: u32) (Error || error{Failed, WithinExpired})!void {
         if (millis == 0) return;
         const io = self.host.io;
         const delay: std.Io.Clock.Duration = .{
@@ -16965,6 +16965,7 @@ const Machine = struct {
             const next = earlierDeadline(io, timeoutDeadline(io, 10), .{ .deadline = wake }).deadline;
             next.wait(io) catch return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "retry delay was canceled", .span = span } });
             try self.checkWorkerStop();
+            try self.checkSpawnRefusals(span);
             if (next.compare(.eq, wake)) break;
         }
         try self.checkWithin();

@@ -332,6 +332,32 @@ test "native parity ends a FIFO write when a spawned child refuses its script" {
     try testing.expectEqualStrings("", rows.rest());
 }
 
+test "native parity ends a polling sleep when a spawned child refuses its script" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\test refused_writer { |ctx|
+        \\  test.timeout(ctx, 10s)
+        \\  let script = test.temp_file(ctx, contents: b"let report = rx\"(?i)a{100001}\"\n")?
+        \\  let log = fp"{ctx.temp_root}/err"
+        \\  let child = spawn process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, script], ctx.temp_root, {}, b"", log, log)?
+        \\  while ! fp"{ctx.temp_root}/never".exists()? {
+        \\    time.sleep(100ms)
+        \\  }
+        \\  p"continued-after-refusal".write("unexpected")
+        \\}
+        \\
+    ;
+    _ = try runFixture(arena, tmp.dir, source, .{ .watchdog = .fromSeconds(20), .stop_on_refusal = true });
+    try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "continued-after-refusal", .{}));
+    try expectOutcomes(arena, tmp.dir, &.{
+        .{ .case_id = "fixture.xsh::refused_writer", .outcome = "failed", .detail = "err[zxsh.unsupported]: this regex pattern is not supported by zxsh yet\n" },
+    });
+}
+
 const FixtureRun = struct {
     watchdog: std.Io.Duration,
     sink: []const u8 = "events.jsonl",
