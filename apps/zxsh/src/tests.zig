@@ -3917,6 +3917,23 @@ test "Linux tty modes use native flag and character indexes" {
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "record spreads preserve runtime fields outside the operand type" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\type Options = {flags: Str}
+        \\let left: Record = {flags: "left", keep: "old"}
+        \\let right: Record = {flags: "right", keep: "new"}
+        \\let result: Record = {...left.require(Options)?, ...right.require(Options)?, flags: "final"}
+        \\print result.keys().join(",")
+        \\print result.keep.require(Str)?
+        \\print result.flags.require(Str)?
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("flags,keep\nnew\nfinal\n", ran.stdout);
+}
+
 test "contextual record spreads accept nullable replacements in if let arms" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

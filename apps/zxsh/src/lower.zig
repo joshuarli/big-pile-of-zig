@@ -4484,6 +4484,7 @@ const Lowerer = struct {
                     return self.mapLiteral(map_entries, ty);
                 }
                 const operands = try self.arena.alloc(u32, self.facts.table.desc(ty).record.len);
+                var spreads: std.ArrayList(u32) = .empty;
                 for (entries) |entry| {
                     const value = try self.expr(entry.expression());
                     switch (entry) {
@@ -4494,6 +4495,9 @@ const Lowerer = struct {
                             operands[field_index] = saved;
                         },
                         .spread => {
+                            const snapshot = try self.temp(self.slots.items[value]);
+                            try self.copyInto(snapshot, value);
+                            try spreads.append(self.arena, snapshot);
                             const fields = self.facts.table.desc(self.slots.items[value]).record;
                             for (fields, 0..) |field, index| {
                                 const field_index = self.facts.table.view().field(ty, field.name).?;
@@ -4505,7 +4509,9 @@ const Lowerer = struct {
                     }
                 }
                 const dst = try self.temp(ty);
-                try self.emit(.{ .op = .record_new, .a = dst, .b = try self.list(operands) });
+                const spread_count: u32 = @intCast(spreads.items.len);
+                try spreads.insertSlice(self.arena, 0, operands);
+                try self.emit(.{ .op = .record_new, .a = dst, .b = try self.list(spreads.items), .c = spread_count });
                 return dst;
             },
             .record_update => |entries| {
