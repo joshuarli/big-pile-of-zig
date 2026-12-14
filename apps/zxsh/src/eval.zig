@@ -19286,6 +19286,7 @@ const Machine = struct {
                 },
                 .run => try self.runProcess(s, inst, null, .unit),
                 .run_capture => try self.runProcess(s, inst, std.enums.fromInt(ir.RunForm, inst.d).?, self.p.slot_types[f.slots.start + inst.a]),
+                .run_pipeline_capture => try self.runPipelineCapture(s, inst, self.p.slot_types[f.slots.start + inst.a]),
                 .status_test => {
                     const query: ir.StatusTest = @enumFromInt(inst.c);
                     if (s[inst.b] == .result_fail) return switch (query) {
@@ -20845,16 +20846,23 @@ const Machine = struct {
         const flags: ir.RunFlags = @bitCast(inst.c);
         const args = items[0 .. items.len - flags.trailing()];
         var trailing = items[args.len..];
-        const target = switch (s[args[0]]) {
-            .str => |word| word,
-            .path => |word| word,
-            else => unreachable,
+        var scratch = std.heap.ArenaAllocator.init(self.heap);
+        defer scratch.deinit();
+        const allocator = scratch.allocator();
+        var argv: std.ArrayList([]const u8) = .empty;
+        for (args) |slot| switch (s[slot]) {
+            .list => |list| for (list.items.items) |item| try argv.append(allocator, try argvItemBytes(allocator, item)),
+            else => try argv.append(allocator, commandWordBytes(s[slot])),
         };
+        if (argv.items.len == 0) return self.fail(.{ .runtime_error = .{ .kind = "empty-command", .message = "spliced command is empty: its first element names the program to run", .span = inst.span } });
+        const target = argv.items[0];
         const timeout = if (flags.timeout) s[takeOperand(&trailing)].duration else null;
-        const accept: ?SpawnAccept = if (flags.accept) .{
-            .target = target,
-            .codes = try self.acceptedExitCodes(s[takeOperand(&trailing)], inst.span),
+        const accept: ?SpawnAccept = if (flags.accept) accept: {
+            const codes = try self.acceptedExitCodes(s[takeOperand(&trailing)], inst.span);
+            const text = try self.ownStr(try self.heap.dupe(u8, target));
+            break :accept .{ .target = text.str, .codes = codes };
         } else null;
+        defer if (accept) |policy| self.release(.{ .str = policy.target });
         if (flags.cpumax) try self.checkSpawnOperand(s[takeOperand(&trailing)], .cpumax, inst.span);
         const stdin_slot = if (flags.stdin != .none) s[takeOperand(&trailing)] else .none;
         const input = if (flags.stdin == .bytes) stdin_slot.bytes else null;
@@ -20876,16 +20884,12 @@ const Machine = struct {
         const env = if (environment) |*map| map else self.activeEnv();
         try self.host.out.flush();
         try self.host.err.flush();
-        var scratch = std.heap.ArenaAllocator.init(self.heap);
-        defer scratch.deinit();
-        const resolution = try self.resolveExec(scratch.allocator(), self.cwd, target.bytes, env.get("PATH"));
+        const resolution = try self.resolveExec(allocator, self.cwd, target, env.get("PATH"));
         if (resolution != .path) {
-            self.store(&s[inst.a], try self.execResolutionFailure(scratch.allocator(), resolution, target.bytes, inst.span));
+            self.store(&s[inst.a], try self.execResolutionFailure(allocator, resolution, target, inst.span));
             return;
         }
-        const argv = try scratch.allocator().alloc([]const u8, args.len);
-        argv[0] = resolution.path;
-        for (args[1..], argv[1..]) |slot, *arg| arg.* = commandWordBytes(s[slot]);
+        argv.items[0] = resolution.path;
 
         var files: std.EnumArray(ir.RunFlags.Stream, ?std.Io.File) = .initFill(null);
         defer for (files.values) |file| if (file) |open| open.close(self.host.io);
@@ -20910,7 +20914,7 @@ const Machine = struct {
             files.set(stream, file);
         }
         return self.launchHandle(s, inst, .{
-            .argv = argv,
+            .argv = argv.items,
             .environ_map = env,
             .cwd = self.childCwd(),
             .stdin = if (files.get(.stdin)) |file| .{ .file = file } else if (flags.stdin == .bytes) .pipe else .inherit,
@@ -22003,6 +22007,217 @@ const Machine = struct {
         };
     }
 
+    const PipelineStage = struct {
+        child: process.Child,
+        argv: [][]const u8,
+        accept: ?std.StaticBitSet(256),
+        observation: ?std.Io.File,
+        term: process.Term = undefined,
+    };
+
+    fn runPipelineCapture(self: *Machine, s: []Slot, inst: ir.Inst, result_type: ir.Type) (Error || error{Failed, WithinExpired})!void {
+        const io = self.host.io;
+        const kind: ir.RunForm = @enumFromInt(inst.d);
+        const capture_stderr = kind == .capture_text or kind == .capture_bytes;
+        var scratch = std.heap.ArenaAllocator.init(self.heap);
+        defer scratch.deinit();
+        const allocator = scratch.allocator();
+        const shapes = self.operands(inst.c);
+        const stages = try allocator.alloc(PipelineStage, shapes.len / 2);
+        const clock = if (self.host.scripts) |scripts| scripts.clock else null;
+        var tracked: TestClock.WorkerGroup = undefined;
+        var started: usize = 0;
+        var complete = false;
+        const foreground = if (self.parallel_worker == null) foregroundTerminal() else null;
+        defer {
+            if (started != 0) {
+                if (!complete) stages[0].child.status.sendGroupKill();
+                restoreForeground(foreground);
+                if (clock) |active| active.removeWorkerGroup(&tracked);
+            }
+            for (stages[0..started]) |*stage| {
+                stage.child.deinit(io);
+                if (stage.observation) |file| file.close(io);
+            }
+        }
+        var stderr_read: ?std.Io.File = null;
+        var stderr_write: ?std.Io.File = null;
+        defer if (stderr_read) |file| file.close(io);
+        defer if (stderr_write) |file| file.close(io);
+        if (capture_stderr) {
+            var ends: [2]std.posix.fd_t = undefined;
+            if (std.c.pipe(&ends) != 0) return self.fail(.{ .process = .{ .kind = "process-spawn", .message = "cannot create pipeline stderr pipe", .span = inst.span } });
+            stderr_read = .{ .handle = ends[0], .flags = .{ .nonblocking = false } };
+            stderr_write = .{ .handle = ends[1], .flags = .{ .nonblocking = false } };
+            for (ends) |fd| if (std.c.fcntl(fd, std.c.F.SETFD, @as(c_int, std.c.FD_CLOEXEC)) < 0)
+                return self.fail(.{ .process = .{ .kind = "process-spawn", .message = "cannot protect pipeline stderr pipe", .span = inst.span } });
+        }
+        try self.host.out.flush();
+        try self.host.err.flush();
+        var operands_left = self.operands(inst.b);
+        var input: ?[]const u8 = null;
+        var limit: ?u64 = null;
+        for (stages, 0..) |*stage, i| {
+            const flags: ir.RunFlags = @bitCast(shapes[i * 2]);
+            const len = shapes[i * 2 + 1];
+            const items = operands_left[0..len];
+            operands_left = operands_left[len..];
+            const args = items[0 .. items.len - flags.trailing()];
+            var trailing = items[args.len..];
+            if (flags.timeout) {
+                const ms = s[takeOperand(&trailing)].duration;
+                limit = @min(limit orelse ms, ms);
+            }
+            const accept = if (flags.accept) try self.acceptedExitCodes(s[takeOperand(&trailing)], inst.span) else null;
+            if (flags.cpumax) try self.checkSpawnOperand(s[takeOperand(&trailing)], .cpumax, inst.span);
+            const stdin = if (flags.stdin != .none) s[takeOperand(&trailing)] else .none;
+            if (flags.stdin == .bytes) input = stdin.bytes.bytes;
+            const stdout_path = if (flags.stdout != .none) s[takeOperand(&trailing)].str.bytes else null;
+            const stderr_path = if (flags.stderr != .none) s[takeOperand(&trailing)].str.bytes else null;
+            var words: std.ArrayList([]const u8) = .empty;
+            for (args) |slot| switch (s[slot]) {
+                .list => |list| for (list.items.items) |item| try words.append(allocator, try argvItemBytes(allocator, item)),
+                else => try words.append(allocator, commandWordBytes(s[slot])),
+            };
+            if (words.items.len == 0) return self.fail(.{ .process = .{ .kind = "empty-command", .message = "spliced command is empty", .span = inst.span } });
+            const argv = words.items;
+            const observing = if (self.host.scripts) |host| host.records != null else false;
+            const relaying = !observing and self.host.preparation_observation != null;
+            var environment: ?std.process.Environ.Map = null;
+            defer if (environment) |*map| map.deinit();
+            if (flags.overlays != 0 or observing or relaying) {
+                environment = try self.activeEnv().clone(self.heap);
+                for (0..flags.overlays) |_| {
+                    const name = s[takeOperand(&trailing)].str.bytes;
+                    try environment.?.put(name, s[takeOperand(&trailing)].str.bytes);
+                }
+            }
+            const env = if (environment) |*map| map else self.activeEnv();
+            const target = argv[0];
+            const executable = try self.resolveExec(allocator, self.cwd, target, env.get("PATH"));
+            if (executable != .path) {
+                const failure = try execResolutionError(self.arena, executable, target);
+                return self.fail(.{ .process = .{ .kind = failure.kind, .message = failure.message, .span = inst.span } });
+            }
+            const previous = if (i != 0) stages[i - 1].child.takeStdout() else null;
+            defer if (previous) |file| file.close(io);
+            const stdin_file = if (flags.stdin == .file) try self.openRunRedirection(stdin.str.bytes, .none, inst.span, null) orelse return else null;
+            defer if (stdin_file) |file| file.close(io);
+            const stdout_file = if (stdout_path) |path| try self.openRunRedirection(path, flags.stdout, inst.span, null) orelse return else null;
+            defer if (stdout_file) |file| file.close(io);
+            const shared = stdout_path != null and stderr_path != null and flags.stdout == flags.stderr and sameRedirectionPath(stdout_path.?, stderr_path.?);
+            const stderr_file = if (stderr_path != null and !shared) try self.openRunRedirection(stderr_path.?, flags.stderr, inst.span, null) orelse return else null;
+            defer if (stderr_file) |file| file.close(io);
+            const observation = if (observing) try self.runObservation(&environment.?, inst.span) else null;
+            errdefer if (observation) |file| file.close(io);
+            const relayed = if (relaying) try self.relayObservation(allocator, &environment.?, executable.path) else null;
+            if (i == 0) if (clock) |active| if (!active.beginWorkerLaunch()) return self.failTestDeadline(active);
+            argv[0] = executable.path;
+            const launched = process.Child.spawn(self.host.gpa, io, .{
+                .argv = argv,
+                .cwd = self.childCwd(),
+                .environ_map = env,
+                .sigpipe_ignored = sigpipeIgnored(),
+                .stdin = if (stdin_file orelse previous) |file| .{ .file = file } else if (i != 0) .ignore else if (input != null) .pipe else .inherit,
+                .stdout = if (stdout_file) |file| .{ .file = file } else .pipe,
+                .stderr = if ((if (shared) stdout_file else stderr_file) orelse stderr_write) |file| .{ .file = file } else .inherit,
+                .inherited_file = observation orelse relayed,
+                .process_group = if (i == 0) .new else .{ .join = stages[0].child.status.pid },
+                .foreground_tty = if (i == 0) foreground else null,
+            });
+            argv[0] = target;
+            const child = launched catch |err| {
+                if (i == 0) if (clock) |active| active.finishWorkerLaunch(null);
+                return self.launchFailed(s, inst, kind, err, argv);
+            };
+            stage.* = .{ .child = child, .argv = argv, .accept = accept, .observation = observation };
+            started += 1;
+            if (i == 0) if (clock) |active| {
+                tracked = .{ .pid = child.status.pid, .next = null };
+                active.finishWorkerLaunch(&tracked);
+            };
+        }
+        if (stderr_write) |file| file.close(io);
+        stderr_write = null;
+        const last = &stages[stages.len - 1].child;
+        last.stdin = stages[0].child.takeStdin();
+        last.stderr = stderr_read;
+        stderr_read = null;
+        const own = timeoutDeadline(io, limit);
+        const test_deadline: std.Io.Timeout = if (self.host.scripts) |scripts| if (clock) |active| active.deadline() else scripts.deadline else .none;
+        const prior = earlierDeadline(io, own, test_deadline);
+        const scope = self.nearestWithin();
+        const deadline = earlierDeadline(io, if (scope) |active| active.when else null, prior);
+        const scope_first = if (scope) |active| prior == .none or active.when.compare(.lte, prior.deadline) else false;
+        var relay: Relay = .{ .io = io };
+        const options: process.CollectOptions = .{
+            .max_bytes = capture_limit,
+            .timeout = deadline,
+            .enforcement = .kill_on_overflow,
+            .checkpoint = relay.checkpoint(),
+        };
+        var captured = (if (input) |bytes| last.exchange(self.heap, io, bytes, options) else last.output(self.heap, io, options)) catch |err|
+            return self.commandFailed(.{ .spawn = err }, stages[stages.len - 1].argv, inst.span);
+        defer captured.deinit(self.heap);
+        if (captured.stdout_truncated or captured.stderr_truncated) return self.fail(.{ .process = .{ .kind = "capture-limit", .message = "captured pipeline output exceeded the capture limit", .span = inst.span } });
+        for (stages) |*stage| {
+            if (captured.timed_out) break;
+            stage.term = (stage.child.waitChecking(io, deadline, relay.checkpoint()) catch |err| return self.commandFailed(.{ .spawn = err }, stage.argv, inst.span)) orelse {
+                captured.timed_out = true;
+                break;
+            };
+            if (stage.observation) |file| try self.notePreparationRefusal(file, stage.argv, inst.span);
+        }
+        if (relay.signal != 0) return self.commandCanceled(relay.signal, inst.span);
+        if (captured.timed_out) {
+            if (scope_first) return error.WithinExpired;
+            if (deadlineReached(io, own)) return self.fail(.{ .process = .{ .kind = "timeout", .message = "process pipeline timed out", .span = inst.span } });
+            if (clock) |active| return self.failTestCommandDeadline(active);
+            return self.commandTimedOut(inst.span);
+        }
+        complete = true;
+        const explicit_accept = for (stages) |stage| {
+            if (stage.accept != null) break true;
+        } else false;
+        var downstream_accepted = false;
+        var rejected: ?usize = null;
+        var broken_pipe: ?usize = null;
+        var first_failure: ?process.Term = null;
+        var first_sigpipe: ?process.Term = null;
+        var remaining = stages.len;
+        while (remaining != 0) {
+            remaining -= 1;
+            const stage = stages[remaining];
+            const sigpipe = stage.term == .signal and stage.term.signal == @intFromEnum(std.posix.SIG.PIPE);
+            if (sigpipe and downstream_accepted) continue;
+            const success = stage.term == .exited and stage.term.exited == 0;
+            if (!success) {
+                if (sigpipe) first_sigpipe = stage.term else first_failure = stage.term;
+            }
+            const accepted = if (stage.accept) |codes|
+                stage.term == .exited and stage.term.exited < 256 and codes.isSet(stage.term.exited)
+            else
+                success;
+            downstream_accepted = downstream_accepted or accepted;
+            if (!accepted and (explicit_accept or !capture_stderr)) {
+                if (sigpipe) broken_pipe = remaining else rejected = remaining;
+            }
+        }
+        if (rejected orelse broken_pipe) |index| {
+            const stage = stages[index];
+            const message = switch (stage.term) {
+                .exited => |code| try std.fmt.allocPrint(self.arena, "pipeline segment {d} `{s}` exited with {s}status {d}", .{ index, stage.argv[0], if (stage.accept != null) "unaccepted " else "", code }),
+                .signal, .stopped => |signal| try std.fmt.allocPrint(self.arena, "pipeline segment {d} `{s}` was terminated by signal {d}", .{ index, stage.argv[0], signal }),
+            };
+            return self.fail(.{ .process = .{ .kind = "pipeline-failure", .message = message, .span = inst.span } });
+        }
+        const status: ProcessStatus = switch (first_failure orelse first_sigpipe orelse captured.term) {
+            .exited => |code| .{ .exited = code },
+            .signal, .stopped => |signal| .{ .signal = signal },
+        };
+        return self.storeRunCapture(&s[inst.a], kind, result_type, status, &captured, inst.span);
+    }
+
     fn runProcess(self: *Machine, s: []Slot, inst: ir.Inst, form: ?ir.RunForm, result_type: ir.Type) (Error || error{Failed, WithinExpired})!void {
         const io = self.host.io;
         const flags: ir.RunFlags = @bitCast(if (form == null) inst.b else inst.c);
@@ -22228,28 +22443,32 @@ const Machine = struct {
             };
         }
         const kind = form orelse return;
+        return self.storeRunCapture(&s[inst.a], kind, result_type, status, if (captured) |*output| output else null, inst.span);
+    }
+
+    fn storeRunCapture(self: *Machine, dst: *Slot, kind: ir.RunForm, result_type: ir.Type, status: ProcessStatus, captured: ?*process.Output, span: u32) (Error || error{Failed})!void {
         if (kind == .status) {
-            self.store(&s[inst.a], .{ .process_status = status });
+            self.store(dst, .{ .process_status = status });
             return;
         }
         const text = kind == .text or kind == .capture_text;
-        const out = try self.takeCaptured(if (captured) |*output| &output.stdout else null);
+        const out = try self.takeCaptured(if (captured) |output| &output.stdout else null);
         if (kind == .text or kind == .bytes) {
             if (text and !std.unicode.utf8ValidateSlice(out.str.bytes)) {
                 self.release(out);
-                return self.fail(.{ .process = .{ .kind = "invalid-utf8", .message = "captured stdout was not valid UTF-8", .span = inst.span } });
+                return self.fail(.{ .process = .{ .kind = "invalid-utf8", .message = "captured stdout was not valid UTF-8", .span = span } });
             }
-            self.store(&s[inst.a], if (text) out else .{ .bytes = out.str });
+            self.store(dst, if (text) out else .{ .bytes = out.str });
             return;
         }
-        const err_text = self.takeCaptured(if (captured) |*output| &output.stderr else null) catch |err| {
+        const err_text = self.takeCaptured(if (captured) |output| &output.stderr else null) catch |err| {
             self.release(out);
             return err;
         };
         if (text and (!std.unicode.utf8ValidateSlice(out.str.bytes) or !std.unicode.utf8ValidateSlice(err_text.str.bytes))) {
             self.release(out);
             self.release(err_text);
-            return self.fail(.{ .process = .{ .kind = "invalid-utf8", .message = "captured stdout or stderr was not valid UTF-8", .span = inst.span } });
+            return self.fail(.{ .process = .{ .kind = "invalid-utf8", .message = "captured stdout or stderr was not valid UTF-8", .span = span } });
         }
         const fields: ir.types.View = .{ .descs = self.p.types };
         const names = fields.desc(result_type).record;
@@ -22269,7 +22488,7 @@ const Machine = struct {
             value.* = if (stream) |captured_stream| (if (text) captured_stream else .{ .bytes = captured_stream.str }) else .{ .process_status = status };
         }
         record.* = .{ .refs = 1, .names = names, .values = values };
-        self.store(&s[inst.a], .{ .record = record });
+        self.store(dst, .{ .record = record });
     }
 
     fn saveInterruptedCommand(self: *Machine, child: process.Child, clock: ?*TestClock) error{Failed}!void {

@@ -3565,6 +3565,28 @@ const Lowerer = struct {
     }
 
     fn runCapture(self: *Lowerer, e: *const ast.Expr, capture: ast.RunCapture) Error!u32 {
+        if (capture.tail.len != 0) {
+            var shapes: std.ArrayList(u32) = .empty;
+            var slots: std.ArrayList(u32) = .empty;
+            var command_node = capture.command;
+            for (0..capture.tail.len + 1) |i| {
+                const operands = try self.commandOperands(command_node);
+                const len = self.extra.items[operands];
+                try shapes.appendSlice(self.arena, &.{ @bitCast(self.runFlags(command_node)), len });
+                try slots.appendSlice(self.arena, self.extra.items[operands + 1 ..][0..len]);
+                if (i < capture.tail.len) command_node = capture.tail[i];
+            }
+            const dst = try self.temp(self.typeOf(e));
+            try self.emit(.{
+                .op = .run_pipeline_capture,
+                .a = dst,
+                .b = try self.list(slots.items),
+                .c = try self.list(shapes.items),
+                .d = @intFromEnum(runForm(capture.form)),
+                .span = try self.span(e.span),
+            });
+            return dst;
+        }
         const operands = try self.commandOperands(capture.command);
         const dst = try self.temp(self.typeOf(e));
         try self.emit(.{ .op = .run_capture, .a = dst, .b = operands, .c = @bitCast(self.runFlags(capture.command)), .d = @intFromEnum(runForm(capture.form)), .span = try self.span(e.span) });
@@ -3682,7 +3704,13 @@ const Lowerer = struct {
                 redirect_slots.set(redirect.stream, slot);
                 redirects = redirects[1..];
             } else {
-                try args.append(self.arena, try self.checkedSpawnWord(words[0], try self.argvWord(words[0])));
+                const word = words[0];
+                if (word.splice) {
+                    const slot = try self.expr(word.parts[0].value);
+                    const validation: ir.SpawnOperandCheck = if (args.items.len == 0) .command_splice else .argv_splice;
+                    try self.emit(.{ .op = .spawn_operand_check, .a = slot, .b = @intFromEnum(validation), .span = try self.span(word.span) });
+                    try args.append(self.arena, slot);
+                } else try args.append(self.arena, try self.checkedSpawnWord(word, try self.argvWord(word)));
                 words = words[1..];
             }
         }

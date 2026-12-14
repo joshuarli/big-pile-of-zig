@@ -368,7 +368,8 @@ fn recoveryRanges(p: ir.Program, f: ir.Function) ?u32 {
                         const action_ends_inside = member.b > i and member.b < inst.b;
                         if (inside != action_starts_inside or inside != action_ends_inside) return @intCast(j);
                     },
-                    .ret, .halt, .exit, .stream_yield => if (inside) return @intCast(j),
+                    .ret, .halt, .stream_yield => if (inside) return @intCast(j),
+                    .exit => if (inside and inst.c == ir.retry_recovery) return @intCast(j),
                     else => {},
                 }
             }
@@ -1769,6 +1770,39 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const args = operands(p, if (inst.op == .run) inst.a else inst.b) orelse return "run operands out of bounds";
             return verifyRunOperands(s, args, flags);
         },
+        .run_pipeline_capture => {
+            if (pure or inst.span == ir.none) return "bad captured pipeline";
+            if (s.table().desc(f.ret) == .typed_result and !s.table().isProcessResult(f.ret)) return "a command cannot propagate into a typed return";
+            const result = s.typeOf(inst.a) orelse return "bad captured pipeline result";
+            switch (std.enums.fromInt(ir.RunForm, inst.d) orelse return "bad captured pipeline form") {
+                .status => return "bad captured pipeline form",
+                .text => if (result != .str) return "bad captured pipeline result",
+                .bytes => if (result != .bytes) return "bad captured pipeline result",
+                .capture_text, .capture_bytes => |form| {
+                    const record = s.table().desc(result);
+                    if (record != .record or record.record.len != 3) return "bad captured pipeline result";
+                    const item: ir.Type = if (form == .capture_text) .str else .bytes;
+                    for (record.record) |field| {
+                        const expected: ir.Type = if (std.mem.eql(u8, field.name, "status")) .process_status else if (std.mem.eql(u8, field.name, "stdout") or std.mem.eql(u8, field.name, "stderr")) item else return "bad captured pipeline field";
+                        if (field.ty != expected) return "bad captured pipeline field";
+                    }
+                },
+            }
+            const stages = operands(p, inst.c) orelse return "pipeline stages out of bounds";
+            if (stages.len < 4 or stages.len % 2 != 0) return "bad pipeline stages";
+            var args = operands(p, inst.b) orelse return "pipeline operands out of bounds";
+            var i: usize = 0;
+            while (i < stages.len) : (i += 2) {
+                const flags: ir.RunFlags = @bitCast(stages[i]);
+                if (flags.unused != 0 or flags.redirect_order != 0 or flags.stdin == .append or flags.stdout == .bytes or flags.stderr == .bytes or
+                    (i != 0 and (flags.stdin != .none or flags.cpumax))) return "bad pipeline flags";
+                const len = stages[i + 1];
+                if (len > args.len) return "bad pipeline operands";
+                if (verifyRunOperands(s, args[0..len], flags)) |why| return why;
+                args = args[len..];
+            }
+            if (args.len != 0) return "bad pipeline operands";
+        },
         .status_test => {
             const query = std.enums.fromInt(ir.StatusTest, inst.c) orelse return "bad status test";
             if (!s.is(inst.a, .bool) or !s.is(inst.b, .process_status)) return "bad status test";
@@ -2767,7 +2801,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
         .typed_error_new => operands(p, inst.b).?,
         .print => operands(p, inst.b).?,
         .run => operands(p, inst.a).?,
-        .run_capture, .run_stream => operands(p, inst.b).?,
+        .run_capture, .run_pipeline_capture, .run_stream => operands(p, inst.b).?,
         .spawn, .process_call => operands(p, inst.b).?,
         .spawn_operand_check => blk: {
             buffer[0] = inst.a;
@@ -2814,7 +2848,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
         .const_proc_handle, .proc_call, .glob_literal => inst.a,
-        .path_mkdir, .path_write, .path_write_atomic, .run_capture, .run_stream, .status_test, .status_kind, .spawn, .spawn_env_paths, .process_call => inst.a,
+        .path_mkdir, .path_write, .path_write_atomic, .run_capture, .run_pipeline_capture, .run_stream, .status_test, .status_kind, .spawn, .spawn_env_paths, .process_call => inst.a,
         .assert_compare_detail, .assert_join_detail, .assert_skip_detail, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .test_eq, .test_ne, .test_ok, .test_error_kind, .cli_call, .par_map, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .json_encode, .json_decode, .json_edit, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet => inst.a,
         .stream_open, .stream_next, .path_lines_open, .path_resolve, .int_bitset, .tempdir_enter, .scope_entered => inst.a,
         .stream_propagate => if (inst.b == ir.none) null else inst.b,

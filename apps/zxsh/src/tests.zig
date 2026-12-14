@@ -5980,6 +5980,41 @@ test "the verifier refuses malformed list and environment instructions" {
     }
 }
 
+test "captured run pipelines stream bytes and collect all stage stderr" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let producer = ["yes", "abcdef"]
+        \\let count = run.text --accept=[0, 141] @producer | run head -c 11 | run wc -c
+        \\assert count.trim() == "11"
+        \\let captured = run.capture --bytes sh -c "printf ab; printf first >&2" | run sh -c "cat; printf second >&2; exit 7"
+        \\assert captured.stdout == b"ab"
+        \\assert captured.stderr == b"firstsecond"
+        \\assert captured.status.exited_with(7)
+    , &.{.{ "PATH", "/usr/bin:/bin" }});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "try runs proc calls and spawn argv splices before exit" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const program = try zxsh.prepare(state.allocator(), "spawn.xsh",
+        \\proc stop(code: Int) [io] -> Int { print reached; code }
+        \\let argv = ["/bin/sh", "-c"]
+        \\let tail = ["test \"\$1\" = 'two words'", "sh", "two words"]
+        \\let _: Result[Unit] = try {
+        \\  let child = spawn run @argv @tail ?
+        \\  let status = wait child?
+        \\  assert status.exited_with(0)
+        \\  exit stop(7)
+        \\}
+        \\exit 8
+    , .run);
+    try testing.expect(program == .program);
+    try runUnderAllocator(testing.allocator, program, 7);
+}
+
 test "spawn releases the handle and its operands after allocation failures" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
