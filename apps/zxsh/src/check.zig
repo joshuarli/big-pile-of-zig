@@ -1613,6 +1613,8 @@ const Checker = struct {
     const_steps: u32 = 0,
     /// The declared type an empty list literal about to be checked takes.
     list_expected: ?Type = null,
+    /// The span of a named stage callback such as `map(hash.md5)` while its call is checked.
+    stage_callback: ?Span = null,
     command_words_literal: ?u32 = null,
     schema_contexts: std.AutoHashMapUnmanaged(u32, *const SchemaContext) = .empty,
     uncontextual_constructors: std.AutoHashMapUnmanaged(u32, void) = .empty,
@@ -14682,6 +14684,9 @@ const Checker = struct {
                 if (stmt.kind == .expr) self.ctx.statement_expr = unparen(stmt.kind.expr).id;
             };
             defer self.ctx.statement_expr = saved_statement;
+            const saved_callback = self.stage_callback;
+            self.stage_callback = if (pipeline.named_callback) |callback| callback.span else null;
+            defer self.stage_callback = saved_callback;
             break :blk .{ .local = binding.local, .item_type = try self.pipelineCallbackValue(pipeline.body, null, 1) };
         };
         if (mapped.item_type == .poison) return .poison;
@@ -15696,7 +15701,7 @@ const Checker = struct {
                     break :blk try self.checkExprExpected(item, want);
                 } else if (want_result and item.kind != .spread and resultConstructor(item)) blk: {
                     break :blk try self.checkExprExpected(item, want);
-                } else if (want == .any and (item.kind == .record or item.kind == .record_spread or item.kind == .list)) blk: {
+                } else if (want == .any and (item.kind == .record or item.kind == .record_spread or item.kind == .list or item.kind == .if_expr)) blk: {
                     try self.checkArgAs(item, want);
                     break :blk self.facts.types[item.id];
                 } else if ((item.kind == .record or item.kind == .record_spread) and self.facts.table.view().isRecord(want) or (item.kind == .record and self.facts.table.desc(want) == .map)) blk: {
@@ -18461,6 +18466,11 @@ const Checker = struct {
         try self.splice_checked.put(self.arena, expression.id, actual);
         const memory = actual == .bytes and (label == null or std.mem.eql(u8, label.?, "data"));
         const file = (actual == .path or actual == .rel_path) and (label == null or std.mem.eql(u8, label.?, "path"));
+        if (!memory and !file and actual == .any and self.stage_callback != null and std.meta.eql(self.stage_callback.?, e.span)) {
+            const message = "stage callable requires a unique checked one-item signature";
+            try self.err("check.stream-callable-signature", message, e.span, message);
+            return .poison;
+        }
         if (!memory and !file) {
             const message = "no standard API overload matches argument types";
             try self.err("check.type-mismatch", message, e.span, message);
@@ -27372,11 +27382,24 @@ const Checker = struct {
 
     fn recordDisplayRequirement(self: *Checker, expression: *const ast.Expr, value: Type, form: @FieldType(DisplayRequirement, "form")) error{OutOfMemory}!void {
         const info = &self.facts.funcs[self.ctx.func.?];
-        const guarded = self.isPresencePayload(info, value) or try self.inferredPresence(expression);
+        const guarded = self.isPresencePayload(info, value) or try self.inferredPresence(expression) or try self.erasedPresence(expression);
         if (guarded) try self.facts.guarded_displays.put(self.arena, expression.id, {});
         try info.operator_requirements.append(self.arena, .{
             .display = .{ .value = value, .span = expression.span, .form = form, .guarded = guarded },
         });
+    }
+
+    /// A null-seeded local assigned an erased parameter reads as that
+    /// parameter under its `!= null` proof, and the parameter may bind to an
+    /// optional, so the display is guarded as Rust's erased presence is.
+    fn erasedPresence(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!bool {
+        const fact = (try self.projectionProof(expression)) orelse return false;
+        if (fact.state != .typed) return false;
+        const view = self.facts.table.view();
+        if (!view.isOptional(fact.declared)) return false;
+        const payload = view.present(fact.declared);
+        const present = self.solver.resolve(payload);
+        return self.solver.resolve(fact.state.typed) == present and self.facts.table.desc(present) == .variable;
     }
 
     fn isPresencePayload(self: *const Checker, info: *const FuncInfo, value: Type) bool {

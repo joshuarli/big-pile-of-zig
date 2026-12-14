@@ -19442,14 +19442,6 @@ const Machine = struct {
                     self.store(&s[inst.a], share(.{ .module_callable = .{ .child = child, .ty = ty, .export_index = export_index } }));
                 },
                 .module_call => {
-                    // The pinned XSH bridge checks the caller's captured script arguments,
-                    // not the converted rest arguments passed to `main`. An empty list fits
-                    // either element type; nonempty host arguments do not fit List[Bytes].
-                    if (self.scriptArgumentItem() == .bytes and self.host.args.len != 0) return self.fail(.{ .runtime_error = .{
-                        .kind = "type-error",
-                        .message = "script arguments do not match their checked type",
-                        .span = inst.span,
-                    } });
                     const args = self.operands(inst.c);
                     const contract = self.p.module_contracts[args[0]];
                     const method = contract.methods[args[1]];
