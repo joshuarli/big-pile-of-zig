@@ -8210,11 +8210,6 @@ const Checker = struct {
             }
             ty = try self.pathLiteralAs(l.value, ty, declared);
             const found_result = self.facts.table.desc(ty);
-            if (declared_desc == .result and declared_desc.result == .any and found_result == .result and found_result.result == .int and
-                self.facts.builtins[unparen(l.value).id] == .str_parse_int)
-            {
-                return self.unsupported(l.value.span, "widening the success type of a parsed Int Result to Result[Any]");
-            }
             if (declared_desc == .typed_result and found_result == .result and
                 declared_desc.typed_result.item == found_result.result and
                 try self.reportFreshCopiedResultAnnotation(l.value, declared_desc.typed_result.failure)) return;
