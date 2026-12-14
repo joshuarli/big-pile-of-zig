@@ -1483,7 +1483,8 @@ const Parser = struct {
         self.advance();
         var alias = segments.items[segments.items.len - 1];
         var span = start.join(.{ .start = end - 1, .end = end });
-        if (self.isIdent("as")) {
+        const explicit_alias = self.isIdent("as");
+        if (explicit_alias) {
             self.advance();
             if (self.tok.tag != .ident) return self.fail("parse.expected-ident", "expected alias name", self.tok.span, "expected alias name");
             if (isKeyword(self.text(self.tok.span))) {
@@ -1494,7 +1495,7 @@ const Parser = struct {
             span = span.join(self.tok.span);
             self.advance();
         }
-        return self.newStmt(span, .{ .use = .{ .segments = try segments.toOwnedSlice(self.arena), .alias = alias } });
+        return self.newStmt(span, .{ .use = .{ .segments = try segments.toOwnedSlice(self.arena), .alias = alias, .explicit_alias = explicit_alias } });
     }
 
     /// `export` before a callable or binding declaration.
