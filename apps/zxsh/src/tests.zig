@@ -11927,6 +11927,45 @@ test "list patterns around codec error variants remain unsupported" {
     }
 }
 
+test "guarded returns join a process probe tail into an inferred Result" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc probe(pid: Int) [process, error] {
+        \\  return process.kill(pid, "0") when pid > 0
+        \\  process.kill_group(0 - pid, "0")
+        \\}
+        \\probe(process.current_pid()?)?
+        \\assert probe(2147483647) is Err(_)
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("", ran.stderr);
+}
+
+test "guard let binds and collects a directory stream only after success" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "child", .data = "" });
+    const arena = state.allocator();
+    const directory = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const ran = try runCounted(arena,
+        \\proc entries(dir: Path) [fs, error] -> Int {
+        \\  guard let children = fs.children(dir, stat: false) else { |failure|
+        \\    assert failure.errno != null
+        \\    return -1
+        \\  }
+        \\  children.collect().len()
+        \\}
+        \\let dir = env.get("CHILDREN_DIR")? as Path
+        \\assert entries(dir) == 1
+        \\assert entries(fp"{dir}/missing") == -1
+    , &.{.{ "CHILDREN_DIR", directory }});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("", ran.stderr);
+}
+
 test "Path.starts_with, Error? null check, and inferred match-tail proc Result" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
