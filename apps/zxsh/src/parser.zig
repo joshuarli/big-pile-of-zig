@@ -5675,16 +5675,27 @@ const Parser = struct {
 
     fn parseUnary(self: *Parser, postfix: Postfix) Error!*ast.Expr {
         const start = self.tok.span;
+        const not_prefix = self.isIdent("not");
         const op: ?ast.UnaryOp = switch (self.tok.tag) {
             .bang => .not,
             .minus => .neg,
-            else => null,
+            else => if (not_prefix) .not else null,
         };
         if (op) |unary| {
             try self.enter(start);
             defer self.leave();
             self.advance();
             const operand = try self.parseUnary(postfix);
+            if (not_prefix) {
+                const written = std.mem.trim(u8, self.text(operand.span), " \t\r\n");
+                try self.diags.add(.{
+                    .code = "parse.not-prefix",
+                    .message = try self.diags.fmt("`not` is not a prefix operator; negate with `!{s}`", .{written}),
+                    .span = start,
+                    .label = "XSH negates with `!`; `not` only appears in `not in`",
+                    .help = try self.diags.fmt("write `!{s}`", .{written}),
+                });
+            }
             return self.newExpr(start.join(operand.span), .{ .unary = .{ .op = unary, .operand = operand } });
         }
         return self.parsePostfixOn(try self.parsePrimary(), postfix);

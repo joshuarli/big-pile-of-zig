@@ -3742,6 +3742,20 @@ test "run.stream --text prepares, and a refused part of it names the run" {
     }
 }
 
+test "prefix not names the negated operand without cascading diagnostics" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "if not ready() and enabled { print 1 }\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            try testing.expectEqualStrings("parse.not-prefix", r.diagnostics[0].code);
+            try testing.expectEqualStrings("`not` is not a prefix operator; negate with `!ready()`", r.diagnostics[0].message);
+            try testing.expectEqualStrings("write `!ready()`", r.diagnostics[0].help.?);
+        },
+    }
+}
+
 test "a stray closing brace is reported once per brace and parsing continues" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
