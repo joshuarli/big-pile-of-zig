@@ -19,6 +19,8 @@ pub const Findings = struct {
     prefer_conversion: bool = false,
     visited: []bool,
     diagnostics: std.ArrayList(zxsh.diag.Diagnostic) = .empty,
+    function: ?u32 = null,
+    locals_read: []const bool = &.{},
 
     pub fn collect(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool) ![]zxsh.diag.Diagnostic {
         return collectWithOptions(arena, source, analysis, infer_returns, false);
@@ -42,6 +44,12 @@ pub const Findings = struct {
 
     fn visit(self: *Findings, value: anytype) error{ OutOfMemory, WriteFailed }!void {
         const T = @TypeOf(value);
+        const previous_function = self.function;
+        const previous_reads = self.locals_read;
+        defer {
+            self.function = previous_function;
+            self.locals_read = previous_reads;
+        }
         if (T == *ast.Expr or T == *const ast.Expr) {
             if (self.visited[value.id]) return;
             self.visited[value.id] = true;
@@ -67,6 +75,10 @@ pub const Findings = struct {
             }
         } else if (T == *ast.Stmt or T == *const ast.Stmt) {
             try self.statement(value);
+            if (value.kind == .func and !self.prefer_conversion) {
+                self.function = self.analysis.facts.func_index.get(value.kind.func);
+                self.locals_read = if (self.function) |index| try self.readLocals(index) else &.{};
+            }
             if (value.kind == .result_match) {
                 const m = value.kind.result_match;
                 try self.visit(m.value);
@@ -103,6 +115,30 @@ pub const Findings = struct {
             },
             else => {},
         }
+    }
+
+    fn readLocals(self: *Findings, index: u32) ![]const bool {
+        const facts = &self.analysis.facts;
+        const info = facts.funcs[index];
+        const read = try self.arena.alloc(bool, info.locals.items.len);
+        @memset(read, false);
+        for (info.expressions.items) |id| {
+            const ref = facts.refs[id];
+            if (ref == .local and ref.local < read.len) read[ref.local] = true;
+        }
+        return read;
+    }
+
+    fn unusedLocal(self: *Findings, stmt: *const ast.Stmt) !void {
+        const function = self.function orelse return;
+        const name = stmt.kind.let.name orelse return;
+        if (std.mem.eql(u8, name, "_")) return;
+        const facts = &self.analysis.facts;
+        const ref = facts.bindings.get(stmt) orelse return;
+        if (ref != .local or ref.local >= self.locals_read.len or self.locals_read[ref.local]) return;
+        const ty = facts.funcs[function].locals.items[ref.local];
+        if (!ty.isScalar() and ty != .null and ty != .unit) return;
+        try self.add("lint.unused-local", try std.fmt.allocPrint(self.arena, "unused local variable `{s}`", .{name}), "binding is never read", stmt.span, null);
     }
 
     fn pathConstructor(self: *Findings, span: Span, operand: *const ast.Expr) !void {
@@ -250,6 +286,7 @@ pub const Findings = struct {
                 try self.conditional(stmt.span, m.value, pattern, m.success.span, m.failure.span, fmt.containsComment(self.source.slice(stmt.span)));
             },
             .let => |b| {
+                try self.unusedLocal(stmt);
                 const ty = b.ty orelse return;
                 if (b.value.kind == .record) {
                     try self.record(ty, b.value);
