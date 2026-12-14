@@ -24562,8 +24562,7 @@ fn textBoundary(text: []const u8, offset: usize) bool {
 
 fn parseSignedInteger(allocator: std.mem.Allocator, text: []const u8) (std.fmt.ParseIntError || error{ ExpectedDigits, OutOfMemory })!i64 {
     const negative = text.len != 0 and text[0] == '-';
-    var digits = if (negative) text[1..] else text;
-    if (digits.len != 0 and digits[0] == '+') digits = digits[1..];
+    var digits = if (text.len != 0 and (negative or text[0] == '+')) text[1..] else text;
     var radix: u8 = 10;
     if (digits.len >= 2 and digits[0] == '0') {
         radix = switch (std.ascii.toLower(digits[1])) { 'x' => 16, 'o' => 8, 'b' => 2, else => 10 };
@@ -24581,8 +24580,10 @@ fn parseSignedInteger(allocator: std.mem.Allocator, text: []const u8) (std.fmt.P
         digits = buffer[0..count];
     }
     if (digits.len == 0) return error.ExpectedDigits;
-    const value = try std.fmt.parseInt(i64, digits, radix);
-    return if (negative) 0 -% value else value;
+    if (digits[0] == '+' or digits[0] == '-') return error.InvalidCharacter;
+    const magnitude = try std.fmt.parseInt(u64, digits, radix);
+    const signed: i128 = if (negative) -@as(i128, magnitude) else magnitude;
+    return std.math.cast(i64, signed) orelse error.Overflow;
 }
 
 fn parseUnsignedDecimal(text: []const u8) std.fmt.ParseIntError!i64 {
