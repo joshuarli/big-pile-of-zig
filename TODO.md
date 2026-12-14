@@ -193,15 +193,6 @@ Next: 320
 - **Fix with:** Record a filesystem-qualified sparse copy observation without replacing the foundation evidence.
 - **Effort:** S
 
-### BPOZ-318 · P2 · Investigate zxsht discovery crash in staged Linux musl tests
-
-- **Area:** zxsh parity
-- **Where:** apps/zxsh/src/main_xsht.zig and libs/walk
-- **Problem:** At XSH 065c8f9889fd66af89a88f73cb46bd0fcc00a312, paired Linux musl selection reports candidate signal 6 and General protection exception in Matcher.deinit for local/bpoz284-skip-proc and local/bpoz284-skip-caught. A targeted paired skip-caught run reproduces it; direct invocation from the BPOZ root passes 2/2.
-- **Recommendation:** Compare the staged fixture root with direct discovery; identify the allocator lifetime before treating this as a retarget regression.
-- **Fix with:** A staged Linux discovery reproduction and a verified fix
-- **Effort:** M
-
 ### BPOZ-319 · P2 · Triage Linux musl paired selection differences at the new XSH pin
 
 - **Area:** zxsh parity
