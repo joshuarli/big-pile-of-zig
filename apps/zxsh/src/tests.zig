@@ -9271,7 +9271,7 @@ test "process plans preserve argv, environment, streams, and exit status" {
         \\  let err = fp"{dir}/err"
         \\  let plan = process.command_argv(p"/bin/sh", ["chosen", "-c", "printf '%s:%s' \"$0\" \"$FLAG\"; cat; printf err >&2; exit 7"], dir, vars, b"input", out, err)
         \\  let status = process.run(plan)?
-        \\  assert out.read_bytes()? == b"/bin/sh:valueinput"
+        \\  assert out.read_bytes()? == b"chosen:valueinput"
         \\  assert err.read_text()? == "err"
         \\  Ok(status.exit_code()?)
         \\}
