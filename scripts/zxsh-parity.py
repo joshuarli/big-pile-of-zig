@@ -1962,7 +1962,14 @@ def passing_ratchet(as_recorded: set[str], paths: list[str], only: list[str], up
     committed baseline no longer does. --update-baseline records new ones,
     and is refused on a partial run or when the run lost any id not named
     by --drop. Each --drop id must be in the baseline and lost by this run."""
-    baseline = set(read_lines(baseline_path)) if baseline_path.exists() or not update else set()
+    missing_baseline = False
+    try:
+        baseline = set(read_lines(baseline_path))
+    except FileNotFoundError:
+        if not update and platform_name != LINUX:
+            raise
+        baseline = set()
+        missing_baseline = True
     in_scope = {case_id for case_id in baseline if case_id.partition('::')[0] in set(paths)}
     lost = sorted(in_scope - as_recorded)
     gained = sorted(as_recorded - baseline)
@@ -1981,6 +1988,9 @@ def passing_ratchet(as_recorded: set[str], paths: list[str], only: list[str], up
     if set(lost) - drop:
         return 'lost'
     if not update:
+        if missing_baseline:
+            print(f'zxsh-parity: ratchet: no baseline recorded at {baseline_path}')
+            return 'uninitialized'
         return 'held' if not gained else 'new'
     if only:
         die('--update-baseline needs a full native run, without --native-only')
@@ -3270,6 +3280,12 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
     ratchet = lambda ids, update=False: quietly(lambda: passing_ratchet(ids, [first], [], update, passing))
     table['passing-holds'] = (ratchet({f'{first}::t1', f'{first}::t2'}), 'held')
     table['passing-new-unrecorded'] = (ratchet({f'{first}::t1', f'{first}::t2', f'{first}::t3'}), 'new')
+    initial = directory / 'linux' / 'passing.txt'
+    table['passing-linux-first-report'] = (
+        quietly(lambda: passing_ratchet({f'{first}::t1'}, [first], [first], False, initial, platform_name=LINUX)),
+        'uninitialized',
+    )
+    table['passing-linux-first-report-not-written'] = (initial.exists(), False)
     table['passing-lost'] = (ratchet({f'{first}::t1'}), 'lost')
     table['passing-lost-not-recorded'] = (ratchet({f'{first}::t1'}, update=True), 'lost')
     drop = lambda ids, names: quietly(lambda: passing_ratchet(ids, [first], [], True, passing, frozenset(names)))
