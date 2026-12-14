@@ -193,6 +193,44 @@ test "zxsht refuses existing event paths before starting a test" {
     try testing.expectEqualStrings("events.existing", target[0..actual]);
 }
 
+test "zxsht check writes JSON diagnostics to stdout and rejects a repeated format" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const io = testing.io;
+    const cwd = try tmp.dir.realPathFileAlloc(io, ".", arena);
+    const zxsht = try std.Io.Dir.cwd().realPathFileAlloc(io, test_paths.zxsht, arena);
+    try tmp.dir.writeFile(io, .{ .sub_path = "bad.xsh", .data = "let n = 3\nlet m = n ?? 0\nprint $m\n" });
+    const cases = [_]struct { args: []const []const u8, json: bool }{
+        .{ .args = &.{ zxsht, "check", "--format=json", "bad.xsh" }, .json = true },
+        .{ .args = &.{ zxsht, "check", "--format", "json", "--format", "text", "bad.xsh" }, .json = false },
+    };
+    for (cases) |case| {
+        var child = try process.Child.spawn(arena, io, .{ .argv = case.args, .cwd = cwd, .stdin = .ignore });
+        defer child.deinit(io);
+        var output = try child.output(arena, io, .{
+            .max_bytes = 4096,
+            .timeout = .{ .duration = .{ .raw = .fromSeconds(3), .clock = .awake } },
+        });
+        defer output.deinit(arena);
+        try testing.expect(!output.timed_out);
+        try testing.expectEqual(process.Term{ .exited = 2 }, output.term);
+        if (case.json) {
+            const diagnostic = try std.json.parseFromSliceLeaky(std.json.Value, arena, output.stdout, .{});
+            try testing.expectEqualStrings("check.result-fallback", diagnostic.object.get("code").?.string);
+            try testing.expectEqualStrings("xsht check: ", output.stderr[0.."xsht check: ".len]);
+            const fix = diagnostic.object.get("fixes").?.array.items[0].object;
+            try testing.expectEqual(@as(i64, 19), fix.get("start_offset").?.integer);
+            try testing.expectEqual(@as(i64, 24), fix.get("end_offset").?.integer);
+        } else {
+            try testing.expectEqualStrings("", output.stdout);
+            try testing.expectEqualStrings("xsht: `xsht check --format` may be given once\n", output.stderr);
+        }
+    }
+}
+
 test "zxsht reports a file that does not check as one failed case" {
     const cases = [_]struct { source: []const u8, diagnostics: []const u8 }{
         .{

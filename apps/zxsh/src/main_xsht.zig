@@ -1049,6 +1049,8 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
     const started = std.Io.Clock.Timestamp.now(io, .awake);
     const command = if (tool == .check) "check" else "lint";
     var summary = false;
+    const Format = enum { text, json };
+    var format: ?Format = null;
     var annotate: ?AnnotationSelection = null;
     var compare_with: ?[]const u8 = null;
     var candidate_root: ?[]const u8 = null;
@@ -1088,6 +1090,25 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
             continue;
         }
         const key = arg[0 .. std.mem.indexOfScalar(u8, arg, '=') orelse arg.len];
+        if (std.mem.eql(u8, key, "--format")) {
+            if (format != null) {
+                try err.writeAll("xsht: `xsht check --format` may be given once\n");
+                return 2;
+            }
+            const value = if (arg.len != key.len) arg[key.len + 1 ..] else next: {
+                index += 1;
+                if (index == args.len) {
+                    try err.writeAll("xsht: `xsht check --format` requires FORMAT\n");
+                    return 2;
+                }
+                break :next args[index];
+            };
+            format = std.meta.stringToEnum(Format, value) orelse {
+                try err.print("xsht: `xsht check --format` must be text or json, not `{s}`\n", .{value});
+                return 2;
+            };
+            continue;
+        }
         const original = std.mem.eql(u8, key, "--compare-with");
         if (original or std.mem.eql(u8, key, "--candidate-root")) {
             const value = if (arg.len != key.len) arg[key.len + 1 ..] else next: {
@@ -1218,9 +1239,13 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
             var rendered: std.Io.Writer.Allocating = .init(arena);
             try zxsh.diag.render(&rendered.writer, source, d);
             if ((try printed.getOrPut(arena, rendered.written())).found_existing) continue;
-            if (!first_in_file and tool == .check) try err.writeByte('\n');
-            first_in_file = false;
-            try err.writeAll(rendered.written());
+            if (format == .json) {
+                try zxsh.diag.renderJson(out, source, d);
+            } else {
+                if (!first_in_file and tool == .check) try err.writeByte('\n');
+                first_in_file = false;
+                try err.writeAll(rendered.written());
+            }
             const entry = try summaries.getOrPut(arena, d.code);
             if (entry.found_existing) {
                 entry.value_ptr.count += 1;

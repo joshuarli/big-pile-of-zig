@@ -1672,6 +1672,10 @@ def live_failure_verdicts(reference: Path, path: str, files: dict[str, Staged], 
     for case_id, verdict in verdicts.items():
         print(f'zxsh-parity: {case_id}: the reference run of the same staged file: '
               f'{outcomes[case_id]}; scored {verdict}')
+        if (case_id == 'core/tests/test-nc.xsh::test_nc_unix_datagram_listener_answers_a_client'
+                and verdict == 'passed' and outcomes[case_id] == 'failed'):
+            print(f'zxsh-parity: {case_id}: matched the staged reference failure '
+                  '(https://github.com/laputa-systems/xsh/issues/251)')
         if verdict == 'needs_environment':
             print(f'zxsh-parity: {case_id}: Needs environment: {linux_environment_reason(case_id)}')
     return verdicts, outcomes
@@ -1702,6 +1706,10 @@ def recorded_failure_controls() -> tuple[int, int]:
         'same-failure': (failed(list(b'assertion  failed in /tmp/xsh-test-1-2-3-a')),
                          reference_failed('assertion failed in /var/t/xsh-test-4-5-6-b'), 'passed'),
         'other-failure': (failed('assertion failed: left'), reference_failed('assertion failed: right'), 'differ'),
+        'nc-empty-reply': (
+            failed('AssertionError.Failed: assertion failed: client.stdout == b"back\\n"\nleft: []\nright: [98, 97, 99, 107, 10]'),
+            reference_failed('AssertionError.Failed: assertion failed: client.stdout == b"back\\n" left: [] right: [98, 97, 99, 107, 10]'),
+            'passed'),
         'both-time-out': ({'outcome': 'timed_out'}, {'outcome': 'timed_out'}, 'differ'),
         'candidate-absent': (None, passed, 'missing'),
         'reference-absent': (passed, None, 'differ'),
