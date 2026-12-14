@@ -27,7 +27,8 @@ writes, sorted and tab-separated:
                 registry's builtin symbol and stream-stage lists and the
                 checker's builtin calls; zxsh reports a call to one of these
                 as unsupported rather than unresolved
-  delta.tsv     each foundation contract case: whether its recorded
+  PLATFORM/REVISION/delta.tsv
+                each foundation contract case: whether its recorded
                 observation reproduces at the target, and whether its
                 origin still exists there
 
@@ -95,10 +96,10 @@ def category(path: str) -> str:
     return 'other'
 
 
-def write(name: str, header: str, rows: list[str]) -> None:
-    OUT.mkdir(parents=True, exist_ok=True)
+def write(name: str, header: str, rows: list[str], *, directory: Path = OUT) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
     text = header + '\n' + ''.join(row + '\n' for row in sorted(set(rows)))
-    (OUT / name).write_text(text, encoding='utf-8')
+    (directory / name).write_text(text, encoding='utf-8')
     print(f'zxsh-inventory: {name}: {len(set(rows))} rows')
 
 
@@ -370,7 +371,7 @@ def origin_present(origin: str, target: str, native_ids: set[str]) -> str:
     return 'present' if 'present' in states else 'external'
 
 
-def delta_inventory(target: str, replay: Path, native_ids: set[str]) -> None:
+def delta_inventory(scope: NativeScope, replay: Path, native_ids: set[str]) -> None:
     verdicts: dict[str, str] = {}
     for line in replay.read_text(encoding='utf-8').splitlines():
         if line.startswith('ok '):
@@ -383,8 +384,9 @@ def delta_inventory(target: str, replay: Path, native_ids: set[str]) -> None:
         case, origin = line.split('\t')[:2]
         # xsh-oracle.sh names a case by its library and final directory.
         key = case.split('/')[0] + '/' + case.split('/')[-1]
-        rows.append(f'{case}\t{verdicts.get(key, "not-replayed")}\t{origin_present(origin, target, native_ids)}\t{origin}')
-    write('delta.tsv', 'case\tat_target\torigin_at_target\torigin', rows)
+        rows.append(f'{case}\t{verdicts.get(key, "not-replayed")}\t{origin_present(origin, scope.revision, native_ids)}\t{origin}')
+    write('delta.tsv', 'case\tat_target\torigin_at_target\torigin', rows,
+          directory=scope.path('inventory', 'delta.tsv').parent)
 
 
 def worktree_target(worktree: Path) -> str:
@@ -404,6 +406,7 @@ def main() -> int:
         parser.error('native events need --xsht')
     target = json.loads((COMPAT / 'pins.json').read_text(encoding='utf-8'))['target']
     try:
+        scope = None
         ids_path = None
         if options.xsht is not None:
             xsht = options.xsht.resolve()
@@ -421,10 +424,14 @@ def main() -> int:
             tool_inventory(xsht, worktree)
         source_inventory(target)
         if options.replay is not None:
+            if scope is None:
+                scope = NativeScope(COMPAT, host_platform(), target)
+            if scope.historical:
+                raise ValueError('the historical Darwin inventory is read-only')
             if ids_path is None:
-                ids_path = NativeScope(COMPAT, host_platform(), target).load_inventory()
+                ids_path = scope.load_inventory()
             native = {line.split('\t')[0] for line in ids_path.read_text(encoding='utf-8').splitlines()[1:]}
-            delta_inventory(target, options.replay, native)
+            delta_inventory(scope, options.replay, native)
     except subprocess.CalledProcessError as error:
         print(f'zxsh-inventory: {" ".join(error.cmd)} failed: {error.stderr}', file=sys.stderr)
         return 1
