@@ -2,7 +2,17 @@
 
 ## Status
 
-**Paused 2026-12-13.** `campaign/z5-small` is merged on `main` at `04927cca` and pushed. Its lane checks passed on `ff8f89fa`: selection 5,349/5,349, sweep 0 divergent, full native run 0 differ and 0 rejected with 71 new (ratchet 8,134 ids, 857 check-clean files, 1,413 gaps in `8930a753`). No single batch gate run on `main` was clean: four runs each failed on one load-dependent case that also fails the pre-merge binary. Two are fixed: `baffb583` (`bpoz192-stream-hook`; the pinned Rust reference relays TERM after an overrun hook) and `19734d8e` (`bpoz192-stream-idle`; an empty ready marker), each with 0 failures in at least 200 loaded runs. BPOZ-314 (`test-uu-tee` warn-nopipe) is open. Use a `-Dzxsh-native-tests=true` build for any manual parity run.
+**Linux x86-64 retarget.** `main` moves ZXSH
+to XSH `065c8f9889fd66af89a88f73cb46bd0fcc00a312`. The foundation pin and
+historical Darwin inventory and ratchets are unchanged. Linux qualification
+starts with a separate native reference record; do not count passes from
+the previous pin against this target. Rust `xsh` and `xsht` built at the
+exact pin with `nightly-2026-11-09` in the fleet Alpine 3.24.2/musl 1.2.6
+builder. Both passed the fleet static ELF verifier; the native Rust
+`test-echo.xsh` smoke passed 10/10. The full reference suite and paired
+ZXSH gates are pending.
+
+**Before the retarget (2026-12-13).** `campaign/z5-small` merged on `main` at `04927cca`. Its lane checks passed on `ff8f89fa`: selection 5,349/5,349, sweep 0 divergent, full native run 0 differ and 0 rejected with 71 new (ratchet 8,134 ids, 857 check-clean files, 1,413 gaps in `8930a753`). No single batch gate run on `main` was clean: four runs each failed on one load-dependent case that also fails the pre-merge binary. Two are fixed: `baffb583` (`bpoz192-stream-hook`; the pinned Rust reference relays TERM after an overrun hook) and `19734d8e` (`bpoz192-stream-idle`; an empty ready marker), each with 0 failures in at least 200 loaded runs. BPOZ-314 (`test-uu-tee` warn-nopipe) is open. Use a `-Dzxsh-native-tests=true` build for any manual parity run.
 
 **Owner direction, 2026-12-13 PT: Linux x86-64 first.** Finish and promote
 ZXSH for native Linux x86-64 musl without waiting for any Mac. The Linux agent
@@ -159,7 +169,7 @@ Two XSH pins, moved only by the owner:
 | Pin | Revision | Governs |
 | --- | --- | --- |
 | Foundation oracle | `88c37ad65c5261e6b0ca11ace62347496119a425` | Provenance of the existing `tests/xsh-contract` cases and the M0–M4 library contracts |
-| `zxsh` compatibility target | `2c92eebef38921a7177569b86d12e3c5a4bd7936` (Z2 qualified) | The Rust implementation, standard library, commands and tests being ported |
+| `zxsh` compatibility target | `065c8f9889fd66af89a88f73cb46bd0fcc00a312` (Linux qualification pending) | The Rust implementation, standard library, commands and tests being ported |
 
 The initial target was XSH `95e01dd7`, 108 commits past the foundation oracle with a
 SQLite module, plus 11 commits that made its own suite pass on macOS (Z0, at
