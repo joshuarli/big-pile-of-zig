@@ -479,8 +479,14 @@ pub const NativeChildClaim = union(enum) { wait, forward, kill_group: std.posix.
 pub var native_interrupt_signal: std.atomic.Value(i32) = .init(0);
 pub var native_supervisor_active: std.atomic.Value(bool) = .init(false);
 
+/// The `NAME_MAX` of common Unix filesystems, which bounds the staged
+/// `.NAME.RANDOM.tmp` names, and the bytes of that form that are not `NAME`.
+const staged_name_limit = 255;
+const staged_name_overhead = 12;
+
 /// The script runner's `SIGINT` and `SIGTERM` requests (XSH SPEC 12.1). The
 /// handler only records them; the evaluator acts at its checkpoints.
+
 fn archiveCanceled() bool {
     return shutdown.requested();
 }
@@ -11960,7 +11966,7 @@ const Machine = struct {
                     var random: [6]u8 = undefined;
                     self.host.io.random(&random);
                     for (&random) |*byte| byte.* = alphabet[byte.* % alphabet.len];
-                    const name = try std.fmt.allocPrint(scratch, ".{s}.{s}.tmp", .{ leaf.name, &random });
+                    const name = try std.fmt.allocPrint(scratch, ".{s}.{s}.tmp", .{ leaf.name[0..@min(leaf.name.len, staged_name_limit - staged_name_overhead)], &random });
                     const candidate = try std.mem.concatWithSentinel(scratch, u8, &.{ leaf.parent, name }, 0);
                     switch (hostStat(-1, candidate, false)) {
                         .stat => continue,
