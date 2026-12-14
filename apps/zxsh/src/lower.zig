@@ -2798,11 +2798,11 @@ const Lowerer = struct {
     }
 
     fn block(self: *Lowerer, b: *const ast.Block) Error!void {
-        return self.blockWithLabel(b, ir.none);
+        return self.blockWithLabel(b, ir.none, b.span);
     }
 
-    fn blockWithLabel(self: *Lowerer, b: *const ast.Block, label: u32) Error!void {
-        try self.emit(.{ .op = .scope_enter, .d = label, .span = try self.span(b.span) });
+    fn blockWithLabel(self: *Lowerer, b: *const ast.Block, label: u32, at: Span) Error!void {
+        try self.emit(.{ .op = .scope_enter, .d = label, .span = try self.span(at) });
         self.cleanup_depth += 1;
         defer self.cleanup_depth -= 1;
         for (b.stmts) |s| {
@@ -5734,7 +5734,7 @@ const Lowerer = struct {
                 for (loop.continues.items) |at| self.patchTarget(at, top);
                 return result;
             },
-            .error_context => |scope| return self.blockValueWithLabel(scope.body, try self.expr(scope.label)),
+            .error_context => |scope| return self.blockValueWithLabel(scope.body, try self.expr(scope.label), e.span),
             .within_scope => |scope| {
                 const limit = try self.expr(scope.limit);
                 const dst = try self.temp(self.typeOf(e));
@@ -6539,7 +6539,7 @@ const Lowerer = struct {
     }
 
     fn blockValue(self: *Lowerer, b: *const ast.Block) Error!u32 {
-        return self.blockValueWithLabel(b, ir.none);
+        return self.blockValueWithLabel(b, ir.none, b.span);
     }
 
     const EnvOverlay = struct { keys: []const u32, values: []const u32, entries: u32 = ir.none, cwd: u32 = ir.none, tempdir: ?Tempdir = null };
@@ -6776,8 +6776,8 @@ const Lowerer = struct {
         return true;
     }
 
-    fn blockValueWithLabel(self: *Lowerer, b: *const ast.Block, label: u32) Error!u32 {
-        try self.emit(.{ .op = .scope_enter, .d = label, .span = try self.span(b.span) });
+    fn blockValueWithLabel(self: *Lowerer, b: *const ast.Block, label: u32, at: Span) Error!u32 {
+        try self.emit(.{ .op = .scope_enter, .d = label, .span = try self.span(at) });
         self.cleanup_depth += 1;
         defer self.cleanup_depth -= 1;
         var value: u32 = ir.none;
@@ -7488,7 +7488,7 @@ const Lowerer = struct {
         }
         if (e.kind == .error_context) {
             const scope = e.kind.error_context;
-            return self.blockWithLabel(scope.body, try self.expr(scope.label));
+            return self.blockWithLabel(scope.body, try self.expr(scope.label), e.span);
         }
         const value = try self.expr(e);
         if (self.facts.table.desc(self.typeOf(e)) == .result or self.facts.table.desc(self.typeOf(e)) == .typed_result) {

@@ -529,7 +529,11 @@ pub const Table = struct {
 
     pub fn processError(self: *Table, arena: std.mem.Allocator) error{OutOfMemory}!Type {
         const variants = try arena.alloc(ErrorVariant, process_error_variants.len);
-        for (variants, process_error_variants) |*variant, entry| variant.* = .{ .name = entry.name, .fields = &.{.{ .name = "message", .ty = .str }}, .facets = entry.facets };
+        const fields = try arena.dupe(Field, &.{
+            .{ .name = "message", .ty = .str },
+            .{ .name = "status", .ty = try self.optional(arena, .process_status) },
+        });
+        for (variants, process_error_variants) |*variant, entry| variant.* = .{ .name = entry.name, .fields = fields, .facets = entry.facets };
         return self.errorFamily(arena, .{ .module = null, .name = "ProcessError", .variants = variants });
     }
 
@@ -671,7 +675,7 @@ fn ViewFor(comptime Descriptor: type) type {
 
     fn isOptionalErrorField(self: Self, ty: Type) bool {
         return switch (self.desc(ty)) {
-            .optional => |inner| inner.isScalar() or self.desc(inner) == .enumeration,
+            .optional => |inner| inner.isScalar() or inner == .process_status or self.desc(inner) == .enumeration,
             else => false,
         };
     }

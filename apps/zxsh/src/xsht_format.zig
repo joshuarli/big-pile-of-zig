@@ -288,6 +288,32 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             }
             try out.writeByte('}');
         },
+        .retry_delays => |retry| {
+            if (containsComment(source.slice(expr.span))) return false;
+            try out.writeAll("retry ");
+            if (!try writeExpr(arena, out, source, retry.delays, width, indent)) return false;
+            if (retry.selector) |selector| {
+                try out.writeAll(" on (");
+                if (!try writeExpr(arena, out, source, selector, width, indent)) return false;
+                try out.writeByte(')');
+            }
+            try out.writeAll(" {");
+            const multiline = retry.body.stmts.len > 1 or std.mem.indexOfScalar(u8, source.slice(retry.body.span), '\n') != null;
+            for (retry.body.stmts) |statement| {
+                if (multiline) {
+                    try out.writeByte('\n');
+                    try out.splatByteAll(' ', indent + 2);
+                } else try out.writeByte(' ');
+                if (!try writeStmt(arena, out, source, statement, width, if (multiline) indent + 2 else indent)) return false;
+            }
+            if (retry.body.stmts.len != 0) {
+                if (multiline) {
+                    try out.writeByte('\n');
+                    try out.splatByteAll(' ', indent);
+                } else try out.writeByte(' ');
+            }
+            try out.writeByte('}');
+        },
         .paren => |inner| {
             try out.writeByte('(');
             if (!try writeExpr(arena, out, source, inner, width, indent)) return false;
