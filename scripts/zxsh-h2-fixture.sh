@@ -33,7 +33,7 @@ openssl req -newkey rsa:2048 -nodes -subj '/CN=127.0.0.1' \
   -keyout "$scratch/server.key" -out "$scratch/server.csr" 2>>"$scratch/openssl.log"
 printf 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=IP:127.0.0.1,DNS:localhost\n' > "$scratch/server.ext"
 openssl x509 -req -in "$scratch/server.csr" -CA "$scratch/ca.pem" -CAkey "$scratch/ca.key" \
-  -CAcreateserial -days 2 -extfile "$scratch/server.ext" -out "$scratch/server.pem" 2>>"$scratch/openssl.log"
+  -CAserial "$scratch/ca.srl" -CAcreateserial -days 2 -extfile "$scratch/server.ext" -out "$scratch/server.pem" 2>>"$scratch/openssl.log"
 
 serve() {
   port_file="$scratch/$1.port"
