@@ -20924,10 +20924,19 @@ const Machine = struct {
         }
     }
 
+    fn requireRunCpuLimit(self: *Machine, flags: ir.RunFlags, span: u32) error{Failed}!void {
+        if (builtin.os.tag == .linux and flags.cpumax) return self.fail(.{ .dynamic_unsupported = .{
+            .message = "`--cpumax` on Linux is not supported by zxsh yet",
+            .span = span,
+            .report_to_parent = true,
+        } });
+    }
+
     fn spawnChild(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed, WithinExpired})!void {
         const items = self.operands(inst.b);
         if (inst.c == ir.none) return self.commandPlan(s, inst, items[0], null);
         const flags: ir.RunFlags = @bitCast(inst.c);
+        try self.requireRunCpuLimit(flags, inst.span);
         const args = items[0 .. items.len - flags.trailing()];
         var trailing = items[args.len..];
         var scratch = std.heap.ArenaAllocator.init(self.heap);
@@ -22135,6 +22144,7 @@ const Machine = struct {
         defer scratch.deinit();
         const allocator = scratch.allocator();
         const shapes = self.operands(inst.c);
+        for (0..shapes.len / 2) |stage| try self.requireRunCpuLimit(@bitCast(shapes[stage * 2]), inst.span);
         const stages = try allocator.alloc(PipelineStage, shapes.len / 2);
         const clock = if (self.host.scripts) |scripts| scripts.clock else null;
         var tracked: TestClock.WorkerGroup = undefined;
@@ -22333,6 +22343,7 @@ const Machine = struct {
     fn runProcess(self: *Machine, s: []Slot, inst: ir.Inst, form: ?ir.RunForm, result_type: ir.Type) (Error || error{Failed, WithinExpired})!void {
         const io = self.host.io;
         const flags: ir.RunFlags = @bitCast(if (form == null) inst.b else inst.c);
+        try self.requireRunCpuLimit(flags, inst.span);
         const items = self.operands(if (form == null) inst.a else inst.b);
         const args = items[0 .. items.len - flags.trailing()];
         var trailing = items[args.len..];

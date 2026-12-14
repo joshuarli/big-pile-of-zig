@@ -10411,7 +10411,6 @@ const Checker = struct {
     }
 
     fn checkCpumax(self: *Checker, limit: *const ast.Expr) error{OutOfMemory}!void {
-        if (@import("builtin").os.tag == .linux) return self.unsupported(limit.span, "`--cpumax` on Linux");
         try self.checkArgAs(limit, .int);
         if (runIntLiteral(limit)) |value| {
             if (value <= 0) try self.err("check.cpumax", "`--cpumax` must be positive", limit.span, "`--cpumax` must be positive");
@@ -19456,7 +19455,7 @@ const Checker = struct {
                     continue;
                 };
                 plan.args[index] = arg;
-                try self.mismatch(arg.span, wants[index], try self.checkExpr(arg));
+                if (index == 0) try self.checkParameterArgAs(arg, wants[index]) else try self.mismatch(arg.span, wants[index], try self.checkExpr(arg));
                 pi += 1;
             } else {
                 const arg = m.named[ni];
@@ -19477,7 +19476,7 @@ const Checker = struct {
                     invalid = true;
                 } else {
                     plan.args[index] = arg.value;
-                    try self.mismatch(arg.span, wants[index], try self.checkExpr(arg.value));
+                    if (index == 0) try self.checkParameterArgAs(arg.value, wants[index]) else try self.mismatch(arg.span, wants[index], try self.checkExpr(arg.value));
                 }
                 ni += 1;
             }
@@ -19568,8 +19567,10 @@ const Checker = struct {
                     if (arg.kind == .list) try self.checkArgAs(arg, list_str) else try self.mismatch(span, list_str, try self.checkExpr(arg));
                 } else if (std.mem.eql(u8, name, "stdout") or std.mem.eql(u8, name, "stderr")) {
                     if (arg.kind == .list) try self.checkArgAs(arg, list_str) else try self.mismatch(span, list_str, try self.checkExpr(arg));
+                } else if (index == 0) {
+                    try self.checkParameterArgAs(arg, try self.testContext());
                 } else {
-                    const want: Type = if (std.mem.eql(u8, name, "ctx")) try self.testContext() else if (std.mem.eql(u8, name, "status")) .int else if (std.mem.eql(u8, name, "stdin")) .bytes else .str;
+                    const want: Type = if (std.mem.eql(u8, name, "status")) .int else if (std.mem.eql(u8, name, "stdin")) .bytes else .str;
                     try self.mismatch(span, want, try self.checkExpr(arg));
                 }
             }
