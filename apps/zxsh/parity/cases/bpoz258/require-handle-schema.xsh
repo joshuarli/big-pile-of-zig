@@ -1,7 +1,7 @@
 # Origin: BPOZ-258, XSH 2c92eebef tests/xsh/resource-ownership.xsh:142-172: require() narrows to ProcessHandle and NetJob, and an outward assignment keeps the handle live.
 let ctx = {name: "case", file: p"case.xsh", temp_root: p".", core_dir: p".", xsh_bin: p"."}
 let url = "https://example.test/resource"
-let response: NetResponse = {status: 200, reason: "OK", bytes: 2, headers: [], url: url, effective_url: url, redirect_count: 0, body: b"ok"}
+let response: NetResponse = {status: 200, reason: "OK", bytes: 2, headers: [], url: url, effective_url: url, redirect_count: 0, body: b"ok", truncated: false}
 test.mock(ctx, "net.start", {url: url}, Ok(response), times: 2)
 proc children() [process, error] {
   var kept = null

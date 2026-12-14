@@ -1,7 +1,7 @@
 # Origin: BPOZ-248, XSH 2c92eebef net_job.rs and lowered_run/module_net.rs: a mocked net.start admits a completed NetJob that wait or cancel consumes once.
 let ctx = {name: "case", file: p"case.xsh", temp_root: p".", core_dir: p".", xsh_bin: p"."}
 let url = "https://example.test/job"
-let response: NetResponse = {status: 200, reason: "OK", bytes: 2, headers: [], url: url, effective_url: url, redirect_count: 0, body: b"ok"}
+let response: NetResponse = {status: 200, reason: "OK", bytes: 2, headers: [], url: url, effective_url: url, redirect_count: 0, body: b"ok", truncated: false}
 test.mock(ctx, "net.start", {url: url}, Ok(response), times: 300)
 
 proc show_wait(label: Str, job: NetJob) [net, io] {

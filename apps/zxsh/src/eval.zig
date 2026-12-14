@@ -7807,6 +7807,8 @@ const Machine = struct {
                 .{ .int = @intCast(response.redirect_count) }
             else if (std.mem.eql(u8, field.name, "status"))
                 .{ .int = response.status }
+            else if (std.mem.eql(u8, field.name, "truncated"))
+                .{ .boolean = response.truncated }
             else
                 try self.ownStr(try self.heap.dupe(u8, response.url));
             made += 1;
@@ -8038,6 +8040,7 @@ const Machine = struct {
         request.fail_status = try self.netBool(record, "fail_status", false, span);
         const limit = try self.netCount(record, "max_body_bytes", span);
         request.max_body_bytes = limit orelse if (call == .net_download) std.math.maxInt(u64) else host_http.default_max_body_bytes;
+        if (call == .net_request) request.truncate_body = try self.netBool(record, "truncate_body", false, span);
         switch (request.transfer) {
             .download => |*download| {
                 download.atomic = try self.netBool(record, "atomic", true, span);

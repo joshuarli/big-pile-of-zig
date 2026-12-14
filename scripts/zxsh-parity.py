@@ -343,7 +343,12 @@ class Link:
     target: str
 
 
-Staged = bytes | Link
+@dataclass(frozen=True)
+class Directory:
+    """An empty directory required by a staged fixture."""
+
+
+Staged = bytes | Link | Directory
 
 
 def stage(workdir: Path, files: dict[str, Staged]) -> None:
@@ -352,6 +357,8 @@ def stage(workdir: Path, files: dict[str, Staged]) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         if isinstance(data, Link):
             path.symlink_to(data.target)
+        elif isinstance(data, Directory):
+            path.mkdir(exist_ok=True)
         else:
             path.write_bytes(data)
 
@@ -386,6 +393,9 @@ XSHT_OPTION_VALUES = frozenset({
 CWD_BINDING = re.compile(rb'^[ \t]*let[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*fs\.cwd\(\)\?[ \t]*$', re.M)
 CORE_DIR = re.compile(r'^\{(?:[A-Za-z_]\w*\.)*ctx\.core_dir(\.parent\(\))?\}/')
 TEST_BENCH = 'dev/tests/test-bench.xsh'
+TEST_CHECK_WORKFLOWS = 'dev/tests/test-check-workflows.xsh'
+TEST_CORE_CASES = 'dev/tests/test-core-cases.xsh'
+TEST_LIFECYCLE = 'dev/tests/test-lifecycle.xsh'
 REPOSITORY_CONTRACTS = 'dev/tests/test-repository-contracts.xsh'
 REPOSITORY_CONTRACT_FIXTURES = frozenset({
     'dev/checks/ignored-options-baseline.json', 'dev/checks/kernel-reads-baseline.json',
@@ -520,6 +530,17 @@ class TargetTree:
             staged.update(self.closure('dev/main.xsh'))
             for path in ('dev/main.xsh', 'dev/images.lock', 'Cargo.toml', 'rust-toolchain.toml', 'xsht-config.ini'):
                 staged[path] = self.staged(path)
+        if entry == TEST_CHECK_WORKFLOWS:
+            staged.update((path, self.staged(path)) for path in self.paths if path.startswith('.github/workflows/'))
+            for path in ('dev/main.xsh', 'Makefile'):
+                staged[path] = self.staged(path)
+        if entry == TEST_CORE_CASES:
+            script = 'dev/performance/core-cases.xsh'
+            staged.update(self.closure(script))
+            staged[script] = self.staged(script)
+        if entry == TEST_LIFECYCLE:
+            staged['Dockerfile.test'] = self.staged('Dockerfile.test')
+            staged['.work/tmp'] = Directory()
         return staged
 
     @cache
@@ -2855,7 +2876,24 @@ def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int
     if not ok:
         print(result.stderr.decode('utf-8', 'replace'))
     failures += not ok
-    return len(cases) + len(commands) + 1, failures
+    dev_fixtures = (
+        (TEST_CHECK_WORKFLOWS, 'test_the_repository_workflows_are_valid'),
+        (TEST_CORE_CASES, 'test_the_command_line_prepares_one_case_and_refuses_bad_arguments'),
+        (TEST_LIFECYCLE, 'test_a_gate_build_resolves_the_image_from_the_build_not_the_tag'),
+        (TEST_LIFECYCLE, 'test_docker_dist_creates_host_scratch_before_pulling_the_image'),
+    )
+    for i, (path, test) in enumerate(dev_fixtures):
+        xsht = reference.with_name('xsht')
+        result = observe_tool(xsht, ['test', '--exact-id', f'{path}::{test}'],
+                              Case(path, f'xsh:{path}', []), tree.native_files(path),
+                              directory / f'dev-fixture-{i}', DEFAULT_TIMEOUT,
+                              tools={'xsh': reference, 'xsht': xsht})
+        ok = result.exited(0) and not result.problems and b'1 passed; 0 failed; 0 skipped' in result.stdout
+        print(f'{"ok  " if ok else "FAIL"} control stage-{test}')
+        if not ok:
+            print((result.stdout + result.stderr).decode('utf-8', 'replace'))
+        failures += not ok
+    return len(cases) + len(commands) + 1 + len(dev_fixtures), failures
 
 
 def witness_controls(directory: Path) -> tuple[int, int]:

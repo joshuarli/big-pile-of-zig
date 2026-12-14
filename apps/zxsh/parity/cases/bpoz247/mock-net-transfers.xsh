@@ -11,6 +11,7 @@ let response: NetResponse = {
   effective_url: url,
   redirect_count: 0,
   body: b"hi",
+  truncated: false,
 }
 test.mock(ctx, "net.request", {url: url, method: "POST"}, Ok(response))
 let answer = net.request({url: url, method: "POST", body_text: "payload"})?
@@ -29,7 +30,7 @@ if let Err(e) = unmatched {
 test.error_kind(net.request({url: "not a url"}), "test-unmatched-mock")?
 print f"requests {test.calls(ctx, "net.request").len()}"
 
-let saved: NetResponse = {status: 200, reason: "OK", bytes: 4, headers: [], url: url, effective_url: url, redirect_count: 1, body: b""}
+let saved: NetResponse = {status: 200, reason: "OK", bytes: 4, headers: [], url: url, effective_url: url, redirect_count: 1, body: b"", truncated: false}
 test.mock(ctx, "net.download", {dest: p"out.bin"}, Ok(saved))
 let download = net.download({url: url, dest: p"out.bin"})?
 print f"download {download.status} {download.redirect_count}"

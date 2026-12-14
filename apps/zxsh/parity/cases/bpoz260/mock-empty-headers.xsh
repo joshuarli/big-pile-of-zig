@@ -8,6 +8,7 @@ test sample { |ctx|
     effective_url: "https://example.test/",
     redirect_count: 0,
     body: b"",
+    truncated: false,
   }
   test.mock(ctx, "net.start", {url: "https://example.test/"}, Ok(response))
 }

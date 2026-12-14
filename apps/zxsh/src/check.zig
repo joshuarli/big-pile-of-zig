@@ -7114,7 +7114,7 @@ const Checker = struct {
                 else
                     .expression;
                 const view = self.facts.table.view();
-                const contextual = contextual_completion or unit_tail.constructs_result or desc == .typed_result or ret.isScalar() or desc == .@"union" or self.isList(ret) or desc == .map or
+                const contextual = contextual_completion or unit_tail.constructs_result or return_item == .unit or desc == .typed_result or ret.isScalar() or desc == .@"union" or self.isList(ret) or desc == .map or
                     (desc == .result and view.isOptional(desc.result)) or
                     (stmt.kind == .@"if" and desc == .enumeration) or
                     (stmt.kind == .@"if" and view.isOptional(ret)) or
@@ -22444,7 +22444,8 @@ const Checker = struct {
             const descriptor = self.facts.table.desc(scalar);
             const map = descriptor == .map and !self.facts.table.isOpen(scalar);
             const wrapped_list = scalar != ty and self.isList(scalar);
-            if (map or wrapped_list or scalar == .bytes or scalar == .str) {
+            const set = descriptor == .set and !self.facts.table.isOpen(scalar);
+            if (map or set or wrapped_list or scalar == .bytes or scalar == .str) {
                 if (scalar != ty) {
                     if (self.ctx.in_recovery) {
                         switch (self.facts.table.desc(ty)) {
@@ -22465,6 +22466,10 @@ const Checker = struct {
                     return entry;
                 }
                 if (wrapped_list) return self.itemOf(scalar);
+                if (set) {
+                    _ = try self.facts.table.list(self.arena, descriptor.set);
+                    return descriptor.set;
+                }
                 return if (scalar == .bytes) .int else .str;
             }
         }

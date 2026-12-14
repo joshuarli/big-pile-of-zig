@@ -1343,6 +1343,49 @@ test "a map stage can call a qualified module function" {
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "a fallback can supply a pipeline input" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let lines = b"a\nb".utf8() ?? "" |> split("\n")
+        \\assert lines == ["a", "b"]
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "a conditional proc tail completes a Unit environment scope" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc check_tail(ok: Bool) [error] -> Result[Unit, Error] {
+        \\  assert ok, "tail failure"
+        \\}
+        \\proc scoped(flag: Str?, ok: Bool) [env, error] -> Result[Unit, Error] {
+        \\  if let value = flag {
+        \\    env ({ZXSH_SCOPE_TEST: value}) { check_tail(ok) }
+        \\  } else {
+        \\    check_tail(ok)
+        \\  }
+        \\}
+        \\scoped("inside", true)?
+        \\assert scoped("inside", false) is Err(_)
+        \\assert scoped(null, false) is Err(_)
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "a for loop visits each element of a Set once" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let unique: Set[Str] = set.from(["b", "a", "b"])
+        \\var items: List[Str] = []
+        \\for item in unique { items += [item] }
+        \\assert items == ["a", "b"]
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "env PATH scopes nest and restore on every exit" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

@@ -8,6 +8,7 @@ const types = @import("types.zig");
 pub const Expect = union(enum) {
     unit,
     int,
+    bool,
     str,
     bytes,
     list: *const Expect,
@@ -51,7 +52,7 @@ const net_response_fields = [_]Expect.Field{
     .{ .name = "url", .expect = .str },
 };
 const net_response: Expect = .{ .record = &net_response_fields };
-const net_response_body: Expect = .{ .record = &(net_response_fields ++ [_]Expect.Field{.{ .name = "body", .expect = .bytes }}) };
+const net_response_body: Expect = .{ .record = &(net_response_fields ++ [_]Expect.Field{ .{ .name = "body", .expect = .bytes }, .{ .name = "truncated", .expect = .bool } }) };
 const net_pool: Expect = .{ .record = &.{
     .{ .name = "idle_timeout_ms", .expect = .int },
     .{ .name = "max_idle_per_host", .expect = .int },
@@ -128,6 +129,7 @@ pub fn holds(value: anytype, expect: Expect) bool {
     return switch (expect) {
         .unit => value == .unit,
         .int => value == .int,
+        .bool => value == .boolean,
         .str => value == .str,
         .bytes => value == .bytes,
         .list => |item| value == .list and for (value.list.items.items) |entry| {

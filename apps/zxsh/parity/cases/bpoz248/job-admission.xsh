@@ -1,7 +1,7 @@
 # Origin: BPOZ-248, XSH 2c92eebef lowered_run/module_net.rs and net_job.rs: net.start validates its request before a mock answers, passes a mocked failure through, and reserves the default body limit.
 let ctx = {name: "case", file: p"case.xsh", temp_root: p".", core_dir: p".", xsh_bin: p"."}
 let url = "https://example.test/start"
-let response: NetResponse = {status: 204, reason: "No Content", bytes: 0, headers: [], url: url, effective_url: url, redirect_count: 0, body: b""}
+let response: NetResponse = {status: 204, reason: "No Content", bytes: 0, headers: [], url: url, effective_url: url, redirect_count: 0, body: b"", truncated: false}
 
 proc show(label: Str, started: Result[NetJob]) [net, io] {
   match started {
