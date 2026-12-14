@@ -6737,7 +6737,11 @@ const Checker = struct {
                     break :direct target.kind == .proc and ret.module == null and std.mem.eql(u8, ret.name, "Result");
                 }
                 const unit_host_call = if (host.find(.module, module, method.name)) |call| call.signature().fallible and call.signature().output == .unit else false;
-                const returns_result = unit_host_call or (std.mem.eql(u8, module, "io") and std.mem.eql(u8, method.name, "write_stderr")) or
+                const unit_process_call = std.mem.eql(u8, module, "process") and switch (processBuiltin(method.name) orelse .none) {
+                    .process_kill, .process_kill_group => true,
+                    else => false,
+                };
+                const returns_result = unit_host_call or unit_process_call or (std.mem.eql(u8, module, "io") and std.mem.eql(u8, method.name, "write_stderr")) or
                     (std.mem.eql(u8, module, "error") and std.mem.eql(u8, method.name, "fail")) or
                     (std.mem.eql(u8, module, "test") and isTestAssertionName(method.name));
                 if (!returns_result) break :direct false;
@@ -20325,8 +20329,10 @@ const Checker = struct {
             },
         };
         if (branch.ty) |annotation| if (item != .poison) try self.mismatch(stmt.span, try self.resolveType(annotation), item);
+        const result_binding = branch.pattern == .ok or
+            (branch.continuation and branch.pattern == .present and self.isResultType(subject));
         if (self.facts.table.desc(item) == .stream and
-            (branch.pattern != .ok or branch.continuation or position != .statement or self.ctx.func == null or self.hostStreamCall(unparen(branch.value)) == null))
+            (!result_binding or branch.name == null or position != .statement or self.ctx.func == null or self.hostStreamCall(unparen(branch.value)) == null))
             return self.unsupportedTypeExpr(branch.value, "binding a stream with `if let`");
         if (branch.continuation) {
             const failure = branch.otherwise.?;
