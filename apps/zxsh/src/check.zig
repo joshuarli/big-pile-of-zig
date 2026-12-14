@@ -17004,7 +17004,8 @@ const Checker = struct {
             .{ .name = "start", .span = e.span, .ty = null, .default = &default_start },
         };
         const before = self.diags.items.items.len;
-        _ = try self.bindNamedArguments(e, &params, &.{ .str, .int }, .runtime, method.args, method.named);
+        const needle_type: Type = if (receiver == .bytes) .bytes else .str;
+        _ = try self.bindNamedArguments(e, &params, &.{ needle_type, .int }, .runtime, method.args, method.named);
         if (receiver == .poison or self.diags.items.items.len != before) return .poison;
         if (self.facts.table.desc(receiver) == .variable) {
             const function = self.ctx.func orelse return self.unsupportedTypeExpr(e, "method `find` on an inferred type");
@@ -17018,7 +17019,7 @@ const Checker = struct {
             } else {
                 try info.operator_requirements.append(self.arena, .{ .receiver_method = .{ .receiver = receiver, .method = .find, .span = method.receiver.span } });
             }
-        } else if (receiver != .str) {
+        } else if (receiver != .str and receiver != .bytes) {
             const actual = try self.typeName(receiver);
             const message = try self.diags.fmt("unknown method `find` on {s}", .{actual});
             const label = try self.diags.fmt("`find` is not defined for {s}", .{actual});

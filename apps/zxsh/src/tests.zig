@@ -1732,6 +1732,22 @@ test "the verifier checks Str.find operand types and initialization" {
     }
 }
 
+test "Bytes.find accepts byte needles and uses byte offsets" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\let data = b"\xff\0\xfe\0"
+        \\assert data.find(b"\0") == 1
+        \\assert data.find(start: 2, needle: b"\0") == 3
+        \\assert data.find(b"", 4) == 4
+        \\assert data.find(b"", 5) == null
+        \\assert data.find(b"\0", -1) == null
+        \\assert bytes.from_text("é").find(b"\xa9") == 1
+        \\
+    , &.{});
+    try testing.expectEqual(0, ran.status);
+}
+
 test "the verifier requires a function reference destination" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

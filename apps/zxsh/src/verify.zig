@@ -1004,8 +1004,9 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         .str_find => {
             const args = operands(p, inst.c) orelse return "bad string find operands";
             const result = s.typeOf(inst.a) orelse return "bad string find result";
+            const receiver = s.typeOf(inst.b) orelse return "bad string find operands";
             if (s.table().desc(result) != .optional or s.table().desc(result).optional != .int or
-                !s.is(inst.b, .str) or args.len != 2 or !s.is(args[0], .str) or (args[1] != ir.none and !s.is(args[1], .int)))
+                (receiver != .str and receiver != .bytes) or args.len != 2 or !s.is(args[0], receiver) or (args[1] != ir.none and !s.is(args[1], .int)))
                 return "bad string find operands";
         },
         .sqlite_execute, .sqlite_query => {

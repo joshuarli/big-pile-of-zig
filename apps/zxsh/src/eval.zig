@@ -17236,8 +17236,8 @@ const Machine = struct {
                 .str_ends_with => s[inst.a] = .{ .boolean = std.mem.endsWith(u8, textBytes(s[inst.b]), textBytes(s[inst.c])) },
                 .str_find => {
                     const args = self.operands(inst.c);
-                    const receiver = s[inst.b].str.bytes;
-                    const needle = s[args[0]].str.bytes;
+                    const receiver = textBytes(s[inst.b]);
+                    const needle = textBytes(s[args[0]]);
                     const start_value = if (args[1] == ir.none) 0 else s[args[1]].int;
                     s[inst.a] = found: {
                         const start = std.math.cast(usize, start_value) orelse break :found .none;
