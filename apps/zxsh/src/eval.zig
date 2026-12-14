@@ -2281,7 +2281,7 @@ const Machine = struct {
     hook_in_cleanup: bool = false,
     sleep_resume: ?struct { frame: usize, pc: u32, wake: std.Io.Clock.Timestamp } = null,
     signal_capture: ?*SignalCapture = null,
-    signal_hooks: [2]?struct { target: u32, span: u32, captures: []Slot } = @splat(null),
+    signal_hooks: [2]?struct { target: u32, span: u32, captures: []Slot, pre_cancel_ms: u64 } = @splat(null),
     hook_frame: ?usize = null,
     running_hook: ir.HookSignal = .interrupt,
     hook_deadline: ?std.Io.Clock.Timestamp = null,
@@ -17649,7 +17649,7 @@ const Machine = struct {
         const hook = self.signal_hooks[@intFromEnum(signal)].?;
         try self.newFrame(hook.target, ir.none, hook.span);
         self.running_hook = signal;
-        self.hook_deadline = timeoutDeadline(self.host.io, 150);
+        self.hook_deadline = timeoutDeadline(self.host.io, hook.pre_cancel_ms);
         self.swapHookCaptures(signal);
         self.hook_frame = self.frames.items.len;
     }
@@ -17783,7 +17783,12 @@ const Machine = struct {
                     const saved = try self.arena.alloc(Slot, captures.len);
                     for (self.p.captures[captures.start..captures.end()], saved) |index, *slot| slot.* = share(self.globals[index]);
                     if (self.signal_hooks[inst.a]) |previous| for (previous.captures) |value| self.release(value);
-                    self.signal_hooks[inst.a] = .{ .target = inst.b, .span = inst.span, .captures = saved };
+                    self.signal_hooks[inst.a] = .{
+                        .target = inst.b,
+                        .span = inst.span,
+                        .captures = saved,
+                        .pre_cancel_ms = if (inst.d == ir.none) 150 else @bitCast(self.p.ints[inst.d]),
+                    };
                 },
                 .cli_call => try self.cliCall(s, inst, self.p.slot_types[f.slots.start + inst.a]),
                 .cli_present => s[inst.a] = .{ .boolean = self.cli_values[inst.b] != .missing },
