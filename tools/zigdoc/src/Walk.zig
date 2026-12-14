@@ -754,19 +754,6 @@ fn structDecl(
     };
 }
 
-fn comptimeDecl(
-    w: *Walk,
-    scope: *Scope,
-    parent_decl: Decl.Index,
-    full: Ast.full.VarDecl,
-) Oom!void {
-    try w.expr(scope, parent_decl, full.ast.type_node);
-    try w.maybeExpr(scope, parent_decl, full.ast.align_node);
-    try w.maybeExpr(scope, parent_decl, full.ast.addrspace_node);
-    try w.maybeExpr(scope, parent_decl, full.ast.section_node);
-    try w.expr(scope, parent_decl, full.ast.init_node);
-}
-
 fn globalVarDecl(
     w: *Walk,
     scope: *Scope,
