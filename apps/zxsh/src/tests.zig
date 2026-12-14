@@ -3556,26 +3556,45 @@ test "static module bindings preserve visible exports and reject widened argumen
     }
 }
 
-test "a binding, parameter, loop variable or function named like a standard module is rejected" {
+test "local bindings may share standard module names unless they hide a module read" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const cases = [_]struct { source: []const u8, line: u32, column: u32 }{
-        .{ .source = "let path = 1\n", .line = 1, .column = 1 },
-        .{ .source = "proc path() {\n}\n", .line = 1, .column = 1 },
-        .{ .source = "for map in [1] {\n}\n", .line = 1, .column = 1 },
-        .{ .source = "proc f(path: Int) {\n}\n", .line = 1, .column = 8 },
+    for ([_][]const u8{
+        "let path = 1\n",
+        "for map in [1] {\n}\n",
+        "proc f(path: Int) {\n}\n",
+        "let map = {get: 1}\nlet value = map.get\n",
+    }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
+        .program => {},
+        .rejected => return error.TestUnexpectedResult,
     };
-    for (cases) |case| {
-        switch (try zxsh.prepare(arena, "t.xsh", case.source, .run)) {
-            .program => return error.TestUnexpectedResult,
-            .rejected => |r| {
-                try testing.expectEqualStrings("check.standard-module-shadow", r.diagnostics[0].code);
-                const at = r.source.position(r.diagnostics[0].span.start);
-                try testing.expectEqual(case.line, at.line);
-                try testing.expectEqual(case.column, at.column);
-            },
-        }
+    switch (try zxsh.prepare(arena, "t.xsh", "proc path() {\n}\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("check.standard-module-shadow", r.diagnostics[0].code);
+            const at = r.source.position(r.diagnostics[0].span.start);
+            try testing.expectEqual(@as(u32, 1), at.line);
+            try testing.expectEqual(@as(u32, 1), at.column);
+        },
+    }
+    switch (try zxsh.prepare(arena, "t.xsh", "let net = {request: 1}\nlet value = net.request\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            const diagnostic = r.diagnostics[0];
+            try testing.expectEqualStrings("check.standard-module-shadow", diagnostic.code);
+            try testing.expectEqualStrings("net.request", r.source.slice(diagnostic.span));
+            try testing.expectEqualStrings("let net = {request: 1}", r.source.slice(diagnostic.secondary[0].span));
+        },
+    }
+    switch (try zxsh.prepare(arena, "t.xsh", "let args = args\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 2), r.diagnostics.len);
+            try testing.expectEqualStrings("check.duplicate-name", r.diagnostics[0].code);
+            try testing.expectEqualStrings("check.standard-module-shadow", r.diagnostics[1].code);
+        },
     }
 }
 
@@ -6439,7 +6458,7 @@ test "result tail completion keeps ordinary branch and empty body limits" {
         .{ .source = "proc f() -> Any {}\n", .code = "check.missing-return" },
         .{ .source = "proc f() -> Result[Any] {}\n", .code = "check.missing-return" },
         .{ .source = "proc f() [error] -> Result[Int] { 1 }\nlet x = if true { f() } else { 0 }\n", .code = "check.type-mismatch" },
-        .{ .source = "let path = 1\n", .code = "check.standard-module-shadow" },
+        .{ .source = "proc path() {\n}\n", .code = "check.standard-module-shadow" },
         .{ .source = "proc f() -> Int { let xs = [1]; xs[0]? }\n", .code = "zxsh.unsupported" },
         .{ .source = "pure f(xs: List[Result[Int]]) -> Int { xs[0]? }\n", .code = "check.try-context" },
     };

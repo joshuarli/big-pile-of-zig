@@ -1294,6 +1294,7 @@ const Binding = struct {
     ref: Ref,
     ty: Type,
     mutable: bool,
+    declaration_span: ?Span = null,
     known_nonerror_scalar: bool = false,
     process_error: bool = false,
     inferred_nullable_payload: ?Type = null,
@@ -4249,19 +4250,53 @@ const Checker = struct {
     }
 
     fn checkModuleShadow(self: *Checker, name: []const u8, span: Span) error{OutOfMemory}!void {
+        if (std.mem.eql(u8, name, "args")) {
+            if (self.scopes.items.len == 1) {
+                const message = "name `args` shadows the built-in script-arguments binding";
+                try self.err("check.standard-module-shadow", message, span, message);
+            }
+            return;
+        }
         if (std.mem.eql(u8, name, "error") or !isStandardModule(name)) return;
         const message = try self.diags.fmt("name `{s}` shadows the standard module `{s}`", .{ name, name });
         try self.err("check.standard-module-shadow", message, span, message);
     }
 
     fn checkBindingName(self: *Checker, name: []const u8, span: Span) error{OutOfMemory}!void {
-        try self.checkModuleShadow(name, span);
         for (self.scopes.items[self.scopes.items.len - 1].items) |b| {
             if (std.mem.eql(u8, b.name, name)) {
                 try self.err("check.duplicate-name", "duplicate name in scope", span, "duplicate name in scope");
-                return;
+                break;
             }
         }
+        if (std.mem.eql(u8, name, "args")) try self.checkModuleShadow(name, span);
+    }
+
+    fn checkShadowedModuleRead(self: *Checker, target: *const ast.Expr, member: []const u8, span: Span) error{OutOfMemory}!void {
+        if (target.kind != .name) return;
+        const name = target.kind.name;
+        if (std.mem.eql(u8, name, "error") or !isStandardModule(name)) return;
+        const binding = self.lookup(name) orelse return;
+        if (binding.ref == .module) return;
+        const declaration = binding.declaration_span orelse return;
+        if (!std.mem.eql(u8, name, "env")) {
+            var functions = ApiNames.init(try self.diags.fmt("module.{s}.", .{name}));
+            while (functions.next()) |function| {
+                if (std.mem.eql(u8, function, member)) break;
+            } else return;
+        }
+        const code = "check.standard-module-shadow";
+        for (self.diags.items.items) |existing| {
+            if (existing.span.start == span.start and existing.span.end == span.end and std.mem.eql(u8, existing.code, code)) return;
+        }
+        try self.diags.add(.{
+            .code = code,
+            .message = try self.diags.fmt("name `{s}` shadows the standard module `{s}` that `{s}.{s}` reads", .{ name, name, name, member }),
+            .span = span,
+            .label = try self.diags.fmt("reads the module `{s}` through the binding", .{name}),
+            .secondary = try self.arena.dupe(diag.Secondary, &.{.{ .span = declaration, .label = try self.diags.fmt("`{s}` is bound here", .{name}) }}),
+            .note = "rename the binding to keep the module in reach",
+        });
     }
 
     fn declare(self: *Checker, name: []const u8, ty: Type, mutable: bool, span: Span) error{OutOfMemory}!Ref {
@@ -4273,7 +4308,7 @@ const Checker = struct {
             try self.facts.global_names.append(self.arena, name);
             break :blk .{ .global = index };
         } else .{ .local = try self.newLocal(ty) };
-        try scope.append(self.arena, .{ .name = name, .ref = ref, .ty = ty, .mutable = mutable });
+        try scope.append(self.arena, .{ .name = name, .ref = ref, .ty = ty, .mutable = mutable, .declaration_span = span });
         return ref;
     }
 
@@ -4295,7 +4330,7 @@ const Checker = struct {
             try self.reportUnpublishableInference(stmt.span);
         }
         const ref: Ref = .{ .callable = target };
-        try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = name, .ref = ref, .ty = .poison, .mutable = false, .exported = binding.exported });
+        try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = name, .ref = ref, .ty = .poison, .mutable = false, .exported = binding.exported, .declaration_span = stmt.span });
         try self.facts.bindings.put(self.arena, stmt, ref);
         return true;
     }
@@ -4462,7 +4497,7 @@ const Checker = struct {
             .name => |source| {
                 const selection = (self.polySourceNamed(source) orelse return false).selection;
                 try self.checkBindingName(name, stmt.span);
-                try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = name, .ref = selection.selector.?, .ty = .int, .mutable = false, .poly = selection });
+                try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = name, .ref = selection.selector.?, .ty = .int, .mutable = false, .poly = selection, .declaration_span = stmt.span });
                 try self.facts.poly_initializations.put(self.arena, stmt, .{ .condition = null, .reference = selection.selector.? });
                 return true;
             },
@@ -5708,7 +5743,7 @@ const Checker = struct {
         for (func.params, info.params, failed_constructor_defaults, 0..) |param, ty, failed_constructor, position| {
             info.locals.items[position] = ty;
             try self.checkBindingName(param.name, param.span);
-            try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = param.name, .ref = .{ .local = @intCast(position) }, .ty = ty, .mutable = false });
+            try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = param.name, .ref = .{ .local = @intCast(position) }, .ty = ty, .mutable = false, .declaration_span = param.span });
             if (failed_constructor) self.scopes.items[self.scopes.items.len - 1].items[self.scopes.items[self.scopes.items.len - 1].items.len - 1].failed_constructor_default = true;
             if (param.ty) |annotation| self.scopes.items[self.scopes.items.len - 1].items[self.scopes.items[self.scopes.items.len - 1].items.len - 1].schema_context = try self.annotationContext(annotation, info.module);
         }
@@ -7442,7 +7477,7 @@ const Checker = struct {
                             const ref = if (self.ctx.kind == .entry) blk: {
                                 try self.checkBindingName(name, stmt.span);
                                 const local: Ref = .{ .local = try self.newLocal(stream.cursor) };
-                                try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = name, .ref = local, .ty = stream.cursor, .mutable = false, .entry_stream = true });
+                                try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = name, .ref = local, .ty = stream.cursor, .mutable = false, .entry_stream = true, .declaration_span = stmt.span });
                                 break :blk local;
                             } else try self.declare(name, stream.cursor, l.mutable, stmt.span);
                             const producer = self.facts.funcs[stream.function];
@@ -7690,7 +7725,7 @@ const Checker = struct {
                     const ref = if (entry_stream) blk: {
                         try self.checkBindingName(name, binding_span);
                         const local: Ref = .{ .local = try self.newLocal(ty) };
-                        try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = name, .ref = local, .ty = ty, .mutable = false, .entry_stream = true });
+                        try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = name, .ref = local, .ty = ty, .mutable = false, .entry_stream = true, .declaration_span = binding_span });
                         break :blk local;
                     } else try self.declare(name, if (unproduced_pipeline_list and ty == .poison) .unit else ty, l.mutable, binding_span);
                     try self.facts.bindings.put(self.arena, stmt, ref);
@@ -12894,6 +12929,7 @@ const Checker = struct {
             },
             .field => |f| {
                 if (f.access == .guarded) return self.checkGuardedSelection(e, f.target);
+                try self.checkShadowedModuleRead(f.target, f.name, e.span);
                 if (self.envTypedNamespace(e)) |namespace| return self.checkEnvTypedRead(e, namespace);
                 if (f.target.kind == .name) {
                     if (self.lookup(f.target.kind.name) == null and isStandardModule(f.target.kind.name) and !std.mem.eql(u8, f.target.kind.name, "env") and std.ascii.isUpper(f.name[0])) {
@@ -15399,7 +15435,10 @@ const Checker = struct {
     }
 
     fn methodTypeUnrecorded(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!Type {
-        if (!m.conversion) return self.plainMethodType(e, m, propagated, expected);
+        if (!m.conversion) {
+            try self.checkShadowedModuleRead(m.receiver, m.name, m.receiver.span.join(m.name_span));
+            return self.plainMethodType(e, m, propagated, expected);
+        }
         const diagnostics_start = self.diags.items.items.len;
         const ty = try self.plainMethodType(e, m, propagated, expected);
         if (self.facts.types[m.receiver.id] == .str) {
