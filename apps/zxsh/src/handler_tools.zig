@@ -34,6 +34,8 @@ fn unportedMigrationOnly(diagnostics: []const diag.Diagnostic) bool {
 fn unportedVocabularyMigration(source: zxsh.Source, diagnostics: []const diag.Diagnostic) ?[]const u8 {
     var byte_count = false;
     var argv_shorthand = false;
+    var argv = false;
+    var fs_ls = false;
     const entry = source.files[0];
     for (diagnostics) |finding| {
         if (finding.span.start < entry.start or finding.span.end > entry.end) return null;
@@ -45,13 +47,20 @@ fn unportedVocabularyMigration(source: zxsh.Source, diagnostics: []const diag.Di
         } else if (std.mem.eql(u8, finding.code, "check.unresolved-name") and
             std.mem.eql(u8, finding.message, "unresolved name `ARGV`"))
         {
+            argv = true;
             const left = std.mem.trimEnd(u8, source.text[entry.start..finding.span.start], " \t");
             const right = std.mem.trimStart(u8, source.text[finding.span.end..entry.end], " \t");
             argv_shorthand = argv_shorthand or (std.mem.endsWith(u8, left, "{") and std.mem.startsWith(u8, right, "}"));
+        } else if (std.mem.eql(u8, finding.code, "check.unknown-module-api") and
+            std.mem.eql(u8, finding.message, "unknown module API `fs.ls`"))
+        {
+            fs_ls = true;
         } else return null;
     }
     if (argv_shorthand) return "the lint migration of ARGV record shorthand to `ARGV: args` is not supported by zxsh yet";
     if (byte_count) return "the lint migration from Str.count_bytes to Str.byte_len is not supported by zxsh yet";
+    if (fs_ls) return "the lint migration from fs.ls to fs.children is not supported by zxsh yet";
+    if (argv) return "the lint migration from ARGV to args is not supported by zxsh yet";
     return null;
 }
 
@@ -150,6 +159,7 @@ pub fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
     if (std.mem.eql(u8, original, rewritten)) return .{ .status = .ok };
     const checked = (try prepare(arena, io, env, err, path, rewritten)) orelse return .{ .status = .rejected };
     if (checked == .rejected) {
+        if (unportedVocabularyMigration(checked.rejected.source, checked.rejected.diagnostics)) |message| return .{ .unsupported = message };
         try diag.renderAll(err, checked.rejected.source, checked.rejected.diagnostics);
         return .{ .status = .rejected };
     }
