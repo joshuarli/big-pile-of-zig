@@ -332,6 +332,28 @@ test "native parity ends a FIFO write when a spawned child refuses its script" {
     try testing.expectEqualStrings("", rows.rest());
 }
 
+test "a test that returns a proc's assertion error reports KIND: MESSAGE as xsht does" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\proc same(actual: Bytes) [error] -> Result[Unit, Error] {
+        \\  assert actual == b"b", "differs"
+        \\}
+        \\
+        \\test returned {
+        \\  same(b"a")?
+        \\}
+        \\
+    ;
+    _ = try runFixture(arena, tmp.dir, source, .{ .watchdog = .fromSeconds(20) });
+    try expectOutcomes(arena, tmp.dir, &.{
+        .{ .case_id = "fixture.xsh::returned", .outcome = "failed", .detail = "AssertionError.Failed: assertion failed: actual == b\"b\": differs\nleft: [97]\nright: [98]" },
+    });
+}
+
 test "native parity ends a polling sleep when a spawned child refuses its script" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();

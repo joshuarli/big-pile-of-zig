@@ -5676,6 +5676,41 @@ test "Linux UDP sockets preserve datagram length and source address" {
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "reading a listening Unix socket reports ENXIO" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const source = try std.fmt.allocPrint(arena,
+        \\let c = linux.net_constants()
+        \\let socket = linux.socket(c.AF_UNIX, c.SOCK_STREAM)?
+        \\defer unix.close_fd(socket)
+        \\linux.bind(socket, {{family: "unix", address: "{s}/sock"}})
+        \\linux.listen(socket, 1)
+        \\if let Err(failure) = p"{s}/sock".read_text() {{
+        \\  assert failure.errno == 6
+        \\  assert "{s}/sock: No such device or address (os error 6)" in failure.message
+        \\}} else {{
+        \\  assert false
+        \\}}
+        \\
+    , .{ root, root, root });
+    const ran = try runCounted(arena, source, &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "assertion reports show Bytes operands as Rust's byte lists" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(), "let b = b\"ab\"\nassert b == b\"b\"\n", &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "left: [97, 98]\nright: [98]\n") != null);
+}
+
 test "Linux nice returns EACCES for an unprivileged priority increase" {
     if (@import("builtin").os.tag != .linux or std.c.geteuid() == 0) return error.SkipZigTest;
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);

@@ -74,14 +74,16 @@ pub const RandomState = struct {
 
 /// Initialize per-executor random state from OS entropy. Called by the runtime
 /// at executor startup; not part of the public `zio` API. Each executor gets an
-/// independent seed so per-thread streams are independent. Fails if the OS
-/// cannot provide entropy rather than running with a predictable seed.
+/// independent seed so per-thread streams are independent. A refused
+/// `getrandom` falls back to `/dev/urandom`, as Rust's std does for its
+/// hash seeds; fails if neither can provide entropy rather than running
+/// with a predictable seed.
 pub fn setup(state: *RandomState) os.GetRandomError!void {
     var seed: [std.Random.DefaultCsprng.secret_seed_length]u8 = undefined;
     // No cancellation token is bound at executor startup, so `getrandom` can
     // never return `Canceled` here — only the OS entropy error is reachable.
     os.getrandom(&seed) catch |err| switch (err) {
-        error.EntropyUnavailable => return error.EntropyUnavailable,
+        error.EntropyUnavailable => try os.urandom(&seed),
         error.Canceled => unreachable,
     };
     state.csprng = std.Random.DefaultCsprng.init(seed);

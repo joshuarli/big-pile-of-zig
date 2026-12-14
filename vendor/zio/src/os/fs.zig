@@ -1833,6 +1833,13 @@ fn renameatPreserveFallback(old_dir: fd_t, old_path: []const u8, new_dir: fd_t, 
     };
 }
 
+test "opening a socket or a FIFO without a peer reports NoDevice" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+
+    try std.testing.expectEqual(error.NoDevice, errnoToFileOpenError(.NXIO, FileOpenFlags{}));
+    try std.testing.expectEqual(error.NoDevice, errnoToFileOpenError(.NXIO, FileCreateFlags{}));
+}
+
 test "an illegal byte sequence in a path maps to BadPathName" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
 
@@ -2083,7 +2090,7 @@ pub fn errnoToFileOpenError(errno: posix.system.E, flags: anytype) FileOpenError
         .MLINK => if (@hasField(@TypeOf(flags), "follow_symlinks") and !flags.follow_symlinks) error.SymLinkLoop else unexpectedError(errno),
         .MFILE => error.ProcessFdQuotaExceeded,
         .NFILE => error.SystemFdQuotaExceeded,
-        .NODEV => error.NoDevice,
+        .NODEV, .NXIO => error.NoDevice,
         .NOENT => error.FileNotFound,
         .NAMETOOLONG => error.NameTooLong,
         .NOMEM => error.SystemResources,
