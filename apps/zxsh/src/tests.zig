@@ -3763,6 +3763,41 @@ test "membership in an empty local collection fixes its element type" {
     try expectRefusedSource(arena, "proc f() -> Int { var v = []; if null in v { return 1 }; v += [\"a\"]; v.len() }\n");
 }
 
+test "contextual record spreads accept nullable replacements in if let arms" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\type Row = {source: Int?, order: Str?}
+        \\pure replace(record: Row) -> Row {
+        \\  if let value = record.source { {...record, order: f"{value}"} } else { {...record, order: null} }
+        \\}
+        \\assert replace({source: 7, order: null}).order == "7"
+        \\assert replace({source: null, order: "stale"}).order == null
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "list indexing constrains the inferred payload of a nullable local" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure minimum(items: List[Int]) -> Int? {
+        \\  var selected = null
+        \\  for index in range(items.len()) {
+        \\    if let previous = selected {
+        \\      if items[index] < items[previous] { selected = index }
+        \\    } else { selected = index }
+        \\  }
+        \\  selected
+        \\}
+        \\assert minimum([9, 4, 1, 5]) == 2
+        \\assert minimum([]) == null
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "later requirements fix the type of an unresolved local" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -9120,6 +9155,35 @@ test "Linux CLI starts a script under RLIMIT_NOFILE=5" {
     try testing.expectEqualStrings("", result.stderr);
     try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
     try testing.expectEqualStrings("started\n", result.stdout);
+}
+
+test "Linux CLI leaves a low descriptor budget available to scripts" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data =
+        \\let a = unix.open_fd(p"/dev/null")?
+        \\let b = unix.open_fd(p"/dev/null")?
+        \\let c = unix.open_fd(p"/dev/null")?
+        \\let d = unix.open_fd(p"/dev/null")?
+        \\unix.close_fd(d)
+        \\unix.close_fd(c)
+        \\unix.close_fd(b)
+        \\unix.close_fd(a)
+        \\print "opened"
+        \\
+    });
+    const candidate = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ "/bin/sh", "-c", "exec 3<&- 4<&- 5<&- 6<&-; ulimit -n 7 && exec \"$1\" child.xsh", "sh", candidate },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqualStrings("", result.stderr);
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    try testing.expectEqualStrings("opened\n", result.stdout);
 }
 
 test "Linux CLI preserves the inherited stack limit" {

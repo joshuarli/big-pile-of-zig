@@ -13359,7 +13359,7 @@ const Checker = struct {
                     _ = try self.checkExpr(x.index);
                     return .poison;
                 }
-                try self.mismatch(x.index.span, .int, try self.checkExpr(x.index));
+                try self.checkArgAs(x.index, .int);
                 if (self.isList(target)) {
                     try self.checkLiteralIndex(x.target, x.index);
                     return self.itemOf(target);
@@ -20384,8 +20384,10 @@ const Checker = struct {
         }
         const view = self.facts.table.view();
         const value_type = if (expected) |ty| if (ty.isScalar() or view.desc(ty) == .result or view.desc(ty) == .typed_result or
-            (view.isRecord(ty) and recordBlockMatches(branch.then, view, ty) and
-                (if (branch.otherwise) |other| recordBlockMatches(other, view, ty) else false)) or
+            (view.isRecord(ty) and (if (branch.otherwise) |other|
+                (recordBlockMatches(branch.then, view, ty) and recordBlockMatches(other, view, ty)) or
+                    (spreadBlockTail(branch.then) and spreadBlockTail(other))
+            else false)) or
             (view.isOptional(ty) and self.isList(view.present(ty))) or
             (branch.pattern == .present and view.isOptional(ty) and view.present(ty).isScalar() and view.present(ty) != .uint)) ty else null else null;
         const matched = blk: {
