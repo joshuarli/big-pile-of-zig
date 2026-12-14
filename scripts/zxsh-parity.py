@@ -348,7 +348,12 @@ class Directory:
     """An empty directory required by a staged fixture."""
 
 
-Staged = bytes | Link | Directory
+@dataclass(frozen=True)
+class Executable:
+    data: bytes
+
+
+Staged = bytes | Link | Directory | Executable
 
 
 def stage(workdir: Path, files: dict[str, Staged]) -> None:
@@ -359,6 +364,9 @@ def stage(workdir: Path, files: dict[str, Staged]) -> None:
             path.symlink_to(data.target)
         elif isinstance(data, Directory):
             path.mkdir(exist_ok=True)
+        elif isinstance(data, Executable):
+            path.write_bytes(data.data)
+            path.chmod(0o755)
         else:
             path.write_bytes(data)
 
@@ -426,6 +434,7 @@ class TargetTree:
         entries = [entry.split('\t', 1) for entry in listed.split('\0') if entry]
         self.paths = set(path for _, path in entries)
         self.symlinks = set(path for meta, path in entries if meta.startswith('120000 '))
+        self.executables = set(path for meta, path in entries if meta.startswith('100755 '))
         self.blobs: dict[str, bytes] = {}
         self.objects = self.readers.enter_context(git_objects())
 
@@ -471,12 +480,13 @@ class TargetTree:
             directory = posixpath.dirname(directory)
 
     def staged(self, rel: str) -> Staged:
-        """How `rel`, a path in the tree, is staged: a symbolic link as a link
-        to its recorded target, any other file as its bytes."""
+        """Stage a path with its recorded link target or executable bit."""
         data = self.read(rel)
         assert data is not None, rel
         if rel in self.symlinks:
             return Link(os.fsdecode(data))
+        if rel in self.executables:
+            return Executable(data)
         return data
 
     def closure(self, entry: str) -> dict[str, Staged]:
@@ -716,7 +726,8 @@ def describe_fixture_tools(tools: dict[str, FixtureTool]) -> dict[str, dict[str,
 
 def fixture_tools_needed(files: dict[str, Staged], names: Iterable[str]) -> list[str]:
     """The fixture tools a staged tree launches by bare name."""
-    sources = [data for rel, data in files.items() if rel.endswith('.xsh') and isinstance(data, bytes)]
+    sources = [data.data if isinstance(data, Executable) else data for rel, data in files.items()
+               if rel.endswith('.xsh') and isinstance(data, (bytes, Executable))]
     return sorted(name for name in names
                   if any(re.search(rb'(?<![\w./-])' + re.escape(name.encode()) + rb'(?![\w.-])', source)
                          for source in sources))
@@ -2887,6 +2898,7 @@ def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int
     dev_fixtures = (
         (TEST_CHECK_WORKFLOWS, 'test_the_repository_workflows_are_valid'),
         (TEST_CORE_CASES, 'test_the_command_line_prepares_one_case_and_refuses_bad_arguments'),
+        ('dev/tests/test-cargo-steps.xsh', 'test_cargo_test_runner_rejects_a_filter_with_no_matching_tests'),
         (TEST_LIFECYCLE, 'test_a_gate_build_resolves_the_image_from_the_build_not_the_tag'),
         (TEST_LIFECYCLE, 'test_docker_dist_creates_host_scratch_before_pulling_the_image'),
     )
