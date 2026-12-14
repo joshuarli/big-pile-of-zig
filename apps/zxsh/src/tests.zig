@@ -6,6 +6,7 @@ const verify = zxsh.verify;
 const process = @import("process");
 const cli = @import("cli.zig");
 const test_heap = @import("test_heap.zig");
+const grep = @import("xsht_grep.zig");
 
 const testing = std.testing;
 
@@ -212,6 +213,78 @@ test "a method call on a parenthesized command argument is rejected like XSH" {
     const inside = try runCounted(arena, "let xs = [\"a\", \"b\"]\nprint (xs.join(\"-\"))\n", &.{});
     try testing.expectEqual(@as(u8, 0), inside.status);
     try testing.expectEqualStrings("a-b\n", inside.stdout);
+}
+
+test "a captured run propagates after its final grouped argument" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let value = "argument"
+        \\let spaced = run.text /usr/bin/printf "%s" (value) ?
+        \\let joined = run.text /usr/bin/printf "%s" (value)?
+        \\assert spaced == "argument"
+        \\assert joined == spaced
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "removed run qualifiers diagnose an edit preserving the result form" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_][]const u8{
+        "run.builtin true\n",
+        "let status = run.builtin.status false\n",
+        "let output = run.builtin.capture --bytes /usr/bin/printf hello\n",
+        "let output = run.builtin.stream --text /usr/bin/printf hello ?\n",
+    }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            try testing.expectEqualStrings("parse.compatibility-vocabulary", r.diagnostics[0].code);
+            const edit = r.diagnostics[0].migration_edit orelse return error.TestUnexpectedResult;
+            try testing.expectEqualStrings(".builtin", r.source.slice(edit.span));
+            try testing.expectEqualStrings("", edit.replacement);
+        },
+    };
+}
+
+test "grep preserves order and shape in grouped pattern tests" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const text =
+        \\let forward = 1 is (1 | 2)
+        \\let reverse = 1 is (2 | 1)
+        \\let nested = [1] is ([1] | [2])
+    ;
+    const source = try zxsh.Source.init(arena, "patterns.xsh", text);
+    const query = try grep.parse(arena, "SUBJECT is (1 | 2)");
+    try testing.expect(query == .expression);
+    const found = try grep.matches(arena, query, source);
+    try testing.expectEqualSlices(u32, &.{@intCast(std.mem.indexOf(u8, text, "1 is").?)}, found);
+    const nested = try grep.parse(arena, "SUBJECT is ([1] | [2])");
+    try testing.expect(nested == .expression);
+    try testing.expectEqual(@as(usize, 1), (try grep.matches(arena, nested, source)).len);
+    const ran = try runCounted(arena, text ++ "\nassert forward and reverse and nested\n", &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "wire enum string concatenation is both executable and searchable" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const text = "enum State: Str { Ready = \"rea\" + \"dy\", Empty = \"\" }\nprint $Ready\n";
+    const ran = try runCounted(arena, text, &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("ready\n", ran.stdout);
+    const source = try zxsh.Source.init(arena, "wire.xsh", text);
+    const query = try grep.parse(arena, "LEFT + RIGHT");
+    const found = try grep.matches(arena, query, source);
+    try testing.expectEqualSlices(u32, &.{@intCast(std.mem.indexOf(u8, text, "\"rea\"").?)}, found);
 }
 
 test "as Int on a value that is not Str is named as unsupported" {

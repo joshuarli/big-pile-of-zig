@@ -41,8 +41,26 @@ fn supported(node: *const ast.Expr) bool {
         .list => |items| supportedItems(items),
         .paren, .@"try" => |inner| supported(inner),
         .unary => |unary| supported(unary.operand),
+        .scalar_match => |m| m.pattern_test and supported(m.subject) and supportedPatternArms(m.arms),
         else => false,
     };
+}
+
+fn supportedPatternArms(arms: []const ast.ScalarMatchArm) bool {
+    for (arms) |arm| {
+        if (arm.wildcard) continue;
+        if (arm.pattern) |pattern| {
+            if (!supported(pattern) or arm.error_fields != null or arm.error_literals.len != 0 or arm.alternatives.len != 0) return false;
+        } else if (arm.structural_pattern) |pattern| {
+            if (pattern != .list or pattern.list.tail != null) return false;
+            for (pattern.list.elements) |element| switch (element) {
+                .literal => |literal| if (!supported(literal)) return false,
+                .discard => {},
+                else => return false,
+            };
+        } else return false;
+    }
+    return true;
 }
 
 fn supportedItems(items: []const *ast.Expr) bool {
@@ -155,8 +173,31 @@ fn matchNode(arena: std.mem.Allocator, bindings: ?*Bindings, pattern: *const ast
             try matchNode(arena, bindings, binary.lhs, target.kind.binary.lhs) and
             try matchNode(arena, bindings, binary.rhs, target.kind.binary.rhs),
         .list => |items| try matchItems(arena, bindings, items, target.kind.list),
+        .scalar_match => |m| target.kind.scalar_match.pattern_test and
+            try matchNode(arena, bindings, m.subject, target.kind.scalar_match.subject) and
+            try matchPatternArms(arena, bindings, m.arms, target.kind.scalar_match.arms),
         else => false,
     };
+}
+
+fn matchPatternArms(arena: std.mem.Allocator, bindings: ?*Bindings, left: []const ast.ScalarMatchArm, right: []const ast.ScalarMatchArm) std.mem.Allocator.Error!bool {
+    if (left.len != right.len or !supportedPatternArms(right)) return false;
+    for (left, right) |a, b| {
+        if (a.wildcard != b.wildcard) return false;
+        if (a.wildcard) continue;
+        if (a.pattern) |pattern| {
+            if (!try matchNode(arena, bindings, pattern, b.pattern orelse return false)) return false;
+        } else {
+            const other = b.structural_pattern orelse return false;
+            const list = a.structural_pattern.?.list;
+            if (list.rest != other.list.rest or list.elements.len != other.list.elements.len) return false;
+            for (list.elements, other.list.elements) |x, y| {
+                if (std.meta.activeTag(x) != std.meta.activeTag(y)) return false;
+                if (x == .literal and !try matchNode(arena, bindings, x.literal, y.literal)) return false;
+            }
+        }
+    }
+    return true;
 }
 
 fn matchItems(arena: std.mem.Allocator, bindings: ?*Bindings, left: []const *ast.Expr, right: []const *ast.Expr) std.mem.Allocator.Error!bool {
