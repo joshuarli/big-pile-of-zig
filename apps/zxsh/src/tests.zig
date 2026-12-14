@@ -229,6 +229,22 @@ test "match type arms cannot establish an erased nominal identity" {
     try testing.expectEqualStrings("this test could only compare fields", diagnostic.label);
 }
 
+test "utils cache requires a concrete callback even through a collection" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    for ([_][]const u8{ "render, [null]", "fn: alias", "record.callback, [1]", "callbacks[0], [1]" }) |arguments| {
+        const source = try std.fmt.allocPrint(arena,
+            "pure render(x) {{ x }}\nlet alias = render\nlet record = {{callback: render}}\nlet callbacks = [render]\nlet out = utils.cache({s})\n",
+            .{arguments});
+        const result = try zxsh.prepare(arena, "cache.xsh", source, .check);
+        try testing.expect(result == .rejected);
+        const diagnostic = result.rejected.diagnostics[0];
+        try testing.expectEqualStrings("check.callable-mismatch", diagnostic.code);
+        try testing.expect(std.mem.indexOf(u8, diagnostic.message, "type parameter T0 of generic `render`") != null);
+    }
+}
+
 test "one grouping pair separates two structured pipelines" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
