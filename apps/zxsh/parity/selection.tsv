@@ -5114,6 +5114,7 @@ local/bpoz235/process-inferred	local:cases/bpoz235/process-inferred.xsh	[]	{}	xs
 local/bpoz235/fail-span	local:cases/bpoz235/fail-span.xsh	[]
 local/bpoz235/atomic-recovery	local:cases/bpoz235/atomic-recovery.xsh	[]
 local/native-spawn-splice	local:cases/native-spawn-splice.xsh	[]
+local/native-captured-pipeline	local:cases/native-captured-pipeline.xsh	[]
 local/bpoz235/removed-mkdir	local:cases/bpoz235/removed-mkdir.xsh	[]
 local/bpoz235/unreachable	local:cases/bpoz235/unreachable.xsh	[]	{}	xsht-check
 local/bpoz235/repeated-side	local:cases/bpoz235/repeated-side.xsh	[]

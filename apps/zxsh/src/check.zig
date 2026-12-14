@@ -12723,10 +12723,22 @@ const Checker = struct {
                     return .poison;
                 }
                 const written_try = self.run_try == e.id;
-                try self.checkCommand(e.span, run_form.command, switch (run_form.form) {
+                const propagation: RunPropagation = switch (run_form.form) {
                     .status => if (written_try) .status_try else .status,
                     .text, .bytes, .capture_text, .capture_bytes => if (written_try) .capture_try else .capture,
-                });
+                };
+                try self.checkCommand(e.span, run_form.command, propagation);
+                for (run_form.tail) |segment| {
+                    for (segment.redirects) |redirect| if (redirect.stream == .stdin) {
+                        const message = "stdin redirection is only valid on the first byte pipeline segment";
+                        try self.err("check.pipeline-stdin", message, e.span, message);
+                    };
+                    if (segment.cpumax != null) {
+                        const message = "`--cpumax` is only valid on the first byte pipeline segment";
+                        try self.err("check.pipeline-cpumax", message, e.span, message);
+                    }
+                    try self.checkCommand(e.span, segment, propagation);
+                }
                 if (run_form.captured and run_form.form == .status) {
                     const message = "`try` captures a run form that can fail, and this one yields `Status`";
                     try self.err("check.try-result", message, e.span, message);

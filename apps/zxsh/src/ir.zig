@@ -293,6 +293,7 @@ pub const Op = enum(u16) {
     /// a = dst, b = extra index laid out as `run`'s, c = RunFlags,
     /// d = ast.RunForm
     run_capture,
+    run_pipeline_capture,
     /// a = dst Bool, b = Status, c = StatusTest, d = the Int exit code for
     /// `exited_with`
     status_test,
