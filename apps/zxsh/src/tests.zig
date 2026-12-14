@@ -12058,6 +12058,44 @@ test "guard let binds and collects a directory stream only after success" {
     try testing.expectEqualStrings("", ran.stderr);
 }
 
+test "guard let unwraps a stored directory stream result and binds its error" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "child", .data = "" });
+    const arena = state.allocator();
+    const directory = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const ran = try runCounted(arena,
+        \\proc entries(dir: Path) [fs, error] -> Int {
+        \\  let opened = fs.children(dir, stat: false)
+        \\  guard let children = opened else { |failure|
+        \\    assert failure.errno != null
+        \\    return -1
+        \\  }
+        \\  children.collect().len()
+        \\}
+        \\let dir = env.get("CHILDREN_DIR")? as Path
+        \\assert entries(dir) == 1
+        \\assert entries(fp"{dir}/missing") == -1
+    , &.{.{ "CHILDREN_DIR", directory }});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("", ran.stderr);
+}
+
+test "UnixPty names the open_pty result record" {
+    if (@import("builtin").os.tag != .linux and @import("builtin").os.tag != .macos) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let pair: UnixPty = unix.open_pty()?
+        \\assert pair.master != pair.replica
+        \\unix.close_fd(pair.replica)?
+        \\unix.close_fd(pair.master)?
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "Path.starts_with, Error? null check, and inferred match-tail proc Result" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
