@@ -11,14 +11,14 @@ pub fn prefixCaptures(pattern: []const u8, input: []const u8, out: *[3]?regex.Sp
         if (!std.ascii.isAlphanumeric(c) and c != '-' and c != '_') return null;
     }
     const range = pattern[open + 1 .. groups_end];
-    if (range.len != 6 or range[0] != '[' or range[2] != '-' or range[4] != ']' or range[5] != '+') return null;
+    if (range.len != 6 or range[0] != '[' or range[2] != '-' or range[4] != ']' or (range[5] != '+' and range[5] != '*')) return null;
     if (!std.ascii.isAlphanumeric(range[1]) or !std.ascii.isAlphanumeric(range[3]) or range[1] > range[3]) return null;
     if (!std.mem.startsWith(u8, input, literal)) return false;
     if (!std.unicode.utf8ValidateSlice(input)) return null;
     const start = literal.len;
     var end = start;
     while (end < input.len and input[end] >= range[1] and input[end] <= range[3]) : (end += 1) {}
-    if (end == start or std.mem.indexOfScalarPos(u8, input, end, '\n') != null) return false;
+    if ((end == start and range[5] == '+') or std.mem.indexOfScalarPos(u8, input, end, '\n') != null) return false;
     out.* = .{ .{ .start = 0, .end = input.len }, .{ .start = start, .end = end }, .{ .start = end, .end = input.len } };
     return true;
 }

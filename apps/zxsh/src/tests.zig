@@ -10085,6 +10085,9 @@ test "Linux CLI handles legacy head option captures under an address-space cap" 
         \\let pattern = rx"^-([0-9]+)(.*)$"
         \\assert pattern.captures("--bytes=-9223372036854775807").is_empty()
         \\assert pattern.captures("-42c") == ["-42c", "42", "c"]
+        \\let count = rx"^([0-9]*)(.*)$"
+        \\assert count.captures("9223372036854775807") == ["9223372036854775807", "9223372036854775807", ""]
+        \\assert count.captures("M") == ["M", "", "M"]
         \\
     });
     const candidate = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsh, arena);
