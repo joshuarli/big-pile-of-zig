@@ -34,8 +34,10 @@ in a follow-up sweep, leaving 43 divergences and no new ones. BPOZ-319 and
 BPOZ-320–327 track the remaining differences. Neither gate is clean;
 the Linux passing ratchet and Z5 integration are not yet qualified.
 The status redirection and explicit completion-effect diagnostics now match
-in three focused Linux musl selection cases. Runtime timeout propagation
-and captured status result typing remain open.
+in three Linux musl selection cases. At `8c93455c`, the qualified full
+selection matched 5,249 of 5,349 cases (99 differ, 1 invalid) and the full
+sweep confirmed the 43 divergences. Runtime timeout propagation and captured
+status result typing remain open.
 The Darwin-only kernel rejection witness reports **Needs environment** on
 Linux, not a pass or an invalid case: it assumes those calls are unsupported,
 but Linux can execute them. Its Darwin coverage is unchanged; Linux coverage
