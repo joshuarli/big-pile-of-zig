@@ -1658,6 +1658,10 @@ LINUX_ENVIRONMENT_FAILURES = {
          'host /etc/mime.types overrides the built-in .tgz type'),
 }
 
+NC_DATAGRAM_CASE = NC_NATIVE_FILE + '::test_nc_unix_datagram_listener_answers_a_client'
+NC_DATAGRAM_RACE = 'https://github.com/laputa-systems/xsh/issues/251'
+NC_EMPTY_REPLY = 'AssertionError.Failed: assertion failed: client.stdout == b"back\\n" left: [] right: [98, 97, 99, 107, 10]'
+
 MOUNTPOINT_SHOW_FAILURES = {
     'core/tests/test-mountpoint.xsh::test_mountpoint_option_prefixes_clusters_and_argument_errors':
         'reference.status == candidate.status: left: 1 right: 0',
@@ -1705,12 +1709,19 @@ def linux_environment_reason(case_id: str) -> str:
     return LINUX_ENVIRONMENT_FAILURES[case_id][1]
 
 
-def live_failure_verdict(candidate: dict | None, reference: dict | None, fixture_failure: str | None = None) -> str:
+def live_failure_verdict(candidate: dict | None, reference: dict | None, fixture_failure: str | None = None,
+                         *, case_id: str = '', platform: str = '') -> str:
     """Scores a test the reference failed when its outcome was recorded by
     what the reference does with the same staged file now. The candidate must
     reach that outcome, and a failure must carry the same message."""
     if candidate is None:
         return 'missing'
+    if platform == LINUX and case_id == NC_DATAGRAM_CASE:
+        if candidate['outcome'] == 'failed' and failure_detail(candidate) == NC_EMPTY_REPLY:
+            return 'upstream_race'
+        if candidate['outcome'] == 'passed' and reference and reference['outcome'] == 'passed':
+            return 'not_ratcheted'
+        return 'differ'
     if reference is None or candidate['outcome'] != reference['outcome']:
         return 'differ'
     if candidate['outcome'] in ('passed', 'skipped'):
@@ -1756,16 +1767,12 @@ def live_failure_verdicts(reference: Path, path: str, files: dict[str, Staged], 
                         if cargo_musl_fixture_failure(case_id, candidate_stderr)
                         and cargo_musl_fixture_failure(case_id, observed.stderr))
     verdicts = {case_id: live_failure_verdict(candidate.get(case_id), live.get(case_id),
-                                             fixtures.get(case_id))
+                                             fixtures.get(case_id), case_id=case_id, platform=platform)
                 for case_id in case_ids}
     outcomes = {case_id: live[case_id]['outcome'] if case_id in live else 'missing' for case_id in case_ids}
     for case_id, verdict in verdicts.items():
         print(f'zxsh-parity: {case_id}: the reference run of the same staged file: '
               f'{outcomes[case_id]}; scored {verdict}')
-        if (case_id == 'core/tests/test-nc.xsh::test_nc_unix_datagram_listener_answers_a_client'
-                and verdict == 'passed' and outcomes[case_id] == 'failed'):
-            print(f'zxsh-parity: {case_id}: matched the staged reference failure '
-                  '(https://github.com/laputa-systems/xsh/issues/251)')
         if verdict == 'needs_environment':
             print(f'zxsh-parity: {case_id}: Needs environment: {linux_environment_reason(case_id)}')
     return verdicts, outcomes
@@ -1799,10 +1806,6 @@ def recorded_failure_controls() -> tuple[int, int]:
         'same-failure': (failed(list(b'assertion  failed in /tmp/xsh-test-1-2-3-a')),
                          reference_failed('assertion failed in /var/t/xsh-test-4-5-6-b'), 'passed'),
         'other-failure': (failed('assertion failed: left'), reference_failed('assertion failed: right'), 'differ'),
-        'nc-empty-reply': (
-            failed('AssertionError.Failed: assertion failed: client.stdout == b"back\\n"\nleft: []\nright: [98, 97, 99, 107, 10]'),
-            reference_failed('AssertionError.Failed: assertion failed: client.stdout == b"back\\n" left: [] right: [98, 97, 99, 107, 10]'),
-            'passed'),
         'both-time-out': ({'outcome': 'timed_out'}, {'outcome': 'timed_out'}, 'differ'),
         'candidate-absent': (None, passed, 'missing'),
         'reference-absent': (passed, None, 'differ'),
@@ -1813,6 +1816,24 @@ def recorded_failure_controls() -> tuple[int, int]:
         print(f'{"ok  " if verdict == expected else "FAIL"} control recorded-failure-{label}: {verdict}')
         failures += verdict != expected
     fixture_checks = 0
+    empty_reply = failed('AssertionError.Failed: assertion failed: client.stdout == b"back\\n"\n'
+                         'left: []\nright: [98, 97, 99, 107, 10]')
+    for label, candidate, reference, case_id, platform, expected in (
+        ('reference-passed', empty_reply, passed, NC_DATAGRAM_CASE, LINUX, 'upstream_race'),
+        ('reference-failed', empty_reply, reference_failed(NC_EMPTY_REPLY), NC_DATAGRAM_CASE, LINUX, 'upstream_race'),
+        ('both-passed', passed, passed, NC_DATAGRAM_CASE, LINUX, 'not_ratcheted'),
+        ('other-reply', failed(NC_EMPTY_REPLY.replace('left: []', 'left: [1]')), passed,
+         NC_DATAGRAM_CASE, LINUX, 'differ'),
+        ('other-assertion', failed(NC_EMPTY_REPLY.replace('client.stdout', 'server.stdout')), passed,
+         NC_DATAGRAM_CASE, LINUX, 'differ'),
+        ('unrelated-failure', failed('Permission denied (os error 13)'), passed, NC_DATAGRAM_CASE, LINUX, 'differ'),
+        ('other-platform', empty_reply, passed, NC_DATAGRAM_CASE, DARWIN, 'differ'),
+        ('other-case', empty_reply, passed, 'other.xsh::test', LINUX, 'differ'),
+    ):
+        verdict = live_failure_verdict(candidate, reference, case_id=case_id, platform=platform)
+        print(f'{"ok  " if verdict == expected else "FAIL"} control nc-datagram-{label}: {verdict}')
+        failures += verdict != expected
+        fixture_checks += 1
     for label, case_id, recorded, candidate, platform, expected in (
         ('mold-now-passes', LINUX_MOLD_RECORDED_SKIP, 'skipped', passed, LINUX, True),
         ('mold-failure', LINUX_MOLD_RECORDED_SKIP, 'skipped', failed('assertion failed'), LINUX, False),
@@ -1953,7 +1974,8 @@ def native_fixture_check(path: str, missing: list[str], verdicts: dict[str, str]
     but its recorded outcome or a refusal, and is reported otherwise."""
     if not missing:
         return
-    if any(verdict not in ('passed', 'skipped', 'unsupported', 'needs_environment') for verdict in verdicts.values()):
+    if any(verdict not in ('passed', 'skipped', 'unsupported', 'needs_environment', 'upstream_race', 'not_ratcheted')
+           for verdict in verdicts.values()):
         raise ValueError(fixture_tool_failure(path, missing))
     print(f'zxsh-parity: {path}: fixture tool(s) {", ".join(missing)} missing from the invoking PATH; '
           f'no test scored a difference')
@@ -1999,7 +2021,8 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
     # script counts once.
     tree = TargetTree.at(target)
     counts = {'files': len(paths), 'tests': 0, 'passed': 0, 'skipped': 0, 'unsupported': 0, 'differ': 0,
-              'rejected': 0, 'missing': 0, 'extra': 0, 'spurious': 0, 'needs_environment': 0}
+              'rejected': 0, 'missing': 0, 'extra': 0, 'spurious': 0, 'needs_environment': 0,
+              'upstream_race': 0, 'not_ratcheted': 0}
     as_recorded: set[str] = set()
     tools = native_tools(tool, run_dir / 'tools')
     print_fixture_tools(fixture_tools())
@@ -2044,6 +2067,10 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
                              if verdict == 'needs_environment'}
         if needs_environment:
             entry['needs_environment'] = needs_environment
+        for case_id, verdict in verdicts.items():
+            if verdict in ('upstream_race', 'not_ratcheted'):
+                entry[verdict] = {case_id: NC_DATAGRAM_RACE}
+                print(f'zxsh-parity: {case_id}: {verdict} ({NC_DATAGRAM_RACE}); excluded from passing.txt')
         if live_outcomes:
             entry['recorded_failures_in_reference_now'] = live_outcomes
         entry['candidate_wall_seconds'] = observation.wall_seconds
@@ -2065,6 +2092,8 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
           f'in rejected files, {counts["missing"]} missing, {counts["extra"]} extra, {counts["spurious"]} spurious')
     print(f'zxsh-parity: nested reference runs: {reference_time:.2f}s wall time')
     print(f'zxsh-parity: native cases needing environment: {counts["needs_environment"]}')
+    print(f'zxsh-parity: native upstream races: {counts["upstream_race"]}; '
+          f'passed but excluded from ratchet: {counts["not_ratcheted"]}')
     slow_files = [case['id'].removeprefix('native/') for case in receipt.data['cases'] if case.get('slow_in_reference')]
     counts['slow_in_reference'] = len(slow_files)
     slow_paths = ' (' + ', '.join(slow_files) + ')' if slow_files else ''
