@@ -1123,6 +1123,7 @@ pub fn transfer(client: *Client, agent: *Agent, arena: Allocator, request: Reque
             },
         };
         const status: u16 = @intFromEnum(response.head.status);
+        const reason = try responseReason(arena, status, response.head.reason);
         var location: ?[]const u8 = null;
         if (response.head.headers.get("location")) |value| {
             const trimmed = std.mem.trim(u8, value, " \t");
@@ -1154,7 +1155,6 @@ pub fn transfer(client: *Client, agent: *Agent, arena: Allocator, request: Reque
             .final, .returned => {},
         }
         const failed_status = request.fail_status and step == .final and (status < 200 or status >= 300);
-        const reason = try responseReason(arena, status, response.head.reason);
         const reported = try responseHeaders(arena, response.head.headers);
         var collected: CollectedBody = .{ .bytes = "" };
         var bytes: u64 = 0;
@@ -1200,25 +1200,37 @@ pub fn transfer(client: *Client, agent: *Agent, arena: Allocator, request: Reque
     }
 }
 
-fn responseReason(arena: Allocator, status: u16, wire: []const u8) Error![]const u8 {
-    if (wire.len == 0) return reasonPhrase(status);
-    var reason: std.ArrayList(u8) = .empty;
-    for (wire) |byte| switch (byte) {
-        ' '...'~' => try reason.append(arena, byte),
-        '\t' => try reason.appendSlice(arena, "\\t"),
-        '\r' => try reason.appendSlice(arena, "\\r"),
-        '\n' => try reason.appendSlice(arena, "\\n"),
-        else => {
-            const hex = "0123456789abcdef";
-            try reason.appendSlice(arena, &.{ '\\', 'x', hex[byte >> 4], hex[byte & 15] });
-        },
-    };
-    return reason.items;
+fn statusFailure(arena: Allocator, status: u16, reason: []const u8) Error!Failure {
+    const message = if (reason.len == 0)
+        try std.fmt.allocPrint(arena, "HTTP status {d}", .{status})
+    else
+        try std.fmt.allocPrint(arena, "HTTP status {d} {s}", .{ status, reason });
+    return .{ .kind = "net-status", .message = message, .status = status };
 }
 
-fn statusFailure(arena: Allocator, status: u16, reason: []const u8) Error!Failure {
-    const message = try std.fmt.allocPrint(arena, "HTTP status {d}{s}{s}", .{ status, if (reason.len == 0) "" else " ", reason });
-    return .{ .kind = "net-status", .message = message, .status = status };
+/// The phrase the server sent, printable ASCII kept and other bytes escaped
+/// as Rust's `escape_ascii` does; the canonical phrase when it sent none.
+fn responseReason(arena: Allocator, status: u16, sent: []const u8) Error![]const u8 {
+    if (sent.len == 0) return reasonPhrase(status);
+    var text: std.ArrayList(u8) = .empty;
+    for (sent) |byte| switch (byte) {
+        ' '...'~' => try text.append(arena, byte),
+        '\t' => try text.appendSlice(arena, "\\t"),
+        '\r' => try text.appendSlice(arena, "\\r"),
+        '\n' => try text.appendSlice(arena, "\\n"),
+        else => try text.print(arena, "\\x{x:0>2}", .{byte}),
+    };
+    return text.items;
+}
+
+test "responseReason keeps the sent phrase, escapes control bytes, and falls back to the canonical one" {
+    var state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    try std.testing.expectEqualStrings("Not Found", try responseReason(arena, 404, ""));
+    try std.testing.expectEqualStrings("", try responseReason(arena, 599, ""));
+    try std.testing.expectEqualStrings("Whatever", try responseReason(arena, 500, "Whatever"));
+    try std.testing.expectEqualStrings("Asset\\tmissing \\xc3\\xa9", try responseReason(arena, 404, "Asset\tmissing \xc3\xa9"));
 }
 
 fn hasName(headers: []const Header, name: []const u8) bool {
