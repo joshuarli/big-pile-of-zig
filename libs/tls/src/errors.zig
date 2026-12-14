@@ -15,7 +15,6 @@
 //! failed. Integrations project errors through `classify` and alerts through
 //! `alert.alertForError`.
 const std = @import("std");
-const compat = @import("compat.zig");
 const testing = std.testing;
 
 const alert = @import("alert.zig");
@@ -40,7 +39,7 @@ pub const ServerFlightError = switch (@typeInfo(
 pub const Class = enum {
     /// Peer certificate chain / hostname / signature did not authenticate.
     certificate,
-    /// AEAD tag or Finished MAC mismatch.
+    /// AEAD tag, Finished MAC, or PSK binder mismatch.
     decrypt,
     /// Peer sent a fatal alert.
     alert,
@@ -52,7 +51,10 @@ pub const Class = enum {
     /// client-certificate retention storage (`ClientCertificateTooLarge`: the
     /// leaf DER was verified fine, only the caller's buffer cannot hold it).
     buffer,
-    /// Caller-supplied options were unusable.
+    /// Caller-supplied options were unusable, or the peer met no configured
+    /// policy. The two need different handling: a policy refusal
+    /// (`KeyExchangePolicyRejected`, `ClassicalKeyExchangeRejected`) is a peer
+    /// mismatch, not a misconfiguration. Branch on the error name.
     options,
     /// Our fault: backend failure, counter overflow, broken invariant.
     internal,
@@ -115,9 +117,10 @@ pub fn classify(err: HandshakeError) Class {
         => .certificate,
 
         // ── Cryptographic proof failed ──
-        // RFC 8446 §4.4.4 (Finished) and §5.2 (record AEAD).
+        // RFC 8446 §4.2.11.2 (PSK binder), §4.4.4 (Finished), §5.2 (record AEAD).
         error.AuthenticationFailed,
         error.EarlyDataSkipLimitExceeded,
+        error.InvalidPskBinder,
         error.InvalidVerifyData,
         => .decrypt,
 
@@ -137,6 +140,8 @@ pub fn classify(err: HandshakeError) Class {
         error.InvalidExtensionLength,
         error.InvalidHandshakeLength,
         error.InvalidHandshakeType,
+        error.WrongLevel,
+        error.GroupNotOffered,
         error.InvalidInnerPlaintext,
         error.InvalidSessionIdEcho,
         error.InvalidVectorLength,
@@ -146,6 +151,8 @@ pub fn classify(err: HandshakeError) Class {
         error.NoCommonSignatureScheme,
         error.NotHelloRetryRequest,
         error.RecordTooShort,
+        error.RecordSizeLimitTooSmall,
+        error.RecordSizeLimitTooLarge,
         error.SignatureSchemeNotOffered,
         error.TooManyKeyUpdates,
         error.TooManyNewSessionTickets,
@@ -174,6 +181,7 @@ pub fn classify(err: HandshakeError) Class {
         // engine's fixed-capacity HelloRetryRequest retention can hold: the
         // peer did nothing wrong, our retention storage is the limit.
         error.TooManyPskIdentities,
+        error.PeerShareStorageTooSmall,
         => .buffer,
 
         // ── Caller-supplied options ──
@@ -181,17 +189,39 @@ pub fn classify(err: HandshakeError) Class {
         // for a non-ECDSA scheme — an unusable option, not a backend
         // malfunction. Classifying it `.internal` would blame libcrypto.
         error.AlpnProtocolTooLong,
+        // The caller's strict key-exchange policy rejected the peer's groups;
+        // the option was usable, the peer did not meet it.
+        error.ClassicalKeyExchangeRejected,
+        error.KeyExchangePolicyRejected,
         error.DeterministicNonceUnsupported,
         error.EmptyAlpnProtocol,
+        error.EmptyCipherSuites,
+        error.EmptyAdvertisedGroups,
+        error.EmptyKeyShareGroups,
         error.HybridGroupUnavailable,
         error.UnsupportedPrimitive,
         error.IdentityTooLong,
+        error.EmptyIdentity,
+        error.PskTooShort,
+        error.PskTooLong,
+        error.TicketServerNameMismatch,
         error.InvalidBinderLength,
+        error.ClientHelloTooLarge,
         error.EmptyCertificateChain,
         error.InvalidCertificate,
         error.InvalidHybridPolicy,
+        error.InvalidClassicalPolicy,
+        error.InvalidKemPolicy,
+        error.ClassicalGroupUnavailable,
+        error.KemGroupUnavailable,
         error.InvalidServerName,
         error.MissingP384KeyPair,
+        error.MissingKeyPairs,
+        error.HybridServerUnsupported,
+        error.TicketLifetimeTooLong,
+        error.TicketNonceTooLong,
+        error.TicketTooLong,
+        error.TicketTooLarge,
         error.ServerNameTooLong,
         error.TooManyAlpnBytes,
         error.TooManyAlpnProtocols,
@@ -200,6 +230,8 @@ pub fn classify(err: HandshakeError) Class {
 
         // ── Our side ──
         error.AeadEncryptFailed,
+        error.QueueFull,
+        error.NoPeerSharesRetained,
         error.AeadSetupFailed,
         // Our sink for peer extensions was sized too small.
         error.ExtensionSinkFull,
@@ -217,6 +249,7 @@ pub fn classify(err: HandshakeError) Class {
         error.PlaintextTooLarge,
         error.RequestContextTooLong,
         error.SequenceNumberOverflow,
+        error.InputAliasesOutput,
         error.SliceLengthMismatch,
         => .internal,
 
@@ -267,8 +300,14 @@ test "classify: remaining buckets" {
     try testing.expectEqual(Class.options, classify(error.DeterministicNonceUnsupported));
     try testing.expectEqual(Class.options, classify(error.InvalidBinderLength));
     try testing.expectEqual(Class.options, classify(error.InvalidHybridPolicy));
+    try testing.expectEqual(Class.options, classify(error.InvalidClassicalPolicy));
+    try testing.expectEqual(Class.options, classify(error.InvalidKemPolicy));
+    try testing.expectEqual(Class.options, classify(error.ClassicalGroupUnavailable));
+    try testing.expectEqual(Class.options, classify(error.KemGroupUnavailable));
     try testing.expectEqual(Class.options, classify(error.InvalidServerName));
     try testing.expectEqual(Class.options, classify(error.HybridGroupUnavailable));
+    try testing.expectEqual(Class.options, classify(error.ClassicalKeyExchangeRejected));
+    try testing.expectEqual(Class.options, classify(error.KeyExchangePolicyRejected));
     try testing.expectEqual(Class.options, classify(error.MissingP384KeyPair));
     try testing.expectEqual(Class.internal, classify(error.LibcryptoFailed));
     try testing.expectEqual(Class.no_alpn, classify(error.NoApplicationProtocol));
@@ -291,9 +330,11 @@ test "classify: remaining buckets" {
 // told a peer its legal 0-RTT handshake was a protocol violation.
 test "every handshake error maps to an alert that matches the fault" {
     @setEvalBranchQuota(200_000);
-    const member_names = comptime compat.errorNames(HandshakeError);
-    if (member_names.len == 0)
+    const member_names = comptime @typeInfo(HandshakeError).error_set.error_names orelse
         @compileError("HandshakeError must be a closed error set");
+    // A closed but memberless set would make the loop below vacuous.
+    if (member_names.len == 0)
+        @compileError("HandshakeError must not be empty");
     inline for (member_names) |member| {
         const err = @field(HandshakeError, member);
         const class = classify(err);

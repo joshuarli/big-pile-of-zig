@@ -28,6 +28,8 @@ const Connection = http_tls.client.Connection;
 /// 2027-01-01T00:00:00Z, inside the fixtures' validity window.
 const now_sec: i64 = 1_798_761_600;
 
+// `examples/tls_ca_fixture.zig` holds a byte-for-byte copy of `ca_b64`,
+// `leaf_b64`, and `leaf_scalar_b64`. Rotate them together.
 const ca_b64 =
     "MIIBoTCCAUegAwIBAgIUYElwU9zW7k8K0l+/pLW0cooLRu4wCgYIKoZIzj0EAwIwHjEcMBoG" ++
     "A1UEAwwTYmFza2luZ3Nwb3QgdGVzdCBDQTAeFw0yNjExMDgyMTI5MTJaFw0zNjExMDUyMTI5" ++
@@ -123,23 +125,26 @@ const ServerThread = struct {
         defer private_key.deinit();
 
         var server: Server = undefined;
+        var scratch: Server.HandshakeScratch = .{};
         var record: [tls.RecordBuffer.min_storage]u8 = undefined;
         var out: [tls.frame.max_wire_record_len]u8 = undefined;
-        var reassembly: [ServerHandshake.ch_reassembly_buffer_size]u8 = undefined;
         var config: ServerHandshake.Config = .{
             .keypairs = try .init(.generate()),
             .random = undefined,
-            .reassembly = &reassembly,
         };
         defer config.keypairs.secureZero();
         defer config.random.secureZero();
         try io.randomSecure(&config.random.data);
+        const credentials = try ServerHandshake.Credentials.init(
+            .init(&.{self.leaf}),
+            private_key.signer(),
+        );
         try server.init(
-            &.{
-                .handshake = .{ .alpn_protocols = self.alpn },
-                .cert_chain = &.{self.leaf},
-                .signer = private_key.signer(),
-            },
+            &.{ .handshake = .{
+                .alpn_protocols = self.alpn,
+                .credentials = .{ .single = credentials },
+            } },
+            &scratch,
             config,
             .{ .record = &record, .out = &out },
         );
@@ -198,6 +203,13 @@ const ServerThread = struct {
                     server.consumeApplication(bytes.len);
                 },
                 .need_output, .progress, .handshake_complete, .key_update => {},
+                // This harness's ring holds any legal record and it has no
+                // overflow pool, so tls cannot ask for one: a test that sees
+                // it should stop rather than spin.
+                .need_overflow_buffer => return,
+                // No ticket policy here, so a ticket is only possible if tls
+                // offers one unsolicited. Declining is what the transport does.
+                .issue_ticket => server.skipSessionTicket(),
                 .close_notify, .closed => return,
                 .early_data => return,
             }
@@ -529,6 +541,11 @@ const TransferStop = struct {
         const self: *TransferStop = @ptrCast(@alignCast(context));
         self.calls += 1;
         if (phase != .transfer) return true;
+        // Not armed yet: the window opens when the test sets `start`, which is
+        // after the head is read. Arming it before `send` lets a slow machine
+        // spend the window inside `send`, and then the read fails before the
+        // body is ever touched.
+        if (self.start == 0) return true;
         const now = Io.Clock.awake.now(self.io).nanoseconds;
         return now - self.start < self.after_ns;
     }
@@ -560,7 +577,6 @@ test "a transfer hook ends a TLS body read the peer stalled" {
     defer url.deinit(allocator);
 
     var state: TransferStop = .{ .io = harness.io, .after_ns = 150 * std.time.ns_per_ms };
-    state.start = Io.Clock.awake.now(harness.io).nanoseconds;
 
     var connector: http_tls.client.Connector = .init(.{ .trust = .{ .pem = ca_pem } });
     var client: http.client.Client = undefined;
@@ -576,6 +592,8 @@ test "a transfer hook ends a TLS body read the peer stalled" {
 
     var got: [20]u8 = undefined;
     var writer: Io.Writer = .fixed(&got);
+    // The head is in; the body read is what the hook must end.
+    state.start = Io.Clock.awake.now(harness.io).nanoseconds;
     const started = Io.Clock.awake.now(harness.io).nanoseconds;
     try testing.expectError(error.ReadFailed, response.body.reader.streamRemaining(&writer));
     const elapsed = Io.Clock.awake.now(harness.io).nanoseconds - started;

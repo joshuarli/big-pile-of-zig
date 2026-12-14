@@ -18,6 +18,9 @@ license and README are in `donor/`, and `LICENSE` is exported with the package.
   reads the rest of the oldest open directory into memory and closes it, as
   XSH's `walkdir` does with `max_open`, so tree depth does not cost a
   descriptor per level.
+- `xsh.Walker.initSubtree` traverses only the named directory. It also reads
+  ignore rules from the directory's ancestors inside the confined root.
+  Returned paths are relative to that root.
 - Entries carry raw-byte `path` and `name` slices. Nothing is decoded as
   UTF-8, and matching is byte-wise and case-sensitive, as in XSH
   `88c37ad65c5261e6b0ca11ace62347496119a425`.

@@ -131,6 +131,18 @@ pub fn memberships(arena: std.mem.Allocator, name: []const u8, primary_gid: ?i64
         .failure => |failure| return .{ .failure = failure },
     };
     const primary = requested orelse account.gid;
+    const ids = switch (try supplementaryFor(arena, name, primary)) {
+        .found => |found| found,
+        .failure => |failure| return .{ .failure = failure },
+    };
+    const with_primary = try arena.alloc(u32, ids.len + 1);
+    @memcpy(with_primary[0..ids.len], ids);
+    with_primary[ids.len] = primary;
+    return .{ .found = sortedUnique(with_primary) };
+}
+
+pub fn supplementaryFor(arena: std.mem.Allocator, name: []const u8, primary: u32) error{OutOfMemory}!Lookup([]const u32) {
+    if (std.mem.indexOfScalar(u8, name, 0) != null) return .{ .failure = .{ .kind = "user-name", .message = "user name cannot contain NUL" } };
     const name_z = try arena.dupeSentinel(u8, name, 0);
     var groups = try arena.alloc(std.c.gid_t, 16);
     while (true) {
@@ -138,10 +150,7 @@ pub fn memberships(arena: std.mem.Allocator, name: []const u8, primary_gid: ?i64
         if (getgrouplist(name_z, primary, groups.ptr, &count) >= 0) {
             const used = std.math.cast(usize, count) orelse return .{ .failure = .{ .kind = "user-groups", .message = "invalid group count from host" } };
             if (used > groups.len) return .{ .failure = .{ .kind = "user-groups", .message = "invalid group count from host" } };
-            const ids = try arena.alloc(u32, used + 1);
-            for (groups[0..used], ids[0..used]) |gid, *id| id.* = gid;
-            ids[used] = primary;
-            return .{ .found = sortedUnique(ids) };
+            return .{ .found = groups[0..used] };
         }
         const reported = std.math.cast(usize, count) orelse 0;
         const required = if (reported > groups.len) reported else groups.len *| 2;

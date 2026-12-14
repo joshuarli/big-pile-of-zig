@@ -1,0 +1,10 @@
+proc keyed(values: Map[UInt, Str], key: Int) { values[key] }
+proc main() [io] {
+  let values: Map[UInt, Str] = {[1]: "one"}
+  for key in [1, -1] {
+    match keyed(values, key) {
+      Ok(value) => print $value
+      Err(error) => print $error.message
+    }
+  }
+}

@@ -4,9 +4,10 @@
     .fingerprint = 0x9e07ed22160f3ec9,
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
-        .testingx = .{ .path = "../testingx" },
+        .testingx = .{ .path = "../testingx", .lazy = true },
     },
     .paths = .{
+        ".development",
         "build.zig",
         "build.zig.zon",
         "src",

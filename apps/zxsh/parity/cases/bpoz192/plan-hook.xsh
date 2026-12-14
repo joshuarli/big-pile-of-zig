@@ -1,5 +1,15 @@
 on TERM [io, fs, error] { p"hook-ready".write("ready")?; print "hook"; exit 42 }
-defer { print "cleanup" }
-let plan = process.command_argv("sh", ["sh", "-c", r"trap 'if test -e hook-ready; then echo plan-after-hook; else echo plan-before-hook; fi; exit 0' TERM; kill -TERM $PPID; sleep 0.5 & wait"])
+defer {
+  if !args.is_empty() {
+    assert p"plan.stdout".read_text()? == "plan-after-hook\n"
+  }
+  print "cleanup"
+}
+let child = r"import os, pathlib, signal; signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM}); os.kill(os.getppid(), signal.SIGTERM); signal.sigwait({signal.SIGTERM}); print('plan-after-hook' if pathlib.Path('hook-ready').is_file() else 'plan-before-hook')"
+let plan = if args.is_empty() {
+  process.command_argv("python3", ["python3", "-c", child])
+} else {
+  process.command_argv("python3", ["python3", "-c", child], stdout: p"plan.stdout")
+}
 let outcome = process.run(plan)?
 print "unreachable"

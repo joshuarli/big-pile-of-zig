@@ -11,6 +11,10 @@ pub const NoResolver = struct {
         return .{};
     }
 
+    pub fn initInPlace(self: *NoResolver, _: std.mem.Allocator) void {
+        self.* = .{};
+    }
+
     pub fn deinit(_: *NoResolver) void {}
 
     pub fn lookup(

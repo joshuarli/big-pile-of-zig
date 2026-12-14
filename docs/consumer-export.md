@@ -98,9 +98,10 @@ macOS arm64 that closure is 11 files, 10104 KiB, and the consumer binary is
 2.1 MB in ReleaseSafe and 1.0 MB in ReleaseSmall.
 
 The TLS lane needs the same host libcrypto and pkg-config installation as the
-development TLS OpenSSL lane. On this host the selected closure builds with 562
-files, **12076 KiB** acquired. Checks reject any `../..` escape in exported
-manifests, any top-level `toolchain/`, `libs/`, `tests/`, `bench/`, or
+development TLS OpenSSL lane. The December 2026 transport resync's
+`export-check` acquired 651 files and **14056 KiB** on macOS arm64.
+Checks reject any `../..` escape in exported manifests, any top-level
+`toolchain/`, `libs/`, `tests/`, `bench/`, or
 `benchmarks/` directory in a package, and any compiler archive or `zig`
 executable in the acquired set. The top-level check does not reject
 implementation-adjacent files inside a copied production `src/` tree, such as
@@ -110,19 +111,67 @@ source tree, not monorepo development payload.
 The exported packages use relative path dependencies, which is the vendoring
 route for a public consumer of a private development repository. Publishing
 immutable archives for external consumers requires a public artifact host and a
-separate URL/hash manifest transformation; archiving one exported directory by
-itself does not preserve its sibling dependency paths.
+separate URL/hash manifest transformation, described under Archive route;
+archiving one exported directory by itself does not preserve its sibling
+dependency paths.
+
+## Archive route
+
+An exported package can be consumed by URL and hash instead of a relative path
+once its manifest is transformed. The check needs no public host: it archives
+the exports into a new directory, serves that directory from `127.0.0.1`, and
+builds a separate consumer with empty caches.
+
+1. `./zig build export`. Copy each package to a staging directory. In every
+   copy delete the lazy `.testingx = .{ .path = "../testingx", .lazy = true }`
+   entry, and in a package with a sibling dependency rewrite
+   `.stdx = .{ .path = "../stdx" }` to `.stdx = .{ .url =
+   "http://127.0.0.1:<port>/stdx.tar.gz", .hash = "<stdx hash>" }`. Zig refuses a
+   fetched package whose manifest has a path outside it, lazy or not
+   (`error: dependency path outside project`), so the `testingx` entry cannot
+   stay. A production consumer never resolves it.
+2. `COPYFILE_DISABLE=1 tar -C <stage> -czf <serve>/<name>.tar.gz <name>` for each
+   package. On macOS the variable is required: without it `tar` adds a
+   `._<name>` entry, the archive no longer has one top-level directory, Zig keeps
+   the directory as a level of the package, and the consumer panics with
+   `unable to find module`.
+3. `ZIG_GLOBAL_CACHE_DIR=<fresh> ./zig fetch <serve>/<name>.tar.gz` prints the hash.
+   Archive and hash `stdx` before `bencode`, whose manifest names its hash. `zig
+   fetch` and `zig build` take the global cache from `ZIG_GLOBAL_CACHE_DIR`, not
+   from a flag.
+4. The consumer's `build.zig.zon` names `.url` and `.hash` for each package, and
+   `./zig build --build-file <consumer>/build.zig` fetches them into the
+   consumer's `zig-pkg/<hash>`.
+
+Result on macOS arm64 with Zig 0.17.1, from `./zig build export` of this tree
+(archives served by `python3 -I -m http.server` on loopback):
+
+| Step | Outcome |
+|---|---|
+| Consumer of `aho-corasick` and `bencode` by URL and hash, `bencode` fetching `stdx` by URL and hash, fresh caches | exit 0, prints `archive consumer: Automaton Reader`; the server saw one request for each of the three archives |
+| The same consumer with the last character of the `aho-corasick` hash changed | exit 1, `hash mismatch: manifest declares ...27kB but the fetched package has ...27kG` |
+| The same consumer after one line is appended to `aho-corasick/src/root.zig` in the served archive | exit 1, `hash mismatch` against the recorded hash |
+| Archives made without `COPYFILE_DISABLE=1`, or with the `testingx` entry left in | exit 1, `unable to find module` or `dependency path outside project` |
+
+The archive of this check hashed to
+`aho_corasick-0.1.0-pONOkCtgAQD4ojtyskgPw0JX-z1XFO9b-H5g0qVv27kG`; the hash
+depends on the manifest and file contents, so it changes with the tree. A
+tampered archive is refused only when the consumer has no `zig-pkg` directory
+from an earlier build, because `zig-pkg/<hash>` is trusted once it exists.
+
+The transformation is not yet a script in this repository, and no public host
+has been used.
 
 ## Milestone gate
 
 `./scripts/gate.sh M0` is the M0 acceptance proof. It reuses `export-check`'s
 snapshot isolation: committed `HEAD` is archived into a temporary workspace
 outside the checkout, the snapshot's `scripts/export.py` runs twice and the two
-exports are compared, and only the exported `http`, `stdx`, `tls` and `zio`
-packages plus a consumer-owned compiler copy enter the consumer workspace.
+exports are compared, and only the exported `crypto`, `http`, `stdx`, `tls`
+and `zio` packages plus a consumer-owned compiler copy enter the consumer workspace.
 
-The consumer under `tests/gates/M0/h2-tls` imports all four packages with the
-native crypto backend. Both the consumer's `tls` dependency and the `http`
+The consumer under `tests/gates/M0/h2-tls` imports `http`, `stdx`, `tls` and
+`zio`. TLS resolves `crypto` from the same workspace. Both the consumer's `tls` dependency and the `http`
 dependency pass `-Dcrypto=native`: that is the campaign's production backend,
 and matching values keep one `tls` package identity, so the gate takes no
 `-Dcrypto` option. It runs a loopback h2-over-TLS server on one zio
@@ -209,8 +258,8 @@ consumer under `tests/gates/M2/unpacker` imports only `archive`, `compress`,
 It prints exactly one success line in each fresh and relocated run.
 `./scripts/gate.sh M3` (or `./zig build gate-m3`) uses the same snapshot,
 export comparison, compiler copy, sandbox, sentinel and cache isolation. Its
-workspace holds only the exported `archive`, `compress`, `digest`, `extract`,
-`fastmem`, `http`, `net`, `rootfs`, `stdx`, `tls`, `trust` and `zio` packages;
+workspace holds only the exported `archive`, `compress`, `crypto`, `digest`,
+`extract`, `fastmem`, `http`, `net`, `rootfs`, `stdx`, `tls`, `trust` and `zio` packages;
 the `compress` donor input is part of the export and no snapshot is copied in.
 `trust`'s exported build script also resolves its own `tls` dependency, so the
 consumer resolves `tls` and `http` with the same options; every package in the

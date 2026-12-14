@@ -505,105 +505,149 @@ pub const Decompressor = struct {
 
 	/// Decompress bzip2 data from reader to writer, optionally checking CRC
 	pub fn decompressInternal(self: *Decompressor, reader: *std.Io.Reader, writer: *std.Io.Writer, check_crc: bool) Error!void {
-		const ReaderType = @TypeOf(reader);
-		var bits = BitReader(ReaderType).init(reader);
+		var pull: Pull = .init(reader, check_crc);
 		self.diag = .{};
-		self.decodeStreams(ReaderType, &bits, writer, check_crc) catch |err| {
-			self.diag.bit_offset = bits.bitPosition();
-			return err;
-		};
-		self.diag.bit_offset = bits.bitPosition();
+		var scratch: [16 * 1024]u8 = undefined;
+		while (true) {
+			const n = try self.read(&pull, &scratch);
+			if (n == 0) return;
+			writer.writeAll(scratch[0..n]) catch return Error.WriteFailed;
+		}
 	}
 
-	/// Decode concatenated streams, keeping `self.diag` pointed at the current
-	/// stream, block and phase so a failure can be located afterwards.
-	fn decodeStreams(self: *Decompressor, comptime ReaderType: type, bits: *BitReader(ReaderType), writer: *std.Io.Writer, check_crc: bool) Error!void {
-		var seen_stream = false;
+	pub const Pull = struct {
+		const Bits = BitReader(*std.Io.Reader);
 
-		while (true) {
-			self.diag.phase = .stream_header;
-			self.diag.stream_index = self.diag.streams;
-			self.diag.stream_start_bit = bits.bitPosition();
-			self.diag.block_index = 0;
+		bits: Bits,
+		check_crc: bool,
+		phase: enum { stream, block, output, ended } = .stream,
+		position: usize = 0,
+		byte: u8 = 0,
+		copies: usize = 0,
+		crc: Crc32Bzip2 = .init(),
+
+		pub fn init(reader: *std.Io.Reader, check_crc: bool) Pull {
+			return .{ .bits = .init(reader), .check_crc = check_crc };
+		}
+	};
+
+	pub fn read(self: *Decompressor, pull: *Pull, out: []u8) Error!usize {
+		defer self.diag.bit_offset = pull.bits.bitPosition();
+		if (out.len == 0) return 0;
+		while (true) switch (pull.phase) {
+			.stream => {
+				pull.phase = if (try self.readStreamHeader(&pull.bits)) .block else .ended;
+			},
+			.block => {
+				if (try self.readBlockOrFooter(&pull.bits, pull.check_crc)) {
+					pull.phase = .output;
+					pull.position = 0;
+					pull.copies = 0;
+					pull.crc = .init();
+				} else pull.phase = .stream;
+			},
+			.output => {
+				const n = try self.readBlockOutput(pull, out);
+				if (n != 0) return n;
+				try self.finishBlock(pull);
+				pull.phase = .block;
+			},
+			.ended => return 0,
+		};
+	}
+
+	fn readStreamHeader(self: *Decompressor, bits: *Pull.Bits) Error!bool {
+		self.diag.phase = .stream_header;
+		self.diag.stream_index = self.diag.streams;
+		self.diag.stream_start_bit = bits.bitPosition();
+		self.diag.block_index = 0;
+		self.diag.block_start_bit = null;
+
+		var header: [4]u8 = undefined;
+		for (&header, 0..) |*byte, index| {
+			const value = bits.readBits(8) catch |err| {
+				if (err != Error.UnexpectedEof or self.diag.streams == 0) return err;
+				if (index != 0) return self.trailingData(*std.Io.Reader, bits, header[0..index]);
+				return false;
+			};
+			byte.* = @intCast(value);
+		}
+		const magic_valid = std.mem.eql(u8, header[0..3], &STREAM_MAGIC);
+		const level = header[3];
+		const level_valid = level >= '1' and level <= '9';
+		if ((!magic_valid or !level_valid) and self.diag.streams != 0) return self.trailingData(*std.Io.Reader, bits, &header);
+		if (!magic_valid) return Error.InvalidMagic;
+		if (!level_valid) return Error.InvalidBlockSize;
+		self.block_cap = @as(usize, level - '0') * BLOCK_SIZE_UNIT;
+		self.stream_crc = 0;
+		return true;
+	}
+
+	fn readBlockOrFooter(self: *Decompressor, bits: *Pull.Bits, check_crc: bool) Error!bool {
+		self.diag.phase = .block_header;
+		self.diag.block_start_bit = bits.bitPosition();
+		const high: u48 = try bits.readBits(24);
+		const low: u48 = try bits.readBits(24);
+		const magic = (high << 24) | low;
+		if (magic == FOOTER_MAGIC) {
+			self.diag.phase = .stream_footer;
 			self.diag.block_start_bit = null;
-
-			var header: [4]u8 = undefined;
-			var i: usize = 0;
-			while (i < header.len) : (i += 1) {
-				const byte_val = bits.readBits(8) catch |err| {
-					if (err == Error.UnexpectedEof) {
-						// A clean end is EOF exactly between streams; a partial
-						// next header is trailing data the caller must see.
-						if (!seen_stream) return Error.UnexpectedEof;
-						if (i > 0) return self.trailingData(ReaderType, bits, header[0..i]);
-						return;
-					}
-					return err;
-				};
-				header[i] = @intCast(byte_val);
+			const stored = try bits.readBits(32);
+			if (check_crc and stored != self.stream_crc) {
+				self.diag.stored_crc = stored;
+				self.diag.computed_crc = self.stream_crc;
+				return Error.StreamCrcMismatch;
 			}
-
-			const level = header[3];
-			const header_valid = std.mem.eql(u8, header[0..3], &STREAM_MAGIC) and level >= '1' and level <= '9';
-			if (!header_valid and seen_stream) return self.trailingData(ReaderType, bits, &header);
-			seen_stream = true;
-
-			// Validate magic
-			if (!std.mem.eql(u8, header[0..3], &STREAM_MAGIC)) {
-				return Error.InvalidMagic;
-			}
-
-			// Validate block size digit ('1' - '9')
-			if (level < '1' or level > '9') {
-				return Error.InvalidBlockSize;
-			}
-			self.block_cap = @as(usize, level - '0') * BLOCK_SIZE_UNIT;
-
-			// Reset stream CRC
-			self.stream_crc = 0;
-
-			// Process blocks until footer
-			while (true) {
-				self.diag.phase = .block_header;
-				self.diag.block_start_bit = bits.bitPosition();
-
-				// Read 48-bit block/footer magic
-				const magic_high: u48 = try bits.readBits(24);
-				const magic_low: u48 = try bits.readBits(24);
-				const magic: u48 = (magic_high << 24) | magic_low;
-
-				if (magic == FOOTER_MAGIC) {
-					self.diag.phase = .stream_footer;
-					self.diag.block_start_bit = null;
-					const stored_stream_crc = try bits.readBits(32);
-					if (check_crc and stored_stream_crc != self.stream_crc) {
-						self.diag.stored_crc = stored_stream_crc;
-						self.diag.computed_crc = self.stream_crc;
-						return Error.StreamCrcMismatch;
-					}
-					break;
-				}
-
-				if (magic != BLOCK_MAGIC) {
-					return Error.InvalidBlockHeader;
-				}
-
-				// Process block
-				try self.readBlock(ReaderType, bits);
-				_ = try self.decodeBlockInternal(check_crc, writer);
-
-
-				// Update stream CRC (rotate left by 1 and XOR with block CRC)
-				self.stream_crc = ((self.stream_crc << 1) | (self.stream_crc >> 31)) ^ self.stored_block_crc;
-				self.diag.blocks += 1;
-				self.diag.block_index += 1;
-				self.diag.window_start_bit = self.diag.block_start_bit.?;
-			}
-
 			self.diag.streams += 1;
 			bits.alignToByte();
 			self.diag.window_start_bit = bits.bitPosition();
+			return false;
 		}
+		if (magic != BLOCK_MAGIC) return Error.InvalidBlockHeader;
+		try self.readBlock(*std.Io.Reader, bits);
+		self.diag.phase = .block_reconstruct;
+		try self.buildInverseBwt();
+		try self.inverseBwt();
+		return true;
+	}
+
+	fn readBlockOutput(self: *Decompressor, pull: *Pull, out: []u8) Error!usize {
+		const input = self.output[0..self.output_len];
+		var filled: usize = 0;
+		while (filled < out.len) {
+			if (pull.copies == 0) {
+				if (pull.position == input.len) break;
+				pull.byte = input[pull.position];
+				pull.position += 1;
+				pull.copies = 1;
+				if (input.len - pull.position >= 3 and std.mem.allEqual(u8, input[pull.position..][0..3], pull.byte)) {
+					pull.position += 3;
+					if (pull.position == input.len) return Error.CorruptData;
+					pull.copies = 4 + @as(usize, input[pull.position]);
+					pull.position += 1;
+				}
+			}
+			const count = @min(out.len - filled, pull.copies);
+			fastmem.set(u8, out[filled..][0..count], pull.byte);
+			filled += count;
+			pull.copies -= count;
+		}
+		pull.crc.updateSlice(out[0..filled]);
+		return filled;
+	}
+
+	fn finishBlock(self: *Decompressor, pull: *const Pull) Error!void {
+		self.diag.phase = .block_crc;
+		const computed = pull.crc.final();
+		if (pull.check_crc and computed != self.stored_block_crc) {
+			self.diag.stored_crc = self.stored_block_crc;
+			self.diag.computed_crc = computed;
+			return Error.BlockCrcMismatch;
+		}
+		self.stream_crc = std.math.rotl(u32, self.stream_crc, 1) ^ self.stored_block_crc;
+		self.diag.blocks += 1;
+		self.diag.block_index += 1;
+		self.diag.window_start_bit = self.diag.block_start_bit.?;
 	}
 
 	/// Measure the bytes after the last complete stream (HEAD is what was read
@@ -890,82 +934,6 @@ pub const Decompressor = struct {
 				self.block_size += 1;
 			}
 		}
-	}
-
-	/// Reconstruct the block (inverse BWT, then initial-RLE expansion), stream
-	/// its bytes to `writer` and verify the block CRC. Returns the byte count.
-	/// Output is written before the CRC can be checked.
-	fn decodeBlockInternal(self: *Decompressor, check_crc: bool, writer: *std.Io.Writer) Error!u64 {
-		self.diag.phase = .block_reconstruct;
-		// No early exit for an empty block: the BWT origin pointer must index
-		// into the block, which a zero-length block cannot satisfy, so
-		// inverseBwt rejects it (InvalidBwtIndex) instead of skipping the CRC.
-
-		// Build inverse BWT transformation
-		try self.buildInverseBwt();
-
-		// Perform inverse BWT to get original data
-		try self.inverseBwt();
-
-		// Expand initial RLE (runs of 4+ identical bytes were compressed)
-		var crc = Crc32Bzip2.init();
-		const emitted = try self.emitInitialRle(writer, &crc);
-
-		// Verify block CRC
-		self.diag.phase = .block_crc;
-		if (check_crc) {
-			const computed = crc.final();
-			if (computed != self.stored_block_crc) {
-				self.diag.stored_crc = self.stored_block_crc;
-				self.diag.computed_crc = computed;
-				return Error.BlockCrcMismatch;
-			}
-		}
-		return emitted;
-	}
-
-	/// Expand bzip2's initial RLE (four equal bytes, then a count byte of 0-255
-	/// further copies) from `self.output` straight to `writer`. Bytes are staged
-	/// in `self.block`, which is free once the inverse BWT has run, and fed to
-	/// the block CRC per chunk, so memory stays fixed however far runs expand
-	/// (one 900k block of runs can expand to ~46 MB).
-	fn emitInitialRle(self: *Decompressor, writer: *std.Io.Writer, crc: *Crc32Bzip2) Error!u64 {
-		const input = self.output[0..self.output_len];
-		const scratch = self.block;
-		var fill: usize = 0;
-		var emitted: u64 = 0;
-
-		var read_pos: usize = 0;
-		while (read_pos < input.len) {
-			const byte = input[read_pos];
-			read_pos += 1;
-
-			var count: usize = 1;
-			if (read_pos + 3 <= input.len and
-				input[read_pos] == byte and
-				input[read_pos + 1] == byte and
-				input[read_pos + 2] == byte)
-			{
-				read_pos += 3; // Skip the 3 additional copies (total 4)
-				if (read_pos >= input.len) return Error.CorruptData;
-				count = 4 + @as(usize, input[read_pos]);
-				read_pos += 1;
-			}
-
-			// A run is at most 259 bytes, far below the scratch size.
-			if (fill + count > scratch.len) {
-				crc.updateSlice(scratch[0..fill]);
-				writer.writeAll(scratch[0..fill]) catch return Error.WriteFailed;
-				emitted += fill;
-				fill = 0;
-			}
-			fastmem.set(u8, scratch[fill..][0..count], byte);
-			fill += count;
-		}
-
-		crc.updateSlice(scratch[0..fill]);
-		writer.writeAll(scratch[0..fill]) catch return Error.WriteFailed;
-		return emitted + fill;
 	}
 
 	fn buildInverseBwt(self: *Decompressor) Error!void {

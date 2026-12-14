@@ -4,8 +4,10 @@ const std = @import("std");
 const builtin = @import("builtin");
 
 extern "c" fn getpriority(which: c_int, who: c_uint) c_int;
+extern "c" fn setpriority(which: c_int, who: c_uint, value: c_int) c_int;
 extern "c" fn nice(increment: c_int) c_int;
 extern "c" fn getpgid(pid: std.posix.pid_t) std.posix.pid_t;
+extern "c" fn getsid(pid: std.posix.pid_t) std.posix.pid_t;
 
 pub const Signal = struct { name: []const u8, number: i64 };
 
@@ -59,6 +61,15 @@ pub fn priority(which: Which, who: u32) Outcome {
 }
 
 pub fn niceBy(increment: i32) Outcome {
+    if (builtin.os.tag == .linux) {
+        const adjusted = if (increment > -40 and increment < 40) switch (priority(.process, 0)) {
+            .value => |current| current + increment,
+            .errno => |code| return .{ .errno = code },
+        } else increment;
+        const value: c_int = @intCast(std.math.clamp(adjusted, -20, 19));
+        const code = std.posix.errno(setpriority(@intFromEnum(Which.process), 0, value));
+        return if (code == .SUCCESS) .{ .value = value } else .{ .errno = code };
+    }
     errnoPtr().* = 0;
     const value = nice(increment);
     const code: std.posix.E = @enumFromInt(errnoPtr().*);
@@ -66,9 +77,48 @@ pub fn niceBy(increment: i32) Outcome {
     return .{ .value = value };
 }
 
+pub fn validSysctlKey(key: []const u8) bool {
+    if (std.mem.indexOfAny(u8, key, "\x00/") != null) return false;
+    var parts = std.mem.splitScalar(u8, key, '.');
+    while (parts.next()) |part| if (part.len == 0) return false;
+    return true;
+}
+
+pub fn readSysctl(scratch: std.mem.Allocator, key: []const u8) error{OutOfMemory}!union(enum) { text: []const u8, errno: std.posix.E, invalid_text } {
+    const path = try std.mem.concatWithSentinel(scratch, u8, &.{ "/proc/sys/", key }, 0);
+    std.mem.replaceScalar(u8, path, '.', '/');
+    const fd = std.c.open(path, .{ .ACCMODE = .RDONLY, .CLOEXEC = true });
+    if (fd < 0) return .{ .errno = std.posix.errno(fd) };
+    defer _ = std.c.close(fd);
+    var output: std.ArrayList(u8) = .empty;
+    var buffer: [4096]u8 = undefined;
+    while (true) {
+        const count = std.c.read(fd, &buffer, buffer.len);
+        const code = std.posix.errno(count);
+        if (code == .INTR) continue;
+        if (code != .SUCCESS) return .{ .errno = code };
+        if (count == 0) break;
+        try output.appendSlice(scratch, buffer[0..@intCast(count)]);
+    }
+    if (!std.unicode.utf8ValidateSlice(output.items)) return .invalid_text;
+    return .{ .text = std.mem.trimEnd(u8, output.items, &std.ascii.whitespace) };
+}
+
 pub fn groupId(pid: std.posix.pid_t) Outcome {
     const value = getpgid(pid);
     if (value < 0) return .{ .errno = std.posix.errno(@as(c_int, -1)) };
+    return .{ .value = value };
+}
+
+pub fn sessionId(pid: std.posix.pid_t) Outcome {
+    const value = getsid(pid);
+    if (value < 0) return .{ .errno = std.posix.errno(value) };
+    return .{ .value = value };
+}
+
+pub fn newSession() Outcome {
+    const value = std.c.setsid();
+    if (value < 0) return .{ .errno = std.posix.errno(value) };
     return .{ .value = value };
 }
 

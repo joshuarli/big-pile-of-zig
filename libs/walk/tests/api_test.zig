@@ -62,6 +62,21 @@ test "walk is lazy: a file created after construction is still visited" {
     try testing.expect(saw_late);
 }
 
+test "subtree walk retains ignore rules from its ancestors" {
+    const alloc = testing.allocator;
+    var h = try fixture(alloc);
+    defer h.deinit(alloc);
+    try h.root.mkdir(testing.io, "tests", false, 0o755);
+    try h.root.write(testing.io, ".fdignore", "ignored.xsh\n", 0o644);
+    try h.root.write(testing.io, "tests/ignored.xsh", "", 0o644);
+    try h.root.write(testing.io, "tests/visible.xsh", "", 0o644);
+    var walker = try walk.xsh.Walker.initSubtree(alloc, testing.io, h.root, "tests", .{ .emit = .files });
+    defer walker.deinit(alloc, testing.io);
+    const entry = (try walker.next(alloc, testing.io)) orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings("tests/visible.xsh", entry.path);
+    try testing.expectEqual(null, try walker.next(alloc, testing.io));
+}
+
 test "walk reports the failing path and kind when a directory cannot be read (requires non-root on Linux)" {
     if (builtin.os.tag == .linux and std.os.linux.getuid() == 0) return;
     var arena = std.heap.ArenaAllocator.init(testing.allocator);

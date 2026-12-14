@@ -3,9 +3,11 @@
 
 const std = @import("std");
 
-pub const Format = enum { csv, tsv };
+const csv = @import("csv").xsh;
 
-pub const Field = ?[]const u8;
+pub const Format = csv.Format;
+pub const Field = csv.Field;
+pub const Rows = csv.Rows;
 
 pub const Failure = struct {
     kind: []const u8,
@@ -43,121 +45,18 @@ fn widthFailure(arena: std.mem.Allocator, found: usize, expected: usize) error{O
     return failure("CodecError.Syntax", try std.fmt.allocPrint(arena, "record has {d} field{s}, expected {d}", .{ found, if (found == 1) "" else "s", expected }));
 }
 
-const Parser = struct {
-    arena: std.mem.Allocator,
-    text: []const u8,
-    format: Format,
-    delimiter: u8,
-    index: usize = 0,
-
-    fn atTerminator(self: *const Parser) bool {
-        return self.index < self.text.len and (self.text[self.index] == '\n' or self.text[self.index] == '\r');
-    }
-
-    fn skipTerminator(self: *Parser) void {
-        if (self.text[self.index] == '\r' and self.index + 1 < self.text.len and self.text[self.index + 1] == '\n') self.index += 1;
-        self.index += 1;
-    }
-
-    fn row(self: *Parser) error{OutOfMemory}!union(enum) { fields: []const Field, failed: Failure } {
-        var fields: std.ArrayList(Field) = .empty;
-        while (true) {
-            const field = switch (self.format) {
-                .csv => switch (try self.csvField()) {
-                    .text => |text| text,
-                    .failed => |problem| return .{ .failed = problem },
-                },
-                .tsv => try self.tsvField(),
-            };
-            try fields.append(self.arena, field);
-            if (self.index >= self.text.len) break;
-            if (self.text[self.index] == self.delimiter) {
-                self.index += 1;
-                continue;
-            }
-            self.skipTerminator();
-            break;
-        }
-        return .{ .fields = try fields.toOwnedSlice(self.arena) };
-    }
-
-    fn csvField(self: *Parser) error{OutOfMemory}!union(enum) { text: []const u8, failed: Failure } {
-        if (self.index < self.text.len and self.text[self.index] == '"') {
-            self.index += 1;
-            var out: std.ArrayList(u8) = .empty;
-            while (true) {
-                if (self.index >= self.text.len) return .{ .failed = .{ .kind = "CodecError.Syntax", .message = "unterminated quoted field" } };
-                const byte = self.text[self.index];
-                self.index += 1;
-                if (byte != '"') {
-                    try out.append(self.arena, byte);
-                    continue;
-                }
-                if (self.index < self.text.len and self.text[self.index] == '"') {
-                    try out.append(self.arena, '"');
-                    self.index += 1;
-                    continue;
-                }
-                break;
-            }
-            if (self.index < self.text.len and self.text[self.index] != self.delimiter and !self.atTerminator()) {
-                return .{ .failed = .{ .kind = "CodecError.Syntax", .message = "unexpected character after a quoted field" } };
-            }
-            const text = try out.toOwnedSlice(self.arena);
-            return .{ .text = text };
-        }
-        const start = self.index;
-        while (self.index < self.text.len and self.text[self.index] != self.delimiter and !self.atTerminator()) : (self.index += 1) {
-            if (self.text[self.index] == '"') return .{ .failed = .{ .kind = "CodecError.Syntax", .message = "unexpected quote in an unquoted field" } };
-        }
-        return .{ .text = self.text[start..self.index] };
-    }
-
-    fn tsvField(self: *Parser) error{OutOfMemory}!Field {
-        const start = self.index;
-        while (self.index < self.text.len and self.text[self.index] != self.delimiter and !self.atTerminator()) self.index += 1;
-        const raw = self.text[start..self.index];
-        if (std.mem.eql(u8, raw, "\\N")) return null;
-        if (std.mem.indexOfScalar(u8, raw, '\\') == null) return raw;
-        var out: std.ArrayList(u8) = .empty;
-        var at: usize = 0;
-        while (at < raw.len) : (at += 1) {
-            if (raw[at] != '\\' or at + 1 == raw.len) {
-                try out.append(self.arena, raw[at]);
-                continue;
-            }
-            at += 1;
-            try out.append(self.arena, switch (raw[at]) {
-                't' => '\t',
-                'n' => '\n',
-                'r' => '\r',
-                else => raw[at],
-            });
-        }
-        const text = try out.toOwnedSlice(self.arena);
-        return text;
-    }
-};
-
 /// Decode a whole table. With headers the first row names each record's
 /// fields; blank lines are skipped. Text must already be valid UTF-8.
 pub fn decode(arena: std.mem.Allocator, text: []const u8, format: Format, delimiter: u8, headers: bool) error{OutOfMemory}!Table {
-    var parser: Parser = .{
-        .arena = arena,
-        .text = if (std.mem.startsWith(u8, text, "\xef\xbb\xbf")) text[3..] else text,
-        .format = format,
-        .delimiter = delimiter,
-    };
+    const bom = "\xef\xbb\xbf";
+    const payload = if (std.mem.startsWith(u8, text, bom)) text[bom.len..] else text;
+    var parser = Rows.init(payload, format, delimiter);
     var rows: std.ArrayList([]const Field) = .empty;
     var width: ?usize = null;
-    while (parser.index < parser.text.len) {
-        if (parser.atTerminator()) {
-            parser.skipTerminator();
-            continue;
-        }
-        const fields = switch (try parser.row()) {
+    while (try parser.next(arena)) |row| {
+        const fields = switch (row) {
             .fields => |fields| fields,
-            .failed => |problem| return .{ .failed = problem },
+            .malformed => |problem| return failure("CodecError.Syntax", problem.message),
         };
         if (width) |expected| {
             if (fields.len != expected) return widthFailure(arena, fields.len, expected);

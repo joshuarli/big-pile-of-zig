@@ -7,6 +7,9 @@ All notable changes to http are recorded here. The format follows
 
 ### Added
 
+- `RequestOptions.handshake_timeout` gives TLS negotiation its own budget
+  after the TCP connection opens. The TLS connector reports
+  `error.HandshakeTimedOut` when that budget expires first.
 - `http.h2.client.tls_mux.Mux`: multiplexed h2 over one TLS connection. A
   single owner task drives `h2.client.Connection` and `h2.client.Driver` over
   the transport from `http.tls.client.Connector`; other tasks submit requests
@@ -19,6 +22,30 @@ All notable changes to http are recorded here. The format follows
 - `h2.client.connection.DataLease.buffer()` and `Connection.creditStream()`
   release connection credit on arrival while charging the stream window until
   the caller consumes the bytes.
+- The HTTP/3 server opens the QPACK encoder stream and passes its id to the
+  session, so the dynamic encoder added below is reachable from `Engine`. The
+  server previously initialized without `encoder_stream`, which left the encoder
+  nowhere to write and the dynamic table unused.
+- `http.h3.engine.quic_client.Client(limits)`: the HTTP/3 client over
+  `quic-io`. The client opens all three local unidirectional streams and owns
+  complete response bytes. `Connection.request` serializes requests and
+  rejects an oversized body with `error.ResponseTooLarge`.
+- `qpack.Encoder.initDynamic` adds the QPACK dynamic table and encoder-stream
+  instructions. `h3.Session` opens the encoder stream named in
+  `Options.encoder_stream`, applies the peer's table capacity, and carries the
+  instructions; the decoder stream feeds Insert Count Increments into the
+  encoder.
+- `h3.Session.awaitingSection` reports a stream the session still owes work:
+  a field section it holds, the frames that arrived behind it, or its FIN. A
+  driver keeps the stream open until the section decodes.
+- `qpack.Encoder.encodeSection` names the request stream and may reference
+  entries the peer has not acknowledged yet, so a section can arrive blocked.
+  A field the table does not hold is inserted on the encoder stream and
+  referenced with a post-base index. `SETTINGS_QPACK_BLOCKED_STREAMS` caps the
+  streams at risk: the section that would exceed it references only entries the
+  peer has acknowledged. `acknowledgeSection` and `cancelSection` release the
+  entries the section held; `h3.Session` wires the peer's Section
+  Acknowledgments and Stream Cancellations to them.
 - `http.h3.engine.quic.Engine(limits)`: the HTTP/3 server over `quic-io`.
   `serve` accepts one connection per endpoint, opens the local control and
   QPACK decoder streams, tags every write to its QUIC stream, and dispatches
@@ -26,10 +53,15 @@ All notable changes to http are recorded here. The format follows
   and its session state, so the connection keeps serving. The driver imports
   no TLS type and makes no crypto call. `examples/http3_server.zig` answers
   GETs with curl 8.23 over `h3` on the native backend.
-- `Engine.max_body_bytes` is the response body `Exchange.respond` accepts: the
-  smaller of the QUIC stream send buffer and the session's DATA frame buffer.
-  Both are fixed, so a larger body returns `error.ResponseTooLarge` and the
-  driver resets that stream only; the connection stays open.
+- `Exchange.respondStream` starts a streaming HTTP/3 response and returns a
+  `ResponseSink`. `write` accepts one bounded DATA frame or returns 0 under
+  backpressure, `writeAll` waits and retries, and `end` drains the response and
+  sends FIN. A handler that returns without `end` resets the stream and
+  discards queued output. `respond` composes these primitives and no longer
+  has a body-size cap. `h3.Session.submitEnd` queues the FIN without an empty
+  DATA frame.
+  `h3.Session.discardWrites` drops an aborted response without draining it.
+  `h3.Session.deferWrite` rotates a blocked write so other streams can drain.
 - `h3.Session.forgetStream` releases a finished request stream; a connection
   that never forgets one hits `max_streams`. It returns `error.StreamBusy`
   until both halves are closed and no field section is held.
@@ -39,9 +71,46 @@ All notable changes to http are recorded here. The format follows
 - A response write that meets `StreamReset` or `StreamClosed` resets that
   stream instead of closing the connection, so a client can cancel a request
   while the handler runs.
+- `tests/qpack-interop.txtar` and `tools/qpack-interop`: a QPACK interop
+  fixture that `just qpack-fixture` regenerates. The field sections come from
+  quic-go's static-table encoder, from ls-qpack 2.6.2's dynamic encoder with
+  its encoder-stream instructions, and from RFC 9204 Appendix B.2 through B.4
+  for the Duplicate instruction, which neither encoder emitted. Every block
+  decodes on one table per connection, and both foreign decoders read this
+  package's static-only blocks back when the fixture is generated.
 
 ### Changed
 
+- The `quic` pin moves to `3d7882d`, the first quic with connection pools:
+  `quic-io`'s endpoint holds several connections and routes datagrams by
+  destination connection ID, so a server keeps one endpoint and calls
+  `Engine.serve` per connection. `examples/http3_server.zig` does that with
+  `connections = 4`, and the guide no longer says an endpoint holds one
+  connection.
+
+- The HTTP/3 engines put the session's application error code on the wire: a
+  reset is `RESET_STREAM` carrying `H3_MESSAGE_ERROR` or whatever the session
+  queued, and a stop is `STOP_SENDING` with the same code. Before, both went out
+  with 0 through `shutdown`, so a peer saw `H3_NO_ERROR` for a malformed request.
+- **Breaking:** `Exchange.respond` streams, so `Engine.max_body_bytes` and
+  `Exchange.respond`'s `error.ResponseTooLarge` are removed. A caller that
+  capped a response by reading the constant needs no replacement; a caller
+  that matched the error loses the arm.
+- **Breaking:** `h3.frame.Reader.next` consumes a complete header as soon as it
+  parses, even when none of its payload has arrived, so a caller feeds it the
+  bytes each read delivered instead of the same buffer again. On
+  `error.Incomplete` the cursor may have moved by one complete header. Before
+  this, a header that ended a read was skipped from the next read's payload, so
+  a frame split at that boundary lost its first payload bytes.
+- **Breaking:** `qpack.Encoder.encode` and `encodeFlags` write no dynamic
+  reference, even on an encoder with a dynamic table. They take no stream id,
+  so the encoder cannot record what the section referenced and cannot keep
+  those entries from being evicted. Call `encodeSection` with the request
+  stream id; `encode` is the static-only path.
+- Eviction stops at the oldest entry an unacknowledged field section still
+  references, as well as at the Known Received Count (RFC 9204 §2.1.1). An
+  insert that would cross either line is skipped and the field stays a
+  literal, where before only the Known Received Count protected an entry.
 - **Breaking:** TLS is folded into `http` as `http.tls`. `@import("http_tls")`
   and `b.dependency("http", .{ .tls = true })` are removed; import `http` and
   use `http.tls`.
@@ -53,17 +122,51 @@ All notable changes to http are recorded here. The format follows
   libcrypto. `http` forwards no backend when unset. `-Dcrypto=openssl` (or
   `auto`, `aws-lc`, `boringssl`) selects one and forks the tls package; a
   consumer that also depends on tls must pass the same backend.
-- The `tls` pin is the commit
-  `git+https://github.com/baskingspot/tls#83f5630114cf624f12d26d3877720c7e4e02dda9`
-  (hash `tls-0.4.6-nf2MKCXDQgCZlpIX2Mi6h1kpohCSmRnFwO3FOScQ2C-T`), not the
-  v0.4.6 tarball. A consumer that also depends on tls must pin the same commit;
-  the tarball and the commit both report 0.4.6 but are different packages.
+- The `tls` pin is the v0.6.1 release,
+  `https://baskingspot.dev/tls/v0.6.1.tar.gz`. A consumer that also depends on
+  tls must pin the same version. `http.tls` now parses `Options.cert_chain`
+  into the handshake's credentials when a slot is created, so a chain tls
+  cannot use -- empty, undecodable, or signed with an algorithm this build
+  cannot verify (`error.UnsupportedCertificateSignatureAlgorithm`) -- fails at
+  `Transport.init` instead of during every handshake that presents it.
 - The package now depends on `baskingspot/quic` at
-  `git+https://github.com/baskingspot/quic#0aeedbe4691c89df84d0df4f880ff0a5f62de572`
-  (hash `quic-0.0.0-3wsQmpDsDgCP90LOmY9qrIABLunefS-4ULlYlbHulOfU`), which pins
-  tls at the commit above. A consumer fetches quic even when it uses only
-  `http.h1`; a consumer that also depends on quic must pin the same commit, or
-  the build has two quic packages.
+  `git+https://github.com/baskingspot/quic#fb7e808b53be831ba794806b7f0366352a7116cf`
+  (hash `quic-0.0.0-3wsQmkNtEQCizHIaMG3-kkbYoLQCqoXq__xwdEB9Houw`), which pins
+  tls at the release above. One tls package in the graph is the whole point:
+  while http and quic named different tls pins, tls's generated build options
+  collided and no consumer built at all. A consumer fetches quic even when it
+  uses only `http.h1`; a consumer that also depends on quic must pin the same
+  commit, or the build has two quic packages.
+
+### Fixed
+
+- `h3.engine.quic` and `h3.engine.quic_client` close a stream only after the
+  session releases it. A request or response head that arrived blocked, or the
+  frames behind one, used to be reset at the peer's FIN: the server dropped the
+  request and the client ended the response with `error.EndOfStream`. The
+  driver now keeps the stream open and finishes it after `nextEvent` decodes
+  the section.
+- `h3.Session.nextEvent` reports a decoded held field section once. The retry
+  kept the event pending after returning it, so the next call repeated it: a
+  driver would run the handler twice for one request.
+- A stream that dies while its field section is held releases it: `reset`,
+  `submitReset`, and a stream error free the held section and the frames behind
+  it, so the stream is releasable and its `SETTINGS_QPACK_BLOCKED_STREAMS` slot
+  comes back. The decoder also sends the Stream Cancellation the peer's encoder
+  needs to drop those references (RFC 9204 §4.4.2), once, whether the stream
+  died before or after its section decoded.
+- A held field section that fails head validation ends that stream only: the
+  frames behind it are dropped instead of turning into a connection-wide
+  `H3_FRAME_UNEXPECTED` or a data event after the stream error.
+- A frame cut off by the peer's FIN behind a held field section is
+  `H3_FRAME_ERROR`, not a stream that waits for bytes that will never come.
+- Both engines close every stream handle they still hold when a connection
+  ends, including a stream kept open for a held field section.
+
+- `qpack.encoder_stream.apply` copies the referenced name into the end of the
+  caller's scratch buffer. A caller that parsed and applied with one buffer had
+  the instruction's value overwritten by the name copy, so the table stored a
+  corrupt value. Use a buffer that holds both, or keep the two separate.
 
 ## [0.8.2] - 2026-11-23
 
@@ -141,6 +244,12 @@ All notable changes to http are recorded here. The format follows
   to `.zero` deliberately.
 
 ### Fixed
+
+- An HTTP/3 request stream that read after the transport closed the connection
+  no longer aborts the server. The engine took the stored transport failure for
+  a new one, closed the connection a second time, and cancelled the task group
+  the accept loop was waiting on, which trips an assertion in `std.Io`. The
+  stream now unwinds and the accept loop ends the connection once.
 
 - The h1 readiness engines enforce `Limits.write_timeout` for streams. Source
   expiry reports `error.StreamIdleTimeout`, closes the source once, and releases

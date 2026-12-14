@@ -14,6 +14,18 @@ const Client = @This();
 /// Connection-wide policy. Safe to copy and reuse for every connection.
 /// Borrowed storage must outlive every `Client` that copies this.
 pub const Options = struct {
+    /// A cached session ticket to offer for TLS 1.3 PSK resumption.
+    /// `ticket` is borrowed until `handshake_complete`, terminal failure, or
+    /// `deinit`: the engine retains slices into it across ServerHello and HRR
+    /// retries, so callers must keep its address stable (for example, move it
+    /// out of a shared cache into the connection object rather than borrowing
+    /// a map entry that can evict mid-handshake).
+    pub const Resumption = struct {
+        ticket: *const Handshake.SessionTicket,
+        /// Elapsed milliseconds since the ticket was received (RFC 8446 §4.2.11.1).
+        age_ms: u32,
+    };
+
     /// Trust anchors for the server chain. null rejects the certificate unless
     /// `insecure_no_chain_anchor` is set; this is the same rule the engine
     /// applies, stated once here so a caller cannot omit the decision.
@@ -28,6 +40,9 @@ pub const Options = struct {
     now_sec: i64 = 0,
     /// ALPN protocols to offer, in preference order. Empty offers none.
     alpn: []const []const u8 = &.{},
+    /// Optional resumption ticket offer. An expired ticket or one whose server
+    /// name disagrees with `host_name` falls back silently to a full handshake.
+    resumption: ?Resumption = null,
 };
 
 /// All working buffers must be disjoint, including handshake reassembly storage.
@@ -70,10 +85,13 @@ pub const Event = union(enum) {
 const Flag = enum { input_ended, rx_closed, tx_closed };
 
 hs: Handshake,
+legacy: ?*tls.tls12.Client = null,
+use_legacy: bool = false,
 records: RecordBuffer,
 out: []u8,
 pending_send: []const u8,
 pending_application: []const u8,
+resumption: ?Options.Resumption,
 state: State,
 flags: EnumSet(Flag),
 failure: ?Error,
@@ -105,6 +123,7 @@ pub fn init(
         .out = buffers.out,
         .pending_send = &.{},
         .pending_application = &.{},
+        .resumption = options.resumption,
         .state = .handshaking,
         .flags = .empty,
         .failure = null,
@@ -121,6 +140,7 @@ pub fn deinit(self: *Client) void {
     self.hs.deinit();
     self.pending_send = &.{};
     self.pending_application = &.{};
+    self.resumption = null;
     self.fatal_alert = null;
     self.state = .closed;
 }
@@ -158,7 +178,7 @@ pub fn sent(self: *Client, n: usize) void {
     assert(n <= self.pending_send.len);
     if (n == 0) return;
     self.pending_send = self.pending_send[n..];
-    if (self.pending_send.len == 0) self.hs.completeWrite();
+    if (!self.use_legacy and self.pending_send.len == 0) self.hs.completeWrite();
 }
 
 /// Release plaintext from the most recent application_data event.
@@ -171,10 +191,18 @@ pub fn isConnected(self: *const Client) bool {
     return self.state == .connected;
 }
 
+/// True after `handshake_complete` when the server selected our offered
+/// resumption ticket (false for full handshakes or before completion).
+pub fn isResumed(self: *const Client) bool {
+    return self.isConnected() and self.hs.isResumed();
+}
+
 /// Null before the authenticated handshake_complete event, or without ALPN.
 /// Requiring a protocol is caller policy: this reports, it does not enforce.
 pub fn selectedAlpn(self: *const Client) ?[]const u8 {
-    return if (self.isConnected()) self.hs.selectedAlpnProtocol() else null;
+    if (!self.isConnected()) return null;
+    if (self.use_legacy) return self.legacy.?.selectedAlpnProtocol();
+    return self.hs.selectedAlpnProtocol();
 }
 
 /// Exact peer alert behind PeerAlert. Read it the moment next() returns that
@@ -184,6 +212,8 @@ pub fn lastPeerAlert(self: *const Client) ?alert.Alert {
 }
 
 /// Derive a storable ticket from a new_session_ticket event while it is fresh.
+/// `error.TicketIdentityTooLong` is non-fatal for the connection: ignore the
+/// oversized foreign ticket and keep using the session.
 pub fn deriveSessionTicket(
     self: *const Client,
     nst: Handshake.NewSessionTicket,
@@ -201,7 +231,8 @@ pub fn next(self: *Client) Error!Event {
     if (self.pending_send.len != 0) return .need_output;
 
     if (!self.started) {
-        self.pending_send = self.hs.start(self.out) catch |err| return self.fail(err);
+        self.pending_send = self.startClientHello() catch |err| return self.fail(err);
+        if (self.legacy) |legacy| legacy.startOffered(self.pending_send[frame.header_len..]) catch return self.fail(error.BufferTooShort);
         self.started = true;
         return .need_output;
     }
@@ -230,10 +261,53 @@ pub fn next(self: *Client) Error!Event {
         }
         return .need_input;
     };
+    if (self.legacy != null and !self.use_legacy) {
+        self.use_legacy = selectsTls12(record);
+        if (!self.use_legacy) self.legacy = null;
+    }
+    if (self.use_legacy) return self.legacyRecord(record);
     return if (self.state == .handshaking)
         self.handshakeRecord(record)
     else
         self.connectedRecord(record);
+}
+
+fn selectsTls12(record: []const u8) bool {
+    if (record.len < 46 or record[0] != 22 or record[5] != 2) return false;
+    const session_len: usize = record[43];
+    if (session_len > 32 or record.len < 46 + session_len) return false;
+    return tls.tls12.suite.Suite.fromWire(std.mem.readInt(u16, record[44 + session_len ..][0..2], .big)) != null;
+}
+
+fn legacyRecord(self: *Client, record: []u8) Error!Event {
+    const event = self.legacy.?.handleRecord(record, self.out) catch |err| {
+        inline for (@typeInfo(tls.errors.HandshakeError).error_set.error_names.?) |name| {
+            const known = @field(tls.errors.HandshakeError, name);
+            if (@as(anyerror, err) == known) return self.fail(known);
+        }
+        return self.fail(error.UnexpectedRecord);
+    };
+    switch (event) {
+        .none => return .progress,
+        .write => |bytes| {
+            self.pending_send = bytes;
+            return .need_output;
+        },
+        .connected => {
+            self.state = .connected;
+            return .handshake_complete;
+        },
+        .application_data => |bytes| {
+            @memcpy(record[0..bytes.len], bytes);
+            return self.application(record[0..bytes.len]);
+        },
+        .alert => return self.fail(error.PeerAlert),
+        .closed => {
+            if (self.state != .connected) return self.fail(error.UnexpectedEof);
+            self.flags.insert(.rx_closed);
+            return .close_notify;
+        },
+    }
 }
 
 /// Encrypt one fragment, up to max_plaintext_len. Returns the accepted byte count.
@@ -241,6 +315,10 @@ pub fn write(self: *Client, plaintext: []const u8) Error!usize {
     try self.checkWrite();
     if (plaintext.len == 0) return 0;
     const n = @min(plaintext.len, frame.max_plaintext_len);
+    if (self.use_legacy) {
+        self.pending_send = self.legacy.?.sendApplicationData(plaintext[0..n], self.out) catch return self.fail(error.UnexpectedRecord);
+        return n;
+    }
     self.pending_send = self.hs.sendApplicationData(plaintext[0..n], self.out) catch |err|
         return self.fail(err);
     return n;
@@ -251,9 +329,31 @@ pub fn write(self: *Client, plaintext: []const u8) Error!usize {
 pub fn closeWrite(self: *Client) Error!void {
     if (self.flags.contains(.tx_closed)) return;
     try self.checkWrite();
-    self.pending_send = self.hs.sendAlert(.close_notify, self.out) catch |err|
-        return self.fail(err);
+    self.pending_send = if (self.use_legacy)
+        self.legacy.?.sendCloseNotify(self.out) catch return self.fail(error.UnexpectedRecord)
+    else
+        self.hs.sendAlert(.close_notify, self.out) catch |err| return self.fail(err);
     self.flags.insert(.tx_closed);
+}
+
+fn startClientHello(self: *Client) Handshake.StartError![]const u8 {
+    const offer = self.resumption;
+    self.resumption = null;
+    if (offer) |resumption| {
+        const sni: ?[]const u8 = if (self.hs.policy.host_name) |name|
+            if (tls.Certificate.Parsed.isAddressLiteral(name)) null else name
+        else
+            null;
+        if (!resumption.ticket.isExpired(resumption.age_ms) and
+            resumption.ticket.matchesServerName(sni))
+        {
+            return self.hs.startWithPsk(self.out, .{ .resumption = .{
+                .ticket = resumption.ticket,
+                .age_ms = resumption.age_ms,
+            } });
+        }
+    }
+    return self.hs.start(self.out);
 }
 
 fn checkWrite(self: *const Client) Error!void {
@@ -308,7 +408,7 @@ fn application(self: *Client, bytes: []const u8) Event {
 fn fail(self: *Client, err: Error) Error {
     self.failure = err;
     self.state = .failed;
-    if (err == error.PeerAlert) {
+    if (self.use_legacy or err == error.PeerAlert) {
         // RFC 8446 §6.2: abort without any further output, even a pending tail.
         self.pending_send = &.{};
     } else {

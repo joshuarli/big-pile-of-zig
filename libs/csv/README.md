@@ -17,9 +17,10 @@ Streaming CSV and TSV records for XSH, ported from
   delimiter, quote and line ending.
 - `xsh` is the XSH-facing facade. `xsh.decode` validates the delimiter, rejects
   non-UTF-8 input, enforces consistent record widths, rejects duplicate header
-  names and delivers records incrementally. `xsh.encode` orders named fields by
-  explicit columns (or infers them from the first row) and supports opt-in
-  formula escaping.
+  names and returns a complete document. `xsh.Rows` reads one CSV or TSV row
+  at a time from a UTF-8 slice. Its fields can borrow both the input and the
+  caller's scratch arena. `xsh.encode` orders named fields by explicit columns
+  (or infers them from the first row) and supports opt-in formula escaping.
 
 `xsh.Error` uses XSH's variants: `Options` for invalid delimiters and duplicate
 column lists, `Encoding` for invalid UTF-8, `DuplicateKey` for duplicate

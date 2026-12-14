@@ -53,7 +53,7 @@ test "C and POSIX locale metadata is byte-identical on every host" {
 test "French locale metadata differs between glibc Linux, musl Linux and macOS" {
     var numeric = datetime.locale.numericInfo(testing.allocator, "fr_FR.UTF-8") catch |err| switch (err) {
         error.Unavailable => {
-            try testing.expect(builtin.os.tag == .linux);
+            try testing.expect(builtin.os.tag == .linux and !builtin.abi.isMusl());
             return;
         },
         else => return err,
@@ -75,4 +75,19 @@ test "French locale metadata differs between glibc Linux, musl Linux and macOS" 
         defer iso_info.deinit(testing.allocator);
         try testing.expectEqualStrings("f\xe9vr.", iso_info.abbreviated_months[1]);
     }
+}
+
+test "musl projects the pinned locale months without falling back to C" {
+    if (!builtin.abi.isMusl()) return error.SkipZigTest;
+    const alloc = testing.allocator;
+    var french = try datetime.locale.timeInfo(alloc, "fr_FR.UTF8");
+    defer french.deinit(alloc);
+    var hungarian = try datetime.locale.timeInfo(alloc, "hu_HU.UTF-8");
+    defer hungarian.deinit(alloc);
+    var japanese = try datetime.locale.timeInfo(alloc, "ja_JP.UTF-8");
+    defer japanese.deinit(alloc);
+    try testing.expectEqualStrings("avril", french.abbreviated_months[3]);
+    try testing.expectEqualStrings("márc", hungarian.abbreviated_months[2]);
+    try testing.expectEqualStrings("11月", japanese.abbreviated_months[10]);
+    try testing.expectError(error.Unavailable, datetime.locale.timeInfo(alloc, "no_SUCH.locale"));
 }

@@ -131,6 +131,8 @@ test "daemon signal names and wait status classification" {
     try testing.expectEqualStrings("TERM", sys.unix.daemon.signalName("term").?);
     try testing.expectError(error.UncatchableSignal, sys.unix.daemon.setup(testing.allocator, &.{"KILL"}));
     try testing.expectError(error.DuplicateSignal, sys.unix.daemon.setup(testing.allocator, &.{ "HUP", "SIGHUP" }));
+    try testing.expectEqual(@as(u8, @intFromEnum(std.posix.SIG.USR1)), sys.unix.daemon.signalNumber("USR1").?);
+    try testing.expectError(error.UncatchableSignal, sys.unix.daemon.setup(testing.allocator, &.{"CHLD"}));
     const exited = sys.unix.daemon.statusFromWait(23 << 8);
     try testing.expectEqual(@as(i32, 23), sys.unix.daemon.statusCode(exited));
     const signaled = sys.unix.daemon.statusFromWait(15);

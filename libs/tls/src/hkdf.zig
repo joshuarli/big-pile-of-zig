@@ -10,13 +10,17 @@ const crypto = std.crypto;
 const testing = std.testing;
 
 const aead = @import("aead.zig");
-const backend = @import("crypto/backend.zig");
+const backend = @import("crypto");
+const capabilities = @import("capabilities.zig");
 const CipherSuite = @import("cipher_suite.zig").CipherSuite;
 const hmac = @import("hmac.zig");
 const Iv = @import("aead.zig").Iv;
 const memx = @import("memx.zig");
 const RecordLayer = @import("RecordLayer.zig");
 const sha2 = backend.sha2;
+
+/// The provision source that selects the binder label in RFC 8446 §7.1.
+pub const PskKind = enum { external, resumption };
 
 /// TLS_AES_128_GCM_SHA256 and TLS_CHACHA20_POLY1305_SHA256.
 pub const HkdfSha256 = Hkdf(sha2.Sha256, crypto.hash.sha2.Sha256);
@@ -240,6 +244,13 @@ pub fn Hkdf(comptime Hash: type, comptime ComptimeHash: type) type {
 
         pub inline fn resumptionBinderKey(early: Prk) FinishedKey {
             return deriveSecret(early, "res binder", &empty_hash);
+        }
+
+        pub inline fn binderKey(early: Prk, kind: PskKind) FinishedKey {
+            return switch (kind) {
+                .external => externalBinderKey(early),
+                .resumption => resumptionBinderKey(early),
+            };
         }
 
         pub inline fn clientEarlyTrafficSecret(
@@ -723,7 +734,7 @@ test "batched record layer and finished key match independent HKDF-Expand-Label"
     inline for (hkdf_reference_pairs) |pair| {
         const H, const S, const suites = pair;
         inline for (suites) |suite| {
-            if (backend.supportsCipherSuite(suite))
+            if (capabilities.supportsCipherSuite(suite))
                 try expectBatchedRecordLayer(H, S, suite, prng.random());
         }
     }

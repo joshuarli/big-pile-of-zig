@@ -5,17 +5,21 @@
 //! function return types.
 
 const std = @import("std");
+const testing = std.testing;
+const Io = std.Io;
+const Allocator = std.mem.Allocator;
+const print = std.debug.print;
 const Ast = std.zig.Ast;
 const Zir = std.zig.Zir;
 const ModuleGraph = @import("ModuleGraph.zig");
 
 const TypeResolver = @This();
 
-allocator: std.mem.Allocator,
+allocator: Allocator,
 graph: *ModuleGraph,
 /// TypeInfos owned by pointer, slice, and optional children. Method lookup
 /// unwraps them, so they must name the pointee instead of being null.
-owned_types: std.ArrayList(*TypeInfo) = .empty,
+owned_types: std.ArrayList(*TypeInfo),
 
 pub const TypeInfo = union(enum) {
     /// A primitive type like u32, bool, void
@@ -146,16 +150,17 @@ pub const TypeInfo = union(enum) {
                 std.mem.eql(u8, u.module_path, other.user_type.module_path),
             .type_type => true,
             .function => true,
-            .pointer, .optional, .error_union, .slice, .array => true,
+            .pointer, .optional, .error_union, .slice, .array, .error_set => true,
             .unknown => true,
         };
     }
 };
 
-pub fn init(allocator: std.mem.Allocator, graph: *ModuleGraph) TypeResolver {
+pub fn init(allocator: Allocator, graph: *ModuleGraph) TypeResolver {
     return .{
         .allocator = allocator,
         .graph = graph,
+        .owned_types = .empty,
     };
 }
 
@@ -229,7 +234,7 @@ pub fn findFnInCurrentModule(self: *TypeResolver, module_path: []const u8, fn_na
 pub fn findStdlibDecl(self: *TypeResolver, path: []const u8, name: []const u8) ?MethodDef {
     const lib_path = self.graph.zig_lib_path orelse return null;
 
-    const std_path = std.Io.Dir.path.join(self.allocator, &.{ lib_path, "std", "std.zig" }) catch return null;
+    const std_path = Io.Dir.path.join(self.allocator, &.{ lib_path, "std", "std.zig" }) catch return null;
     defer self.allocator.free(std_path);
 
     // For empty path, look directly in std.zig
@@ -417,7 +422,7 @@ fn findMethodInStdlib(self: *TypeResolver, path: []const u8, method_name: []cons
     const lib_path = self.graph.zig_lib_path orelse return null;
 
     // Start at std.zig (lib_dir/std/std.zig)
-    const std_path = std.Io.Dir.path.join(self.allocator, &.{ lib_path, "std", "std.zig" }) catch return null;
+    const std_path = Io.Dir.path.join(self.allocator, &.{ lib_path, "std", "std.zig" }) catch return null;
     defer self.allocator.free(std_path);
 
     // For empty path (direct std.X access), look in std.zig directly
@@ -502,9 +507,9 @@ fn findDeclInModule(self: *TypeResolver, tree: *const Ast, name: []const u8, mod
 
                         const import_str = raw_path[1 .. raw_path.len - 1];
                         if (std.mem.endsWith(u8, import_str, ".zig")) {
-                            const module_dir = std.Io.Dir.path.dirname(module_path) orelse ".";
-                            const resolved = std.Io.Dir.path.join(self.allocator, &.{ module_dir, import_str }) catch continue;
-                            const canonical = std.Io.Dir.cwd().realPathFileAlloc(self.graph.io, resolved, self.allocator) catch {
+                            const module_dir = Io.Dir.path.dirname(module_path) orelse ".";
+                            const resolved = Io.Dir.path.join(self.allocator, &.{ module_dir, import_str }) catch continue;
+                            const canonical = Io.Dir.cwd().realPathFileAlloc(self.graph.io, resolved, self.allocator) catch {
                                 self.allocator.free(resolved);
                                 continue;
                             };
@@ -1074,8 +1079,8 @@ fn resolveBuiltinCall(self: *TypeResolver, tree: *const Ast, node: Ast.Node.Inde
             // Resolve the import against the importing module's directory and
             // borrow the graph's canonical path, so module_path names the
             // imported module — not, as before, the importing one.
-            const module_dir = std.Io.Dir.path.dirname(module_path) orelse ".";
-            const joined = std.Io.Dir.path.join(self.allocator, &.{ module_dir, import_str }) catch return .unknown;
+            const module_dir = Io.Dir.path.dirname(module_path) orelse ".";
+            const joined = Io.Dir.path.join(self.allocator, &.{ module_dir, import_str }) catch return .unknown;
             defer self.allocator.free(joined);
             if (self.graph.getModule(joined)) |mod| {
                 // A name ending in ".zig" marks a module import; container decl
@@ -1237,6 +1242,15 @@ fn findFnInType(self: *TypeResolver, tree: *const Ast, type_name: []const u8, fn
 
 fn resolveReturnType(self: *TypeResolver, tree: *const Ast, fn_proto: Ast.full.FnProto, module_path: []const u8) TypeInfo {
     const ret_node = fn_proto.ast.return_type.unwrap() orelse return .unknown;
+
+    // The parser eats the `!` before a fallible return type and does not
+    // record it in the AST, so `fn f() !Foo` reaches here as the node for
+    // `Foo`. The token before the return type is the only trace of it.
+    const first = tree.firstToken(ret_node);
+    if (first > 0 and tree.tokenTag(first - 1) == .bang) {
+        return .{ .error_union = .{ .payload = self.ownType(self.resolveNodeType(tree, ret_node, module_path)) } };
+    }
+
     return self.resolveNodeType(tree, ret_node, module_path);
 }
 
@@ -1347,101 +1361,101 @@ fn builtinCallIsTypeRef(_: *TypeResolver, tree: *const Ast, node: Ast.Node.Index
 test "resolve primitive types" {
     const source = "const x: u32 = 0;";
 
-    var tree = try Ast.parse(std.testing.allocator, source, .{});
-    defer tree.deinit(std.testing.allocator);
+    var tree = try Ast.parse(testing.allocator, source, .{});
+    defer tree.deinit(testing.allocator);
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const root_decls = tree.rootDecls();
-    try std.testing.expect(root_decls.len > 0);
+    try testing.expect(root_decls.len > 0);
 
     const type_info = resolver.typeOf(path, root_decls[0]);
-    try std.testing.expect(type_info == .primitive);
-    try std.testing.expectEqual(TypeInfo.Primitive.u32, type_info.primitive);
+    try testing.expect(type_info == .primitive);
+    try testing.expectEqual(TypeInfo.Primitive.u32, type_info.primitive);
 }
 
 test "resolve bool literal" {
     const source = "const x = true;";
 
-    var tree = try Ast.parse(std.testing.allocator, source, .{});
-    defer tree.deinit(std.testing.allocator);
+    var tree = try Ast.parse(testing.allocator, source, .{});
+    defer tree.deinit(testing.allocator);
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const root_decls = tree.rootDecls();
     const type_info = resolver.typeOf(path, root_decls[0]);
-    try std.testing.expect(type_info == .primitive);
-    try std.testing.expectEqual(TypeInfo.Primitive.bool, type_info.primitive);
+    try testing.expect(type_info == .primitive);
+    try testing.expectEqual(TypeInfo.Primitive.bool, type_info.primitive);
 }
 
 test "resolve import std" {
     const source = "const std = @import(\"std\");";
 
-    var tree = try Ast.parse(std.testing.allocator, source, .{});
-    defer tree.deinit(std.testing.allocator);
+    var tree = try Ast.parse(testing.allocator, source, .{});
+    defer tree.deinit(testing.allocator);
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const root_decls = tree.rootDecls();
     const type_info = resolver.typeOf(path, root_decls[0]);
-    try std.testing.expect(type_info == .std_type);
+    try testing.expect(type_info == .std_type);
 }
 
 test "resolve function returns type" {
     const source = "fn MyType() type { return struct {}; }";
 
-    var tree = try Ast.parse(std.testing.allocator, source, .{});
-    defer tree.deinit(std.testing.allocator);
+    var tree = try Ast.parse(testing.allocator, source, .{});
+    defer tree.deinit(testing.allocator);
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const root_decls = tree.rootDecls();
     const type_info = resolver.typeOf(path, root_decls[0]);
-    try std.testing.expect(type_info == .type_type);
+    try testing.expect(type_info == .type_type);
 }
 
 test "resolve builtin type constructors" {
@@ -1455,24 +1469,24 @@ test "resolve builtin type constructors" {
         "const T = @FieldType(struct { x: u32 }, \"x\");",
     };
     for (cases) |source| {
-        var tree = try Ast.parse(std.testing.allocator, source, .{});
-        defer tree.deinit(std.testing.allocator);
+        var tree = try Ast.parse(testing.allocator, source, .{});
+        defer tree.deinit(testing.allocator);
 
-        var tmp_dir = std.testing.tmpDir(.{});
+        var tmp_dir = testing.tmpDir(.{});
         defer tmp_dir.cleanup();
 
-        try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-        const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-        defer std.testing.allocator.free(path);
+        try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+        const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+        defer testing.allocator.free(path);
 
-        var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+        var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
         defer graph.deinit();
 
-        var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+        var resolver: TypeResolver = .init(testing.allocator, &graph);
         defer resolver.deinit();
 
         const type_info = resolver.typeOf(path, tree.rootDecls()[0]);
-        try std.testing.expect(type_info == .type_type);
+        try testing.expect(type_info == .type_type);
     }
 }
 
@@ -1481,74 +1495,74 @@ test "resolve @typeInfo as value, not type" {
     // suppressed Z006 for PascalCase bindings like `const Info = ...`.
     const source = "const Info = @typeInfo(u8);";
 
-    var tree = try Ast.parse(std.testing.allocator, source, .{});
-    defer tree.deinit(std.testing.allocator);
+    var tree = try Ast.parse(testing.allocator, source, .{});
+    defer tree.deinit(testing.allocator);
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const type_info = resolver.typeOf(path, tree.rootDecls()[0]);
-    try std.testing.expect(type_info != .type_type);
+    try testing.expect(type_info != .type_type);
 }
 
 test "resolve number literal int" {
     const source = "const x = 42;";
 
-    var tree = try Ast.parse(std.testing.allocator, source, .{});
-    defer tree.deinit(std.testing.allocator);
+    var tree = try Ast.parse(testing.allocator, source, .{});
+    defer tree.deinit(testing.allocator);
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const root_decls = tree.rootDecls();
     const type_info = resolver.typeOf(path, root_decls[0]);
-    try std.testing.expect(type_info == .primitive);
-    try std.testing.expectEqual(TypeInfo.Primitive.comptime_int, type_info.primitive);
+    try testing.expect(type_info == .primitive);
+    try testing.expectEqual(TypeInfo.Primitive.comptime_int, type_info.primitive);
 }
 
 test "resolve number literal float" {
     const source = "const x = 3.14;";
 
-    var tree = try Ast.parse(std.testing.allocator, source, .{});
-    defer tree.deinit(std.testing.allocator);
+    var tree = try Ast.parse(testing.allocator, source, .{});
+    defer tree.deinit(testing.allocator);
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const root_decls = tree.rootDecls();
     const type_info = resolver.typeOf(path, root_decls[0]);
-    try std.testing.expect(type_info == .primitive);
-    try std.testing.expectEqual(TypeInfo.Primitive.comptime_float, type_info.primitive);
+    try testing.expect(type_info == .primitive);
+    try testing.expectEqual(TypeInfo.Primitive.comptime_float, type_info.primitive);
 }
 
 test "resolve field access on std" {
@@ -1557,28 +1571,28 @@ test "resolve field access on std" {
         \\const fs = std.fs;
     ;
 
-    var tree = try Ast.parse(std.testing.allocator, source, .{});
-    defer tree.deinit(std.testing.allocator);
+    var tree = try Ast.parse(testing.allocator, source, .{});
+    defer tree.deinit(testing.allocator);
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const root_decls = tree.rootDecls();
-    try std.testing.expect(root_decls.len >= 2);
+    try testing.expect(root_decls.len >= 2);
 
     const type_info = resolver.typeOf(path, root_decls[1]);
-    try std.testing.expect(type_info == .std_type);
-    try std.testing.expectEqualStrings("fs", type_info.std_type.path);
+    try testing.expect(type_info == .std_type);
+    try testing.expectEqualStrings("fs", type_info.std_type.path);
 }
 
 test "resolve nested field access std.fs.File" {
@@ -1587,28 +1601,28 @@ test "resolve nested field access std.fs.File" {
         \\const File = std.fs.File;
     ;
 
-    var tree = try Ast.parse(std.testing.allocator, source, .{});
-    defer tree.deinit(std.testing.allocator);
+    var tree = try Ast.parse(testing.allocator, source, .{});
+    defer tree.deinit(testing.allocator);
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const root_decls = tree.rootDecls();
-    try std.testing.expect(root_decls.len >= 2);
+    try testing.expect(root_decls.len >= 2);
 
     const type_info = resolver.typeOf(path, root_decls[1]);
-    try std.testing.expect(type_info == .std_type);
-    try std.testing.expectEqualStrings("fs.File", type_info.std_type.path);
+    try testing.expect(type_info == .std_type);
+    try testing.expectEqualStrings("fs.File", type_info.std_type.path);
 }
 
 test "resolve field access on aliased std import" {
@@ -1617,28 +1631,28 @@ test "resolve field access on aliased std import" {
         \\const fs = stdlib.fs;
     ;
 
-    var tree = try Ast.parse(std.testing.allocator, source, .{});
-    defer tree.deinit(std.testing.allocator);
+    var tree = try Ast.parse(testing.allocator, source, .{});
+    defer tree.deinit(testing.allocator);
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const root_decls = tree.rootDecls();
-    try std.testing.expect(root_decls.len >= 2);
+    try testing.expect(root_decls.len >= 2);
 
     const type_info = resolver.typeOf(path, root_decls[1]);
-    try std.testing.expect(type_info == .std_type);
-    try std.testing.expectEqualStrings("fs", type_info.std_type.path);
+    try testing.expect(type_info == .std_type);
+    try testing.expectEqualStrings("fs", type_info.std_type.path);
 }
 
 test "resolve nested field access on aliased std import" {
@@ -1647,76 +1661,76 @@ test "resolve nested field access on aliased std import" {
         \\const File = stdlib.fs.File;
     ;
 
-    var tree = try Ast.parse(std.testing.allocator, source, .{});
-    defer tree.deinit(std.testing.allocator);
+    var tree = try Ast.parse(testing.allocator, source, .{});
+    defer tree.deinit(testing.allocator);
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const root_decls = tree.rootDecls();
-    try std.testing.expect(root_decls.len >= 2);
+    try testing.expect(root_decls.len >= 2);
 
     const type_info = resolver.typeOf(path, root_decls[1]);
-    try std.testing.expect(type_info == .std_type);
-    try std.testing.expectEqualStrings("fs.File", type_info.std_type.path);
+    try testing.expect(type_info == .std_type);
+    try testing.expectEqualStrings("fs.File", type_info.std_type.path);
 }
 
 test "resolve string literal" {
     const source = "const s = \"hello\";";
 
-    var tree = try Ast.parse(std.testing.allocator, source, .{});
-    defer tree.deinit(std.testing.allocator);
+    var tree = try Ast.parse(testing.allocator, source, .{});
+    defer tree.deinit(testing.allocator);
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const root_decls = tree.rootDecls();
     const type_info = resolver.typeOf(path, root_decls[0]);
-    try std.testing.expect(type_info == .slice);
+    try testing.expect(type_info == .slice);
 }
 
 test "resolve function declaration" {
     const source = "fn foo() void {}";
 
-    var tree = try Ast.parse(std.testing.allocator, source, .{});
-    defer tree.deinit(std.testing.allocator);
+    var tree = try Ast.parse(testing.allocator, source, .{});
+    defer tree.deinit(testing.allocator);
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const root_decls = tree.rootDecls();
     const type_info = resolver.typeOf(path, root_decls[0]);
-    try std.testing.expect(type_info == .function);
+    try testing.expect(type_info == .function);
 }
 
 test "find method in user type" {
@@ -1729,24 +1743,24 @@ test "find method in user type" {
         \\};
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const user_type: TypeInfo = .{ .user_type = .{ .module_path = path, .name = "MyType" } };
     const method_def = resolver.findMethodDef(user_type, "getValue");
 
-    try std.testing.expect(method_def != null);
-    try std.testing.expectEqual(@as(u32, 2), method_def.?.line);
+    try testing.expect(method_def != null);
+    try testing.expectEqual(@as(u32, 2), method_def.?.line);
 }
 
 test "find method not found returns null" {
@@ -1756,44 +1770,44 @@ test "find method not found returns null" {
         \\};
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const user_type: TypeInfo = .{ .user_type = .{ .module_path = path, .name = "MyType" } };
     const method_def = resolver.findMethodDef(user_type, "nonexistent");
 
-    try std.testing.expect(method_def == null);
+    try testing.expect(method_def == null);
 }
 
 test "find method in std_type without zig_lib_path returns null" {
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = "const x = 1;" });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = "const x = 1;" });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
     // No zig_lib_path, so stdlib can't be resolved
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const std_type: TypeInfo = .{ .std_type = .{ .path = "fs.File" } };
     const method_def = resolver.findMethodDef(std_type, "read");
 
-    try std.testing.expect(method_def == null);
+    try testing.expect(method_def == null);
 }
 
 test "resolve function call return type" {
@@ -1804,29 +1818,29 @@ test "resolve function call return type" {
         \\const x = getCount();
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const root_decls = graph.getModule(path).?.tree.rootDecls();
     const type_info = resolver.typeOf(path, root_decls[1]);
-    try std.testing.expect(type_info == .primitive);
-    try std.testing.expectEqual(TypeInfo.Primitive.u32, type_info.primitive);
+    try testing.expect(type_info == .primitive);
+    try testing.expectEqual(TypeInfo.Primitive.u32, type_info.primitive);
 }
 
 test "resolve a named import from another package" {
-    const allocator = std.testing.allocator;
-    const io = std.testing.io;
-    var tmp_dir = std.testing.tmpDir(.{});
+    const allocator = testing.allocator;
+    const io = testing.io;
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
     try tmp_dir.dir.createDirPath(io, "consumer");
@@ -1845,18 +1859,18 @@ test "resolve a named import from another package" {
     defer allocator.free(imported);
 
     const imports: []const ModuleGraph.NamedImport = &.{
-        .{ .source_dir = std.Io.Dir.path.dirname(importer).?, .name = "dependency", .root = imported },
+        .{ .source_dir = Io.Dir.path.dirname(importer).?, .name = "dependency", .root = imported },
     };
     var graph = try ModuleGraph.initWithNamedImports(allocator, io, importer, null, imports);
     defer graph.deinit();
-    try std.testing.expectEqual(2, graph.moduleCount());
+    try testing.expectEqual(2, graph.moduleCount());
     var resolver: TypeResolver = .init(allocator, &graph);
     defer resolver.deinit();
     const declarations = graph.getModule(importer).?.tree.rootDecls();
     const resolved = resolver.typeOf(importer, declarations[1]);
-    try std.testing.expect(resolved == .primitive);
-    try std.testing.expectEqual(TypeInfo.Primitive.bool, resolved.primitive);
-    try std.testing.expectEqual(null, graph.findNamedImport("dependency", imported));
+    try testing.expect(resolved == .primitive);
+    try testing.expectEqual(TypeInfo.Primitive.bool, resolved.primitive);
+    try testing.expectEqual(null, graph.findNamedImport("dependency", imported));
 }
 
 test "resolve function call returning bool" {
@@ -1867,23 +1881,23 @@ test "resolve function call returning bool" {
         \\const x = isValid();
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const root_decls = graph.getModule(path).?.tree.rootDecls();
     const type_info = resolver.typeOf(path, root_decls[1]);
-    try std.testing.expect(type_info == .primitive);
-    try std.testing.expectEqual(TypeInfo.Primitive.bool, type_info.primitive);
+    try testing.expect(type_info == .primitive);
+    try testing.expectEqual(TypeInfo.Primitive.bool, type_info.primitive);
 }
 
 test "resolve method call return type" {
@@ -1898,23 +1912,23 @@ test "resolve method call return type" {
         \\const x = obj.getValue();
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const root_decls = graph.getModule(path).?.tree.rootDecls();
     const type_info = resolver.typeOf(path, root_decls[2]);
-    try std.testing.expect(type_info == .primitive);
-    try std.testing.expectEqual(TypeInfo.Primitive.u32, type_info.primitive);
+    try testing.expect(type_info == .primitive);
+    try testing.expectEqual(TypeInfo.Primitive.u32, type_info.primitive);
 }
 
 test "resolve type-returning function call" {
@@ -1925,22 +1939,22 @@ test "resolve type-returning function call" {
         \\const T = MyType();
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const root_decls = graph.getModule(path).?.tree.rootDecls();
     const type_info = resolver.typeOf(path, root_decls[1]);
-    try std.testing.expect(type_info == .type_type);
+    try testing.expect(type_info == .type_type);
 }
 
 test "resolve unknown function call" {
@@ -1948,42 +1962,42 @@ test "resolve unknown function call" {
         \\const x = unknownFn();
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const root_decls = graph.getModule(path).?.tree.rootDecls();
     const type_info = resolver.typeOf(path, root_decls[0]);
-    try std.testing.expect(type_info == .unknown);
+    try testing.expect(type_info == .unknown);
 }
 
 test "isTypeRef: struct declaration" {
     const source = "const Foo = struct { value: u32 };";
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const root_decls = graph.getModule(path).?.tree.rootDecls();
-    try std.testing.expect(resolver.isTypeRef(path, root_decls[0]));
+    try testing.expect(resolver.isTypeRef(path, root_decls[0]));
 }
 
 test "isTypeRef: instance with type annotation" {
@@ -1992,82 +2006,82 @@ test "isTypeRef: instance with type annotation" {
         \\const obj: Foo = .{};
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const root_decls = graph.getModule(path).?.tree.rootDecls();
-    try std.testing.expect(resolver.isTypeRef(path, root_decls[0]));
-    try std.testing.expect(!resolver.isTypeRef(path, root_decls[1]));
+    try testing.expect(resolver.isTypeRef(path, root_decls[0]));
+    try testing.expect(!resolver.isTypeRef(path, root_decls[1]));
 }
 
 test "isTypeRef: primitive typed variable" {
     const source = "const x: u32 = 5;";
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const root_decls = graph.getModule(path).?.tree.rootDecls();
-    try std.testing.expect(!resolver.isTypeRef(path, root_decls[0]));
+    try testing.expect(!resolver.isTypeRef(path, root_decls[0]));
 }
 
 test "isTypeRef: explicit type annotation" {
     const source = "const T: type = u32;";
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const root_decls = graph.getModule(path).?.tree.rootDecls();
-    try std.testing.expect(resolver.isTypeRef(path, root_decls[0]));
+    try testing.expect(resolver.isTypeRef(path, root_decls[0]));
 }
 
 test "isTypeRef: enum declaration" {
     const source = "const E = enum { a, b, c };";
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const root_decls = graph.getModule(path).?.tree.rootDecls();
-    try std.testing.expect(resolver.isTypeRef(path, root_decls[0]));
+    try testing.expect(resolver.isTypeRef(path, root_decls[0]));
 }
 
 test "isTypeRef: function call returning type" {
@@ -2078,21 +2092,21 @@ test "isTypeRef: function call returning type" {
         \\const T = MyType();
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const root_decls = graph.getModule(path).?.tree.rootDecls();
-    try std.testing.expect(resolver.isTypeRef(path, root_decls[1]));
+    try testing.expect(resolver.isTypeRef(path, root_decls[1]));
 }
 
 test "isTypeRef: function call returning value" {
@@ -2103,21 +2117,21 @@ test "isTypeRef: function call returning value" {
         \\const x = getValue();
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const root_decls = graph.getModule(path).?.tree.rootDecls();
-    try std.testing.expect(!resolver.isTypeRef(path, root_decls[1]));
+    try testing.expect(!resolver.isTypeRef(path, root_decls[1]));
 }
 
 test "isTypeRef: identifier resolving to struct" {
@@ -2126,24 +2140,24 @@ test "isTypeRef: identifier resolving to struct" {
         \\const Bar = Foo;
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const mod = graph.getModule(path).?;
     const root_decls = mod.tree.rootDecls();
     const var_decl = mod.tree.fullVarDecl(root_decls[1]).?;
     const init_node = var_decl.ast.init_node.unwrap().?;
-    try std.testing.expect(resolver.isTypeRef(path, init_node));
+    try testing.expect(resolver.isTypeRef(path, init_node));
 }
 
 test "isTypeRef: identifier resolving to instance" {
@@ -2152,24 +2166,24 @@ test "isTypeRef: identifier resolving to instance" {
         \\const y = x;
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const mod = graph.getModule(path).?;
     const root_decls = mod.tree.rootDecls();
     const var_decl = mod.tree.fullVarDecl(root_decls[1]).?;
     const init_node = var_decl.ast.init_node.unwrap().?;
-    try std.testing.expect(!resolver.isTypeRef(path, init_node));
+    try testing.expect(!resolver.isTypeRef(path, init_node));
 }
 
 test "findFnInCurrentModule: type function" {
@@ -2180,21 +2194,21 @@ test "findFnInCurrentModule: type function" {
         \\}
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const method_def = resolver.findFnInCurrentModule(path, "OldList");
-    try std.testing.expect(method_def != null);
+    try testing.expect(method_def != null);
 }
 
 test "findFnInCurrentModule: direct function" {
@@ -2203,21 +2217,21 @@ test "findFnInCurrentModule: direct function" {
         \\pub fn oldFunc() void {}
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const method_def = resolver.findFnInCurrentModule(path, "oldFunc");
-    try std.testing.expect(method_def != null);
+    try testing.expect(method_def != null);
 }
 
 test "findFnInCurrentModule: const alias to function" {
@@ -2227,26 +2241,26 @@ test "findFnInCurrentModule: const alias to function" {
         \\pub const aliasFunc = oldFunc;
     ;
 
-    var tmp_dir = std.testing.tmpDir(.{});
+    var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    try tmp_dir.dir.writeFile(std.testing.io, .{ .sub_path = "test.zig", .data = source });
-    const path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, "test.zig", std.testing.allocator);
-    defer std.testing.allocator.free(path);
+    try tmp_dir.dir.writeFile(testing.io, .{ .sub_path = "test.zig", .data = source });
+    const path = try tmp_dir.dir.realPathFileAlloc(testing.io, "test.zig", testing.allocator);
+    defer testing.allocator.free(path);
 
-    var graph = try ModuleGraph.init(std.testing.allocator, std.testing.io, path, null);
+    var graph = try ModuleGraph.init(testing.allocator, testing.io, path, null);
     defer graph.deinit();
 
-    var resolver: TypeResolver = .init(std.testing.allocator, &graph);
+    var resolver: TypeResolver = .init(testing.allocator, &graph);
     defer resolver.deinit();
 
     const method_def = resolver.findFnInCurrentModule(path, "aliasFunc");
-    try std.testing.expect(method_def != null);
+    try testing.expect(method_def != null);
     // Should resolve to oldFunc's node, not the alias
     const mod = graph.getModule(path).?;
     const doc_comments = @import("doc_comments.zig");
-    const doc = doc_comments.getDocComment(std.testing.allocator, &mod.tree, method_def.?.node);
-    defer if (doc) |d| std.testing.allocator.free(d);
-    try std.testing.expect(doc != null);
-    try std.testing.expect(std.mem.find(u8, doc.?, "Deprecated") != null);
+    const doc = doc_comments.getDocComment(testing.allocator, &mod.tree, method_def.?.node);
+    defer if (doc) |d| testing.allocator.free(d);
+    try testing.expect(doc != null);
+    try testing.expect(std.mem.find(u8, doc.?, "Deprecated") != null);
 }

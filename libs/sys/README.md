@@ -1,5 +1,7 @@
 # sys
 
+Daemon signal names use the host signal numbers. Capture excludes KILL, STOP and CHLD.
+
 The Unix and Linux system interfaces XSH calls, grouped by XSH's module files.
 The library contains no interpreter, `Value` type or runtime; callers own
 allocation, descriptors and deadlines. `zoptia/zoptia0netlink` at

@@ -133,6 +133,8 @@ pub const Watch = struct {
     /// Absolute, on the `.awake` clock.
     deadline: ?Io.Clock.Timestamp = null,
     cancel: ?*const std.atomic.Value(bool) = null,
+    /// Polls a host's shutdown state while SQLite runs on this connection.
+    cancel_requested: ?*const fn () bool = null,
     /// Why the watch interrupted, if it did.
     fired: ?Reason = null,
 
@@ -262,10 +264,12 @@ pub const Connection = struct {
 
     fn onProgress(context: ?*anyopaque) callconv(.c) c_int {
         const watch: *Watch = @ptrCast(@alignCast(context.?));
-        if (watch.cancel) |flag| if (flag.load(.acquire)) {
+        const flag_set = if (watch.cancel) |flag| flag.load(.acquire) else false;
+        const requested = if (watch.cancel_requested) |check| check() else false;
+        if (flag_set or requested) {
             watch.fired = .canceled;
             return 1;
-        };
+        }
         if (watch.deadline) |deadline| {
             if (Io.Clock.Timestamp.now(watch.io, deadline.clock).raw.nanoseconds >= deadline.raw.nanoseconds) {
                 watch.fired = .deadline;

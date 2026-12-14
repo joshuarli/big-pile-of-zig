@@ -1,20 +1,25 @@
-//! Native primitive tests. Examples and conformance own the handshake evidence.
+//! Native tests. The client engine and both handshake scenario suites are
+//! included so their tests run on the default backend too (#249); loader and
+//! interop tests that assert libcrypto-only behaviour skip themselves with a
+//! stated reason.
 test {
     _ = @import("aead.zig");
     _ = @import("certificate.zig");
+    _ = @import("ClientHandshake.zig");
     _ = @import("capabilities.zig");
-    _ = @import("crypto/backend.zig");
-    _ = @import("crypto/backend_native.zig");
-    _ = @import("crypto/backend_primitive_tests.zig");
+    _ = @import("ec_kex.zig");
     _ = @import("hkdf.zig");
     _ = @import("hmac.zig");
     _ = @import("hybrid_kex.zig");
+    _ = @import("kem_kex.zig");
     _ = @import("mlkem.zig");
-    _ = @import("p256.zig");
-    _ = @import("p384.zig");
-    _ = @import("rsa_wycheproof.zig");
-    _ = @import("tls12/root.zig");
+    _ = @import("RecordBuffer.zig");
+    _ = @import("test/handshake_client_scenarios.zig");
+    _ = @import("test/handshake_server_scenarios.zig");
+    _ = @import("test/rsa_wycheproof.zig");
+    _ = @import("test/mldsa_wycheproof.zig");
     _ = @import("x25519.zig");
+    _ = @import("tls12/root.zig");
     _ = @import("tls12/interop_test.zig");
     _ = @import("tls12/policy_test.zig");
     _ = @import("rustls_interop_test.zig");

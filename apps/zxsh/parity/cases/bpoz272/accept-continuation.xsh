@@ -1,0 +1,2 @@
+run --accept=\
+true

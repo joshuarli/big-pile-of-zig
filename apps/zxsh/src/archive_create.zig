@@ -50,15 +50,9 @@ pub const Kind = enum {
             .options => "Options",
         };
     }
-
-    pub fn label(kind: Kind) []const u8 {
-        return switch (kind) {
-            inline else => |tag| "ArchiveError." ++ comptime tag.name(),
-        };
-    }
 };
 
-pub const Failure = struct { kind: Kind, message: []const u8 };
+pub const Failure = struct { kind: Kind, message: []const u8, errno: ?posix.E = null };
 
 pub const Request = struct {
     /// Absolute host paths.
@@ -378,7 +372,7 @@ const Walk = struct {
     }
 
     fn errnoFailure(w: *Walk, kind: Kind, code: posix.E) Allocator.Error!Failure {
-        return .{ .kind = kind, .message = try osMessage(w.arena, code) };
+        return .{ .kind = kind, .message = try osMessage(w.arena, code), .errno = code };
     }
 
     fn errnoOutcome(w: *Walk, kind: Kind, code: posix.E) Allocator.Error!Outcome {
@@ -417,7 +411,7 @@ const Walk = struct {
         const leaf = try w.arena.dupeSentinel(u8, parts[parts.len - 1], 0);
         if (parts.len == 1) return .{ .dir = w.source, .owned = false, .leaf = leaf };
         const parent = try std.mem.join(w.arena, "/", parts[0 .. parts.len - 1]);
-        return switch (rootfs.confine.openObservation(w.source, parent, .directory)) {
+        return switch (rootfs.confine.openObservation(w.source, parent, .directory_no_symlinks)) {
             .fd => |fd| .{ .dir = fd, .owned = true, .leaf = leaf },
             .errno => |code| w.reportErrno(.io, code),
             .invalid_path => w.reportErrno(.io, .INVAL),

@@ -63,5 +63,9 @@ gate scratch`, which passed in the `abfcce22` run. Use umask `022` and include `
 and run `target/aarch64-apple-darwin/verification/xsht test --events-jsonl EVENTS`
 from the checkout root. The `389b6ab57` run used a user-owned `TMPDIR`
 outside the XSH checkout, `/bin/sh`, Python 3.15 and Homebrew OpenSSL 3.
-Run `scripts/zxsh-inventory.py --xsht XSHT --macos-events EVENTS` from the
-BPOZ checkout to regenerate `macos-arm64.json` and `../inventory/tests.tsv`.
+The historical `macos-arm64.json` and `../inventory/tests.tsv` are retained
+at their recorded pin. For a new pin, run
+`scripts/zxsh-inventory.py --xsht XSHT --macos-events EVENTS` on native
+Darwin arm64. On native Linux x86-64 use the owned static musl reference
+and `--linux-events EVENTS`. Each writes separate outcomes and a reference
+receipt under `../inventory/PLATFORM/REVISION/`.
