@@ -245,6 +245,27 @@ test "utils cache requires a concrete callback even through a collection" {
     }
 }
 
+test "list match reachability counts only unguarded length coverage" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const result = try zxsh.prepare(state.allocator(), "list-match.xsh",
+        \\pure select(values: List[Int]) -> Int {
+        \\  match values {
+        \\    [..] if false => 1
+        \\    [] => 2
+        \\    [_, ..] => 3
+        \\    else => 4
+        \\  }
+        \\}
+    , .check);
+    try testing.expect(result == .rejected);
+    try testing.expectEqual(@as(usize, 1), result.rejected.diagnostics.len);
+    const diagnostic = result.rejected.diagnostics[0];
+    try testing.expectEqualStrings("check.unreachable-match-arm", diagnostic.code);
+    try testing.expectEqual(.warn, diagnostic.severity);
+    try testing.expect(std.mem.startsWith(u8, result.rejected.source.slice(diagnostic.span), "else"));
+}
+
 test "one grouping pair separates two structured pipelines" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
