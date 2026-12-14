@@ -18533,8 +18533,9 @@ const Machine = struct {
                     const predicate = blk: {
                         const host = try self.scopedPath(path);
                         defer host.deinit(self.heap);
-                        const stat = std.Io.Dir.cwd().statFile(self.host.io, host.bytes, .{ .follow_symlinks = false }) catch |err| {
-                            if (inst.op == .path_exists and err == error.FileNotFound) break :blk false;
+                        const exists = inst.op == .path_exists;
+                        const stat = std.Io.Dir.cwd().statFile(self.host.io, host.bytes, .{ .follow_symlinks = exists }) catch |err| {
+                            if (exists and (err == error.FileNotFound or err == error.SymLinkLoop)) break :blk false;
                             const kind = if (inst.op == .path_exists) "fs-exists" else "fs-metadata";
                             var scratch = std.heap.ArenaAllocator.init(self.heap);
                             defer scratch.deinit();
