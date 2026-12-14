@@ -92,6 +92,10 @@ from typing import Literal, NoReturn
 if sys.version_info < (3, 11):
     sys.exit(f'zxsh-parity: needs Python 3.11 or later; {sys.executable} is {platform.python_version()}')
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from zxsh_native import LINUX, LINUX_TRIPLE, NativeScope, host_platform, reference_worktree, require_musl
+
 ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / 'apps' / 'zxsh'
 PINS = APP / 'compat' / 'pins.json'
@@ -364,11 +368,9 @@ CORE_DIR = re.compile(r'^\{(?:[A-Za-z_]\w*\.)*ctx\.core_dir(\.parent\(\))?\}/')
 TEST_BENCH = 'dev/tests/test-bench.xsh'
 REPOSITORY_CONTRACTS = 'dev/tests/test-repository-contracts.xsh'
 REPOSITORY_CONTRACT_FIXTURES = frozenset({
-    'dev/checks/check_ignored_options.py', 'dev/checks/ignored-options-baseline.json',
-    'dev/checks/check_kernel_reads.py', 'dev/checks/kernel-reads-baseline.json',
-    'dev/checks/check_exclusions.py', 'dev/checks/check_inventory.py',
+    'dev/checks/ignored-options-baseline.json', 'dev/checks/kernel-reads-baseline.json',
     'dev/checks/upstream.lock.json', 'dev/checks/surface.json', 'dev/checks/inventory.json',
-    'core/aliases.json', 'core/tests/origins/check_origins.py',
+    'core/aliases.json',
     'core/tests/origins/exclusions.json', 'core/tests/origins/freeze.json', 'core/tests/origins/exceptions.json',
 })
 
@@ -495,7 +497,8 @@ class TargetTree:
                           (path.endswith('.xsh') and (posixpath.dirname(path) == 'core' or
                                                       path.startswith(('core/tests/', 'tests/xsh/')))))
         if entry == TEST_BENCH:
-            for path in ('dev/performance/bench.py', 'dev/performance/qualified_bench.py', 'dev/images.lock'):
+            staged.update(self.closure('dev/main.xsh'))
+            for path in ('dev/main.xsh', 'dev/images.lock', 'Cargo.toml', 'rust-toolchain.toml', 'xsht-config.ini'):
                 staged[path] = self.staged(path)
         return staged
 
@@ -941,6 +944,7 @@ def observe(binary: Path, case: Case, operand: str, files: dict[str, Staged], wo
     for name, tool in (tools or {}).items():
         (wires / name).symlink_to(tool)
     env = {
+        'XSH_PREPARED_CACHE': 'off',
         **case.env,
         'PATH': f'{wires}:{SYSTEM_PATH}',
         'HOME': str(workdir),
@@ -1695,9 +1699,9 @@ def native_tools(tool: Path, directory: Path) -> dict[str, Path]:
     return tools
 
 
-def recorded_outcomes() -> dict[str, dict[str, str]]:
+def recorded_outcomes(tests: Path) -> dict[str, dict[str, str]]:
     recorded: dict[str, dict[str, str]] = {}
-    for line in TESTS.read_text(encoding='utf-8').splitlines()[1:]:
+    for line in tests.read_text(encoding='utf-8').splitlines()[1:]:
         case_id, outcome = line.split('\t', 1)
         path, _, _ = case_id.partition('::')
         recorded.setdefault(path, {})[case_id] = outcome.split(':', 1)[0]
@@ -1705,12 +1709,12 @@ def recorded_outcomes() -> dict[str, dict[str, str]]:
 
 
 def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[str], update: bool,
-           milestone: str | None, drop: frozenset[str] = frozenset()) -> int:
+           milestone: str | None, scope: NativeScope, tests: Path, drop: frozenset[str] = frozenset()) -> int:
     """Runs every native test file of the inventory through `zxsht test`
     and compares each test id's outcome with the outcome the reference
-    recorded on macOS (tests.tsv). A file zxsh refuses as unsupported counts
+    recorded on this target. A file zxsh refuses as unsupported counts
     its tests as unsupported; any other disagreement fails the run."""
-    recorded = recorded_outcomes()
+    recorded = recorded_outcomes(tests)
     paths = sorted(p for p in recorded if not only or any(p.startswith(prefix) for prefix in only))
     # A refused file counts every test; a test failing on a refused nested
     # script counts once.
@@ -1769,7 +1773,7 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
                 print(f'zxsh-parity: {path}: slow in the reference ({run.reference.wall_seconds:.2f}s); '
                       f'candidate {observation.wall_seconds:.2f}s, scaled limit {run.scaled_timeout:.2f}s')
         discard(base)
-    print(f'zxsh-parity: native tests at {target}, against recorded macOS outcomes: {counts["tests"]} tests in '
+    print(f'zxsh-parity: native tests at {target}, against recorded {scope.platform} outcomes: {counts["tests"]} tests in '
           f'{counts["files"]} files: {counts["passed"]} passed as recorded, {counts["skipped"]} skipped as recorded, '
           f'{counts["unsupported"]} unsupported, {counts["differ"]} differ, {counts["rejected"]} '
           f'in rejected files, {counts["missing"]} missing, {counts["extra"]} extra, {counts["spurious"]} spurious')
@@ -1779,7 +1783,8 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
     slow_paths = ' (' + ', '.join(slow_files) + ')' if slow_files else ''
     print(f'zxsh-parity: native files slow in the reference: {len(slow_files)}{slow_paths}')
     disagreed = bool(counts['differ'] or counts['rejected'] or counts['missing'] or counts['extra'] or counts['spurious'])
-    ratchet = passing_ratchet(as_recorded, paths, only, update and not disagreed, drop=drop)
+    ratchet = passing_ratchet(as_recorded, paths, only, update and not disagreed,
+                              scope.path('progress', 'passing.txt'), drop, scope.platform)
     closing = closing_report(recorded, as_recorded, milestone)
     witnessed = milestone is None or witness_report(tool, target, run_dir, receipt, milestone, recorded)
     counts['ratchet'] = ratchet
@@ -1808,7 +1813,7 @@ def read_witnesses(path: Path, recorded: dict[str, dict[str, str]]) -> list[Witn
         if not separator or not file or not name:
             die(f'{path.relative_to(ROOT)}: {case_id} is not FILE::NAME')
         if case_id not in recorded.get(file, {}):
-            die(f'{path.relative_to(ROOT)}: {case_id} has no recorded outcome in {TESTS.relative_to(ROOT)}')
+            die(f'{path.relative_to(ROOT)}: {case_id} has no recorded outcome for this target')
         reserved = [n for n in fixture if n in RESERVED_ENV]
         if reserved:
             die(f'{path.relative_to(ROOT)}: {case_id} may not pass through {", ".join(reserved)}')
@@ -1916,10 +1921,10 @@ def witness_report(tool: Path, target: str, run_dir: Path, receipt: Receipt, mil
     return matched == len(witnesses)
 
 
-def native_witnesses(tool: Path, target: str, run_dir: Path, receipt: Receipt, milestone: str) -> int:
+def native_witnesses(tool: Path, target: str, run_dir: Path, receipt: Receipt, milestone: str, tests: Path) -> int:
     if not (PROGRESS / f'{milestone}{WITNESS_SUFFIX}').exists():
         die(f'no witness ids for {milestone} in {PROGRESS.relative_to(ROOT)}')
-    witnessed = witness_report(tool, target, run_dir, receipt, milestone, recorded_outcomes())
+    witnessed = witness_report(tool, target, run_dir, receipt, milestone, recorded_outcomes(tests))
     receipt.write({'witnesses': milestone, 'matched': witnessed})
     return 0 if witnessed else 1
 
@@ -1929,12 +1934,12 @@ def read_lines(path: Path) -> list[str]:
 
 
 def passing_ratchet(as_recorded: set[str], paths: list[str], only: list[str], update: bool,
-                    baseline_path: Path = PASSING, drop: frozenset[str] = frozenset()) -> str:
-    """Fails when a test id that matched its recorded macOS outcome in the
+                    baseline_path: Path = PASSING, drop: frozenset[str] = frozenset(), platform_name: str = 'macos-arm64') -> str:
+    """Fails when a test id that matched its recorded outcome in the
     committed baseline no longer does. --update-baseline records new ones,
     and is refused on a partial run or when the run lost any id not named
     by --drop. Each --drop id must be in the baseline and lost by this run."""
-    baseline = set(read_lines(baseline_path))
+    baseline = set(read_lines(baseline_path)) if baseline_path.exists() or not update else set()
     in_scope = {case_id for case_id in baseline if case_id.partition('::')[0] in set(paths)}
     lost = sorted(in_scope - as_recorded)
     gained = sorted(as_recorded - baseline)
@@ -1956,7 +1961,8 @@ def passing_ratchet(as_recorded: set[str], paths: list[str], only: list[str], up
         return 'held' if not gained else 'new'
     if only:
         die('--update-baseline needs a full native run, without --native-only')
-    baseline_path.write_text(f'# Native test ids that match their recorded macOS outcome. Written by\n'
+    baseline_path.parent.mkdir(parents=True, exist_ok=True)
+    baseline_path.write_text(f'# Native test ids that match their recorded {platform_name} outcome. Written by\n'
                        f'# `scripts/zxsh-parity.py --native ZXSHT --update-baseline`; never edit by hand.\n'
                        + ''.join(f'{case_id}\n' for case_id in sorted(as_recorded)), encoding='utf-8')
     print(f'zxsh-parity: ratchet: wrote {len(as_recorded)} ids to {baseline_path}')
@@ -2113,8 +2119,8 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path, reference_too
     return [], sorted(test_kinds), passed
 
 
-def native_paths() -> list[str]:
-    return sorted({line.split('\t', 1)[0].partition('::')[0] for line in TESTS.read_text(encoding='utf-8').splitlines()[1:]})
+def native_paths(tests: Path) -> list[str]:
+    return sorted(recorded_outcomes(tests))
 
 
 def frontier(tool: Path, target: str, run_dir: Path, update: bool, paths: list[str], baseline_path: Path = FRONTIER, allowed_clean_regressions: set[str] | None = None,
@@ -2130,7 +2136,7 @@ def frontier(tool: Path, target: str, run_dir: Path, update: bool, paths: list[s
     checks = {path: result[0] for path, result in results.items()}
     now = {path: sorted(set(result[0] + result[1])) for path, result in results.items()}
     before: dict[str, list[str]] = {}
-    for line in read_lines(baseline_path):
+    for line in read_lines(baseline_path) if baseline_path.exists() or not update else []:
         path, _, *kinds = line.split('\t')
         before[path] = kinds
     crashed = sorted(path for path, kinds in now.items() if any(k.startswith('CRASH') for k in kinds))
@@ -2169,6 +2175,7 @@ def frontier(tool: Path, target: str, run_dir: Path, update: bool, paths: list[s
             print(f'zxsh-parity: frontier: {path} checked clean in the baseline and now refuses {now[path]}')
         return 1
     if update:
+        baseline_path.parent.mkdir(parents=True, exist_ok=True)
         baseline_path.write_text('# Distinct constructs zxsh refuses per native test file: path, count, labels.\n'
                             '# Written by `scripts/zxsh-parity.py --frontier ZXSHT --update-baseline`; never edit by hand.\n'
                             + ''.join('\t'.join([path, str(len(kinds)), *kinds]) + '\n' for path, kinds in sorted(now.items())),
@@ -2224,6 +2231,13 @@ def sweep_paths(target: str) -> list[str]:
 def reference_binary(target: str, *, build_xsht: bool) -> Path:
     """Rust XSH built in a dedicated worktree at the compatibility target."""
     worktree = ROOT / '.work' / 'tmp' / 'xsh-oracle' / f'rev-{target}'
+    if platform.system() == 'Linux' and platform.machine() == 'x86_64':
+        xsht = worktree / 'target' / LINUX_TRIPLE / 'verification' / 'xsht'
+        try:
+            reference_worktree(xsht, NativeScope(APP / 'compat', LINUX, target))
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            die(f'provide the exact owned musl verification build: {error}')
+        return xsht.with_name('xsh')
     if not (worktree / '.git').exists():
         worktree.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(['git', '-C', str(XSH_REPO), 'worktree', 'add', '--detach', str(worktree), target], check=True,
@@ -2628,7 +2642,7 @@ def frontier_evidence_controls(directory: Path, target: str) -> tuple[int, int]:
     return 1, int(not ok)
 
 
-def fixture_controls(target: str, directory: Path) -> tuple[int, int]:
+def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int, int]:
     tree = TargetTree.at(target)
     cases = [
         ('showcase/tests/test-jq.xsh', 'showcase/jq.xsh'),
@@ -2645,28 +2659,27 @@ def fixture_controls(target: str, directory: Path) -> tuple[int, int]:
         failures += not ok
     workdir = directory / 'repository-contract-fixtures'
     stage(workdir, tree.native_files(REPOSITORY_CONTRACTS))
-    commands = [
-        ['dev/checks/check_ignored_options.py'],
-        ['dev/checks/check_kernel_reads.py'],
-        ['dev/checks/check_exclusions.py'],
-        ['dev/checks/check_inventory.py', '--check'],
-        ['core/tests/origins/check_origins.py', '--strict'],
-    ]
-    for command in commands:
-        result = subprocess.run([sys.executable, '-I', *command], cwd=workdir, capture_output=True,
-                                env={'PATH': SYSTEM_PATH}, timeout=DEFAULT_TIMEOUT)
+    commands = (
+        ('applets', 'ignored_options'), ('applets', 'kernel_reads'), ('exclusions', 'check'),
+        ('inventory', 'check'), ('origins', 'check'),
+    )
+    for module, function in commands:
+        probe = workdir / 'dev' / 'probe.xsh'
+        probe.write_text(f'use checks.{module}\nprint ({module}.{function}(p".")?)\n', encoding='utf-8')
+        result = subprocess.run([str(reference), str(probe)], cwd=workdir, capture_output=True,
+                                env={'PATH': SYSTEM_PATH, 'XSH_PREPARED_CACHE': 'off'}, timeout=DEFAULT_TIMEOUT)
         ok = result.returncode == 0
-        print(f'{"ok  " if ok else "FAIL"} control stage-{Path(command[0]).name}')
+        print(f'{"ok  " if ok else "FAIL"} control stage-{module}-{function}')
         if not ok:
             print(result.stderr.decode('utf-8', 'replace'))
         failures += not ok
     bench_dir = directory / 'bench-fixtures'
     stage(bench_dir, tree.native_files(TEST_BENCH))
-    result = subprocess.run([sys.executable, '-I', '-B', 'dev/performance/bench.py', '--tier', 'change',
+    result = subprocess.run([str(reference), 'dev/main.xsh', 'bench', '--tier', 'change',
                              '--area', 'startup', '--dry-run'], cwd=bench_dir, capture_output=True,
                             env={'PATH': SYSTEM_PATH}, timeout=DEFAULT_TIMEOUT)
     ok = result.returncode == 0 and b'excluded stdlib-cold: different area' in result.stdout
-    print(f'{"ok  " if ok else "FAIL"} control stage-bench.py')
+    print(f'{"ok  " if ok else "FAIL"} control stage-bench.xsh')
     if not ok:
         print(result.stderr.decode('utf-8', 'replace'))
     failures += not ok
@@ -2994,6 +3007,8 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
             failures += 1
     ratchets, ratchet_failures = ratchet_controls(target, run_dir / 'ratchets')
     failures += ratchet_failures
+    scopes, scope_failures = native_scope_controls(target, run_dir / 'native-scopes', reference)
+    failures += scope_failures
     captures, capture_failures = capture_controls(run_dir / 'capture-controls')
     failures += capture_failures
     watchdogs, watchdog_failures = native_watchdog_controls(run_dir / 'watchdog-controls')
@@ -3008,7 +3023,7 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     failures += witness_failures
     provenances, provenance_failures = provenance_controls(run_dir / 'provenance-controls', target)
     failures += provenance_failures
-    fixtures, fixture_failures = fixture_controls(target, run_dir)
+    fixtures, fixture_failures = fixture_controls(target, run_dir, reference)
     failures += fixture_failures
     trace_tools, trace_tool_failures = missing_trace_tool_controls(reference, target, run_dir / 'trace-tools', receipt, traced)
     failures += trace_tool_failures
@@ -3018,7 +3033,7 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     failures += removal_failures
     recorded_failures, recorded_failure_failures = recorded_failure_controls()
     failures += recorded_failure_failures
-    count = (len(table) + ratchets + captures + watchdogs + frontier_watchdogs + frontier_evidence + selections + witnesses + provenances
+    count = (len(table) + ratchets + scopes + captures + watchdogs + frontier_watchdogs + frontier_evidence + selections + witnesses + provenances
              + fixtures + trace_tools + fixture_tool_count + removals + recorded_failures)
     if native_tool is not None:
         preparations, preparation_failures = check_preparation_controls(reference, native_tool, run_dir / 'check-preparation')
@@ -3108,7 +3123,7 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
     checking clean, a file that gains a gap and a crashing check, and must
     refuse to record a loss."""
     directory.mkdir(parents=True)
-    paths = native_paths()[:2]
+    paths = native_paths(TESTS)[:2]
     first, second = paths
     one = 'echo "err[zxsh.unsupported]: \\`a\\` is not supported by zxsh yet" >&2; exit 2\n'
     two = 'echo "err[zxsh.unsupported]: \\`a\\` is not supported by zxsh yet" >&2\n' \
@@ -3224,6 +3239,51 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
     return len(table), failures
 
 
+def native_inputs(scope: NativeScope, reference: Path, tool: Path, update: bool) -> Path:
+    scope.require_host()
+    if update and scope.historical:
+        raise ValueError('the historical Darwin ratchets are read-only')
+    tests = scope.load_inventory()
+    if not scope.historical:
+        xsht = reference.with_name('xsht')
+        reference_worktree(xsht, scope)
+        record = json.loads(scope.path('inventory', 'reference.json').read_text(encoding='utf-8'))
+        for binary in (reference, xsht):
+            if record.get(f'{binary.name}_sha256') != digest(binary):
+                raise ValueError(f'{binary} does not match the recorded native reference')
+    if scope.platform == LINUX:
+        require_musl(tool)
+        require_musl(tool.with_name('zxsh'))
+    return tests
+
+
+def native_scope_controls(target: str, directory: Path, reference: Path) -> tuple[int, int]:
+    scope = NativeScope(directory, host_platform(), target)
+    receipt = scope.path('inventory', 'reference.json')
+    receipt.parent.mkdir(parents=True)
+    baseline = scope.path('progress', 'passing.txt')
+    baseline.parent.mkdir(parents=True)
+    baseline.write_text('unchanged\n', encoding='utf-8')
+    wrong_platform = 'macos-arm64' if scope.platform == LINUX else LINUX
+    controls = [
+        ('platform', {'platform': wrong_platform, 'revision': target}, 'expected '),
+        ('abi', {'platform': scope.platform.removesuffix('-musl') + '-gnu', 'revision': target}, 'expected '),
+        ('revision', {'platform': scope.platform, 'revision': '0' * 40}, 'expected '),
+    ]
+    failures = 0
+    for label, record, expected in controls:
+        receipt.write_text(json.dumps(record), encoding='utf-8')
+        try:
+            native_inputs(scope, reference, reference, True)
+        except ValueError as error:
+            ok = str(error).startswith(expected) and baseline.read_text(encoding='utf-8') == 'unchanged\n'
+        else:
+            ok = False
+        print(f'{"ok  " if ok else "FAIL"} control native-scope-{label}')
+        failures += not ok
+    return len(controls), failures
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--candidate', type=Path)
@@ -3272,6 +3332,13 @@ def main() -> int:
         die('--witnesses needs --native, without --milestone, --native-only, --update-baseline or --self-test')
     if options.candidate_from_build and options.candidate is None and options.native is None:
         die('--candidate-from-build needs --candidate or --native')
+    native_only = options.native is not None and not options.self_test
+    scope = None
+    if native_only or options.frontier is not None:
+        try:
+            scope = NativeScope(APP / 'compat', host_platform(), target)
+        except ValueError as error:
+            die(str(error))
     if options.frontier is not None:
         SCRATCH.mkdir(parents=True, exist_ok=True)
         run_dir = new_run_dir(options.run_root)
@@ -3282,12 +3349,17 @@ def main() -> int:
             provenance = None if options.reference_provenance is None else json.loads(options.reference_provenance.read_text(encoding='utf-8'))
             if options.reference is None:
                 provenance = {'revision': target, 'built': 'by this runner in .work/tmp/xsh-oracle, verification profile'}
-            receipt = Receipt('frontier', target, reference, provenance, options.frontier.resolve(), digest(TESTS), 'supplied')
-            return frontier(options.frontier.resolve(), target, run_dir, options.update_baseline, native_paths(), allowed_clean_regressions=set(options.allow_check_regression),
+            tool = options.frontier.resolve()
+            tests = native_inputs(scope, reference, tool, options.update_baseline)
+            receipt = Receipt('frontier', target, reference, provenance, tool, digest(tests), 'supplied')
+            receipt.data['native_platform'] = scope.platform
+            return frontier(tool, target, run_dir, options.update_baseline, native_paths(tests),
+                            scope.path('progress', 'frontier.tsv'), set(options.allow_check_regression),
                             reference_tool=reference_tool if reference_tool.is_file() else None, receipt=receipt)
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            die(f'frontier: {error}')
         finally:
             discard(run_dir)
-    native_only = options.native is not None and not options.self_test
     cases = [] if native_only else load_selection(options.selection)
     wanted = set(options.case)
     if wanted and not native_only:
@@ -3310,17 +3382,22 @@ def main() -> int:
         SCRATCH.mkdir(parents=True, exist_ok=True)
         if not (tool.parent / 'zxsh').is_file():
             die(f'{tool} runs nested scripts with the zxsh beside it, and {tool.parent} has none')
-        case_set = digest(TESTS) + (' restricted to ' + ','.join(options.native_only) if options.native_only else '')
+        try:
+            tests = native_inputs(scope, reference, tool, options.update_baseline)
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            die(f'native: {error}')
+        case_set = digest(tests) + (' restricted to ' + ','.join(options.native_only) if options.native_only else '')
         if options.witnesses is not None:
-            case_set = digest(TESTS) + f' witnesses of {options.witnesses}'
+            case_set = digest(tests) + f' witnesses of {options.witnesses}'
         receipt = Receipt('native', target, reference, provenance, tool, case_set,
                           'build' if options.candidate_from_build else 'supplied')
+        receipt.data['native_platform'] = scope.platform
         run_dir = new_run_dir(options.run_root)
         try:
             if options.witnesses is not None:
-                return native_witnesses(tool, target, run_dir, receipt, options.witnesses)
+                return native_witnesses(tool, target, run_dir, receipt, options.witnesses, tests)
             return native(tool, target, run_dir, receipt, options.native_only, options.update_baseline, options.milestone,
-                          frozenset(options.drop))
+                          scope, tests, frozenset(options.drop))
         except (OSError, ValueError) as error:
             die(f'native: {error}')
         finally:
