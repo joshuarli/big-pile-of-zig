@@ -172,7 +172,7 @@ WALL_CLOCK_LINE = re.compile(rb'^[A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d\d:\d\d:\
 
 
 # Modes whose cases run the reference's xsht and the candidate's zxsht.
-TOOL_MODES = ('xsht-trace', 'xsht-test', 'xsht-lint', 'xsht-check')
+TOOL_MODES = ('xsht-trace', 'xsht-test', 'xsht-lint', 'xsht-check', 'xsht-cli')
 
 
 @dataclass(frozen=True)
@@ -181,7 +181,8 @@ class Case:
     source: str
     args: list[str]
     env: dict[str, str] = field(default_factory=dict)
-    mode: Literal['script', 'darwin-script', 'missing-module', 'xsht-trace', 'xsht-test', 'xsht-lint', 'xsht-check'] = 'script'
+    mode: Literal['script', 'darwin-script', 'missing-module', 'xsht-trace', 'xsht-test', 'xsht-lint', 'xsht-check',
+                  'xsht-cli', 'xsh-test-helper'] = 'script'
 
 
 @dataclass(frozen=True)
@@ -326,7 +327,7 @@ def load_selection(path: Path) -> list[Case]:
             die(f'{path}:{number}: local source must be relative to apps/zxsh/parity: {source_path}')
         if len(fields) == 5:
             mode = fields[4]
-            if mode not in ('darwin-script', 'missing-module', *TOOL_MODES) or (kind == 'xsh' and mode != 'xsht-test'):
+            if mode not in ('darwin-script', 'missing-module', *TOOL_MODES, 'xsh-test-helper') or (kind == 'xsh' and mode != 'xsht-test'):
                 die(f'{path}:{number}: expected an authored case mode or xsht-test for a pinned test')
         else:
             mode = 'script'
@@ -635,6 +636,11 @@ def staging(case: Case, target: str, script: bytes) -> tuple[str, dict[str, Stag
     relative to the repository, with its closure beside it."""
     kind, _, rel = case.source.partition(':')
     tree = TargetTree.at(target) if kind == 'xsh' else local_tree()
+    if case.mode == 'xsht-cli':
+        name = Path(rel).name
+        prefix = posixpath.join(posixpath.dirname(rel), 'fixtures') + '/'
+        fixtures = {path.removeprefix(prefix): tree.staged(path) for path in tree.paths if path.startswith(prefix)}
+        return name, {**fixtures, name: script}
     modules = tree.closure(rel)
     if modules:
         return rel, {**modules, rel: script}
@@ -973,6 +979,8 @@ def observe(binary: Path, case: Case, operand: str, files: dict[str, Staged], wo
     }
     child = subprocess.Popen(
         [str(binary), 'test', *case.args] if case.mode == 'xsht-test'
+        else [str(binary), *(operand if arg == '{file}' else arg for arg in case.args)] if case.mode == 'xsht-cli'
+        else [sys.executable, '-I', operand, str(binary), *case.args] if case.mode == 'xsh-test-helper'
         else [str(binary), 'lint', *case.args, operand] if case.mode == 'xsht-lint'
         else [str(binary), 'check', *case.args, operand] if case.mode == 'xsht-check'
         else [str(binary), *(['trace'] if case.mode == 'xsht-trace' else []), operand, *case.args],
@@ -1191,8 +1199,10 @@ def run_case(reference: Path, candidate: Path, case: Case, target: str, base: Pa
             observation.stdout = WALL_CLOCK_LINE.sub(b'<wall clock>', observation.stdout)
     if concurrent_stderr and sorted(ref.stderr) == sorted(cand.stderr):
         cand.stderr = ref.stderr
+    cli_command = case.args[0] if case.mode == 'xsht-cli' and case.args else None
     return judge(ref, cand, allow_unsupported, case.mode == 'missing-module', trace=case.mode == 'xsht-trace',
-                 tests=case.mode == 'xsht-test', lint=case.mode == 'xsht-lint', check=case.mode == 'xsht-check')
+                 tests=case.mode == 'xsht-test', lint=case.mode == 'xsht-lint' or cli_command == 'lint',
+                 check=case.mode == 'xsht-check' or cli_command == 'check')
 
 
 @dataclass(frozen=True)
@@ -1296,9 +1306,12 @@ def new_run_dir(directory: Path | None) -> Path:
     if directory is not None:
         directory.mkdir(parents=True, exist_ok=True)
         return Path(tempfile.mkdtemp(prefix='', dir=directory.resolve()))
-    common = Path(git(ROOT, 'rev-parse', '--path-format=absolute', '--git-common-dir'))
-    main = common.parent if common.name == '.git' else ROOT
-    root = main / '.work' / 'tmp' / 'zxsh-parity'
+    if override := os.environ.get('ZXSH_PARITY_RUN_ROOT'):
+        root = Path(override).resolve()
+    else:
+        common = Path(git(ROOT, 'rev-parse', '--path-format=absolute', '--git-common-dir'))
+        main = common.parent if common.name == '.git' else ROOT
+        root = main / '.work' / 'tmp' / 'zxsh-parity'
     root.mkdir(parents=True, exist_ok=True)
     return Path(tempfile.mkdtemp(prefix='run.', dir=root))
 
@@ -1317,14 +1330,23 @@ def run_selection(reference: Path, candidate: Path, cases: list[Case], target: s
     if any(case.mode in TOOL_MODES for case in cases):
         for tool in trace_binaries:
             if not tool.is_file():
-                die(f'xsht-trace, xsht-test, xsht-lint and xsht-check cases need the trace tool at {tool}')
+                die(f'xsht-trace, xsht-test, xsht-lint, xsht-check and xsht-cli cases need the trace tool at {tool}')
         receipt.data['trace_tools'] = {
             label: {'path': str(tool), 'sha256': digest(tool)}
             for label, tool in zip(('reference', 'candidate'), trace_binaries, strict=True)
         }
     counts = {'match': 0, 'differ': 0, 'invalid': 0, 'needs_environment': 0}
+    helpers = (reference.with_name('xsh-test-helper'), candidate.with_name('xsh-test-helper'))
+    if any(case.mode == 'xsh-test-helper' for case in cases):
+        if not helpers[0].is_file():
+            die(f'xsh-test-helper cases need the reference helper at {helpers[0]}')
+        receipt.data['test_helpers'] = {
+            label: {'path': str(helper), 'sha256': digest(helper) if helper.is_file() else None}
+            for label, helper in zip(('reference', 'candidate'), helpers, strict=True)
+        }
     for case in cases:
-        ref, cand = trace_binaries if case.mode in TOOL_MODES else (reference, candidate)
+        ref, cand = (trace_binaries if case.mode in TOOL_MODES else helpers if case.mode == 'xsh-test-helper'
+                     else (reference, candidate))
         outcome = run_case(ref, cand, case, target, run_dir / case.case_id.replace('/', '__'), timeout, False)
         counts[outcome.verdict] += 1
         receipt.record(case.case_id, outcome)
@@ -1531,13 +1553,20 @@ def failure_detail(event: dict) -> str:
     return ' '.join(TEST_ROOT.sub('<test-dir>', str(detail)).split())
 
 
-LINUX_DEEP_RM_FIXTURES = {
+LINUX_ENVIRONMENT_FAILURES = {
     'core/tests/test-gnu-rm.xsh::test_gnu_rm_deep_2_log':
-        'expected success, status 36, stderr Filename too long at -e line 1.',
+        ('expected success, status 36, stderr Filename too long at -e line 1.',
+         'fixture creation returned ENAMETOOLONG before rm ran'),
     'core/tests/test-rm.xsh::test_rm_recursive_removes_hierarchy_deeper_than_path_max':
-        'fs-root-mkdir: Filename too long (os error 36)',
+        ('fs-root-mkdir: Filename too long (os error 36)',
+         'fixture creation returned ENAMETOOLONG before rm ran'),
+    'core/tests/test-uu-who.xsh::test_uu_who_login':
+        ('unexpected default utmp records of type login_process',
+         'host utmp contains login_process records; the fixture requires none'),
+    'core/tests/test-uu-who.xsh::test_uu_who_runlevel':
+        ('unexpected default utmp records of type run_level',
+         'host utmp contains run_level records; the fixture requires none'),
 }
-LINUX_DEEP_RM_REASON = 'fixture creation returned ENAMETOOLONG before rm ran'
 
 
 def live_failure_verdict(candidate: dict | None, reference: dict | None, fixture_failure: str | None = None) -> str:
@@ -1585,16 +1614,28 @@ def live_failure_verdicts(reference: Path, path: str, files: dict[str, Staged], 
     usable = not reference_invalid(observed) and (observed.exited(0) or observed.exited(1))
     live = finished_cases(events) if usable else {}
     candidate = finished_cases(base / 'events.jsonl')
-    fixture_failures = LINUX_DEEP_RM_FIXTURES if platform == 'linux-x86-64-musl' else {}
-    verdicts = {case_id: live_failure_verdict(candidate.get(case_id), live.get(case_id), fixture_failures.get(case_id))
+    fixtures = LINUX_ENVIRONMENT_FAILURES if platform == LINUX else {}
+    verdicts = {case_id: live_failure_verdict(candidate.get(case_id), live.get(case_id),
+                                             fixtures.get(case_id, (None, None))[0])
                 for case_id in case_ids}
     outcomes = {case_id: live[case_id]['outcome'] if case_id in live else 'missing' for case_id in case_ids}
     for case_id, verdict in verdicts.items():
-        print(f'zxsh-parity: {case_id}: recorded as failed; the reference run of the same staged file: '
+        print(f'zxsh-parity: {case_id}: the reference run of the same staged file: '
               f'{outcomes[case_id]}; scored {verdict}')
         if verdict == 'needs_environment':
-            print(f'zxsh-parity: {case_id}: Needs environment: {LINUX_DEEP_RM_REASON}')
+            print(f'zxsh-parity: {case_id}: Needs environment: {fixtures[case_id][1]}')
     return verdicts, outcomes
+
+
+def live_reference_needed(case_id: str, expected: str | None, verdict: str,
+                          candidate: dict | None, platform: str) -> bool:
+    if verdict not in ('differ', 'failed'):
+        return False
+    if expected == 'failed':
+        return True
+    fixture = LINUX_ENVIRONMENT_FAILURES.get(case_id) if platform == LINUX else None
+    return bool(fixture and candidate and candidate['outcome'] == 'failed'
+                and fixture[0] in failure_detail(candidate))
 
 
 def recorded_failure_controls() -> tuple[int, int]:
@@ -1619,15 +1660,24 @@ def recorded_failure_controls() -> tuple[int, int]:
         print(f'{"ok  " if verdict == expected else "FAIL"} control recorded-failure-{label}: {verdict}')
         failures += verdict != expected
     fixture_checks = 0
-    for label, detail in LINUX_DEEP_RM_FIXTURES.items():
+    for label, (detail, _) in LINUX_ENVIRONMENT_FAILURES.items():
         for suffix, reference, expected in (
             ('same-fixture-failure', reference_failed(detail), 'needs_environment'),
             ('reference-passed', passed, 'differ'),
-            ('reference-failed-elsewhere', reference_failed('rm failed after setup'), 'differ'),
+            ('reference-failed-elsewhere', reference_failed('assertion after fixture setup'), 'differ'),
         ):
             verdict = live_failure_verdict(failed(detail), reference, detail)
             print(f'{"ok  " if verdict == expected else "FAIL"} control {label}-{suffix}: {verdict}')
             failures += verdict != expected
+            fixture_checks += 1
+        for suffix, candidate, platform, expected in (
+            ('live-fixture', failed(detail), LINUX, True),
+            ('unrelated-failure', failed('assertion after fixture setup'), LINUX, False),
+            ('other-platform', failed(detail), 'macos-arm64', False),
+        ):
+            needed = live_reference_needed(label, 'passed', 'differ', candidate, platform)
+            print(f'{"ok  " if needed == expected else "FAIL"} control {label}-{suffix}: {needed}')
+            failures += needed != expected
             fixture_checks += 1
     return len(table) + fixture_checks, failures
 
@@ -1740,7 +1790,13 @@ def native_fixture_check(path: str, missing: list[str], verdicts: dict[str, str]
 def native_tools(tool: Path, directory: Path) -> dict[str, Path]:
     directory.mkdir()
     tools = {'xsht': directory / 'xsht', 'xsh': directory / 'zxsh'}
-    for source, dest in [(tool, tools['xsht']), (tool.parent / 'zxsh', tools['xsh'])]:
+    sources = {'xsht': tool, 'xsh': tool.with_name('zxsh')}
+    helper = tool.with_name('xsh-test-helper')
+    if helper.is_file():
+        tools[helper.name] = directory / helper.name
+        sources[helper.name] = helper
+    for name, source in sources.items():
+        dest = tools[name]
         try:
             os.link(source.resolve(), dest)
         except OSError as error:
@@ -1786,8 +1842,10 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
         run = observe_native_file(reference, path, files, base, tools, NATIVE_TIMEOUT)
         observation = run.candidate
         verdicts, spurious, spent = native_file_verdicts(reference, path, expected, base, observation)
+        candidate_events = finished_cases(base / 'events.jsonl')
         doubted = sorted(case_id for case_id, verdict in verdicts.items()
-                         if expected.get(case_id) == 'failed' and verdict in ('differ', 'failed'))
+                         if live_reference_needed(case_id, expected.get(case_id), verdict,
+                                                  candidate_events.get(case_id), scope.platform))
         live_outcomes: dict[str, str] = {}
         if doubted:
             live_verdicts, live_outcomes = live_failure_verdicts(reference, path, files, base, doubted, scope.platform)
@@ -1809,7 +1867,7 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
             print_outcome(path, outcome)
         entry = receipt.record(f'native/{path}', outcome)
         entry['tests'] = verdicts
-        needs_environment = {case_id: LINUX_DEEP_RM_REASON for case_id, verdict in verdicts.items()
+        needs_environment = {case_id: LINUX_ENVIRONMENT_FAILURES[case_id][1] for case_id, verdict in verdicts.items()
                              if verdict == 'needs_environment'}
         if needs_environment:
             entry['needs_environment'] = needs_environment
@@ -2294,7 +2352,7 @@ def sweep_paths(target: str) -> list[str]:
             and not path.startswith('core/tests/data/')]
 
 
-def reference_binary(target: str, *, build_xsht: bool) -> Path:
+def reference_binary(target: str, *, build_xsht: bool, build_helper: bool = False) -> Path:
     """Rust XSH built in a dedicated worktree at the compatibility target."""
     worktree = ROOT / '.work' / 'tmp' / 'xsh-oracle' / f'rev-{target}'
     if platform.system() == 'Linux' and platform.machine() == 'x86_64':
@@ -2322,6 +2380,9 @@ def reference_binary(target: str, *, build_xsht: bool) -> Path:
     if build_xsht:
         command.extend(('-p', 'xsht', '--bin', 'xsht'))
         wanted.append(binary.with_name('xsht'))
+    if build_helper:
+        command.extend(('--bin', 'xsh-test-helper'))
+        wanted.append(binary.with_name('xsh-test-helper'))
     # On macOS cargo removes and copies a binary again on every build, even a
     # fresh one, so a second runner building here would take the binary away
     # from under a running one. Build once per binary, under a lock shared by
@@ -2333,7 +2394,8 @@ def reference_binary(target: str, *, build_xsht: bool) -> Path:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if not reference_built(stamp, wanted):
             subprocess.run(command, cwd=worktree, check=True, stdout=subprocess.DEVNULL)
-            built = [path for path in (binary, binary.with_name('xsht')) if path.exists()]
+            built = [path for path in (binary, binary.with_name('xsht'), binary.with_name('xsh-test-helper'))
+                     if path.exists()]
             stamp.write_text(json.dumps({path.name: binary_identity(path) for path in built}), encoding='utf-8')
     return binary
 
@@ -3396,7 +3458,7 @@ def main() -> int:
     parser.add_argument('--selection', type=Path, default=SELECTION)
     parser.add_argument('--case', action='append', default=[])
     parser.add_argument('--trace-tool', type=Path, metavar='ZXSHT',
-                        help='candidate for xsht-trace selection cases (default: zxsht beside --candidate)')
+                        help='candidate for xsht selection cases (default: zxsht beside --candidate)')
     parser.add_argument('--self-test', action='store_true')
     parser.add_argument('--sweep', action='store_true')
     parser.add_argument('--native', type=Path, metavar='ZXSHT',
@@ -3471,7 +3533,8 @@ def main() -> int:
         cases = [case for case in cases if case.case_id in wanted]
     if options.reference is None:
         build_trace = not options.self_test and (options.sweep or any(case.mode in TOOL_MODES for case in cases))
-        reference = reference_binary(target, build_xsht=native_only or build_trace).resolve()
+        build_helper = native_only or any(case.mode == 'xsh-test-helper' for case in cases)
+        reference = reference_binary(target, build_xsht=native_only or build_trace, build_helper=build_helper).resolve()
         provenance = {'revision': target, 'built': 'by this runner in .work/tmp/xsh-oracle, verification profile'}
     else:
         reference = options.reference.resolve()

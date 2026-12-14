@@ -140,6 +140,14 @@ pub const Source = struct {
         return self.text[start..end];
     }
 
+    pub fn statementExtent(self: Source, span: Span) Span {
+        const limit = self.fileAt(span.start).end;
+        var end = span.end;
+        while (end < limit and (self.text[end] == ' ' or self.text[end] == '\t' or self.text[end] == '\r')) end += 1;
+        if (end < limit and (self.text[end] == '\n' or self.text[end] == ';')) end += 1;
+        return .{ .start = span.start, .end = end };
+    }
+
     pub fn slice(self: Source, span: Span) []const u8 {
         return self.text[span.start..span.end];
     }

@@ -578,6 +578,7 @@ pub const Command = struct {
     kind: CommandKind,
     try_operand: ?Span = null,
     words: []const Word,
+    grouped: bool = false,
     flush: bool = false,
     /// `run --timeout=EXPR`: evaluated before the words.
     timeout: ?*Expr = null,

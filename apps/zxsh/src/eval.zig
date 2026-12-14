@@ -230,6 +230,8 @@ const Environment = struct {
     }
 };
 
+const RuntimeTrace = @import("xsht_trace.zig").Trace;
+
 pub const Host = struct {
     gpa: std.mem.Allocator,
     io: std.Io,
@@ -251,6 +253,7 @@ pub const Host = struct {
     compile_module: ?ModuleCompiler = null,
     /// Receives the run's allocation accounting when set.
     stats: ?*Stats = null,
+    trace: ?*RuntimeTrace = null,
     /// Runs nested scripts for `test.run_script` and `test.expect`; only
     /// the test runner installs one.
     scripts: ?ScriptHost = null,
@@ -1128,7 +1131,14 @@ const ResultFailure = struct {
     }
 };
 
-const TypedError = struct { refs: u32, family: ir.Type, variant: u32, fields: []Slot, contextual_message: ?Str = null };
+const TypedError = struct {
+    refs: u32,
+    family: ir.Type,
+    variant: u32,
+    fields: []Slot,
+    contextual_message: ?Str = null,
+    process_exit: ?u32 = null,
+};
 const StreamCursor = struct {
     refs: u32,
     origin: u32,
@@ -1683,7 +1693,7 @@ const Failure = union(enum) {
     /// `test.expect` found the script's status or output not as required.
     expectation: struct { message: []const u8, span: u32 },
     nested_refusal: []const u8,
-    dynamic_unsupported: struct { message: []const u8, span: u32 },
+    dynamic_unsupported: struct { message: []const u8, span: u32, report_to_parent: bool = false },
     main_dispatch: struct { span: u32 },
     call_argument_type: struct { span: u32, found: []const u8, expected: ?ir.Type },
     call_arity: struct { span: u32, required: u32, fixed: u32, rest: bool, found: usize },
@@ -1820,6 +1830,7 @@ const RecoverableError = struct {
     annotations: ?*FailureAnnotations = null,
     error_variant: ?ErrorVariantIdentity = null,
     typed: ?*TypedError = null,
+    process_exit: ?u32 = null,
     kind: ResultFailureKind = .validation,
     label: ?[]const u8 = null,
     errno: ?i64 = null,
@@ -1914,6 +1925,17 @@ pub fn run(arena: std.mem.Allocator, host: Host, p: ir.Program) Error!u8 {
     defer m.deinit();
     const status = m.execute() catch |err| switch (err) {
         error.Failed => {
+            if (m.mapAttributionRefusal(m.failure.?)) |span| {
+                m.failure = .{ .dynamic_unsupported = .{ .message = "item failure attribution in a map or flat-map stage is not supported by zxsh yet", .span = span, .report_to_parent = true } };
+                m.failure_rendered = null;
+            }
+            if (m.failure.? == .dynamic_unsupported and m.failure.?.dynamic_unsupported.report_to_parent) {
+                if (host.preparation_observation) |file| {
+                    markPreparationRefusal(host.io, file, m.failure.?.dynamic_unsupported.message) catch |failure| {
+                        return if (failure == error.Canceled) error.Canceled else error.WriteFailed;
+                    };
+                }
+            }
             const stopped: ?CliStop = switch (m.failure.?) {
                 .cli_stop => |stop| stop,
                 .result_failure => |failure| if (failure.cli_stop) |exit| try CliStop.of(arena, exit, failure, "") else null,
@@ -3223,7 +3245,7 @@ const Machine = struct {
                 errdefer self.heap.destroy(copy);
                 const message: ?Str = if (typed.contextual_message) |text| (try self.transferSlot(.{ .str = text }, span)).str else null;
                 errdefer if (message) |text| self.release(.{ .str = text });
-                copy.* = .{ .refs = 1, .family = typed.family, .variant = typed.variant, .fields = try self.transferSlots(typed.fields, span), .contextual_message = message };
+                copy.* = .{ .refs = 1, .family = typed.family, .variant = typed.variant, .fields = try self.transferSlots(typed.fields, span), .contextual_message = message, .process_exit = typed.process_exit };
                 break :blk .{ .typed_error = copy };
             },
             .result_fail => |failure| blk: {
@@ -5556,7 +5578,7 @@ const Machine = struct {
         for (value.fields, fields) |field, *copy| copy.* = share(field);
         errdefer for (fields) |field| self.release(field);
         const replacement = try self.heap.create(TypedError);
-        replacement.* = .{ .refs = 1, .family = value.family, .variant = value.variant, .fields = fields, .contextual_message = share(.{ .str = message }).str };
+        replacement.* = .{ .refs = 1, .family = value.family, .variant = value.variant, .fields = fields, .contextual_message = share(.{ .str = message }).str, .process_exit = value.process_exit };
         self.release(.{ .typed_error = value });
         failure.typed = replacement;
     }
@@ -5647,7 +5669,7 @@ const Machine = struct {
             if (i != 0) message.writer.writeByte(' ') catch return error.OutOfMemory;
             writeQuoted(&message.writer, arg) catch return error.OutOfMemory;
         }
-        return .{ .label = label, .detail = .fromText(message.written()) };
+        return .{ .label = label, .detail = .fromText(message.written()), .process_exit = if (kind == .exited) kind.exited else null };
     }
 
     fn renderCleanupFailureFor(self: *Machine, primary: Failure, worker: ?*const WorkerFault) Error![]const u8 {
@@ -12431,7 +12453,14 @@ const Machine = struct {
             => return self.linuxStorageCall(scratch, call, args, result_type, span),
             .linux_network_dump, .linux_link_up, .linux_link_down, .linux_flush_ipv4_addresses, .linux_set_ipv4_address, .linux_add_default_ipv4_route, .linux_del_default_ipv4_route, .linux_namespaces => return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span),
             .linux_privileges => return self.linuxPrivileges(result_type, span),
-            .linux_set_capabilities, .linux_drop_bounding_capability, .linux_set_ambient_capability,
+            .linux_drop_bounding_capability => {
+                if (comptime builtin.os.tag != .linux) return self.hostFailure("linux-privileges", null, .NOSYS, span);
+                const capability = std.math.cast(u6, args.int(0)) orelse return self.failureValue("capability must be between 0 and 63", "invalid-argument", span);
+                const code = host_linux_privileges.dropBounding(capability);
+                if (code != .SUCCESS) return self.hostFailure("linux-drop-bounding-capability", null, code, span);
+                return self.successValue(.unit);
+            },
+            .linux_set_capabilities, .linux_set_ambient_capability,
             .linux_set_securebits, .linux_set_no_new_privs, .linux_set_keep_capabilities, .linux_set_parent_death_signal, .linux_set_ptracer,
             => {
                 if (comptime builtin.os.tag == .linux) return self.linuxUnavailable(call, "", "linux-privileges", span);
@@ -13600,17 +13629,6 @@ const Machine = struct {
         return self.failureValue(failure.message, failure.kind, span);
     }
 
-    /// A native test that runs the reference's `xsh-test-helper` beside `xsh`
-    /// reaches a tool zxsh does not ship.
-    fn refuseTestHelper(self: *Machine, target: []const u8, span: u32) (Error || error{Failed})!void {
-        if (self.host.scripts == null) return;
-        const directory = std.fs.path.dirname(self.host.executable) orelse return;
-        if (!std.mem.eql(u8, std.fs.path.basename(target), "xsh-test-helper")) return;
-        const parent = std.fs.path.dirname(target) orelse return;
-        if (!std.mem.eql(u8, parent, directory)) return;
-        return self.fail(.{ .dynamic_unsupported = .{ .message = "the reference `xsh-test-helper` is not supported by zxsh yet", .span = span } });
-    }
-
     fn resolveExec(self: *Machine, scratch: std.mem.Allocator, cwd: []const u8, target: []const u8, path: ?[]const u8) Error!ExecResolution {
         if (std.mem.indexOfScalar(u8, target, 0) != null) return .not_found;
         if (std.mem.indexOfScalar(u8, target, '/') != null) {
@@ -13793,6 +13811,38 @@ const Machine = struct {
         const cleared = std.posix.errno(std.c.fcntl(duplicated, std.c.F.SETFD, @as(c_int, 0)));
         if (cleared != .SUCCESS) _ = std.c.close(duplicated);
         return cleared;
+    }
+
+    fn sqliteOperation(self: *Machine, slots: []Slot, inst: ir.Inst) (Error || error{WithinExpired})!void {
+        const trace = self.host.trace;
+        const api: []const u8 = switch (inst.op) {
+            .sqlite_open => if (inst.b == ir.none) "module.sqlite.memory" else "module.sqlite.open",
+            .sqlite_close => "method.SqliteDb.close",
+            .sqlite_execute => "method.SqliteDb.execute",
+            .sqlite_query => "method.SqliteDb.query",
+            .sqlite_begin => "method.SqliteDb.begin",
+            .sqlite_commit => "method.SqliteDb.commit",
+            .sqlite_rollback => "method.SqliteDb.rollback",
+            .sqlite_in_transaction => "method.SqliteDb.in_transaction",
+            else => unreachable,
+        };
+        const name = api[7..];
+        const span = if (inst.span == ir.none) null else self.p.spans[inst.span];
+        const module = inst.op == .sqlite_open;
+        const started = if (trace) |events| if (span) |at|
+            try events.begin(if (module) "module.call" else "method.call", name, api, self.host.source, at, events.script.id, .none)
+        else
+            null else null;
+        switch (inst.op) {
+            .sqlite_open => try self.openDatabase(slots, inst),
+            .sqlite_close => try self.closeDatabase(slots, inst),
+            .sqlite_execute, .sqlite_query => try self.sqliteStatement(slots, inst),
+            .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction => try self.sqliteTransaction(slots, inst),
+            else => unreachable,
+        }
+        if (started) |start| {
+            try trace.?.finish(if (module) "module.result" else "method.result", name, api, self.host.source, span.?, start, .none, name);
+        }
     }
 
     fn openDatabase(self: *Machine, slots: []Slot, inst: ir.Inst) (Error || error{WithinExpired})!void {
@@ -14258,6 +14308,20 @@ const Machine = struct {
         const view: ir.types.View = .{ .descs = self.p.types };
         if (view.desc(ty) == .result) return true;
         return (failure == .command or failure == .process) and view.isProcessResult(ty);
+    }
+
+    fn mapAttributionRefusal(self: *const Machine, failure: Failure) ?u32 {
+        const at = switch (failure) {
+            .arithmetic => |fault| if (fault.kind == .division_by_zero) fault.span else return null,
+            .runtime_error => |fault| if (std.mem.eql(u8, fault.kind, "metadata-unavailable")) fault.span else return null,
+            else => return null,
+        };
+        if (at >= self.p.spans.len) return null;
+        const origin = self.p.spans[at];
+        for (self.p.map_bodies) |body| {
+            if (body.start <= origin.start and origin.end <= body.end) return at;
+        }
+        return null;
     }
 
     fn fail(self: *Machine, failure: Failure) error{Failed} {
@@ -14946,6 +15010,7 @@ const Machine = struct {
             },
             .error_variant = failure.errorVariant(),
             .typed = null,
+            .process_exit = if (failure.typed) |typed| typed.process_exit else null,
             .facets = failure.facets,
             .cli_stop = failure.cli_stop,
             .kind = failure.kind,
@@ -15085,7 +15150,9 @@ const Machine = struct {
         } else if (captured.error_variant) |variant| process_error: {
             const family = self.p.types[@intFromEnum(variant.family)].error_family;
             if (!@import("types.zig").isProcessErrorFamily(family)) break :process_error null;
-            break :process_error try self.messageErrorPayload(variant.family, variant.variant, captured.detail.text.bytes);
+            const payload = try self.messageErrorPayload(variant.family, variant.variant, captured.detail.text.bytes);
+            payload.process_exit = captured.process_exit;
+            break :process_error payload;
         } else null;
         if (captured.annotations) |annotations| annotations.refs += 1;
         result.* = .{
@@ -18345,14 +18412,12 @@ const Machine = struct {
                             self.store(&s[inst.a], try self.successValue(path));
                         } else {
                             const code = std.c.errno(@as(c_int, -1));
-                            if (code == .NOENT) try self.refuseTestHelper(host.bytes, inst.span);
                             self.store(&s[inst.a], try self.hostFailure("path-resolve", null, code, inst.span));
                         }
                         continue;
                     }
                     const size = std.Io.Dir.cwd().realPathFile(self.host.io, host.bytes, &buffer) catch |err| {
                         if (err == error.Canceled) return error.Canceled;
-                        if (err == error.FileNotFound) try self.refuseTestHelper(host.bytes, inst.span);
                         var scratch = std.heap.ArenaAllocator.init(self.heap);
                         defer scratch.deinit();
                         const detail = try fileErrorDetail(scratch.allocator(), err);
@@ -18659,10 +18724,8 @@ const Machine = struct {
                         try self.rootedReadlink(root, path.path.bytes, result_type, inst.span);
                     self.store(&s[inst.a], result);
                 },
-                .sqlite_open => try self.openDatabase(s, inst),
-                .sqlite_close => try self.closeDatabase(s, inst),
-                .sqlite_execute, .sqlite_query => try self.sqliteStatement(s, inst),
-                .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction => try self.sqliteTransaction(s, inst),
+                .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction =>
+                    try self.sqliteOperation(s, inst),
                 .within_begin => {
                     try self.cleanups.ensureUnusedCapacity(self.heap, 1);
                     const millis = s[inst.c].duration;
@@ -19260,12 +19323,25 @@ const Machine = struct {
                 },
                 .print => {
                     const w = if (inst.a == 0) self.host.out else self.host.err;
-                    for (self.operands(inst.b), 0..) |arg, i| {
+                    const args = self.operands(inst.b);
+                    const name: []const u8 = if (inst.a == 0) "print" else "eprint";
+                    const api: []const u8 = if (inst.a == 0) "core.print" else "core.eprint";
+                    const span = if (self.host.trace == null or inst.span == ir.none) null else self.host.source.statementExtent(self.p.spans[inst.span]);
+                    const started = if (self.host.trace) |trace| if (span) |at| start: {
+                        const words = try self.heap.alloc([]const u8, args.len);
+                        defer self.heap.free(words);
+                        for (words, args) |*word, arg| word.* = s[arg].str.bytes;
+                        break :start try trace.begin("core.call", name, api, self.host.source, at, trace.script.id, .{ .core = words });
+                    } else null else null;
+                    for (args, 0..) |arg, i| {
                         if (i != 0) try w.writeByte(' ');
                         try w.writeAll(s[arg].str.bytes);
                     }
                     try w.writeByte('\n');
                     if (inst.c == 1) try w.flush();
+                    if (started) |start| {
+                        try self.host.trace.?.finish("core.result", name, api, self.host.source, span.?, start, .none, name);
+                    }
                 },
                 .io_write_stderr => try self.host.err.writeAll(s[inst.a].str.bytes),
                 .io_write_stdout, .io_write_stdout_bytes => {
@@ -19318,7 +19394,10 @@ const Machine = struct {
                     self.store(&s[inst.a], .{ .str = .{ .bytes = kind, .obj = null } });
                 },
                 .run_stream => try self.runStream(s, inst),
-                .assert => return self.fail(.{ .assertion = .{ .info = inst.b, .span = inst.span } }),
+                .assert => {
+                    try self.checkSpawnRefusals(inst.span);
+                    return self.fail(.{ .assertion = .{ .info = inst.b, .span = inst.span } });
+                },
                 .assert_capture => {
                     var temporary: std.heap.ArenaAllocator = .init(self.heap);
                     defer temporary.deinit();
@@ -20876,7 +20955,8 @@ const Machine = struct {
         });
         var environment: ?std.process.Environ.Map = null;
         defer if (environment) |*map| map.deinit();
-        if (flags.overlays != 0) {
+        const observing = if (self.host.scripts) |host| host.records != null and argv.items.len >= 2 else false;
+        if (flags.overlays != 0 or observing) {
             environment = try self.activeEnv().clone(self.heap);
             for (0..flags.overlays) |_| {
                 const name = s[takeOperand(&trailing)].str.bytes;
@@ -20915,14 +20995,20 @@ const Machine = struct {
             const file = try self.openRunRedirection(path, if (stream == .stdin) .none else mode, inst.span, &s[inst.a]) orelse return;
             files.set(stream, file);
         }
+        const observation: ?SpawnObservation = if (observing and try self.startsZxsh(scratch.allocator(), resolution.path)) observe: {
+            const source = try self.arena.dupe(u8, argv.items[1]);
+            const file = (try self.runObservation(&environment.?, inst.span)) orelse break :observe null;
+            break :observe .{ .file = file, .source = source };
+        } else null;
         return self.launchHandle(s, inst, .{
             .argv = argv.items,
             .environ_map = env,
+            .inherited_file = if (observation) |observed| observed.file else null,
             .cwd = self.childCwd(),
             .stdin = if (files.get(.stdin)) |file| .{ .file = file } else if (flags.stdin == .bytes) .pipe else .inherit,
             .stdout = if (files.get(.stdout) orelse shared) |file| .{ .file = file } else .inherit,
             .stderr = if (files.get(.stderr) orelse shared) |file| .{ .file = file } else .inherit,
-        }, .{ .timeout = timeout, .accept = accept, .input = input });
+        }, .{ .timeout = timeout, .accept = accept, .input = input, .observation = observation });
     }
 
     fn sameRedirectionPath(left: []const u8, right: []const u8) bool {
@@ -20945,8 +21031,12 @@ const Machine = struct {
     fn launchHandle(self: *Machine, s: []Slot, inst: ir.Inst, options: process.SpawnOptions, policy: SpawnPolicy) (Error || error{Failed, WithinExpired})!void {
         const io = self.host.io;
         const clock = if (self.host.scripts) |scripts| scripts.clock else null;
-        const handle = try self.heap.create(ProcessHandle);
+        const handle = self.heap.create(ProcessHandle) catch |err| {
+            if (policy.observation) |observed| observed.file.close(io);
+            return err;
+        };
         if (clock) |active| if (!active.beginWorkerLaunch()) {
+            if (policy.observation) |observed| observed.file.close(io);
             self.heap.destroy(handle);
             return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
         };
@@ -21488,7 +21578,6 @@ const Machine = struct {
         const cwd = if (values[2] == .path) try self.hostPath(scratch.allocator(), values[2].path.bytes) else self.childCwd();
         const executable = if (inst.op == .process_run or background != null) resolved: {
             const resolution = try self.resolveExec(scratch.allocator(), cwd orelse self.cwd, target, environment.get("PATH"));
-            if (resolution == .not_found) try self.refuseTestHelper(target, inst.span);
             if (resolution != .path) {
                 self.store(&s[inst.a], if (background != null)
                     try self.execResolutionFailure(scratch.allocator(), resolution, target, inst.span)
@@ -21742,7 +21831,10 @@ const Machine = struct {
 
     fn testScript(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
         const ops = self.operands(inst.b);
-        const host = self.host.scripts orelse return self.storeFallibleError(s, inst, "test-run-xsh", "native test host is not installed");
+        const kind: ir.TestScriptKind = @enumFromInt(inst.c);
+        const trace = kind == .run_xsht_trace;
+        const error_kind = if (trace) "test-run-xsht-trace" else "test-run-xsh";
+        const host = self.host.scripts orelse return self.storeFallibleError(s, inst, error_kind, "native test host is not installed");
         const serialized = self.parallel_worker != null;
         if (serialized) worker_records_lock.lockUncancelable(ParallelAllocator.sync_io);
         defer if (serialized) worker_records_lock.unlock(ParallelAllocator.sync_io);
@@ -21767,7 +21859,7 @@ const Machine = struct {
                         }
                         break :blk try std.mem.join(self.arena, ":", entries.items);
                     },
-                    else => return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = try std.fmt.allocPrint(self.arena, "test.{s} env field `{s}` expected Str or Path, found {s}", .{ if (inst.c == 1) "expect" else if (inst.c == 2) "run_xsh" else "run_script", field.name, slotTypeName(value) }), .span = inst.span } }),
+                    else => return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = try std.fmt.allocPrint(self.arena, "test.{s} env field `{s}` expected Str or Path, found {s}", .{ @tagName(kind), field.name, slotTypeName(value) }), .span = inst.span } }),
                 };
                 try environment.?.put(field.name, text);
                 if (host.records != null) try overrides.append(record_arena, .{ .name = try record_arena.dupe(u8, field.name), .value = try record_arena.dupe(u8, text) });
@@ -21776,18 +21868,34 @@ const Machine = struct {
         const written = if (ops[6] != ir.none) s[ops[6]].str.bytes else "";
         const path = try self.scriptPath(host.temp_root, if (written.len == 0) "script.xsh" else written);
         std.Io.Dir.cwd().writeFile(self.host.io, .{ .sub_path = path, .data = s[ops[1]].str.bytes }) catch
-            return self.storeFallibleError(s, inst, "test-run-xsh", "failed to write the script");
+            return self.storeFallibleError(s, inst, error_kind, "failed to write the script");
         var argv: std.ArrayList([]const u8) = .empty;
         defer argv.deinit(self.heap);
+        const tool_args = if (inst.op == .test_script_io and ops[9] != ir.none) s[ops[9]].list.items.items else &.{};
         const linux_fake = self.linuxFake();
         const unix_fake = self.unixFake();
-        if (linux_fake != null or unix_fake != null) {
+        var separated = false;
+        if (trace) {
+            if (linux_fake != null or unix_fake != null) return self.storeFallibleError(s, inst, error_kind, "test fakes do not cover `xsht trace` runs");
+            try argv.appendSlice(self.heap, &.{ self.host.executable, "trace" });
+            for (tool_args) |arg| {
+                if (!std.mem.eql(u8, arg.str.bytes, "--trace")) try argv.append(self.heap, arg.str.bytes);
+            }
+        } else if (linux_fake != null or unix_fake != null) {
+            for (tool_args) |arg| {
+                if (!std.mem.eql(u8, arg.str.bytes, "--")) return self.storeFallibleError(s, inst, error_kind, "xsh options are not supported while a test fake is installed");
+            }
             try argv.appendSlice(self.heap, &.{ self.host.executable, test_linux_fake.run_command });
             if (linux_fake) |fake| try self.appendTestFakeArgs(&argv, "linux", &test_linux_fake.keys, &fake.values);
             if (unix_fake) |fake| try self.appendTestFakeArgs(&argv, "unix", &test_unix_fake.keys, &fake.values);
-        } else try argv.append(self.heap, host.xsh_bin);
+        } else {
+            try argv.append(self.heap, host.xsh_bin);
+            for (tool_args) |arg| try argv.append(self.heap, arg.str.bytes);
+            separated = tool_args.len != 0 and std.mem.eql(u8, tool_args[tool_args.len - 1].str.bytes, "--");
+        }
         const script_index = argv.items.len;
-        try argv.appendSlice(self.heap, &.{ path, "--" });
+        try argv.append(self.heap, path);
+        if (!separated) try argv.append(self.heap, "--");
         if (ops[5] != ir.none) for (s[ops[5]].list.items.items) |arg| {
             const word = switch (arg) {
                 .str => |text| text.bytes,
@@ -21810,7 +21918,7 @@ const Machine = struct {
             .process_group = .new,
         }) catch {
             if (clock) |active| if (shared_launch) active.finishWorkerLaunch(null) else active.cancelChildLaunch();
-            return self.storeFallibleError(s, inst, "test-run-xsh", "failed to start the script");
+            return self.storeFallibleError(s, inst, error_kind, "failed to start the script");
         };
         var tracked = TestClock.WorkerGroup{ .pid = child.status.pid, .group = true, .next = null };
         if (clock) |active| if (shared_launch) active.finishWorkerLaunch(&tracked) else active.publishChild(child.status.pid);
@@ -21821,12 +21929,12 @@ const Machine = struct {
         const input = if (inst.op == .test_script_io and ops[8] != ir.none) s[ops[8]].bytes.bytes else null;
         const deadline = if (clock) |active| active.deadline() else host.deadline;
         var output = (if (input) |bytes| child.exchange(self.host.gpa, self.host.io, bytes, .{ .max_bytes = capture_limit, .timeout = deadline }) else child.output(self.host.gpa, self.host.io, .{ .max_bytes = capture_limit, .timeout = deadline })) catch
-            return self.storeFallibleError(s, inst, "test-run-xsh", "failed to collect the script's output");
+            return self.storeFallibleError(s, inst, error_kind, "failed to collect the script's output");
         defer output.deinit(self.host.gpa);
         if (output.timed_out) {
             if (clock) |active| active.expired.store(true, .release);
             if (child.cancelGroup(self.host.io, .fromSeconds(1)) catch
-                if (clock) |active| return self.failTestDeadline(active) else return self.storeFallibleError(s, inst, "test-run-xsh", "the script outlived the test's time limit and could not be stopped")) |term| output.term = term;
+                if (clock) |active| return self.failTestDeadline(active) else return self.storeFallibleError(s, inst, error_kind, "the script outlived the test's time limit and could not be stopped")) |term| output.term = term;
         }
         const status: i64 = switch (output.term) {
             .exited => |code| code,
@@ -21842,7 +21950,7 @@ const Machine = struct {
                 hex[i * 2 + 1] = digits[byte & 15];
             }
             var expected: std.ArrayList([]const u8) = .empty;
-            if (inst.c == 1 and ops[4] != ir.none) {
+            if (kind == .expect and ops[4] != ir.none) {
                 for (s[ops[4]].list.items.items) |fragment| try expected.append(record_arena, try record_arena.dupe(u8, fragment.str.bytes));
             }
             try records.append(record_arena, .{
@@ -21851,7 +21959,7 @@ const Machine = struct {
                 .termination = switch (output.term) { .exited => "exit", .signal => "signal", .stopped => "stopped" },
                 .status = switch (output.term) { .exited => |code| code, .signal, .stopped => |signal| signal },
                 .stderr_hex = hex,
-                .expected_status = if (inst.c == 1) s[ops[2]].int else null,
+                .expected_status = if (kind == .expect) s[ops[2]].int else null,
                 .expected_stderr = try expected.toOwnedSlice(record_arena),
                 .environment = try overrides.toOwnedSlice(record_arena),
                 .inherited_environment_changed = if (self.host.environment) |state| state.current != null else false,
@@ -21859,12 +21967,12 @@ const Machine = struct {
         }
         if (output.timed_out) {
             if (clock) |active| return self.failTestDeadline(active);
-            return self.storeFallibleError(s, inst, "test-run-xsh", "the script did not finish within the test's time limit");
+            return self.storeFallibleError(s, inst, error_kind, "the script did not finish within the test's time limit");
         }
         if (status == 2 and output.stdout.len == 0 and nestedRefusal(output.stderr)) {
             return self.fail(.{ .nested_refusal = try self.arena.dupe(u8, output.stderr) });
         }
-        if (inst.c == 1) {
+        if (kind == .expect) {
             if (try self.expectationFailure(s, ops, status, output.stdout, output.stderr)) |message| {
                 if (inst.d == ir.none) return self.fail(.{ .expectation = .{ .message = message, .span = inst.span + 1 } });
                 self.store(&s[inst.a], try self.comparisonFailure(@enumFromInt(inst.d), message));
@@ -22251,17 +22359,27 @@ const Machine = struct {
         defer if (environment) |*map| map.deinit();
         const observing = if (self.host.scripts) |host| host.records != null else false;
         const relaying = !observing and self.host.preparation_observation != null;
+        var trace_env: std.ArrayList(RuntimeTrace.Environment) = .empty;
+        defer trace_env.deinit(self.heap);
         if (flags.overlays != 0 or observing or relaying) {
             environment = try self.activeEnv().clone(self.heap);
             for (0..flags.overlays) |_| {
                 const name = s[takeOperand(&trailing)].str.bytes;
-                try environment.?.put(name, s[takeOperand(&trailing)].str.bytes);
+                const value = s[takeOperand(&trailing)].str.bytes;
+                try environment.?.put(name, value);
+                if (self.host.trace != null) try trace_env.append(self.heap, .{ .name = name, .value = value });
             }
         }
         const env = if (environment) |*map| map else self.activeEnv();
         var scratch = std.heap.ArenaAllocator.init(self.heap);
         defer scratch.deinit();
         const target = argv[0];
+        const started = if (self.host.trace) |trace|
+            try trace.begin("run.start", target, "run", self.host.source, self.p.spans[inst.span], trace.script.id, .{
+                .run_start = .{ .target = target, .args = argv[1..], .cwd = self.cwd, .env = trace_env.items },
+            })
+        else
+            null;
         const executable = try self.resolveExec(scratch.allocator(), self.cwd, target, env.get("PATH"));
         if (executable != .path) {
             if (unchecked_status) {
@@ -22425,6 +22543,15 @@ const Machine = struct {
             .exited => |code| .{ .exited = code },
             .signal, .stopped => |signal| .{ .signal = signal },
         };
+        if (started) |start| {
+            const observed_status: RuntimeTrace.Status = switch (term) {
+                .exited => |code| .{ .kind = "exit", .code = code, .success = code == 0 },
+                .signal, .stopped => .{ .kind = "signal", .code = null, .success = false },
+            };
+            try self.host.trace.?.finish("run.end", null, "run", self.host.source, self.p.spans[inst.span], start, .{
+                .run_end = .{ .pid = child.status.pid, .status = observed_status },
+            }, target);
+        }
         if (observation) |file| try self.notePreparationRefusal(file, argv, inst.span);
         const accepted = switch (status) {
             .exited => |code| if (accept) |codes| code < 256 and codes.isSet(code) else code == 0,
@@ -22628,6 +22755,15 @@ const Machine = struct {
         if (!inherited) return null;
         try environment.put(preparation_observation_env, try std.fmt.allocPrint(self.arena, "fd:{d}", .{file.handle}));
         return file;
+    }
+
+    fn startsZxsh(self: *const Machine, scratch: std.mem.Allocator, executable: [:0]const u8) Error!bool {
+        if (try self.isSelfExecutable(scratch, executable)) return true;
+        const directory = std.fs.path.dirname(self.host.executable) orelse return false;
+        for ([_][]const u8{ "zxsh", "zxsht", "xsht" }) |name| {
+            if (try sameExecutable(scratch, try std.fs.path.join(scratch, &.{ directory, name }), executable)) return true;
+        }
+        return false;
     }
 
     fn notePreparationRefusal(self: *Machine, file: std.Io.File, argv: []const []const u8, span: u32) (Error || error{Failed})!void {
@@ -23391,10 +23527,15 @@ const Machine = struct {
                     if (e.typed == null and e.kind_label == null and e.kind == .validation) try w.writeAll("Error.");
                     try w.print("{s}: ", .{e.kindName()});
                     try writeDebugString(w, message);
+                    if (e.typed) |typed| if (typed.process_exit) |status| {
+                        try w.print(" [exit {d}]", .{status});
+                    };
                     try self.writeErrorAnnotations(w, annotations);
                     try w.print("\nexecutable: {s}\n", .{self.host.executable});
                     if (annotations.cause) |cause| try self.writeErrorCause(w, cause);
                     try w.writeAll("at ");
+                } else if (isUnacceptedExit(e.kindName())) {
+                    try w.print("err: {s}\nexecutable: {s}\nat ", .{ message, self.host.executable });
                 } else if (e.typed) |typed| {
                     const family = self.p.types[@intFromEnum(typed.family)].error_family;
                     const variant = family.variants[typed.variant];
@@ -23442,7 +23583,8 @@ const Machine = struct {
                         try w.print("err[runtime.error]: {s}\n", .{message});
                         try diag.excerpt(w, source, self.p.spans[header_span], "");
                     }
-                    try w.print("err: {s}: {s}\n", .{ e.kindName(), message });
+                    if (isUnacceptedExit(e.kindName())) try w.print("err: {s}\n", .{message}) else
+                        try w.print("err: {s}: {s}\n", .{ e.kindName(), message });
                     span = e.span + 1;
                     call_path = true;
                 }
@@ -23691,6 +23833,10 @@ fn writeDebugAt(w: *std.Io.Writer, v: Slot, depth: usize, style: DebugStyle) std
     }
 }
 
+fn isUnacceptedExit(kind: []const u8) bool {
+    return std.mem.eql(u8, kind, "unexpected-exit") or std.mem.eql(u8, kind, "ProcessError.UnexpectedExit");
+}
+
 fn writeDebugString(w: *std.Io.Writer, text: []const u8) std.Io.Writer.Error!void {
     try w.writeByte('"');
     for (text) |c| switch (c) {
@@ -23699,6 +23845,8 @@ fn writeDebugString(w: *std.Io.Writer, text: []const u8) std.Io.Writer.Error!voi
         '\n' => try w.writeAll("\\n"),
         '\r' => try w.writeAll("\\r"),
         '\t' => try w.writeAll("\\t"),
+        0 => try w.writeAll("\\0"),
+        1...8, 11...12, 14...31, 127 => try w.print("\\u{{{x}}}", .{c}),
         else => try w.writeByte(c),
     };
     try w.writeByte('"');
