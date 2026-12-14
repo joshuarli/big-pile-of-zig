@@ -488,6 +488,7 @@ pub const Call = enum(u32) {
     codec_read,
     codec_write,
     codec_formats,
+    bytes_split,
 
     pub fn signature(call: Call) Signature {
         return signatures.get(call);
@@ -1527,6 +1528,9 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "size", .arg = .int },
     } },
     .bytes_lower = .{ .owner = .bytes_method, .module = "Bytes", .name = "lower", .output = .bytes, .fallible = false, .effects = &.{}, .params = &.{} },
+    .bytes_split = .{ .owner = .bytes_method, .module = "Bytes", .name = "split", .output = .bytes_list, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "separator", .arg = .bytes },
+    } },
     .bytes_zero = .{ .owner = .module, .module = "bytes", .name = "zero", .output = .bytes, .effects = &.{}, .params = &.{
         .{ .name = "length", .arg = .int },
     } },

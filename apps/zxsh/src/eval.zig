@@ -8142,6 +8142,24 @@ const Machine = struct {
         return .{ .list = list };
     }
 
+    fn bytesSplit(self: *Machine, input: Str, separator: []const u8) Error!Slot {
+        const list = try self.newList(&.{}, 0);
+        errdefer self.release(.{ .list = list });
+        if (separator.len == 0) {
+            try list.items.ensureUnusedCapacity(self.heap, input.bytes.len);
+            for (0..input.bytes.len) |i| list.items.appendAssumeCapacity(share(.{ .bytes = .{
+                .bytes = input.bytes[i..][0..1], .obj = input.obj,
+            } }));
+        } else {
+            var pieces = std.mem.splitSequence(u8, input.bytes, separator);
+            while (pieces.next()) |piece| {
+                try list.items.ensureUnusedCapacity(self.heap, 1);
+                list.items.appendAssumeCapacity(share(.{ .bytes = .{ .bytes = piece, .obj = input.obj } }));
+            }
+        }
+        return .{ .list = list };
+    }
+
     fn unpackFloat(self: *Machine, args: HostOperands, span: u32) Error!Slot {
         const kind = "bytes-unpack-float";
         const Format = enum { binary16, bfloat16, binary32, binary64 };
@@ -12188,6 +12206,7 @@ const Machine = struct {
             .tui_read_secret => return self.readSecret(args.get(0).?.str.bytes, span),
             .float_log => return .{ .float = @log(args.get(0).?.float) / @log(args.get(1).?.float) },
             .bytes_chunks => return self.bytesChunks(args.get(0).?.bytes.bytes, args.int(1), span),
+            .bytes_split => return self.bytesSplit(args.get(0).?.bytes, args.get(1).?.bytes.bytes),
             .bytes_lower => {
                 const text = try self.ownStr(try std.ascii.allocLowerString(self.heap, args.get(0).?.bytes.bytes));
                 return .{ .bytes = text.str };
@@ -13250,19 +13269,7 @@ const Machine = struct {
         inline for (common ++ if (builtin.os.tag == .linux) .{ "STKFLT", "PWR" } else .{}) |candidate| {
             if (std.ascii.eqlIgnoreCase(candidate, name)) return @intFromEnum(@field(std.posix.SIG, candidate));
         }
-        if (builtin.os.tag == .linux and name.len >= 5) {
-            const from_min = std.ascii.eqlIgnoreCase(name[0..5], "RTMIN");
-            if (from_min or std.ascii.eqlIgnoreCase(name[0..5], "RTMAX")) {
-                const min = __libc_current_sigrtmin();
-                const max = __libc_current_sigrtmax();
-                const base = if (from_min) min else max;
-                if (name.len == 5) return @intCast(base);
-                if (name.len < 7 or name[5] != @as(u8, if (from_min) '+' else '-')) return error.Unknown;
-                const offset = parseUnsignedDecimal(name[6..]) catch return error.Unknown;
-                if (offset > max - min) return error.Unknown;
-                return @intCast(if (from_min) base + offset else base - offset);
-            }
-        }
+        if (host_process.realtimeSignalNumber(name)) |number| return number;
         return error.Unknown;
     }
 
@@ -23737,8 +23744,6 @@ const Xattr = struct {
 };
 extern "c" fn tmpfile() ?*std.c.FILE;
 extern "c" fn fileno(file: *std.c.FILE) std.posix.fd_t;
-extern "c" fn __libc_current_sigrtmin() c_int;
-extern "c" fn __libc_current_sigrtmax() c_int;
 
 fn sigpipeIgnored() bool {
     var current: std.posix.Sigaction = undefined;
