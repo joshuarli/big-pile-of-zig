@@ -11627,7 +11627,22 @@ const Machine = struct {
                 return self.successValue(try self.ownStr(hashed));
             },
             .fs_umask => return self.successValue(.{ .int = host_identity.umask() }),
-            .linux_file_attrs, .linux_set_file_attrs, .linux_file_version, .linux_set_file_version, .linux_file_project, .linux_set_file_project, .linux_partition_table, .linux_write_partition_table, .linux_open_files, .linux_chroot, .linux_root_device, .linux_meminfo, .linux_modules, .linux_dmesg, .linux_is_mountpoint, .linux_disk_usage, .linux_sysctl_get, .linux_sysctl_set, .linux_mknod, .linux_insmod, .linux_rmmod, .linux_pivot_root, .linux_switch_root, .linux_hwclock, .linux_set_hwclock, .linux_set_system_clock, .linux_modinfo, .linux_module_plan, .linux_modprobe, .linux_depmod, .linux_halt, .linux_poweroff, .linux_reboot => return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span),
+            .linux_is_mountpoint => {
+                if (comptime builtin.os.tag != .linux) return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span);
+                const kind = "linux-mountpoint";
+                const target = try self.hostPath(scratch, args.path(0));
+                const metadata = switch (host_stat.at(std.c.AT.FDCWD, target, true)) {
+                    .stat => |stat| stat,
+                    .errno => |code| return self.hostFailure(kind, null, code, span),
+                };
+                const parent = try scratch.dupeSentinel(u8, pathParent(target), 0);
+                const parent_stat = switch (host_stat.at(std.c.AT.FDCWD, parent, true)) {
+                    .stat => |stat| stat,
+                    .errno => |code| return self.hostFailure(kind, null, code, span),
+                };
+                return self.successValue(.{ .boolean = metadata.device != parent_stat.device or metadata.inode == parent_stat.inode });
+            },
+            .linux_file_attrs, .linux_set_file_attrs, .linux_file_version, .linux_set_file_version, .linux_file_project, .linux_set_file_project, .linux_partition_table, .linux_write_partition_table, .linux_open_files, .linux_chroot, .linux_root_device, .linux_meminfo, .linux_modules, .linux_dmesg, .linux_disk_usage, .linux_sysctl_get, .linux_sysctl_set, .linux_mknod, .linux_insmod, .linux_rmmod, .linux_pivot_root, .linux_switch_root, .linux_hwclock, .linux_set_hwclock, .linux_set_system_clock, .linux_modinfo, .linux_module_plan, .linux_modprobe, .linux_depmod, .linux_halt, .linux_poweroff, .linux_reboot => return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span),
             .linux_kill_all => {
                 if (args.get(0)) |signal| _ = host_process.parseSignal(signal.str.bytes) catch |err| return self.fail(.{ .runtime_error = .{ .kind = "invalid-signal", .message = host_process.signalMessage(err), .span = span } });
                 return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span);
