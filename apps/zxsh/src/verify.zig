@@ -2446,8 +2446,8 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
 }
 
 fn isArgvSplice(s: Slots, slot: u32) bool {
-    const descriptor = s.table().desc(s.typeOf(slot) orelse return false);
-    return descriptor == .list and s.table().isArgvItem(descriptor.list);
+    const ty = s.typeOf(slot) orelse return false;
+    return s.table().isList(ty) and s.table().isArgvItem(s.table().item(ty));
 }
 
 fn isRunWord(s: Slots, slot: u32) bool {

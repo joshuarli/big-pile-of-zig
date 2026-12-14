@@ -162,7 +162,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         }
         const topic = if (args.len == 0) null else if (isHelp(args[0])) "help" else args[0];
         const help = xsht_reference.help(topic) orelse {
-            try err.interface.print("xsht: unknown help topic '{s}'\n", .{topic.?});
+            try err.interface.print("xsht: unknown command or help topic '{s}'\n", .{topic.?});
             return 2;
         };
         try out.interface.writeAll(help);
@@ -1455,9 +1455,6 @@ fn trace(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env: *con
             if (analysis.entry.stmts.len != 0) {
                 const first = analysis.entry.stmts[0];
                 span = first.span;
-                if (first.kind == .command) {
-                    if (first.kind.command.propagation) |marker| span.end = marker.end;
-                }
                 switch (first.kind) {
                     .command, .let, .use, .assert, .expr, .exit => span = program.source.statementExtent(span),
                     else => {},

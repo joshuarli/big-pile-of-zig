@@ -32,7 +32,7 @@ pub fn render(arena: std.mem.Allocator, out: *std.Io.Writer, source: source_mod.
     for (program.stmts, commands) |statement, *command| {
         if (statement.kind != .command) return false;
         const content = statement.kind.command;
-        if (content.kind == .run or content.flush or content.grouped or content.propagation != null) return false;
+        if (content.kind == .run or content.flush) return false;
         const command_start = statement.span.start;
         const source_name: []const u8 = if (content.kind == .eprint) "eprint" else "print";
         const name_end = command_start + source_name.len;

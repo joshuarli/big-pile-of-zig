@@ -17,12 +17,12 @@ const help = @embedFile("xsht_reference/xsh-help.txt");
 fn optionError(option: []const u8) ?[]const u8 {
     const word = std.meta.stringToEnum(enum {
         @"-i", @"--interactive", @"--pid1", @"--trace", @"--raw", @"--trace-format",
-        @"--trace-file", @"--syscalls", @"--trace-top-syscalls", run, check, fmt, lint, ast, trace,
+        @"--trace-file", @"--syscalls", @"--trace-top-syscalls", @"--trace-limit", run, check, fmt, lint, ast, trace,
     }, option) orelse return null;
     return switch (word) {
         .@"-i", .@"--interactive" => "interactive mode moved to \x60xshi\x60; run \x60xshi\x60 instead",
         .@"--pid1" => "PID 1 mode is not supported by \x60xsh\x60",
-        .@"--trace", .@"--raw", .@"--trace-format", .@"--trace-file", .@"--syscalls", .@"--trace-top-syscalls" =>
+        .@"--trace", .@"--raw", .@"--trace-format", .@"--trace-file", .@"--syscalls", .@"--trace-top-syscalls", .@"--trace-limit" =>
             "trace options moved to \x60xsht trace\x60; run \x60xsht trace SCRIPT [ARGS...]\x60",
         .run, .check, .fmt, .lint, .ast, .trace => "xsh does not take subcommands; use xsht for tools",
     };
@@ -167,6 +167,11 @@ noinline fn runScriptInner(argv_source: std.process.Args, env: *std.process.Envi
         return 2;
     }
     if (!faked and !leading_separator and !startup) {
+        if (std.mem.eql(u8, rest[0], "--version") or std.mem.eql(u8, rest[0], "-V")) {
+            try script_out.interface.writeAll("xsh 0.0.0\n");
+            try script_out.interface.flush();
+            return 0;
+        }
         if (optionError(rest[0])) |message| {
             try err.interface.print("xsh: {s}\n", .{message});
             try err.interface.flush();

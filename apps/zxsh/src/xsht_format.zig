@@ -25,10 +25,7 @@ pub fn format(arena: std.mem.Allocator, source: zxsh.Source, width: usize) !?[]c
         }
         previous_declaration = declaration;
         if (!try writeStmt(arena, &output.writer, source, statement, width, 0)) return null;
-        const statement_end = if (statement.kind == .command)
-            if (statement.kind.command.propagation) |marker| marker.end else statement.span.end
-        else
-            statement.span.end;
+        const statement_end = statement.span.end;
         const line_end = std.mem.indexOfScalarPos(u8, text, statement_end, '\n') orelse text.len;
         const trailing = std.mem.trim(u8, text[statement_end..line_end], " \t\r");
         if (trailing.len != 0) {
@@ -135,8 +132,7 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
         },
         .command => |command| {
             if (command.flush or command.timeout != null or command.accept != null or command.cpumax != null or command.overlays.len != 0 or command.redirects.len != 0) return false;
-            const end = if (command.propagation) |span| span.end else statement.span.end;
-            if (containsComment(source.text[statement.span.start..end])) return false;
+            if (containsComment(source.slice(statement.span))) return false;
             if (statement.command_head) |head| {
                 try out.writeAll(source.slice(head));
             } else try out.writeAll(@tagName(command.kind));
@@ -152,7 +148,7 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
                 try out.splatByteAll(' ', indent);
                 try out.writeByte(')');
             }
-            if (command.propagation != null) try out.writeAll(" ?");
+            if (command.try_operand != null) try out.writeAll(" ?");
         },
         else => return false,
     }

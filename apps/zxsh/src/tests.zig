@@ -5996,6 +5996,19 @@ test "captured run pipelines stream bytes and collect all stage stderr" {
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "captured run pipelines accept NonEmpty argv splices" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let producer: NonEmpty[Path] = [p"/bin/echo", p"abc"]
+        \\let consumer: NonEmpty[Path] = [p"/bin/cat"]
+        \\let text = run.text @producer | run @consumer
+        \\assert text.trim() == "abc"
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "try runs proc calls and spawn argv splices before exit" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
