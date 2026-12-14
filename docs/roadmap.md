@@ -38,6 +38,12 @@ in three Linux musl selection cases. At `8c93455c`, the qualified full
 selection matched 5,249 of 5,349 cases (99 differ, 1 invalid) and the full
 sweep confirmed the 43 divergences. Runtime timeout propagation and captured
 status result typing remain open.
+At `cc262cc5`, the qualified Linux selection matched 5,250 of 5,349
+cases (98 differ, 0 invalid, 1 need environment). The sweep reported 42
+divergences and no invalid cases: grouped structured pipelines made the
+`core/lib/sort_bulk.xsh` check match. At `0c866a18`, all 14 previously
+divergent `predicate-compare` and `map-get-null` witnesses produced the exact
+reference diagnostics in focused native Linux musl comparisons.
 The Darwin-only kernel rejection witness reports **Needs environment** on
 Linux, not a pass or an invalid case: it assumes those calls are unsupported,
 but Linux can execute them. Its Darwin coverage is unchanged; Linux coverage
