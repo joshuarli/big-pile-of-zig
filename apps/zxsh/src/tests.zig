@@ -1021,6 +1021,30 @@ test "dynamic module preparation rejects mutable top level" {
     }
 }
 
+test "module declaration checks distinguish entry docs and explicit standard aliases" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const cases = [_]struct { source: []const u8, code: []const u8 }{
+        .{ .source = "use json as json\n", .code = "check.standard-module-alias" },
+        .{ .source = "type fs = Str\n", .code = "check.standard-module-shadow" },
+        .{ .source = "##! Module.\nexport const name = \"x\"\n", .code = "check.missing-public-doc" },
+        .{ .source = "##! Module.\n##! More module docs.\n\n## A name.\nexport const name = \"x\"\n\n##! Duplicate.", .code = "check.duplicate-module-doc" },
+    };
+    for (cases) |case| switch (try zxsh.prepare(arena, "module.xsh", case.source, .check)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |rejected| {
+            for (rejected.diagnostics) |finding| {
+                if (std.mem.eql(u8, finding.code, case.code)) break;
+            } else return error.TestUnexpectedResult;
+        },
+    };
+    switch (try zxsh.prepare(arena, "script.xsh", "use json\n", .check)) {
+        .program => {},
+        .rejected => return error.TestUnexpectedResult,
+    }
+}
+
 test "direct module propagation in cleanup is refused" {
     const cases = [_][]const u8{
         "type A = module { export pure f(value: Str) -> Str }\nproc p() [fs, error] { defer { let m = module.load(p\"x.xsh\")?.require(A)? } }\np()\n",

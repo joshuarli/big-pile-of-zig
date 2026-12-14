@@ -762,7 +762,7 @@ pub const Stmt = struct {
         },
         func: *Func,
         /// `use a.b` or `use a.b as alias`.
-        use: struct { segments: []const []const u8, alias: []const u8 },
+        use: struct { segments: []const []const u8, alias: []const u8, explicit_alias: bool },
         type_decl: struct { name: []const u8, name_span: Span, value: *TypeExpr, parameters: []const []const u8 = &.{}, exported: bool = false, nominal: bool = false },
         @"break",
         break_value: *Expr,

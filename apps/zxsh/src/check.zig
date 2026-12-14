@@ -1235,6 +1235,7 @@ pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, 
         .diags = diags,
         .dead_code = if (purpose == .lint_dead_code) .empty else null,
         .module_load = purpose == .module,
+        .check_entry_docs = purpose == .check,
         .warn_unreachable_arms = purpose == .check,
         .facts = .{
             .types = try arena.alloc(Type, program.expr_count),
@@ -1551,6 +1552,7 @@ const Checker = struct {
     warn_unreachable_arms: bool,
     dead_code: ?std.AutoArrayHashMapUnmanaged(Span, void),
     module_load: bool = false,
+    check_entry_docs: bool = false,
     scope_result_names: std.AutoHashMapUnmanaged(*const ast.Stmt, []const u8) = .empty,
     solver: infer.Solver = undefined,
     inference_conflicts: std.ArrayList(Span) = .empty,
@@ -2296,7 +2298,7 @@ const Checker = struct {
             .type_decl => |decl| if (decl.exported or decl.value.module_contract != null) try self.checkPublicType(decl.value),
             else => {},
         };
-        if (!module.entry or self.module_load) try self.checkDocs(module);
+        if (!module.entry or self.module_load or self.check_entry_docs) try self.checkDocs(module);
         if (!module.entry) {
             for (stmts) |stmt| {
                 if (stmt.kind == .func and stmt.kind.func.cli) try self.cliMetadataError(stmt.kind.func, "`cli main` is only permitted in the entry module");
@@ -2558,6 +2560,7 @@ const Checker = struct {
     fn checkTypeDecl(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
         const index = self.module_types[self.module].get(stmt.kind.type_decl.name) orelse return;
         if (self.type_decls.items[index].stmt != stmt) return;
+        try self.checkModuleShadow(stmt.kind.type_decl.name, stmt.span);
         const parameters = stmt.kind.type_decl.parameters;
         if (parameters.len != 0) {
             var duplicate_reported = false;
@@ -2827,7 +2830,10 @@ const Checker = struct {
             const target = module.file.imports[next];
             next += 1;
             switch (target) {
-                .standard => {},
+                .standard => if (u.explicit_alias) {
+                    const message = try self.diags.fmt("standard module `{s}` cannot be aliased as `{s}`", .{ u.segments[0], u.alias });
+                    try self.err("check.standard-module-alias", message, stmt.span, message);
+                },
                 .missing => |paths| {
                     const secondary = if (paths.len == 0) &.{} else blk: {
                         const quoted = try self.arena.alloc([]const u8, paths.len);
@@ -2866,19 +2872,15 @@ const Checker = struct {
         for (statements) |stmt| {
             if (docExport(stmt)) break;
         } else return;
-        var module_doc = false;
         const first_start = statements[0].span.start;
         const file = self.source.fileAt(first_start);
-        var lines = std.mem.splitScalar(u8, text[file.start..first_start], '\n');
-        while (lines.next()) |line| {
-            if (std.mem.startsWith(u8, std.mem.trimStart(u8, line, " \t"), "##!")) module_doc = true;
-        }
+        const module_doc = std.mem.startsWith(u8, std.mem.trimStart(u8, text[file.start..first_start], " \t\r\n"), "##!");
         var reported_module = false;
         var previous_end = file.start;
         for (statements) |stmt| {
             const exported = docExport(stmt);
             if (previous_end <= stmt.span.start) {
-                try self.checkDocGap(previous_end, stmt.span.start, exported);
+                try self.checkDocGap(previous_end, stmt.span.start, exported, module_doc, previous_end == file.start);
             }
             previous_end = stmt.span.end;
             if (!exported) continue;
@@ -2892,7 +2894,7 @@ const Checker = struct {
                 try self.diags.add(.{ .phase = phase_docs, .code = "check.missing-public-doc", .message = message, .span = stmt.span, .label = message });
             }
         }
-        try self.checkDocGap(previous_end, file.end, false);
+        try self.checkDocGap(previous_end, file.end, false, module_doc, false);
     }
 
     fn docExport(stmt: *const ast.Stmt) bool {
@@ -2904,14 +2906,25 @@ const Checker = struct {
         };
     }
 
-    fn checkDocGap(self: *Checker, start: u32, end: u32, attached: bool) error{OutOfMemory}!void {
+    fn checkDocGap(self: *Checker, start: u32, end: u32, attached: bool, has_module_doc: bool, leading: bool) error{OutOfMemory}!void {
         const text = self.source.text;
         var lines = std.mem.splitScalar(u8, text[start..end], '\n');
         var doc: ?Span = null;
         var ordinary_comment = false;
+        var module_block: ?Span = null;
+        var first_module_block = leading and has_module_doc;
         while (lines.next()) |line| {
             const content = std.mem.trimStart(u8, line, " \t");
             const offset: u32 = @intCast(@intFromPtr(content.ptr) - @intFromPtr(text.ptr));
+            const is_module_doc = std.mem.startsWith(u8, content, "##!");
+            if (is_module_doc) {
+                const span: Span = .{ .start = offset, .end = offset + @as(u32, @intCast(content.len)) };
+                module_block = if (module_block) |block| block.join(span) else span;
+            } else if (module_block) |block| {
+                if (!first_module_block) try self.detachedModuleDoc(block, has_module_doc);
+                module_block = null;
+                first_module_block = false;
+            }
             if (std.mem.startsWith(u8, content, "##") and !std.mem.startsWith(u8, content, "##!")) {
                 if (ordinary_comment) {
                     if (doc) |span| try self.orphanDoc(span);
@@ -2935,6 +2948,17 @@ const Checker = struct {
             }
         }
         if (doc) |span| try self.orphanDoc(span);
+        if (!first_module_block) {
+            if (module_block) |span| try self.detachedModuleDoc(span, has_module_doc);
+        }
+    }
+
+    fn detachedModuleDoc(self: *Checker, span: Span, has_module_doc: bool) error{OutOfMemory}!void {
+        if (has_module_doc) {
+            const message = "modules may declare only one ##! module doc comment";
+            try self.diags.add(.{ .phase = phase_docs, .code = "check.duplicate-module-doc", .message = message, .span = span, .label = message });
+        }
+        try self.orphanDoc(span);
     }
 
     fn orphanDoc(self: *Checker, span: Span) error{OutOfMemory}!void {
@@ -27845,7 +27869,8 @@ fn constantShaped(e: *const ast.Expr) bool {
 
 fn declarative(stmt: *const ast.Stmt) bool {
     return switch (stmt.kind) {
-        .let, .use, .type_decl => true,
+        .let => !stmt.kind.let.mutable,
+        .use, .type_decl => true,
         .func => !stmt.kind.func.cli,
         else => false,
     };
