@@ -13011,6 +13011,7 @@ test "explicit-file nested xsht tests prepare while unsupported tooling forms ar
     for ([_][]const u8{
         "let out = run.capture --text xsht check f.xsh\n",
         "run xsht trace --raw f.xsh\n",
+        "let out = run.capture --text xsht test --help\n",
         "let out = run.capture --text \"xsht\" test \"tests/example.xsh\"\n",
     }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
         .program => {},

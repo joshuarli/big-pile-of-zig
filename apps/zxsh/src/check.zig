@@ -10773,6 +10773,7 @@ const Checker = struct {
         const command = literalWord(words[1]) orelse return null;
         if (std.mem.eql(u8, command, "test") and words.len == 3) {
             if (literalWord(words[2])) |path| {
+                if (std.mem.eql(u8, path, "--help") or std.mem.eql(u8, path, "-h")) return null;
                 if (!std.mem.startsWith(u8, path, "-") and std.mem.eql(u8, std.fs.path.extension(path), ".xsh")) return null;
             }
         }
