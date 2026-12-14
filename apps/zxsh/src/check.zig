@@ -6310,15 +6310,13 @@ const Checker = struct {
             if (self.facts.table.desc(receiver) != .variable) {
                 if (requirement.selection == .binary_arithmetic and self.facts.table.isOpen(requirement.selection.binary_arithmetic.right)) continue;
                 // A recursive return fixed to a scalar cannot also be the Result
-                // scrutinized by its own body. Keep the subject's diagnostic site.
+                // scrutinized by its own body.
                 if (requirement.selection == .result_part and self.facts.table.desc(receiver) != .result and self.facts.table.desc(receiver) != .typed_result) {
                     for (info.recursive_result_subjects.items) |subject| {
                         if (subject.start != requirement.span.start or subject.end != requirement.span.end) continue;
                         const item = try self.solver.substitute(field_types.field_type, &.{}, &.{});
                         const label = try self.diags.fmt("expected Result[{s}, <type needs an annotation>], found {s}", .{ try self.typeName(item), try self.typeName(receiver) });
                         try self.err("check.type-mismatch", "inferred types disagree", info.decl.body.span, label);
-                        const message = try self.diags.fmt("{s} declaration has no settled Stream return provenance", .{info.decl.name});
-                        try self.err("check.local-inference", message, subject, message);
                         break;
                     } else {
                         _ = try self.resolveProjection(requirement, receiver, field_types.field_type, .{ .declaration = requirement.span });

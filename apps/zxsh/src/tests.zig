@@ -5311,9 +5311,8 @@ test "inferred pure recursive Result subjects respect pattern bindings" {
     const invalid = "pure selected(outcome: Result[Int]) { if let Ok(selected) = selected(outcome) { selected } else { 0 } }\n";
     const result = try zxsh.prepare(state.allocator(), "t.xsh", invalid, .run);
     try testing.expect(result == .rejected);
-    try testing.expectEqual(@as(usize, 2), result.rejected.diagnostics.len);
+    try testing.expectEqual(@as(usize, 1), result.rejected.diagnostics.len);
     try testing.expectEqualStrings("check.type-mismatch", result.rejected.diagnostics[0].code);
-    try testing.expectEqualStrings("check.local-inference", result.rejected.diagnostics[1].code);
     const recursive = "pure recur(outcome: Result[Int]) { if let Ok(value) = recur(outcome) { Ok(value) } else { Ok(0) } }\n";
     try testing.expect((try zxsh.prepare(state.allocator(), "t.xsh", recursive, .run)) == .program);
     const ran = try runCounted(state.allocator(),
