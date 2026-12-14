@@ -48,24 +48,6 @@ Next: 329
 - **Fix with:** make-it-fast
 - **Effort:** S
 
-### BPOZ-236 · P2 · An explicit exit with a failing top-level defer differs from Rust
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/eval.zig; local/bpoz236-defer-exit
-- **Problem:** 2a5fdefc added signal cancellation, top-level defer and deadline witnesses; 0238766a relays descendant refusals. At 97fb9ed2 against Linux musl XSH 065c8f98, the explicit-exit witness still differs: Rust exits 3 after reporting the cleanup failure; ZXSH exits 7.
-- **Recommendation:** Match the pinned Rust behavior for the explicit-exit witness without regressing the other defer paths.
-- **Fix with:** reference-parity
-- **Effort:** M
-
-### BPOZ-286 · P2 · Stage pipelines are refused in the forms the corpus uses
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/parser.zig, check.zig, lower.zig, eval.zig
-- **Problem:** At the frontier of 32ef6027, 86 of the 895 Z5 closing files carry these labels. Labels: the `|>` operator (72 files), pipeline count on this input, this stream producer body, this stream binding, calling a stream before stream execution is supported. State after the BPOZ-286 lane (merged; report .work/tmp/codex/bpoz-286.last): stage pipelines over host stream inputs, operand-led item stages, suffixes after take and value-call stages, par-map with if-let and keyed host streams, and bare `|> text.lines` / `|> json.lines` are done. Left under this ticket's label: `batch(...options)` with a record held in a variable (tests/xsh/stage-list-stream-parity.xsh:218-219; needs the record's field types, so it cannot be expanded in the parser) and `|> map -.`. Linux Z5 audit: stage-list-stream-parity has five matching native IDs and still refuses rows |> table.print in the sixth.
-- **Recommendation:** List the refused stage shapes per file, read Rust's stage typing and stream execution, and implement them in order of files unblocked. Each call or form gets paired cases proven against Rust first; the ticket closes when its labels have left apps/zxsh/compat/progress/frontier.tsv and the tests they hid match their recorded macOS outcomes or are refused under a label another ticket owns.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-288 · P2 · Types, methods and match forms the corpus uses are refused
 
 - **Area:** XSH campaign Z5
@@ -179,7 +161,7 @@ Next: 329
 
 - **Area:** zxsh parity
 - **Where:** apps/zxsh/parity/selection.tsv; Linux target receipt 20261214T093948Z-selection-95121
-- **Problem:** Complete exact-pin selection matched 5,244/5,349 with 104 differences and one invalid Darwin-only witness. The original not-prefix and missing widening snippet differences are fixed. Follow-on ownership is BPOZ-316, 320–328 and existing BPOZ-186 and BPOZ-236.
+- **Problem:** Complete exact-pin selection matched 5,244/5,349 with 104 differences and one invalid Darwin-only witness. The original not-prefix and missing widening snippet differences are fixed. Follow-on ownership is BPOZ-316 and 320–328.
 - **Recommendation:** Use the family tickets and the paired receipt to clear the gate without admitting unexercised fixtures.
 - **Fix with:** Case-level tickets and a verified paired selection at the pin
 - **Effort:** M
@@ -291,51 +273,6 @@ Next: 329
 - **Recommendation:** Implement the operations the zxsh target's Linux scenarios call, cross-compiled and fixture-tested from macOS, and close runtime evidence on a real Linux host with the named capability.
 - **Fix with:** reference-parity
 - **Effort:** L
-
-### BPOZ-186 · P3 · Match zero-deadline run.stream output
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/eval.zig; local/bpoz186-deadline-zero
-- **Problem:** c2fff2c3 added the remaining run.stream forms and deadline witnesses. At 97fb9ed2 against Linux musl XSH 065c8f98, the zero-deadline witness differs: Rust prints row; ZXSH emits no output.
-- **Recommendation:** Compare the zero-deadline stream behavior with the pinned oracle and retain a paired case.
-- **Fix with:** reference-parity
-- **Effort:** M
-
-### BPOZ-188 · P3 · zxsh accepts a try-block shape Rust refuses with compact.indexed-build
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/README.md Differences from XSH; laputa-systems/xsh
-- **Problem:** Found by BPOZ-176 at 2c92eebef: a try block that assigns a `var` inside an `if` and ends with an f-string reading it fails in Rust with compact.indexed-build ("ground producer operand has no checked contract"). zxsh runs it. The paired cases avoid the shape. This is the same class as BPOZ-175: an internal-only refusal of Rust's compact IR.
-- **Recommendation:** Reduce it, confirm it at the tip of the XSH default branch, and file it in laputa-systems/xsh per the bug-report skill. Integrator recommendation under the owner's 2026-12-05 standing approval: record it as a deliberate difference in the README, as BPOZ-175 was, since reproducing a compact-IR contract gap has no user value.
-- **Fix with:** bug-report
-- **Effort:** S
-
-### BPOZ-191 · P3 · Match Rust on assertion-surface mismatches left by BPOZ-178 and BPOZ-173
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/check.zig, parser.zig, host.zig
-- **Problem:** Checked against Rust 2c92eebef and left: zxsh accepts `print $f()?` where Rust applies the `?` to the whole print and rejects it; `NetError` gives check.unknown-type where Rust accepts it; `!r` on a Result outside a condition is refused where Rust reports check.type-mismatch; `e.status` on ProcessError is refused where Rust reports check.unknown-field; `e.kind` on a process.run error gives check.error-removed where Rust accepts it and prints the kind; a pure function stored in a record with no fixed signature cannot be called after erasure; Rust's follow-on diagnostics after a Path-method binding error are not reproduced; the missing-startup-descriptor check covers stdin only; `(code)` as a proc's last value gives check.ignored-result where Rust gives check.type-mismatch. Linux Z5 audit: e9ff67bb fixed the output-command, NetError, Result negation, process-error and standard-descriptor cases. The erased generic Pure call remains a preparation refusal; full exact diagnostic parity for the remaining witnesses has not been established.
-- **Recommendation:** One paired case per item, most severe first (zxsh accepting what Rust rejects), then match Rust.
-- **Fix with:** reference-parity
-- **Effort:** M
-
-### BPOZ-263 · P3 · Checker and parser forms the Z4 lanes found accepted or worded differently from Rust
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src check.zig, parser.zig
-- **Problem:** Recorded by Z4 lanes and left: Rust reports some missing module parameters as check.named-arg where zxsh says check.arity; zxsh adds parse.expected-ident on a record type annotation in a parameter; zxsh accepts `print $ssh.info(session)?.usable` (Rust: parse.expected-terminator) and `print [stats is Record]` (Rust: check.bare-print-ident); `typed.call(2)?` on a typed pure callable and `List[Pure] = [twice]` differ; sqlite.OpenMode.Create reports check.unresolved-name where Rust reports check.module-member; the named-argument binder orders diagnostics differently; Rust reports effect-violation before type-mismatch for time.monotonic and time.format; an empty list nested in a list element of a let initializer (`[{a: []}]`) is refused. Linux Z5 audit: 11 of 13 BPOZ-263 witnesses match with --diagnostics exact; the time.monotonic and time.format probes still differ in the diagnostic help appended to the type mismatch.
-- **Recommendation:** One paired case per item under --diagnostics exact, then the rule.
-- **Fix with:** reference-parity
-- **Effort:** M
-
-### BPOZ-272 · P3 · Messages and refusals the Z4 gate left short of Rust: test.expect, ignored-result type text, module enum members, Path.touch
-
-- **Area:** XSH campaign Z5
-- **Where:** apps/zxsh/src/check.zig, apps/zxsh/src/eval.zig, apps/zxsh/src/main_xsht.zig
-- **Problem:** Found while closing the Z4 gate at 32ef6027 and by its lanes; no closing test measures them. (1) The `test.expect` failure message differs from Rust's. (2) Rust reports the `print` errors that follow a duplicate record field; zxsh stops at the duplicate. (3) `check.ignored-result` prints the structural type of an archive listing (`Stream[{device_major: UInt?, ...}]`) where Rust prints `Stream[Record]`. (4) `archive.Format.Tar` used as a value reports `check.unresolved-name` where Rust reports `check.module-member` (the same form as sqlite.OpenMode in BPOZ-263). (5) A variant pattern such as `Err(.Open {message})` on the result of `archive.create` is refused as unsupported while the same pattern on `archive.list` and `archive.extract` works. (6) `Path.touch()` is refused. (7) The spawn path passes a refusal up only from a zxsh child. (8) Some failure messages carry raw non-UTF-8 bytes where Rust escapes them. Recorded by the BPOZ-279 lane: (9) `let o = if true { v } else { null }` for a record v reports check.type-mismatch "expected Record, found Null" where Rust infers an optional. (10) `Ok(v).is_ok()` is refused as an unsupported method. (11) check.argv-conversion prints the full record type where Rust prints `List[Record]`. (12) `module.load(...)?.require(C)` with a Result[Unit, Error] export is refused as "this dynamic module signature", `let c: Proc = api.settle` on a contract binding is refused, and `let c: Proc = loaded.idle` on an Any module reports check.field-access where Rust reports check.dynamic-boundary. (13) Two bpoz261 env cases differ under --diagnostics exact in the text of an internal compact.indexed-build message. Recorded by the BPOZ-280 lane: (14) statement-form `run.stream --text --accept echo hi` is refused as "`run` forms" before its options are parsed, where Rust reports the parse error. (15) `run.lines` is refused as `run` where Rust reports parse.unknown-run-form. (16) `run --accept=` at the end of a line, `--accept=$x` and `--timeout=1s-x` are refused as "this `--NAME` value" where Rust reports parse.expected-expression or passes `-x` as argv. (17) `run --accept --accept true` and an option followed by a line continuation report a different follow-on error. (18) Rust reports check.orphan-doc-comment ("doc comments must immediately precede an export or appear as the module ##! doc") for loaded and imported modules; zxsh has no orphan-doc rule and reports the missing-doc error instead. Recorded by the BPOZ-294 lane: (19) with several arguments a missing-required-parameter span underlines all of them where Rust underlines the first. (20) `fs.makedev(1,2)?` on a non-fallible host call is accepted where Rust reports check.try-result. (21) Path.read_text on a missing file lacks the NotFound facet. (22) fs.tempdir() with no TMPDIR roots in /tmp (a symlink), so close reports "moved". (23) For `let _: Bool = fs.sync()` Rust reports two type mismatches (Unit and Result[Unit, Error]) and zxsh one. Recorded by the BPOZ-286 lane: (24) `(xs |> <shape stage>).len()`: Rust reports redundant-parens, zxsh does not. (25) A multi-line `.len()` continuation after a take stage is refused. Recorded by the BPOZ-295 lane: (26) `hash.verify_file` with its path passed under a checksum label is refused by zxsh ("this named-argument form") where Rust's checker accepts it. (27) bytes.unpack_be words one arity message differently from Rust. (28) An effect error and a purity error on the same call print in a different order than Rust's. Linux Z5 audit: 32579dea covers test.expect, diagnostic type names, archive errors, run options and several other witnesses; 0238766a relays refusals from nested runs. Full exact parity for the remaining compact-IR, module, and diagnostic witnesses has not been established.
-- **Recommendation:** One paired case per item, proven against Rust first; (3) and (4) under `--diagnostics exact`.
-- **Fix with:** reference-parity
-- **Effort:** M
 
 ### BPOZ-305 · P3 · zxsh spends two to five times Rust XSH's CPU on list comprehensions and byte loops
 

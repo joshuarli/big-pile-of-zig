@@ -3756,6 +3756,16 @@ const Parser = struct {
         return end;
     }
 
+    fn rejectUnknownRunForm(self: *Parser, at: u32) Error!void {
+        const text_all = self.source.text[0..self.lex.limit];
+        const start = (try self.removedRunQualifier(at)) orelse at;
+        if (start >= text_all.len or text_all[start] != '.') return;
+        const name = self.commandTokenAt(start + 1);
+        if (name.tag != .ident or eqlAny(self.text(name.span), &.{ "status", "text", "bytes", "capture", "stream" })) return;
+        const message = "unknown run form";
+        return self.fail("parse.unknown-run-form", message, name.span, message);
+    }
+
     fn parseRunForm(self: *Parser, at: u32) Error!?RunValueForm {
         return runValueForm(self.source.text[0..self.lex.limit], (try self.removedRunQualifier(at)) orelse at);
     }
@@ -3771,10 +3781,8 @@ const Parser = struct {
             while (at < text_all.len and text_all[at] == ' ') at += 1;
             if (start < text_all.len and text_all[start] == '.') {
                 const form = runValueForm(text_all, start) orelse {
-                    const name = self.commandTokenAt(start + 1);
-                    if (name.tag != .ident or eqlAny(self.text(name.span), &.{ "status", "text", "bytes", "capture", "stream" })) return self.unsupported(head, "`run` forms");
-                    const message = "unknown run form";
-                    return self.fail("parse.unknown-run-form", message, name.span, message);
+                    try self.rejectUnknownRunForm(start);
+                    return self.unsupported(head, "`run` forms");
                 };
                 const expression = try self.parseRunValue(head, form);
                 return self.newStmt(expression.span, .{ .expr = expression });
@@ -3803,7 +3811,10 @@ const Parser = struct {
         var segments: std.ArrayList(ast.Spawn.RunSegment) = .empty;
         while (true) {
             const run_head = self.tok.span;
-            const form = (try self.parseRunForm(run_head.end)) orelse return self.unsupported(run_head, "`run` forms");
+            const form = (try self.parseRunForm(run_head.end)) orelse {
+                try self.rejectUnknownRunForm(run_head.end);
+                return self.unsupported(run_head, "`run` forms");
+            };
             const scanned = try self.scanCommand(.run, run_head, form.end, .spawn);
             try segments.append(self.arena, .{
                 .command = scanned.command,
@@ -3996,7 +4007,9 @@ const Parser = struct {
                     .accept => &accept,
                     .cpumax => &cpumax,
                 };
-                const equals = self.commandTokenAt(name.span.end);
+                var after_name = name.span.end;
+                while (after_name < text_all.len and (text_all[after_name] == ' ' or text_all[after_name] == '\t')) after_name += 1;
+                const equals = self.commandTokenAt(validContinuationEnd(text_all, after_name) orelse name.span.end);
                 var previous = name.span;
                 var value_at = equals.span.start;
                 if (equals.tag == .eq) {
@@ -4396,9 +4409,10 @@ const Parser = struct {
         if (end == start + 1 or !isIdentText(t[start + 1 .. end])) {
             return self.unsupported(.{ .start = start, .end = start + 1 }, "this `$` form");
         }
-        if (end < t.len and t[end] == '(') {
+        if (!quoted and end < t.len and t[end] == '(') {
             const call = try self.parseEmbedded(start + 1, self.lex.limit, .prefix_before_try);
             pos.* = call.span.end;
+            includeDollar(call, start);
             return call;
         }
         const first = if (quoted) start + 1 else start;
@@ -4413,6 +4427,7 @@ const Parser = struct {
             if (!quoted and field_end < t.len and t[field_end] == '(') {
                 const call = try self.parseEmbedded(start + 1, self.lex.limit, .prefix_before_try);
                 pos.* = call.span.end;
+                includeDollar(call, start);
                 return call;
             }
             const name_span: Span = .{ .start = end + 1, .end = field_end };
@@ -4421,6 +4436,19 @@ const Parser = struct {
         }
         pos.* = end;
         return e;
+    }
+
+    /// Widens the expressions that begin just after `$` to begin at it.
+    fn includeDollar(expression: *ast.Expr, dollar: u32) void {
+        var e = expression;
+        while (e.span.start == dollar + 1) {
+            e.span.start = dollar;
+            e = switch (e.kind) {
+                .method => |m| m.receiver,
+                .field => |f| f.target,
+                else => return,
+            };
+        }
     }
 
     /// Parses one expression from `start`, stopping at `limit`. With
@@ -5125,7 +5153,14 @@ const Parser = struct {
         self.advance();
         self.advance();
         self.advance();
-        if (self.tok.tag != .lparen) return self.unsupported(operator, "the `|>` operator");
+        if (self.tok.tag != .lparen) {
+            const bare = try self.newExpr(source.span.join(member.span), .{ .table_print = .{
+                .source = source,
+                .columns = null,
+                .stage = start.join(member.span),
+            } });
+            return bare;
+        }
         const args = try self.parseArgs(start);
         const columns = if (args.positional.len == 1 and args.named.len == 0 and args.positional[0].kind == .named_spread)
             markStageSpread(args.positional[0], .columns)
@@ -7189,9 +7224,10 @@ const Parser = struct {
                     return self.newExpr(t.span, .null);
                 }
                 if (eqlAny(word, &.{ "not", "when", "unless" })) return self.expectedExpression();
-                if (std.mem.eql(u8, word, "run")) if (try self.parseRunForm(t.span.end)) |form| {
-                    return self.parseRunValue(t.span, form);
-                };
+                if (std.mem.eql(u8, word, "run")) {
+                    if (try self.parseRunForm(t.span.end)) |form| return self.parseRunValue(t.span, form);
+                    try self.rejectUnknownRunForm(t.span.end);
+                }
                 if (std.mem.eql(u8, word, "spawn")) return self.parseSpawn(t.span);
                 if (std.mem.eql(u8, word, "wait")) {
                     self.advance();

@@ -1287,6 +1287,10 @@ and can supply simulated terminal attributes.
   zxsh has no such IR and accepts these programs. The owner approved this
   difference on 2026-12-05 (BPOZ-175). The separate 128-level nesting
   refusal is matched.
+- Rust XSH accepts a `Pure` handle bound to a function whose parameters are
+  inferred (`pure same(value) { value }`) and then fails at run time when the
+  handle is called, because its compact IR keeps no checked instance for the
+  call. zxsh refuses the binding before the script runs (BPOZ-191).
 
 ## Verification
 
