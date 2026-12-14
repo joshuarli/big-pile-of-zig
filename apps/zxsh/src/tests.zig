@@ -5796,24 +5796,28 @@ test "stream propagation reports the error excerpt and retains the producer call
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
-    const typed = try runCounted(arena,
+    const typed =
         \\error RowsError = Read(message: Str)
         \\proc source() [] -> Result[List[Int], RowsError] { Err(RowsError.Read(message: "bad rows")) }
         \\stream rows() [error] -> Stream[Int] { yield @source()? }
-        \\proc main() [io, error] { for row in rows() { print $row } }
         \\
-    , &.{});
-    const untyped = try runCounted(arena,
+    ;
+    const untyped =
         \\stream rows() [error] -> Stream[Int] { yield "bad".parse_int()? }
-        \\proc main() [io, error] { for row in rows() { print $row } }
         \\
-    , &.{});
-    for ([_]Ran{ typed, untyped }, [_][]const u8{ "RowsError.Read: bad rows", "parse-int: invalid integer `bad`" }, [_][]const u8{ "bad rows", "invalid integer `bad`" }) |ran, detail, message| {
-        try testing.expect(ran.status != 0);
-        try testing.expect(std.mem.startsWith(u8, ran.stderr, "err[runtime.error]: "));
-        try testing.expectEqualStrings(message, ran.stderr["err[runtime.error]: ".len .. std.mem.indexOfScalar(u8, ran.stderr, '\n').?]);
-        try testing.expect(std.mem.indexOf(u8, ran.stderr, detail) != null);
-        try testing.expect(std.mem.indexOf(u8, ran.stderr, "stream rows at ") != null);
+    ;
+    for ([_][]const u8{ typed, untyped }, [_][]const u8{ "RowsError.Read: bad rows", "parse-int: invalid integer `bad`" }, [_][]const u8{ "bad rows", "invalid integer `bad`" }) |source, detail, message| {
+        const loop = "for row in rows() { print $row }";
+        const script = try runCounted(arena, try std.mem.concat(arena, u8, &.{ source, loop, "\n" }), &.{});
+        const main = try runCounted(arena, try std.mem.concat(arena, u8, &.{ source, "proc main() [io, error] { ", loop, " }\n" }), &.{});
+        for ([_]Ran{ script, main }) |ran| {
+            try testing.expect(ran.status != 0);
+            try testing.expect(std.mem.indexOf(u8, ran.stderr, detail) != null);
+            try testing.expect(std.mem.indexOf(u8, ran.stderr, "stream rows at ") != null);
+        }
+        try testing.expect(std.mem.startsWith(u8, script.stderr, "err[runtime.error]: "));
+        try testing.expectEqualStrings(message, script.stderr["err[runtime.error]: ".len .. std.mem.indexOfScalar(u8, script.stderr, '\n').?]);
+        try testing.expect(std.mem.startsWith(u8, main.stderr, "err: "));
     }
 }
 
