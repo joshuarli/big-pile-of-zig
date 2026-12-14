@@ -6606,6 +6606,38 @@ const Checker = struct {
         return .poison;
     }
 
+    fn rejectPlainFallback(self: *Checker, ty: Type, left: Span, right: Span) error{OutOfMemory}!void {
+        const subject = self.source.slice(left);
+        const name = try self.typeName(ty);
+        const message = "`??` requires a Result or Optional value";
+        var finding: diag.Diagnostic = .{
+            .code = "check.result-fallback",
+            .message = message,
+            .span = left,
+            .label = try self.diags.fmt("`{s}` has type {s}, never null or an error", .{ subject, name }),
+            .note = try self.diags.fmt("the rule: `??` supplies a value when a Result holds an error or an Optional holds null; a value of type {s} always holds its value, so the fallback is never used", .{name}),
+        };
+        const fallback: Span = .{ .start = left.end, .end = right.end };
+        const line_index = self.source.lineIndex(left.start);
+        const line = self.source.lineText(line_index);
+        const start = self.source.line_starts[line_index];
+        if (right.end <= start + line.len) {
+            const before = std.mem.trimEnd(u8, line[0 .. left.start - start], " \t");
+            const after = std.mem.trimStart(u8, line[right.end - start ..], " \t");
+            const enclosed = std.mem.endsWith(u8, before, "(") and std.mem.startsWith(u8, after, ")");
+            const between = self.source.slice(.{ .start = left.end, .end = right.start });
+            if (!enclosed and std.mem.eql(u8, std.mem.trim(u8, between, " \t"), "??")) {
+                const written = std.mem.trimStart(u8, self.source.slice(fallback), " \t");
+                finding.help = try self.diags.fmt("drop the `{s}`", .{written});
+                finding.fix_edit = .{ .span = fallback, .replacement = "" };
+                finding.additional_help = try self.arena.dupe([]const u8, &.{try self.diags.fmt("the line becomes: `{s}{s}`", .{
+                    std.mem.trimStart(u8, line[0 .. left.end - start], " \t"), line[right.end - start ..],
+                })});
+            }
+        }
+        try self.diags.add(finding);
+    }
+
     fn joinOptionalRecord(self: *Checker, first: Type, second: Type, span: Span) error{OutOfMemory}!?Type {
         const view = self.facts.table.view();
         const optional, const wider = if (view.isOptional(first)) .{ first, second } else .{ second, first };
@@ -21722,8 +21754,7 @@ const Checker = struct {
                     if (item != .uint or rhs != .int) try self.mismatch(rhs_span, item, rhs);
                     return item;
                 }
-                const message = "`??` requires a Result or Optional value";
-                try self.err("check.result-fallback", message, b.lhs.span, message);
+                try self.rejectPlainFallback(lhs, b.lhs.span, b.rhs.span);
                 return .poison;
             },
             .@"and", .@"or" => {
