@@ -24,6 +24,9 @@ the retargeted prefix-`not` diagnostic and preserves the removed widening
 snippet as a local witness. BPOZ-319 and BPOZ-320–325 track the remaining
 selection families. Full selection, sweep, Linux ratchets and Z5 integration
 are not yet qualified.
+The Darwin-only kernel rejection witness is invalid on Linux: it assumes
+those calls are unsupported, but Linux can execute them. Its Darwin coverage
+is unchanged; Linux coverage needs a separately qualified fixture.
 **Needs environment:** Rust native tests reported that this VM's container
 cannot create the required private mount, IPC, PID or network namespaces.
 Those skips do not qualify the corresponding fixtures.

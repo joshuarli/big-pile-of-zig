@@ -88,6 +88,7 @@ from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
 from typing import Literal, NoReturn
+from unittest.mock import patch
 
 if sys.version_info < (3, 11):
     sys.exit(f'zxsh-parity: needs Python 3.11 or later; {sys.executable} is {platform.python_version()}')
@@ -180,7 +181,7 @@ class Case:
     source: str
     args: list[str]
     env: dict[str, str] = field(default_factory=dict)
-    mode: Literal['script', 'missing-module', 'xsht-trace', 'xsht-test', 'xsht-lint', 'xsht-check'] = 'script'
+    mode: Literal['script', 'darwin-script', 'missing-module', 'xsht-trace', 'xsht-test', 'xsht-lint', 'xsht-check'] = 'script'
 
 
 @dataclass(frozen=True)
@@ -307,7 +308,7 @@ def load_selection(path: Path) -> list[Case]:
             die(f'{path}:{number}: local source must be relative to apps/zxsh/parity: {source_path}')
         if len(fields) == 5:
             mode = fields[4]
-            if mode not in ('missing-module', *TOOL_MODES) or (kind == 'xsh' and mode != 'xsht-test'):
+            if mode not in ('darwin-script', 'missing-module', *TOOL_MODES) or (kind == 'xsh' and mode != 'xsht-test'):
                 die(f'{path}:{number}: expected an authored case mode or xsht-test for a pinned test')
         else:
             mode = 'script'
@@ -1138,6 +1139,8 @@ def judge(reference: Observation, candidate: Observation, allow_unsupported: boo
 def run_case(reference: Path, candidate: Path, case: Case, target: str, base: Path, timeout: float,
              allow_unsupported: bool, fixtures: dict[str, FixtureTool] | None = None, *,
              wall_clock: bool = False, concurrent_stderr: bool = False) -> Outcome:
+    if case.mode == 'darwin-script' and platform.system() != 'Darwin':
+        return Outcome('invalid', ['Needs environment: this witness must run on Darwin'])
     script = case_bytes(case, target)
     if script is None:
         return Outcome('invalid', [f'missing: {case.source} does not exist at {target}'])
@@ -2349,7 +2352,14 @@ def selection_controls(directory: Path) -> tuple[int, int]:
     print(f'{"ok  " if ok else "FAIL"} control absolute-local-selection: {"rejected" if ok else "accepted"}')
     failures = 0
     failures += not ok
-    return 1, failures
+    selection.write_text('darwin\tlocal:controls/missing-module.xsh\t[]\t{}\tdarwin-script\n', encoding='utf-8')
+    case, = load_selection(selection)
+    base = directory / 'darwin'
+    with patch.object(platform, 'system', return_value='Linux'):
+        outcome = run_case(fixture, fixture, case, '', base, DEFAULT_TIMEOUT, False)
+    ok = outcome.verdict == 'invalid' and outcome.differences[0].startswith('Needs environment:') and not base.exists()
+    print(f'{"ok  " if ok else "FAIL"} control darwin-script-on-linux: {outcome.verdict}')
+    return 2, failures + (not ok)
 
 
 def provenance_controls(directory: Path, target: str) -> tuple[int, int]:
