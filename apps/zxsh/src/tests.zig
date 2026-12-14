@@ -5158,6 +5158,29 @@ const Ran = struct {
     stats: zxsh.eval.Stats,
 };
 
+test "stream propagation reports one error and retains the producer call path" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const typed = try runCounted(arena,
+        \\error RowsError = Read(message: Str)
+        \\proc source() [] -> Result[List[Int], RowsError] { Err(RowsError.Read(message: "bad rows")) }
+        \\stream rows() [error] -> Stream[Int] { yield @source()? }
+        \\proc main() [io, error] { for row in rows() { print $row } }
+        \\
+    , &.{});
+    const untyped = try runCounted(arena,
+        \\stream rows() [error] -> Stream[Int] { yield "bad".parse_int()? }
+        \\proc main() [io, error] { for row in rows() { print $row } }
+        \\
+    , &.{});
+    for ([_]Ran{ typed, untyped }, [_][]const u8{ "err: RowsError.Read: bad rows\n", "err: parse-int: invalid integer `bad`\n" }) |ran, header| {
+        try testing.expect(ran.status != 0);
+        try testing.expect(std.mem.startsWith(u8, ran.stderr, header));
+        try testing.expect(std.mem.indexOf(u8, ran.stderr, "stream rows at ") != null);
+    }
+}
+
 test "scalar comprehension retains its collection contract" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -11761,4 +11784,27 @@ test "Linux process.list and linux.run_in_namespaces work" {
     try testing.expectEqual(@as(u8, 0), ran.status);
     try testing.expectEqualStrings("true 7\n", ran.stdout);
     try testing.expectEqualStrings("", ran.stderr);
+}
+
+test "Linux privileges reports ordered capability sets" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let state = linux.privileges()?
+        \\assert state.last_capability >= 0 and state.last_capability < 64
+        \\for numbers in [state.effective, state.permitted, state.inheritable, state.bounding, state.ambient] {
+        \\  var previous = -1
+        \\  for number in numbers {
+        \\    assert number > previous and number <= state.last_capability
+        \\    previous = number
+        \\  }
+        \\}
+        \\for number in state.effective { assert number in state.permitted }
+        \\for number in state.ambient { assert number in state.permitted and number in state.inheritable }
+        \\assert state.parent_death_signal >= 0
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
 }
