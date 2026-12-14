@@ -11726,6 +11726,27 @@ test "Linux procfs zero-sized virtual files and mount_for work" {
     try testing.expectEqualStrings("", ran.stderr);
 }
 
+test "Linux path resolution rejects a procfs pipe descriptor as a filesystem path" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var fds: [2]std.posix.fd_t = undefined;
+    try testing.expectEqual(@as(c_int, 0), std.c.pipe(&fds));
+    defer _ = std.c.close(fds[0]);
+    defer _ = std.c.close(fds[1]);
+    const ran = try runCounted(arena, try std.fmt.allocPrint(arena,
+        \\let fd_path = p"/proc/self/fd/{d}"
+        \\assert fs.stat(fd_path, follow_symlinks: true)?.kind == "fifo"
+        \\if let Err(failure) = fd_path.resolve() {{
+        \\  assert failure.errno == 2
+        \\}} else {{ assert false }}
+        \\
+    , .{fds[0]}), &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "Linux process.list and linux.run_in_namespaces work" {
     if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
@@ -11850,6 +11871,53 @@ test "Linux mountpoint observation compares the device and inode with the parent
         \\}} else {{ assert false }}
         \\
     , .{ file, file }), &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "Linux modinfo reports only ELF .modinfo fields and resolves parameter types" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const section_names = "\x00.shstrtab\x00.modinfo\x00";
+    const fields = "license=GPL\x00alias=first\x00parm=count: A count (int)\x00parmtype=count:uint\x00alias=second\x00";
+    const names_offset = 64 * 4;
+    const fields_offset = names_offset + section_names.len;
+    var image: [fields_offset + fields.len + "description=not metadata".len]u8 = @splat(0);
+    @memcpy(image[0..7], "\x7fELF\x02\x01\x01");
+    std.mem.writeInt(u64, image[40..48], 64, .little);
+    std.mem.writeInt(u16, image[58..60], 64, .little);
+    std.mem.writeInt(u16, image[60..62], 3, .little);
+    std.mem.writeInt(u16, image[62..64], 1, .little);
+    std.mem.writeInt(u32, image[128..132], 1, .little);
+    std.mem.writeInt(u64, image[152..160], names_offset, .little);
+    std.mem.writeInt(u64, image[160..168], section_names.len, .little);
+    std.mem.writeInt(u32, image[192..196], 11, .little);
+    std.mem.writeInt(u64, image[216..224], fields_offset, .little);
+    std.mem.writeInt(u64, image[224..232], fields.len, .little);
+    @memcpy(image[names_offset..fields_offset], section_names);
+    @memcpy(image[fields_offset..][0..fields.len], fields);
+    @memcpy(image[fields_offset + fields.len ..], "description=not metadata");
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "demo-module.ko", .data = &image });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "bad.ko", .data = "license=GPL" });
+    const path = try tmp.dir.realPathFileAlloc(testing.io, "demo-module.ko", arena);
+    const bad = try tmp.dir.realPathFileAlloc(testing.io, "bad.ko", arena);
+    const ran = try runCounted(arena, try std.fmt.allocPrint(arena,
+        \\let module_path = Path("{s}")
+        \\let meta = linux.modinfo(module_path)?
+        \\assert meta.filename == module_path and meta.name == "demo_module"
+        \\assert meta.description == "" and meta.license == "GPL"
+        \\assert meta.fields[1].value == "first" and meta.fields[4].value == "second"
+        \\assert meta.params[0].description == "A count"
+        \\assert meta.params[0].name == "count" and meta.params[0].type == "uint"
+        \\if let Err(failure) = linux.modinfo(Path("{s}")) {{
+        \\  assert failure.message == "module is not an ELF image"
+        \\}} else {{ assert false }}
+        \\
+    , .{ path, bad }), &.{});
     try testing.expectEqualStrings("", ran.stderr);
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
