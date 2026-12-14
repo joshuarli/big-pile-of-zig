@@ -12863,6 +12863,12 @@ const Machine = struct {
             error.InvalidName => return self.failureValue("locale name must be explicit and contain no NUL", "locale-name", span),
             error.Unavailable => {
                 var message: std.Io.Writer.Allocating = .init(scratch);
+                if (builtin.abi.isMusl()) {
+                    message.writer.writeAll("numeric and time metadata for locale ") catch return error.OutOfMemory;
+                    writeDebugString(&message.writer, name) catch return error.OutOfMemory;
+                    message.writer.writeAll(" are unavailable") catch return error.OutOfMemory;
+                    return self.failureValue(message.written(), "locale-unavailable", span);
+                }
                 message.writer.writeAll("cannot load locale ") catch return error.OutOfMemory;
                 writeDebugString(&message.writer, name) catch return error.OutOfMemory;
                 message.writer.print(": {s}", .{try osErrorMessage(scratch, code)}) catch return error.OutOfMemory;
