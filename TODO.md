@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 316
+Next: 318
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -173,6 +173,24 @@ Next: 316
 - **Problem:** The z5-small lane's atomically support lets the checker reach `try { "-4" as UInt }` and `(7 | 8) as lucky` in tests/xsh/as-conversion.xsh, and zxsht check now rejects both; pinned Rust XSH accepts them.
 - **Recommendation:** Pair each construct with a check case against the pinned oracle, fix the checker, and confirm the file checks clean.
 - **Fix with:** reference-parity
+- **Effort:** S
+
+### BPOZ-316 · P2 · Qualify TOML calendar values at the new XSH target
+
+- **Area:** zxsh parity
+- **Where:** tests/xsh-contract/toml/input-forms and apps/zxsh TOML adapter
+- **Problem:** XSH 065c8f9889fd66af89a88f73cb46bd0fcc00a312 deliberately decodes TOML calendar values as strings after a49b767da; the foundation probe still asserts CodecError.UnsupportedValue and now exits 3 at its first date-time assertion.
+- **Recommendation:** Preserve the foundation observation; add and verify the compatibility target behavior before qualifying this case.
+- **Fix with:** A target-scoped TOML observation and calendar-value coverage in ZXSH.
+- **Effort:** M
+
+### BPOZ-317 · P2 · Qualify sparse-copy observation by filesystem
+
+- **Area:** zxsh parity
+- **Where:** tests/xsh-contract/rootfs/metadata-sparse-copy
+- **Problem:** The Linux musl replay reports source holes, retained holes and estimated hole bytes on the replay filesystem, unlike the committed foundation observation. Size and content are unchanged.
+- **Recommendation:** Verify range discovery on the target filesystem and distinguish the environment-sensitive expectations without counting an unexercised environment as a pass.
+- **Fix with:** Record a filesystem-qualified sparse copy observation without replacing the foundation evidence.
 - **Effort:** S
 
 ### BPOZ-17 · P3 · Curated lint-rule backlog for imported sources is unfinished

@@ -9,8 +9,16 @@ starts with a separate native reference record; do not count passes from
 the previous pin against this target. Rust `xsh` and `xsht` built at the
 exact pin with `nightly-2026-11-09` in the fleet Alpine 3.24.2/musl 1.2.6
 builder. Both passed the fleet static ELF verifier; the native Rust
-`test-echo.xsh` smoke passed 10/10. The full reference suite and paired
-ZXSH gates are pending.
+`test-echo.xsh` smoke passed 10/10. ZXSH's `x86_64-linux-musl` verification
+build passed static ELF verification for both executables; app tests passed
+550/550, and the root check and lint passed. Two exact-pin Rust contract
+replays each reproduced 154 of 156 foundation observations. BPOZ-316 tracks
+the intentional TOML calendar-value change; BPOZ-317 tracks the sparse-copy
+filesystem difference. The foundation observations are unchanged. The Linux
+native inventory, paired qualification and Z5 integration are not complete.
+**Needs environment:** Rust native tests reported that this VM's container
+cannot create the required private mount, IPC, PID or network namespaces.
+Those skips do not qualify the corresponding fixtures.
 
 **Before the retarget (2026-12-13).** `campaign/z5-small` merged on `main` at `04927cca`. Its lane checks passed on `ff8f89fa`: selection 5,349/5,349, sweep 0 divergent, full native run 0 differ and 0 rejected with 71 new (ratchet 8,134 ids, 857 check-clean files, 1,413 gaps in `8930a753`). No single batch gate run on `main` was clean: four runs each failed on one load-dependent case that also fails the pre-merge binary. Two are fixed: `baffb583` (`bpoz192-stream-hook`; the pinned Rust reference relays TERM after an overrun hook) and `19734d8e` (`bpoz192-stream-idle`; an empty ready marker), each with 0 failures in at least 200 loaded runs. BPOZ-314 (`test-uu-tee` warn-nopipe) is open. Use a `-Dzxsh-native-tests=true` build for any manual parity run.
 
