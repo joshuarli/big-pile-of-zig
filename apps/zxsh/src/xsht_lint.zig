@@ -58,6 +58,13 @@ pub const Findings = struct {
                     if (!self.prefer_conversion and self.analysis.facts.builtins[value.id] == .path_construct) try self.pathConstructor(value.span, call.args[0]);
                 },
                 .@"try" => |inner| if (self.prefer_conversion) try self.propagatedConversion(value, inner),
+                .method => |method| if (!self.prefer_conversion and
+                    self.analysis.facts.builtins[value.id] == .path_mkdir and method.args.len == 0 and method.named.len == 1)
+                {
+                    const arg = method.named[0];
+                    if (std.mem.eql(u8, arg.name, "parents") and arg.value.kind == .boolean and arg.value.kind.boolean)
+                        try self.redundantMkdirDefault(value.span, arg);
+                },
                 .result_match_values => |m| if (m.arms.len == 2 and m.arms[0].pattern != m.arms[1].pattern and m.arms[1].binding == null) {
                     const a = m.arms[0];
                     const b = m.arms[1];
@@ -149,6 +156,18 @@ pub const Findings = struct {
             },
             else => unreachable,
         }
+    }
+
+    fn redundantMkdirDefault(self: *Findings, call: Span, arg: ast.NamedArg) !void {
+        const before = std.mem.trimEnd(u8, self.source.text[call.start..arg.span.start], " \r\n\t");
+        const trailing = std.mem.trimStart(u8, self.source.text[arg.span.end..call.end], " \r\n\t");
+        const after = std.mem.trimStart(u8, if (std.mem.startsWith(u8, trailing, ",")) trailing[1..] else trailing, " \r\n\t");
+        const edit: ?Edit = if (std.mem.endsWith(u8, before, "(") and std.mem.startsWith(u8, after, ")")) .{
+            .span = .{ .start = call.start + @as(u32, @intCast(before.len)), .end = call.end - @as(u32, @intCast(after.len)) },
+            .replacement = "",
+        } else null;
+        try self.add("lint.redundant-default", "`parents: true` is redundant", "mkdir creates parent directories by default", arg.span, edit);
+        if (edit != null) self.diagnostics.items[self.diagnostics.items.len - 1].help = "remove redundant argument";
     }
 
     fn readLocals(self: *Findings, index: u32) ![]const bool {
