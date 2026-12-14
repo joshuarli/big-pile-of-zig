@@ -2,6 +2,21 @@
 
 ## Status
 
+**Linux native ratchet recorded.** The qualifying Linux x86-64 musl run at
+`e8e7036b` against XSH `065c8f9889fd66af89a88f73cb46bd0fcc00a312`
+scored 9,521 passed as recorded, 206 skipped as recorded, 7,433 unsupported,
+and five needing environment across 17,166 tests in 1,170 files, with no
+differences, rejections, missing or extra tests, or spurious passes. The
+runner wrote 9,727 IDs to the [Linux passing ratchet](../apps/zxsh/compat/progress/linux-x86-64-musl/065c8f9889fd66af89a88f73cb46bd0fcc00a312/passing.txt).
+
+One other case, `core/tests/test-nc.xsh::test_nc_unix_datagram_listener_answers_a_client`,
+passed live but was excluded from the ratchet. On this pin, only the exact
+empty-reply assertion is scored as the upstream race [xsh#251](https://github.com/laputa-systems/xsh/issues/251),
+not as a pass. Under AppArmor's `docker-default` profile, the client read
+can return `EACCES` if the listener closes first. The
+[ordered repro](../scripts/zxsh-nc-race.py) demonstrates both orderings on
+ZXSH and pinned Rust XSH.
+
 **Linux x86-64 retarget.** `main` moves ZXSH
 to XSH `065c8f9889fd66af89a88f73cb46bd0fcc00a312`. The foundation pin and
 historical Darwin inventory and ratchets are unchanged. Linux qualification
@@ -31,8 +46,8 @@ snippet as a local witness. Paired selection matched 5,244 of 5,349 cases
 checks reported 59 divergences and no invalid cases. Adding the target's
 `unix.fd_info(fd)?.kind` made 16 core checks match (197 of 388 total)
 in a follow-up sweep, leaving 43 divergences and no new ones. BPOZ-319 and
-BPOZ-320–327 track the remaining differences. Neither gate is clean;
-the Linux passing ratchet and Z5 integration are not yet qualified.
+BPOZ-320–327 tracked those differences. At that point, neither gate was clean
+and the Linux passing ratchet and Z5 integration were not yet qualified.
 The status redirection and explicit completion-effect diagnostics now match
 in three Linux musl selection cases. At `8c93455c`, the qualified full
 selection matched 5,249 of 5,349 cases (99 differ, 1 invalid) and the full
