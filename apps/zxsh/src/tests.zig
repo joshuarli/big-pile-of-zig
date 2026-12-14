@@ -12111,6 +12111,36 @@ test "guard let binds and collects a directory stream only after success" {
     try testing.expectEqualStrings("", ran.stderr);
 }
 
+test "empty paths are absent and recursive removal does not follow symlinks" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const arena = state.allocator();
+    const directory = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    var deep: [309]u8 = undefined;
+    @memcpy(deep[0..5], "tree/");
+    for (0..150) |depth| @memcpy(deep[5 + depth * 2 ..][0..2], "d/");
+    @memcpy(deep[305..], "leaf");
+    try tmp.dir.createDirPath(testing.io, &deep);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = try std.fs.path.join(arena, &.{ &deep, "file" }), .data = "" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "outside", .data = "" });
+    try tmp.dir.symLink(testing.io, "../outside", "tree/link", .{});
+    const ran = try runCounted(arena,
+        \\let empty = "" as Path
+        \\assert fs.stat(empty) is Err(is NotFound)
+        \\assert empty.remove(missing_ok: false) is Err(is NotFound)
+        \\empty.remove()?
+        \\assert fs.stat(p".") is Ok(_)
+        \\let dir = env.get("RM_DIR")? as Path
+        \\fp"{dir}/tree".remove()?
+    , &.{.{ "RM_DIR", directory }});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "tree", .{}));
+    try tmp.dir.access(testing.io, "outside", .{});
+}
+
 test "guard let unwraps a stored directory stream result and binds its error" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

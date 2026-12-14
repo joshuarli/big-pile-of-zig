@@ -7528,6 +7528,88 @@ const Machine = struct {
         return absoluteHostPath(scratch, self.cwd, path);
     }
 
+    fn removeHostTree(self: *Machine, scratch: std.mem.Allocator, path: [:0]const u8, shown: []const u8, span: u32) (Error || error{Failed, WithinExpired})!Slot {
+        const kind = "fs-remove";
+        const flags: std.c.O = .{ .ACCMODE = .RDONLY, .DIRECTORY = true, .NOFOLLOW = true, .CLOEXEC = true };
+        const Level = struct {
+            name: [:0]const u8,
+            stat: HostStat,
+            children: std.ArrayList([:0]const u8) = .empty,
+        };
+        var levels: std.ArrayList(Level) = .empty;
+        var fd = std.c.open(path, flags);
+        if (fd < 0) return self.hostFailure(kind, shown, std.posix.errno(fd), span);
+        defer _ = std.c.close(fd);
+        var name = path;
+        while (true) {
+            const stat = switch (hostStat(fd, null, false)) {
+                .stat => |stat| stat,
+                .errno => |code| return self.hostFailure(kind, shown, code, span),
+            };
+            var level: Level = .{ .name = name, .stat = stat };
+            {
+                const reader = std.c.fcntl(fd, std.c.F.DUPFD_CLOEXEC, @as(c_int, 0));
+                if (reader < 0) return self.hostFailure(kind, shown, std.posix.errno(reader), span);
+                const dir = std.c.fdopendir(reader) orelse {
+                    const code: std.posix.E = @enumFromInt(std.c._errno().*);
+                    _ = std.c.close(reader);
+                    return self.hostFailure(kind, shown, code, span);
+                };
+                defer _ = std.c.closedir(dir);
+                while (true) {
+                    try self.checkTestDeadline();
+                    try self.checkWithin();
+                    std.c._errno().* = 0;
+                    const entry = std.c.readdir(dir) orelse {
+                        const code: std.posix.E = @enumFromInt(std.c._errno().*);
+                        if (code != .SUCCESS) return self.hostFailure(kind, shown, code, span);
+                        break;
+                    };
+                    const child = std.mem.span(@as([*:0]const u8, @ptrCast(&entry.name)));
+                    if (std.mem.eql(u8, child, ".") or std.mem.eql(u8, child, "..")) continue;
+                    const code = std.posix.errno(std.c.unlinkat(fd, child, 0));
+                    switch (code) {
+                        .SUCCESS => continue,
+                        .ISDIR => {},
+                        .PERM => switch (hostStat(fd, child, false)) {
+                            .stat => |info| if (info.mode & std.posix.S.IFMT != std.posix.S.IFDIR) return self.hostFailure(kind, shown, code, span),
+                            .errno => |failure| return self.hostFailure(kind, shown, failure, span),
+                        },
+                        else => return self.hostFailure(kind, shown, code, span),
+                    }
+                    try level.children.append(scratch, try scratch.dupeSentinel(u8, child, 0));
+                }
+            }
+            try levels.append(scratch, level);
+            while (levels.items.len != 0) {
+                const top = &levels.items[levels.items.len - 1];
+                if (top.children.pop()) |child| {
+                    const next = std.c.openat(fd, child, flags);
+                    if (next < 0) return self.hostFailure(kind, shown, std.posix.errno(next), span);
+                    _ = std.c.close(fd);
+                    fd = next;
+                    name = child;
+                    break;
+                }
+                const done = levels.pop().?;
+                if (levels.items.len == 0) return self.hostUnit(std.posix.errno(std.c.rmdir(path)), kind, shown, span);
+                const expected = levels.items[levels.items.len - 1].stat;
+                const parent = std.c.openat(fd, "..", flags);
+                if (parent < 0) return self.hostFailure(kind, shown, std.posix.errno(parent), span);
+                _ = std.c.close(fd);
+                fd = parent;
+                const actual = switch (hostStat(fd, null, false)) {
+                    .stat => |info| info,
+                    .errno => |code| return self.hostFailure(kind, shown, code, span),
+                };
+                if (actual.dev != expected.dev or actual.ino != expected.ino)
+                    return self.hostRefusal(kind, shown, "directory tree changed while it was being removed", span);
+                const code = std.posix.errno(std.c.unlinkat(fd, done.name, std.c.AT.REMOVEDIR));
+                if (code != .SUCCESS) return self.hostFailure(kind, shown, code, span);
+            }
+        }
+    }
+
     /// An `Err` whose message names `shown` unless it already does.
     fn hostRefusal(self: *Machine, kind: []const u8, shown: ?[]const u8, message: []const u8, span: u32) Error!Slot {
         const name = shown orelse return self.failureValue(message, kind, span);
@@ -11683,7 +11765,7 @@ const Machine = struct {
                         .stat => |value| value,
                         .errno => |code| return self.hostFailure(kind, null, code, span),
                     };
-                } else switch (hostStat(-1, try self.hostPath(scratch, raw), args.flag(1, false))) {
+                } else switch (hostStat(-1, if (raw.len == 0) "" else try self.hostPath(scratch, raw), args.flag(1, false))) {
                     .stat => |value| value,
                     .errno => |code| return self.hostFailure("fs-stat", try lossyUtf8(scratch, raw), code, span),
                 };
@@ -11961,22 +12043,15 @@ const Machine = struct {
                 return self.hostUnit(std.posix.errno(rc), "fs-chmod", try lossyUtf8(scratch, path), span);
             },
             .path_remove => {
-                const path = try self.hostPath(scratch, args.path(0));
+                const raw = args.path(0);
+                const path = if (raw.len == 0) "" else try self.hostPath(scratch, raw);
                 const shown = try lossyUtf8(scratch, path);
                 const stat = switch (hostStat(-1, path, false)) {
                     .stat => |value| value,
                     .errno => |code| return if (code == .NOENT and args.flag(1, true)) self.successValue(.unit) else self.hostFailure("fs-remove", shown, code, span),
                 };
                 if (stat.mode & std.posix.S.IFMT != std.posix.S.IFDIR) return self.hostUnit(std.posix.errno(std.c.unlink(path)), "fs-remove", shown, span);
-                std.Io.Dir.cwd().deleteTree(self.host.io, path) catch |problem| {
-                    const err: anyerror = problem;
-                    if (err == error.Canceled) return error.Canceled;
-                    const detail = try fileErrorDetail(scratch, err);
-                    const failure = try self.hostRefusal("fs-remove", shown, detail.message, span);
-                    failure.result_fail.errno = detail.errno;
-                    return failure;
-                };
-                return self.successValue(.unit);
+                return self.removeHostTree(scratch, path, shown, span);
             },
             .path_rename => {
                 const source = try self.hostPath(scratch, args.path(0));
