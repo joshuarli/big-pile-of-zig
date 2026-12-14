@@ -9,7 +9,7 @@ show("title = \"example\"\nratio = 1.0\n[[services]]\nname = \"worker\"\nport = 
 show("a = 1\na = 2\n")
 show("when = 2026-10-26\n")
 test.error_kind(toml.decode("a = 1\na = 2\n"), "CodecError.DuplicateKey")
-test.error_kind(toml.decode("when = 2026-10-26\n"), "CodecError.UnsupportedValue")
+assert json.encode(toml.decode("when = 2026-10-26\n")?)? == "{\"when\":\"2026-10-26\"}"
 proc encoded(value: Any) -> Unit {
   match toml.encode(value) {
     Ok(v) => print f"encoded [{v}]"

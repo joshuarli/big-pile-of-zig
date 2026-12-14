@@ -45,6 +45,8 @@ nanosecond: u32,
 /// Offset from UTC in minutes, negative west of Greenwich. Zero on the local
 /// forms, and on an offset date-time written with `Z`.
 offset_minutes: i16,
+/// Whether the source used a numeric offset rather than Z.
+numeric_offset: bool,
 kind: Kind,
 
 /// A datetime of `kind` with nothing set: no date, the time at midnight,
@@ -59,6 +61,7 @@ pub fn init(kind: Kind) Datetime {
         .second = 0,
         .nanosecond = 0,
         .offset_minutes = 0,
+        .numeric_offset = false,
         .kind = kind,
     };
 }
@@ -141,6 +144,15 @@ pub fn parse(text: []const u8) Error!Datetime {
 
 /// Write the datetime the way TOML spells it.
 pub fn write(self: Datetime, writer: *Io.Writer) Io.Writer.Error!void {
+    try self.writeText(writer, false);
+}
+
+/// Write a calendar string without collapsing a numeric UTC offset to Z.
+pub fn writeCalendar(self: Datetime, writer: *Io.Writer) Io.Writer.Error!void {
+    try self.writeText(writer, self.numeric_offset);
+}
+
+fn writeText(self: Datetime, writer: *Io.Writer, numeric_offset: bool) Io.Writer.Error!void {
     switch (self.kind) {
         .offset, .local_datetime, .local_date => try writer.print(
             "{d:0>4}-{d:0>2}-{d:0>2}",
@@ -175,7 +187,7 @@ pub fn write(self: Datetime, writer: *Io.Writer) Io.Writer.Error!void {
 
     if (self.kind == .offset) {
         const offset: i32 = self.offset_minutes;
-        if (offset == 0) {
+        if (offset == 0 and !numeric_offset) {
             try writer.writeByte('Z');
         } else {
             const magnitude: u32 = @intCast(if (offset < 0) -offset else offset);

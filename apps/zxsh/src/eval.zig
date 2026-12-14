@@ -3869,11 +3869,10 @@ const Machine = struct {
             return .{ .failed = try self.tomlFailure(&diagnostic, span) };
         };
         defer events.deinit();
-        toml_lib.checkXshPolicy(text, events.items.items, &diagnostic) catch |err| {
-            if (err == error.OutOfMemory) return error.OutOfMemory;
-            return .{ .failed = try self.tomlFailure(&diagnostic, span) };
+        for (events.items.items) |event| if (event == .float and !std.math.isFinite(event.float)) {
+            return .{ .failed = try self.failureValue("non-finite floats are not representable", "CodecError.Overflow", span) };
         };
-        const document = toml_lib.parseFromSliceLeaky(scratch, text, .{ .diagnostics = &diagnostic }) catch |err| {
+        const document = toml_lib.parseFromSliceLeaky(scratch, text, .{ .diagnostics = &diagnostic, .preserve_numeric_utc = true }) catch |err| {
             if (err == error.OutOfMemory) return error.OutOfMemory;
             return .{ .failed = try self.tomlFailure(&diagnostic, span) };
         };
@@ -3886,7 +3885,12 @@ const Machine = struct {
             .integer => |v| .{ .int = v },
             .float => |v| .{ .float = v },
             .boolean => |v| .{ .boolean = v },
-            .datetime => unreachable,
+            .datetime => |calendar| blk: {
+                var text: [40]u8 = undefined;
+                var writer: std.Io.Writer = .fixed(&text);
+                calendar.writeCalendar(&writer) catch unreachable;
+                break :blk self.ownStr(try self.heap.dupe(u8, writer.buffered()));
+            },
             .array => |array| blk: {
                 const list = try self.newList(&.{}, array.items.items.len);
                 errdefer self.release(.{ .list = list });

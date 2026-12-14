@@ -7,6 +7,8 @@ All notable changes to toml are recorded here. The format follows
 
 ### Added
 
+- `ParseOptions.preserve_numeric_utc` retains numeric UTC offsets for `Datetime.writeCalendar`.
+
 - `parseToEvents`, `Event`, `Sink`, `EventList`, `EventOptions` and
   `checkXshPolicy` give TOML the event interface `libs/json` has, including the
   `datetime` arm and XSH's calendar and non-finite-float policy.
