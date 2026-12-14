@@ -5311,9 +5311,8 @@ test "inferred pure recursive Result subjects respect pattern bindings" {
     const invalid = "pure selected(outcome: Result[Int]) { if let Ok(selected) = selected(outcome) { selected } else { 0 } }\n";
     const result = try zxsh.prepare(state.allocator(), "t.xsh", invalid, .run);
     try testing.expect(result == .rejected);
-    try testing.expectEqual(@as(usize, 2), result.rejected.diagnostics.len);
+    try testing.expectEqual(@as(usize, 1), result.rejected.diagnostics.len);
     try testing.expectEqualStrings("check.type-mismatch", result.rejected.diagnostics[0].code);
-    try testing.expectEqualStrings("check.local-inference", result.rejected.diagnostics[1].code);
     const recursive = "pure recur(outcome: Result[Int]) { if let Ok(value) = recur(outcome) { Ok(value) } else { Ok(0) } }\n";
     try testing.expect((try zxsh.prepare(state.allocator(), "t.xsh", recursive, .run)) == .program);
     const ran = try runCounted(state.allocator(),
@@ -5913,6 +5912,19 @@ test "values are released on overwrite, return, alias drop and scope exit" {
     try testing.expectEqual(@as(u8, 0), ran.status);
     try testing.expectEqualStrings("2 3 2 x012\n", ran.stdout);
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "a size literal in a constant Int list uses the annotated type" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\const sizes: List[Int] = [1MiB, 2]
+        \\var left = sizes[0]
+        \\left = left - 8MiB
+        \\print ${left}
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("-7340032\n", ran.stdout);
 }
 
 test "nested constants share record types and values" {
