@@ -414,15 +414,29 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
                     return true;
                 }
                 try out.print("{s}(", .{call.callee});
-                if (!try writeItems(arena, out, source, call.args, width, indent)) return false;
+                const first = if (call.args.len != 0) call.args[0].span else call.named[0].span;
+                const expanded = std.mem.indexOfScalar(u8, source.text[call.callee_span.end..first.start], '\n') != null;
+                const arg_indent = if (expanded) indent + 2 else indent;
+                if (expanded) {
+                    try out.writeByte('\n');
+                    for (call.args) |arg| {
+                        try out.splatByteAll(' ', arg_indent);
+                        if (!try writeExpr(arena, out, source, arg, width, arg_indent)) return false;
+                        try out.writeAll(",\n");
+                    }
+                } else if (!try writeItems(arena, out, source, call.args, width, indent)) return false;
                 for (call.named, 0..) |arg, i| {
-                    if (i != 0 or call.args.len != 0) try out.writeAll(", ");
+                    if (expanded) {
+                        try out.splatByteAll(' ', arg_indent);
+                    } else if (i != 0 or call.args.len != 0) try out.writeAll(", ");
                     try out.print("{s}:", .{arg.name});
                     if (arg.value.shorthand_span == null) {
                         try out.writeByte(' ');
-                        if (!try writeExpr(arena, out, source, arg.value, width, indent)) return false;
+                        if (!try writeExpr(arena, out, source, arg.value, width, arg_indent)) return false;
                     }
+                    if (expanded) try out.writeAll(",\n");
                 }
+                if (expanded) try out.splatByteAll(' ', indent);
                 try out.writeByte(')');
                 return true;
             }
@@ -452,6 +466,21 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
         else => return false,
     }
     return true;
+}
+
+test "format preserves a multiline call with positional and named arguments" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const text =
+        \\let command = make_command(
+        \\  target,
+        \\  args,
+        \\  cwd: root,
+        \\)
+        \\
+    ;
+    const source = try zxsh.Source.init(arena.allocator(), "format.xsh", text);
+    try std.testing.expectEqualStrings(text, (try format(arena.allocator(), source, 80)).?);
 }
 
 fn writeRecord(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, expr: *const ast.Expr, fields: []const ast.RecordField, width: usize, indent: usize, expanded: bool) std.Io.Writer.Error!bool {
