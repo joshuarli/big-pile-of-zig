@@ -61,6 +61,11 @@ invalid cases, and six unmeasured (receipt `20261214T104449Z-sweep-152906`).
 The Linux passing ratchet is not derived. The 5,261 paired selection matches
 are not native inventory IDs; the updater records native IDs that match
 their recorded Linux outcomes and refuses to update on native disagreement.
+The native runner now removes sealed fixtures beyond `PATH_MAX` without
+following symlinks. The Linux run reached and cleaned the deep `rm` fixture,
+but candidate test disagreements still block the ratchet. Several BusyBox
+checksum tests reach `linux.privileges()` through the pinned applet launcher
+and fail because ZXSH does not implement that call on Linux.
 Root `test-unit` passed on Linux x86-64 musl at `edcece03` after provisioning
 the locked Rustls Python peer (599/599 build steps). Four ML-DSA interop
 tests reported labelled skips with the host OpenSSL and ran successfully
@@ -154,7 +159,12 @@ ARM64 target blocks Linux x86-64 or inherits its pass.
 
 **Parked lane branches** (local and on origin). Each tip is unverified because winddown stopped the lane mid-attempt; retry by running its lane checks:
 - `campaign/z5-check` `e047cfd8`: checker false rejections, BPOZ-287, 235, 263, 288. Two known false rejections in `inferred-require.xsh`: `check.named-spread` at l.120 and `check.removed-fs-function` at l.125.
-- `campaign/z5-types` `e684002b`: inferred and typed forms, BPOZ-288, 289.
+- `campaign/z5-types` `55e2f2f4`: main reconciled without changing the existing
+  schema check encoding. Lane tests passed (561/561). Before the rooted
+  directory mode fix, selection matched 5,311 of 5,411 cases (99 differ,
+  0 invalid, 1 needs environment); the sweep had the same ten divergent files
+  as its base. Both focused directory mode cases matched after the fix.
+  Native disagreements still block integration (BPOZ-288, 289).
 - `campaign/z5-xsht` `394c7dec`: BPOZ-291 and 302 partial, BPOZ-303 complete in `14610f66`. `323c68b7` left 25 native differences and 2 rejected files (`dynamic-boundaries.xsh`, `retry.xsh`); the tip is unverified work toward implementing or exactly refusing each one.
 - `campaign/z5-tls` `fa044482`: unverified work for BPOZ-266 (TLS 1.2, `/etc/laputa/trust-policy`) and BPOZ-277 (gzip length, non-CA anchor). Trust-sensitive: match Rust's exact acceptance rule and pair every acceptance with a rejection case.
 - `campaign/misc-verify` `1ceb791f`: its content is on `main` through misc-port cherry-picks; delete once a diff review confirms nothing is left.
