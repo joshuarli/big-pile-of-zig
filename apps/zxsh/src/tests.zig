@@ -5756,6 +5756,31 @@ test "inferred pure non-Result bodies reject propagation" {
     try testing.expectEqualStrings("check.try-context", result.rejected.diagnostics[0].code);
 }
 
+test "incompatible inferred Result failure domains do not offer plain-match repairs" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const result = try zxsh.prepare(state.allocator(), "t.xsh",
+        \\pure attempt(flag: Bool, value: Int) {
+        \\  if flag { return Err("stop") }
+        \\  Ok(value)
+        \\}
+        \\let result = attempt(true, 7)
+        \\match result { Err(problem) => print $problem.message; Ok(_) => print "unexpected" }
+        \\
+    , .run);
+    try testing.expect(result == .rejected);
+    try testing.expectEqualStrings("check.type-mismatch", result.rejected.diagnostics[0].code);
+    var found = false;
+    for (result.rejected.diagnostics[1..]) |diagnostic| {
+        if (!std.mem.eql(u8, diagnostic.code, "check.pattern-type")) continue;
+        found = true;
+        try testing.expectEqualStrings("constructor patterns require a Result value", diagnostic.label);
+        try testing.expect(diagnostic.note == null);
+        try testing.expect(diagnostic.help == null);
+    }
+    try testing.expect(found);
+}
+
 test "inferred pure Err tails need a return annotation" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -9260,7 +9285,7 @@ test "process plans preserve argv, environment, streams, and exit status" {
         \\  let err = fp"{dir}/err"
         \\  let plan = process.command_argv(p"/bin/sh", ["chosen", "-c", "printf '%s:%s' \"$0\" \"$FLAG\"; cat; printf err >&2; exit 7"], dir, vars, b"input", out, err)
         \\  let status = process.run(plan)?
-        \\  assert out.read_bytes()? == b"/bin/sh:valueinput"
+        \\  assert out.read_bytes()? == b"chosen:valueinput"
         \\  assert err.read_text()? == "err"
         \\  Ok(status.exit_code()?)
         \\}

@@ -149,6 +149,7 @@ NATIVE_TEST_ROOTS = ('tests/xsh/', 'core/tests/')
 # neither interpreter can load them standalone. Each is listed, not run.
 _GUARDED = 'its Rust test resolves imports in tests/fixtures/modules/guarded-requirements'
 SWEEP_UNMEASURED = {
+    'docs/snippets/tour/14-top-cpu.xsh': 'snapshot() samples live /proc/PID/stat twice and ranks CPU tick deltas; paired runs cannot share the same process and scheduling state',
     'tests/fixtures/runtime/exported-effect-union.xsh': 'imports a module its Rust test writes in memory',
     'tests/fixtures/runtime/guarded-correspondence.xsh': _GUARDED,
     'tests/fixtures/runtime/guarded-requirements-forwarding.xsh': _GUARDED,
@@ -1441,6 +1442,13 @@ def sweep_checked_paths(target: str) -> list[str]:
                   if p.startswith('core/') and not p.startswith('core/tests/') and p.endswith('.xsh'))
 
 
+def sweep_unmeasured(path: str) -> dict | None:
+    reason = SWEEP_UNMEASURED.get(path)
+    if reason is None:
+        return None
+    return {'id': f'xsh/{path.removesuffix(".xsh")}', 'verdict': 'unmeasured', 'reason': reason}
+
+
 def sweep(reference: Path, candidate: Path, target: str, run_dir: Path, timeout: float, selected: list[Case],
           receipt: Receipt, check_tool: Path | None = None) -> int:
     paths = sweep_paths(target)
@@ -1449,15 +1457,17 @@ def sweep(reference: Path, candidate: Path, target: str, run_dir: Path, timeout:
         if not tool.is_file():
             die(f'the sweep checks the core commands with the tool at {tool}')
     verdicts: dict[str, Outcome] = {}
-    for path, reason in SWEEP_UNMEASURED.items():
+    for path in SWEEP_UNMEASURED:
         if path not in paths:
             die(f'unmeasured sweep file {path} is not in the sweep at {target}')
-        print(f'unmeasured {path}: {reason}')
-        receipt.data['cases'].append({'id': f'xsh/{path.removesuffix(".xsh")}', 'verdict': 'unmeasured', 'reason': reason})
     for path in SWEEP_WALL_CLOCK | SWEEP_CONCURRENT_STDERR:
         if path not in paths:
             die(f'sweep file {path}, compared under a named rule, is not in the sweep at {target}')
-    for path in (p for p in paths if p not in SWEEP_UNMEASURED):
+    for path in paths:
+        if unmeasured := sweep_unmeasured(path):
+            print(f'unmeasured {path}: {unmeasured["reason"]}')
+            receipt.data['cases'].append(unmeasured)
+            continue
         case = Case(f'xsh/{path.removesuffix(".xsh")}', f'xsh:{path}', [])
         outcome = run_case(reference, candidate, case, target, run_dir / path.replace('/', '__'), timeout, True,
                            wall_clock=path in SWEEP_WALL_CLOCK, concurrent_stderr=path in SWEEP_CONCURRENT_STDERR)
@@ -3372,6 +3382,15 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
         print(f'{"ok  " if ok else "FAIL"} control {label}: {outcome.verdict}: {first}')
         if not ok:
             failures += 1
+    top_cpu = 'docs/snippets/tour/14-top-cpu.xsh'
+    unmeasured = sweep_unmeasured(top_cpu)
+    ok = (top_cpu in sweep_paths(target) and unmeasured is not None
+          and unmeasured['id'] == 'xsh/docs/snippets/tour/14-top-cpu'
+          and unmeasured['verdict'] == 'unmeasured' and '/proc/PID/stat' in unmeasured['reason']
+          and sweep_unmeasured('docs/snippets/tour/07-backup.xsh') is None
+          and sweep_unmeasured('docs/snippets/tour/14-top-cpu-copy.xsh') is None)
+    print(f'{"ok  " if ok else "FAIL"} control sweep-live-top-cpu: {unmeasured}')
+    failures += not ok
     ratchets, ratchet_failures = ratchet_controls(target, run_dir / 'ratchets')
     failures += ratchet_failures
     scopes, scope_failures = native_scope_controls(target, run_dir / 'native-scopes', reference)
@@ -3400,7 +3419,7 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt, nat
     failures += removal_failures
     recorded_failures, recorded_failure_failures = recorded_failure_controls()
     failures += recorded_failure_failures
-    count = (len(table) + ratchets + scopes + captures + watchdogs + frontier_watchdogs + frontier_evidence + selections + witnesses + provenances
+    count = (len(table) + 1 + ratchets + scopes + captures + watchdogs + frontier_watchdogs + frontier_evidence + selections + witnesses + provenances
              + fixtures + trace_tools + fixture_tool_count + removals + recorded_failures)
     if native_tool is not None:
         preparations, preparation_failures = check_preparation_controls(reference, native_tool, run_dir / 'check-preparation')
