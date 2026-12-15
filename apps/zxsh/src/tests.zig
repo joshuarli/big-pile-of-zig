@@ -14142,6 +14142,44 @@ test "wider records fit narrower structural schemas but literals stay strict" {
     try expectDiagnostic(arena, "type Small = {a: Int}\npure f(s: Small) -> Int { s.a }\nprint ${f({a: 1, b: 2})}\n", "check.schema-field");
 }
 
+test "an inferred proc completes through an if whose branches end in fallible calls" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\proc note(flag: Bool, text: Str) [io, error] {
+        \\  if flag {
+        \\    io.write_stderr(text)
+        \\    io.flush_stderr()
+        \\  } else { io.write_stderr(text) }
+        \\}
+        \\proc main() {
+        \\  note(true, "hi\n")
+        \\  note(false, "yo\n")
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("", ran.stdout);
+    try testing.expectEqualStrings("hi\nyo\n", ran.stderr);
+}
+
+test "a Path write result survives an if-expression branch tail" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\tempdir dir {
+        \\  let target = fp"{dir}/target"
+        \\  let written = if true { target.write("x") } else { target.write_atomic("x") }
+        \\  assert written is Ok(_)
+        \\  let content = target.read_text()?
+        \\  assert content == "x"
+        \\}?
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "ProcessEntry names the process.list record shape" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

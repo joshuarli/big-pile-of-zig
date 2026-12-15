@@ -7033,7 +7033,8 @@ const Checker = struct {
             if (other != .block) return false;
             return (literalBlockTail(branch.then) and literalBlockTail(other.block)) or
                 (endsInValue(branch.then) and endsInValue(other.block) and
-                    (try self.hasNominalErrorTail(branch.then) or try self.hasNominalErrorTail(other.block)));
+                    (try self.hasNominalErrorTail(branch.then) or try self.hasNominalErrorTail(other.block) or
+                        self.blockTailCompletes(info, branch.then) or self.blockTailCompletes(info, other.block)));
         }
         if (tail.kind == .result_match) {
             const match = tail.kind.result_match;
@@ -7121,6 +7122,31 @@ const Checker = struct {
                     }
                 }
                 break :direct true;
+            },
+            else => false,
+        };
+    }
+
+    fn blockTailCompletes(self: *Checker, info: FuncInfo, block: *const ast.Block) bool {
+        if (block.stmts.len == 0) return false;
+        const tail = block.stmts[block.stmts.len - 1];
+        if (tail.kind != .expr) return false;
+        return switch (unparen(tail.kind.expr).kind) {
+            .call => |call| blk: {
+                if (resultConstructor(tail.kind.expr)) break :blk true;
+                const callee = self.module_funcs[info.module].get(call.callee) orelse break :blk false;
+                const target = self.facts.funcs[callee].decl;
+                if (target.kind == .proc) break :blk true;
+                break :blk target.kind == .pure and target.ret == null and literalBlockTail(target.body);
+            },
+            .method => |method| blk: {
+                if (method.receiver.kind != .name) break :blk false;
+                const module = method.receiver.kind.name;
+                for (info.decl.params) |param| if (std.mem.eql(u8, param.name, module)) break :blk false;
+                if (std.mem.eql(u8, module, "io") and std.mem.eql(u8, method.name, "write_stderr")) break :blk true;
+                if (std.mem.eql(u8, module, "error") and std.mem.eql(u8, method.name, "fail")) break :blk true;
+                const call = host.find(.module, module, method.name) orelse break :blk false;
+                break :blk call.signature().fallible and call.signature().output == .unit;
             },
             else => false,
         };
@@ -21177,7 +21203,11 @@ const Checker = struct {
             return if (scope_body) found else want;
         }
         if (grouped_name) return self.checkOperand(expression);
-        return self.checkValueExpression(expression, position);
+        const found = try self.checkValueExpression(expression, position);
+        if (position != .proc_completion and found == .unit) {
+            if (try self.liftFsUnitResult(expression)) |result| return result;
+        }
+        return found;
     }
 
     fn checkResultCompletionArm(self: *Checker, expression: *const ast.Expr, result: Type, item: Type, site: ArgumentSite) error{OutOfMemory}!Type {
@@ -24925,7 +24955,12 @@ const Checker = struct {
         const closed_callable = view.desc(view.present(want)) == .callable;
         if (site == .parameter and view.desc(self.solver.resolve(want)) == .variable) try self.allowDeclarationValue(arg);
         const expected = if (context or call_result or checked_handle or closed_callable or want == .pure_handle) want else null;
-        const actual = if (site == .grouped_block_tail) try self.checkOperandExpected(arg, expected) else try self.checkExprExpected(arg, expected);
+        var actual = if (site == .grouped_block_tail) try self.checkOperandExpected(arg, expected) else try self.checkExprExpected(arg, expected);
+        if (actual == .unit and (site == .branch_value or site == .grouped_block_tail)) {
+            if (try self.liftFsUnitResult(arg)) |lifted| {
+                if (self.facts.table.assignable(lifted, want)) actual = lifted;
+            }
+        }
         if (try self.deferRecordArgument(want, actual, arg.span)) return actual;
         if (site == .parameter and self.facts.table.isOpen(want)) {
             const current = self.facts.table.view();
