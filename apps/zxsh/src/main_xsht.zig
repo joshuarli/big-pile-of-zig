@@ -1487,6 +1487,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
         };
         reached = @enumFromInt(@max(@intFromEnum(reached), @intFromEnum(stage)));
         var first_in_file = true;
+        var previous_identical_arms = false;
         for (shown) |d| {
             var rendered: std.Io.Writer.Allocating = .init(arena);
             try zxsh.diag.render(&rendered.writer, source, d);
@@ -1494,7 +1495,9 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
             if (format == .json) {
                 try zxsh.diag.renderJson(out, source, d);
             } else {
-                if (!first_in_file and tool == .check) try err.writeByte('\n');
+                const identical_arms = tool == .lint and std.mem.eql(u8, d.code, "lint.identical-match-arms");
+                if ((!first_in_file and tool == .check) or (previous_identical_arms and identical_arms)) try err.writeByte('\n');
+                previous_identical_arms = identical_arms;
                 first_in_file = false;
                 try err.writeAll(rendered.written());
             }
