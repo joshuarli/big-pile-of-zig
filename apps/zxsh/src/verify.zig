@@ -1506,7 +1506,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const source = s.typeOf(inst.b) orelse return "bad path operation";
             if ((source != .path and source != .rel_path) or !s.is(inst.a, source)) return "bad path operation";
         },
-        .path_name, .path_basename => if (!s.is(inst.a, .str) or !s.is(inst.b, .path)) return "bad path name",
+        .path_name, .path_basename => if (!s.is(inst.a, .str) or !(s.is(inst.b, .path) or s.is(inst.b, .rel_path))) return "bad path name",
         .path_resolve => {
             const output = s.typeOf(inst.a) orelse return "bad path resolve";
             const descriptor = s.table().desc(output);
@@ -1523,6 +1523,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 else => item == .bool,
             };
             if (pure or !s.is(inst.b, .path) or !valid) return "bad path read";
+            if (inst.c != ir.none and (inst.op != .path_exists or !s.is(inst.c, .bool))) return "bad path read";
         },
         .path_stream => {
             const result = s.typeOf(inst.a) orelse return "bad file stream";
@@ -2663,12 +2664,18 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
             buffer[2] = inst.d;
             break :blk buffer[0..3];
         },
+        .path_exists => blk: {
+            buffer[0] = inst.b;
+            if (inst.c == ir.none) break :blk buffer[0..1];
+            buffer[1] = inst.c;
+            break :blk buffer[0..2];
+        },
         .path_strip_prefix, .path_starts_with => blk: {
             buffer[0] = inst.b;
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },
-        .enum_field, .enum_is, .map_collect, .map_keys, .map_entries, .map_values, .list_nonempty, .record_keys, .path_bytes, .path_convert, .text_convert, .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .result_error, .result_error_value, .failure_message, .failure_errno, .failure_kind, .error_field, .is_error_variant, .copy, .stream_copy, .record_view, .require_uint, .require_uint_schema, .require_uint_list, .any_require, .random_bytes, .set_to_list, .bytes_from_text, .bytes_from_ints, .bytes_utf8, .process_run, .process_exit_code, .time_millis, .set_from_list, .int_float, .float_ceil, .str_parse_float, .str_parse_int, .str_parse_uint, .neg, .not, .display, .str_byte_len, .str_count_chars, .str_count_lines, .str_lines, .bytes_base64, .str_trim, .str_pad, .str_upper, .str_lower, .path_parent, .path_normalize, .path_name, .path_basename, .path_read_text, .path_read_bytes, .path_read_lines, .path_stream, .path_exists, .path_is_dir, .module_load, .module_check, .module_value, .module_get, .module_callable, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .field_get_result, .is_type, .list_tail, .main_cast_arg, .main_list_str => blk: {
+        .enum_field, .enum_is, .map_collect, .map_keys, .map_entries, .map_values, .list_nonempty, .record_keys, .path_bytes, .path_convert, .text_convert, .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .result_error, .result_error_value, .failure_message, .failure_errno, .failure_kind, .error_field, .is_error_variant, .copy, .stream_copy, .record_view, .require_uint, .require_uint_schema, .require_uint_list, .any_require, .random_bytes, .set_to_list, .bytes_from_text, .bytes_from_ints, .bytes_utf8, .process_run, .process_exit_code, .time_millis, .set_from_list, .int_float, .float_ceil, .str_parse_float, .str_parse_int, .str_parse_uint, .neg, .not, .display, .str_byte_len, .str_count_chars, .str_count_lines, .str_lines, .bytes_base64, .str_trim, .str_pad, .str_upper, .str_lower, .path_parent, .path_normalize, .path_name, .path_basename, .path_read_text, .path_read_bytes, .path_read_lines, .path_stream, .path_is_dir, .module_load, .module_check, .module_value, .module_get, .module_callable, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .field_get_result, .is_type, .list_tail, .main_cast_arg, .main_list_str => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
