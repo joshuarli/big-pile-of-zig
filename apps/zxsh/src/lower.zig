@@ -3668,7 +3668,7 @@ const Lowerer = struct {
         }
         for (cmd.overlays) |overlay| {
             try args.append(self.arena, try self.constStr(overlay.name));
-            try args.append(self.arena, try self.wordText(overlay.value));
+            try args.append(self.arena, try self.overlayText(overlay.value, false));
         }
         return self.list(args.items);
     }
@@ -3707,7 +3707,7 @@ const Lowerer = struct {
         var overlays: std.ArrayList(u32) = .empty;
         for (cmd.overlays) |overlay| {
             try overlays.append(self.arena, try self.constStr(overlay.name));
-            try overlays.append(self.arena, try if (spawned) self.spawnOverlayValue(overlay.value) else self.wordText(overlay.value));
+            try overlays.append(self.arena, try self.overlayText(overlay.value, spawned));
         }
         var args: std.ArrayList(u32) = .empty;
         var redirects = cmd.redirects;
@@ -3739,6 +3739,11 @@ const Lowerer = struct {
         }
         try args.appendSlice(self.arena, overlays.items);
         return self.list(args.items);
+    }
+
+    fn overlayText(self: *Lowerer, word: ast.Word, spawned: bool) Error!u32 {
+        if (word.parts.len == 1 and word.parts[0] == .value and self.typeOf(word.parts[0].value) == .path) return self.expr(word.parts[0].value);
+        return if (spawned) self.spawnOverlayValue(word) else self.wordText(word);
     }
 
     fn spawnOverlayValue(self: *Lowerer, word: ast.Word) Error!u32 {

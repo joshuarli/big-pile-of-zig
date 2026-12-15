@@ -22153,7 +22153,7 @@ const Machine = struct {
             environment = try self.activeEnv().clone(self.heap);
             for (0..flags.overlays) |_| {
                 const name = s[takeOperand(&trailing)].str.bytes;
-                try environment.?.put(name, s[takeOperand(&trailing)].str.bytes);
+                try environment.?.put(name, commandWordBytes(s[takeOperand(&trailing)]));
             }
         }
         const env = if (environment) |*map| map else self.activeEnv();
@@ -22780,6 +22780,23 @@ const Machine = struct {
             }
             try environment.put(field.name, text);
         };
+        if (values[3] == .map) {
+            const entries = values[3].map.items.items;
+            var index: usize = 0;
+            while (index < entries.len) : (index += 2) {
+                if (entries[index] != .str) return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = "process.command_argv env expected string keys", .span = inst.span } });
+                if (entries[index + 1] != .bytes) return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = "process.command_argv env expected byte values", .span = inst.span } });
+                const name = entries[index].str.bytes;
+                if (name.len == 0 or std.mem.indexOfAny(u8, name, "=\x00") != null) {
+                    return self.fail(.{ .runtime_error = .{ .kind = "env-name", .message = "environment names cannot be empty or contain NUL or `=`", .span = inst.span } });
+                }
+                const bytes = entries[index + 1].bytes.bytes;
+                if (std.mem.indexOfScalar(u8, bytes, 0) != null) {
+                    return self.fail(.{ .runtime_error = .{ .kind = "env-value", .message = "environment values cannot contain NUL", .span = inst.span } });
+                }
+                try environment.put(name, bytes);
+            }
+        }
         var scratch = std.heap.ArenaAllocator.init(self.heap);
         defer scratch.deinit();
         const cwd = if (values[2] == .path) try self.hostPath(scratch.allocator(), values[2].path.bytes) else self.childCwd();
@@ -23431,7 +23448,7 @@ const Machine = struct {
                 environment = try self.activeEnv().clone(self.heap);
                 for (0..flags.overlays) |_| {
                     const name = s[takeOperand(&trailing)].str.bytes;
-                    try environment.?.put(name, s[takeOperand(&trailing)].str.bytes);
+                    try environment.?.put(name, commandWordBytes(s[takeOperand(&trailing)]));
                 }
             }
             const env = if (environment) |*map| map else self.activeEnv();
@@ -23600,7 +23617,7 @@ const Machine = struct {
             environment = try self.activeEnv().clone(self.heap);
             for (0..flags.overlays) |_| {
                 const name = s[takeOperand(&trailing)].str.bytes;
-                const value = s[takeOperand(&trailing)].str.bytes;
+                const value = commandWordBytes(s[takeOperand(&trailing)]);
                 try environment.?.put(name, value);
                 if (self.host.trace != null) try trace_env.append(self.heap, .{ .name = name, .value = value });
             }
@@ -24057,7 +24074,7 @@ const Machine = struct {
             environment = try self.activeEnv().clone(self.heap);
             for (0..flags.overlays) |_| {
                 const name = s[takeOperand(&trailing)].str.bytes;
-                const value = s[takeOperand(&trailing)].str.bytes;
+                const value = commandWordBytes(s[takeOperand(&trailing)]);
                 try environment.?.put(name, value);
                 if (self.host.trace != null) try trace_env.append(self.heap, .{ .name = name, .value = value });
             }

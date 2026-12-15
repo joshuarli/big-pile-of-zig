@@ -19096,11 +19096,16 @@ const Checker = struct {
         if (slots[3]) |environment| {
             const ty = try self.checkExpr(environment.value);
             if (ty != .erased_record and ty != .poison) {
-                if (!self.facts.table.view().isRecord(ty)) return self.unsupportedTypeExpr(e, "this command environment");
-                for (self.facts.table.desc(ty).record) |field| {
-                    if (field.ty == .str or field.ty == .path) continue;
-                    if (self.isList(field.ty) and self.itemOf(field.ty) == .path) continue;
-                    return self.unsupportedTypeExpr(e, "this command environment value");
+                const desc = self.facts.table.desc(ty);
+                if (desc == .map) {
+                    if (desc.map.key != .str or desc.map.value != .bytes) return self.unsupportedTypeExpr(e, "this command environment");
+                } else {
+                    if (!self.facts.table.view().isRecord(ty)) return self.unsupportedTypeExpr(e, "this command environment");
+                    for (desc.record) |field| {
+                        if (field.ty == .str or field.ty == .path) continue;
+                        if (self.isList(field.ty) and self.itemOf(field.ty) == .path) continue;
+                        return self.unsupportedTypeExpr(e, "this command environment value");
+                    }
                 }
             }
         }

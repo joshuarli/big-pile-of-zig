@@ -2081,14 +2081,18 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (!s.table().isArgvWordList(argv)) return "bad process arguments";
             if (args[3] != ir.none) {
                 const env = s.typeOf(args[3]) orelse return "bad process environment";
-                const record = s.table().desc(env);
-                if (record != .record and env != .erased_record) return "bad process arguments";
-                if (record == .record) for (record.record) |field| {
-                    if (field.ty == .str or field.ty == .path) continue;
-                    const value = s.table().desc(field.ty);
-                    if (value == .list and value.list == .path) continue;
-                    return "bad process environment value";
-                };
+                const desc = s.table().desc(env);
+                if (desc == .map) {
+                    if (desc.map.key != .str or desc.map.value != .bytes) return "bad process environment";
+                } else {
+                    if (desc != .record and env != .erased_record) return "bad process arguments";
+                    if (desc == .record) for (desc.record) |field| {
+                        if (field.ty == .str or field.ty == .path) continue;
+                        const value = s.table().desc(field.ty);
+                        if (value == .list and value.list == .path) continue;
+                        return "bad process environment value";
+                    };
+                }
             }
         },
         .spawn_operand_check => {
@@ -2487,7 +2491,15 @@ fn verifyRunOperands(s: Slots, args: []const u32, flags: ir.RunFlags) ?[]const u
         if (!s.is(args[next], .bytes)) return "run input is not Bytes";
         next += 1;
     }
-    for (args[next..]) |word| if (!s.is(word, .str)) return "run redirection or overlay is not Str";
+    const overlay_count = 2 * @as(usize, flags.overlays);
+    if (args.len < overlay_count) return "run operands out of bounds";
+    const overlay_start = args.len - overlay_count;
+    for (args[next..overlay_start]) |word| if (!s.is(word, .str)) return "run redirection is not Str";
+    var overlay = overlay_start;
+    while (overlay < args.len) : (overlay += 2) {
+        if (!s.is(args[overlay], .str)) return "run overlay name is not Str";
+        if (!isRunWord(s, args[overlay + 1])) return "run overlay value is not Str or Path";
+    }
     return null;
 }
 
