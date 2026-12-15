@@ -12259,6 +12259,38 @@ test "result tests accept string bytes float negative and null literals" {
     try testing.expectEqualStrings("", err.written());
 }
 
+test "result test accepts a qualified error variant pattern" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\error Failure = Missing(detail: Str) | Busy
+        \\pure fail() -> Result[Int, Failure] { return Err(Failure.Missing(detail: "typed")) }
+        \\pure fail_broad() -> Result[Int, Error] { return Err(Failure.Missing(detail: "broad")) }
+        \\print ${fail() is Err(Failure.Missing)}
+        \\print ${fail() is Err(Failure.Busy)}
+        \\print ${fail_broad() is Err(Failure.Missing)}
+        \\print ${fail_broad() is Err(Failure.Busy)}
+        \\
+    ;
+    const program = try prepared(arena, source);
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = testing.allocator,
+        .io = testing.io,
+        .out = &out.writer,
+        .err = &err.writer,
+        .executable = "zxsh",
+        .args = &.{},
+        .env = &empty_env,
+        .source = try zxsh.Source.init(arena, "t.xsh", source),
+    }, program);
+    try testing.expectEqual(@as(u8, 0), status);
+    try testing.expectEqualStrings("true\nfalse\ntrue\nfalse\n", out.written());
+    try testing.expectEqualStrings("", err.written());
+}
+
 test "script path failure keeps the host call span across a plain proc return" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

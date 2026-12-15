@@ -6815,6 +6815,60 @@ const Parser = struct {
                 .value = value, .payload = .{ .ok = null }, .pattern = start.join(close.span), .literal = literal,
             } });
         }
+        if (!ok and after_payload.tag == .dot) {
+            var qualified = probe;
+            const first_member = qualified.next();
+            var valid = first_member.tag == .ident and std.ascii.isUpper(self.text(first_member.span)[0]);
+            if (valid) {
+                const next = qualified.next();
+                if (next.tag == .dot) {
+                    const second_member = qualified.next();
+                    const close = qualified.next();
+                    valid = second_member.tag == .ident and std.ascii.isUpper(self.text(second_member.span)[0]) and (close.tag == .rparen or close.tag == .lbrace);
+                } else {
+                    valid = next.tag == .rparen or next.tag == .lbrace;
+                }
+            }
+            if (valid) {
+                self.advance();
+                self.advance();
+                const saved_field_before_block = self.field_before_block;
+                self.field_before_block = true;
+                const head = try self.parsePostfix();
+                self.field_before_block = saved_field_before_block;
+                var literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
+                if (self.tok.tag == .lbrace and self.patternTestBraceIsPayload(self.lex)) {
+                    const fields = try self.parseBindingFields(&literals);
+                    try self.rejectPatternTestBindings(fields.fields);
+                }
+                const close = try self.expect(.rparen, "`)`");
+                var parts: [3][]const u8 = undefined;
+                var part_count: usize = 0;
+                var cursor = head;
+                while (cursor.kind == .field) {
+                    if (part_count == parts.len) return self.unsupported(head.span, "this `is` pattern");
+                    parts[part_count] = cursor.kind.field.name;
+                    part_count += 1;
+                    cursor = cursor.kind.field.target;
+                }
+                if (cursor.kind != .name or part_count == parts.len) return self.unsupported(head.span, "this `is` pattern");
+                parts[part_count] = cursor.kind.name;
+                part_count += 1;
+                const module = if (part_count == 3) parts[2] else null;
+                const family = parts[1];
+                const variant = parts[0];
+                return self.newExpr(value.span.join(close.span), .{ .result_match = .{
+                    .value = value,
+                    .module = module,
+                    .family = family,
+                    .variant = variant,
+                    .fields = &.{},
+                    .literals = try literals.toOwnedSlice(self.arena),
+                    .failure = try self.newExpr(start, .{ .boolean = true }),
+                    .otherwise = try self.newExpr(start, .{ .boolean = false }),
+                } });
+            }
+        }
         if (after_payload.tag == .ident and std.mem.eql(u8, self.text(after_payload.span), "is")) {
             self.lex = probe;
             self.advance();
