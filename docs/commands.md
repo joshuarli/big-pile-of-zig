@@ -290,6 +290,17 @@ receipt, and evidence for every case that did not match, under
 It builds that XSH in `.work/tmp/xsh-oracle/rev-TARGET` from `$XSH_REPO`
 (default `~/repos/laputa-systems/xsh`).
 
+`python3 -I scripts/zxsh-drift.py` compares the pinned target with a later
+XSH revision without moving the pin. It is read-only and needs an exact
+detached worktree and host verification `xsht` for each revision. Its text
+report summarizes source, native-test, API, semantic-source and XSHT-help
+drift; `--json` writes one schema-1 object for agent use. Pass `--replay`
+with the output of `XSH_ORACLE_REVISION=REV scripts/xsh-oracle.sh check`
+to classify recorded foundation observations. Exit 0 means the comparison
+was produced, not that the revisions agree. Use the report to choose small
+compatibility batches; do not retarget the qualification pin merely because
+upstream moved.
+
 For Linux x86-64, use the same fixture profile for the build gate and
 standalone runs. Use the image built from the pinned XSH verification
 worktree's `Dockerfile.test` (not the current upstream branch). From the BPOZ

@@ -129,9 +129,12 @@ ARM64 target blocks Linux x86-64 or inherits its pass.
 
 1. Start at current BPOZ `main` in a clean Linux workspace. Fetch
    `laputa-systems/xsh` master and set `XSH_REPO` to the absolute checkout
-   path. Record the fetched SHA as the new `target` in
-   `apps/zxsh/compat/pins.json` in the retarget slice; do not rebuild the
-   superseded `2c92eebef` oracle or change the foundation pin. At the
+   path. Before choosing a new target, run `python3 -I scripts/zxsh-drift.py`
+   against exact oracle builds and implement the reported language, API and
+   tooling drift in small batches. Record the chosen SHA as the new `target`
+   in `apps/zxsh/compat/pins.json` only in the controlled retarget slice;
+   do not rebuild the superseded `2c92eebef` oracle, change the foundation
+   pin, or reset the campaign whenever upstream moves. At the
    Linux setup check, BPOZ was `32b36b47` and XSH tip was
    `060d0d727afd3ec08420ab06700bde14c3f9a5a4`; fetch again before retargeting.
 2. Use the repository's checksum-verified Zig 0.17.1 and a writable cache.
