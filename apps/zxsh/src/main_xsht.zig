@@ -820,7 +820,7 @@ fn formatFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
         var removals: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
         var blocked = false;
         for (diagnostics) |diagnostic| {
-            if (std.mem.eql(u8, diagnostic.code, "check.missing-module-doc") or std.mem.eql(u8, diagnostic.code, "check.missing-public-doc")) continue;
+            if (std.mem.eql(u8, diagnostic.code, "check.missing-module-doc") or std.mem.eql(u8, diagnostic.code, "check.missing-public-doc") or std.mem.eql(u8, diagnostic.code, "lint.dead-code")) continue;
             if (std.mem.eql(u8, diagnostic.code, "check.redundant-parens")) {
                 const span = diagnostic.span;
                 if (span.end <= original.len) {
@@ -1095,9 +1095,12 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
             }
             if (checked_rules and !fix) {
                 const source = preparation.prepared.program.source;
+                var dead_code: std.ArrayList(zxsh.diag.Diagnostic) = .empty;
+                for (preparation.prepared.program.notes) |note| if (std.mem.eql(u8, note.code, "lint.dead-code")) try dead_code.append(arena, note);
                 const findings = try discovery.filterLintFindings(source, try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{
                     try xsht_lint.Findings.collect(arena, source, &analysis, false),
                     try xsht_lint.Findings.collectReachability(arena, source, &analysis),
+                    dead_code.items,
                 }));
                 for (findings) |finding| {
                     for (only) |rule| {
@@ -1187,17 +1190,24 @@ fn convergeSelectedLints(arena: std.mem.Allocator, io: std.Io, env: *const std.p
         if (checked != .prepared) return null;
         var source: zxsh.Source = undefined;
         var resolved: *const zxsh.Analysis = &analysis;
+        var dead_code_notes: []const zxsh.diag.Diagnostic = &.{};
         switch (checked.prepared) {
-            .program => |p| source = p.source,
+            .program => |p| {
+                source = p.source;
+                dead_code_notes = p.notes;
+            },
             .rejected => |r| {
                 analysis = r.analysis orelse return null;
                 source = r.source;
                 resolved = &analysis;
             },
         }
+        var dead_code: std.ArrayList(zxsh.diag.Diagnostic) = .empty;
+        for (dead_code_notes) |note| if (std.mem.eql(u8, note.code, "lint.dead-code")) try dead_code.append(arena, note);
         const findings = try discovery.filterLintFindings(source, try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{
             try xsht_lint.Findings.collect(arena, source, resolved, false),
             try xsht_lint.Findings.collectReachability(arena, source, resolved),
+            dead_code.items,
         }));
         var edits: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
         var retained: std.ArrayList(zxsh.diag.Diagnostic) = .empty;
@@ -1542,18 +1552,23 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                 break :blk .{ if (parseOnly(r.diagnostics)) .load else .check, r.source, r.diagnostics };
             },
             .program => |p| blk: {
+                var visible_notes: std.ArrayList(zxsh.diag.Diagnostic) = .empty;
+                for (p.notes) |note| {
+                    if (tool == .check and std.mem.eql(u8, note.code, "lint.dead-code")) continue;
+                    try visible_notes.append(arena, note);
+                }
                 if (annotate) |selection| {
                     const changed = annotationEdit(arena, &discovery, io, env, err, path, p.source, &analysis, selection) catch |failure| switch (failure) {
                         error.DiscoveryFailed => {
                             status = 2;
-                            break :blk .{ .lower, p.source, p.notes };
+                            break :blk .{ .lower, p.source, visible_notes.items };
                         },
                         else => return failure,
                     };
                     const rewritten = changed orelse return refuse(io, env, err, "annotations for this script are not supported by zxsh yet");
                     if (!std.mem.eql(u8, text, rewritten)) try annotation_edits.append(arena, .{ .path = path, .original = text, .formatted = rewritten });
                 }
-                for (p.notes) |note| if (note.severity == .warn) {
+                for (visible_notes.items) |note| if (note.severity == .warn) {
                     status = @max(status, 1);
                     break;
                 };
@@ -1566,9 +1581,12 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                         },
                         else => return failure,
                     };
+                    var dead_code: std.ArrayList(zxsh.diag.Diagnostic) = .empty;
+                    for (p.notes) |note| if (std.mem.eql(u8, note.code, "lint.dead-code")) try dead_code.append(arena, note);
                     const collected = try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{
                         try xsht_lint.Findings.collect(arena, p.source, &analysis, infer_returns),
                         try xsht_lint.Findings.collectReachability(arena, p.source, &analysis),
+                        dead_code.items,
                     });
                     const findings = try discovery.filterLintFindings(p.source, collected);
                     stage_nanos.getPtr(.lint).* += elapsedNanos(io, lint_started);
@@ -1578,7 +1596,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                     };
                     break :blk .{ .lint, p.source, findings };
                 }
-                break :blk .{ if (tool == .check) .lower else .lint, p.source, p.notes };
+                break :blk .{ if (tool == .check) .lower else .lint, p.source, visible_notes.items };
             },
         };
         reached = @enumFromInt(@max(@intFromEnum(reached), @intFromEnum(stage)));
