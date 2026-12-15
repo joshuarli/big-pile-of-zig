@@ -2674,12 +2674,12 @@ const Checker = struct {
             }
         }
         for (checked.methods) |entry| {
-            if (entry.syntax.kind != .pure or entry.syntax.ret == null or entry.params.len > 8 or view.moduleCallType(entry.ret) == null) {
+            if (entry.syntax.kind != .pure or entry.syntax.ret == null or entry.params.len > 8 or view.moduleCallType(entry.ret, .result) == null) {
                 try self.unsupported(span, "this dynamic module signature");
                 return null;
             }
             for (entry.params, entry.syntax.params) |ty, param| {
-                if (view.moduleCallType(ty) == null or param.rest) {
+                if (view.moduleCallType(ty, .parameter) == null or param.rest) {
                     try self.unsupported(span, "this dynamic module signature");
                     return null;
                 }

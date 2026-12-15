@@ -604,12 +604,12 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
         }
         for (contract.methods, 0..) |method, i| {
             if (method.kind != .pure) return at("module contract method is not supported");
-            if (table.moduleCallType(method.ret) == null) return at("module contract return type is invalid");
+            if (table.moduleCallType(method.ret, .result) == null) return at("module contract return type is invalid");
             if (method.params.len != method.parameter_names.len or method.params.len != method.parameter_defaults.len or method.params.len != method.parameter_rest.len) return at("module contract parameter count mismatch");
             if (method.effects) |effects| if (effects & 0x80 != 0) return at("module contract has unknown effects");
             for (contract.methods[0..i]) |previous| if (std.mem.eql(u8, previous.name, method.name)) return at("duplicate module contract method");
             for (method.params, 0..) |ty, param| {
-                if (table.moduleCallType(ty) == null) return at("module contract parameter type is invalid");
+                if (table.moduleCallType(ty, .parameter) == null) return at("module contract parameter type is invalid");
                 if (method.parameter_rest[param]) return at("module contract rest parameters are not supported");
                 for (method.parameter_names[0..param]) |previous| if (std.mem.eql(u8, previous, method.parameter_names[param])) return at("duplicate module contract parameter");
             }

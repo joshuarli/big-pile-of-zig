@@ -15660,7 +15660,7 @@ const Machine = struct {
                     }
                     const got = program.slot_types[function.slots.start + i];
                     if (got == .uint and wanted == .int) return self.fail(.{ .dynamic_unsupported = .{ .message = "a UInt dynamic module parameter is not supported by zxsh yet", .span = span } });
-                    if (child_types.moduleCallType(got) != caller_types.moduleCallType(wanted)) {
+                    if (child_types.moduleCallType(got, .parameter) != caller_types.moduleCallType(wanted, .parameter)) {
                         const got_name = try (ir.types.View{ .descs = program.types }).name(arena, got);
                         const want_name = try (ir.types.View{ .descs = self.p.types }).name(arena, wanted);
                         difference = try std.fmt.allocPrint(arena, "parameter {d} has type {s}, the contract declares {s}", .{ i + 1, got_name, want_name });
@@ -15672,7 +15672,7 @@ const Machine = struct {
                     }
                 }
                 if (difference == null and function.ret == .uint and method.ret == .int) return self.fail(.{ .dynamic_unsupported = .{ .message = "a UInt dynamic module return is not supported by zxsh yet", .span = span } });
-                if (difference == null and child_types.moduleCallType(function.ret) != caller_types.moduleCallType(method.ret)) {
+                if (difference == null and child_types.moduleCallType(function.ret, .result) != caller_types.moduleCallType(method.ret, .result)) {
                     const got_name = try (ir.types.View{ .descs = program.types }).name(arena, function.ret);
                     const want_name = try (ir.types.View{ .descs = self.p.types }).name(arena, method.ret);
                     difference = try std.fmt.allocPrint(arena, "the return type is {s}, the contract declares {s}", .{ got_name, want_name });
@@ -20217,7 +20217,10 @@ const Machine = struct {
                     defer child.machine.capture_return = false;
                     for (args[3..], 0..) |arg, i| {
                         if (arg != ir.none) {
-                            resolved[i] = share(s[arg]);
+                            resolved[i] = if (method.params[i] == .any)
+                                try self.copyModuleData(s[arg], inst.span, 0)
+                            else
+                                share(s[arg]);
                             continue;
                         }
                         const thunk = exported.parameter_thunks[i];
@@ -20240,10 +20243,7 @@ const Machine = struct {
                         error.Failed => return self.fail(.{ .rendered = try self.arena.dupe(u8, try child.machine.renderFailure()) }),
                         else => |other| return other,
                     };
-                    const result = child.machine.returned orelse return self.fail(.{ .rendered = "err: dynamic module call returned no value\n" });
-                    child.machine.returned = null;
-                    const detached = if (result == .str and result.str.obj == null) try self.ownStr(try self.heap.dupe(u8, result.str.bytes)) else result;
-                    self.store(&s[inst.a], detached);
+                    self.store(&s[inst.a], try self.takeModuleReturn(child.machine, inst.span));
                 },
                 .stream_open => {
                     const cursor = try self.heap.create(StreamCursor);
@@ -21426,6 +21426,70 @@ const Machine = struct {
         const value = owner.returned orelse return self.fail(.{ .rendered = "err: dynamic module call returned no value\n" });
         owner.returned = null;
         return if (value == .str and value.str.obj == null) self.ownStr(try self.heap.dupe(u8, value.str.bytes)) else value;
+    }
+
+    fn takeModuleReturn(self: *Machine, owner: *Machine, span: u32) (Error || error{Failed})!Slot {
+        const value = owner.returned orelse return self.fail(.{ .rendered = "err: dynamic module call returned no value\n" });
+        owner.returned = null;
+        switch (value) {
+            .str => |part| if (part.obj == null) return self.ownStr(try self.heap.dupe(u8, part.bytes)),
+            .result_ok => |ok| if (ok) |result| {
+                defer owner.release(value);
+                if (result.value != .str) return self.unsupportedModuleData(span);
+                return self.successValue(try self.copyModuleData(result.value, span, 0));
+            },
+            .result_fail => |failure| {
+                defer owner.release(value);
+                const part = try failure.detail.display(self.arena);
+                const label = try self.arena.dupe(u8, failure.kindName());
+                const copy = try self.failureValue(part.bytes, label, null);
+                copy.result_fail.facets = failure.facets;
+                copy.result_fail.errno = failure.errno;
+                return copy;
+            },
+            else => {},
+        }
+        return value;
+    }
+
+    fn unsupportedModuleData(self: *Machine, span: u32) error{Failed} {
+        return self.fail(.{ .dynamic_unsupported = .{
+            .message = "this value cannot yet cross a dynamic module boundary in zxsh",
+            .span = span,
+        } });
+    }
+
+    fn copyModuleData(self: *Machine, value: Slot, span: u32, depth: usize) (Error || error{Failed})!Slot {
+        if (depth > @import("types.zig").max_type_depth) return self.unsupportedModuleData(span);
+        return switch (value) {
+            .none, .unit, .int, .boolean, .float, .duration, .process_status => value,
+            .str, .bytes, .path, .regex, .digest => self.transferSlot(value, span),
+            .list, .map, .set => |list| blk: {
+                const copy = try self.newList(&.{}, list.items.items.len);
+                errdefer self.release(.{ .list = copy });
+                for (list.items.items) |item| copy.items.appendAssumeCapacity(try self.copyModuleData(item, span, depth + 1));
+                break :blk switch (value) {
+                    .list => .{ .list = copy },
+                    .map => .{ .map = copy },
+                    .set => .{ .set = copy },
+                    else => unreachable,
+                };
+            },
+            .record => |record| blk: {
+                const entries = try self.heap.alloc(JsonEntry, record.names.len);
+                defer self.heap.free(entries);
+                var filled: usize = 0;
+                defer for (entries[0..filled]) |entry| self.release(entry.value);
+                for (entries, record.names, record.values) |*entry, field, item| {
+                    entry.* = .{ .name = field.name, .value = try self.copyModuleData(item, span, depth + 1) };
+                    filled += 1;
+                }
+                const copy = try self.newJsonRecord(entries);
+                copy.without_metadata = record.without_metadata;
+                break :blk .{ .record = copy };
+            },
+            else => self.unsupportedModuleData(span),
+        };
     }
 
     fn callPureHandle(self: *Machine, caller: Frame, inst: ir.Inst) (Error || error{Failed})!void {

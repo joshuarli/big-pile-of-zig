@@ -7685,6 +7685,39 @@ test "dynamic child and its returned values survive allocation failures" {
     try testing.checkAllAllocationFailures(testing.allocator, runDynamicModuleUnderAllocator, .{ stream, path, "1\n2\n" });
 }
 
+test "dynamic pure functions take structural data and return a broad text result" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data =
+        \\##! A module.
+        \\## Renders its input.
+        \\export pure render(data: Any) -> Result[Str, Error] { template.render("{{.value}}", data) }
+        \\## Returns a literal.
+        \\export pure literal() -> Result[Str, Error] { Ok("literal") }
+        \\## Returns a rendering error.
+        \\export pure broken() -> Result[Str, Error] { template.render("{{", null) }
+        \\
+    });
+    const path = try tmp.dir.realPathFileAlloc(testing.io, "child.xsh", arena);
+    const p = try zxsh.prepare(arena, "test.xsh",
+        \\type Plugin = module {
+        \\  export pure render(data: Any) -> Result[Str, Error]
+        \\  export pure literal() -> Result[Str, Error]
+        \\  export pure broken() -> Result[Str, Error]
+        \\}
+        \\let child = module.load(Path(args[0]))?.require(Plugin)?
+        \\print (child.render({value: "external"})?)
+        \\print (child.literal()?)
+        \\test.error_kind(child.broken(), "template-syntax")?
+        \\
+    , .run);
+    try testing.expect(p == .program);
+    try runDynamicModuleUnderAllocator(testing.allocator, p, path, "external\nliteral\n");
+}
+
 fn runDynamicVersions(p: zxsh.Prepared, path: []const u8, limit: []const u8) !zxsh.eval.Stats {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

@@ -5615,7 +5615,7 @@ const Lowerer = struct {
                 if (self.facts.dynamic_projections.contains(inner.id)) return self.expr(inner);
                 if (runCaptureOperand(inner)) return self.expr(inner);
                 if (self.typeOf(inner) == .unit and self.facts.main_spreads.contains(inner.id)) return self.expr(inner);
-                if (self.facts.cli_calls.contains(inner.id)) {
+                if (self.facts.cli_calls.contains(inner.id) or self.facts.dynamic_calls.contains(inner.id)) {
                     const value = try self.expr(inner);
                     return self.propagateResult(value, self.typeOf(e), try self.spanPair(inner.span, propagation_span), propagation_span);
                 }
