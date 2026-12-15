@@ -594,6 +594,12 @@ class TargetTree:
                     staged[path] = self.staged(path)
                     if path.endswith('.xsh'):
                         staged.update(self.closure(path))
+        for path in tuple(staged):
+            parts = path.split('/')
+            for depth in range(1, len(parts)):
+                links = '/'.join(parts[:depth]) + '.links.tsv'
+                if links in self.paths and links not in staged:
+                    staged[links] = self.staged(links)
         operands = [match.group(1) for match in XSH_OPERAND.finditer(source)]
         joined_lines = re.sub(rb'\\\r?\n', b' ', source)
         for invocation in XSHT_INVOCATION.finditer(joined_lines):
@@ -3003,6 +3009,7 @@ def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int
     tree = TargetTree.at(target)
     cases = [
         ('showcase/tests/test-jq.xsh', 'showcase/jq.xsh'),
+        ('core/tests/test-cmp.xsh', 'core/tests/data/cmp/fixtures.links.tsv'),
         ('tests/xsh/parser-diagnostics.xsh', 'tests/fixtures/sema/named-argument-pun-missing.xsh'),
         ('tests/xsh/tooling-fmt.xsh', 'tests/fixtures/runtime/cli-args.xsh'),
         ('tests/xsh/tooling-trace.xsh', 'tests/fixtures/runtime/run-trace-argv.xsh'),
