@@ -14142,6 +14142,20 @@ test "wider records fit narrower structural schemas but literals stay strict" {
     try expectDiagnostic(arena, "type Small = {a: Int}\npure f(s: Small) -> Int { s.a }\nprint ${f({a: 1, b: 2})}\n", "check.schema-field");
 }
 
+test "ProcessEntry names the process.list record shape" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const source =
+        \\proc main() [process, error] {
+        \\  let rows: List[ProcessEntry] = process.list()?
+        \\  print ${rows[0].pid} ${rows[0].start_time_ms} ${rows[0].command}
+        \\}
+        \\
+    ;
+    _ = try prepared(arena, source);
+}
+
 test "empty paths are absent and recursive removal does not follow symlinks" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

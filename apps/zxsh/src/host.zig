@@ -3248,6 +3248,35 @@ pub const mount_fields = [_]ShapeField{
     .{ .name = "used_1k", .item = .int },
 };
 
+const process_entry_fields = [_]ShapeField{
+    .{ .name = "argv", .item = .str },
+    .{ .name = "argv0", .item = .str },
+    .{ .name = "command", .item = .str },
+    .{ .name = "cpu_ticks", .item = .int, .wrap = .optional },
+    .{ .name = "nice", .item = .int, .wrap = .optional },
+    .{ .name = "parent_pid", .item = .int },
+    .{ .name = "pgrp", .item = .int, .wrap = .optional },
+    .{ .name = "pid", .item = .int },
+    .{ .name = "priority", .item = .int, .wrap = .optional },
+    .{ .name = "processor", .item = .int, .wrap = .optional },
+    .{ .name = "rss_bytes", .item = .int, .wrap = .optional },
+    .{ .name = "runtime_seconds", .item = .int },
+    .{ .name = "session", .item = .int, .wrap = .optional },
+    .{ .name = "start_ticks", .item = .int, .wrap = .optional },
+    .{ .name = "start_time", .item = .str },
+    .{ .name = "start_time_ms", .item = .int },
+    .{ .name = "status", .item = .str },
+    .{ .name = "system_ticks", .item = .int, .wrap = .optional },
+    .{ .name = "thread_count", .item = .int, .wrap = .optional },
+    .{ .name = "ticks_per_second", .item = .int, .wrap = .optional },
+    .{ .name = "tty", .item = .str, .wrap = .optional },
+    .{ .name = "tty_number", .item = .int, .wrap = .optional },
+    .{ .name = "uid", .item = .int },
+    .{ .name = "user", .item = .str },
+    .{ .name = "user_ticks", .item = .int, .wrap = .optional },
+    .{ .name = "vsize_bytes", .item = .int, .wrap = .optional },
+};
+
 const temp_file_fields = [_]ShapeField{
     .{ .name = "path", .item = .path },
     .{ .name = "root", .item = .fs_root },
@@ -3393,6 +3422,9 @@ const linux_records = [_]struct { name: []const u8, fields: []const ShapeField }
 };
 
 pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!?types.Type {
+    if (std.mem.eql(u8, name, "ProcessEntry")) {
+        return try shapeType(&process_entry_fields, table, arena);
+    }
     if (std.mem.eql(u8, name, "UnixPty")) {
         const record = try shapeType(&unix_pty_fields, table, arena);
         return record;
