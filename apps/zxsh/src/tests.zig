@@ -4388,6 +4388,20 @@ test "records of different shapes compare unequal" {
     try testing.expectEqualStrings("", ran.stderr);
 }
 
+test "inferred record spread copies the operand" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure f(x) { {...x} }
+        \\print f({a: 1}).a
+        \\print (f({a: 1}) == {a: 1})
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("1\ntrue\n", ran.stdout);
+    try testing.expectEqualStrings("", ran.stderr);
+}
+
 test "record spreads preserve runtime fields outside the operand type" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

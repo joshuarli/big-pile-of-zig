@@ -15287,7 +15287,7 @@ const Checker = struct {
             };
             return self.mapLiteralType(map_entries, ty, if (entries.len == 0) .{ .start = 0, .end = 0 } else entries[0].expression().span);
         };
-        if (entries.len > 1 and entries[0] == .spread) inferred: {
+        if (entries.len > 0 and entries[0] == .spread) inferred: {
             for (entries[1..]) |entry| if (entry != .field) break :inferred;
             const operand = unparen(entries[0].spread.value);
             if (operand.kind != .name) break :inferred;
@@ -26432,8 +26432,6 @@ const Checker = struct {
                 const view = self.facts.table.view();
                 const record = view.isRecord(receiver);
                 if (record and view.field(receiver, requirement.selection.field.name) != null) break :record_copy;
-                // A record copy that adds a field is valid; only same-shape
-                // copies are modelled, so the application is refused.
                 for (info.callOperators()) |operator| {
                     if (operator != .store or operator.store.kind != .record_copy or
                         self.solver.resolve(operator.store.destination) != self.solver.resolve(requirement.types.field_type)) continue;
