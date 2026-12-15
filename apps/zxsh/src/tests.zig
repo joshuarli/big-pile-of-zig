@@ -11755,6 +11755,26 @@ test "an escaping lock and a discarded lock unwind under allocation failure" {
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ program, 0 });
 }
 
+test "managed with results use each generic instantiation's value type" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const result = try runCounted(state.allocator(),
+        \\proc managed(parent: Path, value) [fs, error] {
+        \\  with root = fs.tempdir_in(parent)? {
+        \\    {path: root.host_path()?, value: value}
+        \\  }?
+        \\}
+        \\tempdir parent {
+        \\  let number = managed(parent, 7)?
+        \\  let text = managed(parent, "seven")?
+        \\  assert number.value == 7 and !number.path.exists()?
+        \\  assert text.value == "seven" and !text.path.exists()?
+        \\}
+    , &.{});
+    try testing.expectEqualStrings("", result.stderr);
+    try testing.expectEqual(@as(u8, 0), result.status);
+}
+
 test "multiple with bindings enter left to right and close their resources" {
     const allocator = testing.allocator;
     var state: std.heap.ArenaAllocator = .init(allocator);
