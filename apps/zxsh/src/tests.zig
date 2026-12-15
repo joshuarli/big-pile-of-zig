@@ -4412,10 +4412,15 @@ test "inferred record copy adds a field" {
         \\pure read(x) { let y = {...x, b: 2}
         \\ y.b }
         \\print read({a: 1})
+        \\pure change(x) { {...x, b: "s"} }
+        \\print change({a: 1, b: 2}).b
+        \\pure change_read(x) { let y = {...x, b: "s"}
+        \\ y.b }
+        \\print change_read({a: 1, b: 2})
         \\
     , &.{});
     try testing.expectEqual(@as(u8, 0), ran.status);
-    try testing.expectEqualStrings("2\ntrue\n2\n", ran.stdout);
+    try testing.expectEqualStrings("2\ntrue\n2\ns\ns\n", ran.stdout);
     try testing.expectEqualStrings("", ran.stderr);
 }
 
@@ -13462,8 +13467,6 @@ test "inferred applications Rust accepts but zxsh does not model are refused" {
     defer state.deinit();
     const arena = state.allocator();
     for ([_][]const u8{
-        // A record copy that changes a field type.
-        "pure reset(state) { {...state, at: \"s\"} }\nlet r = reset({at: 1, n: 2})\n",
         // Addition of a NonEmpty and a List.
         "pure f(a, b) { a + b }\nlet xs: NonEmpty[Int] = [1]\nprint ${f(xs, [2]).len()}\n",
         "pure f(a, b) { a + b }\nlet xs: NonEmpty[Int] = [1]\nlet l: List[Int] = [2]\nprint ${f(l, xs).len()}\n",

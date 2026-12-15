@@ -2036,12 +2036,16 @@ const Checker = struct {
                 }
                 break :blk null;
             } orelse continue;
-            if (view.field(base, name) != null) continue;
             const field_ty = try self.solver.substitute(operator.store.value, variables, arguments);
             var fields: std.ArrayList(types.Field) = .empty;
             defer fields.deinit(self.arena);
             try fields.appendSlice(self.arena, view.desc(base).record);
-            try fields.append(self.arena, .{ .name = name, .ty = field_ty });
+            if (view.field(base, name)) |position| {
+                if (view.assignable(field_ty, view.desc(base).record[position].ty)) continue;
+                fields.items[position].ty = field_ty;
+            } else {
+                try fields.append(self.arena, .{ .name = name, .ty = field_ty });
+            }
             const extended = (try self.facts.table.record(self.arena, fields.items)) orelse continue;
             const flows: u32 = blk: {
                 if (info.decl.body.stmts.len > 0) {
@@ -26478,7 +26482,16 @@ const Checker = struct {
                 if (requirement.selection != .field or requirement.selection.field.access != .read or receiver == .erased_record) break :blk false;
                 const view = self.facts.table.view();
                 const record = view.isRecord(receiver);
-                if (record and view.field(receiver, requirement.selection.field.name) != null) break :blk false;
+                if (record) if (view.field(receiver, requirement.selection.field.name)) |position| changing: {
+                    const field_ty = view.desc(receiver).record[position].ty;
+                    for (info.callOperators()) |operator| {
+                        if (operator != .store or operator.store.kind != .record_copy) continue;
+                        if (self.solver.resolve(operator.store.destination) != self.solver.resolve(requirement.types.field_type)) continue;
+                        const value_type = try self.applicationType(operator.store.value, scheme.variables, call.arguments);
+                        if (!view.assignable(value_type, field_ty) and !(field_ty == .uint and value_type == .int) and !view.recordUintConvertible(value_type, field_ty)) break :changing;
+                    }
+                    break :blk false;
+                };
                 for (info.callOperators()) |operator| {
                     if (operator != .store or operator.store.kind != .record_copy) continue;
                     const same_destination = self.solver.resolve(operator.store.destination) == self.solver.resolve(requirement.types.field_type);
@@ -26514,7 +26527,11 @@ const Checker = struct {
                         var fields: std.ArrayList(types.Field) = .empty;
                         defer fields.deinit(self.arena);
                         try fields.appendSlice(self.arena, view.desc(base).record);
-                        try fields.append(self.arena, .{ .name = requirement.selection.field.name, .ty = field_type });
+                        if (view.field(base, requirement.selection.field.name)) |position| {
+                            fields.items[position].ty = field_type;
+                        } else {
+                            try fields.append(self.arena, .{ .name = requirement.selection.field.name, .ty = field_type });
+                        }
                         if (try self.facts.table.record(self.arena, fields.items)) |extended| widened_result = extended;
                     }
                     break :blk true;
