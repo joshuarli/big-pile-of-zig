@@ -5767,11 +5767,18 @@ const Parser = struct {
                     continue;
                 }
                 if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this `is` pattern");
+                if (isKeyword(self.text(self.tok.span))) {
+                    const word = self.text(self.tok.span);
+                    const message = try self.diags.fmt("expected pattern, found reserved word `{s}`", .{word});
+                    const label = try self.diags.fmt("`{s}` is reserved and cannot be used as a name; rename it, for example `{s}_value`", .{ word, word });
+                    return self.fail("parse.expected-pattern", message, self.tok.span, label);
+                }
                 if (!std.ascii.isUpper(self.text(self.tok.span)[0])) {
                     var probe = self.lex;
-                    if (probe.next().tag != .dot) return self.unsupported(self.tok.span, "this `is` pattern");
-                    const member = probe.next();
-                    if (member.tag != .ident or !std.ascii.isUpper(self.text(member.span)[0])) return self.unsupported(self.tok.span, "this `is` pattern");
+                    if (probe.next().tag == .dot) {
+                        const member = probe.next();
+                        if (member.tag != .ident or !std.ascii.isUpper(self.text(member.span)[0])) return self.unsupported(self.tok.span, "this `is` pattern");
+                    }
                 }
                 const ty = try self.parseType();
                 if (self.tok.tag == .lparen or self.tok.tag == .pipe) return self.unsupported(self.tok.span, "this `is` pattern");

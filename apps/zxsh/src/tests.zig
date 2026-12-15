@@ -12291,6 +12291,15 @@ test "result test accepts a qualified error variant pattern" {
     try testing.expectEqualStrings("", err.written());
 }
 
+test "pattern test diagnostics for reserved unknown and ambiguous names" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    try expectDiagnostic(arena, "let value: Any = 1\nlet matches = value is not Int\n", "parse.expected-pattern");
+    try expectDiagnostic(arena, "let value = 1\nlet matches = value is unknown_name\n", "check.unknown-type");
+    try expectDiagnostic(arena, "type NotFound = Int\npure value() -> Any { 1 }\nlet matches = value() is NotFound\n", "check.pattern-test-ambiguous");
+}
+
 test "script path failure keeps the host call span across a plain proc return" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

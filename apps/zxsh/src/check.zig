@@ -13526,6 +13526,11 @@ const Checker = struct {
                 const value = if (x.error_variant == null and x.ty.module != null and self.facts.table.desc(checked) == .variable) try self.inferErrorVariantSubject(checked, x.ty.module.?, x.value.span) else checked;
                 const value_desc = self.facts.table.desc(value);
                 if (value_desc == .failure and x.ty.module == null and x.error_variant == null and types.ErrorFacet.fromName(x.ty.name) != null) return .bool;
+                if (value == .any and x.ty.module == null and x.ty.args.len == 0 and !x.ty.optional and x.error_variant == null and types.ErrorFacet.fromName(x.ty.name) != null and self.module_types[self.module].contains(x.ty.name)) {
+                    const message = "ambiguous pattern test name; use a qualified type, facet, or constructor";
+                    try self.err("check.pattern-test-ambiguous", message, x.ty.span, message);
+                    return .bool;
+                }
                 const namespace: ?u32 = if (x.ty.module) |alias| blk: {
                     const binding = self.lookup(alias) orelse break :blk null;
                     break :blk if (binding.ref == .module) binding.ref.module else null;
