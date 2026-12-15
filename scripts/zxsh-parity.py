@@ -3052,7 +3052,7 @@ def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int
     dev_fixtures = (
         (TEST_CHECK_WORKFLOWS, 'test_the_repository_workflows_are_valid'),
         (TEST_CORE_CASES, 'test_the_command_line_prepares_one_case_and_refuses_bad_arguments'),
-        ('dev/tests/test-cargo-steps.xsh', 'test_cargo_test_runner_rejects_a_filter_with_no_matching_tests'),
+        ('dev/tests/test-cargo-steps.xsh', 'test_host_triple_is_read_from_the_compiler_report'),
         (TEST_LIFECYCLE, 'test_a_gate_build_resolves_the_image_from_the_build_not_the_tag'),
         (TEST_LIFECYCLE, 'test_docker_dist_creates_host_scratch_before_pulling_the_image'),
     )
@@ -3801,7 +3801,7 @@ def main() -> int:
             die(f'unknown case id(s): {", ".join(sorted(unknown))}')
         cases = [case for case in cases if case.case_id in wanted]
     if options.reference is None:
-        build_trace = not options.self_test and (options.sweep or any(case.mode in TOOL_MODES for case in cases))
+        build_trace = options.self_test or options.sweep or any(case.mode in TOOL_MODES for case in cases)
         build_helper = native_only or any(case.mode == 'xsh-test-helper' for case in cases)
         reference = reference_binary(target, build_xsht=native_only or build_trace, build_helper=build_helper).resolve()
         provenance = {'revision': target, 'built': 'by this runner in .work/tmp/xsh-oracle, verification profile'}
