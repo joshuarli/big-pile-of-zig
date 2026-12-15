@@ -94,6 +94,28 @@ const max_machine_depth = 32;
 extern "c" fn sysconf(c_int) c_long;
 extern "c" fn confstr(c_int, [*]u8, usize) usize;
 extern "c" fn snprintf(?[*]u8, usize, [*:0]const u8, ...) c_int;
+extern "c" fn exp(f64) f64;
+extern "c" fn log(f64) f64;
+extern "c" fn sin(f64) f64;
+extern "c" fn cos(f64) f64;
+extern "c" fn tan(f64) f64;
+
+const SystemMathUnary = *const fn (f64) callconv(.c) f64;
+
+fn systemMath(comptime name: [:0]const u8) SystemMathUnary {
+    const handle = std.c.dlopen("/usr/lib/libSystem.B.dylib", .{ .LAZY = true }) orelse unreachable;
+    defer _ = std.c.dlclose(handle);
+    const symbol = @call(.never_tail, std.c.dlsym, .{ handle, name.ptr }) orelse unreachable;
+    return @ptrCast(@alignCast(symbol));
+}
+
+fn hostMath(comptime name: [:0]const u8, comptime fallback: SystemMathUnary, value: f64) f64 {
+    if (builtin.os.tag == .macos) {
+        const function = systemMath(name);
+        return function(value);
+    }
+    return fallback(value);
+}
 
 fn renderNumber(buffer: ?[*]u8, length: usize, conversion: u8, precision: c_int, value: f64) c_int {
     const format: [*:0]const u8 = switch (conversion) {
@@ -13100,6 +13122,11 @@ const Machine = struct {
                 return list;
             },
             .float_sqrt => return .{ .float = @sqrt(args.get(0).?.float) },
+            .float_ln => return .{ .float = hostMath("log", log, args.get(0).?.float) },
+            .float_exp => return .{ .float = hostMath("exp", exp, args.get(0).?.float) },
+            .float_sin => return .{ .float = hostMath("sin", sin, args.get(0).?.float) },
+            .float_cos => return .{ .float = hostMath("cos", cos, args.get(0).?.float) },
+            .float_tan => return .{ .float = hostMath("tan", tan, args.get(0).?.float) },
             .path_truncate => {
                 const path = try self.hostPath(scratch, args.path(0));
                 const shown = try lossyUtf8(scratch, path);
