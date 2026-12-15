@@ -106,7 +106,7 @@ core/tests/test-btop-terminal.xsh	0
 core/tests/test-btop-ui.xsh	12	ERR check.local-inference	`>=` on an inferred type	`>` on an inferred type	`in` on an inferred type	a var store involving an inferred type	an error facet inside this match pattern	an inferred map key	an inferred value in nullable storage	an open argument to a nullable parameter	the `|>` operator	this constant form	this method
 core/tests/test-bunzip2.xsh	2	test: FAIL without a diagnostic	test: the `|>` operator
 core/tests/test-cat.xsh	0
-core/tests/test-chattr.xsh	3	test: FAIL without a diagnostic	test: `linux.file_attrs` on Linux	test: this method
+core/tests/test-chattr.xsh	2	test: FAIL without a diagnostic	test: this method
 core/tests/test-chgrp.xsh	3	test: FAIL without a diagnostic	test: a named spread in this call	test: recursion with an inferred signature
 core/tests/test-chmod.xsh	2	test: FAIL without a diagnostic	test: `match`
 core/tests/test-chown.xsh	3	test: FAIL without a diagnostic	test: a named spread in this call	test: recursion with an inferred signature
@@ -147,7 +147,7 @@ core/tests/test-dirname.xsh	0
 core/tests/test-dmesg.xsh	1	test: FAIL without a diagnostic
 core/tests/test-du.xsh	2	test: FAIL without a diagnostic	test: this method
 core/tests/test-echo.xsh	0
-core/tests/test-efibootmgr.xsh	1	test: FAIL without a diagnostic
+core/tests/test-efibootmgr.xsh	0
 core/tests/test-egrep.xsh	0
 core/tests/test-env.xsh	0
 core/tests/test-ethtool.xsh	0
@@ -155,7 +155,7 @@ core/tests/test-expand.xsh	0
 core/tests/test-expr.xsh	4	test: FAIL without a diagnostic	test: `+` on an inferred type	test: a var store involving an inferred type	test: an inferred map key
 core/tests/test-factor.xsh	2	test: FAIL without a diagnostic	test: this method
 core/tests/test-false.xsh	0
-core/tests/test-fatlabel.xsh	2	ERR check.type-mismatch	the `as` operator
+core/tests/test-fatlabel.xsh	1	ERR check.type-mismatch
 core/tests/test-fd.xsh	4	test: FAIL without a diagnostic	test: a named spread in this call	test: a value conditional with no completing branch	test: the `|>` operator
 core/tests/test-fdu-delete.xsh	2	`fs.scan` with named arguments	this method
 core/tests/test-fdu-scan.xsh	2	`fs.scan` with named arguments	this method
@@ -166,7 +166,7 @@ core/tests/test-find.xsh	8	test: FAIL without a diagnostic	test: `!=` on an infe
 core/tests/test-flock.xsh	0
 core/tests/test-fmt.xsh	0
 core/tests/test-fold.xsh	0
-core/tests/test-fsck.fat.xsh	2	ERR check.type-mismatch	the `as` operator
+core/tests/test-fsck.fat.xsh	1	ERR check.type-mismatch
 core/tests/test-getcap.xsh	0
 core/tests/test-getent.xsh	2	test: FAIL without a diagnostic	test: this type
 core/tests/test-getfacl.xsh	2	a named spread in this call	recursion with an inferred signature
@@ -273,7 +273,7 @@ core/tests/test-md5sum.xsh	0
 core/tests/test-mdev.xsh	1	this command environment
 core/tests/test-mkdir.xsh	0
 core/tests/test-mkfifo.xsh	0
-core/tests/test-mkfs.fat.xsh	2	ERR check.type-mismatch	the `as` operator
+core/tests/test-mkfs.fat.xsh	1	ERR check.type-mismatch
 core/tests/test-mknod.xsh	0
 core/tests/test-mktemp.xsh	0
 core/tests/test-modinfo.xsh	0
@@ -345,7 +345,7 @@ core/tests/test-split.xsh	0
 core/tests/test-ss.xsh	2	`wait`	assignment whose target type could not be checked
 core/tests/test-stat.xsh	0
 core/tests/test-stdbuf.xsh	0
-core/tests/test-storage.xsh	10	ERR check.local-inference	ERR check.type-mismatch	`in` on an inferred type	a var store involving an inferred type	an error facet inside this match pattern	an inferred map key	an inferred value in nullable storage	an open argument to a nullable parameter	the `as` operator	this method
+core/tests/test-storage.xsh	9	ERR check.local-inference	ERR check.type-mismatch	`in` on an inferred type	a var store involving an inferred type	an error facet inside this match pattern	an inferred map key	an inferred value in nullable storage	an open argument to a nullable parameter	this method
 core/tests/test-strings.xsh	0
 core/tests/test-stty.xsh	0
 core/tests/test-su.xsh	2	test: FAIL without a diagnostic	test: a record of a different shape here
@@ -579,7 +579,7 @@ dev/tests/test-performance-matrix.xsh	1	an open argument to a nullable parameter
 dev/tests/test-performance-measure.xsh	2	this command environment	this try success type
 dev/tests/test-performance-owned-case.xsh	8	ERR check.type-mismatch	ERR check.unresolved-name	a function used as a value	a non-scalar error field	a result of an invalid type	this match pattern	this method	this type
 dev/tests/test-performance-owned-containers.xsh	6	ERR check.type-mismatch	a non-scalar error field	a result of an invalid type	this method	this schema argument	this type
-dev/tests/test-performance-par-map.xsh	6	ERR check.redundant-parens	`?` on this expression	the `as` operator	this command environment	this match subject	this try success type
+dev/tests/test-performance-par-map.xsh	5	ERR check.redundant-parens	`?` on this expression	this command environment	this match subject	this try success type
 dev/tests/test-performance-pinned-launch.xsh	1	this command environment
 dev/tests/test-performance-profile-bench.xsh	8	ERR check.fallback-block-result	ERR check.unresolved-name	`<` on an inferred type	dynamic record indexing	this command environment	this method	this schema argument	this try success type
 dev/tests/test-performance-rank.xsh	2	assignment whose target type could not be checked	this `is` pattern
@@ -642,7 +642,7 @@ showcase/tests/test-webp-dir.xsh	0
 showcase/tests/test-xfetch.xsh	0
 tests/xsh/absence-lookups.xsh	0
 tests/xsh/api-tool.xsh	2	test: FAIL without a diagnostic	test: `xsht api`
-tests/xsh/as-conversion.xsh	3	ERR check.set-operator	ERR check.type-mismatch	the `as` operator
+tests/xsh/as-conversion.xsh	0
 tests/xsh/assert.xsh	0
 tests/xsh/assertion-merge.xsh	0
 tests/xsh/assertion-tail-context.xsh	0
@@ -658,7 +658,7 @@ tests/xsh/block-parameters.xsh	3	test: FAIL without a diagnostic	test: `with` wi
 tests/xsh/block-strings.xsh	2	ERR parse.block-string-margin	this `fp"""` string literal
 tests/xsh/boolean-guards.xsh	0
 tests/xsh/bound-list-arguments.xsh	0
-tests/xsh/bounded-types.xsh	2	the `as` operator	validated types
+tests/xsh/bounded-types.xsh	1	validated types
 tests/xsh/branch-mismatch.xsh	0
 tests/xsh/builtin-templates.xsh	1	test: FAIL without a diagnostic
 tests/xsh/bytes-length-scalar.xsh	0
@@ -670,7 +670,7 @@ tests/xsh/callable-union.xsh	2	ERR check.type-mismatch	a union of these types
 tests/xsh/capture-refresh.xsh	0
 tests/xsh/ceremonial-propagation.xsh	2	test: FAIL without a diagnostic	test: redirections and pipelines
 tests/xsh/checked-producer-contracts.xsh	0
-tests/xsh/checker-boundaries.xsh	1	a nested `xsht test` command
+tests/xsh/checker-boundaries.xsh	1	test: FAIL without a diagnostic
 tests/xsh/checker-commands.xsh	1	test: FAIL without a diagnostic
 tests/xsh/checker-control-flow.xsh	2	test: FAIL without a diagnostic	test: child xsht preparation
 tests/xsh/checker-modules.xsh	3	test: FAIL without a diagnostic	test: `xsht frontend-stats`	test: child xsht preparation
@@ -700,7 +700,7 @@ tests/xsh/defer-blocks.xsh	0
 tests/xsh/desugar.xsh	2	test: FAIL without a diagnostic	test: desugaring this syntax
 tests/xsh/diagnostic-cascades.xsh	0
 tests/xsh/diagnostic-rendering.xsh	0
-tests/xsh/discovery.xsh	1	test: FAIL without a diagnostic
+tests/xsh/discovery.xsh	0
 tests/xsh/display-strings.xsh	1	test: FAIL without a diagnostic
 tests/xsh/duration-arithmetic.xsh	0
 tests/xsh/dynamic-boundaries.xsh	1	test: FAIL without a diagnostic
@@ -727,7 +727,7 @@ tests/xsh/fast-expression-eligibility.xsh	0
 tests/xsh/field-labels.xsh	3	ERR parse.expected-token	assignment whose target type could not be checked	this `if let` pattern
 tests/xsh/float-equality.xsh	0
 tests/xsh/for-index.xsh	1	`range`
-tests/xsh/formatter-layout.xsh	2	test: FAIL without a diagnostic	test: child xsht format preparation
+tests/xsh/formatter-layout.xsh	3	test: FAIL without a diagnostic	test: child xsht format preparation	test: formatting this syntax
 tests/xsh/formatter.xsh	7	test: ERR check.pattern-type	test: ERR parse.line-continuation	test: FAIL without a diagnostic	test: interpolation width specs	test: redirections and pipelines	test: the `|>` operator	test: this constant form
 tests/xsh/frame-apply-oracles.xsh	0
 tests/xsh/frame-call-entry.xsh	2	a module contract with an inferred signature	this dynamic module signature
@@ -736,7 +736,7 @@ tests/xsh/fresh-result-context.xsh	0
 tests/xsh/frontend-indexed.xsh	0
 tests/xsh/fs-path-frame-oracles.xsh	1	this method
 tests/xsh/full-inference-argument-closure.xsh	0
-tests/xsh/full-inference-bodies.xsh	1	a `with` scope whose value has an inferred type
+tests/xsh/full-inference-bodies.xsh	48	test: ERR check.field-access	test: ERR check.ignored-result	test: ERR check.list-splice-type	test: ERR check.local-inference	test: ERR check.map-key-type	test: ERR check.type-mismatch	test: ERR check.unresolved-name	test: FAIL without a diagnostic	test: Result propagation in a try block	test: `*` on an inferred type	test: `??` on an inferred type	test: `?` on this expression	test: `map.empty`	test: `process.threads`	test: a UInt map assignment key	test: a module used as a value	test: a record of a different shape here	test: a spread of an inferred record type	test: a stream in a callable signature	test: a var store involving an inferred type	test: an empty list without a declared type	test: an inferred fallback with a different declared result type	test: an inferred method result passed to a generic function	test: an inferred optional collection constructor default	test: an inferred record copy that adds a field	test: an inferred return variable absent from the parameters	test: an inferred value in a nullable branch	test: an inferred value in nullable storage	test: arithmetic or ordering on an inferred payload under a null guard	test: assignment through this field receiver	test: assignment through this indexed receiver	test: assignment whose target type could not be checked	test: calling a local value	test: destructuring an inferred type	test: indexing an inferred type	test: inferred mixed Result failure types	test: method `extend` on an inferred type	test: method `float` on an inferred type	test: method `push` on an inferred type	test: method `replace` on an inferred type	test: method `starts_with` on an inferred type	test: propagating this typed error	test: this `if let` pattern	test: this `is` pattern	test: this command environment value	test: this match subject	test: this method	test: this stream producer body
 tests/xsh/full-inference-callable-lists.xsh	0
 tests/xsh/full-inference-callable-relays.xsh	1	test: FAIL without a diagnostic
 tests/xsh/full-inference-callables.xsh	0
@@ -837,7 +837,7 @@ tests/xsh/json-require-boundaries.xsh	0
 tests/xsh/known-tag-pattern-relationships.xsh	0
 tests/xsh/lexical-blocks.xsh	1	test: FAIL without a diagnostic
 tests/xsh/lexical-effect-bounds.xsh	0
-tests/xsh/lint-annotations.xsh	1	test: FAIL without a diagnostic
+tests/xsh/lint-annotations.xsh	2	test: FAIL without a diagnostic	test: child xsht preparation
 tests/xsh/lint-callables.xsh	1	test: FAIL without a diagnostic
 tests/xsh/lint-collections.xsh	1	test: FAIL without a diagnostic
 tests/xsh/lint-commands.xsh	2	test: FAIL without a diagnostic	test: child xsht preparation
@@ -864,9 +864,9 @@ tests/xsh/lint2-annotations.xsh	1	test: FAIL without a diagnostic
 tests/xsh/lint2-effects.xsh	1	test: FAIL without a diagnostic
 tests/xsh/lint2-expressions.xsh	3	test: FAIL without a diagnostic	test: child xsht format preparation	test: child xsht preparation
 tests/xsh/lint2-guards.xsh	1	test: FAIL without a diagnostic
-tests/xsh/lint2-records.xsh	1	test: FAIL without a diagnostic
-tests/xsh/lint2-recovery.xsh	3	test: FAIL without a diagnostic	test: child xsht format preparation	test: formatting this syntax
-tests/xsh/lint2-statements.xsh	2	test: FAIL without a diagnostic	test: child xsht preparation
+tests/xsh/lint2-records.xsh	2	test: ERR runtime.error	test: FAIL without a diagnostic
+tests/xsh/lint2-recovery.xsh	5	test: ERR check.effect-violation	test: FAIL without a diagnostic	test: child xsht format preparation	test: child xsht preparation	test: formatting this syntax
+tests/xsh/lint2-statements.xsh	1	test: FAIL without a diagnostic
 tests/xsh/lint2-values.xsh	1	test: FAIL without a diagnostic
 tests/xsh/list-append-aliasing.xsh	2	`+` on an inferred type	a var store involving an inferred type
 tests/xsh/list-append-top-level-aliasing.xsh	1	test: FAIL without a diagnostic
@@ -893,7 +893,7 @@ tests/xsh/module-load-script-arguments.xsh	3	test: FAIL without a diagnostic	tes
 tests/xsh/module-require-match.xsh	4	test: FAIL without a diagnostic	test: a module type in this position	test: a module used as a value	test: a rejected dynamically loaded module
 tests/xsh/module-returned-callables.xsh	12	test: ERR check.pattern-capitalized-binding	test: ERR check.unresolved-call	test: ERR check.unresolved-name	test: FAIL without a diagnostic	test: `Next`	test: a function used as a value	test: a module type in this position	test: calling a local value	test: calling an indexed value	test: this dynamic module signature	test: this match pattern	test: this match subject
 tests/xsh/named-argument-spreading.xsh	2	ERR parse.expected-token	assignment whose target type could not be checked
-tests/xsh/named-arguments.xsh	1	test: FAIL without a diagnostic
+tests/xsh/named-arguments.xsh	0
 tests/xsh/narrowing-loop-back-edges.xsh	0
 tests/xsh/negative-index.xsh	1	test: FAIL without a diagnostic
 tests/xsh/nested-accumulator-proof.xsh	0
@@ -931,7 +931,7 @@ tests/xsh/private-pure-inference.xsh	0
 tests/xsh/process-failure-ownership.xsh	3	test: FAIL without a diagnostic	test: `run`	test: `try` before `run.stream`
 tests/xsh/process-stream-ownership.xsh	0
 tests/xsh/process-stream-proof.xsh	0
-tests/xsh/project-module-path.xsh	1	a nested `xsht test` command
+tests/xsh/project-module-path.xsh	4	test: ERR parse.module-cycle	test: FAIL without a diagnostic	test: `xsht ast` arena output	test: guarded field access on this receiver
 tests/xsh/proof-provenance.xsh	0
 tests/xsh/public-result-errors.xsh	4	test: ERR parse.module-load	test: FAIL without a diagnostic	test: child xsht preparation	test: this module contract entry
 tests/xsh/pure-error-return-domains.xsh	0
@@ -954,13 +954,13 @@ tests/xsh/result-annotation-lint.xsh	1	test: FAIL without a diagnostic
 tests/xsh/result-chaining.xsh	1	`run`
 tests/xsh/result-contexts.xsh	1	this error match pattern
 tests/xsh/retry-no-completion.xsh	0
-tests/xsh/retry.xsh	13	test: FAIL without a diagnostic	test: Result propagation during retry cleanup	test: a block after a field	test: child xsht preparation	test: overwriting a narrowed value in a delay-free retry	test: retry in this context	test: retry selection patterns	test: the `as` operator	test: this control transfer in a retry attempt	test: this match subject	test: this retry schedule	test: this stream binding	test: try blocks inside retry attempts
+tests/xsh/retry.xsh	12	test: FAIL without a diagnostic	test: Result propagation during retry cleanup	test: a block after a field	test: child xsht preparation	test: overwriting a narrowed value in a delay-free retry	test: retry in this context	test: retry selection patterns	test: this control transfer in a retry attempt	test: this match subject	test: this retry schedule	test: this stream binding	test: try blocks inside retry attempts
 tests/xsh/root-binding-publication.xsh	0
 tests/xsh/run-accept-cross-feature.xsh	1	test: FAIL without a diagnostic
 tests/xsh/run-accept-stream-capture.xsh	1	`run`
 tests/xsh/run-accept.xsh	1	the `accept` option of `process.command_argv`
 tests/xsh/run-argv.xsh	8	ERR check.redundant-parens	ERR check.unknown-type	ERR check.wait-target	`?` on this expression	a non-scalar type pattern	guarded field access on this receiver	splices	this command environment
-tests/xsh/run-cpumax.xsh	3	test: FAIL without a diagnostic	test: `--cpumax` on Linux	test: the `cpu_max` option of `process.command_argv` on Linux
+tests/xsh/run-cpumax.xsh	0
 tests/xsh/run.xsh	4	`run`	`try` before `run.stream`	redirections and pipelines	this `fp"""` string literal
 tests/xsh/runtime-type-contracts.xsh	1	this `if let` pattern
 tests/xsh/scalar-arithmetic-depth.xsh	0
@@ -1013,7 +1013,7 @@ tests/xsh/stdlib/codec-table.xsh	0
 tests/xsh/stdlib/codec-typed.xsh	5	ERR parse.expected-expression	ERR parse.expected-terminator	ERR parse.expected-token	a generic schema argument	validated types
 tests/xsh/stdlib/codec.xsh	0
 tests/xsh/stdlib/compression.xsh	0
-tests/xsh/stdlib/config-codecs.xsh	3	ERR check.arity	ERR check.local-inference	`==` on an inferred type
+tests/xsh/stdlib/config-codecs.xsh	2	ERR check.local-inference	`==` on an inferred type
 tests/xsh/stdlib/cpu.xsh	0
 tests/xsh/stdlib/cross_program_callbacks.xsh	7	test: FAIL without a diagnostic	test: a function used as a value	test: a module contract with an inferred signature	test: a non-scalar stream item	test: this dynamic module signature	test: this dynamic module value type	test: this type
 tests/xsh/stdlib/cross_program_error_callbacks.xsh	12	test: ERR check.unknown-field	test: FAIL without a diagnostic	test: a function used as a value	test: a module contract with an inferred signature	test: a non-scalar error field	test: a proc call in a try block	test: calling a stream before stream execution is supported	test: this dynamic module signature	test: this error match pattern	test: this match subject	test: this method	test: this type
@@ -1049,17 +1049,17 @@ tests/xsh/stdlib/ini.xsh	0
 tests/xsh/stdlib/io.xsh	0
 tests/xsh/stdlib/json.xsh	5	ERR check.local-inference	`==` on an inferred type	`json.declared_keys`	an inferred return type	the `|>` operator
 tests/xsh/stdlib/linux.xsh	1	this method
-tests/xsh/stdlib/linux_block_control.xsh	8	test: FAIL without a diagnostic	test: `linux.block_signatures` on Linux	test: `linux.blockdev_info` on Linux	test: `linux.fstrim` on Linux	test: `linux.loop_attach` on Linux	test: `linux.mount` on Linux	test: `linux.umount` on Linux	test: `linux.write_partition_table` on Linux
+tests/xsh/stdlib/linux_block_control.xsh	7	test: FAIL without a diagnostic	test: `linux.block_signatures` on Linux	test: `linux.blockdev_info` on Linux	test: `linux.fstrim` on Linux	test: `linux.loop_attach` on Linux	test: `linux.mount` on Linux	test: `linux.umount` on Linux
 tests/xsh/stdlib/linux_capabilities.xsh	1	test: FAIL without a diagnostic
 tests/xsh/stdlib/linux_confined.xsh	2	guarded field access on this receiver	this FsRoot method
-tests/xsh/stdlib/linux_fileattrs.xsh	4	test: FAIL without a diagnostic	test: `linux.file_attrs` on Linux	test: `linux.file_project` on Linux	test: `linux.set_file_project` on Linux
-tests/xsh/stdlib/linux_ipc.xsh	3	test: FAIL without a diagnostic	test: `linux.posix_semaphore_value` on Linux	test: `linux.system_v_semaphore_element` on Linux
+tests/xsh/stdlib/linux_fileattrs.xsh	0
+tests/xsh/stdlib/linux_ipc.xsh	0
 tests/xsh/stdlib/linux_namespaces.xsh	1	test: FAIL without a diagnostic
 tests/xsh/stdlib/linux_net.xsh	5	ERR check.inferred-variant	ERR check.local-inference	ERR check.type-mismatch	a non-scalar error field	a spread of an inferred record type
 tests/xsh/stdlib/linux_netlink_fake.xsh	3	test: FAIL without a diagnostic	test: `linux.genl_family_id` on Linux	test: `linux.netlink_open` on Linux
 tests/xsh/stdlib/linux_netlink_route_request.xsh	2	test: FAIL without a diagnostic	test: `linux.netlink_route_request` on Linux
-tests/xsh/stdlib/linux_partitions.xsh	2	test: FAIL without a diagnostic	test: `linux.write_partition_table` on Linux
-tests/xsh/stdlib/linux_sampling.xsh	3	test: FAIL without a diagnostic	test: `linux.open_files` on Linux	test: `linux.sample` on Linux
+tests/xsh/stdlib/linux_partitions.xsh	0
+tests/xsh/stdlib/linux_sampling.xsh	0
 tests/xsh/stdlib/linux_storage.xsh	1	test: FAIL without a diagnostic
 tests/xsh/stdlib/locale.xsh	0
 tests/xsh/stdlib/map.xsh	0
@@ -1134,12 +1134,12 @@ tests/xsh/tempdir.xsh	1	`tempdir`
 tests/xsh/test-declarations.xsh	0
 tests/xsh/tooling-check-session.xsh	1	test: FAIL without a diagnostic
 tests/xsh/tooling-check.xsh	1	test: FAIL without a diagnostic
-tests/xsh/tooling-commands.xsh	1	a nested `xsht test` command
+tests/xsh/tooling-commands.xsh	2	test: FAIL without a diagnostic	test: `xsht ast` arena output
 tests/xsh/tooling-config.xsh	1	test: FAIL without a diagnostic
 tests/xsh/tooling-fmt.xsh	2	test: FAIL without a diagnostic	test: formatting this syntax
-tests/xsh/tooling-lint-migrations.xsh	1	test: FAIL without a diagnostic
+tests/xsh/tooling-lint-migrations.xsh	2	test: ERR check.removed-membership	test: FAIL without a diagnostic
 tests/xsh/tooling-lint.xsh	2	test: FAIL without a diagnostic	test: child xsht preparation
-tests/xsh/tooling-test.xsh	1	a nested `xsht test` command
+tests/xsh/tooling-test.xsh	1	test: FAIL without a diagnostic
 tests/xsh/tooling-trace.xsh	1	a nested `xsht profile` command
 tests/xsh/top-level-binding-publication-scaling.xsh	2	test: FAIL without a diagnostic	test: `xsht runtime-stats`
 tests/xsh/try-capture.xsh	1	test: FAIL without a diagnostic
@@ -1159,7 +1159,7 @@ tests/xsh/typing-higher-order-contracts.xsh	0
 tests/xsh/typing-imported-pure.xsh	0
 tests/xsh/uint-mutation.xsh	1	an Int literal as a UInt map value
 tests/xsh/union-types.xsh	2	assignment whose target type could not be checked	this `if let` pattern
-tests/xsh/unix-spawn-ownership.xsh	1	test: the `cpu_max` option of `process.command_argv` on Linux
+tests/xsh/unix-spawn-ownership.xsh	0
 tests/xsh/value-blocks.xsh	0
 tests/xsh/value-pipeline-holes.xsh	0
 tests/xsh/verifier-corpus-witnesses.xsh	5	`run`	assignment whose target type could not be checked	this `if let` pattern	this grouped `is` pattern	validated types
