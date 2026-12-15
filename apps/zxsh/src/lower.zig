@@ -4563,9 +4563,15 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .branch, .a = failed });
                     const is_ok = x.payload == .ok;
                     if (is_ok) self.body.items[branch].c = self.here() else self.body.items[branch].b = self.here();
-                    const payload = try self.temp(self.typeOf(literal));
+                    const value_ty = self.facts.table.desc(self.slots.items[value]);
+                    const payload_ty = if (is_ok) (if (value_ty == .result) value_ty.result else value_ty.typed_result.item) else (if (value_ty == .result) self.typeOf(literal) else value_ty.typed_result.failure);
+                    const payload = try self.temp(if (self.typeOf(literal) == .null) payload_ty else self.typeOf(literal));
                     try self.emit(.{ .op = if (is_ok) .result_value else .result_error_value, .a = payload, .b = value, .span = if (is_ok) try self.spanPair(e.span, e.span) else try self.span(e.span) });
-                    const expected = try self.expr(literal);
+                    const expected = if (self.typeOf(literal) == .null) blk: {
+                        const null_slot = try self.temp(payload_ty);
+                        try self.emit(.{ .op = .const_null, .a = null_slot });
+                        break :blk null_slot;
+                    } else try self.expr(literal);
                     try self.emit(.{ .op = .eq, .a = matched, .b = payload, .c = expected });
                     if (is_ok) self.body.items[branch].b = self.here() else self.body.items[branch].c = self.here();
                     return matched;

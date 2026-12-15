@@ -6759,13 +6759,32 @@ const Parser = struct {
         }
         const payload = probe.next();
         const bool_literal = payload.tag == .ident and eqlAny(self.text(payload.span), &.{ "true", "false" });
-        if (((!ok and payload.tag == .string) or (ok and (payload.tag == .int or bool_literal))) and probe.next().tag == .rparen) {
+        const null_literal = payload.tag == .ident and std.mem.eql(u8, self.text(payload.span), "null");
+        const ok_literal = ok and (payload.tag == .int or payload.tag == .number_other or payload.tag == .string or bool_literal or null_literal or
+            (payload.tag == .string_other and std.mem.startsWith(u8, self.text(payload.span), "b\"")));
+        const negative_literal = ok and payload.tag == .minus and blk: {
+            const magnitude = probe.next();
+            break :blk (magnitude.tag == .int or magnitude.tag == .number_other) and probe.next().tag == .rparen;
+        };
+        if (((!ok and payload.tag == .string) or ok_literal) and probe.next().tag == .rparen) {
             self.advance();
             self.advance();
             const literal = try self.parsePrimary();
             const close = try self.expect(.rparen, "`)`");
             return self.newExpr(value.span.join(close.span), .{ .is_result = .{
                 .value = value, .payload = if (ok) .{ .ok = null } else .{ .err = null }, .pattern = start.join(close.span), .literal = literal,
+            } });
+        }
+        if (negative_literal) {
+            const sign = payload.span;
+            self.advance();
+            self.advance();
+            self.advance();
+            const operand = try self.parsePrimary();
+            const literal = try self.newExpr(sign.join(operand.span), .{ .unary = .{ .op = .neg, .operand = operand } });
+            const close = try self.expect(.rparen, "`)`");
+            return self.newExpr(value.span.join(close.span), .{ .is_result = .{
+                .value = value, .payload = .{ .ok = null }, .pattern = start.join(close.span), .literal = literal,
             } });
         }
         if (!ok and payload.tag == .dot) return self.parseInferredErrorPatternTest(value, start, payload.span, probe);

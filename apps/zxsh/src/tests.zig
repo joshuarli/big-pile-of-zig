@@ -12217,6 +12217,48 @@ test "union with an enum member matches by type pattern" {
     try expectDiagnostic(arena, "type U = Union[Str, Int?]\n", "check.union-type");
 }
 
+test "result tests accept string bytes float negative and null literals" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\proc f() [env] -> Bool {
+        \\  let v = env.get("TZ")
+        \\  v is Ok("")
+        \\}
+        \\pure g() -> Bool {
+        \\  let a: Result[Bytes, Error] = Ok(b"x")
+        \\  let b: Result[Float, Error] = Ok(1.5)
+        \\  let c: Result[Int, Error] = Ok(-3)
+        \\  let d: Result[Int?, Error] = Ok(null)
+        \\  let r1 = a is Ok(b"x")
+        \\  let r2 = b is Ok(1.5)
+        \\  let r3 = c is Ok(-3)
+        \\  let r4 = d is Ok(null)
+        \\  r1 and r2 and r3 and r4
+        \\}
+        \\print ${f()}
+        \\print ${g()}
+        \\
+    ;
+    const program = try prepared(arena, source);
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = testing.allocator,
+        .io = testing.io,
+        .out = &out.writer,
+        .err = &err.writer,
+        .executable = "zxsh",
+        .args = &.{},
+        .env = &empty_env,
+        .source = try zxsh.Source.init(arena, "t.xsh", source),
+    }, program);
+    try testing.expectEqual(@as(u8, 0), status);
+    try testing.expectEqualStrings("false\ntrue\n", out.written());
+    try testing.expectEqualStrings("", err.written());
+}
+
 test "script path failure keeps the host call span across a plain proc return" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

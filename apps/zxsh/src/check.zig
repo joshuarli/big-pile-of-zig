@@ -13504,7 +13504,7 @@ const Checker = struct {
                 } else if (x.literal) |literal| {
                     const literal_type = try self.checkExpr(literal);
                     const payload = if (x.payload == .ok) (if (ty == .result) ty.result else ty.typed_result.item) else (if (ty == .result) .poison else ty.typed_result.failure);
-                    if (literal_type != payload) return self.unsupportedTypeExpr(e, "a literal Result pattern for this payload type");
+                    if (literal_type != payload and !(literal_type == .null and self.facts.table.desc(payload) == .optional)) return self.unsupportedTypeExpr(e, "a literal Result pattern for this payload type");
                 } else if (x.nested_ok != null) {
                     const nested = self.facts.table.desc(if (ty == .result) ty.result else ty.typed_result.item);
                     if (nested != .result and nested != .typed_result) {
