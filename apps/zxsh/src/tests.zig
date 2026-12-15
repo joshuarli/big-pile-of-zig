@@ -7273,6 +7273,20 @@ test "par-map joins workers and frees transferred results" {
     try testing.expectEqual(stats.allocations, stats.frees);
 }
 
+test "workers evaluate supported pure host calls" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let decoded = ["aGk=", "aGk="] |> par-map(jobs: 2) { |text| text.base64_decode()?.utf8()? }
+        \\assert decoded == ["hi", "hi"]
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("", ran.stdout);
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 test "allocation failures release worker frames and partial worker results" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
