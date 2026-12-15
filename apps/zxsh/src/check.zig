@@ -7404,7 +7404,10 @@ const Checker = struct {
                     if (self.facts.table.view().isOptional(expected) and !self.facts.table.view().isOptional(actual)) {
                         try self.unsupported(stmt.kind.expr.span, "an inferred value in nullable storage");
                     } else try self.unifyTypes(expected, actual, stmt.kind.expr.span);
-                } else if ((expected != .uint or actual != .int) and !self.facts.table.view().recordUintConvertible(actual, expected)) try self.mismatch(stmt.kind.expr.span, expected, actual);
+                } else if ((expected != .uint or actual != .int) and !self.facts.table.view().recordUintConvertible(actual, expected)) {
+                    try self.rejectExtraRecordFields(stmt.kind.expr, expected);
+                    try self.mismatch(stmt.kind.expr.span, expected, actual);
+                }
                 continue;
             }
             var unit_tail: ResultUnitBranches = .{};
@@ -8144,6 +8147,7 @@ const Checker = struct {
                         if (self.closedReturnItem(v, self.ctx.ret)) |item| break :blk try self.checkExprExpected(v, item);
                         break :blk try self.checkExprExpected(v, if (self.ctx.ret == .pure_handle or self.ctx.ret == .proc_handle or contextual_branch) self.ctx.ret else null);
                     };
+                    try self.rejectExtraRecordFields(v, self.ctx.ret);
                     if (self.facts.table.desc(self.ctx.ret) == .typed_result) {
                         const item = self.facts.table.desc(self.ctx.ret).typed_result.item;
                         if (!self.facts.table.assignable(ty, self.ctx.ret) and !(unparen(v).kind == .scalar_match and ty == item)) try self.mismatch(v.span, item, ty);
@@ -8523,6 +8527,7 @@ const Checker = struct {
         const binding_source_type = ty;
         if (l.ty) |annotation| {
             const declared = early orelse resolved_annotation orelse try self.resolveType(annotation);
+            try self.rejectExtraRecordFields(l.value, declared);
             if (unproduced_pipeline_list and declared != .poison and declared != .any and !self.isList(declared)) {
                 const label = try self.diags.fmt("expected {s}, found List[<unknown>]", .{try self.typeName(declared)});
                 try self.err("check.type-mismatch", "type mismatch", l.value.span, label);
@@ -12497,6 +12502,27 @@ const Checker = struct {
         return self.checkOperandExpected(e, null);
     }
 
+    fn rejectExtraRecordFields(self: *Checker, e: *const ast.Expr, expected: Type) error{OutOfMemory}!void {
+        const value = unparen(e);
+        if (value.kind != .record) return;
+        const view = self.facts.table.view();
+        var target = view.present(expected);
+        while (true) {
+            const descriptor = view.desc(target);
+            if (descriptor == .result) {
+                target = view.present(descriptor.result);
+            } else if (descriptor == .typed_result) {
+                target = view.present(descriptor.typed_result.item);
+            } else break;
+        }
+        if (view.desc(target) != .record) return;
+        for (value.kind.record) |field| {
+            if (view.field(target, field.name) == null) {
+                try self.err("check.schema-field", "unknown schema field", field.span, "unknown schema field");
+            }
+        }
+    }
+
     fn checkOperandExpected(self: *Checker, e: *const ast.Expr, result_expected: ?Type) error{OutOfMemory}!Type {
         self.expression_depth += 1;
         defer self.expression_depth -= 1;
@@ -12546,6 +12572,7 @@ const Checker = struct {
         if (ty != .poison and self.lacksCollectionContract(e, inference != null, list_annotated)) {
             try self.missing_collection_contracts.put(self.arena, e.id, {});
         }
+        if (result_expected) |expected| try self.rejectExtraRecordFields(e, expected);
         if (inference) |scope| {
             if (scope.argument == null and self.facts.table.isOpen(ty)) try scope.open.append(self.arena, e);
         }
@@ -24778,6 +24805,7 @@ const Checker = struct {
     }
 
     fn checkArgTypeAt(self: *Checker, arg: *const ast.Expr, want: Type, site: ArgumentSite, diagnostic_span: Span) error{OutOfMemory}!Type {
+        try self.rejectExtraRecordFields(arg, want);
         if (self.splice_checked.get(arg.id)) |actual| {
             if (try self.recordNullableArgument(arg, want, actual, site)) return actual;
             if (self.facts.table.isOpen(want) or self.facts.table.isOpen(actual)) {

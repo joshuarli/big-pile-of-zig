@@ -14111,6 +14111,37 @@ test "exists honours follow_symlinks" {
     try expectDiagnostic(arena, "print ${p\"x\".is_dir(follow_symlinks: false) ?? false}\n", "check.arity");
 }
 
+test "wider records fit narrower structural schemas but literals stay strict" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\type Small = {a: Int}
+        \\pure f(s: Small) -> Int { s.a }
+        \\let big = {a: 1, b: 2}
+        \\print ${f(big)}
+        \\
+    ;
+    const program = try prepared(arena, source);
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = testing.allocator,
+        .io = testing.io,
+        .out = &out.writer,
+        .err = &err.writer,
+        .executable = "zxsh",
+        .args = &.{},
+        .env = &empty_env,
+        .source = try zxsh.Source.init(arena, "t.xsh", source),
+    }, program);
+    try testing.expectEqual(@as(u8, 0), status);
+    try testing.expectEqualStrings("1\n", out.written());
+    try testing.expectEqualStrings("", err.written());
+    try expectDiagnostic(arena, "type Small = {a: Int}\nlet x: Small = {a: 1, b: 2}\n", "check.schema-field");
+    try expectDiagnostic(arena, "type Small = {a: Int}\npure f(s: Small) -> Int { s.a }\nprint ${f({a: 1, b: 2})}\n", "check.schema-field");
+}
+
 test "empty paths are absent and recursive removal does not follow symlinks" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

@@ -1186,6 +1186,23 @@ fn ViewFor(comptime Descriptor: type) type {
         if ((from == .uint and to == .int) or self.fitsValidatedBase(from, to)) return true;
         if (to == .erased_record and self.isRecord(from)) return true;
         const structural_target = self.isRecord(self.present(to)) and self.nominal(self.present(to)) == null;
+        if (structural_records and structural_target and self.isRecord(from) and self.nominal(from) == null and self.desc(self.present(to)) == .record) {
+            const source_fields = self.desc(from).record;
+            var fits = true;
+            for (self.desc(self.present(to)).record) |target_field| {
+                const source_field = for (source_fields) |candidate| {
+                    if (std.mem.eql(u8, candidate.name, target_field.name)) break candidate;
+                } else {
+                    fits = false;
+                    break;
+                };
+                if (!self.assignableAt(source_field.ty, target_field.ty, structural_records)) {
+                    fits = false;
+                    break;
+                }
+            }
+            if (fits) return true;
+        }
         if (structural_records and self.isRecord(from) and structural_target and self.nominal(from) == null and self.containsNullField(from, 0))
             return self.nullFieldsFit(from, self.present(to));
         if (to == .any) return !self.containsTypedError(from);
