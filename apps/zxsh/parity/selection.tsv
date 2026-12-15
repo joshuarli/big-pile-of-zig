@@ -5649,3 +5649,4 @@ local/z5core-null-seeded-record-field	local:cases/z5core/null-seeded-record-fiel
 local/z5core-return-null-seeded-local	local:cases/z5core/return-null-seeded-local.xsh	[]
 local/z5core-command-env-byte-map	local:cases/z5core/command-env-byte-map.xsh	[]
 local/z5core-run-overlay-path-bytes	local:cases/z5core/run-overlay-path-bytes.xsh	[]
+local/z5core-time-format-width-message	local:cases/z5core/time-format-width-message.xsh	[]

@@ -56,6 +56,23 @@ test "calendar validation and bounded formats" {
     );
 }
 
+test "format width detail names the first bounded width and specifier" {
+    const cases = [_]struct { format: []const u8, want: ?[]const u8 }{
+        .{ .format = "%8888888888888s", .want = "format modifier width '8888888888888' is too large for specifier '%s'" },
+        .{ .format = "%Y-%70000d", .want = "format modifier width '70000' is too large for specifier '%d'" },
+        .{ .format = "%%%70000", .want = "format modifier width '70000' is too large for specifier '%?'" },
+        .{ .format = "%99999999999999999999999d", .want = null },
+        .{ .format = "%%70000x", .want = null },
+    };
+    for (cases) |case| {
+        const detail = try time.formatWidthMessage(testing.allocator, case.format);
+        defer if (detail) |message| testing.allocator.free(message);
+        if (case.want) |want| {
+            try testing.expectEqualStrings(want, detail orelse return error.TestUnexpectedResult);
+        } else try testing.expectEqual(@as(?[]u8, null), detail);
+    }
+}
+
 test "calendar format flags apply before bounded padding" {
     const epoch = try time.fromCalendar(1999, 6, 1, 0, 0, 0, true, false);
     const flags = try time.format(testing.allocator, epoch, "%10Y-%_5m-%-5d", true);

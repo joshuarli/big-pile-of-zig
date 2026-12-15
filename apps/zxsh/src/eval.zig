@@ -13545,7 +13545,10 @@ const Machine = struct {
                     datetime.time.format(self.heap, args.int(0), format, utc)) catch |err| {
                     const message = switch (err) {
                         error.FormatContainsNul, error.FormatTooLarge => "date format too large or contains NUL",
-                        error.FormatWidthTooLarge => "date format width too large",
+                        error.FormatWidthTooLarge => blk: {
+                            const detail = try datetime.time.formatWidthMessage(self.arena, format);
+                            break :blk detail orelse "date format width too large";
+                        },
                         error.TimestampOutOfRange => "timestamp is outside the host time range",
                         error.FormatNotRepresentable => "formatted date too large",
                         error.OutOfMemory => return error.OutOfMemory,

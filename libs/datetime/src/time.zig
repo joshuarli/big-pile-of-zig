@@ -39,6 +39,11 @@ pub fn formatMillis(alloc: std.mem.Allocator, epoch_ms: i64, fmt: []const u8, ut
     return host.formatMillis(alloc, epoch_ms, fmt, utc);
 }
 
+/// Returns the pinned diagnostic for a width above the format bound.
+pub fn formatWidthMessage(alloc: std.mem.Allocator, fmt: []const u8) std.mem.Allocator.Error!?[]u8 {
+    return host.formatWidthMessage(alloc, fmt);
+}
+
 pub fn clockResolution() Error!i64 {
     return host.clockResolution();
 }

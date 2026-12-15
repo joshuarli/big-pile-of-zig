@@ -127,6 +127,38 @@ pub fn formatMillis(alloc: std.mem.Allocator, epoch_ms: i64, fmt: []const u8, ut
     return formatParts(alloc, @divFloor(epoch_ms, 1000), @mod(epoch_ms, 1000) * 1_000_000, fmt, utc);
 }
 
+/// Returns the pinned diagnostic for the first width above `format_limit`.
+pub fn formatWidthMessage(alloc: std.mem.Allocator, fmt: []const u8) std.mem.Allocator.Error!?[]u8 {
+    var index: usize = 0;
+    while (index < fmt.len) {
+        if (fmt[index] != '%') {
+            index += @max(codepointLength(fmt[index..]), 1);
+            continue;
+        }
+        index += 1;
+        while (index < fmt.len and std.mem.indexOfScalar(u8, "_-0^#+", fmt[index]) != null) index += 1;
+        const width_start = index;
+        while (index < fmt.len and std.ascii.isDigit(fmt[index])) index += 1;
+        const width = fmt[width_start..index];
+        if (width.len != 0) {
+            const value = std.fmt.parseInt(usize, width, 10) catch return null;
+            if (value > format_limit) {
+                const specifier = if (index < fmt.len) fmt[index..@min(index + codepointLength(fmt[index..]), fmt.len)] else "?";
+                return try std.fmt.allocPrint(alloc, "format modifier width '{s}' is too large for specifier '%{s}'", .{ width, specifier });
+            }
+        }
+        while (index < fmt.len and fmt[index] == ':') index += 1;
+        if (index >= fmt.len) break;
+        const spec_start = index;
+        const spec_end = @min(index + codepointLength(fmt[index..]), fmt.len);
+        index = spec_end;
+        if ((std.mem.eql(u8, fmt[spec_start..spec_end], "E") or std.mem.eql(u8, fmt[spec_start..spec_end], "O")) and index < fmt.len) {
+            index = @min(index + codepointLength(fmt[index..]), fmt.len);
+        }
+    }
+    return null;
+}
+
 fn formatParts(alloc: std.mem.Allocator, seconds: i64, nanoseconds: i64, fmt: []const u8, utc: bool) CalendarError![]u8 {
     if (fmt.len > format_limit) return error.FormatTooLarge;
     if (std.mem.indexOfScalar(u8, fmt, 0) != null) return error.FormatContainsNul;
