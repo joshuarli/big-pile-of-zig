@@ -13660,6 +13660,7 @@ const Machine = struct {
             .float_log => return .{ .float = @log(args.get(0).?.float) / @log(args.get(1).?.float) },
             .bytes_chunks => return self.bytesChunks(args.get(0).?.bytes.bytes, args.int(1), span),
             .bytes_split => return self.bytesSplit(args.get(0).?.bytes, args.get(1).?.bytes.bytes),
+            .bytes_base32 => return self.ownStr(try base32Encode(self.heap, args.get(0).?.bytes.bytes)),
             .bytes_lower => {
                 const text = try self.ownStr(try std.ascii.allocLowerString(self.heap, args.get(0).?.bytes.bytes));
                 return .{ .bytes = text.str };
@@ -25382,6 +25383,28 @@ fn argvItemBytes(allocator: std.mem.Allocator, item: Slot) error{OutOfMemory}![]
         .duration => |value| durationText(allocator, value),
         else => unreachable,
     };
+}
+
+fn base32Encode(allocator: std.mem.Allocator, input: []const u8) std.mem.Allocator.Error![]u8 {
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    const symbol_count = [_]usize{ 0, 2, 4, 5, 7, 8 };
+    const chunks = std.math.divCeil(usize, input.len, 5) catch unreachable;
+    const out_len = std.math.mul(usize, chunks, 8) catch return error.OutOfMemory;
+    const output = try allocator.alloc(u8, out_len);
+    @memset(output, '=');
+    var inpos: usize = 0;
+    var outpos: usize = 0;
+    while (inpos < input.len) {
+        const take = @min(input.len - inpos, 5);
+        var block: u64 = 0;
+        for (input[inpos..][0..take], 0..) |byte, index| block |= @as(u64, byte) << @intCast(8 * (4 - index));
+        for (0..symbol_count[take]) |index| {
+            output[outpos + index] = alphabet[@intCast((block >> @intCast(35 - 5 * index)) & 31)];
+        }
+        inpos += take;
+        outpos += 8;
+    }
+    return output;
 }
 
 fn commandWordBytes(word: Slot) []const u8 {

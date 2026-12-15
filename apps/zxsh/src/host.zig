@@ -127,6 +127,7 @@ pub const Call = enum(u32) {
     bytes_chunks,
     bytes_lower,
     bytes_zero,
+    bytes_base32,
     bytes_unpack_float,
     float_abs,
     float_floor,
@@ -1610,6 +1611,7 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "size", .arg = .int },
     } },
     .bytes_lower = .{ .owner = .bytes_method, .module = "Bytes", .name = "lower", .output = .bytes, .fallible = false, .effects = &.{}, .params = &.{} },
+    .bytes_base32 = .{ .owner = .bytes_method, .module = "Bytes", .name = "base32", .output = .str, .fallible = false, .effects = &.{}, .params = &.{} },
     .bytes_split = .{ .owner = .bytes_method, .module = "Bytes", .name = "split", .output = .bytes_list, .fallible = false, .effects = &.{}, .params = &.{
         .{ .name = "separator", .arg = .bytes },
     } },
