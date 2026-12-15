@@ -33,6 +33,8 @@ pub const Findings = struct {
     scope_starts: std.ArrayList(usize) = .empty,
     guards: std.ArrayList(struct { end: u32, name: []const u8 }) = .empty,
     in_match_arm: bool = false,
+    line_width: usize = 120,
+    guard_skip_span: ?Span = null,
 
     pub fn collect(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool) ![]zxsh.diag.Diagnostic {
         return collectWithOptions(arena, source, analysis, infer_returns, false, .{});
@@ -97,7 +99,7 @@ pub const Findings = struct {
     fn collectWithOptions(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool, prefer_conversion: bool, keyed: KeyedRules) ![]zxsh.diag.Diagnostic {
         const visited = try arena.alloc(bool, analysis.facts.types.len);
         @memset(visited, false);
-        var self: Findings = .{ .arena = arena, .source = source, .analysis = analysis, .infer_returns = infer_returns, .prefer_conversion = prefer_conversion, .keyed = keyed, .visited = visited };
+        var self: Findings = .{ .arena = arena, .source = source, .analysis = analysis, .infer_returns = infer_returns, .prefer_conversion = prefer_conversion, .keyed = keyed, .visited = visited, .line_width = keyed.line_width };
         if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.preferConst(stmt);
         try self.visit(analysis.entry.stmts);
         if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.implicitMessageDeclaration(stmt);
@@ -308,6 +310,7 @@ pub const Findings = struct {
         } else if (T == ast.Block) {
             block_mark = self.names.items.len;
             try self.scope_starts.append(self.arena, block_mark.?);
+            if (!self.prefer_conversion and self.in_match_arm and value.stmts.len == 1) try self.armGuard(value);
             if (!self.prefer_conversion and self.keyed.text_pattern) try self.textPattern(value);
             if (!self.prefer_conversion and self.keyed.tempdir_scope) try self.tempdirScope(value.stmts);
             if (!self.prefer_conversion) try self.scanGuards(value.stmts);
@@ -1322,6 +1325,62 @@ pub const Findings = struct {
         self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "bind each byte directly -> {s}\n", .{header});
     }
 
+    fn guardReplacement(self: *Findings, branch: anytype) !?[]const u8 {
+        if (branch.otherwise != null or branch.comprehension_filter != null) return null;
+        if (branch.then.stmts.len != 1) return null;
+        const only = branch.then.stmts[0];
+        if (only.kind != .@"return" or only.spelling == .postfix_guard) return null;
+        const cond = self.source.slice(branch.cond.span);
+        if (only.kind.@"return") |payload| {
+            const payload_text = self.source.slice(payload.span);
+            const wrapped = switch (payload.kind) {
+                .run_capture, .spawn => try std.fmt.allocPrint(self.arena, "({s})", .{payload_text}),
+                else => payload_text,
+            };
+            return try std.fmt.allocPrint(self.arena, "return {s} when {s}", .{ wrapped, cond });
+        }
+        return try std.fmt.allocPrint(self.arena, "return when {s}", .{cond});
+    }
+
+    fn guardFits(self: *Findings, at: Span, replacement: []const u8) bool {
+        var line_start: usize = at.start;
+        while (line_start != 0 and self.source.text[line_start - 1] != '\n') line_start -= 1;
+        return (at.start - line_start) + replacement.len <= self.line_width;
+    }
+
+    fn preferGuard(self: *Findings, stmt: *const ast.Stmt, branch: anytype) !void {
+        if (stmt.spelling == .postfix_guard) return;
+        if (self.guard_skip_span) |skip| if (skip.start == stmt.span.start and skip.end == stmt.span.end) return;
+        const replacement = (try self.guardReplacement(branch)) orelse return;
+        if (!self.guardFits(stmt.span, replacement)) return;
+        if (fmt.containsComment(self.source.slice(stmt.span))) {
+            try self.diagnostics.append(self.arena, .{
+                .severity = .warn,
+                .code = "lint.prefer-guard",
+                .message = "use `return when` instead of a single-action `if`",
+                .label = "replace with postfix guard",
+                .span = stmt.span,
+                .note = "comments inside the branch need a manual rewrite",
+                .primary_marker = '-',
+            });
+            return;
+        }
+        try self.add("lint.prefer-guard", "use `return when` instead of a single-action `if`", "replace with postfix guard", stmt.span, .{ .span = stmt.span, .replacement = replacement });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "use `return when` -> {s}", .{replacement});
+    }
+
+    fn armGuard(self: *Findings, block: ast.Block) !void {
+        const stmt = block.stmts[0];
+        if (stmt.kind != .@"if" or stmt.spelling == .postfix_guard) return;
+        const branch = stmt.kind.@"if";
+        const replacement = (try self.guardReplacement(branch)) orelse return;
+        if (!self.guardFits(block.span, replacement)) return;
+        if (fmt.containsComment(self.source.slice(block.span))) return;
+        try self.add("lint.prefer-guard", "use `return when` instead of a single-action `if`", "replace with postfix guard", stmt.span, .{ .span = block.span, .replacement = replacement });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "use `return when` -> {s}", .{replacement});
+        self.guard_skip_span = stmt.span;
+    }
+
     fn unusedLocal(self: *Findings, stmt: *const ast.Stmt) !void {
         const function = self.function orelse return;
         const name = stmt.kind.let.name orelse return;
@@ -1490,6 +1549,7 @@ pub const Findings = struct {
             },
             .@"for" => |loop| if (!self.prefer_conversion) try self.scalarIteration(stmt, loop.binding, loop.iterable, loop.body),
             .@"if" => |branch| {
+                if (!self.prefer_conversion) try self.preferGuard(stmt, branch);
                 if (branch.otherwise != null or branch.comprehension_filter != null or branch.cond.kind != .boolean or !branch.cond.kind.boolean) return;
                 if (!std.mem.startsWith(u8, self.source.slice(stmt.span), "if ") or stmt.span.start >= branch.then.span.start) return;
                 const head: Span = .{ .start = stmt.span.start, .end = branch.then.span.start };

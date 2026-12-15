@@ -1566,10 +1566,14 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                             });
                             const findings = try discovery.filterLintFindings(r.source, collected);
                             stage_nanos.getPtr(.lint).* += elapsedNanos(io, lint_started);
-                            for (findings) |finding| if (xsht_lint.blocksLint(finding)) {
+                            for (findings) |finding| {
+                                if (!xsht_lint.blocksLint(finding)) continue;
+                                if (only.len != 0 and (for (only) |rule| {
+                                    if (std.mem.eql(u8, rule, finding.code)) break true;
+                                } else false) == false) continue;
                                 status = @max(status, 1);
                                 break;
-                            };
+                            }
                             const shown = try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{ r.diagnostics, findings });
                             break :blk .{ .lint, r.source, shown };
                         }
@@ -1602,10 +1606,14 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                     const rewritten = changed orelse return refuse(io, env, err, "annotations for this script are not supported by zxsh yet");
                     if (!std.mem.eql(u8, text, rewritten)) try annotation_edits.append(arena, .{ .path = path, .original = text, .formatted = rewritten });
                 }
-                for (visible_notes.items) |note| if (note.severity == .warn) {
+                for (visible_notes.items) |note| {
+                    if (note.severity != .warn) continue;
+                    if (tool == .lint and only.len != 0 and (for (only) |rule| {
+                        if (std.mem.eql(u8, rule, note.code)) break true;
+                    } else false) == false) continue;
                     status = @max(status, 1);
                     break;
-                };
+                }
                 if (tool == .lint) {
                     const lint_started = std.Io.Clock.Timestamp.now(io, .awake);
                     const infer_returns = (discovery.inferPureReturns(path) catch |failure| switch (failure) {
@@ -1633,10 +1641,14 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                     });
                     const findings = try discovery.filterLintFindings(p.source, collected);
                     stage_nanos.getPtr(.lint).* += elapsedNanos(io, lint_started);
-                    for (findings) |finding| if (xsht_lint.blocksLint(finding)) {
+                    for (findings) |finding| {
+                        if (!xsht_lint.blocksLint(finding)) continue;
+                        if (only.len != 0 and (for (only) |rule| {
+                            if (std.mem.eql(u8, rule, finding.code)) break true;
+                        } else false) == false) continue;
                         status = @max(status, 1);
                         break;
-                    };
+                    }
                     break :blk .{ .lint, p.source, findings };
                 }
                 break :blk .{ if (tool == .check) .lower else .lint, p.source, visible_notes.items };

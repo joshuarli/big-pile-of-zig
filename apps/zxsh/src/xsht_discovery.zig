@@ -15,6 +15,7 @@ pub const KeyedRules = struct {
     private_effects: bool = false,
     env_string: bool = false,
     tempdir_scope: bool = false,
+    line_width: usize = 120,
 };
 pub const Purpose = enum { scripts, formatting };
 
@@ -242,6 +243,7 @@ pub const Discovery = struct {
         };
         rules.proc_return = !try self.annotateIncludesReturns(path) and
             (selected(only, "lint.prefer-inferred-proc-return") or try self.lintKeyEnabled(path, "prefer-inferred-proc-return", false));
+        rules.line_width = try self.lineWidth(path);
         return rules;
     }
 
