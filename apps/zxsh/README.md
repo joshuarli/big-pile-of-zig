@@ -395,7 +395,7 @@ and 8,192 items) and nothing is live at the end.
   and `NAME=WORD` sets a value in the child's environment. File redirections
   are `<`, `>`, `>>`, `2>` and `2>>`. A `b"..."` word is a typed `Bytes`
   argument, unsupported in `run` words and redirections. On macOS, `--cpumax=` checks
-  that its value is positive. zxsh refuses the option on Linux.
+  that its value is positive. On Linux, it applies a cgroup v2 CPU quota.
   `run.stream --text WORDS`, with an optional trailing `?`, is a
   `Stream[Str]` of the child's stdout lines, read as each line is pulled.
   The `--bytes` form yields stdout chunks as `Bytes`. Both forms accept
@@ -1241,7 +1241,7 @@ and can supply simulated terminal attributes.
   and file redirections. A single `Bytes` value can supply stdin. An explicit
   `--timeout=` sets a deadline on the handle, and `--accept=` checks the
   child's actual exit status when waited on. On macOS, `--cpumax=` validates
-  the positive limit. On Linux it is refused. A plan built
+  the positive limit. On Linux, it applies a cgroup v2 CPU quota. A plan built
   by `process.command_argv` keeps its working directory, environment and
   deadline. `wait handle` consumes a live handle and returns its `Status` in
   a `Result`, including a nonzero exit status. `wait handles` consumes a list

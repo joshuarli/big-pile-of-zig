@@ -3898,8 +3898,6 @@ const Parser = struct {
         var redirects: std.ArrayList(ast.Redirect) = .empty;
         var grouped = false;
         var closed = false;
-        var stream_option = false;
-        const reported = self.diags.items.items.len;
         while (true) {
             while (pos < text_all.len and (text_all[pos] == ' ' or text_all[pos] == '\t')) pos += 1;
             if (pos >= text_all.len) break;
@@ -4013,7 +4011,6 @@ const Parser = struct {
                     const message = try self.diags.fmt("duplicate `--{s}` option", .{word});
                     try self.diags.add(.{ .code = "parse.run-option", .message = message, .span = previous, .label = message });
                 }
-                if (self.run_stream_form and option_kind == .cpumax) stream_option = true;
                 while (value_at < text_all.len and (text_all[value_at] == ' ' or text_all[value_at] == '\t')) value_at += 1;
                 const option: Span = .{ .start = pos, .end = value_at };
                 const what = switch (option_kind) {
@@ -4117,7 +4114,6 @@ const Parser = struct {
             const message = "expected command argument";
             return self.fail("parse.expected-command-arg", message, self.commandTokenAt(pos).span, message);
         }
-        if (stream_option and self.diags.items.items.len == reported) return self.unsupported(head, "`run`");
         self.lex = .init(text_all, pos, @intCast(text_all.len));
         self.advance();
         return .{ .command = .{

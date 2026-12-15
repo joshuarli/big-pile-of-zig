@@ -6,6 +6,7 @@ pub const Term = @import("status.zig").Term;
 pub const SignalFn = @import("status.zig").SignalFn;
 pub const killProcess = @import("status.zig").killProcess;
 pub const job = @import("job.zig");
+pub const CpuScope = @import("cpu_scope.zig").CpuScope;
 
 const c = std.c;
 const posix = std.posix;
@@ -58,6 +59,8 @@ pub const SpawnOptions = struct {
     default_signals: []const Signal = &.{},
     ignored_signals: []const Signal = &.{},
     sigpipe_ignored: bool = false,
+    cpu_scope: ?*CpuScope = null,
+    own_cpu_scope: bool = true,
 };
 
 pub const SpawnError = Allocator.Error || error{
@@ -70,6 +73,7 @@ pub const SpawnError = Allocator.Error || error{
     DetachFailed,
     ControllingTerminalFailed,
     CredentialsFailed,
+    CgroupJoinFailed,
     AccessDenied,
     BadWorkingDirectory,
     NameTooLong,
@@ -158,6 +162,7 @@ pub const Child = struct {
     stdin: ?Io.File,
     stdout: ?Io.File,
     stderr: ?Io.File,
+    cpu_scope: ?CpuScope = null,
 
     pub fn spawn(gpa: Allocator, io: Io, options: SpawnOptions) SpawnError!Child {
         if (options.argv.len == 0) return error.EmptyArgv;
@@ -291,6 +296,7 @@ pub const Child = struct {
             .default_signals = options.default_signals,
             .ignored_signals = options.ignored_signals,
             .sigpipe_ignored = options.sigpipe_ignored,
+            .cpu_scope = if (options.cpu_scope) |scope| .{ .directory = scope.directory, .fixture = scope.fixture } else null,
             .previous_mask = previous_mask,
         };
 
@@ -308,6 +314,9 @@ pub const Child = struct {
         if (bytes_read == @sizeOf(post_fork.Failure)) {
             var raw: c_int = 0;
             while (c.waitpid(pid, &raw, 0) < 0 and c.errno(@as(c_int, -1)) == .INTR) {}
+            if (status_record.stage == .cgroup) if (options.cpu_scope) |scope| {
+                scope.join_failure = .{ .pid = pid, .errno = @fromBackingInt(@intCast(status_record.errno)) };
+            };
             return spawnFailure(status_record);
         }
 
@@ -326,11 +335,13 @@ pub const Child = struct {
             .stdin = parent_files[0],
             .stdout = parent_files[1],
             .stderr = parent_files[2],
+            .cpu_scope = if (options.own_cpu_scope) (if (options.cpu_scope) |scope| scope.take() else null) else null,
         };
     }
 
     /// Transfers responsibility for waiting to the caller. No concurrent waiters may remain.
     pub fn releasePid(self: *Child, io: Io) Pid {
+        std.debug.assert(self.cpu_scope == null);
         const pid = self.status.pid;
         self.releaseResources(io);
         self.* = undefined;
@@ -342,6 +353,7 @@ pub const Child = struct {
         if (self.stdout) |file| file.close(io);
         if (self.stderr) |file| file.close(io);
         self.gpa.destroy(self.status);
+        if (self.cpu_scope) |*scope| scope.deinit();
     }
 
     pub fn deinit(self: *Child, io: Io) void {
@@ -370,7 +382,7 @@ pub const Child = struct {
         errdefer std.heap.page_allocator.free(owned);
         if (self.stdin) |*file| try setNonblocking(file);
         const fd = if (self.stdin) |file| file.handle else null;
-        const thread = try std.Thread.spawn(.{}, reapDetached, .{ self.status.pid, fd, owned });
+        const thread = try std.Thread.spawn(.{}, reapDetached, .{ self.status.pid, fd, owned, self.cpu_scope });
         thread.detach();
         self.gpa.destroy(self.status);
         self.* = undefined;
@@ -446,8 +458,10 @@ pub const Child = struct {
     }
 };
 
-fn reapDetached(pid: pid_t, stdin: ?fd_t, input: []const u8) void {
+fn reapDetached(pid: pid_t, stdin: ?fd_t, input: []const u8, cpu_scope: ?CpuScope) void {
     defer std.heap.page_allocator.free(input);
+    var scope = cpu_scope;
+    defer if (scope) |*quota| quota.deinit();
     var pending = stdin;
     defer if (pending) |fd| {
         _ = c.close(fd);
@@ -803,6 +817,7 @@ fn readReport(fd: fd_t, buffer: []u8) usize {
     var total: usize = 0;
     while (total < buffer.len) {
         const n = c.read(fd, buffer.ptr + total, buffer.len - total);
+        if (n < 0 and c.errno(n) == .INTR) continue;
         if (n <= 0) break;
         total += @intCast(n);
     }
@@ -831,6 +846,7 @@ fn spawnFailure(failure: post_fork.Failure) SpawnError {
         .detach => error.DetachFailed,
         .controlling_terminal => error.ControllingTerminalFailed,
         .credentials => error.CredentialsFailed,
+        .cgroup => error.CgroupJoinFailed,
         .chdir => switch (err) {
             .NOENT, .NOTDIR => error.BadWorkingDirectory,
             .NAMETOOLONG => error.NameTooLong,

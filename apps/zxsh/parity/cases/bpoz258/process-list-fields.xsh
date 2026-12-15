@@ -4,11 +4,25 @@ let live = process.list()? |> any { |entry|
   entry.pid == pid and entry.status != "Z"
 }
 print $live
+let child = spawn run /bin/sh -c "kill -STOP \$\$; exec /bin/sleep 30" ?
+# A stopped child has a stable state; the interpreter itself can be R or S
+# depending on which thread reads /proc.
+let stopped = within 5s {
+  var found = false
+  while !found {
+    found = process.list()? |> any { |entry| entry.pid == child.pid and entry.status == "T" }
+    if !found { time.sleep(5ms) }
+  }
+  found
+}
+assert stopped?
+for entry in process.list()? {
+  if entry.pid == child.pid { print $entry.status }
+}
 for me in process.list()? {
   if me.pid == pid {
     let owner: Str = me.user
     print (owner.count_chars() > 0)
-    print $me.status
     print (me.uid >= 0 and me.parent_pid > 0)
     print (me.start_time.count_chars())
     print (me.start_time.ends_with("Z") and me.start_time_ms > 0 and me.runtime_seconds >= 0)

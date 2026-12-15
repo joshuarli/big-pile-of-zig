@@ -7,6 +7,8 @@ All notable changes to toml are recorded here. The format follows
 
 ### Added
 
+- Use `encodeWithSource` to update a document without rewriting retained TOML syntax and comments.
+
 - `ParseOptions.preserve_numeric_utc` retains numeric UTC offsets for `Datetime.writeCalendar`.
 
 - `parseToEvents`, `Event`, `Sink`, `EventList`, `EventOptions` and

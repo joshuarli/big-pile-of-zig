@@ -45,6 +45,31 @@ diagnostics: ?*Diagnostics,
 fallback: Diagnostics,
 depth: u32,
 preserve_numeric_utc: bool,
+layout: ?*Layout,
+
+pub const Range = struct {
+    start: usize,
+    end: usize,
+};
+
+pub const Field = struct {
+    path: []const []const u8,
+    key: usize,
+    value: Range,
+    decor: Range,
+};
+
+pub const Section = struct {
+    table: *Table,
+    header: ?Range,
+    end: usize,
+};
+
+pub const Layout = struct {
+    sections: std.ArrayList(Section) = .empty,
+    fields: std.AutoHashMapUnmanaged(*Table, std.ArrayList(Field)) = .empty,
+    elements: std.AutoHashMapUnmanaged(*Array, std.ArrayList(Range)) = .empty,
+};
 
 /// A position to report errors against, taken before the bytes are read.
 const Mark = struct {
@@ -69,6 +94,7 @@ pub fn init(allocator: Allocator, source: []const u8, diagnostics: ?*Diagnostics
         .fallback = .empty,
         .depth = 0,
         .preserve_numeric_utc = false,
+        .layout = null,
     };
 }
 
@@ -101,9 +127,12 @@ pub fn parse(self: *Parser) Error!Value {
 // Parsing
 
 fn parseDocument(self: *Parser) Error!void {
+    var decor = self.pos;
+    if (self.layout) |layout| try layout.sections.append(self.allocator, .{ .table = self.root, .header = null, .end = decor });
     while (true) {
         self.skipSpaces();
         if (self.atEnd()) return;
+        const header = self.peek() == '[';
         switch (self.peek().?) {
             '\n', '\r' => {
                 try self.expectNewline();
@@ -115,12 +144,21 @@ fn parseDocument(self: *Parser) Error!void {
                 continue;
             },
             '[' => try self.parseHeader(),
-            else => try self.parseKeyValue(self.current),
+            else => try self.parseKeyValue(self.current, decor),
         }
         self.skipSpaces();
         if (self.peek() == '#') try self.skipComment();
-        if (self.atEnd()) return;
-        try self.expectNewline();
+        if (!self.atEnd()) try self.expectNewline();
+        if (self.layout) |layout| {
+            if (header) {
+                try layout.sections.append(self.allocator, .{ .table = self.current, .header = .{ .start = decor, .end = self.pos }, .end = self.pos });
+            } else {
+                layout.sections.items[layout.sections.items.len - 1].end = self.pos;
+                const fields = layout.fields.getPtr(self.current).?;
+                fields.items[fields.items.len - 1].decor.end = self.pos;
+            }
+        }
+        decor = self.pos;
     }
 }
 
@@ -245,7 +283,7 @@ fn descendHeader(self: *Parser, table: *Table, segment: []const u8, mark: Mark) 
     return child;
 }
 
-fn parseKeyValue(self: *Parser, table: *Table) Error!void {
+fn parseKeyValue(self: *Parser, table: *Table, decor: usize) Error!void {
     const mark = self.here();
     var segments: [max_key_segments][]const u8 = undefined;
     const path = try self.parseKeyPath(&segments);
@@ -255,8 +293,22 @@ fn parseKeyValue(self: *Parser, table: *Table) Error!void {
     }
     _ = self.advance();
     self.skipSpaces();
+    const value_start = self.pos;
     const value = try self.parseValue();
     try self.insert(table, path.segments, mark, path.end, value);
+    try self.recordField(table, path.segments, mark.pos, value_start, decor);
+}
+
+fn recordField(self: *Parser, table: *Table, path: []const []const u8, key: usize, value: usize, decor: usize) Error!void {
+    const layout = self.layout orelse return;
+    const entry = try layout.fields.getOrPut(self.allocator, table);
+    if (!entry.found_existing) entry.value_ptr.* = .empty;
+    try entry.value_ptr.append(self.allocator, .{
+        .path = try self.allocator.dupe([]const u8, path),
+        .key = key,
+        .value = .{ .start = value, .end = self.pos },
+        .decor = .{ .start = decor, .end = self.pos },
+    });
 }
 
 /// Insert a key/value pair, creating the intermediate tables a dotted key
@@ -428,7 +480,13 @@ fn parseArray(self: *Parser) Error!*Array {
             _ = self.advance();
             return array;
         }
+        const start = self.pos;
         const element = try self.parseValue();
+        if (self.layout) |layout| {
+            const elements = try layout.elements.getOrPut(self.allocator, array);
+            if (!elements.found_existing) elements.value_ptr.* = .empty;
+            try elements.value_ptr.append(self.allocator, .{ .start = start, .end = self.pos });
+        }
         try array.items.append(self.allocator, element);
         try self.skipArraySpace();
         const next = self.peek() orelse {
@@ -454,6 +512,7 @@ fn parseInlineTable(self: *Parser) Error!*Table {
 
     // TOML 1.1: whitespace, newlines, and comments are allowed anywhere
     // between a brace and a key, a comma, or the closing brace.
+    var decor = self.pos;
     try self.skipArraySpace();
     const opening = self.peek() orelse {
         return self.failAt(mark, "expected `}}` to close the inline table", .{});
@@ -474,8 +533,10 @@ fn parseInlineTable(self: *Parser) Error!*Table {
         }
         _ = self.advance();
         self.skipSpaces();
+        const value_start = self.pos;
         const value = try self.parseValue();
         try self.insert(table, path.segments, key_mark, path.end, value);
+        try self.recordField(table, path.segments, key_mark.pos, value_start, decor);
 
         try self.skipArraySpace();
         const next = self.peek() orelse {
@@ -483,7 +544,12 @@ fn parseInlineTable(self: *Parser) Error!*Table {
         };
         switch (next) {
             ',' => {
+                if (self.layout) |layout| {
+                    const fields = layout.fields.getPtr(table).?;
+                    fields.items[fields.items.len - 1].decor.end = self.pos;
+                }
                 _ = self.advance();
+                decor = self.pos;
                 try self.skipArraySpace();
                 // A trailing comma is allowed since TOML 1.1.
                 if (self.peek() == '}') {
@@ -493,6 +559,10 @@ fn parseInlineTable(self: *Parser) Error!*Table {
                 }
             },
             '}' => {
+                if (self.layout) |layout| {
+                    const fields = layout.fields.getPtr(table).?;
+                    fields.items[fields.items.len - 1].decor.end = self.pos;
+                }
                 _ = self.advance();
                 seal(table);
                 return table;
@@ -627,7 +697,9 @@ fn finishInteger(self: *Parser, start: usize, mark: Mark, base: u8) Error!Value 
     const literal = try self.cleanNumber(start, &buf);
     const digits = if (base == 10) literal else literal[2..];
     const value = std.fmt.parseInt(i64, digits, base) catch |err| switch (err) {
-        error.Overflow => return self.failKind(.overflow, mark,
+        error.Overflow => return self.failKind(
+            .overflow,
+            mark,
             "`{s}` does not fit in a 64-bit signed integer",
             .{self.source[start..self.pos]},
         ),

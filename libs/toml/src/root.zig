@@ -143,6 +143,27 @@ pub fn stringifyXsh(value: Value, writer: *Io.Writer) StringifyError!void {
     try out.write(value);
 }
 
+/// Encode a replacement value while retaining the source's TOML decorations.
+/// Temporary allocations and the result live in `arena`.
+pub const encodeWithSource = @import("SourceEditor.zig").encode;
+
+test "source editing preserves BOM, scalar spelling and unchanged array elements" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const desired = try parseFromSliceLeaky(allocator,
+        \\num = 16
+        \\words = ["first", "next"]
+        \\[group]
+        \\enabled = true
+        \\new = "added"
+    , .{});
+    var diagnostics: Diagnostics = .empty;
+    const source = "\xef\xbb\xbf# leading\nnum = 0x10\nwords = ['first', 'last']\n\n[group] # retain\nenabled = false\nremove = 2\n\n# end\n";
+    const expected = "\xef\xbb\xbf# leading\nnum = 0x10\nwords = ['first', \"next\"]\n\n[group] # retain\nenabled = true\nnew = \"added\"\n\n# end\n";
+    try testing.expectEqualStrings(expected, try encodeWithSource(allocator, source, desired.root, &diagnostics));
+}
+
 test "parse a small document" {
     const source =
         \\# A document.
