@@ -26178,7 +26178,7 @@ const Checker = struct {
             if (decl.kind != kind or decl.cli) return false;
             for (decl.params) |parameter| {
                 if (parameter.rest) return false;
-                if (parameter.default != null and (caller != callee or decl.ret == null)) return false;
+                if (parameter.default != null and caller != callee) return false;
             }
         }
         return true;
