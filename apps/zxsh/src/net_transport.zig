@@ -144,9 +144,13 @@ pub const Transport = struct {
         agent.retain();
         self.admitted += 1;
         self.queue.appendAssumeCapacity(operation);
-        if (self.idle == 0 and self.threads.items.len < max_active) self.spawnWorker();
-        self.work.signal(self.io());
+        self.dispatchQueued();
         return operation;
+    }
+
+    fn dispatchQueued(self: *Transport) void {
+        if (self.queue.items.len > self.idle and self.threads.items.len < max_active) self.spawnWorker();
+        self.work.signal(self.io());
     }
 
     /// A worker for the queue; with none running, the queued transfers fail.
@@ -288,4 +292,28 @@ test "a request is copied with every borrowed slice" {
     name[0] = 'y';
     try std.testing.expectEqualStrings("x-one", copy.headers[0].name);
     try std.testing.expectEqualStrings("/tmp/out", copy.transfer.download.dest);
+}
+
+test "one idle network worker covers only one queued transfer" {
+    const transport = try Transport.create();
+    defer transport.destroy();
+    transport.mutex.lockUncancelable(transport.io());
+    defer transport.mutex.unlock(transport.io());
+
+    try transport.queue.ensureUnusedCapacity(gpa, 2);
+    var first: Operation = undefined;
+    var second: Operation = undefined;
+    defer transport.queue.clearRetainingCapacity();
+
+    transport.spawnWorker();
+    try std.testing.expectEqual(@as(usize, 1), transport.threads.items.len);
+    transport.idle = 1;
+    defer transport.idle = 0;
+
+    transport.queue.appendAssumeCapacity(&first);
+    transport.dispatchQueued();
+    try std.testing.expectEqual(@as(usize, 1), transport.threads.items.len);
+    transport.queue.appendAssumeCapacity(&second);
+    transport.dispatchQueued();
+    try std.testing.expectEqual(@as(usize, 2), transport.threads.items.len);
 }
