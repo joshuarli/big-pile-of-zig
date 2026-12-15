@@ -14202,6 +14202,30 @@ test "FsRoot tempdir and rooted install round-trip through a parent rename" {
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "an optional receiver skips a host method call and its arguments when absent" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\proc failing_path() [error] -> RelPath {
+        \\  error.fail("must stay lazy")
+        \\  p"data"
+        \\}
+        \\proc main() [fs, error] {
+        \\  let absent: FsRoot? = null
+        \\  assert absent?.read_bytes(failing_path()) == null
+        \\  let present: FsRoot? = fs.tempdir()?
+        \\  defer present.require(FsRoot)?.close()
+        \\  let found = present?.exists(p".") ?? Ok(false)
+        \\  assert found == Ok(true)
+        \\  print "ok"
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("ok\n", ran.stdout);
+}
+
 test "ProcessEntry names the process.list record shape" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

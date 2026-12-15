@@ -1081,6 +1081,7 @@ pub const Facts = struct {
     record_indexes: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     record_gets: std.AutoHashMapUnmanaged(u32, RecordGet) = .empty,
     guarded_method_receivers: std.AutoHashMapUnmanaged(u32, *const ast.Expr) = .empty,
+    guarded_optional_calls: std.AutoHashMapUnmanaged(u32, *const ast.Expr) = .empty,
 
     fn validateRuntimeTypes(self: *const Facts, entry_operands: []const u32) error{VerificationFailed}!void {
         for (entry_operands) |id| if (self.types[id] == .poison) return error.VerificationFailed;
@@ -1699,6 +1700,7 @@ const Checker = struct {
     hoisting: []const *const ast.Stmt = &.{},
     ctx: Context = .{ .kind = .entry, .func = null, .ret = .unit },
     optional_record_receiver: ?u32 = null,
+    guarded_optional_receiver: ?u32 = null,
     path_line_method: ?u32 = null,
 
     fn moduleFuncs(self: *Checker) *std.StringHashMapUnmanaged(u32) {
@@ -7157,7 +7159,7 @@ const Checker = struct {
         if (annotation.module != null or annotation.optional) return false;
         const owner: host.Owner = if (std.mem.eql(u8, annotation.name, "FsRoot")) .root_method else if (std.mem.eql(u8, annotation.name, "Path")) .path_method else if (std.mem.eql(u8, annotation.name, "NetJob")) .net_job_method else return false;
         const call = host.find(owner, annotation.name, name) orelse return false;
-        return call.signature().fallible and call.signature().output == .unit;
+        return call.signature().fallible;
     }
 
     fn hasNominalErrorTail(self: *Checker, block: *const ast.Block) error{OutOfMemory}!bool {
@@ -16342,10 +16344,30 @@ const Checker = struct {
     }
 
     fn methodType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!Type {
+        const guarded = !propagated and !m.conversion and m.receiver.kind == .@"try" and m.receiver.guarded_method_span != null and
+            guardedRecordReceiver(m) == null and guardedBuiltinReceiver(m) == null;
+        const saved_guarded = self.guarded_optional_receiver;
+        defer self.guarded_optional_receiver = saved_guarded;
+        if (guarded) self.guarded_optional_receiver = m.receiver.id;
         const ty = try self.methodTypeUnrecorded(e, m, propagated, expected);
         if (self.facts.table.exceedsTypeSize(self.facts.types[m.receiver.id])) {
             try self.err("check.type-size", "host inference exceeds the supported size", e.span, "host inference exceeds the supported size");
             return .poison;
+        }
+        if (guarded and ty != .poison) {
+            const view = self.facts.table.view();
+            const inner = m.receiver.kind.@"try";
+            if (view.isOptional(self.facts.types[inner.id])) {
+                if (!self.facts.host_calls.contains(e.id)) {
+                    try self.unsupported(e.span, "`?.` on this method");
+                    return .poison;
+                }
+                try self.facts.guarded_optional_calls.put(self.arena, e.id, inner);
+                const wrapped = try self.facts.table.optional(self.arena, ty);
+                self.facts.types[e.id] = wrapped;
+                try self.noteFsResult(e, wrapped);
+                return wrapped;
+            }
         }
         try self.noteFsResult(e, ty);
         return ty;
@@ -20921,6 +20943,10 @@ const Checker = struct {
                     const item = view.present(ty);
                     if (item == .str or item == .path or item == .rel_path or view.desc(item) == .variable or item == .erased_record or view.isRecord(item) or self.isList(item)) return ty;
                 }
+            }
+            if (self.guarded_optional_receiver == e.id) {
+                const view = self.facts.table.view();
+                if (view.isOptional(ty)) return view.present(ty);
             }
             if (ty == .unit and self.facts.main_spreads.contains(inner.id)) return .unit;
             if (ty == .unit) {

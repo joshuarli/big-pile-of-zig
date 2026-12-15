@@ -5052,6 +5052,9 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .host_call) {
+                    if (self.facts.guarded_optional_calls.get(e.id)) |inner| {
+                        return self.guardedHostMethod(e, m, inner);
+                    }
                     return self.hostMethod(e, self.facts.host_calls.get(e.id).?, self.typeOf(e));
                 }
                 switch (self.facts.builtins[e.id]) {
@@ -6165,6 +6168,27 @@ const Lowerer = struct {
         const result = try self.temp(ty);
         try self.emit(.{ .op = .field_set, .a = result, .b = try self.list(&.{ record, value }), .c = position, .span = where });
         return result;
+    }
+
+    fn guardedHostMethod(self: *Lowerer, expression: *const ast.Expr, m: anytype, inner: *const ast.Expr) Error!u32 {
+        const call = self.facts.host_calls.get(expression.id).?;
+        const receiver = try self.expr(inner);
+        const guard = try self.beginGuardedSelection(receiver, self.typeOf(expression), inner.span);
+        const present_receiver = guard.present;
+        const args = try self.argumentsWithMode(m.args, m.named, self.facts.call_plans.get(expression.id).?, .snapshot);
+        const operands = try std.mem.concat(self.arena, u32, &.{ &.{present_receiver}, args });
+        for (operands, 0..) |*operand, index| {
+            if (operand.* == ir.none) continue;
+            const arg = @import("host.zig").operandArg(call, index);
+            const widen: ?ir.Type = if (self.slots.items[operand.*] == .uint and arg == .int) .int else if (self.slots.items[operand.*] == .rel_path and arg == .path) .path else null;
+            const widened = try self.temp(widen orelse continue);
+            try self.copyInto(widened, operand.*);
+            operand.* = widened;
+        }
+        const result_ty = self.facts.table.view().present(self.typeOf(expression));
+        const result = try self.temp(result_ty);
+        try self.emit(.{ .op = .host_call, .a = result, .b = try self.list(operands), .c = @intFromEnum(call), .d = ir.none, .span = try self.spanPair(expression.span, expression.span) });
+        return self.finishGuardedSelection(guard, result);
     }
 
     fn hostMethod(self: *Lowerer, expression: *const ast.Expr, call: @import("host.zig").Call, result_type: ir.Type) Error!u32 {

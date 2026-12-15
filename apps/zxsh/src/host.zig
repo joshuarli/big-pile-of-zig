@@ -836,17 +836,17 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .root_close = .{ .owner = .root_method, .module = "FsRoot", .name = "close", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{} },
     .root_path = .{ .owner = .root_method, .module = "FsRoot", .name = "host_path", .output = .path, .effects = fs, .worker_supported = true, .params = &.{} },
     .root_exists = .{ .owner = .root_method, .module = "FsRoot", .name = "exists", .output = .bool, .effects = fs, .worker_supported = true, .params = &.{
-        .{ .name = "path", .arg = .path },
+        .{ .name = "path", .arg = .rel_path },
         .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
     } },
     .root_open_root = .{ .owner = .root_method, .module = "FsRoot", .name = "open_root", .output = .fs_root, .effects = fs, .worker_supported = true, .params = &.{
-        .{ .name = "path", .arg = .path },
+        .{ .name = "path", .arg = .rel_path },
     } },
     .root_read_text = .{ .owner = .root_method, .module = "FsRoot", .name = "read_text", .output = .str, .effects = fs, .worker_supported = true, .params = &.{
-        .{ .name = "path", .arg = .path },
+        .{ .name = "path", .arg = .rel_path },
     } },
     .root_write = .{ .owner = .root_method, .module = "FsRoot", .name = "write", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
-        .{ .name = "path", .arg = .path },
+        .{ .name = "path", .arg = .rel_path },
         .{ .name = "data", .arg = .text_or_bytes },
     } },
     .root_read_bytes = .{ .owner = .root_method, .module = "FsRoot", .name = "read_bytes", .output = .bytes, .effects = fs, .worker_supported = true, .params = &.{
@@ -1015,6 +1015,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "dest", .arg = .rel_path },
         .{ .name = "mode", .arg = .int },
         .{ .name = "overwrite", .arg = .bool, .optional = true },
+        .{ .name = "parents", .arg = .bool, .optional = true },
     } },
     .fs_root_install_file_sha256 = .{ .owner = .module, .module = "fs", .name = "root_install_file_sha256", .output = .digest, .effects = fs, .params = &.{
         .{ .name = "source_root", .arg = .fs_root },
@@ -1023,6 +1024,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "dest", .arg = .rel_path },
         .{ .name = "mode", .arg = .int },
         .{ .name = "overwrite", .arg = .bool, .optional = true },
+        .{ .name = "parents", .arg = .bool, .optional = true },
     } },
     .fs_sync = .{ .owner = .module, .module = "fs", .name = "sync", .output = .unit, .effects = fs, .params = &.{} },
     .fs_mounts = .{ .owner = .module, .module = "fs", .name = "mounts", .output = .mounts, .effects = fs, .params = &.{} },
