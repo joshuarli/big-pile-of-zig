@@ -22,6 +22,9 @@ pub const Findings = struct {
     named_messages: std.ArrayList(struct { family: []const u8, variant: []const u8 }) = .empty,
     function: ?u32 = null,
     locals_read: []const bool = &.{},
+    pending_locals: std.ArrayList(*const ast.Stmt) = .empty,
+    names: std.ArrayList([]const u8) = .empty,
+    scope_starts: std.ArrayList(usize) = .empty,
 
     pub fn collect(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool) ![]zxsh.diag.Diagnostic {
         return collectWithOptions(arena, source, analysis, infer_returns, false);
@@ -122,6 +125,9 @@ pub const Findings = struct {
             self.function = previous_function;
             self.locals_read = previous_reads;
         }
+        var flush_start: ?usize = null;
+        var saved_names: ?usize = null;
+        var block_mark: ?usize = null;
         if (T == *ast.Expr or T == *const ast.Expr) {
             if (self.visited[value.id]) return;
             self.visited[value.id] = true;
@@ -170,6 +176,9 @@ pub const Findings = struct {
             if (value.kind == .func and !self.prefer_conversion) {
                 self.function = self.analysis.facts.func_index.get(value.kind.func);
                 self.locals_read = if (self.function) |index| try self.readLocals(index) else &.{};
+                flush_start = self.pending_locals.items.len;
+                saved_names = self.names.items.len;
+                for (value.kind.func.params) |param| try self.names.append(self.arena, param.name);
             }
             if (value.kind == .result_match) {
                 const m = value.kind.result_match;
@@ -178,6 +187,9 @@ pub const Findings = struct {
                 try self.visit(m.failure);
                 return;
             }
+        } else if (T == ast.Block) {
+            block_mark = self.names.items.len;
+            try self.scope_starts.append(self.arena, block_mark.?);
         } else if (T == ast.Word) {
             if (!self.prefer_conversion) {
                 try self.commandValue(value);
@@ -211,6 +223,15 @@ pub const Findings = struct {
                 }
             },
             else => {},
+        }
+        if (flush_start) |start| {
+            for (self.pending_locals.items[start..]) |pending| try self.unusedLocal(pending);
+            self.pending_locals.items.len = start;
+        }
+        if (saved_names) |len| self.names.items.len = len;
+        if (block_mark) |mark| {
+            self.names.items.len = mark;
+            _ = self.scope_starts.pop();
         }
     }
 
@@ -439,6 +460,11 @@ pub const Findings = struct {
         return read;
     }
 
+    fn propagates(self: *Findings) bool {
+        const index = self.function orelse return true;
+        return self.analysis.facts.funcs[index].decl.kind == .proc;
+    }
+
     fn unusedLocal(self: *Findings, stmt: *const ast.Stmt) !void {
         const function = self.function orelse return;
         const name = stmt.kind.let.name orelse return;
@@ -582,13 +608,34 @@ pub const Findings = struct {
 
     fn statement(self: *Findings, stmt: *const ast.Stmt) !void {
         switch (stmt.kind) {
-            .command => |command| if (!self.prefer_conversion) try self.splicedVector(command),
+            .command => |command| if (!self.prefer_conversion) {
+                try self.splicedVector(command);
+                if (command.kind == .run) if (command.try_operand) |operand| {
+                    const question: Span = .{ .start = operand.end, .end = stmt.span.end };
+                    try self.add("lint.redundant-propagation", "`?` on a `run` statement that already fails with its command", "a plain `run` statement propagates a failed command without `?`", question, .{ .span = question, .replacement = "" });
+                    self.diagnostics.items[self.diagnostics.items.len - 1].help = "remove `?`";
+                    var head_end = question.start;
+                    while (head_end > stmt.span.start and (self.source.text[head_end - 1] == ' ' or self.source.text[head_end - 1] == '\t')) head_end -= 1;
+                    try self.add("lint.run-status", "remove `?` when inspecting an expected nonzero status", "nonzero status is expected for this command", .{ .start = stmt.span.start, .end = head_end }, null);
+                    self.diagnostics.items[self.diagnostics.items.len - 1].help = "remove status propagation";
+                };
+            },
+            .expr => |expr| if (!self.prefer_conversion and expr.kind == .@"try" and self.propagates()) {
+                const inner = expr.kind.@"try";
+                const desc = self.analysis.facts.table.desc(self.analysis.facts.types[inner.id]);
+                if ((desc == .result and desc.result == .unit) or self.analysis.facts.types[inner.id] == .unit) {
+                    const question: Span = .{ .start = expr.span.end - 1, .end = expr.span.end };
+                    try self.add("lint.redundant-propagation", "`?` on a statement that already propagates its failure", "a statement-position `Result[Unit]` propagates without `?`", question, .{ .span = question, .replacement = "" });
+                    self.diagnostics.items[self.diagnostics.items.len - 1].help = "remove `?`";
+                }
+            },
             .@"if" => |branch| {
                 if (branch.otherwise != null or branch.comprehension_filter != null or branch.cond.kind != .boolean or !branch.cond.kind.boolean) return;
                 if (!std.mem.startsWith(u8, self.source.slice(stmt.span), "if ") or stmt.span.start >= branch.then.span.start) return;
                 const head: Span = .{ .start = stmt.span.start, .end = branch.then.span.start };
                 if (fmt.containsComment(self.source.slice(head))) return;
                 try self.add("lint.lexical-block", "use a lexical block for an unconditional scope", "retain the block's binding and cleanup scope", stmt.span, .{ .span = head, .replacement = "" });
+                self.diagnostics.items[self.diagnostics.items.len - 1].help = "use a lexical block";
             },
             .result_match => |m| {
                 if (m.error_binding != null or m.error_pattern != null or std.mem.eql(u8, m.success_name, "_")) return;
@@ -597,7 +644,15 @@ pub const Findings = struct {
                 try self.conditional(stmt.span, m.value, pattern, m.success.span, m.failure.span, fmt.containsComment(self.source.slice(stmt.span)));
             },
             .let => |b| {
-                try self.unusedLocal(stmt);
+                if (b.name) |name| {
+                    const outer_end = if (self.scope_starts.items.len != 0) self.scope_starts.items[self.scope_starts.items.len - 1] else 0;
+                    const shadowed = for (self.names.items[0..outer_end]) |outer| {
+                        if (std.mem.eql(u8, outer, name)) break true;
+                    } else false;
+                    if (shadowed) try self.diagnostics.append(self.arena, .{ .severity = .err, .code = "lint.shadowing", .message = "binding shadows an outer name", .label = "shadowed binding starts here", .span = stmt.span, .primary_marker = '-' });
+                    try self.names.append(self.arena, name);
+                }
+                if (self.function != null) try self.pending_locals.append(self.arena, stmt);
                 const ty = b.ty orelse return;
                 if (b.value.kind == .record) {
                     try self.record(ty, b.value);

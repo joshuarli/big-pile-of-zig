@@ -6181,6 +6181,10 @@ const Checker = struct {
                         else
                             try self.facts.table.result(self.arena, inferred);
                     }
+                    const final = self.facts.table.desc(info.ret);
+                    if (final == .typed_result and self.hasUntypedPropagationStatement(func.body)) {
+                        info.ret = try self.facts.table.result(self.arena, final.typed_result.item);
+                    }
                 }
                 if (self.recoveringDefaultCycle(info.*)) {
                     if (info.recursive_return == null) info.recursive_return = try self.solver.fresh(func.body.span);
@@ -7017,6 +7021,53 @@ const Checker = struct {
             self.facts.funcs[self.ctx.func.?].incompatible_return_domains = true;
             return;
         }
+    }
+
+    fn hasUntypedPropagationStatement(self: *Checker, block: *const ast.Block) bool {
+        for (block.stmts) |stmt| {
+            switch (stmt.kind) {
+                .expr => |expression| {
+                    const value = unparen(expression);
+                    if (value.kind == .block) {
+                        if (self.hasUntypedPropagationStatement(value.kind.block)) return true;
+                    } else {
+                        const operand = if (value.kind == .@"try") unparen(value.kind.@"try") else value;
+                        if (self.facts.table.desc(self.facts.types[operand.id]) == .result) return true;
+                        if (self.facts.fs_results.get(operand.id)) |stored| {
+                            if (self.facts.table.desc(stored) == .result) return true;
+                        }
+                        if (self.facts.host_calls.get(operand.id)) |call| {
+                            if (call.signature().fallible and call.signature().output == .unit) return true;
+                        }
+                    }
+                },
+                .@"if" => |branch| {
+                    if (self.hasUntypedPropagationStatement(branch.then)) return true;
+                    if (branch.otherwise) |otherwise| switch (otherwise) {
+                        .block => |body| if (self.hasUntypedPropagationStatement(body)) return true,
+                        .@"if" => |nested| {
+                            const nested_block: ast.Block = .{ .stmts = &.{nested}, .span = nested.span };
+                            if (self.hasUntypedPropagationStatement(&nested_block)) return true;
+                        },
+                    };
+                },
+                .if_let => |branch| {
+                    if (self.hasUntypedPropagationStatement(branch.then)) return true;
+                    if (branch.otherwise) |body| if (self.hasUntypedPropagationStatement(body)) return true;
+                },
+                .@"while" => |loop| if (self.hasUntypedPropagationStatement(loop.body)) return true,
+                .@"for" => |loop| if (self.hasUntypedPropagationStatement(loop.body)) return true,
+                .@"with" => |scope| if (self.hasUntypedPropagationStatement(scope.body)) return true,
+                .guard => |guard| if (self.hasUntypedPropagationStatement(guard.otherwise)) return true,
+                .result_match => |m| {
+                    const success_block: ast.Block = .{ .stmts = &.{m.success}, .span = m.success.span };
+                    const failure_block: ast.Block = .{ .stmts = &.{m.failure}, .span = m.failure.span };
+                    if (self.hasUntypedPropagationStatement(&success_block) or self.hasUntypedPropagationStatement(&failure_block)) return true;
+                },
+                else => {},
+            }
+        }
+        return false;
     }
 
     fn hasInferredProcCompletion(self: *Checker, info: FuncInfo) error{OutOfMemory}!bool {
