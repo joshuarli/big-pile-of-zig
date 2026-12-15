@@ -12086,6 +12086,29 @@ test "script path falls back when the host has no script operand" {
     try testing.expectEqualStrings("", err.written());
 }
 
+test "relative path name basename and strip_prefix" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source = "let r: RelPath = \"a/b.txt\"\nprint ${r.basename()}\nprint ${r.name()}\nprint ${r.strip_prefix(\"a\") ?? p\"none\"}\n";
+    const program = try prepared(arena, source);
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = testing.allocator,
+        .io = testing.io,
+        .out = &out.writer,
+        .err = &err.writer,
+        .executable = "zxsh",
+        .args = &.{},
+        .env = &empty_env,
+        .source = try zxsh.Source.init(arena, "t.xsh", source),
+    }, program);
+    try testing.expectEqual(@as(u8, 0), status);
+    try testing.expectEqualStrings("b.txt\nb.txt\nb.txt\n", out.written());
+    try testing.expectEqualStrings("", err.written());
+}
+
 test "script path failure keeps the host call span across a plain proc return" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

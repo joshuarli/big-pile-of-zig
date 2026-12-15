@@ -17481,7 +17481,7 @@ const Checker = struct {
             self.facts.builtins[e.id] = .path_bytes;
             return .bytes;
         }
-        if (receiver == .path and std.mem.eql(u8, m.name, "strip_prefix") and m.args.len == 1 and m.named.len == 0) {
+        if ((receiver == .path or receiver == .rel_path) and std.mem.eql(u8, m.name, "strip_prefix") and m.args.len == 1 and m.named.len == 0) {
             try self.checkArgAs(m.args[0], .path);
             self.facts.builtins[e.id] = .path_strip_prefix;
             return self.facts.table.result(self.arena, .rel_path);
@@ -17495,7 +17495,7 @@ const Checker = struct {
             self.facts.builtins[e.id] = .path_display;
             return .str;
         }
-        if (receiver == .path and m.args.len == 0 and !propagated) {
+        if ((receiver == .path or receiver == .rel_path) and m.args.len == 0 and !propagated) {
             if (std.mem.eql(u8, m.name, "name") or std.mem.eql(u8, m.name, "basename")) {
                 self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "name")) .path_name else .path_basename;
                 return .str;

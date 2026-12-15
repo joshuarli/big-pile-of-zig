@@ -1490,14 +1490,14 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         .path_strip_prefix => {
             const output = s.typeOf(inst.a) orelse return "bad path prefix result";
             const descriptor = s.table().desc(output);
-            if (descriptor != .result or descriptor.result != .rel_path or !s.is(inst.b, .path) or
+            if (descriptor != .result or descriptor.result != .rel_path or !(s.is(inst.b, .path) or s.is(inst.b, .rel_path)) or
                 !(s.is(inst.c, .path) or s.is(inst.c, .rel_path)) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad path prefix";
         },
         .path_parent, .path_normalize => {
             const source = s.typeOf(inst.b) orelse return "bad path operation";
             if ((source != .path and source != .rel_path) or !s.is(inst.a, source)) return "bad path operation";
         },
-        .path_name, .path_basename => if (!s.is(inst.a, .str) or !s.is(inst.b, .path)) return "bad path name",
+        .path_name, .path_basename => if (!s.is(inst.a, .str) or !(s.is(inst.b, .path) or s.is(inst.b, .rel_path))) return "bad path name",
         .path_resolve => {
             const output = s.typeOf(inst.a) orelse return "bad path resolve";
             const descriptor = s.table().desc(output);
