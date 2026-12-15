@@ -3,6 +3,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+const source = @import("source.zig");
 
 const DarwinFdSet = [32]u32;
 const darwin_fionread = 0x4004667f;
@@ -147,7 +148,7 @@ pub const Row = struct {
     /// The executable's short name.
     command: []const u8,
     argv0: []const u8,
-    /// Each argument preceded by a space, as XSH joins them.
+    /// The non-empty arguments joined by spaces, or `command` when there are none.
     argv: []const u8,
     /// The owner's login name, or the uid's digits when it has none.
     user: []const u8,
@@ -188,7 +189,10 @@ fn darwinStatus(status: u32) []const u8 {
 pub fn list(arena: std.mem.Allocator, io: std.Io) error{ OutOfMemory, Unexpected }![]Row {
     return switch (builtin.os.tag) {
         .macos => darwinList(arena),
-        .linux => linuxList(arena, io),
+        .linux => linuxRows(arena, io, "/proc", null, null) catch |err| switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            else => error.Unexpected,
+        },
         else => error.Unexpected,
     };
 }
@@ -283,34 +287,37 @@ fn darwinArguments(arena: std.mem.Allocator, raw: []const u8) error{OutOfMemory}
 /// USER_HZ, which Linux fixes at 100 for every stat field it reports in ticks.
 const linux_ticks_per_second = 100;
 
-fn readProcFile(arena: std.mem.Allocator, dir_fd: std.posix.fd_t, rel_path: []const u8, max_bytes: usize) error{ OutOfMemory, ReadFailed }![]u8 {
+const ProcRead = union(enum) { text: []const u8, errno: std.posix.E, too_large };
+
+fn readProcFile(arena: std.mem.Allocator, dir_fd: std.posix.fd_t, rel_path: []const u8, max_bytes: usize) error{OutOfMemory}!ProcRead {
     var path_buf: [128]u8 = undefined;
-    if (rel_path.len >= path_buf.len) return error.ReadFailed;
+    if (rel_path.len >= path_buf.len) return .{ .errno = .NAMETOOLONG };
     @memcpy(path_buf[0..rel_path.len], rel_path);
     path_buf[rel_path.len] = 0;
     const fd = std.c.openat(dir_fd, path_buf[0..rel_path.len :0], .{ .ACCMODE = .RDONLY, .CLOEXEC = true });
-    if (fd < 0) return error.ReadFailed;
+    if (fd < 0) return .{ .errno = std.posix.errno(fd) };
     defer _ = std.c.close(fd);
     var data: std.ArrayList(u8) = .empty;
     var chunk: [4096]u8 = undefined;
     while (true) {
         const count = std.c.read(fd, &chunk, chunk.len);
         if (count < 0) {
-            if (std.posix.errno(count) == .INTR) continue;
-            return error.ReadFailed;
+            const code = std.posix.errno(count);
+            if (code == .INTR) continue;
+            return .{ .errno = code };
         }
         if (count == 0) break;
         const n: usize = @intCast(count);
-        if (data.items.len + n > max_bytes) return error.ReadFailed;
+        if (data.items.len + n > max_bytes) return .too_large;
         try data.appendSlice(arena, chunk[0..n]);
     }
-    return data.items;
+    return .{ .text = data.items };
 }
 
 fn linuxBootTimeMs(arena: std.mem.Allocator, dir_fd: std.posix.fd_t) error{ OutOfMemory, Unexpected }!i64 {
-    const text = readProcFile(arena, dir_fd, "stat", 1 << 20) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        error.ReadFailed => return error.Unexpected,
+    const text = switch (try readProcFile(arena, dir_fd, "stat", 1 << 20)) {
+        .text => |text| text,
+        else => return error.Unexpected,
     };
     var lines = std.mem.splitScalar(u8, text, '\n');
     while (lines.next()) |line| if (std.mem.startsWith(u8, line, "btime ")) {
@@ -320,12 +327,22 @@ fn linuxBootTimeMs(arena: std.mem.Allocator, dir_fd: std.posix.fd_t) error{ OutO
     return error.Unexpected;
 }
 
-const LinuxStat = struct { status: []const u8, counters: [14]i64 };
+const LinuxStat = struct { command: []const u8, status: []const u8, parent_pid: i64, counters: [14]i64 };
+const StatParse = union(enum) { exited, malformed, stat: LinuxStat };
 
-/// Null for an exited ("X") or malformed record, which XSH skips.
-fn parseLinuxStat(stat: []const u8, page_size: i64) ?LinuxStat {
-    if (std.mem.indexOfScalar(u8, stat, '(') == null) return null;
+fn decodeLinuxStat(stat: []const u8, page_size: i64, ticks: i64) StatParse {
+    if (!std.unicode.utf8ValidateSlice(stat)) return .malformed;
+    const close = std.mem.lastIndexOf(u8, stat, ") ") orelse return .malformed;
+    if (std.mem.indexOfScalar(u8, stat[0..close], '(') == null) return .malformed;
+    var words = std.mem.tokenizeAny(u8, stat[close + 2 ..], " \t\n");
+    if (std.mem.eql(u8, words.next() orelse return .malformed, "X")) return .exited;
+    return .{ .stat = parseLinuxStat(stat, page_size, ticks) orelse return .malformed };
+}
+
+fn parseLinuxStat(stat: []const u8, page_size: i64, ticks: i64) ?LinuxStat {
+    const open = std.mem.indexOfScalar(u8, stat, '(') orelse return null;
     const close = std.mem.lastIndexOf(u8, stat, ") ") orelse return null;
+    if (close <= open) return null;
     var words = std.mem.tokenizeAny(u8, stat[close + 2 ..], " \t\n");
     var fields: [37][]const u8 = undefined;
     var count: usize = 0;
@@ -334,22 +351,22 @@ fn parseLinuxStat(stat: []const u8, page_size: i64) ?LinuxStat {
         fields[count] = word;
         count += 1;
     }
-    if (count == 0 or std.mem.eql(u8, fields[0], "X") or count < fields.len) return null;
+    if (count < fields.len) return null;
     const integer = struct {
         fn at(all: []const []const u8, index: usize) ?i64 {
             return std.fmt.parseInt(i64, all[index], 10) catch null;
         }
     }.at;
-    if (integer(&fields, 1) == null) return null;
+    const parent_pid = integer(&fields, 1) orelse return null;
     const user_ticks = integer(&fields, 11) orelse return null;
     const system_ticks = integer(&fields, 12) orelse return null;
     const start_ticks = integer(&fields, 19) orelse return null;
     const rss_bytes = std.math.mul(i64, integer(&fields, 21) orelse return null, page_size) catch return null;
     const cpu_ticks = std.math.add(i64, user_ticks, system_ticks) catch return null;
-    var counters: [14]i64 = .{ user_ticks, system_ticks, cpu_ticks, start_ticks, linux_ticks_per_second, rss_bytes, 0, 0, 0, 0, 0, 0, 0, 0 };
-    for ([_]usize{ 20, 2, 3, 4, 16, 15, 17, 36 }, 6..) |source, target| counters[target] = integer(&fields, source) orelse return null;
+    var counters: [14]i64 = .{ user_ticks, system_ticks, cpu_ticks, start_ticks, ticks, rss_bytes, 0, 0, 0, 0, 0, 0, 0, 0 };
+    for ([_]usize{ 20, 2, 3, 4, 16, 15, 17, 36 }, 6..) |field, target| counters[target] = integer(&fields, field) orelse return null;
     for ([_]usize{ 0, 1, 2, 3, 5, 6, 7, 8, 12, 13 }) |index| if (counters[index] < 0) return null;
-    return .{ .status = fields[0], .counters = counters };
+    return .{ .command = stat[open + 1 .. close], .status = fields[0], .parent_pid = parent_pid, .counters = counters };
 }
 
 fn linuxTtyName(arena: std.mem.Allocator, number: i64) error{OutOfMemory}![]const u8 {
@@ -363,56 +380,90 @@ fn linuxTtyName(arena: std.mem.Allocator, number: i64) error{OutOfMemory}![]cons
     return std.fmt.allocPrint(arena, "{d}:{d}", .{ major, minor });
 }
 
-fn linuxList(arena: std.mem.Allocator, io: std.Io) error{ OutOfMemory, Unexpected }![]Row {
-    var dir = std.Io.Dir.cwd().openDir(io, "/proc", .{ .iterate = true }) catch return error.Unexpected;
+pub const SampleFailure = union(enum) { errno: std.posix.E, malformed_pid: i64, oversized_stat, bad_utf8 };
+
+pub fn linuxTickRate() i64 {
+    const ticks = std.c.getauxval(std.elf.AT.CLKTCK);
+    return if (ticks > 0) std.math.cast(i64, ticks) orelse linux_ticks_per_second else linux_ticks_per_second;
+}
+
+pub fn linuxRows(arena: std.mem.Allocator, io: std.Io, root: []const u8, boot: ?i64, failure: ?*SampleFailure) ![]Row {
+    var dir = try std.Io.Dir.cwd().openDir(io, root, .{ .iterate = true });
     defer dir.close(io);
-    const boot_time_ms = try linuxBootTimeMs(arena, dir.handle);
+    const boot_time_ms = boot orelse try linuxBootTimeMs(arena, dir.handle);
     const page_size: i64 = @intCast(std.heap.pageSize());
+    const ticks = linuxTickRate();
     var rows: std.ArrayList(Row) = .empty;
     var entries = dir.iterate();
-    while (entries.next(io) catch return error.Unexpected) |entry| {
+    while (try entries.next(io)) |entry| {
         const pid = std.fmt.parseInt(i64, entry.name, 10) catch continue;
         var buffer: [64]u8 = undefined;
-        const status_path = std.fmt.bufPrint(&buffer, "{s}/status", .{entry.name}) catch continue;
-        const status = readProcFile(arena, dir.handle, status_path, 1 << 20) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            error.ReadFailed => continue,
-        };
         const stat_path = std.fmt.bufPrint(&buffer, "{s}/stat", .{entry.name}) catch continue;
-        const stat_text = readProcFile(arena, dir.handle, stat_path, 1 << 16) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            error.ReadFailed => continue,
+        const stat_text = switch (try readProcFile(arena, dir.handle, stat_path, 1 << 16)) {
+            .text => |text| text,
+            .errno => |code| {
+                if (failure == null or code == .NOENT or code == .SRCH or code == .ACCES or code == .PERM) continue;
+                failure.?.* = .{ .errno = code };
+                return error.SampleFailed;
+            },
+            .too_large => {
+                if (failure) |detail| {
+                    detail.* = .oversized_stat;
+                    return error.SampleFailed;
+                }
+                continue;
+            },
         };
-        const stat = parseLinuxStat(stat_text, page_size) orelse continue;
-        var row: Row = .{ .pid = pid, .parent_pid = 0, .uid = 0, .command = "", .argv0 = "", .argv = "", .user = "", .status = stat.status, .start_time_ms = boot_time_ms +| @divTrunc(stat.counters[3] *| 1000, linux_ticks_per_second), .sampling = .{ .counters = stat.counters, .tty = try linuxTtyName(arena, stat.counters[9]) } };
-        var lines = std.mem.splitScalar(u8, status, '\n');
-        while (lines.next()) |line| {
-            if (std.mem.startsWith(u8, line, "Name:")) row.command = std.mem.trim(u8, line[5..], " \t");
-            if (std.mem.startsWith(u8, line, "PPid:")) row.parent_pid = std.fmt.parseInt(i64, std.mem.trim(u8, line[5..], " \t"), 10) catch 0;
-            if (std.mem.startsWith(u8, line, "Uid:")) {
-                var fields = std.mem.tokenizeAny(u8, line[4..], " \t");
-                row.uid = std.fmt.parseInt(i64, fields.next() orelse "0", 10) catch 0;
+        if (!std.unicode.utf8ValidateSlice(stat_text)) {
+            if (failure) |detail| {
+                detail.* = .bad_utf8;
+                return error.SampleFailed;
             }
+            continue;
         }
+        const stat = switch (decodeLinuxStat(stat_text, page_size, ticks)) {
+            .stat => |stat| stat,
+            .exited => continue,
+            .malformed => {
+                if (failure) |detail| {
+                    detail.* = .{ .malformed_pid = pid };
+                    return error.SampleFailed;
+                }
+                continue;
+            },
+        };
+        const name = std.fmt.bufPrintSentinel(&buffer, "{s}", .{entry.name}, 0) catch continue;
+        var meta: std.os.linux.Statx = undefined;
+        const stat_code = std.posix.errno(std.c.statx(dir.handle, name, 0, .{ .UID = true }, &meta));
+        if (failure) |detail| if (stat_code != .SUCCESS) {
+            if (stat_code == .NOENT or stat_code == .SRCH) continue;
+            detail.* = .{ .errno = stat_code };
+            return error.SampleFailed;
+        };
+        const uid = if (stat_code == .SUCCESS) meta.uid else 0;
+        var row: Row = .{ .pid = pid, .parent_pid = stat.parent_pid, .uid = uid, .command = stat.command, .argv0 = "", .argv = "", .user = try userName(arena, uid), .status = stat.status, .start_time_ms = boot_time_ms +| @divTrunc(stat.counters[3] *| 1000, ticks), .sampling = .{ .counters = stat.counters, .tty = try linuxTtyName(arena, stat.counters[9]) } };
         const cmdline_path = std.fmt.bufPrint(&buffer, "{s}/cmdline", .{entry.name}) catch continue;
-        const cmdline = readProcFile(arena, dir.handle, cmdline_path, 1 << 20) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            error.ReadFailed => "",
+        const kernel_thread = std.mem.startsWith(u8, stat.command, "[") and std.mem.endsWith(u8, stat.command, "]");
+        const cmdline = if (kernel_thread) "" else switch (try readProcFile(arena, dir.handle, cmdline_path, 1 << 20)) {
+            .text => |text| text,
+            else => "",
         };
         var joined: std.ArrayList(u8) = .empty;
-        if (cmdline.len != 0) {
-            var words = std.mem.splitScalar(u8, std.mem.trimEnd(u8, cmdline, "\x00"), 0);
-            var first = true;
-            while (words.next()) |word| {
-                if (first) row.argv0 = word;
-                first = false;
-                try joined.append(arena, ' ');
-                try joined.appendSlice(arena, word);
-            }
+        var words = std.mem.tokenizeScalar(u8, cmdline, 0);
+        while (words.next()) |raw| {
+            const word = try source.lossyUtf8(arena, raw);
+            if (joined.items.len == 0) row.argv0 = word else try joined.append(arena, ' ');
+            try joined.appendSlice(arena, word);
         }
-        row.argv = joined.items;
-        row.user = try userName(arena, @intCast(std.math.clamp(row.uid, 0, std.math.maxInt(u32))));
+        if (row.command.len == 0) row.command = std.fs.path.basename(row.argv0);
+        if (joined.items.len == 0) row.argv0 = row.command;
+        row.argv = if (joined.items.len == 0) row.command else joined.items;
         try rows.append(arena, row);
     }
+    std.sort.pdq(Row, rows.items, {}, struct {
+        fn lessThan(_: void, a: Row, b: Row) bool {
+            return a.pid < b.pid;
+        }
+    }.lessThan);
     return rows.items;
 }

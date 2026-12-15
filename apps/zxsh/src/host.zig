@@ -55,6 +55,7 @@ pub const Call = enum(u32) {
     fs_mounts,
     fs_mount_for,
     path_parse_bytes,
+    path_absolute,
     path_metadata,
     path_is_file,
     path_executable,
@@ -89,6 +90,8 @@ pub const Call = enum(u32) {
     path_rglob,
     bytes_compare,
     bytes_strings,
+    bytes_dump,
+    str_base64_decode,
     float_sqrt,
     unix_open_fd,
     unix_close_fd,
@@ -1013,6 +1016,9 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .path_parse_bytes = .{ .owner = .path_type, .module = "Path", .name = "parse_bytes", .output = .path, .effects = &.{}, .params = &.{
         .{ .name = "bytes", .arg = .bytes },
     } },
+    .path_absolute = .{ .owner = .module, .module = "path", .name = "absolute", .output = .path, .effects = &.{}, .params = &.{
+        .{ .name = "path", .arg = .path },
+    } },
     .path_metadata = .{ .owner = .path_method, .module = "Path", .name = "metadata", .output = .metadata, .effects = fs, .params = &.{} },
     .path_is_file = .{ .owner = .path_method, .module = "Path", .name = "is_file", .output = .bool, .effects = fs, .params = &.{} },
     .path_executable = .{ .owner = .path_method, .module = "Path", .name = "executable", .output = .bool, .effects = fs, .params = &.{} },
@@ -1065,6 +1071,9 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     } },
     .bytes_strings = .{ .owner = .bytes_method, .module = "Bytes", .name = "strings", .output = .str_list, .fallible = false, .effects = &.{}, .params = &.{
         .{ .name = "min_len", .arg = .int, .optional = true },
+    } },
+    .bytes_dump = .{ .owner = .bytes_method, .module = "Bytes", .name = "dump", .output = .str, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "format", .arg = .str, .optional = true },
     } },
     .float_sqrt = .{ .owner = .float_method, .module = "Float", .name = "sqrt", .output = .float, .fallible = false, .effects = &.{}, .params = &.{} },
     .unix_open_fd = .{ .owner = .module, .module = "unix", .name = "open_fd", .output = .int, .effects = process, .params = &.{
@@ -1929,6 +1938,7 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "precision", .arg = .int, .optional = true },
     } },
     .str_words = .{ .owner = .str_method, .module = "Str", .name = "words", .output = .str_list, .fallible = false, .effects = &.{}, .params = &.{} },
+    .str_base64_decode = .{ .owner = .str_method, .module = "Str", .name = "base64_decode", .output = .bytes, .effects = &.{}, .params = &.{} },
     .bytes_pack_le = .{ .owner = .module, .module = "bytes", .name = "pack_le", .output = .bytes, .effects = &.{}, .params = &.{
         .{ .name = "value", .arg = .int },
         .{ .name = "width", .arg = .int },
@@ -2111,7 +2121,10 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .json_write_lines = .{ .owner = .module, .module = "json", .name = "write_lines", .output = .unit, .effects = fs, .params = &.{ .{ .name = "path", .arg = .path }, .{ .name = "values", .arg = .json_list } } },
     .toml_declared_keys = .{ .owner = .module, .module = "toml", .name = "declared_keys", .output = .str_list, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "text", .arg = .str }, .{ .name = "path", .arg = .str_list, .optional = true } } },
     .toml_decode = .{ .owner = .module, .module = "toml", .name = "decode", .output = .any, .effects = &.{}, .params = &.{.{ .name = "text", .arg = .str }} },
-    .toml_encode = .{ .owner = .module, .module = "toml", .name = "encode", .output = .str, .effects = &.{}, .params = &.{.{ .name = "value", .arg = .any }} },
+    .toml_encode = .{ .owner = .module, .module = "toml", .name = "encode", .output = .str, .effects = &.{}, .params = &.{
+        .{ .name = "value", .arg = .any },
+        .{ .name = "source", .arg = .optional_str, .optional = true, .labeled = true },
+    } },
     .toml_read = .{ .owner = .module, .module = "toml", .name = "read", .output = .any, .effects = fs, .params = &.{.{ .name = "path", .arg = .path }} },
     .toml_write = .{ .owner = .module, .module = "toml", .name = "write", .output = .unit, .effects = fs, .params = &.{ .{ .name = "path", .arg = .path }, .{ .name = "value", .arg = .any }, .{ .name = "overwrite", .arg = .bool, .optional = true, .labeled = true } } },
     .yaml_decode = .{ .owner = .module, .module = "yaml", .name = "decode", .output = .any, .effects = &.{}, .params = &.{.{ .name = "text", .arg = .str }} },
@@ -2154,7 +2167,11 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     } },
     .codec_decode = .{ .owner = .module, .module = "codec", .name = "decode", .output = .any, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "text", .arg = .str } } },
     .codec_decode_bytes = .{ .owner = .module, .module = "codec", .name = "decode_bytes", .output = .any, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "bytes", .arg = .bytes } } },
-    .codec_encode = .{ .owner = .module, .module = "codec", .name = "encode", .output = .str, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "value", .arg = .any } } },
+    .codec_encode = .{ .owner = .module, .module = "codec", .name = "encode", .output = .str, .failure = .codec, .effects = &.{}, .params = &.{
+        .{ .name = "format", .arg = .str },
+        .{ .name = "value", .arg = .any },
+        .{ .name = "source", .arg = .optional_str, .optional = true, .labeled = true },
+    } },
     .codec_encode_bytes = .{ .owner = .module, .module = "codec", .name = "encode_bytes", .output = .bytes, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "value", .arg = .any } } },
     .codec_encode_all = .{ .owner = .module, .module = "codec", .name = "encode_all", .output = .str, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "values", .arg = .any_list } } },
     .codec_encode_all_bytes = .{ .owner = .module, .module = "codec", .name = "encode_all_bytes", .output = .bytes, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "values", .arg = .any_list } } },
@@ -2420,6 +2437,37 @@ const linux_memory_sample_fields = [_]ShapeField{
 };
 
 /// `LinuxProcessSample`, with its fields in record order.
+/// `ProcessEntry`, a `process.list` row; the sampled counters and `tty` are
+/// null where the host does not sample them.
+const process_entry_fields = [_]ShapeField{
+    .{ .name = "argv", .item = .str },
+    .{ .name = "argv0", .item = .str },
+    .{ .name = "command", .item = .str },
+    .{ .name = "cpu_ticks", .item = .int, .wrap = .optional },
+    .{ .name = "nice", .item = .int, .wrap = .optional },
+    .{ .name = "parent_pid", .item = .int },
+    .{ .name = "pgrp", .item = .int, .wrap = .optional },
+    .{ .name = "pid", .item = .int },
+    .{ .name = "priority", .item = .int, .wrap = .optional },
+    .{ .name = "processor", .item = .int, .wrap = .optional },
+    .{ .name = "rss_bytes", .item = .int, .wrap = .optional },
+    .{ .name = "runtime_seconds", .item = .int },
+    .{ .name = "session", .item = .int, .wrap = .optional },
+    .{ .name = "start_ticks", .item = .int, .wrap = .optional },
+    .{ .name = "start_time", .item = .str },
+    .{ .name = "start_time_ms", .item = .int },
+    .{ .name = "status", .item = .str },
+    .{ .name = "system_ticks", .item = .int, .wrap = .optional },
+    .{ .name = "thread_count", .item = .int, .wrap = .optional },
+    .{ .name = "ticks_per_second", .item = .int, .wrap = .optional },
+    .{ .name = "tty", .item = .str, .wrap = .optional },
+    .{ .name = "tty_number", .item = .int, .wrap = .optional },
+    .{ .name = "uid", .item = .int },
+    .{ .name = "user", .item = .str },
+    .{ .name = "user_ticks", .item = .int, .wrap = .optional },
+    .{ .name = "vsize_bytes", .item = .int, .wrap = .optional },
+};
+
 const linux_process_sample_fields = [_]ShapeField{
     .{ .name = "argv", .item = .str },
     .{ .name = "argv0", .item = .str },
@@ -3399,6 +3447,14 @@ pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allo
     if (std.mem.eql(u8, name, "NetResponse")) {
         const response = try host_http.responseType(table, arena, true);
         return response;
+    }
+    if (std.mem.eql(u8, name, "ProcessEntry")) {
+        const entry = try shapeType(&process_entry_fields, table, arena);
+        return entry;
+    }
+    if (std.mem.eql(u8, name, "EnvRawEntry")) {
+        const entry = try shapeType(&env_entry_fields, table, arena);
+        return entry;
     }
     if (std.mem.eql(u8, name, "FsEntry")) {
         const entry = try fs_root_contract.record(fs_root_contract.MetadataField, table, arena);

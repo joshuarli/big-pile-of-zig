@@ -589,6 +589,14 @@ class TargetTree:
                     staged[path] = self.staged(path)
                     if path.endswith('.xsh'):
                         staged.update(self.closure(path))
+        # A fixture tree `T` lists its symbolic links in `T.links.tsv` beside it,
+        # which its users read through computed paths no literal names.
+        for path in tuple(staged):
+            parts = path.split('/')
+            for depth in range(1, len(parts)):
+                links = '/'.join(parts[:depth]) + '.links.tsv'
+                if links in self.paths and links not in staged:
+                    staged[links] = self.staged(links)
         operands = [match.group(1) for match in XSH_OPERAND.finditer(source)]
         joined_lines = re.sub(rb'\\\r?\n', b' ', source)
         for invocation in XSHT_INVOCATION.finditer(joined_lines):

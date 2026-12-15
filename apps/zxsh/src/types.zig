@@ -150,6 +150,7 @@ pub const NominalRecord = struct { module: u32, name: []const u8, base: Type };
 pub const ModuleMethod = struct { contract: u32, index: u32 };
 pub const ErrorFacet = enum {
     not_found,
+    permission_denied,
     missing_export,
     mismatched_export,
     unexpected_export,
@@ -159,6 +160,7 @@ pub const ErrorFacet = enum {
     pub fn fromName(name: []const u8) ?ErrorFacet {
         if (std.mem.eql(u8, name, "NotFound")) return .not_found;
         if (std.mem.eql(u8, name, "Timeout")) return .timeout;
+        if (std.mem.eql(u8, name, "PermissionDenied")) return .permission_denied;
         if (std.mem.eql(u8, name, "MissingExport")) return .missing_export;
         if (std.mem.eql(u8, name, "MismatchedExport")) return .mismatched_export;
         if (std.mem.eql(u8, name, "UnexpectedExport")) return .unexpected_export;
@@ -1142,6 +1144,7 @@ fn ViewFor(comptime Descriptor: type) type {
         const wanted = if (target == .optional) self.desc(target.optional) else target;
         if (from == .null and target == .optional) return true;
         if (source == .result and target == .result) {
+            if (source.result == .uint and target.result == .int) return true;
             if (target.result == .any and self.assignable(source.result, .any)) return true;
             if (self.desc(target.result) == .optional and self.desc(target.result).optional == source.result) return true;
             if (target.result == .erased_record and self.isRecord(source.result) and !self.containsTypedError(source.result)) return true;
@@ -1169,6 +1172,8 @@ fn ViewFor(comptime Descriptor: type) type {
         if (self.desc(from) == .module_callable or self.desc(to) == .module_callable) return false;
         if ((from == .uint and to == .int) or self.fitsValidatedBase(from, to)) return true;
         if (to == .erased_record and self.isRecord(from)) return true;
+        if (self.isRecord(from) and self.isRecord(self.present(to)) and self.nominal(from) == null and self.containsNullField(from, 0))
+            return self.nullFieldsFit(from, self.present(to));
         if (to == .any) return !self.containsTypedError(from);
         if (self.isUnion(to)) return self.within(from, to);
         const optional_item = switch (self.desc(to)) {
@@ -1177,6 +1182,27 @@ fn ViewFor(comptime Descriptor: type) type {
         };
         if (self.desc(optional_item) == .optional and self.assignable(from, optional_item)) return true;
         return from == .null or self.within(from, optional_item);
+    }
+
+    /// A record literal that wrote `null` in a field: pinned XSH types the
+    /// field `Null` and checks it against the wanted record field by field.
+    fn containsNullField(self: Self, ty: Type, depth: usize) bool {
+        if (depth > max_type_depth or !self.isRecord(ty)) return false;
+        for (self.desc(ty).record) |field_value| {
+            if (field_value.ty == .null or self.containsNullField(field_value.ty, depth + 1)) return true;
+        }
+        return false;
+    }
+
+    fn nullFieldsFit(self: Self, from: Type, to: Type) bool {
+        const source = self.desc(from).record;
+        const target = self.desc(to).record;
+        if (source.len != target.len) return false;
+        for (target) |field_value| {
+            const index = self.field(from, field_value.name) orelse return false;
+            if (!self.assignable(source[index].ty, field_value.ty)) return false;
+        }
+        return true;
     }
 
     pub fn supportsTypedErrorEquality(self: Self, ty: Type) bool {
@@ -1266,7 +1292,8 @@ fn ViewFor(comptime Descriptor: type) type {
         if (depth > max_type_depth or !self.isRecord(from) or !self.isRecord(to)) return false;
         const source = self.desc(from).record;
         const target = self.desc(to).record;
-        if (target.len == 0) return false;
+        // A nested `{}` field takes any record, as pinned XSH's width rule does.
+        if (target.len == 0) return depth != 0;
         for (target) |field_value| {
             const index = self.field(from, field_value.name) orelse return false;
             if (!self.recordListItemFitsAt(source[index].ty, field_value.ty, depth + 1)) return false;

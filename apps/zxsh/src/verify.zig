@@ -172,10 +172,10 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
             },
             .host_call => switch (std.enums.fromInt(host.Call, inst.c) orelse return false) {
                 .fs_lock, .fs_unlock, .bytes_squeeze, .regex_replace, .system_long_double_precision,
-                .bytes_chunks, .bytes_split, .bytes_lower, .bytes_zero, .bytes_unpack_float, .bytes_pack_le, .bytes_pack_be, .bytes_unpack_le, .bytes_repeat_prefix_count, .bytes_human, .bytes_zero_at, .bytes_resize, .bytes_copy, .bytes_copy_file, .hash_md5, .hash_sha1, .hash_sha256, .hash_sha512, .hash_md5_file, .hash_sha1_file, .hash_sha256_file, .hash_sha512_file, .bytes_md5, .bytes_sha1, .bytes_sha256, .bytes_sha512, .digest_hex, .digest_base64, .hash_crc32, .hash_crc32c, .hash_digest_file, .hash_digest_stdin, .hash_checksum, .hash_checksum_stdin, .hash_parse_check_line, .hash_verify_md5, .hash_verify_sha1, .hash_verify_sha256, .hash_verify_sha512, .float_abs, .float_floor, .float_round, .str_words, .float_log, .regex_find_bytes, .regex_compile, .regex_find, .regex_captures_bytes, .regex_captures_host_bytes, .net_validate_root_bundle,
+                .bytes_chunks, .bytes_split, .bytes_lower, .bytes_zero, .bytes_unpack_float, .bytes_pack_le, .bytes_pack_be, .bytes_unpack_le, .bytes_repeat_prefix_count, .bytes_human, .bytes_zero_at, .bytes_resize, .bytes_copy, .bytes_copy_file, .hash_md5, .hash_sha1, .hash_sha256, .hash_sha512, .hash_md5_file, .hash_sha1_file, .hash_sha256_file, .hash_sha512_file, .bytes_md5, .bytes_sha1, .bytes_sha256, .bytes_sha512, .digest_hex, .digest_base64, .hash_crc32, .hash_crc32c, .hash_digest_file, .hash_digest_stdin, .hash_checksum, .hash_checksum_stdin, .hash_parse_check_line, .hash_verify_md5, .hash_verify_sha1, .hash_verify_sha256, .hash_verify_sha512, .float_abs, .float_floor, .float_round, .str_words, .str_base64_decode, .float_log, .regex_find_bytes, .regex_compile, .regex_find, .regex_captures_bytes, .regex_captures_host_bytes, .net_validate_root_bundle,
                 .fs_stat, .root_close, .root_path, .root_exists, .root_open_root, .root_read_text, .root_write, .fs_link, .fs_mkfifo, .fs_install,
-                .path_parse_bytes, .path_metadata, .path_is_file, .path_executable, .path_is_symlink, .path_readlink, .path_symlink, .path_chmod, .path_remove, .path_rename, .path_truncate, .path_copy, .path_write_lines,
-                .path_remove_dir, .path_unlink, .path_touch, .path_relative_to, .path_components, .path_hardlink, .path_glob, .path_rglob, .root_read_bytes, .root_mkdir, .root_symlink, .root_readlink, .bytes_compare, .bytes_strings, .float_sqrt,
+                .path_parse_bytes, .path_absolute, .path_metadata, .path_du, .path_is_file, .path_executable, .path_is_symlink, .path_readlink, .path_symlink, .path_chmod, .path_remove, .path_rename, .path_truncate, .path_copy, .path_write_lines,
+                .path_remove_dir, .path_unlink, .path_touch, .path_relative_to, .path_components, .path_hardlink, .path_glob, .path_rglob, .root_read_bytes, .root_mkdir, .root_symlink, .root_readlink, .bytes_compare, .bytes_strings, .bytes_dump, .float_sqrt,
                 .root_chmod, .root_remove, .root_rename,
                 .root_stat, .root_read_regular, .root_write_atomic,
                 .root_children, .root_filesystem_stats,
@@ -1458,7 +1458,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         .str_parse_int, .str_parse_uint => {
             const result = s.table().desc(s.typeOf(inst.a) orelse return "bad integer parse output");
             if (!s.is(inst.b, .str)) return "bad integer parse input";
-            if (inst.c != ir.none and (inst.op != .str_parse_int or inst.c != ir.parse_decimal)) return "bad integer parse mode";
+            if (inst.c != ir.none and !(inst.op == .str_parse_int and inst.c == ir.parse_decimal) and !(inst.op == .str_parse_uint and inst.c == ir.parse_positive)) return "bad integer parse mode";
             if (inst.span == ir.none) {
                 if (result != .result or result.result != .int) return "bad integer parse result";
             } else {
@@ -1822,7 +1822,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const item: ir.Type = if (inst.c == 1) .bytes else .str;
             if (descriptor != .stream or descriptor.stream != item or inst.span == ir.none) return "bad run_stream result";
             const flags: ir.RunFlags = @bitCast(inst.d);
-            if (flags.unused != 0 or flags.cpumax or flags.redirect_order != 0 or flags.stdin != .none or flags.stdout != .none or flags.stderr != .none) return "bad run_stream flags";
+            if (flags.unused != 0 or flags.redirect_order != 0 or flags.stdin != .none or flags.stdout != .none or flags.stderr != .none) return "bad run_stream flags";
             const args = operands(p, inst.b) orelse return "run operands out of bounds";
             if (args.len <= flags.trailing()) return "run has no argv";
             for (args[0 .. args.len - flags.trailing()]) |arg| if (!isRunWord(s, arg)) return "run argument is not Str or Path";
@@ -2074,13 +2074,14 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (args[4] != ir.none and !s.is(args[4], .bytes) and !s.is(args[4], .path)) return "bad process plan arguments";
             const optional = [_]struct { usize, ir.Type }{ .{ 2, .path }, .{ 5, .path }, .{ 6, .path }, .{ 7, .bool }, .{ 8, .bool }, .{ 9, .duration }, .{ 10, .bool }, .{ 11, .bool }, .{ 12, .bool }, .{ 13, .int }, .{ 15, .bool } };
             for (optional) |entry| if (args[entry[0]] != ir.none and !s.is(args[entry[0]], entry[1])) return "bad process plan arguments";
-            if (args[14] != ir.none or (@import("builtin").os.tag == .linux and args[13] != ir.none)) return "bad process plan option";
+            if (args[14] != ir.none) return "bad process plan option";
             const argv = s.typeOf(args[1]) orelse return "bad process argv";
             if (!s.table().isArgvWordList(argv)) return "bad process arguments";
             if (args[3] != ir.none) {
                 const env = s.typeOf(args[3]) orelse return "bad process environment";
                 const record = s.table().desc(env);
-                if (record != .record and env != .erased_record) return "bad process arguments";
+                const byte_map = record == .map and record.map.key == .str and record.map.value == .bytes;
+                if (record != .record and env != .erased_record and !byte_map) return "bad process arguments";
                 if (record == .record) for (record.record) |field| {
                     if (field.ty == .str or field.ty == .path) continue;
                     const value = s.table().desc(field.ty);
@@ -2485,7 +2486,11 @@ fn verifyRunOperands(s: Slots, args: []const u32, flags: ir.RunFlags) ?[]const u
         if (!s.is(args[next], .bytes)) return "run input is not Bytes";
         next += 1;
     }
-    for (args[next..]) |word| if (!s.is(word, .str)) return "run redirection or overlay is not Str";
+    const overlay_start = args.len - @as(usize, flags.overlays) * 2;
+    for (args[next..], next..) |word, index| {
+        const overlay_value = index >= overlay_start and (index - overlay_start) % 2 == 1;
+        if (!s.is(word, .str) and !(overlay_value and s.is(word, .bytes))) return "run redirection or overlay is not Str";
+    }
     return null;
 }
 
