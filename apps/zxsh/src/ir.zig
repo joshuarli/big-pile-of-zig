@@ -182,6 +182,7 @@ pub const Op = enum(u16) {
     host_call,
     path_read_text,
     path_read_bytes,
+    path_read_prefix,
     path_read_lines,
     path_touch_from,
     path_resolve,

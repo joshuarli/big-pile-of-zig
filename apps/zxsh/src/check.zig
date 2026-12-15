@@ -322,6 +322,7 @@ pub const Builtin = enum {
     env_typed_read,
     path_read_text,
     path_read_bytes,
+    path_read_prefix,
     path_read_lines,
     path_touch_from,
     path_resolve,
@@ -16303,7 +16304,7 @@ const Checker = struct {
     fn noteFsResult(self: *Checker, e: *const ast.Expr, ty: Type) error{OutOfMemory}!void {
         const item: Type = switch (self.facts.builtins[e.id]) {
             .path_read_text => .str,
-            .path_read_bytes => .bytes,
+            .path_read_bytes, .path_read_prefix => .bytes,
             .path_read_lines => try self.facts.table.list(self.arena, .str),
             .path_exists, .path_is_dir => .bool,
             .path_mkdir, .path_write, .path_write_atomic => .unit,
@@ -17770,6 +17771,16 @@ const Checker = struct {
             try self.requireEffect(.fs, e.span, message);
             self.facts.builtins[e.id] = if (binary) .path_stream_bytes else .path_stream_lines;
             return self.facts.table.result(self.arena, try self.facts.table.stream(self.arena, if (binary) .bytes else .str));
+        }
+        if (receiver == .path and m.args.len == 1 and m.named.len == 0 and std.mem.eql(u8, m.name, "read_prefix")) {
+            if (self.ctx.kind == .pure) {
+                try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
+            }
+            try self.requireEffect(.fs, e.span, "method `read_prefix` requires the `fs` effect");
+            try self.checkArgAs(m.args[0], .int);
+            self.facts.builtins[e.id] = .path_read_prefix;
+            if (!propagated) return self.facts.table.result(self.arena, .bytes);
+            return .bytes;
         }
         if (receiver == .path and m.args.len == 0 and m.named.len == 0 and
             (std.mem.eql(u8, m.name, "read_text") or std.mem.eql(u8, m.name, "read_bytes") or std.mem.eql(u8, m.name, "read_lines") or std.mem.eql(u8, m.name, "exists") or std.mem.eql(u8, m.name, "is_dir")))

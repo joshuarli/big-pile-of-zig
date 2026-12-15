@@ -17079,6 +17079,47 @@ const Machine = struct {
     /// A FIFO's or zero-sized virtual file's whole contents, read until EOF;
     /// null for any other file. `readFileAlloc` does not return from a FIFO on
     /// macOS and stops at `stat.size == 0` on Linux procfs/sysfs files.
+    fn readFileFailure(self: *Machine, path: []const u8, err: anyerror, span: u32) Error!Slot {
+        var buffer = std.heap.ArenaAllocator.init(self.heap);
+        defer buffer.deinit();
+        const scratch = buffer.allocator();
+        const shown = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.resolve(scratch, &.{ self.cwd, path });
+        const detail = try fileErrorDetail(scratch, err);
+        const message = try std.fmt.allocPrint(scratch, "{s}: {s}", .{ try lossyUtf8(scratch, shown), detail.message });
+        const failure = try self.failureValue(message, "fs-read", span);
+        failure.result_fail.errno = detail.errno;
+        if (err == error.FileNotFound) failure.result_fail.facets.insert(.not_found);
+        return failure;
+    }
+
+    fn readPrefixFile(self: *Machine, path: []const u8, limit: usize) anyerror![]u8 {
+        const path_z = try self.heap.dupeSentinel(u8, path, 0);
+        defer self.heap.free(path_z);
+        const fd = std.c.open(path_z, .{ .ACCMODE = .RDONLY, .CLOEXEC = true });
+        if (fd < 0) return switch (std.posix.errno(fd)) {
+            .NOENT => error.FileNotFound,
+            .ACCES, .PERM => error.AccessDenied,
+            .ISDIR => error.IsDir,
+            else => error.InputOutput,
+        };
+        defer _ = std.c.close(fd);
+        var data: std.ArrayList(u8) = .empty;
+        errdefer data.deinit(self.heap);
+        var buffer: [8192]u8 = undefined;
+        while (data.items.len < limit) {
+            try self.checkTestDeadline();
+            const want = @min(buffer.len, limit - data.items.len);
+            const count = std.c.read(fd, buffer[0..want].ptr, want);
+            if (count < 0) {
+                if (std.posix.errno(count) == .INTR) continue;
+                return error.InputOutput;
+            }
+            if (count == 0) break;
+            try data.appendSlice(self.heap, buffer[0..@intCast(count)]);
+        }
+        return data.toOwnedSlice(self.heap);
+    }
+
     fn readFifo(self: *Machine, path: []const u8) anyerror!?[]u8 {
         const path_z = try self.heap.dupeSentinel(u8, path, 0);
         defer self.heap.free(path_z);
@@ -19721,6 +19762,29 @@ const Machine = struct {
                 },
                 .random_bytes => self.store(&s[inst.a], try self.randomBytes(s[inst.b].int, inst.span)),
                 .io_stdin_bytes => self.store(&s[inst.a], try self.stdinBytes(inst.span)),
+                .path_read_prefix => {
+                    const path = s[inst.b].path.bytes;
+                    const wraps = self.p.types[@intFromEnum(self.p.slot_types[f.slots.start + inst.a])] == .result;
+                    const count = s[inst.c].int;
+                    if (count < 0) {
+                        if (!wraps) return self.propagate("fs-read", "count is negative", inst.span);
+                        self.store(&s[inst.a], try self.failureValue("count is negative", "fs-read", inst.span));
+                        continue;
+                    }
+                    const host = try self.scopedPath(path);
+                    defer host.deinit(self.heap);
+                    const limit: usize = @intCast(count);
+                    const data = self.readPrefixFile(host.bytes, limit) catch |err| {
+                        if (err == error.OutOfMemory) return error.OutOfMemory;
+                        if (err == error.Canceled) return error.Canceled;
+                        if (!wraps) return self.propagate("fs-read", @errorName(err), inst.span);
+                        self.store(&s[inst.a], try self.readFileFailure(path, err, inst.span));
+                        continue;
+                    };
+                    const owned = try self.ownStr(data);
+                    const value: Slot = .{ .bytes = owned.str };
+                    self.store(&s[inst.a], if (wraps) try self.successValue(value) else value);
+                },
                 .path_read_text, .path_read_bytes, .path_read_lines => {
                     const path = s[inst.b].path.bytes;
                     const wraps = self.p.types[@intFromEnum(self.p.slot_types[f.slots.start + inst.a])] == .result;
@@ -19735,16 +19799,7 @@ const Machine = struct {
                         if (err == error.OutOfMemory) return error.OutOfMemory;
                         if (err == error.Canceled) return error.Canceled;
                         if (!wraps) return self.propagate("fs-read", @errorName(err), inst.span);
-                        var buffer = std.heap.ArenaAllocator.init(self.heap);
-                        defer buffer.deinit();
-                        const scratch = buffer.allocator();
-                        const shown = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.resolve(scratch, &.{ self.cwd, path });
-                        const detail = try fileErrorDetail(scratch, err);
-                        const message = try std.fmt.allocPrint(scratch, "{s}: {s}", .{ try lossyUtf8(scratch, shown), detail.message });
-                        const failure = try self.failureValue(message, "fs-read", inst.span);
-                        failure.result_fail.errno = detail.errno;
-                        if (err == error.FileNotFound) failure.result_fail.facets.insert(.not_found);
-                        self.store(&s[inst.a], failure);
+                        self.store(&s[inst.a], try self.readFileFailure(path, err, inst.span));
                         continue;
                     };
                     if (inst.op != .path_read_bytes and !std.unicode.utf8ValidateSlice(data)) {

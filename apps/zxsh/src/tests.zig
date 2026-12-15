@@ -14249,6 +14249,24 @@ test "Path ends_with and Str parse_uint_positive match component and positivity 
     try testing.expectEqualStrings("ok\n", ran.stdout);
 }
 
+test "Path read_prefix returns at most count bytes and rejects a negative count" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\tempdir dir {
+        \\  let file = fp"{dir}/f"
+        \\  file.write("abcdef")?
+        \\  assert file.read_prefix(3)? == b"abc"
+        \\  assert file.read_prefix(100)? == b"abcdef"
+        \\  assert file.read_prefix(0)? == b""
+        \\  assert file.read_prefix(-1) is Err(_)
+        \\}?
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "ProcessEntry names the process.list record shape" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
