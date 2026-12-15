@@ -8064,7 +8064,7 @@ const Checker = struct {
                     const actual = try self.pathLiteralAs(v, ty, candidate);
                     const expected = if (candidate != self.ctx.ret and !self.facts.table.isOpen(actual) and !self.facts.table.assignable(actual, candidate) and !self.facts.table.view().recordUintConvertible(actual, candidate)) self.ctx.ret else candidate;
                     if (self.facts.table.isOpen(actual)) {
-                        if (self.facts.table.view().isOptional(expected)) {
+                        if (self.facts.table.view().isOptional(expected) and !self.facts.table.view().isOptional(actual)) {
                             try self.unsupported(v.span, "an inferred value in nullable storage");
                         } else try self.unifyTypes(expected, actual, v.span);
                     } else if ((expected != .uint or actual != .int) and !self.facts.table.view().recordUintConvertible(actual, expected)) try self.mismatch(v.span, expected, actual);
@@ -24575,7 +24575,7 @@ const Checker = struct {
                         const converted = (present == .uint and found == .int) or (present == .int and found == .uint);
                         if (self.facts.table.isOpen(found)) {
                             if (self.facts.table.view().isOptional(field_type)) {
-                                if (site == .returned_record and self.facts.table.view().isOptional(found)) {
+                                if ((site == .returned_record and self.facts.table.view().isOptional(found)) or self.nullableLocalArgument(found)) {
                                     try self.unifyTypes(field_type, found, field.value.span);
                                 } else try self.unsupported(field.value.span, "an open argument to a nullable parameter");
                             } else if (field_type == .uint and try self.recordUnsignedStore(found, field.value.span)) {
@@ -24647,7 +24647,7 @@ const Checker = struct {
                     try self.unifyTypes(want, actual, arg.span);
                     return actual;
                 }
-                if (site == .parameter and !self.facts.table.isOpen(want) and self.nullableLocalArgument(actual)) {
+                if ((site == .parameter or site == .expression) and !self.facts.table.isOpen(want) and self.nullableLocalArgument(actual)) {
                     try self.unifyTypes(self.facts.table.view().present(want), self.facts.table.view().present(actual), arg.span);
                     return actual;
                 }

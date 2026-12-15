@@ -5640,3 +5640,8 @@ local/bpoz286/table-print-bare-let	local:cases/bpoz286/table-print-bare-let.xsh	
 local/bpoz286/table-print-bare-scalar	local:cases/bpoz286/table-print-bare-scalar.xsh	[]	{"COLUMNS": "80"}
 local/bpoz286/side-effects-list	local:cases/bpoz286/side-effects-list.xsh	[]	{"COLUMNS": "80"}
 local/bpoz286/side-effects-stream	local:cases/bpoz286/side-effects-stream.xsh	[]	{"COLUMNS": "80"}
+local/z5core-record-list-empty-field-known	local:cases/z5core/record-list-empty-field-known.xsh	[]
+local/z5core-record-list-empty-field	local:cases/z5core/record-list-empty-field.xsh	[]
+local/z5core-record-null-field-view	local:cases/z5core/record-null-field-view.xsh	[]
+local/z5core-null-seeded-record-field	local:cases/z5core/null-seeded-record-field.xsh	[]
+local/z5core-return-null-seeded-local	local:cases/z5core/return-null-seeded-local.xsh	[]

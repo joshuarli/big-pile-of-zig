@@ -113,13 +113,12 @@ test "a Result[Bool] condition propagates its failure from a proc" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
-test "negated Result conditions, command acceptance lists and records with differing empty fields are named as unsupported" {
+test "negated Result conditions and command acceptance lists are named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     for ([_][]const u8{
         "pure ready() -> Result[Bool] { Ok(true) }\npure check() -> Result[Unit] {\n  if ! ready() { return Ok() }\n  Ok()\n}\n",
         "let plan = process.command_argv(\"true\", [\"true\"], accept: [0])\n",
-        "for row in [{vars: {}}, {vars: {P: \"1\"}}] { print \"row\" }\n",
     }) |source| {
         switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
             .program => return error.TestUnexpectedResult,
@@ -129,6 +128,17 @@ test "negated Result conditions, command acceptance lists and records with diffe
             },
         }
     }
+}
+
+test "record lists refine differing empty fields" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\for row in [{vars: {}}, {vars: {P: "1"}}] { print "row" }
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("row\nrow\n", ran.stdout);
 }
 
 test "negated Result conditions in a proc propagate and branch on the value" {
@@ -12856,6 +12866,12 @@ test "nominal record identity remains directional inside collections" {
     try testing.expect(table.assignable(package, record));
     try testing.expect(!table.assignable(record, package));
     try testing.expect(!table.assignable(release, package));
+    const optional_name = try table.optional(arena, .str);
+    const nullable_record = (try table.record(arena, &.{.{ .name = "name", .ty = .null }})).?;
+    const nullable_base = (try table.record(arena, &.{.{ .name = "name", .ty = optional_name }})).?;
+    const nullable_nominal = try table.nominalRecord(arena, 0, "Nullable", nullable_base);
+    try testing.expect(table.assignable(nullable_record, nullable_base));
+    try testing.expect(!table.assignable(nullable_record, nullable_nominal));
     const package_list = try table.list(arena, package);
     const record_list = try table.list(arena, record);
     try testing.expect(table.assignable(package_list, record_list));
