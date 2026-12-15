@@ -16470,6 +16470,38 @@ const Machine = struct {
         return .{ .message = message, .errno = errno };
     }
 
+    fn escapePathForMessage(allocator: std.mem.Allocator, text: []const u8) Error![]const u8 {
+        const digits = "0123456789ABCDEF";
+        var out: std.ArrayList(u8) = .empty;
+        errdefer out.deinit(allocator);
+        var index: usize = 0;
+        while (index < text.len) {
+            const byte = text[index];
+            switch (byte) {
+                '\n' => try out.appendSlice(allocator, "\\n"),
+                '\r' => try out.appendSlice(allocator, "\\r"),
+                '\t' => try out.appendSlice(allocator, "\\t"),
+                0x20...0x7e => {
+                    if (byte == '"' or byte == '\\') try out.append(allocator, '\\');
+                    try out.append(allocator, byte);
+                },
+                else => {
+                    const sequence_length = std.unicode.utf8ByteSequenceLength(byte) catch 0;
+                    if (sequence_length > 1 and index + sequence_length <= text.len and std.unicode.utf8ValidateSlice(text[index..index + sequence_length])) {
+                        try out.appendSlice(allocator, text[index..index + sequence_length]);
+                        index += sequence_length;
+                        continue;
+                    }
+                    try out.appendSlice(allocator, "\\x");
+                    try out.append(allocator, digits[byte >> 4]);
+                    try out.append(allocator, digits[byte & 0xf]);
+                },
+            }
+            index += 1;
+        }
+        return out.toOwnedSlice(allocator);
+    }
+
     fn stdinFailure(self: *Machine, err: anyerror, span: u32) Error!Slot {
         return self.stdinFailureAs(err, "io.stdin_bytes", span);
     }
@@ -17003,6 +17035,18 @@ const Machine = struct {
         return failure;
     }
 
+    fn pathCodeFailure(self: *Machine, code: std.posix.E, path: []const u8, span: u32) Error!Slot {
+        var buffer = std.heap.ArenaAllocator.init(self.heap);
+        defer buffer.deinit();
+        const scratch = buffer.allocator();
+        const shown = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.resolve(scratch, &.{ self.cwd, path });
+        const detail = try osErrorMessage(scratch, code);
+        const failure = try self.failureValue(try std.fmt.allocPrint(scratch, "{s}: {s}", .{ try lossyUtf8(scratch, shown), detail }), "fs-write", span);
+        failure.result_fail.errno = @intFromEnum(code);
+        if (code == .NOENT) failure.result_fail.facets.insert(.not_found);
+        return failure;
+    }
+
     fn writePath(self: *Machine, path: []const u8, data: []const u8, mode: ?i64, atomic: bool, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         const io = self.host.io;
         const host = try self.scopedPath(path);
@@ -17035,10 +17079,60 @@ const Machine = struct {
             std.Io.Dir.cwd().writeFile(io, .{ .sub_path = host.bytes, .data = data }) catch |err| return self.pathFailure("fs-write", err, path, span);
             return self.successValue(.unit);
         }
-        var file = std.Io.Dir.cwd().createFileAtomic(io, host.bytes, .{ .replace = true }) catch |err| return self.pathFailure("fs-write", err, path, span);
-        defer file.deinit(io);
-        file.file.writeStreamingAll(io, data) catch |err| return self.pathFailure("fs-write", err, path, span);
-        file.replace(io) catch |err| return self.pathFailure("fs-write", err, path, span);
+        const path_z = try self.heap.dupeSentinel(u8, host.bytes, 0);
+        defer self.heap.free(path_z);
+        const existing_mode: ?std.posix.mode_t = switch (hostStat(-1, path_z, true)) {
+            .stat => |st| @intCast(st.mode & 0o7777),
+            .errno => |code| if (code == .NOENT) null else return self.pathCodeFailure(code, path, span),
+        };
+        const leaf = std.fs.path.basename(host.bytes);
+        const kept = leaf[0..@min(leaf.len, 255 - 12)];
+        const parent = std.fs.path.dirname(host.bytes) orelse ".";
+        var temp_z: [*:0]const u8 = undefined;
+        var temp_fd: std.posix.fd_t = -1;
+        var create_code: std.posix.E = .EXIST;
+        var attempts: usize = 0;
+        while (attempts < 16 and create_code == .EXIST) : (attempts += 1) {
+            var raw: [6]u8 = undefined;
+            self.host.io.random(&raw);
+            const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+            var suffix: [6]u8 = undefined;
+            for (&raw, &suffix) |*byte, *char| char.* = alphabet[byte.* % alphabet.len];
+            const temp_name = try std.fmt.allocPrint(self.arena, ".{s}.{s}.tmp", .{ kept, suffix });
+            const temp_path = try std.fs.path.join(self.arena, &.{ parent, temp_name });
+            temp_z = (try self.arena.dupeSentinel(u8, temp_path, 0)).ptr;
+            temp_fd = std.c.open(temp_z, .{ .ACCMODE = .WRONLY, .CREAT = true, .EXCL = true, .CLOEXEC = true }, @as(std.posix.mode_t, 0o666));
+            create_code = std.posix.errno(temp_fd);
+        }
+        if (create_code != .SUCCESS) {
+            var buffer = std.heap.ArenaAllocator.init(self.heap);
+            defer buffer.deinit();
+            const scratch = buffer.allocator();
+            const shown = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.resolve(scratch, &.{ self.cwd, path });
+            const shown_parent = std.fs.path.dirname(shown) orelse ".";
+            const temp_shown = try std.fs.path.join(scratch, &.{ shown_parent, std.fs.path.basename(std.mem.span(temp_z)) });
+            const detail = try osErrorMessage(scratch, create_code);
+            const message = try std.fmt.allocPrint(scratch, "{s}: {s} at path \"{s}\"", .{ try lossyUtf8(scratch, shown), detail, try escapePathForMessage(scratch, temp_shown) });
+            return self.failureValue(message, "fs-write", span);
+        }
+        var renamed = false;
+        defer {
+            _ = std.c.close(temp_fd);
+            if (!renamed) _ = std.c.unlink(temp_z);
+        }
+        if (existing_mode) |existing| {
+            const rc = std.c.fchmod(temp_fd, existing);
+            if (rc != 0) return self.pathCodeFailure(std.posix.errno(rc), path, span);
+        }
+        var written: usize = 0;
+        while (written < data.len) {
+            const result = std.c.write(temp_fd, data[written..].ptr, data.len - written);
+            if (result < 0) return self.pathCodeFailure(std.posix.errno(result), path, span);
+            written += @intCast(result);
+        }
+        const rename_rc = std.c.rename(temp_z, path_z);
+        if (rename_rc != 0) return self.pathCodeFailure(std.posix.errno(rename_rc), path, span);
+        renamed = true;
         return self.successValue(.unit);
     }
 
