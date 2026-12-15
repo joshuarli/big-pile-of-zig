@@ -44,6 +44,7 @@ const host_linux_modinfo = @import("host_linux_modinfo.zig");
 const host_cpu = @import("host_cpu.zig");
 const linux_net_constants = @import("linux_net_constants.zig");
 const host_scalar = @import("host_scalar.zig");
+const host_math = @import("host_math.zig");
 const host_shlex = @import("host_shlex.zig");
 const host_mime = @import("host_mime.zig");
 const host_elf = @import("host_elf.zig");
@@ -102,14 +103,32 @@ extern "c" fn tan(f64) f64;
 
 const SystemMathUnary = *const fn (f64) callconv(.c) f64;
 
+const SystemMathOnce = struct {
+    state: std.atomic.Value(u8) = .init(0),
+
+    fn call(self: *SystemMathOnce) void {
+        if (self.state.load(.acquire) == 2) return;
+        if (self.state.cmpxchgStrong(0, 1, .acquire, .acquire) == null) {
+            system_math_handle = std.c.dlopen("/usr/lib/libSystem.B.dylib", .{ .LAZY = true }) orelse unreachable;
+            self.state.store(2, .release);
+            return;
+        }
+        while (self.state.load(.acquire) != 2) std.atomic.spinLoopHint();
+    }
+};
+
+var system_math_once: SystemMathOnce = .{};
+var system_math_handle: ?*anyopaque = null;
+
 fn systemMath(comptime name: [:0]const u8) SystemMathUnary {
-    const handle = std.c.dlopen("/usr/lib/libSystem.B.dylib", .{ .LAZY = true }) orelse unreachable;
-    defer _ = std.c.dlclose(handle);
+    system_math_once.call();
+    const handle = system_math_handle.?;
     const symbol = @call(.never_tail, std.c.dlsym, .{ handle, name.ptr }) orelse unreachable;
     return @ptrCast(@alignCast(symbol));
 }
 
 fn hostMath(comptime name: [:0]const u8, comptime fallback: SystemMathUnary, value: f64) f64 {
+    if (builtin.os.tag == .linux and comptime std.mem.eql(u8, name, "exp")) return host_math.muslExp(value);
     if (builtin.os.tag == .macos) {
         const function = systemMath(name);
         return function(value);
