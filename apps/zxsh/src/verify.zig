@@ -1821,7 +1821,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const item: ir.Type = if (inst.c == 1) .bytes else .str;
             if (descriptor != .stream or descriptor.stream != item or inst.span == ir.none) return "bad run_stream result";
             const flags: ir.RunFlags = @bitCast(inst.d);
-            if (flags.unused != 0 or flags.cpumax or flags.redirect_order != 0 or flags.stdin != .none or flags.stdout != .none or flags.stderr != .none) return "bad run_stream flags";
+            if (flags.unused != 0 or flags.redirect_order != 0 or flags.stdin != .none or flags.stdout != .none or flags.stderr != .none) return "bad run_stream flags";
             const args = operands(p, inst.b) orelse return "run operands out of bounds";
             if (args.len <= flags.trailing()) return "run has no argv";
             for (args[0 .. args.len - flags.trailing()]) |arg| if (!isRunWord(s, arg)) return "run argument is not Str or Path";
@@ -2073,7 +2073,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (args[4] != ir.none and !s.is(args[4], .bytes) and !s.is(args[4], .path)) return "bad process plan arguments";
             const optional = [_]struct { usize, ir.Type }{ .{ 2, .path }, .{ 5, .path }, .{ 6, .path }, .{ 7, .bool }, .{ 8, .bool }, .{ 9, .duration }, .{ 10, .bool }, .{ 11, .bool }, .{ 12, .bool }, .{ 13, .int }, .{ 15, .bool } };
             for (optional) |entry| if (args[entry[0]] != ir.none and !s.is(args[entry[0]], entry[1])) return "bad process plan arguments";
-            if (args[14] != ir.none or (@import("builtin").os.tag == .linux and args[13] != ir.none)) return "bad process plan option";
+            if (args[14] != ir.none) return "bad process plan option";
             const argv = s.typeOf(args[1]) orelse return "bad process argv";
             if (!s.table().isArgvWordList(argv)) return "bad process arguments";
             if (args[3] != ir.none) {

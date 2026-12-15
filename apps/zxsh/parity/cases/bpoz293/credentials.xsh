@@ -31,7 +31,12 @@ test.error_kind(unix.set_gid(0), "unix-set-gid")?
 test.error_kind(unix.set_groups([-1]), "unix-set-groups")?
 test.error_kind(unix.set_groups([]), "unix-set-groups")?
 test.error_kind(unix.set_resuid(real: -1, effective: null, saved: null), "unix-set-resuid")?
-test.error_kind(unix.set_resuid(real: null, effective: null, saved: null), "unsupported-platform")?
+if system.uname()?.sysname == "Linux" {
+  unix.set_resuid(real: null, effective: null, saved: null)?
+  unix.set_resgid(real: null, effective: null, saved: null)?
+} else {
+  test.error_kind(unix.set_resuid(real: null, effective: null, saved: null), "unsupported-platform")?
+}
 test.error_kind(unix.set_resgid(real: null, effective: null, saved: -1), "unix-set-resgid")?
 test.error_kind(unix.set_credentials(uid: -1, gid: 0, groups: []), "unix-set-credentials")?
 test.error_kind(unix.set_credentials(uid: me.uid, gid: me.gid, groups: []), "unix-set-credentials")?

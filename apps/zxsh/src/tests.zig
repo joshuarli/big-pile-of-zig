@@ -3535,7 +3535,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "run printf @g\"*.txt\"\n",
         "let args = [\"printf\", \"ready\"]\nlet rows = run.stream @args\n",
         "type Plugin = module {\n  proc run()\n}\n",
-        "run.stream --text --cpumax=1 ls\n",
+        "let rows = run.stream @[\"ls\"]\n",
         "let x = fp\"\"\"abc\"\"\"\n",
         "let v = Err(1)\n",
     };
@@ -4596,6 +4596,22 @@ test "run.bytes and run --timeout= prepare, and a refused part of run.bytes name
     }
 }
 
+test "Linux set_resuid and set_resgid honor null and reject the sentinel" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let before = unix.id()?
+        \\unix.set_resuid(real: null, effective: null, saved: null)?
+        \\unix.set_resgid(real: null, effective: null, saved: null)?
+        \\test.error_kind(unix.set_resuid(real: 4294967295, effective: null, saved: null), "unix-set-resuid")?
+        \\test.error_kind(unix.set_resgid(real: null, effective: -1, saved: null), "unix-set-resgid")?
+        \\assert unix.id()? == before
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "Linux uptime reads the zero-sized procfs file" {
     if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
@@ -4610,7 +4626,7 @@ test "Linux uptime reads the zero-sized procfs file" {
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
-test "Linux run validates cpumax and arguments before refusing the limit" {
+test "Linux run validates arguments and puts a quota on the child" {
     if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -4633,10 +4649,18 @@ test "Linux run validates cpumax and arguments before refusing the limit" {
     try testing.expectEqualStrings("target\n", empty.stdout);
     try testing.expect(std.mem.indexOf(u8, empty.stderr, "spliced command is empty") != null);
 
-    const valid = try runCounted(allocator, "run --cpumax=100 /bin/echo launched\n", &.{});
-    try testing.expectEqual(@as(u8, 2), valid.status);
-    try testing.expectEqualStrings("", valid.stdout);
-    try testing.expect(std.mem.indexOf(u8, valid.stderr, "`--cpumax` on Linux is not supported by zxsh yet") != null);
+    var tmp = testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", allocator);
+    const valid = try runCounted(allocator,
+        \\let quota = run.capture --text --cpumax=50 /bin/sh -c "cat \"\$XSH_CGROUP_ROOT\"/xsh-run-*/cpu.max; grep -x \"\$\$\" \"\$XSH_CGROUP_ROOT\"/xsh-run-*/cgroup.procs >/dev/null"
+        \\assert quota.status.ok
+        \\assert quota.stdout == "50000 100000\n"
+    , &.{.{ "XSH_CGROUP_ROOT", root }});
+    try testing.expectEqualStrings("", valid.stderr);
+    try testing.expectEqual(@as(u8, 0), valid.status);
+    var entries = tmp.dir.iterate();
+    try testing.expectEqual(null, try entries.next(testing.io));
 }
 
 test "run.stream --text prepares, and a refused part of it names the run" {
@@ -4651,6 +4675,7 @@ test "run.stream --text prepares, and a refused part of it names the run" {
         "let rows = run.stream --bytes --timeout=1s printf hi\n",
         "let rows = run.stream --bytes --accept=[0] printf hi\n",
         "let rows = run.stream --text --timeout=1s printf hi\n",
+        "let rows = run.stream --text --cpumax=1 printf hi\n",
         "let rows = run.stream --text FOO=bar printenv FOO\n",
     }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
         .program => {},
@@ -4661,7 +4686,6 @@ test "run.stream --text prepares, and a refused part of it names the run" {
         code: []const u8 = "zxsh.unsupported",
         message: []const u8 = "`run` is not supported by zxsh yet",
     }{
-        .{ .source = "let rows = run.stream --text --cpumax=1 printf hi\n" },
         .{ .source = "let rows = run.stream --text FOO=@vars printenv FOO\n" },
         .{ .source = "let rows = run.stream --text\n", .code = "parse.expected-command-arg", .message = "expected command argument" },
         .{ .source = "let rows = run.stream --text printf hi |> take(1) |> collect()\n", .message = "the `|>` operator is not supported by zxsh yet" },
@@ -9965,7 +9989,7 @@ test "process candidate observation distinguishes preparation refusal from exit 
     const source =
         \\test rejected { |ctx|
         \\  let dir = test.temp_dir(ctx)?
-        \\  let source = test.temp_file(ctx, contents: b"proc publish(dest: Path) { let rows = run.stream --text --cpumax=1 echo }\n")?
+        \\  let source = test.temp_file(ctx, contents: b"proc publish(dest: Path) { let rows = run.stream @args }\n")?
         \\  let out = fp"{dir}/out"
         \\  let err = fp"{dir}/err"
         \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, source], dir, {}, b"", out, err))?
@@ -9975,7 +9999,7 @@ test "process candidate observation distinguishes preparation refusal from exit 
         \\}
         \\test shared_redirect { |ctx|
         \\  let dir = test.temp_dir(ctx)?
-        \\  let source = test.temp_file(ctx, contents: b"proc publish(dest: Path) { let rows = run.stream --text --cpumax=1 echo }\n")?
+        \\  let source = test.temp_file(ctx, contents: b"proc publish(dest: Path) { let rows = run.stream @args }\n")?
         \\  let out = fp"{dir}/combined"
         \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, source], dir, {}, b"", out, out))?
         \\  assert status.exit_code()? == 2
@@ -10013,7 +10037,7 @@ test "process candidate observation distinguishes preparation refusal from exit 
         \\}
         \\test runtime_refusal_after_output { |ctx|
         \\  let dir = test.temp_dir(ctx)?
-        \\  let source = test.temp_file(ctx, contents: b"print \"before\"\np\"helper.xsh\".write(\"proc publish(dest: Path) { let rows = run.stream --text --cpumax=1 echo }\\n\")\nlet loaded = module.load(p\"helper.xsh\")?\n")?
+        \\  let source = test.temp_file(ctx, contents: b"print \"before\"\np\"helper.xsh\".write(\"proc publish(dest: Path) { let rows = run.stream @args }\\n\")\nlet loaded = module.load(p\"helper.xsh\")?\n")?
         \\  let out = fp"{dir}/out"
         \\  let err = fp"{dir}/err"
         \\  let status = process.run(process.command_argv(ctx.xsh_bin, [ctx.xsh_bin, source], dir, {}, b"", out, err))?
@@ -10202,7 +10226,7 @@ test "replacement zxsh reports preparation refusal without exposing its observat
         .{ .child = "cd (p\".\") {}\nprint ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n", .refused = false },
         .{ .child = "let name = system.uname()\nprint ${env.get(\"ZXSH_TEST_PREPARATION_OBSERVATION\")?}\nexit 2\n", .refused = false },
         .{ .child = "let report = rx\"(?i)a{100001}\"\n", .refused = true },
-        .{ .child = "proc publish(dest: Path) { let rows = run.stream --text --cpumax=1 echo }\n", .refused = true },
+        .{ .child = "proc publish(dest: Path) { let rows = run.stream @args }\n", .refused = true },
     }) |case| {
         try tmp.dir.writeFile(testing.io, .{ .sub_path = "replacement.xsh", .data = case.child });
         var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;
@@ -13376,6 +13400,40 @@ test "TOML calendar values decode as strings" {
     try testing.expectEqualStrings("{\"clock\":\"07:32:00.12\",\"date\":\"2026-10-26\",\"local\":\"1979-05-27T07:32:00\",\"offset\":[\"1979-05-27T07:32:00+00:00\",\"1979-05-27T07:32:00Z\"]}\n", ran.stdout);
 }
 
+test "codec encode diagnoses both a positional source and its invalid type" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source = "print (codec.encode(\"json\", 1, 2)?)\n";
+    const result = try zxsh.prepare(state.allocator(), "codec.xsh", source, .run);
+    try testing.expect(result == .rejected);
+    const diagnostics = result.rejected.diagnostics;
+    try testing.expectEqual(@as(usize, 2), diagnostics.len);
+    try testing.expectEqualStrings("check.named-arg", diagnostics[0].code);
+    try testing.expectEqualStrings("check.type-mismatch", diagnostics[1].code);
+    try testing.expectEqualStrings("expected Str?, found Int", diagnostics[1].label);
+    for (diagnostics) |diag| try testing.expectEqualStrings("2", source[diag.span.start..diag.span.end]);
+}
+
+test "codec encode source preserves TOML spelling and supports edits" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let source = "# Fleet\nexpires = 2027-01-31 # Date\n\n[repos.\"example.org\"] # Owner\n# Managed\nzebra = ['lib', \"#literal\"] # Tags\nalpha = ['cli']\n\n# Last line\n"
+        \\let original = codec.decode("toml", source)?
+        \\assert codec.encode("toml", original, source:)? == source
+        \\let updated = {expires: "2027-01-31", repos: {"example.org": {zebra: ["lib", "#new"], beta: ["test"]}}}
+        \\let encoded = codec.encode("toml", updated, source:)?
+        \\assert encoded == "# Fleet\nexpires = 2027-01-31 # Date\n\n[repos.\"example.org\"] # Owner\n# Managed\nzebra = ['lib', \"#new\"] # Tags\nbeta = [\"test\"]\n\n# Last line\n"
+        \\assert json.encode(toml.decode(encoded)?)? == json.encode(updated)?
+        \\assert toml.encode(updated, source:)? == encoded
+        \\assert codec.encode("toml", updated, source: null)? == toml.encode(updated)?
+        \\test.error_kind(codec.encode("json", updated, source:), "CodecError.UnsupportedFormat")?
+        \\test.error_kind(toml.encode(updated, source: "bad = ["), "CodecError.Syntax")?
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "list patterns around codec error variants remain unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -13717,6 +13775,38 @@ test "x86-64 CPU features report supported instructions in reference order" {
         \\assert "avx512" not in features or features[0] == "avx512"
         \\
     , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "Linux partition tables roundtrip DOS and GPT images" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const image = try tmp.dir.createFile(testing.io, "disk.img", .{});
+    try image.setLength(testing.io, 1024 * 1024);
+    image.close(testing.io);
+    const path = try tmp.dir.realPathFileAlloc(testing.io, "disk.img", arena);
+    const ran = try runCounted(arena, try std.fmt.allocPrint(arena,
+        \\let image = Path("{s}")
+        \\assert linux.partition_table(image)?.label == "none"
+        \\let gpt = {{label: "gpt", id: "f2a074ca-67fe-4e01-ac05-2ec9a50ec34e", sector_size: 512, partitions: [
+        \\  {{index: 3, start: 64, end: 127, size: 64, type: "0fc63daf-8483-4772-8e79-3d69d8477de4", uuid: "acaf414d-8078-4367-abc9-85739e525f17", name: "root 🧪"}},
+        \\]}}
+        \\linux.write_partition_table(image, gpt)?
+        \\assert linux.partition_table(image)? == gpt
+        \\let dos = {{label: "dos", id: "0x12345678", sector_size: 512, partitions: [
+        \\  {{index: 4, start: 64, end: 127, size: 64, type: "83", uuid: "", name: ""}},
+        \\]}}
+        \\linux.write_partition_table(image, dos)?
+        \\assert linux.partition_table(image)? == dos
+        \\test.error_kind(linux.write_partition_table(image, {{label: "dos", id: dos.id, sector_size: 512, partitions: [dos.partitions[0], dos.partitions[0]]}}), "linux-write-partition-table")?
+        \\assert linux.partition_table(image)? == dos
+        \\
+    , .{path}), &.{});
     try testing.expectEqualStrings("", ran.stderr);
     try testing.expectEqual(@as(u8, 0), ran.status);
 }

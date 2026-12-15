@@ -42,7 +42,7 @@ pub fn write(self: *Writer, value: Value) Error!void {
     try self.writeBody(value.table);
 }
 
-fn writeBody(self: *Writer, table: *Table) Error!void {
+pub fn writeBody(self: *Writer, table: *Table) Error!void {
     // Values come before sub-tables: a header would move anything after it out
     // of this table.
     var it = table.entries.iterator();
@@ -78,7 +78,7 @@ fn writeBody(self: *Writer, table: *Table) Error!void {
     }
 }
 
-fn writeHeader(self: *Writer, is_array: bool) Error!void {
+pub fn writeHeader(self: *Writer, is_array: bool) Error!void {
     if (self.wrote) try self.writer.writeAll("\n");
     try self.writer.writeAll(if (is_array) "[[" else "[");
     try self.writePath();
@@ -86,7 +86,7 @@ fn writeHeader(self: *Writer, is_array: bool) Error!void {
     self.wrote = true;
 }
 
-fn beginPath(self: *Writer, key: []const u8) Error!void {
+pub fn beginPath(self: *Writer, key: []const u8) Error!void {
     if (self.depth == max_path) return error.NestingTooDeep;
     self.path[self.depth] = key;
     self.depth += 1;
@@ -99,7 +99,7 @@ fn writePath(self: *Writer) Error!void {
     }
 }
 
-fn writeValue(self: *Writer, value: Value) Error!void {
+pub fn writeValue(self: *Writer, value: Value) Error!void {
     try switch (value) {
         .string => |text| self.writeString(text),
         .integer => |number| self.writer.print("{d}", .{number}),
@@ -134,7 +134,7 @@ fn writeInlineTable(self: *Writer, table: *Table) Error!void {
     try self.writer.writeByte('}');
 }
 
-fn writeKey(self: *Writer, key: []const u8) Error!void {
+pub fn writeKey(self: *Writer, key: []const u8) Error!void {
     if (isBareKey(key)) return self.writer.writeAll(key);
     try self.writeBasicString(key);
 }

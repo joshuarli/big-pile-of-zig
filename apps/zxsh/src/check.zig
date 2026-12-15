@@ -18720,8 +18720,12 @@ const Checker = struct {
                 .note = try self.diags.fmt("`{s}:` says which operand this is, so two operands of one type cannot be swapped unnoticed", .{param.name}),
                 .help = try self.diags.fmt("pass `{s}` by name -> {s}: ", .{ param.name, param.name }),
             });
+            if (param.arg == .optional_str) {
+                const expected = try self.facts.table.optional(self.arena, .str);
+                try self.mismatch(argument.span, expected, self.facts.types[argument.id]);
+            }
         }
-        if (mislabeled) return result;
+        if (mislabeled) return if (signature.failure == .codec) .poison else result;
         var omitted: ast.Expr = .{ .id = e.id, .span = e.span, .kind = .null };
         const params = try self.arena.alloc(ast.Param, signature.params.len);
         const wanted = try self.arena.alloc(Type, signature.params.len);
@@ -19106,7 +19110,6 @@ const Checker = struct {
                     return .poison;
                 }
             }
-            if (@import("builtin").os.tag == .linux) try self.unsupported(option.span, "the `cpu_max` option of `process.command_argv` on Linux");
         }
         if (slots[14]) |option| try self.unsupported(option.span, "the `accept` option of `process.command_argv`");
         const plan = try self.arena.alloc(ArgSource, ir.process_command_operands);
