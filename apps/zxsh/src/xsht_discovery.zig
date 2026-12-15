@@ -14,6 +14,7 @@ pub const KeyedRules = struct {
     text_pattern: bool = false,
     private_effects: bool = false,
     env_string: bool = false,
+    tempdir_scope: bool = false,
 };
 pub const Purpose = enum { scripts, formatting };
 
@@ -237,6 +238,7 @@ pub const Discovery = struct {
             .text_pattern = selected(only, "lint.prefer-text-pattern") or try self.lintKeyEnabled(path, "prefer-text-pattern", false),
             .private_effects = selected(only, "lint.prefer-inferred-private-effects") or try self.lintKeyEnabled(path, "prefer-inferred-private-effects", true),
             .env_string = selected(only, "lint.prefer-env-string") or try self.lintKeyEnabled(path, "prefer-env-string", true),
+            .tempdir_scope = selected(only, "lint.prefer-tempdir-scope") or try self.lintKeyEnabled(path, "prefer-tempdir-scope", true),
         };
         rules.proc_return = !try self.annotateIncludesReturns(path) and
             (selected(only, "lint.prefer-inferred-proc-return") or try self.lintKeyEnabled(path, "prefer-inferred-proc-return", false));

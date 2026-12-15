@@ -99,6 +99,7 @@ pub const Findings = struct {
         if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.preferConst(stmt);
         try self.visit(analysis.entry.stmts);
         if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.implicitMessageDeclaration(stmt);
+        if (!prefer_conversion and self.keyed.tempdir_scope) try self.tempdirScope(analysis.entry.stmts);
         if (!prefer_conversion) {
             var reads: std.AutoHashMapUnmanaged(u32, void) = .empty;
             for (analysis.facts.refs) |ref| if (ref == .constant) try reads.put(arena, ref.constant, {});
@@ -191,18 +192,18 @@ pub const Findings = struct {
                         for (self.sentinels.items, 0..) |candidate, index| {
                             if (candidate.function != self.function or !std.mem.eql(u8, candidate.name, tested)) continue;
                             _ = self.sentinels.swapRemove(index);
+                            const secondary = try self.arena.alloc(zxsh.diag.Secondary, 1);
+                            secondary[0] = .{
+                                .span = value.span,
+                                .label = try std.fmt.allocPrint(self.arena, "and is tested here; `if let Ok({s}) = {s} {{ ... }}` keeps the missing case apart", .{ candidate.name, candidate.lhs }),
+                            };
                             try self.diagnostics.append(self.arena, .{
                                 .severity = .note,
                                 .code = "lint.empty-sentinel",
                                 .message = try std.fmt.allocPrint(self.arena, "`{s}` is `\"\"` both when there is no value and when the value is empty", .{candidate.name}),
                                 .span = candidate.span,
                                 .label = "a missing value becomes the empty string here",
-                                .secondary = &.{
-                                    .{
-                                        .span = value.span,
-                                        .label = try std.fmt.allocPrint(self.arena, "and is tested here; `if let Ok({s}) = {s} {{ ... }}` keeps the missing case apart", .{ candidate.name, candidate.lhs }),
-                                    },
-                                },
+                                .secondary = secondary,
                                 .note = "not rewritten: the value may itself be `\"\"`, and an optional binding would then take the present branch",
                                 .primary_marker = '-',
                             });
@@ -285,6 +286,7 @@ pub const Findings = struct {
             block_mark = self.names.items.len;
             try self.scope_starts.append(self.arena, block_mark.?);
             if (!self.prefer_conversion and self.keyed.text_pattern) try self.textPattern(value);
+            if (!self.prefer_conversion and self.keyed.tempdir_scope) try self.tempdirScope(value.stmts);
         } else if (T == ast.Word) {
             if (!self.prefer_conversion) {
                 try self.commandValue(value);
@@ -330,6 +332,176 @@ pub const Findings = struct {
             self.names.items.len = mark;
             _ = self.scope_starts.pop();
         }
+    }
+
+    fn scanPathReads(self: *Findings, value: anytype, root: []const u8, spans: *std.ArrayList(Span)) error{OutOfMemory}!void {
+        const T = @TypeOf(value);
+        if (T == *ast.Expr or T == *const ast.Expr) {
+            if (value.kind == .@"try") {
+                const inner = unparenLocal(value.kind.@"try");
+                if (inner.kind == .method) {
+                    const method = inner.kind.method;
+                    const receiver = unparenLocal(method.receiver);
+                    if (std.mem.eql(u8, method.name, "host_path") and method.args.len == 0 and method.named.len == 0 and
+                        receiver.kind == .name and std.mem.eql(u8, receiver.kind.name, root))
+                    {
+                        try spans.append(self.arena, value.span);
+                    }
+                }
+            }
+        }
+        switch (@typeInfo(T)) {
+            .pointer => |pointer| switch (pointer.size) {
+                .one => try self.scanPathReads(value.*, root, spans),
+                .slice => if (pointer.child != u8) {
+                    for (value) |child| try self.scanPathReads(child, root, spans);
+                },
+                else => {},
+            },
+            .optional => if (value) |child| try self.scanPathReads(child, root, spans),
+            .@"struct" => |structure| inline for (structure.field_names) |field| {
+                try self.scanPathReads(@field(value, field), root, spans);
+            },
+            .@"union" => |info| if (info.tag_type != null) {
+                switch (value) {
+                    inline else => |child| try self.scanPathReads(child, root, spans),
+                }
+            },
+            else => {},
+        }
+    }
+
+    fn tempdirScope(self: *Findings, stmts: []const *const ast.Stmt) !void {
+        const isHostPathRead = struct {
+            fn f(expr: *const ast.Expr, root: []const u8) bool {
+                const unwrapped = unparenLocal(expr);
+                if (unwrapped.kind != .@"try") return false;
+                const inner = unparenLocal(unwrapped.kind.@"try");
+                if (inner.kind != .method) return false;
+                const method = inner.kind.method;
+                const receiver = unparenLocal(method.receiver);
+                return std.mem.eql(u8, method.name, "host_path") and method.args.len == 0 and method.named.len == 0 and
+                    receiver.kind == .name and std.mem.eql(u8, receiver.kind.name, root);
+            }
+        }.f;
+        for (stmts, 0..) |stmt, index| {
+            if (stmt.kind != .let or stmt.kind.let.ty != null) continue;
+            const binding = stmt.kind.let;
+            const root = binding.name orelse continue;
+            const open_value = unparenLocal(binding.value);
+            if (open_value.kind != .@"try") continue;
+            const created = unparenLocal(open_value.kind.@"try");
+            if (created.kind != .method) continue;
+            const created_method = created.kind.method;
+            const created_receiver = unparenLocal(created_method.receiver);
+            if (!std.mem.eql(u8, created_method.name, "tempdir") or created_method.args.len != 0 or created_method.named.len != 0 or
+                created_receiver.kind != .name or !std.mem.eql(u8, created_receiver.kind.name, "fs")) continue;
+            if (index + 1 >= stmts.len) continue;
+            const defer_stmt = stmts[index + 1];
+            if (defer_stmt.kind != .deferred or defer_stmt.kind.deferred.on_error) continue;
+            const defer_body = defer_stmt.kind.deferred.body;
+            if (defer_body.stmts.len != 1 or defer_body.stmts[0].kind != .expr) continue;
+            const close_value = unparenLocal(defer_body.stmts[0].kind.expr);
+            if (close_value.kind != .@"try") continue;
+            const close_call = unparenLocal(close_value.kind.@"try");
+            if (close_call.kind != .method) continue;
+            const close_method = close_call.kind.method;
+            const close_receiver = unparenLocal(close_method.receiver);
+            if (!std.mem.eql(u8, close_method.name, "close") or close_method.args.len != 0 or close_method.named.len != 0 or
+                close_receiver.kind != .name or !std.mem.eql(u8, close_receiver.kind.name, root)) continue;
+            var binder = root;
+            var start = index + 2;
+            if (start < stmts.len and stmts[start].kind == .let and stmts[start].kind.let.ty == null) {
+                const path_binding = stmts[start].kind.let;
+                if (path_binding.name) |path_name| {
+                    if (!std.mem.eql(u8, path_name, "_") and isHostPathRead(path_binding.value, root)) {
+                        binder = path_name;
+                        start += 1;
+                    }
+                }
+            }
+            if (start >= stmts.len) continue;
+            const rest = stmts[start..];
+            var blocked = false;
+            for (rest) |rest_stmt| {
+                switch (rest_stmt.kind) {
+                    .func, .type_decl, .use => blocked = true,
+                    else => {},
+                }
+                if (blocked) break;
+            }
+            if (blocked) continue;
+            const tail = rest[rest.len - 1];
+            if (tail.kind == .@"return" or tail.kind == .@"break_value") continue;
+            if (tail.kind == .expr and self.analysis.facts.types[tail.kind.expr.id] != .unit) continue;
+            const first = rest[0];
+            const last_end = tail.span.end;
+            const rest_text = self.source.text[first.span.start..last_end];
+            const spellings = wordCount(rest_text, root);
+            if (!std.mem.eql(u8, binder, root) and spellings != 0) continue;
+            var path_reads: std.ArrayList(Span) = .empty;
+            try self.scanPathReads(rest, root, &path_reads);
+            if (spellings != path_reads.items.len) continue;
+            const fix = self.tempdirRewrite(stmt.span, first.span, last_end, binder, path_reads.items);
+            try self.diagnostics.append(self.arena, .{
+                .severity = .warn,
+                .code = "lint.prefer-tempdir-scope",
+                .message = "this temporary directory is used only through its path; a `tempdir` scope binds the path and removes the directory",
+                .label = try std.fmt.allocPrint(self.arena, "`tempdir {s} {{ ... }}` scopes the rest of this block", .{binder}),
+                .span = stmt.span,
+                .fix_edit = fix,
+                .primary_marker = '^',
+            });
+            if (fix != null) {
+                self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "move the rest of the block into a `tempdir` scope -> {s}", .{fix.?.replacement});
+            }
+        }
+    }
+
+    fn tempdirRewrite(self: *Findings, open: Span, first: Span, last_end: u32, binder: []const u8, path_reads: []const Span) ?Edit {
+        const text = self.source.text;
+        var line_start: u32 = open.start;
+        while (line_start > 0 and text[line_start - 1] != '\n') line_start -= 1;
+        const indent = text[line_start..open.start];
+        for (indent) |c| if (c != ' ') return null;
+        var body_start: u32 = first.start;
+        while (body_start > 0 and text[body_start - 1] != '\n') body_start -= 1;
+        if (body_start <= open.start) return null;
+        if (std.mem.indexOfScalar(u8, text[open.start..body_start], '#') != null) return null;
+        var end = last_end;
+        while (end > body_start and (text[end - 1] == '\n' or text[end - 1] == ';')) end -= 1;
+        const body = text[body_start..end];
+        if (std.mem.indexOf(u8, body, "\"\"\"") != null) return null;
+        const TextEdit = struct { span: Span, replacement: []const u8 };
+        var edits: std.ArrayList(TextEdit) = .empty;
+        const header = std.fmt.allocPrint(self.arena, "tempdir {s} {{\n", .{binder}) catch return null;
+        edits.append(self.arena, .{ .span = .{ .start = open.start, .end = body_start }, .replacement = header }) catch return null;
+        var line_at: u32 = body_start;
+        var lines = std.mem.splitScalar(u8, body, '\n');
+        while (lines.next()) |line_text| {
+            if (std.mem.trim(u8, line_text, " \t").len != 0) {
+                if (!std.mem.startsWith(u8, line_text, indent)) return null;
+                for (path_reads) |read_span| if (read_span.start == line_at) return null;
+                edits.append(self.arena, .{ .span = .{ .start = line_at, .end = line_at }, .replacement = "  " }) catch return null;
+            }
+            line_at += @as(u32, @intCast(line_text.len)) + 1;
+        }
+        for (path_reads) |read_span| {
+            edits.append(self.arena, .{ .span = read_span, .replacement = binder }) catch return null;
+        }
+        const closer = std.fmt.allocPrint(self.arena, "\n{s}}}", .{indent}) catch return null;
+        edits.append(self.arena, .{ .span = .{ .start = end, .end = end }, .replacement = closer }) catch return null;
+        std.mem.sort(TextEdit, edits.items, {}, struct {
+            fn less(_: void, a: TextEdit, b: TextEdit) bool {
+                return a.span.start > b.span.start;
+            }
+        }.less);
+        var replacement_bytes: std.ArrayList(u8) = .empty;
+        replacement_bytes.appendSlice(self.arena, text[open.start..last_end]) catch return null;
+        for (edits.items) |edit| {
+            replacement_bytes.replaceRange(self.arena, edit.span.start - open.start, edit.span.end - edit.span.start, edit.replacement) catch return null;
+        }
+        return .{ .span = .{ .start = open.start, .end = last_end }, .replacement = replacement_bytes.items };
     }
 
     fn textPattern(self: *Findings, block: ast.Block) !void {

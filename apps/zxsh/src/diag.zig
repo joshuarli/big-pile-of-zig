@@ -83,8 +83,14 @@ pub fn render(w: *std.Io.Writer, source: Source, d: Diagnostic) std.Io.Writer.Er
     }
     if (d.note) |note| try w.print("note: {s}\n", .{note});
     for (d.additional_notes) |note| try w.print("note: {s}\n", .{note});
-    if (d.help) |help| try w.print("help: {s}\n", .{help});
-    for (d.additional_help) |help| try w.print("help: {s}\n", .{help});
+    if (d.help) |help| {
+        try w.print("help: {s}\n", .{help});
+        if (std.mem.indexOfScalar(u8, help, '\n') != null) try w.writeByte('\n');
+    }
+    for (d.additional_help) |help| {
+        try w.print("help: {s}\n", .{help});
+        if (std.mem.indexOfScalar(u8, help, '\n') != null) try w.writeByte('\n');
+    }
 }
 
 pub fn renderJson(w: *std.Io.Writer, source: Source, d: Diagnostic) std.Io.Writer.Error!void {
