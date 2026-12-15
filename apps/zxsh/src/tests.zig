@@ -4424,6 +4424,23 @@ test "inferred record copy adds a field" {
     try testing.expectEqualStrings("", ran.stderr);
 }
 
+test "inferred addition mixes List and NonEmpty operands" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure f(a, b) { a + b }
+        \\let xs: NonEmpty[Int] = [1]
+        \\let l: List[Int] = [2]
+        \\print ${f(xs, l).len()}
+        \\print ${f(l, xs).len()}
+        \\print ${f(xs, xs).len()}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("2\n2\n2\n", ran.stdout);
+    try testing.expectEqualStrings("", ran.stderr);
+}
+
 test "record spreads preserve runtime fields outside the operand type" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -13467,9 +13484,6 @@ test "inferred applications Rust accepts but zxsh does not model are refused" {
     defer state.deinit();
     const arena = state.allocator();
     for ([_][]const u8{
-        // Addition of a NonEmpty and a List.
-        "pure f(a, b) { a + b }\nlet xs: NonEmpty[Int] = [1]\nprint ${f(xs, [2]).len()}\n",
-        "pure f(a, b) { a + b }\nlet xs: NonEmpty[Int] = [1]\nlet l: List[Int] = [2]\nprint ${f(l, xs).len()}\n",
         // A guarded field whose type differs from the other branch.
         "pure sel(value) { if value != null { value.x } else { 0 } }\nlet v = {x: \"s\"}\nprint ${sel(v)}\n",
         // Returns failing with different nominal families, or a nominal and an ordinary error.

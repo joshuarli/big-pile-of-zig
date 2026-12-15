@@ -27984,18 +27984,11 @@ const Checker = struct {
             try self.unsupported(at, "inferred addition with UInt operands");
             return false;
         }
-        // Rust adds a NonEmpty to a List of the same items; the combined
-        // result type is not modelled, so such applications are refused.
-        if (requirement.kind == .generic_add and left != right and self.facts.table.isList(left) and self.facts.table.isList(right) and
-            self.facts.table.item(left) == self.facts.table.item(right))
-        {
-            try self.unsupported(at, "inferred addition of a List and a NonEmpty");
-            return false;
-        }
         const valid = switch (requirement.kind) {
             .membership, .grounded_membership => unreachable,
             .integer_add => (left == .int or left == .uint) and (right == .int or right == .uint),
-            .generic_add => left == right and (left == .int or left == .float or left == .str or left == .duration or self.facts.table.isList(left)),
+            .generic_add => (left == right and (left == .int or left == .float or left == .str or left == .duration or self.facts.table.isList(left))) or
+                (self.facts.table.isList(left) and self.facts.table.isList(right) and self.facts.table.item(left) == self.facts.table.item(right)),
             .uint_div => ((left == .int or left == .uint) and (right == .int or right == .uint)) or
                 (left == .duration and right == .duration),
             .recursive_add => left == right and (left == .int or left == .float),
