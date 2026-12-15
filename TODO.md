@@ -130,15 +130,6 @@ Next: 329
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-315 · P2 · zxsht check falsely rejects two constructs in as-conversion.xsh that Rust accepts
-
-- **Area:** XSH campaign Z5
-- **Where:** tests/xsh/as-conversion.xsh; zxsh checker
-- **Problem:** The z5-small lane's atomically support lets the checker reach `try { "-4" as UInt }` and `(7 | 8) as lucky` in tests/xsh/as-conversion.xsh, and zxsht check now rejects both; pinned Rust XSH accepts them. Linux Z5 audit at 97fb9ed2 and XSH 065c8f98: xsht check exits 0 on the unchanged file; zxsht check exits 2 and still reports check.type-mismatch on the UInt conversion and check.set-operator on the alias pattern.
-- **Recommendation:** Pair each construct with a check case against the pinned oracle, fix the checker, and confirm the file checks clean.
-- **Fix with:** reference-parity
-- **Effort:** S
-
 ### BPOZ-316 · P2 · Qualify TOML calendar values at the new XSH target
 
 - **Area:** zxsh parity
