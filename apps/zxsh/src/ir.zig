@@ -120,6 +120,7 @@ pub const Op = enum(u16) {
     str_byte_slice,
     bytes_slice,
     bytes_base64,
+    bytes_base32,
     str_starts_with,
     str_replace,
     str_trim,

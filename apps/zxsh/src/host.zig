@@ -40,6 +40,14 @@ pub const Call = enum(u32) {
     fs_makedev,
     fs_dev_major,
     fs_dev_minor,
+    fs_executable_mode,
+    fs_world_writable,
+    fs_sticky,
+    fs_setuid,
+    fs_setgid,
+    fs_owner_executable,
+    fs_group_executable,
+    fs_other_executable,
     fs_data_ranges,
     fs_set_owner,
     fs_gitroot,
@@ -57,6 +65,7 @@ pub const Call = enum(u32) {
     path_parse_bytes,
     path_absolute,
     path_metadata,
+    path_du,
     path_is_file,
     path_executable,
     path_is_symlink,
@@ -93,6 +102,11 @@ pub const Call = enum(u32) {
     bytes_dump,
     str_base64_decode,
     float_sqrt,
+    float_exp,
+    float_ln,
+    float_sin,
+    float_cos,
+    float_tan,
     unix_open_fd,
     unix_close_fd,
     unix_read_fd,
@@ -491,12 +505,14 @@ pub const Call = enum(u32) {
     csv_read,
     csv_write,
     codec_decode,
+    codec_decode_as,
     codec_decode_bytes,
     codec_decode_all,
     codec_decode_all_bytes,
     codec_read_all,
     codec_encode,
     codec_encode_bytes,
+    codec_read_as,
     codec_encode_all,
     codec_encode_all_bytes,
     codec_read,
@@ -662,8 +678,8 @@ pub const Arg = enum {
             .test_context => matchesShape(&test_context_fields, view, ty),
             .socket_address => ty == .any or ty == .bytes or ty == .erased_record or view.isRecord(ty),
             .optional_socket_address => ty == .any or ty == .null or ty == .bytes or ty == .erased_record or view.isRecord(ty) or (view.isOptional(ty) and (view.present(ty) == .bytes or view.present(ty) == .erased_record or view.isRecord(view.present(ty)))),
-            .user_record => matchesShape(&user_record_fields, view, ty),
-            .group_record => matchesShape(&group_record_fields, view, ty),
+            .user_record => carriesShape(&user_record_fields, view, ty),
+            .group_record => carriesShape(&group_record_fields, view, ty),
             .confinement_list => blk: {
                 if (!view.isList(ty)) break :blk false;
                 const item = view.item(ty);
@@ -796,13 +812,19 @@ pub const Signature = struct {
     }
 };
 
+pub fn codecSchemaCall(call: Call) bool {
+    return call == .codec_decode_as or call == .codec_read_as;
+}
+
 const fs: []const ast.Effect = &.{.fs};
 const process: []const ast.Effect = &.{.process};
 const descriptor_io: []const ast.Effect = &.{ .process, .net };
 const net: []const ast.Effect = &.{.net};
 const ssh_io: []const ast.Effect = &.{};
 
-const signatures = std.EnumArray(Call, Signature).init(.{
+const signatures = table: {
+    @setEvalBranchQuota(4000);
+    break :table std.EnumArray(Call, Signature).init(.{
     .fs_lock = .{ .owner = .module, .module = "fs", .name = "lock", .output = .fs_lock, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "shared", .arg = .bool, .optional = true },
@@ -962,6 +984,30 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .fs_dev_minor = .{ .owner = .module, .module = "fs", .name = "dev_minor", .output = .int, .fallible = false, .effects = &.{}, .params = &.{
         .{ .name = "dev", .arg = .int },
     } },
+    .fs_executable_mode = .{ .owner = .module, .module = "fs", .name = "executable", .output = .bool, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "mode", .arg = .int },
+    } },
+    .fs_world_writable = .{ .owner = .module, .module = "fs", .name = "world_writable", .output = .bool, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "mode", .arg = .int },
+    } },
+    .fs_sticky = .{ .owner = .module, .module = "fs", .name = "sticky", .output = .bool, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "mode", .arg = .int },
+    } },
+    .fs_setuid = .{ .owner = .module, .module = "fs", .name = "setuid", .output = .bool, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "mode", .arg = .int },
+    } },
+    .fs_setgid = .{ .owner = .module, .module = "fs", .name = "setgid", .output = .bool, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "mode", .arg = .int },
+    } },
+    .fs_owner_executable = .{ .owner = .module, .module = "fs", .name = "owner_executable", .output = .bool, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "mode", .arg = .int },
+    } },
+    .fs_group_executable = .{ .owner = .module, .module = "fs", .name = "group_executable", .output = .bool, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "mode", .arg = .int },
+    } },
+    .fs_other_executable = .{ .owner = .module, .module = "fs", .name = "other_executable", .output = .bool, .fallible = false, .effects = &.{}, .params = &.{
+        .{ .name = "mode", .arg = .int },
+    } },
     .fs_data_ranges = .{ .owner = .module, .module = "fs", .name = "data_ranges", .output = .data_ranges, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
@@ -1020,6 +1066,7 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "path", .arg = .path },
     } },
     .path_metadata = .{ .owner = .path_method, .module = "Path", .name = "metadata", .output = .metadata, .effects = fs, .params = &.{} },
+    .path_du = .{ .owner = .path_method, .module = "Path", .name = "du", .output = .int, .effects = fs, .params = &.{} },
     .path_is_file = .{ .owner = .path_method, .module = "Path", .name = "is_file", .output = .bool, .effects = fs, .params = &.{} },
     .path_executable = .{ .owner = .path_method, .module = "Path", .name = "executable", .output = .bool, .effects = fs, .params = &.{} },
     .path_is_symlink = .{ .owner = .path_method, .module = "Path", .name = "is_symlink", .output = .bool, .effects = fs, .params = &.{} },
@@ -1076,6 +1123,11 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "format", .arg = .str, .optional = true },
     } },
     .float_sqrt = .{ .owner = .float_method, .module = "Float", .name = "sqrt", .output = .float, .fallible = false, .effects = &.{}, .params = &.{} },
+    .float_exp = .{ .owner = .float_method, .module = "Float", .name = "exp", .output = .float, .fallible = false, .effects = &.{}, .params = &.{} },
+    .float_ln = .{ .owner = .float_method, .module = "Float", .name = "ln", .output = .float, .fallible = false, .effects = &.{}, .params = &.{} },
+    .float_sin = .{ .owner = .float_method, .module = "Float", .name = "sin", .output = .float, .fallible = false, .effects = &.{}, .params = &.{} },
+    .float_cos = .{ .owner = .float_method, .module = "Float", .name = "cos", .output = .float, .fallible = false, .effects = &.{}, .params = &.{} },
+    .float_tan = .{ .owner = .float_method, .module = "Float", .name = "tan", .output = .float, .fallible = false, .effects = &.{}, .params = &.{} },
     .unix_open_fd = .{ .owner = .module, .module = "unix", .name = "open_fd", .output = .int, .effects = process, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "write", .arg = .bool, .optional = true },
@@ -2166,6 +2218,8 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "overwrite", .arg = .bool, .optional = true, .labeled = true },
     } },
     .codec_decode = .{ .owner = .module, .module = "codec", .name = "decode", .output = .any, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "text", .arg = .str } } },
+    .codec_decode_as = .{ .owner = .module, .module = "codec", .name = "decode_as", .output = .any, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "text", .arg = .str } } },
+    .codec_read_as = .{ .owner = .module, .module = "codec", .name = "read_as", .output = .any, .failure = .codec, .effects = fs, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "path", .arg = .path } } },
     .codec_decode_bytes = .{ .owner = .module, .module = "codec", .name = "decode_bytes", .output = .any, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "bytes", .arg = .bytes } } },
     .codec_encode = .{ .owner = .module, .module = "codec", .name = "encode", .output = .str, .failure = .codec, .effects = &.{}, .params = &.{
         .{ .name = "format", .arg = .str },
@@ -2186,7 +2240,8 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .codec_decode_all_bytes = .{ .owner = .module, .module = "codec", .name = "decode_all_bytes", .output = .codec_sequence, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "bytes", .arg = .bytes } } },
     .codec_read_all = .{ .owner = .module, .module = "codec", .name = "read_all", .output = .codec_sequence, .effects = fs, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "path", .arg = .path } } },
     .codec_formats = .{ .owner = .module, .module = "codec", .name = "formats", .output = .codec_formats, .fallible = false, .effects = &.{}, .params = &.{} },
-});
+    });
+};
 
 /// The path overload of a `hash` digest function, which shares its name
 /// with the in-memory one.
@@ -3279,6 +3334,27 @@ fn matchesCopyFile(view: anytype, ty: types.Type) bool {
     return true;
 }
 
+/// A wider record argument (`auth.PasswdEntry` for a `UserRecord`) carries
+/// every shape field by name; the host reads fields by name.
+fn carriesShape(fields: []const ShapeField, view: anytype, ty: types.Type) bool {
+    const record = view.desc(ty);
+    if (record != .record) return false;
+    if (record.record.len == fields.len) return matchesShape(fields, view, ty);
+    for (fields) |field| {
+        if (field.shape != null) return false;
+        const entry = for (record.record) |entry| {
+            if (std.mem.eql(u8, entry.name, field.name)) break entry;
+        } else return false;
+        const matches = switch (field.wrap) {
+            .plain => entry.ty == field.item,
+            .optional => view.isOptional(entry.ty) and view.present(entry.ty) == field.item,
+            .list => view.desc(entry.ty) == .list and view.desc(entry.ty).list == field.item,
+        };
+        if (!matches) return false;
+    }
+    return true;
+}
+
 fn matchesShape(fields: []const ShapeField, view: anytype, ty: types.Type) bool {
     const record = view.desc(ty);
     if (record != .record or record.record.len != fields.len) return false;
@@ -3391,6 +3467,11 @@ const linux_records = [_]struct { name: []const u8, fields: []const ShapeField }
 };
 
 pub fn standardRecord(name: []const u8, table: *types.Table, arena: std.mem.Allocator) error{OutOfMemory}!?types.Type {
+    const unix_shape: ?[]const ShapeField = if (std.mem.eql(u8, name, "UnixId")) &unix_id_fields else if (std.mem.eql(u8, name, "UnixGroupId")) &unix_group_id_fields else null;
+    if (unix_shape) |fields| {
+        const record = try shapeType(fields, table, arena);
+        return record;
+    }
     if (std.mem.eql(u8, name, "UnixPty")) {
         const record = try shapeType(&unix_pty_fields, table, arena);
         return record;

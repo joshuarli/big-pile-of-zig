@@ -1174,6 +1174,8 @@ fn ViewFor(comptime Descriptor: type) type {
         if (to == .erased_record and self.isRecord(from)) return true;
         if (self.isRecord(from) and self.isRecord(self.present(to)) and self.nominal(from) == null and self.containsNullField(from, 0))
             return self.nullFieldsFit(from, self.present(to));
+        if (self.isRecord(from) and self.isRecord(self.present(to)) and self.nominal(self.present(to)) == null and self.widerRecord(from, self.present(to)))
+            return true;
         if (to == .any) return !self.containsTypedError(from);
         if (self.isUnion(to)) return self.within(from, to);
         const optional_item = switch (self.desc(to)) {
@@ -1198,6 +1200,19 @@ fn ViewFor(comptime Descriptor: type) type {
         const source = self.desc(from).record;
         const target = self.desc(to).record;
         if (source.len != target.len) return false;
+        for (target) |field_value| {
+            const index = self.field(from, field_value.name) orelse return false;
+            if (!self.assignable(source[index].ty, field_value.ty)) return false;
+        }
+        return true;
+    }
+
+    /// A structural record type accepts a record with more fields; the value
+    /// keeps them, and fields are read by name.
+    fn widerRecord(self: Self, from: Type, to: Type) bool {
+        const source = self.desc(from).record;
+        const target = self.desc(to).record;
+        if (source.len <= target.len) return false;
         for (target) |field_value| {
             const index = self.field(from, field_value.name) orelse return false;
             if (!self.assignable(source[index].ty, field_value.ty)) return false;
