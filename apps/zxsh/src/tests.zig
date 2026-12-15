@@ -6226,6 +6226,10 @@ test "scalar comprehension retains its collection contract" {
             try testing.expectEqualStrings("compact.indexed-build", result.diagnostics[0].code);
         },
     }
+    const in_proc = "proc f() -> Int {\n  let values = collect { yield 1 }\n  values.len() + (values.get(0) ?? 0)\n}\nprint ${f()}\n";
+    const proc_ran = try runCounted(state.allocator(), in_proc, &.{});
+    try testing.expectEqual(@as(u8, 0), proc_ran.status);
+    try testing.expectEqualStrings("2\n", proc_ran.stdout);
 }
 
 fn expectDiagnostic(arena: std.mem.Allocator, source: []const u8, code: []const u8) !void {

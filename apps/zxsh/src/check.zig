@@ -17598,7 +17598,7 @@ const Checker = struct {
             const is_empty = std.mem.eql(u8, m.name, "is_empty");
             if ((is_empty or std.mem.eql(u8, m.name, "len")) and m.args.len == 0 and !propagated) {
                 self.producer_contracts_required = self.producer_contracts_required or direct_producer;
-                self.collection_method_without_contract = self.collection_method_without_contract or self.missingCollectionContract(m.receiver);
+                self.collection_method_without_contract = self.collection_method_without_contract or (!direct_producer and self.ctx.func == null and self.missingCollectionContract(m.receiver));
                 self.facts.builtins[e.id] = if (is_empty) .list_is_empty else .list_len;
                 return if (is_empty) .bool else .int;
             }
@@ -17606,7 +17606,7 @@ const Checker = struct {
                 try self.checkLookupOutput(e.span, self.itemOf(receiver), expected, propagated);
                 try self.mismatch(m.args[0].span, .int, try self.checkExpr(m.args[0]));
                 self.producer_contracts_required = self.producer_contracts_required or direct_producer;
-                self.collection_method_without_contract = self.collection_method_without_contract or self.missingCollectionContract(m.receiver);
+                self.collection_method_without_contract = self.collection_method_without_contract or (!direct_producer and self.ctx.func == null and self.missingCollectionContract(m.receiver));
                 self.facts.builtins[e.id] = .list_get;
                 return if (propagated) self.itemOf(receiver) else self.facts.table.result(self.arena, self.itemOf(receiver));
             }
