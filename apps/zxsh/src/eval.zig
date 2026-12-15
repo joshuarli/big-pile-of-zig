@@ -8896,7 +8896,7 @@ const Machine = struct {
         return self.successValue(.unit);
     }
 
-    fn linuxIpc(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+    fn linuxIpc(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
         if (comptime builtin.os.tag != .linux) return self.linuxUnavailable(call, "Linux IPC observation requires Linux", "unsupported-platform", span);
         const kind = switch (call) {
             .linux_posix_semaphore_value => "linux-posix-semaphore-value",
@@ -8957,7 +8957,7 @@ const Machine = struct {
         return self.successValue(.{ .int = value });
     }
 
-    fn linuxFileAttributes(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) Error!Slot {
+    fn linuxFileAttributes(self: *Machine, scratch: std.mem.Allocator, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed})!Slot {
         if (comptime builtin.os.tag != .linux) return self.linuxUnavailable(call, "real linux.* primitives are only available on Linux", "linux-unsupported", span);
         const kind, const range_message, const request_type: u8 = switch (call) {
             .linux_file_attrs, .linux_set_file_attrs => .{ "linux-file-attrs", "flags must be between 0 and 4294967295", 'f' },
