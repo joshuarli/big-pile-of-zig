@@ -946,7 +946,7 @@ fn lintOptions(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
             if (!std.mem.eql(u8, rule, "check.bool-statement") and !std.mem.eql(u8, rule, "check.ignored-result") and
                 !std.mem.eql(u8, rule, "check.redundant-parens") and !std.mem.eql(u8, rule, "lint.prefer-const") and
                 !std.mem.eql(u8, rule, "lint.needless-annotation") and !std.mem.eql(u8, rule, "lint.redundant-command-interpolation") and
-                !std.mem.eql(u8, rule, "lint.prefer-as-conversion")) break :scoped;
+                !std.mem.eql(u8, rule, "lint.prefer-as-conversion") and !std.mem.eql(u8, rule, "lint.prefer-implicit-message")) break :scoped;
         }
         const status = try lintCheckerFixes(arena, io, env, err, paths.items, only.items, fix);
         return status;
@@ -1054,19 +1054,13 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
                     status = @max(status, 1);
                 }
             }
-            if (checked_rules) {
+            if (checked_rules and !fix) {
                 const source = preparation.prepared.program.source;
                 const findings = try discovery.filterLintFindings(source, try xsht_lint.Findings.collect(arena, source, &analysis, false));
                 for (findings) |finding| {
                     for (only) |rule| {
                         if (std.mem.eql(u8, rule, finding.code)) break;
                     } else continue;
-                    if (fix) if (finding.fix_edit) |edit| {
-                        for (edits.items) |other| {
-                            if (edit.span.start < other.span.end and other.span.start < edit.span.end) break;
-                        } else try edits.append(arena, edit);
-                        continue;
-                    };
                     try zxsh.diag.render(err, source, finding);
                     status = @max(status, 1);
                 }
@@ -1097,22 +1091,23 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
             }
         }
         lint_time += elapsedNanos(io, lint_started);
-        if (edits.items.len != 0) {
+        if (edits.items.len != 0 or (fix and checked_rules and preparation.prepared == .program)) {
             const fix_started = std.Io.Clock.Timestamp.now(io, .awake);
-            const rewritten = (try handler_tools.applyEdits(arena, original, edits.items)) orelse
+            const rewritten = (if (edits.items.len == 0) original else try handler_tools.applyEdits(arena, original, edits.items)) orelse
                 return refuse(io, env, err, "overlapping checker fixes are not supported by zxsh yet");
-            const cleaned = if (prefer_conversion and preparation.prepared == .program)
+            var cleaned = if (prefer_conversion and preparation.prepared == .program)
                 (try cleanupConversionFixes(arena, io, env, err, path, rewritten)) orelse {
                     status = @max(status, 2);
                     continue;
                 }
             else rewritten;
             if (checked_rules and preparation.prepared == .program) {
-                const checked = try zxsh.prepareScript(arena, io, env, path, cleaned, .check);
-                if (checked != .prepared or checked.prepared != .program) {
+                const result = (try convergeSelectedLints(arena, io, env, err, path, cleaned, only, &discovery)) orelse {
                     status = @max(status, 2);
                     continue;
-                }
+                };
+                cleaned = result.text;
+                status = @max(status, result.status);
             }
             const installed = try handler_tools.install(arena, io, .cwd(), err, path, original, cleaned);
             status = @max(status, @intFromEnum(installed.status));
@@ -1131,6 +1126,38 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
     if (fix) try err.print(", fix {d:.2}s", .{inSeconds(fix_time)});
     try err.writeAll(")\n");
     return status;
+}
+
+fn convergeSelectedLints(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, text: []const u8, only: []const []const u8, discovery: *Discovery) !?struct { text: []const u8, status: u8 } {
+    var candidate = text;
+    var seen: std.StringHashMapUnmanaged(void) = .empty;
+    for (0..64) |_| {
+        if ((try seen.getOrPut(arena, candidate)).found_existing) return null;
+        var analysis: zxsh.Analysis = undefined;
+        const checked = try zxsh.prepareScriptAnalyzed(arena, io, env, path, candidate, .check, &analysis);
+        if (checked != .prepared or checked.prepared != .program) return null;
+        const source = checked.prepared.program.source;
+        const findings = try discovery.filterLintFindings(source, try xsht_lint.Findings.collect(arena, source, &analysis, false));
+        var edits: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
+        var retained: std.ArrayList(zxsh.diag.Diagnostic) = .empty;
+        for (findings) |finding| {
+            for (only) |rule| {
+                if (std.mem.eql(u8, rule, finding.code)) break;
+            } else continue;
+            if (finding.fix_edit) |edit| {
+                if (edit.span.end > source.files[0].end) continue;
+                for (edits.items) |other| {
+                    if (edit.span.start < other.span.end and other.span.start < edit.span.end) break;
+                } else try edits.append(arena, edit);
+            } else try retained.append(arena, finding);
+        }
+        if (edits.items.len == 0) {
+            for (retained.items) |finding| try zxsh.diag.render(err, source, finding);
+            return .{ .text = candidate, .status = if (retained.items.len == 0) 0 else 1 };
+        }
+        candidate = (try handler_tools.applyEdits(arena, candidate, edits.items)) orelse return null;
+    }
+    return null;
 }
 
 fn cleanupConversionFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, text: []const u8) !?[]const u8 {
