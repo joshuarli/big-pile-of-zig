@@ -169,6 +169,13 @@ pub const Discovery = struct {
                         if (matchesExcludes(rule.fields.get("exclude"), local)) continue;
                     }
                 }
+                if (std.mem.eql(u8, finding.code, "lint.dead-code") or std.mem.eql(u8, finding.code, "lint.unused-callable") or std.mem.eql(u8, finding.code, "lint.unused-export")) {
+                    if (found.doc.section("dead-code")) |rule| {
+                        if (relativeTo(found.dir, absolute)) |local| {
+                            if (matchesExcludes(rule.fields.get("exclude"), local)) continue;
+                        }
+                    }
+                }
             }
             findings[kept] = finding;
             kept += 1;

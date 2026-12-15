@@ -1036,6 +1036,7 @@ pub const Facts = struct {
     /// initializer has run reports.
     global_names: std.ArrayList([]const u8) = .empty,
     constants: std.ArrayList(ConstValue) = .empty,
+    const_index: std.AutoHashMapUnmanaged(*const ast.Stmt, u32) = .empty,
     main: ?Main = null,
     entry_locals: std.ArrayList(Type) = .empty,
     /// The final top-level statement is an `Int` that becomes the exit status.
@@ -1239,7 +1240,7 @@ const no_call = std.math.maxInt(u32);
 
 /// Checks the program's modules, visiting them in `order` (imports first,
 /// the entry last). `expr_count` is the size of their shared id space.
-pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List, purpose: enum { run, check, lint_dead_code, module }) error{ OutOfMemory, VerificationFailed }!Facts {
+pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List, purpose: enum { run, check, lint, lint_dead_code, module }) error{ OutOfMemory, VerificationFailed }!Facts {
     const program: struct { expr_count: u32 } = .{ .expr_count = expr_count };
     var c: Checker = .{
         .arena = arena,
@@ -1248,7 +1249,7 @@ pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, 
         .dead_code = if (purpose == .module) null else .empty,
         .module_load = purpose == .module,
         .check_entry_docs = purpose == .check,
-        .warn_unreachable_arms = purpose == .check,
+        .warn_unreachable_arms = purpose == .check or purpose == .lint,
         .facts = .{
             .types = try arena.alloc(Type, program.expr_count),
             .table = try .init(arena),
@@ -1297,6 +1298,7 @@ pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, 
         c.facts.dead_code = dead_spans;
     }
     c.facts.top_level_expressions = c.entry_operands.items;
+    c.facts.const_index = c.const_index;
     return c.facts;
 }
 

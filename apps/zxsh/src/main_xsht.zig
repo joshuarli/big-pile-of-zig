@@ -994,7 +994,7 @@ fn lintFixFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.En
         }
         const text = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes)) catch continue;
         var analysis: zxsh.Analysis = undefined;
-        const preparation = zxsh.prepareScriptAnalyzed(arena, io, env, path, text, .check, &analysis) catch continue;
+        const preparation = zxsh.prepareScriptAnalyzed(arena, io, env, path, text, .lint, &analysis) catch continue;
         if (preparation != .prepared or preparation.prepared != .program) continue;
         const source = preparation.prepared.program.source;
         const infer_returns = discovery.inferPureReturns(path) catch false;
@@ -1053,7 +1053,7 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
         };
         const check_started = std.Io.Clock.Timestamp.now(io, .awake);
         var analysis: zxsh.Analysis = undefined;
-        const preparation = try zxsh.prepareScriptAnalyzed(arena, io, env, path, original, .check, if (checked_rules or prefer_conversion) &analysis else null);
+        const preparation = try zxsh.prepareScriptAnalyzed(arena, io, env, path, original, .lint, if (checked_rules or prefer_conversion) &analysis else null);
         check_time += elapsedNanos(io, check_started);
         switch (preparation) {
             .project_error => |message| {
@@ -1186,7 +1186,7 @@ fn convergeSelectedLints(arena: std.mem.Allocator, io: std.Io, env: *const std.p
     for (0..64) |_| {
         if ((try seen.getOrPut(arena, candidate)).found_existing) return null;
         var analysis: zxsh.Analysis = undefined;
-        const checked = try zxsh.prepareScriptAnalyzed(arena, io, env, path, candidate, .check, &analysis);
+        const checked = try zxsh.prepareScriptAnalyzed(arena, io, env, path, candidate, .lint, &analysis);
         if (checked != .prepared) return null;
         var source: zxsh.Source = undefined;
         var resolved: *const zxsh.Analysis = &analysis;
@@ -1241,7 +1241,7 @@ fn convergeSelectedLints(arena: std.mem.Allocator, io: std.Io, env: *const std.p
 fn cleanupConversionFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, text: []const u8) !?[]const u8 {
     var candidate = text;
     while (true) {
-        const preparation = try zxsh.prepareScript(arena, io, env, path, candidate, .check);
+        const preparation = try zxsh.prepareScript(arena, io, env, path, candidate, .lint);
         switch (preparation) {
             .project_error => |message| {
                 try err.print("xsht: {s}\n", .{message});
@@ -1467,7 +1467,11 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
     var annotation_edits: std.ArrayList(FormatEdit) = .empty;
     var printed: std.StringHashMapUnmanaged(void) = .empty;
     var summaries: std.StringArrayHashMapUnmanaged(SummaryEntry) = .empty;
-    const purpose: zxsh.Purpose = if (tool == .lint_dead_code) .lint_dead_code else .check;
+    const purpose: zxsh.Purpose = switch (tool) {
+        .lint_dead_code => .lint_dead_code,
+        .lint => .lint,
+        .check => .check,
+    };
     for (entry_files) |path| {
         const load_started = std.Io.Clock.Timestamp.now(io, .awake);
         const read = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes));

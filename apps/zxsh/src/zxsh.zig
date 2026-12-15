@@ -80,7 +80,7 @@ pub const ScriptPreparation = union(enum) {
 
 /// What a prepared program is for. A test file may only declare at its top
 /// level, as XSH's test runner requires.
-pub const Purpose = enum { run, check, lint_dead_code, tests, module };
+pub const Purpose = enum { run, check, lint, lint_dead_code, tests, module };
 
 /// Parses, checks, lowers and verifies `text` alone: a `use` of anything but
 /// a standard module is unresolved. A verification failure is an internal
@@ -229,12 +229,13 @@ fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, purpos
     }
     var facts = try check.check(arena, source, modules, loaded.order, loaded.expr_count, &diags, switch (purpose) {
         .lint_dead_code => .lint_dead_code,
+        .lint => .lint,
         .module => .module,
         .run, .tests => .run,
         .check => .check,
     });
     if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered(), .analysis = .{ .entry = modules[0].program, .facts = facts } } };
-    if (purpose != .check and purpose != .lint_dead_code and facts.reveals.count() != 0) {
+    if (purpose != .check and purpose != .lint and purpose != .lint_dead_code and facts.reveals.count() != 0) {
         const reveal = facts.reveals.values()[0];
         const message = "`reveal_type` is available only through `xsht check`";
         try diags.add(.{ .code = "check.reveal-type", .message = message, .span = reveal.call_span, .label = message });

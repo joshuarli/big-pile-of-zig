@@ -196,7 +196,7 @@ fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
             var single = [_]diag.SourceEdit{edit};
             const candidate = (try applyEdits(arena, text, &single)) orelse continue;
             var after: zxsh.Analysis = undefined;
-            const checked = try zxsh.prepareScriptAnalyzed(arena, io, env, path, candidate, .check, &after);
+            const checked = try zxsh.prepareScriptAnalyzed(arena, io, env, path, candidate, .lint, &after);
             if (checked != .prepared or checked.prepared != .program or !try preservesTypes(arena, analysis, &after)) continue;
         }
         for (edits.items) |other| {
@@ -285,7 +285,7 @@ fn prepare(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
 }
 
 fn prepareAnalyzed(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, text: []const u8, analysis: ?*zxsh.Analysis) !?zxsh.Prepared {
-    return switch (try zxsh.prepareScriptAnalyzed(arena, io, env, path, text, .check, analysis)) {
+    return switch (try zxsh.prepareScriptAnalyzed(arena, io, env, path, text, .lint, analysis)) {
         .prepared => |prepared| prepared,
         .project_error => |message| {
             try err.print("xsht: {s}\n", .{message});

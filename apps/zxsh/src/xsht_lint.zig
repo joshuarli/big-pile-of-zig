@@ -24,6 +24,8 @@ pub const Findings = struct {
     locals_read: []const bool = &.{},
     pending_locals: std.ArrayList(*const ast.Stmt) = .empty,
     sentinels: std.ArrayList(struct { name: []const u8, span: Span, lhs: []const u8, function: ?u32 }) = .empty,
+    used_type_names: std.StringHashMapUnmanaged(void) = .empty,
+    type_decls: std.ArrayList(struct { name: []const u8, span: Span }) = .empty,
     names: std.ArrayList([]const u8) = .empty,
     scope_starts: std.ArrayList(usize) = .empty,
 
@@ -90,6 +92,25 @@ pub const Findings = struct {
         if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.preferConst(stmt);
         try self.visit(analysis.entry.stmts);
         if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.implicitMessageDeclaration(stmt);
+        if (!prefer_conversion) {
+            var reads: std.AutoHashMapUnmanaged(u32, void) = .empty;
+            for (analysis.facts.refs) |ref| if (ref == .constant) try reads.put(arena, ref.constant, {});
+            for (analysis.entry.stmts) |stmt| {
+                if (stmt.kind != .let) continue;
+                const binding = stmt.kind.let;
+                if (!binding.constant or binding.exported) continue;
+                const name = binding.name orelse continue;
+                if (std.mem.startsWith(u8, name, "_")) continue;
+                const index = analysis.facts.const_index.get(stmt) orelse continue;
+                if (reads.contains(index)) continue;
+                try self.add("lint.unused-const", try std.fmt.allocPrint(arena, "unused constant `{s}`", .{name}), "constant is declared but never read", stmt.span, null);
+            }
+            for (self.type_decls.items) |decl| {
+                if (self.used_type_names.contains(decl.name)) continue;
+                try self.add("lint.unused-type", try std.fmt.allocPrint(arena, "unused type declaration `{s}`", .{decl.name}), "type is declared but never referenced", decl.span, null);
+                self.diagnostics.items[self.diagnostics.items.len - 1].help = "remove unused type declaration (apply manually)";
+            }
+        }
         return self.diagnostics.items;
     }
 
@@ -210,6 +231,10 @@ pub const Findings = struct {
                 try self.visit(m.success);
                 try self.visit(m.failure);
                 return;
+            }
+        } else if (T == *ast.TypeExpr or T == *const ast.TypeExpr) {
+            if (!self.prefer_conversion and value.module == null and value.name.len != 0) {
+                try self.used_type_names.put(self.arena, value.name, {});
             }
         } else if (T == ast.Block) {
             block_mark = self.names.items.len;
@@ -661,6 +686,7 @@ pub const Findings = struct {
                 try self.add("lint.lexical-block", "use a lexical block for an unconditional scope", "retain the block's binding and cleanup scope", stmt.span, .{ .span = head, .replacement = "" });
                 self.diagnostics.items[self.diagnostics.items.len - 1].help = "use a lexical block";
             },
+            .type_decl => |decl| if (!self.prefer_conversion) try self.type_decls.append(self.arena, .{ .name = decl.name, .span = stmt.span }),
             .result_match => |m| {
                 if (m.error_binding != null or m.error_pattern != null or std.mem.eql(u8, m.success_name, "_")) return;
                 const pattern = m.success_pattern_span orelse return;
