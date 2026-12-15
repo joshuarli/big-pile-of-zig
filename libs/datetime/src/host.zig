@@ -144,7 +144,8 @@ pub fn formatWidthMessage(alloc: std.mem.Allocator, fmt: []const u8) std.mem.All
             const value = std.fmt.parseInt(usize, width, 10) catch return null;
             if (value > format_limit) {
                 const specifier = if (index < fmt.len) fmt[index..@min(index + codepointLength(fmt[index..]), fmt.len)] else "?";
-                return try std.fmt.allocPrint(alloc, "format modifier width '{s}' is too large for specifier '%{s}'", .{ width, specifier });
+                const message = try std.fmt.allocPrint(alloc, "format modifier width '{s}' is too large for specifier '%{s}'", .{ width, specifier });
+                return message;
             }
         }
         while (index < fmt.len and fmt[index] == ':') index += 1;

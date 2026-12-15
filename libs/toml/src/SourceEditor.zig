@@ -8,7 +8,7 @@ const Value = @import("value.zig").Value;
 
 const Editor = @This();
 const Allocator = std.mem.Allocator;
-const Error = Allocator.Error || error{ SyntaxError, CannotRepresent, WriteFailed };
+pub const Error = Allocator.Error || error{ SyntaxError, CannotRepresent, WriteFailed };
 const Path = []const []const u8;
 
 source: []const u8,

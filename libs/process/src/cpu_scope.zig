@@ -95,6 +95,7 @@ pub const CpuScope = struct {
     }
 
     pub fn deinit(self: *CpuScope) void {
+        defer self.* = undefined;
         const path = self.path orelse return;
         if (self.directory >= 0) {
             if (self.fixture) {
@@ -106,7 +107,6 @@ pub const CpuScope = struct {
         // A live descendant can keep a real scope populated and still capped.
         _ = c.rmdir(path);
         self.allocator.free(path);
-        self.path = null;
     }
 };
 
