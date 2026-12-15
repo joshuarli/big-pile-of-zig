@@ -95,22 +95,22 @@ fn decodeUnpadded(comptime bit: usize, table: [256]u8, input: []const u8, output
 }
 
 fn decodePadded(comptime bit: usize, table: [256]u8, input: []const u8, output: *std.ArrayList(u8), allocator: std.mem.Allocator) std.mem.Allocator.Error!Result {
-    var inpos: usize = 0;
-    while (inpos < input.len) {
-        switch (decodeBase(bit, table, input[inpos..], output)) {
+    var input_position: usize = 0;
+    while (input_position < input.len) {
+        switch (decodeBase(bit, table, input[input_position..], output)) {
             .ok => break,
-            .partial => |partial| inpos += partial.read,
+            .partial => |partial| input_position += partial.read,
         }
-        const quantum = input[inpos..][0..dec(bit)];
-        const inlen = switch (checkPadding(bit, table, quantum)) {
+        const quantum = input[input_position..][0..symbolsPerQuantum(bit)];
+        const data_len = switch (checkPadding(bit, table, quantum)) {
             .ok => |len| len,
-            .failure => |position| return .{ .failure = .{ .kind = .padding, .position = inpos + position } },
+            .failure => |position| return .{ .failure = .{ .kind = .padding, .position = input_position + position } },
         };
-        switch (decodeBase(bit, table, input[inpos..][0..inlen], output)) {
+        switch (decodeBase(bit, table, input[input_position..][0..data_len], output)) {
             .ok => {},
-            .partial => |partial| return .{ .failure = .{ .kind = partial.failure.kind, .position = inpos + partial.failure.position } },
+            .partial => |partial| return .{ .failure = .{ .kind = partial.failure.kind, .position = input_position + partial.failure.position } },
         }
-        inpos += dec(bit);
+        input_position += symbolsPerQuantum(bit);
     }
     return .{ .ok = try output.toOwnedSlice(allocator) };
 }
@@ -126,15 +126,15 @@ fn decodeBase(comptime bit: usize, table: [256]u8, input: []const u8, output: *s
 }
 
 fn makePartial(comptime bit: usize, position: usize, kind: FailureKind) Partial {
-    const quantum = position / dec(bit);
+    const quantum = position / symbolsPerQuantum(bit);
     return .{
-        .read = quantum * dec(bit),
+        .read = quantum * symbolsPerQuantum(bit),
         .failure = .{ .kind = kind, .position = position },
     };
 }
 
 fn decodeMut(comptime bit: usize, table: [256]u8, input: []const u8, output: *std.ArrayList(u8)) ?usize {
-    const width = dec(bit);
+    const width = symbolsPerQuantum(bit);
     const full = input.len / width;
     for (0..full) |index| {
         if (decodeBlock(bit, table, input[index * width ..][0..width], output)) |position| return index * width + position;
@@ -148,11 +148,11 @@ fn decodeBlock(comptime bit: usize, table: [256]u8, input: []const u8, output: *
     for (input, 0..) |byte, index| {
         const value = table[byte];
         if (value >= @as(u8, 1) << @intCast(bit)) return index;
-        block |= @as(u64, value) << @intCast(bit * (dec(bit) - 1 - index));
+        block |= @as(u64, value) << @intCast(bit * (symbolsPerQuantum(bit) - 1 - index));
     }
     const size = bit * input.len / 8;
     for (0..size) |index| {
-        output.appendAssumeCapacity(@intCast((block >> @intCast(8 * (enc(bit) - 1 - index))) & 0xff));
+        output.appendAssumeCapacity(@intCast((block >> @intCast(8 * (bytesPerQuantum(bit) - 1 - index))) & 0xff));
     }
     return null;
 }
@@ -173,9 +173,9 @@ fn checkPadding(comptime bit: usize, table: [256]u8, input: []const u8) Padding 
 }
 
 fn paddedLength(comptime bit: usize, len: usize) Length {
-    const valid = len / dec(bit) * dec(bit);
+    const valid = len / symbolsPerQuantum(bit) * symbolsPerQuantum(bit);
     if (valid != len) return .{ .failure = valid };
-    return .{ .ok = len / dec(bit) * enc(bit) };
+    return .{ .ok = len / symbolsPerQuantum(bit) * bytesPerQuantum(bit) };
 }
 
 fn unpaddedLength(comptime bit: usize, len: usize) Length {
@@ -185,7 +185,7 @@ fn unpaddedLength(comptime bit: usize, len: usize) Length {
     return .{ .ok = len / 8 * bit + bit * (len % 8) / 8 };
 }
 
-fn enc(comptime bit: usize) usize {
+fn bytesPerQuantum(comptime bit: usize) usize {
     return switch (bit) {
         5 => 5,
         6 => 3,
@@ -193,8 +193,8 @@ fn enc(comptime bit: usize) usize {
     };
 }
 
-fn dec(comptime bit: usize) usize {
-    return enc(bit) * 8 / bit;
+fn symbolsPerQuantum(comptime bit: usize) usize {
+    return bytesPerQuantum(bit) * 8 / bit;
 }
 
 fn asciiWhitespace(byte: u8) bool {
@@ -222,6 +222,21 @@ test "base32 decoding filters whitespace and folds lowercase" {
     try expectFailure(allocator, .base32, "!!!!", .{ .kind = .symbol, .position = 0 });
     try expectFailure(allocator, .base32, "M=======", .{ .kind = .padding, .position = 1 });
     try expectFailure(allocator, .base32, "MB", .{ .kind = .trailing, .position = 1 });
+}
+
+test "decode releases partial allocations" {
+    for (0..6) |index| {
+        var failing: std.testing.FailingAllocator = .init(std.testing.allocator, .{ .fail_index = index });
+        const gpa = failing.allocator();
+        const decoded = decode(gpa, .base64, "aGVsbA==byB3b3JsZA==") catch |err| {
+            try std.testing.expectEqual(error.OutOfMemory, err);
+            continue;
+        };
+        switch (decoded) {
+            .ok => |bytes| gpa.free(bytes),
+            .failure => return error.TestUnexpectedResult,
+        }
+    }
 }
 
 fn expectDecode(allocator: std.mem.Allocator, encoding: Encoding, input: []const u8, expected: []const u8) !void {
