@@ -1,0 +1,10 @@
+let b = b"hello world, this is a longer line\n\x00\x01\xff"
+print (b.dump())
+print (b.dump(format: "canonical"))
+print (b.dump(format: "hex-u8"))
+print (b.dump(format: "octal-u8"))
+print (b"".dump())
+print (b"".dump(format: "hex-u8"))
+print (b"".dump(format: "octal-u8"))
+print (b"0123456789abcdef".dump())
+print (f"line: {b"a\tb".dump()}")

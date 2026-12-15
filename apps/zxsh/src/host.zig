@@ -128,6 +128,7 @@ pub const Call = enum(u32) {
     bytes_lower,
     bytes_zero,
     bytes_base32,
+    bytes_dump,
     bytes_unpack_float,
     float_abs,
     float_floor,
@@ -813,7 +814,9 @@ const descriptor_io: []const ast.Effect = &.{ .process, .net };
 const net: []const ast.Effect = &.{.net};
 const ssh_io: []const ast.Effect = &.{};
 
-const signatures = std.EnumArray(Call, Signature).init(.{
+const signatures = blk: {
+    @setEvalBranchQuota(10_000);
+    break :blk std.EnumArray(Call, Signature).init(.{
     .fs_lock = .{ .owner = .module, .module = "fs", .name = "lock", .output = .fs_lock, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "shared", .arg = .bool, .optional = true },
@@ -1612,6 +1615,7 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     } },
     .bytes_lower = .{ .owner = .bytes_method, .module = "Bytes", .name = "lower", .output = .bytes, .fallible = false, .effects = &.{}, .params = &.{} },
     .bytes_base32 = .{ .owner = .bytes_method, .module = "Bytes", .name = "base32", .output = .str, .fallible = false, .effects = &.{}, .params = &.{} },
+    .bytes_dump = .{ .owner = .bytes_method, .module = "Bytes", .name = "dump", .output = .str, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "format", .arg = .str, .optional = true }} },
     .bytes_split = .{ .owner = .bytes_method, .module = "Bytes", .name = "split", .output = .bytes_list, .fallible = false, .effects = &.{}, .params = &.{
         .{ .name = "separator", .arg = .bytes },
     } },
@@ -2203,6 +2207,7 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     .codec_read_all = .{ .owner = .module, .module = "codec", .name = "read_all", .output = .codec_sequence, .effects = fs, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "path", .arg = .path } } },
     .codec_formats = .{ .owner = .module, .module = "codec", .name = "formats", .output = .codec_formats, .fallible = false, .effects = &.{}, .params = &.{} },
 });
+};
 
 /// The path overload of a `hash` digest function, which shares its name
 /// with the in-memory one.

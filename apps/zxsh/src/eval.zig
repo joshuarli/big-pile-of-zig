@@ -45,6 +45,7 @@ const host_cpu = @import("host_cpu.zig");
 const linux_net_constants = @import("linux_net_constants.zig");
 const host_scalar = @import("host_scalar.zig");
 const host_math = @import("host_math.zig");
+const host_bytes = @import("host_bytes.zig");
 const host_shlex = @import("host_shlex.zig");
 const host_mime = @import("host_mime.zig");
 const host_elf = @import("host_elf.zig");
@@ -13680,6 +13681,18 @@ const Machine = struct {
             .bytes_chunks => return self.bytesChunks(args.get(0).?.bytes.bytes, args.int(1), span),
             .bytes_split => return self.bytesSplit(args.get(0).?.bytes, args.get(1).?.bytes.bytes),
             .bytes_base32 => return self.ownStr(try base32Encode(self.heap, args.get(0).?.bytes.bytes)),
+            .bytes_dump => {
+                const format = if (args.get(1)) |value| value.str.bytes else "canonical";
+                const rendered = host_bytes.dump(self.heap, args.get(0).?.bytes.bytes, format) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    error.InvalidFormat => return self.fail(.{ .adapter_error = .{
+                        .kind = "bytes-dump",
+                        .message = "dump format must be canonical, hex-u8, or octal-u8",
+                        .span = span,
+                    } }),
+                };
+                return self.ownStr(rendered);
+            },
             .bytes_lower => {
                 const text = try self.ownStr(try std.ascii.allocLowerString(self.heap, args.get(0).?.bytes.bytes));
                 return .{ .bytes = text.str };

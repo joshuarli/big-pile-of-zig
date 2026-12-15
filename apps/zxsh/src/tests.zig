@@ -1013,6 +1013,7 @@ test "filesystem adapters preserve host cancellation" {
 
 test {
     _ = @import("archive_list.zig");
+    _ = @import("host_bytes.zig");
     _ = @import("archive_create.zig");
     _ = @import("archive_extract.zig");
     _ = @import("cli_main.zig");
