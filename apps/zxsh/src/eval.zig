@@ -14590,9 +14590,16 @@ const Machine = struct {
             envp[observation_index] = (std.mem.printSentinel(&entry, format, .{fd}, 0) catch unreachable).ptr;
             break :attempt std.c.errno(std.c.execve(executable, argv, envp));
         } else std.c.errno(std.c.execve(executable, argv, envp));
+        const final_code = if (code == .NOEXEC) fallback: {
+            const fallback_argv = try scratch.allocSentinel(?[*:0]const u8, words.len + 1, null);
+            fallback_argv[0] = executable.ptr;
+            fallback_argv[1] = executable.ptr;
+            for (argv[1..words.len], fallback_argv[2..]) |arg, *entry| entry.* = arg;
+            break :fallback std.c.errno(std.c.execve("/bin/sh", fallback_argv, envp));
+        } else code;
         // Rust XSH continues relative operations in the caller's directory on failure.
         const restore = if (saved_cwd) |fd| std.c.errno(std.c.fchdir(fd)) else .SUCCESS;
-        const failure = try self.hostFailure(kind, null, code, span);
+        const failure = try self.hostFailure(kind, null, final_code, span);
         if (restore == .SUCCESS) return failure;
         defer self.release(failure);
         const detail = try self.ownStr(try self.heap.dupe(u8, try osErrorMessage(scratch, restore)));
