@@ -4364,6 +4364,30 @@ test "Linux tty modes use native flag and character indexes" {
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "records of different shapes compare unequal" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\type A = {a: Int}
+        \\type B = {a: Int, b: Int}
+        \\type U = {a: UInt}
+        \\let left = {a: 1}
+        \\let right = {a: 1, b: 2}
+        \\print (left == right)
+        \\print (left != right)
+        \\let named_left: A = {a: 1}
+        \\let named_right: B = {a: 1, b: 2}
+        \\print (named_left == named_right)
+        \\print (named_left == {a: 1})
+        \\let unsigned: U = {a: 1}
+        \\print (unsigned == {a: 1})
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("false\ntrue\nfalse\ntrue\ntrue\n", ran.stdout);
+    try testing.expectEqualStrings("", ran.stderr);
+}
+
 test "record spreads preserve runtime fields outside the operand type" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

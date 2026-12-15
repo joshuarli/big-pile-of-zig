@@ -22324,17 +22324,8 @@ const Checker = struct {
                 return .bool;
             },
             .eq, .ne => {
-                if (view.resultPathEquality(lhs, rhs) or view.resultOptionalTextEquality(lhs, rhs)) return .bool;
-                if (view.moduleCallableEquality(lhs, rhs)) return .bool;
-                if (((lhs == .any and view.containsTypedError(rhs)) or (rhs == .any and view.containsTypedError(lhs))) and view.supportsTypedErrorEquality(lhs) and view.supportsTypedErrorEquality(rhs)) return .bool;
-                if (view.isRecord(lhs) and view.isRecord(rhs) and lhs != rhs) {
-                    if (view.recordNumericEquality(lhs, rhs)) return .bool;
-                    try self.unsupported(e.span, "comparing records of different shapes");
-                    return .poison;
-                }
-                if (view.optionalIntegerEquality(lhs, rhs)) return .bool;
-                // Either side may be the optional one.
-                if (!self.facts.table.assignable(lhs, rhs)) try self.mismatch(b.rhs.span, lhs, rhs);
+                if (view.equalityCompatible(lhs, rhs)) return .bool;
+                try self.mismatch(b.rhs.span, lhs, rhs);
                 return .bool;
             },
             .lt, .le, .gt, .ge => {
@@ -28592,7 +28583,7 @@ fn equalitySelection(table: types.Table, left: Type, right: Type) bool {
     if (table.isOpen(left) or table.isOpen(right) or left == .poison or right == .poison or containsAny(table, left, 0) or containsAny(table, right, 0)) return false;
     if (!view.supportsTypedErrorEquality(left) or !view.supportsTypedErrorEquality(right)) return false;
     if (left == .regex or right == .regex) return false;
-    return table.assignable(left, right) or table.assignable(right, left) or view.recordNumericEquality(left, right) or view.resultPathEquality(left, right) or view.resultOptionalTextEquality(left, right);
+    return view.equalityCompatible(left, right);
 }
 
 fn orderingOperand(ty: Type) bool {

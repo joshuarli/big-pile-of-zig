@@ -706,16 +706,15 @@ const Slots = struct {
         return self.flows(slot, want);
     }
 
-    /// Whether `==` and assertion reports apply to the two slots: values of
-    /// one type, or an optional beside its type or `Null`. Records compare
-    /// only with records of their own type.
+    /// Whether `==` and assertion reports apply to the two slots: the
+    /// shared equality relation over their types, excluding Null beside
+    /// Null and function references.
     fn comparable(self: Slots, a: u32, b: u32) bool {
         const ta = self.typeOf(a) orelse return false;
         const tb = self.typeOf(b) orelse return false;
         if (ta == .null and tb == .null) return false;
         if (self.table().desc(ta) == .function_ref or self.table().desc(tb) == .function_ref) return false;
-        const view = self.table();
-        return (((ta == .any and view.containsTypedError(tb)) or (tb == .any and view.containsTypedError(ta))) and view.supportsTypedErrorEquality(ta) and view.supportsTypedErrorEquality(tb)) or view.assignable(ta, tb) or view.assignable(tb, ta) or view.recordNumericEquality(ta, tb) or view.optionalIntegerEquality(ta, tb) or view.resultPathEquality(ta, tb) or view.resultOptionalTextEquality(ta, tb) or view.moduleCallableEquality(ta, tb);
+        return self.table().equalityCompatible(ta, tb);
     }
 };
 

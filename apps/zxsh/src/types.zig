@@ -1232,6 +1232,12 @@ fn ViewFor(comptime Descriptor: type) type {
         };
     }
 
+    pub fn equalityCompatible(self: Self, left: Type, right: Type) bool {
+        if (self.isRecord(left) and self.isRecord(right)) return true;
+        if (((left == .any and self.containsTypedError(right)) or (right == .any and self.containsTypedError(left))) and self.supportsTypedErrorEquality(left) and self.supportsTypedErrorEquality(right)) return true;
+        return self.assignable(left, right) or self.assignable(right, left) or self.recordNumericEquality(left, right) or self.optionalIntegerEquality(left, right) or self.resultPathEquality(left, right) or self.resultOptionalTextEquality(left, right) or self.moduleCallableEquality(left, right);
+    }
+
     pub fn moduleCallableEquality(self: Self, left: Type, right: Type) bool {
         return self.desc(left) == .module_callable and self.desc(right) == .module_callable;
     }
