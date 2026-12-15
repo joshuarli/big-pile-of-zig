@@ -12300,6 +12300,39 @@ test "pattern test diagnostics for reserved unknown and ambiguous names" {
     try expectDiagnostic(arena, "type NotFound = Int\npure value() -> Any { 1 }\nlet matches = value() is NotFound\n", "check.pattern-test-ambiguous");
 }
 
+test "const initializers accept target-typed enum variants" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\enum Kind { File, Binary, Tree(Int) }
+        \\type Entry = {path: Path, kind: Kind}
+        \\const entries: List[Entry] = [Entry(p"a", .Binary), Entry(p"b", .Tree(2)), Entry(p"c", .File)]
+        \\pure is_binary(entry: Entry) -> Bool { entry.kind == .Binary }
+        \\pure is_tree(entry: Entry) -> Bool { match entry.kind { Tree(n) => n == 2; else => false } }
+        \\print ${is_binary(entries[0])}
+        \\print ${is_tree(entries[1])}
+        \\print ${entries[2].kind == .File}
+        \\
+    ;
+    const program = try prepared(arena, source);
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = testing.allocator,
+        .io = testing.io,
+        .out = &out.writer,
+        .err = &err.writer,
+        .executable = "zxsh",
+        .args = &.{},
+        .env = &empty_env,
+        .source = try zxsh.Source.init(arena, "t.xsh", source),
+    }, program);
+    try testing.expectEqual(@as(u8, 0), status);
+    try testing.expectEqualStrings("true\ntrue\ntrue\n", out.written());
+    try testing.expectEqualStrings("", err.written());
+}
+
 test "script path failure keeps the host call span across a plain proc return" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

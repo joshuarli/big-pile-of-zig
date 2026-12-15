@@ -11413,6 +11413,30 @@ const Checker = struct {
                 return .{ .value = .{ .record = .{ .ty = expected, .values = result } } };
             }
         }
+        if (e.kind == .variant or e.kind == .variant_payload) {
+            const enum_desc = self.facts.table.desc(expected);
+            if (enum_desc == .enumeration) {
+                const vname = if (e.kind == .variant) e.kind.variant else e.kind.variant_payload.name;
+                const index = for (enum_desc.enumeration.variants, 0..) |name, i| {
+                    if (std.mem.eql(u8, name, vname)) break i;
+                } else return .{ .failed = .{ .span = e.span, .code = "zxsh.unsupported", .message = "this constant form is not supported by zxsh yet" } };
+                const payloads: []const Type = if (enum_desc.enumeration.payloads) |all| all[index] else &.{};
+                if (e.kind == .variant) {
+                    if (payloads.len != 0) return .{ .failed = .{ .span = e.span, .code = "zxsh.unsupported", .message = "this constant form is not supported by zxsh yet" } };
+                    return .{ .value = .{ .enum_value = .{ .ty = expected, .index = @intCast(index) } } };
+                }
+                const payload = e.kind.variant_payload;
+                if (payload.named.len != 0 or payload.args.len != payloads.len) return .{ .failed = .{ .span = e.span, .code = "zxsh.unsupported", .message = "this constant form is not supported by zxsh yet" } };
+                const values = try self.arena.alloc(ConstValue, payload.args.len);
+                for (payload.args, payloads, values) |arg, ty, *slot| {
+                    const item = try self.constExprAs(arg, ty, depth + 1);
+                    if (item == .failed) return item;
+                    if (item.value.typeOf() != ty) return .{ .failed = .{ .span = arg.span, .message = "constant value does not match its expected type", .typecheck_reports = true } };
+                    slot.* = item.value;
+                }
+                return .{ .value = .{ .enum_value = .{ .ty = expected, .index = @intCast(index), .payload = values } } };
+            }
+        }
         const result = try self.constExpr(e, depth);
         if (result == .value and result.value.typeOf() != expected and (e.kind == .name or e.kind == .field)) {
             return .{ .failed = .{ .span = e.span, .message = "constant reference does not match its expected type" } };
