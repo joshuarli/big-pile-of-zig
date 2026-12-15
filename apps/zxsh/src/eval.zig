@@ -7832,6 +7832,64 @@ const Machine = struct {
         return absoluteHostPath(scratch, self.cwd, path);
     }
 
+    fn pathDiskUsage(self: *Machine, scratch: std.mem.Allocator, root: [:0]const u8, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
+        const kind = "fs-du";
+        const flags: std.c.O = .{ .ACCMODE = .RDONLY, .DIRECTORY = true, .NOFOLLOW = true, .CLOEXEC = true };
+        const Directory = struct { path: [:0]const u8, handle: *std.c.DIR };
+        var directories: std.ArrayList(Directory) = .empty;
+        defer {
+            for (directories.items) |directory| {
+                _ = std.c.closedir(directory.handle);
+                self.heap.free(directory.path);
+            }
+            directories.deinit(self.heap);
+        }
+        var size: i64 = 0;
+        var next: ?[:0]const u8 = root;
+        var entry_arena: std.heap.ArenaAllocator = .init(self.heap);
+        defer entry_arena.deinit();
+        while (true) {
+            try self.checkInputWait();
+            try self.checkTestDeadline();
+            if (next) |path| {
+                const metadata = switch (hostStat(-1, path, false)) {
+                    .stat => |stat| stat,
+                    .errno => |code| return self.hostFailure(kind, try lossyUtf8(scratch, path), code, span),
+                };
+                size +%= metadata.size;
+                if (metadata.mode & std.posix.S.IFMT == std.posix.S.IFDIR) {
+                    try directories.ensureUnusedCapacity(self.heap, 1);
+                    const fd = std.c.open(path, flags);
+                    if (fd < 0) return self.hostFailure(kind, try lossyUtf8(scratch, path), std.posix.errno(fd), span);
+                    const handle = std.c.fdopendir(fd) orelse {
+                        const code: std.posix.E = @enumFromInt(std.c._errno().*);
+                        _ = std.c.close(fd);
+                        return self.hostFailure(kind, try lossyUtf8(scratch, path), code, span);
+                    };
+                    errdefer _ = std.c.closedir(handle);
+                    const owned = try self.heap.dupeSentinel(u8, path, 0);
+                    directories.appendAssumeCapacity(.{ .path = owned, .handle = handle });
+                }
+            }
+            _ = entry_arena.reset(.retain_capacity);
+            next = null;
+            if (directories.items.len == 0) return self.successValue(.{ .int = size });
+            const directory = directories.items[directories.items.len - 1];
+            std.c._errno().* = 0;
+            const entry = std.c.readdir(directory.handle) orelse {
+                const code: std.posix.E = @enumFromInt(std.c._errno().*);
+                if (code != .SUCCESS) return self.hostFailure(kind, try lossyUtf8(scratch, directory.path), code, span);
+                _ = directories.pop();
+                _ = std.c.closedir(directory.handle);
+                self.heap.free(directory.path);
+                continue;
+            };
+            const child = std.mem.span(@as([*:0]const u8, @ptrCast(&entry.name)));
+            if (std.mem.eql(u8, child, ".") or std.mem.eql(u8, child, "..")) continue;
+            next = try std.fs.path.joinZ(entry_arena.allocator(), &.{ directory.path, child });
+        }
+    }
+
     fn removeHostTree(self: *Machine, scratch: std.mem.Allocator, path: [:0]const u8, shown: []const u8, span: u32) (Error || error{Failed, WithinExpired})!Slot {
         const kind = "fs-remove";
         const flags: std.c.O = .{ .ACCMODE = .RDONLY, .DIRECTORY = true, .NOFOLLOW = true, .CLOEXEC = true };
@@ -12849,6 +12907,7 @@ const Machine = struct {
                     },
                 }
             },
+            .path_du => return self.pathDiskUsage(scratch, try self.hostPath(scratch, args.path(0)), span),
             .path_metadata, .path_is_file, .path_is_symlink => {
                 const path = try self.hostPath(scratch, args.path(0));
                 const stat = switch (hostStat(-1, path, false)) {
@@ -18218,7 +18277,7 @@ const Machine = struct {
                     .halt, .exit => |status| {
                         if (job.failure) |secondary| {
                             const expired_stream = secondary.from_stream_close and secondary.failure == .process and secondary.failure.process.show_detail;
-                            if (job.mode == .exit or secondary.entry_defer or expired_stream) {
+                            if (job.mode == .exit and secondary.failure != .abort or secondary.entry_defer or expired_stream) {
                                 try self.beginFailure(if (job.mode == .exit) try self.exitCleanupFailure(secondary, job.owner) else secondary);
                                 continue;
                             }

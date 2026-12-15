@@ -6961,6 +6961,28 @@ test "Path.exists follows symlinks and returns false for absent targets and loop
     try runUnderAllocator(testing.allocator, program, 0);
 }
 
+test "Path.du counts logical sizes without following symbolic links" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\tempdir root {
+        \\  let sub = fp"{root}/sub"
+        \\  sub.mkdir()?
+        \\  let file = fp"{sub}/file"
+        \\  file.write("payload")?
+        \\  let link = fp"{root}/link"
+        \\  link.symlink(to: root)?
+        \\  let link_size = fs.stat(link, follow_symlinks: false)?.size
+        \\  assert link.du()? == link_size
+        \\  assert file.du()? == 7
+        \\  assert root.du()? == fs.stat(root)?.size + fs.stat(sub)?.size + 7 + link_size
+        \\  assert fp"{root}/missing".du() is Err(_)
+        \\}?
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "nested match arms complete the enclosing Result" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -11418,6 +11440,20 @@ test "deferred assertions are checked in their callable context" {
             try testing.expectEqualStrings("defer in a pure function is not supported by zxsh yet", r.diagnostics[0].message);
         },
     }
+}
+
+test "an exit in defer does not replace an explicit exit" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\proc work() {
+        \\  defer { exit 4 }
+        \\  exit 0
+        \\}
+        \\work()
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("cleanup error [abort] at t.xsh:2:11: script aborted with status 4\n", ran.stderr);
 }
 
 test "an assertion replacing explicit exit includes the cleanup excerpt" {
