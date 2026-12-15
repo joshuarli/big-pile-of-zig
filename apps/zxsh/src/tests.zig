@@ -14267,6 +14267,22 @@ test "Path read_prefix returns at most count bytes and rejects a negative count"
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "a count suffix ends map and where pipelines over lists and ranges" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\proc main() {
+        \\  print ${[1, 2, 3, 4] |> map { |i| i * 3 } |> count}
+        \\  print ${[1, 2, 3, 4] |> where { |i| i % 2 == 0 } |> count}
+        \\  print ${range(1000) |> map { |i| i * 3 } |> where { |i| i % 2 == 0 } |> count}
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("4\n2\n500\n", ran.stdout);
+}
+
 test "ProcessEntry names the process.list record shape" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

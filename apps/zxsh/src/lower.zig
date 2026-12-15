@@ -1044,11 +1044,31 @@ const Lowerer = struct {
         };
         const result_type = self.typeOf(expression);
         const result = if (pipeline.stage == .each or consumer != null) ir.none else try self.temp(result_type);
+        const count_suffix = pipeline.suffix == .count;
+        const list_result = if (count_suffix) blk: {
+            if (pipeline.stage == .where or pipeline.stage == .tee) break :blk try self.temp(self.slots.items[source]);
+            const item_ty = blk2: {
+                const tail = pipeline.body.stmts[pipeline.body.stmts.len - 1];
+                break :blk2 if (tail.kind == .expr) self.typeOf(tail.kind.expr) else self.slots.items[item];
+            };
+            var list_ty: ir.Type = .poison;
+            for (self.facts.table.view().descs, 0..) |desc, i| {
+                const matches = switch (desc) {
+                    .list => |element| element == item_ty,
+                    else => false,
+                };
+                if (matches) {
+                    list_ty = @enumFromInt(i);
+                    break;
+                }
+            }
+            break :blk try self.temp(list_ty);
+        } else result;
         const stop_on = pipeline.stage.stopOn();
         if (stop_on) |value| {
             try self.emit(.{ .op = .const_bool, .a = result, .b = @intFromBool(!value) });
-        } else if (result != ir.none) {
-            try self.emit(.{ .op = .list_new, .a = result, .b = try self.list(&.{}) });
+        } else if (list_result != ir.none) {
+            try self.emit(.{ .op = .list_new, .a = list_result, .b = try self.list(&.{}) });
         }
         const bounded = !streaming or pipeline.suffix == .take;
         const cursor = if (bounded) try self.constInt(0) else ir.none;
@@ -1142,10 +1162,10 @@ const Lowerer = struct {
             consumer_loop = self.loops.pop();
             for (consumer_loop.?.continues.items) |at| self.patchTarget(at, self.here());
         }
-        if (stop_on == null and result != ir.none) {
+        if (stop_on == null and list_result != ir.none) {
             if (pipeline.stage == .flat_map) {
-                try self.emit(.{ .op = .list_extend, .a = result, .b = value });
-            } else try self.appendPipelineItem(result, value);
+                try self.emit(.{ .op = .list_extend, .a = list_result, .b = value });
+            } else try self.appendPipelineItem(list_result, value);
         }
         var depth = flat_loops.items.len;
         while (depth != 0) {
@@ -1175,6 +1195,9 @@ const Lowerer = struct {
         if (pipeline.suffix == .sort) {
             const sort = pipeline.suffix.sort;
             try self.sortList(result, sort.descending, try self.span(sort.span));
+        }
+        if (count_suffix) {
+            try self.emit(.{ .op = .list_len, .a = result, .b = list_result, .span = try self.span(expression.span) });
         }
         return result;
     }

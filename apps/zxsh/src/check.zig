@@ -15034,8 +15034,11 @@ const Checker = struct {
         self.ctx.in_pipeline = true;
         defer self.ctx.in_pipeline = saved_pipeline;
         if (tail != null and tail.?.kind == .@"return" and pipeline.stage == .map) return self.returningPipelineType(expression, pipeline);
-        if ((!observes and tail.?.kind != .expr and !isValueIf(tail.?) and !(tail.?.kind == .result_match and tail.?.kind.result_match.value_form != null)) or pipeline.suffix == .count or
+        if ((!observes and tail.?.kind != .expr and !isValueIf(tail.?) and !(tail.?.kind == .result_match and tail.?.kind.result_match.value_form != null)) or
             (pipeline.suffix == .sort and pipeline.suffix.sort.take != null)) {
+            return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        }
+        if (pipeline.suffix == .count and (pipeline.stage == .any or pipeline.stage == .all or pipeline.stage == .each or self.namedStreamProducer(pipeline.iterable) != null or self.hostStreamCall(unparen(pipeline.iterable)) != null)) {
             return self.unsupportedTypeExpr(expression, "the `|>` operator");
         }
         const item_type = if (self.namedStreamProducer(pipeline.iterable)) |index| blk: {
@@ -15048,6 +15051,13 @@ const Checker = struct {
         } else blk: {
             const input = pipeline.iterable;
             const leading = if (input.kind == .take_stream) input.kind.take_stream else null;
+            const range_input = if (leading) |take| take.source else input;
+            if (unparen(range_input).kind == .call and self.builtinRange(unparen(range_input).kind.call.callee)) {
+                if (try self.checkRangeBounds(range_input, unparen(range_input).kind.call)) |bounds| try self.facts.range_collections.put(self.arena, range_input.id, bounds);
+                self.facts.types[range_input.id] = (try self.listOf(.int)).?;
+                if (leading) |take| try self.checkArgAs(take.limit, .int);
+                break :blk .int;
+            }
             const iterable = try self.checkExpr(if (leading) |take| take.source else input);
             if (iterable == .poison) return .poison;
             if (leading == null and self.hostStreamCall(unparen(input)) != null) {
@@ -15142,6 +15152,7 @@ const Checker = struct {
             self.knownNonemptyList(pipeline.iterable) and diverges(pipeline.body);
         if (completes) self.ctx.return_reachable = false;
         try self.facts.map_pipelines.put(self.arena, expression.id, .{ .item = mapped.local, .mode = if (completes) .complete else .produce });
+        if (pipeline.suffix == .count) return .int;
         return result;
     }
 

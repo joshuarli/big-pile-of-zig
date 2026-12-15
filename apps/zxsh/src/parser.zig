@@ -4867,7 +4867,8 @@ const Parser = struct {
     fn extendValuePipeline(self: *Parser, expression: *ast.Expr, operator: Span) Error!bool {
         if (expression.kind != .pipeline) return false;
         const stage = expression.kind.pipeline.stage;
-        if (stage != .map and stage != .tee) return false;
+        if (stage != .map and stage != .tee and stage != .where and stage != .flat_map) return false;
+        if (stage != .map and stage != .tee and self.isIdent("sort")) return false;
         const suffix = &expression.kind.pipeline.suffix;
         if (stage == .map and self.isIdent("sort") and suffix.* == .none) {
             const name = self.tok.span;
@@ -4903,7 +4904,7 @@ const Parser = struct {
             }
             return true;
         }
-        if (stage == .map and self.isIdent("count") and suffix.* == .none) {
+        if (self.isIdent("count") and suffix.* == .none) {
             const name = self.tok.span;
             var probe = self.lex;
             if (probe.next().tag == .lbrace) return false;
