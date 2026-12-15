@@ -764,8 +764,7 @@ test "inferred addition checks each application before execution" {
         try testing.expectEqualStrings("check.operator-type", result.rejected.diagnostics[0].code);
     }
     const unsigned = try zxsh.prepare(arena, "unsigned-add.xsh", "pure combine(a, b) { a + b }\nlet a: UInt = 2\nlet value = combine(a, a)\n", .run);
-    try testing.expect(unsigned == .rejected);
-    try testing.expectEqualStrings("zxsh.unsupported", unsigned.rejected.diagnostics[0].code);
+    try testing.expect(unsigned == .program);
 }
 
 test "inferred local stores preserve the collection item contract" {
@@ -4455,6 +4454,25 @@ test "maps of NonEmpty values can be read and pushed" {
     , &.{});
     try testing.expectEqual(@as(u8, 0), ran.status);
     try testing.expectEqualStrings("1\n2\n1\n", ran.stdout);
+    try testing.expectEqualStrings("", ran.stderr);
+}
+
+test "inferred addition accepts UInt operands" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure f(a, b) { a + b }
+        \\let x: UInt = 3
+        \\let y: UInt = 4
+        \\print ${f(x, y)}
+        \\print ${f(x, 4)}
+        \\print ${f(3, y)}
+        \\let r: UInt = f(x, y)
+        \\print ${r}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("7\n7\n7\n7\n", ran.stdout);
     try testing.expectEqualStrings("", ran.stderr);
 }
 

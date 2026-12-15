@@ -7752,6 +7752,12 @@ const Lowerer = struct {
             .rem => .rem,
             else => unreachable,
         };
+        if (t == .uint) {
+            const computed = try self.temp(.int);
+            try self.emit(.{ .op = op, .a = computed, .b = lhs, .c = rhs, .span = try self.span(e.span) });
+            try self.emit(.{ .op = .require_uint, .a = slot, .b = computed, .c = ir.none, .span = try self.span(e.span) });
+            return slot;
+        }
         try self.emit(.{ .op = op, .a = slot, .b = lhs, .c = rhs, .span = try self.span(e.span) });
         return slot;
     }

@@ -27976,14 +27976,11 @@ const Checker = struct {
         const left = requirement.left;
         const right = requirement.right;
         if (requirement.kind == .membership or requirement.kind == .grounded_membership) return self.checkMembershipRequirement(left, right, requirement.kind == .grounded_membership, at);
-        if (requirement.kind == .generic_add and (left == .uint or right == .uint)) {
-            try self.unsupported(at, "inferred addition with UInt operands");
-            return false;
-        }
         const valid = switch (requirement.kind) {
             .membership, .grounded_membership => unreachable,
             .integer_add => (left == .int or left == .uint) and (right == .int or right == .uint),
             .generic_add => (left == right and (left == .int or left == .float or left == .str or left == .duration or self.facts.table.isList(left))) or
+                ((left == .int or left == .uint) and (right == .int or right == .uint)) or
                 (self.facts.table.isList(left) and self.facts.table.isList(right) and self.facts.table.item(left) == self.facts.table.item(right)),
             .uint_div => ((left == .int or left == .uint) and (right == .int or right == .uint)) or
                 (left == .duration and right == .duration),
