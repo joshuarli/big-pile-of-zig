@@ -31,6 +31,18 @@ pub fn remove(gpa: Allocator, root: posix.fd_t, path: []const u8) Allocator.Erro
     };
 }
 
+/// Empties and unlinks the directory `name` under `parent_fd`, which must
+/// still be the directory open as `root`. A root later moved with its
+/// parent is still found, because the lookup goes through the descriptor.
+pub fn removeNamed(gpa: Allocator, parent_fd: posix.fd_t, name: [*:0]const u8, root: posix.fd_t) Allocator.Error!Removal {
+    var failure: Failure = .{};
+    return failure.removeNamedRoot(gpa, parent_fd, name, root) catch |err| switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        error.Os => .{ .failed = failure.errno },
+        error.Changed => .changed,
+    };
+}
+
 const Error = Allocator.Error || error{ Os, Changed };
 
 const tree_flags: c.O = .{ .ACCMODE = .RDONLY, .DIRECTORY = true, .NOFOLLOW = true, .CLOEXEC = true };
@@ -104,6 +116,20 @@ const Failure = struct {
         const fd = c.openat(dirfd, name, tree_flags);
         if (fd == -1) return self.set(posix.errno(fd));
         return fd;
+    }
+
+    fn removeNamedRoot(self: *Failure, gpa: Allocator, parent_fd: posix.fd_t, name: [*:0]const u8, root: posix.fd_t) Error!Removal {
+        const owned = try self.describe(root);
+        switch (observeAt(parent_fd, name, false)) {
+            .identity => |named| if (!named.same(owned)) return .replaced,
+            .errno => |errno| {
+                if (errno == .NOENT) return .removed;
+                return self.set(errno);
+            },
+        }
+        try self.emptyTree(gpa, try self.open(root, "."));
+        try self.check(c.unlinkat(parent_fd, name, c.AT.REMOVEDIR));
+        return .removed;
     }
 
     fn removeDirectory(self: *Failure, gpa: Allocator, root: posix.fd_t, path: []const u8) Error!Removal {

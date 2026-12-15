@@ -710,10 +710,16 @@ const RecordNames = struct {
 /// needs the static type. `none` is `null`, and also a slot not yet written.
 const ResultSuccess = struct { refs: u32, value: Slot };
 
+const RootedTempdir = struct {
+    parent_fd: std.posix.fd_t,
+    name: []u8,
+};
+
 const FsRoot = struct {
     refs: usize = 1,
     root: ?Root,
     temporary_path: ?[]u8,
+    temporary_root: ?RootedTempdir = null,
 };
 
 /// A child started by `spawn`. `child` is null once a wait or cancel has
@@ -2754,7 +2760,15 @@ const Machine = struct {
                     defer self.heap.destroy(root);
                     if (root.root) |dir| {
                         defer dir.close();
-                        if (root.temporary_path) |path| {
+                        if (root.temporary_root) |temp| {
+                            defer {
+                                _ = std.c.close(temp.parent_fd);
+                                self.heap.free(temp.name);
+                            }
+                            if (std.posix.toPosixPath(temp.name)) |name| {
+                                if (temp_root.removeNamed(self.heap, temp.parent_fd, &name, dir.fd)) |_| {} else |_| {}
+                            } else |_| {}
+                        } else if (root.temporary_path) |path| {
                             defer self.heap.free(path);
                             if (temp_root.remove(self.heap, dir.fd, path)) |_| {} else |_| {}
                         }
@@ -6077,6 +6091,106 @@ const Machine = struct {
         return self.ownFsRoot(root, null);
     }
 
+    fn rootInstallFile(self: *Machine, args: HostOperands, span: u32, want_digest: bool) (Error || error{Failed})!Slot {
+        const kind = if (want_digest) "fs-root-install-file-sha256" else "fs-root-install-file";
+        const source_resource = args.get(0).?.fs_root;
+        const dest_resource = args.get(2).?.fs_root;
+        const source_root = source_resource.root orelse return self.inactiveRoot(span);
+        const dest_root = dest_resource.root orelse return self.inactiveRoot(span);
+        const raw_mode = args.int(4);
+        if (raw_mode < 0 or raw_mode > 0o7777) return self.failureValue("mode is out of range", kind, span);
+        const mode: std.posix.mode_t = @intCast(raw_mode);
+        const source_path = args.path(1);
+        const dest_path = args.path(3);
+        const overwrite = args.flag(5, false);
+        const source = source_root.openFile(source_path) catch |err| return self.rootFileFailure(kind, err, span);
+        defer source.close(self.host.io);
+        if (rootLeaf(dest_path)) |leaf| {
+            if (!std.mem.eql(u8, leaf.parent, ".")) {
+                if (try self.makeRootDirs(dest_root.fd, leaf.parent, null, kind, span)) |failure| return failure;
+            }
+        }
+        const dest_c = std.posix.toPosixPath(dest_path) catch return self.hostFailure(kind, null, .NAMETOOLONG, span);
+        const dest_fd = rootfs.confine.open(dest_root.fd, dest_path, if (overwrite) .write else .create_new, mode, true) catch |err| return self.rootFileFailure(kind, err, span);
+        defer _ = std.c.close(dest_fd);
+        const chmod_code = std.posix.errno(std.c.fchmod(dest_fd, mode));
+        if (chmod_code != .SUCCESS) return self.hostFailure(kind, null, chmod_code, span);
+        var hasher = std.crypto.hash.sha2.Sha256.init(.{});
+        var buffer: [8192]u8 = undefined;
+        while (true) {
+            try self.checkTestDeadline();
+            const count = std.posix.system.read(source.handle, &buffer, buffer.len);
+            const code = std.posix.errno(count);
+            if (code == .INTR) continue;
+            if (code != .SUCCESS) {
+                _ = std.c.unlinkat(dest_root.fd, &dest_c, 0);
+                return self.hostFailure(kind, null, code, span);
+            }
+            if (count == 0) break;
+            const chunk = buffer[0..@intCast(count)];
+            hasher.update(chunk);
+            var written: usize = 0;
+            while (written < chunk.len) {
+                const put = std.posix.system.write(dest_fd, chunk[written..].ptr, chunk.len - written);
+                const put_code = std.posix.errno(put);
+                if (put_code == .INTR) continue;
+                if (put_code != .SUCCESS) {
+                    _ = std.c.unlinkat(dest_root.fd, &dest_c, 0);
+                    return self.hostFailure(kind, null, put_code, span);
+                }
+                written += @intCast(put);
+            }
+        }
+        if (!want_digest) return self.successValue(.unit);
+        var digest: [std.crypto.hash.sha2.Sha256.digest_length]u8 = undefined;
+        hasher.final(&digest);
+        return self.successValue(try self.digestSlot(&digest));
+    }
+
+    fn rootedTempdir(self: *Machine, root: Root, args: HostOperands, span: u32) Error!Slot {
+        const kind = "fs-root-tempdir";
+        const prefix = if (args.get(1)) |value| value.str.bytes else ".tmp-";
+        if (prefix.len == 0 or std.mem.indexOfScalar(u8, prefix, '/') != null or std.mem.indexOfScalar(u8, prefix, 0) != null or std.mem.eql(u8, prefix, ".") or std.mem.eql(u8, prefix, "..")) {
+            return self.failureValue("tempdir prefix must name a single directory inside the root", kind, span);
+        }
+        const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+        const io = self.host.io;
+        const dir: std.Io.Dir = .{ .handle = root.fd };
+        for (0..32) |_| {
+            var suffix: [6]u8 = undefined;
+            io.random(&suffix);
+            for (&suffix) |*byte| byte.* = alphabet[byte.* % alphabet.len];
+            const name = try std.fmt.allocPrint(self.heap, "{s}{s}", .{ prefix, &suffix });
+            dir.createDir(io, name, .fromMode(0o700)) catch |err| {
+                if (err == error.Canceled) return error.Canceled;
+                self.heap.free(name);
+                if (err == error.PathAlreadyExists) continue;
+                return self.rootFileFailure(kind, err, span);
+            };
+            const fd = rootfs.confine.open(root.fd, name, .dir, 0, false) catch |err| {
+                // ziglint-ignore: Z026 -- a failed cleanup leaves the reserved directory in place
+                dir.deleteDir(io, name) catch {};
+                self.heap.free(name);
+                return self.rootFileFailure(kind, err, span);
+            };
+            const parent_fd = std.c.dup(root.fd);
+            if (parent_fd < 0) {
+                _ = std.c.close(fd);
+                // ziglint-ignore: Z026 -- a failed cleanup leaves the reserved directory in place
+                dir.deleteDir(io, name) catch {};
+                self.heap.free(name);
+                return self.hostFailure(kind, null, std.posix.errno(parent_fd), span);
+            }
+            const resource = try self.heap.create(FsRoot);
+            resource.* = .{ .root = .{ .fd = fd }, .temporary_path = null, .temporary_root = .{ .parent_fd = parent_fd, .name = name } };
+            const value: Slot = .{ .fs_root = resource };
+            errdefer self.release(value);
+            try self.ownHost(value);
+            return self.successValue(value);
+        }
+        return self.failureValue("could not reserve a unique temporary directory", kind, span);
+    }
+
     fn ownFsRoot(self: *Machine, root: Root, temporary_path: ?[]u8) Error!Slot {
         const resource = self.heap.create(FsRoot) catch |err| {
             root.close();
@@ -6090,6 +6204,22 @@ const Machine = struct {
         const dir = root.root orelse return if (if_open) .{ .result_ok = null } else self.inactiveRoot(span);
         defer dir.close();
         root.root = null;
+        if (root.temporary_root) |temp| {
+            root.temporary_root = null;
+            defer {
+                _ = std.c.close(temp.parent_fd);
+                self.heap.free(temp.name);
+            }
+            const name = std.posix.toPosixPath(temp.name) catch return self.failureValue("could not remove temporary root: name too long", "fs-root", span);
+            const reason = switch (try temp_root.removeNamed(self.heap, temp.parent_fd, &name, dir.fd)) {
+                .removed => return .{ .result_ok = null },
+                .replaced => "temporary root was moved or replaced; its directory was left in place",
+                .changed => "directory tree changed while it was being removed",
+                .failed => |errno| try osErrorMessage(self.arena, errno),
+            };
+            const message = try std.fmt.allocPrint(self.arena, "could not remove temporary root: {s}", .{reason});
+            return self.failureValue(message, "fs-root", span);
+        }
         const path = root.temporary_path orelse return .{ .result_ok = null };
         root.temporary_path = null;
         defer self.heap.free(path);
@@ -6423,6 +6553,11 @@ const Machine = struct {
             const len = dir.realPath(self.host.io, &buffer) catch |err| return self.rootFileFailure("fs-root", err, span);
             return self.successValue(try self.ownPath(try self.heap.dupe(u8, buffer[0..len])));
         }
+        if (call == .root_syncfs) {
+            const code: std.posix.E = if (builtin.os.tag == .linux) std.posix.errno(syncfs(root.fd)) else .OPNOTSUPP;
+            return self.hostUnit(code, "fs-root-syncfs", null, span);
+        }
+        if (call == .root_tempdir) return self.rootedTempdir(root, args, span);
         const path = args.path(1);
         switch (call) {
             .root_open_root => {
@@ -6430,12 +6565,24 @@ const Machine = struct {
                 return self.ownFsRoot(.{ .fd = fd }, null);
             },
             .root_exists => {
+                if (!args.flag(2, true)) {
+                    _ = root.statNoFollow(self.host.io, path) catch |err| switch (err) {
+                        error.FileNotFound => return self.successValue(.{ .boolean = false }),
+                        else => return self.rootFileFailure("fs-root-exists", err, span),
+                    };
+                    return self.successValue(.{ .boolean = true });
+                }
                 const file = root.openFile(path) catch |err| switch (err) {
                     error.FileNotFound => return self.successValue(.{ .boolean = false }),
                     else => return self.rootFileFailure("fs-root-exists", err, span),
                 };
                 file.close(self.host.io);
                 return self.successValue(.{ .boolean = true });
+            },
+            .root_fsync => {
+                const fd = rootfs.confine.open(root.fd, path, .read, 0, true) catch |err| return self.rootFileFailure("fs-root-fsync", err, span);
+                defer _ = std.c.close(fd);
+                return self.hostUnit(std.posix.errno(std.c.fsync(fd)), "fs-root-fsync", null, span);
             },
             .root_mkdir, .root_symlink, .root_readlink => return self.rootedEntryCall(call, root.fd, args, span),
             .root_read_regular => return self.rootedReadRegular(root, args, result_type, span),
@@ -12736,7 +12883,7 @@ const Machine = struct {
             .fs_lock => return self.lockFile(scratch, args, span),
             .fs_unlock => return self.unlockFile(args.get(0).?.fs_lock, false, span),
             .fs_tempdir => return self.temporaryRoot(span, null),
-            .root_close, .root_path, .root_exists, .root_open_root, .root_read_text, .root_read_bytes, .root_write, .root_mkdir, .root_symlink, .root_readlink, .root_chmod, .root_remove, .root_rename, .root_read_regular, .root_write_atomic, .root_children, .root_filesystem_stats => return self.rootedHostCall(call, args, result_type, span),
+            .root_close, .root_path, .root_exists, .root_open_root, .root_read_text, .root_read_bytes, .root_write, .root_mkdir, .root_symlink, .root_readlink, .root_chmod, .root_remove, .root_rename, .root_read_regular, .root_write_atomic, .root_children, .root_filesystem_stats, .root_fsync, .root_syncfs, .root_tempdir => return self.rootedHostCall(call, args, result_type, span),
             .fs_stat, .root_stat => {
                 const raw = args.path(@intFromBool(call == .root_stat));
                 const stat = if (call == .root_stat) rooted: {
@@ -12888,6 +13035,8 @@ const Machine = struct {
                 std.c.sync();
                 return self.successValue(.unit);
             },
+            .fs_root_install_file => return self.rootInstallFile(args, span, false),
+            .fs_root_install_file_sha256 => return self.rootInstallFile(args, span, true),
             .fs_gitroot => {
                 var current: []const u8 = self.cwd;
                 while (true) {

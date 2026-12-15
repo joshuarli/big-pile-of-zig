@@ -46,6 +46,8 @@ pub const Call = enum(u32) {
     fs_copy_tree,
     fs_statvfs,
     fs_fsync,
+    fs_root_install_file,
+    fs_root_install_file_sha256,
     fs_sync,
     fs_chown,
     fs_chgrp,
@@ -86,6 +88,9 @@ pub const Call = enum(u32) {
     root_write_atomic,
     root_children,
     root_filesystem_stats,
+    root_fsync,
+    root_syncfs,
+    root_tempdir,
     path_hardlink,
     path_glob,
     path_rglob,
@@ -832,6 +837,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .root_path = .{ .owner = .root_method, .module = "FsRoot", .name = "host_path", .output = .path, .effects = fs, .worker_supported = true, .params = &.{} },
     .root_exists = .{ .owner = .root_method, .module = "FsRoot", .name = "exists", .output = .bool, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
+        .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
     } },
     .root_open_root = .{ .owner = .root_method, .module = "FsRoot", .name = "open_root", .output = .fs_root, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .path },
@@ -864,6 +870,13 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     } },
     .root_filesystem_stats = .{ .owner = .root_method, .module = "FsRoot", .name = "filesystem_stats", .output = .root_filesystem_stats, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .rel_path },
+    } },
+    .root_fsync = .{ .owner = .root_method, .module = "FsRoot", .name = "fsync", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "path", .arg = .rel_path },
+    } },
+    .root_syncfs = .{ .owner = .root_method, .module = "FsRoot", .name = "syncfs", .output = .unit, .effects = fs, .worker_supported = true, .params = &.{} },
+    .root_tempdir = .{ .owner = .root_method, .module = "FsRoot", .name = "tempdir", .output = .fs_root, .effects = fs, .worker_supported = true, .params = &.{
+        .{ .name = "prefix", .arg = .str, .optional = true },
     } },
     .root_stat = .{ .owner = .root_method, .module = "FsRoot", .name = "stat", .output = .stat, .effects = fs, .worker_supported = true, .params = &.{
         .{ .name = "path", .arg = .rel_path },
@@ -994,6 +1007,22 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     } },
     .fs_fsync = .{ .owner = .module, .module = "fs", .name = "fsync", .output = .unit, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
+    } },
+    .fs_root_install_file = .{ .owner = .module, .module = "fs", .name = "root_install_file", .output = .unit, .effects = fs, .params = &.{
+        .{ .name = "source_root", .arg = .fs_root },
+        .{ .name = "source", .arg = .rel_path },
+        .{ .name = "dest_root", .arg = .fs_root },
+        .{ .name = "dest", .arg = .rel_path },
+        .{ .name = "mode", .arg = .int },
+        .{ .name = "overwrite", .arg = .bool, .optional = true },
+    } },
+    .fs_root_install_file_sha256 = .{ .owner = .module, .module = "fs", .name = "root_install_file_sha256", .output = .digest, .effects = fs, .params = &.{
+        .{ .name = "source_root", .arg = .fs_root },
+        .{ .name = "source", .arg = .rel_path },
+        .{ .name = "dest_root", .arg = .fs_root },
+        .{ .name = "dest", .arg = .rel_path },
+        .{ .name = "mode", .arg = .int },
+        .{ .name = "overwrite", .arg = .bool, .optional = true },
     } },
     .fs_sync = .{ .owner = .module, .module = "fs", .name = "sync", .output = .unit, .effects = fs, .params = &.{} },
     .fs_mounts = .{ .owner = .module, .module = "fs", .name = "mounts", .output = .mounts, .effects = fs, .params = &.{} },

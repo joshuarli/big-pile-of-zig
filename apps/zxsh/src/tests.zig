@@ -14180,6 +14180,28 @@ test "a Path write result survives an if-expression branch tail" {
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "FsRoot tempdir and rooted install round-trip through a parent rename" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\tempdir dir {
+        \\  let source = fs.open_root(fp"{dir}")?
+        \\  source.write(p"payload", "abc")
+        \\  let work = source.tempdir(prefix: "work-")?
+        \\  let digest = fs.root_install_file_sha256(source, p"payload", work, p"out/payload", 0o640)?
+        \\  assert digest.hex() == hash.sha256(b"abc").hex()
+        \\  assert work.read_text(p"out/payload")? == "abc"
+        \\  assert work.metadata(p"out/payload")?.mode % 512 == 0o640
+        \\  assert source.exists(p"payload", follow_symlinks: false)?
+        \\  work.close()
+        \\  assert (source.children(p".")?.children |> count()) == 1
+        \\}?
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "ProcessEntry names the process.list record shape" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
