@@ -44,6 +44,7 @@ const host_linux_modinfo = @import("host_linux_modinfo.zig");
 const host_cpu = @import("host_cpu.zig");
 const linux_net_constants = @import("linux_net_constants.zig");
 const host_scalar = @import("host_scalar.zig");
+const base_encoding = @import("base_encoding.zig");
 const host_shlex = @import("host_shlex.zig");
 const host_mime = @import("host_mime.zig");
 const host_elf = @import("host_elf.zig");
@@ -8886,6 +8887,23 @@ const Machine = struct {
         return .{ .list = list };
     }
 
+    fn strBaseDecode(self: *Machine, input: []const u8, encoding: base_encoding.Encoding, span: u32) Error!Slot {
+        switch (try base_encoding.decode(self.heap, encoding, input)) {
+            .ok => |bytes| {
+                const text = try self.ownStr(bytes);
+                return self.successValue(.{ .bytes = text.str });
+            },
+            .failure => |failure| {
+                var buffer: [base_encoding.max_message_len]u8 = undefined;
+                const kind = switch (encoding) {
+                    .base32 => "invalid-base32",
+                    .base64 => "invalid-base64",
+                };
+                return self.failureValue(base_encoding.message(&buffer, encoding, failure), kind, span);
+            },
+        }
+    }
+
     fn unpackFloat(self: *Machine, args: HostOperands, span: u32) Error!Slot {
         const kind = "bytes-unpack-float";
         const Format = enum { binary16, bfloat16, binary32, binary64 };
@@ -13646,6 +13664,8 @@ const Machine = struct {
                 while (words.next()) |word| try self.appendString(list.list, word);
                 return list;
             },
+            .str_base64_decode => return self.strBaseDecode(args.get(0).?.str.bytes, .base64, span),
+            .str_base32_decode => return self.strBaseDecode(args.get(0).?.str.bytes, .base32, span),
             .time_from_calendar => {
                 const ns = datetime.time.fromCalendar(args.int(0), args.int(1), args.int(2), args.optionalInt(3) orelse 0, args.optionalInt(4) orelse 0, args.optionalInt(5) orelse 0, args.flag(6, false), args.flag(7, false)) catch |err| return self.failureValue(switch (err) {
                     error.InvalidCalendarDate => "invalid calendar date",
