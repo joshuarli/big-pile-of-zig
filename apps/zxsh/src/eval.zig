@@ -4406,7 +4406,7 @@ const Machine = struct {
     }
 
     fn nextCodecSequence(self: *Machine, cursor: *StreamCursor, span: u32) (Error || error{Failed})!Slot {
-        if (cursor.finished) return .none;
+        if (cursor.finished or cursor.remaining == 0) return .none;
         const state = cursor.source.codec_sequence;
         var frame_arena = std.heap.ArenaAllocator.init(self.heap);
         defer frame_arena.deinit();
@@ -17580,7 +17580,6 @@ const Machine = struct {
             cursor.finished = true;
             return .none;
         };
-        if (cursor.remaining) |*remaining| remaining.* -= 1;
         return self.archiveRecord(entries, meta);
     }
 
@@ -17864,9 +17863,6 @@ const Machine = struct {
             self.closeDirectory(cursor);
             return self.failDirectory(value, failure_span);
         }
-        if (value != .none) if (cursor.remaining) |*remaining| {
-            remaining.* -= 1;
-        };
         return value;
     }
 
@@ -17906,7 +17902,6 @@ const Machine = struct {
             self.closeFileLines(cursor);
             return self.fail(.{ .adapter_error = .{ .kind = "invalid-utf8", .message = "stream did not contain valid UTF-8", .span = span } });
         }
-        if (cursor.remaining) |*remaining| remaining.* -= 1;
         const value = try self.ownStr(try line.toOwnedSlice());
         return if (cursor.source.file_lines.binary) .{ .bytes = value.str } else value;
     }
@@ -20275,31 +20270,19 @@ const Machine = struct {
                 .stream_next => {
                     const cursor = s[inst.b].stream;
                     if (cursor.source == .foreign) return self.fail(.{ .runtime_error = .{ .kind = "stream-owner", .message = "stream belongs to another evaluator", .span = inst.span } });
-                    if (cursor.source != .producer) if (cursor.remaining) |*remaining| {
-                        if (remaining.* == 0) {
-                            self.store(&s[inst.a], .none);
-                            continue;
+                    if (cursor.source != .producer) {
+                        const value = switch (cursor.source) {
+                            .codec_sequence => try self.nextCodecSequence(cursor, inst.span),
+                            .file_lines => try self.nextFileLine(cursor, inst.span),
+                            .process_lines => try self.nextProcessLine(cursor),
+                            .directory, .directory_snapshot => try self.nextDirectoryEntry(cursor, inst.span),
+                            .archive => try self.nextArchiveEntry(cursor),
+                            .producer, .foreign => unreachable,
+                        };
+                        if (value != .none) {
+                            if (cursor.remaining) |*remaining| remaining.* -= 1;
                         }
-                        remaining.* -= 1;
-                    };
-                    if (cursor.source == .codec_sequence) {
-                        self.store(&s[inst.a], try self.nextCodecSequence(cursor, inst.span));
-                        continue;
-                    }
-                    if (cursor.source == .file_lines) {
-                        self.store(&s[inst.a], try self.nextFileLine(cursor, inst.span));
-                        continue;
-                    }
-                    if (cursor.source == .process_lines) {
-                        self.store(&s[inst.a], try self.nextProcessLine(cursor));
-                        continue;
-                    }
-                    if (cursor.source == .directory or cursor.source == .directory_snapshot) {
-                        self.store(&s[inst.a], try self.nextDirectoryEntry(cursor, inst.span));
-                        continue;
-                    }
-                    if (cursor.source == .archive) {
-                        self.store(&s[inst.a], try self.nextArchiveEntry(cursor));
+                        self.store(&s[inst.a], value);
                         continue;
                     }
                     const producer_state = &cursor.source.producer;
@@ -24280,7 +24263,6 @@ const Machine = struct {
             if (lines.bytes and unread.len != 0) {
                 const chunk = unread[0..@min(unread.len, process_chunk)];
                 lines.start += chunk.len;
-                if (cursor.remaining) |*remaining| remaining.* -= 1;
                 return .{ .bytes = (try self.ownStr(try self.heap.dupe(u8, chunk))).str };
             }
             if (!lines.bytes) if (std.mem.indexOfScalar(u8, unread, '\n')) |end| {
@@ -24392,7 +24374,6 @@ const Machine = struct {
             self.closeProcessLines(cursor);
             return self.fail(.{ .adapter_error = .{ .kind = "invalid-utf8", .message = "streamed stdout was not valid UTF-8", .span = cursor.origin } });
         }
-        if (cursor.remaining) |*remaining| remaining.* -= 1;
         return self.ownStr(try self.heap.dupe(u8, line));
     }
 

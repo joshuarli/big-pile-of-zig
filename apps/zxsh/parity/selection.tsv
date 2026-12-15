@@ -5640,3 +5640,5 @@ local/bpoz286/table-print-bare-let	local:cases/bpoz286/table-print-bare-let.xsh	
 local/bpoz286/table-print-bare-scalar	local:cases/bpoz286/table-print-bare-scalar.xsh	[]	{"COLUMNS": "80"}
 local/bpoz286/side-effects-list	local:cases/bpoz286/side-effects-list.xsh	[]	{"COLUMNS": "80"}
 local/bpoz286/side-effects-stream	local:cases/bpoz286/side-effects-stream.xsh	[]	{"COLUMNS": "80"}
+local/z5core-stream-take-limit	local:cases/z5core/stream-take-limit.xsh	[]
+local/z5core-stream-take-limit-sources	local:cases/z5core/stream-take-limit-sources.xsh	[]
