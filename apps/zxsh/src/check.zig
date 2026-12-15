@@ -859,6 +859,7 @@ pub const Instance = struct {
     locals: []const Type,
     types: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     value_ifs: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
+    with_results: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     calls: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     poly_targets: std.AutoHashMapUnmanaged(u32, []const u32) = .empty,
     stream_sources: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
@@ -2026,6 +2027,13 @@ const Checker = struct {
             const stmt = entry.key_ptr.*;
             if (stmt.span.start < info.decl.span.start or stmt.span.end > info.decl.span.end) continue;
             try instance.value_ifs.put(self.arena, stmt, try self.solver.substitute(entry.value_ptr.*, variables, arguments));
+        }
+        var managed = self.facts.with_results.iterator();
+        while (managed.next()) |entry| {
+            const stmt = entry.key_ptr.*;
+            if (stmt.span.start < info.decl.span.start or stmt.span.end > info.decl.span.end) continue;
+            if (!self.facts.table.isOpen(entry.value_ptr.*)) continue;
+            try instance.with_results.put(self.arena, stmt, try self.solver.substitute(entry.value_ptr.*, variables, arguments));
         }
         const index: u32 = @intCast(self.facts.instances.items.len);
         try self.facts.instances.append(self.arena, instance);
@@ -9210,10 +9218,6 @@ const Checker = struct {
         }
         const result = try self.checkScopeResultBody(stmt, scope.body, expected);
         if (result == .poison) return .poison;
-        if (self.resultItem(result)) |item| if (self.facts.table.isOpen(item)) {
-            try self.unsupported(stmt.span, "a `with` scope whose value has an inferred type");
-            return .poison;
-        };
         try self.facts.with_results.put(self.arena, stmt, result);
         return result;
     }

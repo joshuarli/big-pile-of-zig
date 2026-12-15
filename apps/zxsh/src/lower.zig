@@ -6686,6 +6686,11 @@ const Lowerer = struct {
         try target.failed.append(self.arena, branch);
     }
 
+    fn withScopeResult(self: *const Lowerer, statement: *const ast.Stmt) ?ir.Type {
+        if (self.instance) |instance| if (instance.with_results.get(statement)) |result| return result;
+        return self.facts.with_results.get(statement);
+    }
+
     fn withScope(self: *Lowerer, statement: *const ast.Stmt) Error!u32 {
         const scope = statement.kind.@"with";
         const where = try self.span(statement.span);
@@ -6697,7 +6702,7 @@ const Lowerer = struct {
             try self.emit(.{ .op = .resource_enter, .a = value, .span = where });
             if (self.facts.with_bindings.get(binding)) |ref| try self.write(ref, value);
         }
-        const result_type = self.facts.with_results.get(statement);
+        const result_type = self.withScopeResult(statement);
         const result = if (result_type) |ty| try self.temp(ty) else ir.none;
         const completes = self.scopeBodyCompletes(scope.body);
         const tail = if (result_type != null and completes and self.facts.table.desc(result_type.?).result != .unit)
