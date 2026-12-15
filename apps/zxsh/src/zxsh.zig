@@ -193,6 +193,14 @@ fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, purpos
     }
     if (purpose == .tests) {
         for (modules[0].program.stmts) |stmt| {
+            if (stmt.kind == .func and legacyTestProc(stmt.kind.func)) {
+                try diags.add(.{
+                    .code = "check.legacy-test-proc",
+                    .message = "legacy native test proc requires migration: replace its signature with `test NAME { |ctx| ... }`; extract callable shared work into an ordinary helper",
+                    .span = stmt.span,
+                    .label = "keep the exact declared name to preserve the test ID",
+                });
+            }
             if (testTopLevelAllowed(stmt)) continue;
             const message = "test files cannot run top-level commands, mutation, or control flow";
             try diags.add(.{ .code = "check.test-top-level", .message = message, .span = stmt.span, .label = "not allowed at test file top level" });
@@ -272,6 +280,16 @@ fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, purpos
     };
     if (analysis) |target| target.* = .{ .entry = modules[0].program, .facts = facts };
     return .{ .program = .{ .source = source, .ir = lowered, .notes = notes } };
+}
+
+fn legacyTestProc(func: *const ast.Func) bool {
+    if (func.kind != .proc or !std.mem.startsWith(u8, func.name, "test_")) return false;
+    const ret = func.ret orelse return false;
+    if (!std.mem.eql(u8, ret.name, "Result") or ret.optional or ret.module != null or ret.args.len == 0 or !std.mem.eql(u8, ret.args[0].name, "Unit") or ret.args[0].optional) return false;
+    if (func.params.len == 0) return true;
+    if (func.params.len != 1 or func.params[0].rest or func.params[0].default != null) return false;
+    const ty = func.params[0].ty orelse return false;
+    return std.mem.eql(u8, ty.name, "TestContext") and !ty.optional and ty.module == null;
 }
 
 fn literalInitializer(value: *const ast.Expr) bool {

@@ -12831,6 +12831,10 @@ const Machine = struct {
                 if (std.mem.indexOfScalar(u8, data, 0) != null) return self.failureValue("paths cannot contain NUL bytes", "nul-path", span);
                 return self.successValue(try self.ownPath(try self.heap.dupe(u8, data)));
             },
+            .path_absolute => {
+                const absolute = try self.hostPath(scratch, args.path(0));
+                return self.successValue(try self.ownPath(try normalizePath(self.heap, absolute)));
+            },
             .fs_install => return self.installFile(scratch, args, span),
             .path_executable => {
                 const path = try self.hostPath(scratch, args.path(0));
@@ -22609,6 +22613,7 @@ const Machine = struct {
             if (background != null or observation != null or self.host.scripts != null) break :relay null;
             break :relay try self.relayObservation(scratch.allocator(), &environment);
         };
+        const capture_test_output = !spawning and self.host.scripts != null and self.host.stdout_file == null;
         const options: process.SpawnOptions = .{
             .argv = argv.items,
             .executable = executable orelse target,
@@ -22626,8 +22631,8 @@ const Machine = struct {
             .environ_map = &environment,
             .inherited_file = observation orelse relayed,
             .stdin = if (input) |file| .{ .file = file } else if (values[4] == .bytes) .pipe else if (background != null) .ignore else .inherit,
-            .stdout = if (output) |file| .{ .file = file } else if (quiet or background != null) .ignore else .inherit,
-            .stderr = if (errors) |file| .{ .file = file } else if (shared) .{ .file = output.? } else if (quiet or background != null) .ignore else .inherit,
+            .stdout = if (output) |file| .{ .file = file } else if (quiet or background != null) .ignore else if (capture_test_output) .pipe else .inherit,
+            .stderr = if (errors) |file| .{ .file = file } else if (shared) .{ .file = output.? } else if (quiet or background != null) .ignore else if (capture_test_output) .pipe else .inherit,
             .cpu_scope = if (cpu_scope) |*quota| quota else null,
         };
         if (background) |result_type| {
@@ -22718,6 +22723,10 @@ const Machine = struct {
             return;
         };
         defer result.deinit(self.host.gpa);
+        if (capture_test_output) {
+            try self.host.out.writeAll(result.stdout);
+            try self.host.err.writeAll(result.stderr);
+        }
         if (result.timed_out and plan_bounded) {
             _ = child.killGroup(self.host.io) catch {
                 self.store(&s[inst.a], try self.processErrorValue("timed out process could not be stopped", "timeout", inst.span));

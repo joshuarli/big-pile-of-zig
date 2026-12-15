@@ -1142,6 +1142,7 @@ fn ViewFor(comptime Descriptor: type) type {
         const wanted = if (target == .optional) self.desc(target.optional) else target;
         if (from == .null and target == .optional) return true;
         if (source == .result and target == .result) {
+            if (source.result == .uint and target.result == .int) return true;
             if (target.result == .any and self.assignable(source.result, .any)) return true;
             if (self.desc(target.result) == .optional and self.desc(target.result).optional == source.result) return true;
             if (target.result == .erased_record and self.isRecord(source.result) and !self.containsTypedError(source.result)) return true;

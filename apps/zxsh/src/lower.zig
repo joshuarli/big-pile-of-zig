@@ -5648,7 +5648,8 @@ const Lowerer = struct {
                 }
                 if (inner.kind == .method and self.facts.builtins[inner.id] == .any_require) {
                     const source = try self.expr(inner.kind.method.receiver);
-                    return self.requireSchema(source, self.typeOf(e), ir.SchemaCheck.fromPolicy(ast.SchemaPolicy.fromMethod(inner.kind.method.name).?), inner.span, propagation_span, false);
+                    const mode = if (inner.kind.method.conversion) .require else ir.SchemaCheck.fromPolicy(ast.SchemaPolicy.fromMethod(inner.kind.method.name).?);
+                    return self.requireSchema(source, self.typeOf(e), mode, inner.span, propagation_span, false);
                 }
                 if (inner.kind == .method and self.facts.builtins[inner.id] == .bytes_utf8) {
                     const source = try self.expr(inner.kind.method.receiver);

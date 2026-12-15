@@ -16,11 +16,10 @@ const zio = @import("zio");
 const cli = @import("cli.zig");
 const handler_tools = @import("handler_tools.zig");
 const process = @import("process");
-const Root = @import("rootfs").Root;
-const Walk = @import("walk").xsh.Walker;
 const test_select = @import("test_select.zig");
 const xsht_annotate = @import("xsht_annotate.zig");
 const Discovery = @import("xsht_discovery.zig").Discovery;
+const xsht_lint = @import("xsht_lint.zig");
 const xsht_reference = @import("xsht_reference.zig");
 const zxsh = @import("zxsh.zig");
 
@@ -63,20 +62,25 @@ fn forwardNativeInterrupt(io: std.Io, clock: ?*zxsh.eval.TestClock) noreturn {
     std.posix.sigaddset(&unblocked, signal);
     std.posix.sigprocmask(std.posix.SIG.UNBLOCK, &unblocked, null);
     _ = std.c.kill(std.c.getpid(), signal);
-    std.process.exit(@intCast(128 + @intFromEnum(signal)));
+    std.process.exit(@intCast(128 + @backingInt(signal)));
 }
 
-pub const TestOption = enum { stop_on_refusal, keep_temp, events_jsonl, timeout, jobs, exact_id, exact_ids_file, coverage, list, list_json, help, unknown, file };
+pub const TestOption = enum { stop_on_refusal, keep_temp, fail_fast, nocapture, events_jsonl, timeout, jobs, exact, exact_id, exact_ids_file, coverage, coverage_json, api, list, list_json, help, unknown, file };
 
 pub fn testOption(arg: []const u8) TestOption {
     if (std.mem.eql(u8, arg, "--stop-on-unsupported")) return .stop_on_refusal;
     if (std.mem.eql(u8, arg, "--keep-temp")) return .keep_temp;
+    if (std.mem.eql(u8, arg, "--fail-fast")) return .fail_fast;
+    if (std.mem.eql(u8, arg, "--nocapture")) return .nocapture;
     if (std.mem.eql(u8, arg, "--events-jsonl")) return .events_jsonl;
     if (std.mem.eql(u8, arg, "--timeout")) return .timeout;
-    if (std.mem.eql(u8, arg, "--jobs")) return .jobs;
+    if (std.mem.eql(u8, arg, "--jobs") or std.mem.eql(u8, arg, "-j")) return .jobs;
+    if (std.mem.eql(u8, arg, "--exact")) return .exact;
     if (std.mem.eql(u8, arg, "--exact-id")) return .exact_id;
     if (std.mem.eql(u8, arg, "--exact-ids-file")) return .exact_ids_file;
-    if (std.mem.eql(u8, arg, "--cov") or std.mem.eql(u8, arg, "--cov-json") or std.mem.eql(u8, arg, "--api")) return .coverage;
+    if (std.mem.eql(u8, arg, "--cov")) return .coverage;
+    if (std.mem.eql(u8, arg, "--cov-json")) return .coverage_json;
+    if (std.mem.eql(u8, arg, "--api")) return .api;
     if (std.mem.eql(u8, arg, "--list")) return .list;
     if (std.mem.eql(u8, arg, "--list-json")) return .list_json;
     if (isHelp(arg)) return .help;
@@ -188,9 +192,6 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         if (argv.len >= 4 and std.mem.eql(u8, argv[2], "--only") and std.mem.eql(u8, argv[3], "lint.dead-code")) {
             return check(arena, io, env, &out.interface, &err.interface, argv[4..], .lint_dead_code);
         }
-        if (argv.len == 4 and std.mem.eql(u8, argv[2], "--fix") and !std.mem.startsWith(u8, argv[3], "-")) {
-            return editHandlerHeaders(arena, io, env, &err.interface, .lint_fix, argv[3]);
-        }
         for (argv[2..]) |arg| {
             if (std.mem.startsWith(u8, arg, "-")) return refuse(io, env, &err.interface, "`xsht lint` options are not supported by zxsh yet");
         }
@@ -218,20 +219,43 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
     }
     var events_path: ?[]const u8 = null;
     var keep_temp = false;
+    var fail_fast = false;
+    var nocapture = false;
+    var exact = false;
+    var coverage = false;
+    var coverage_json = false;
+    var coverage_api = false;
     var stop_on_refusal = false;
     var limit = default_test_limit;
     var jobs: ?usize = null;
     var files: std.ArrayList([]const u8) = .empty;
     var exact_ids: std.ArrayList([]const u8) = .empty;
+    var options = true;
     var i: usize = 2;
     while (i < argv.len) : (i += 1) {
-        const option = testOption(argv[i]);
+        if (options and std.mem.eql(u8, argv[i], "--")) {
+            options = false;
+            continue;
+        }
+        const option = if (options) testOption(argv[i]) else .file;
         if (option == .stop_on_refusal) {
             stop_on_refusal = true;
             continue;
         }
         if (option == .keep_temp) {
             keep_temp = true;
+            continue;
+        }
+        if (option == .fail_fast) {
+            fail_fast = true;
+            continue;
+        }
+        if (option == .nocapture) {
+            nocapture = true;
+            continue;
+        }
+        if (option == .exact) {
+            exact = true;
             continue;
         }
         if (option == .unknown) {
@@ -261,7 +285,23 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         }
         if (option == .exact_ids_file) return refuse(io, env, &err.interface, "`xsht test --exact-ids-file` is not supported by zxsh yet");
         if (option == .help) return refuse(io, env, &err.interface, "`xsht test --help` is not supported by zxsh yet");
-        if (option == .coverage) return refuse(io, env, &err.interface, "`xsht test` coverage is not supported by zxsh yet");
+        if (option == .coverage) {
+            coverage = true;
+            continue;
+        }
+        if (option == .coverage_json) {
+            i += 1;
+            if (i == argv.len) {
+                try err.interface.writeAll("xsht: `xsht test --cov-json` requires FILE\n");
+                return 2;
+            }
+            coverage_json = true;
+            continue;
+        }
+        if (option == .api) {
+            coverage_api = true;
+            continue;
+        }
         if (option == .exact_id) {
             i += 1;
             if (i == argv.len) {
@@ -290,33 +330,33 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         }
         try files.append(arena, argv[i]);
     }
+    if (coverage_api and !coverage) {
+        try err.interface.writeAll("xsht: `--api` requires `--cov`\n");
+        return 2;
+    }
+    if (exact and files.items.len == 0) {
+        try err.interface.writeAll("xsht: `--exact` requires FILTER\n");
+        return 2;
+    }
+    if (coverage or coverage_json) return refuse(io, env, &err.interface, "`xsht test` coverage is not supported by zxsh yet");
+    const project_filters: ?[]const []const u8 = if (exact_ids.items.len != 0) null else if (exact or files.items.len == 0) files.items else for (files.items) |path| {
+        if (!std.mem.eql(u8, std.fs.path.extension(path), ".xsh")) break files.items;
+    } else null;
     if (exact_ids.items.len != 0) {
-        if (files.items.len != 0) {
+        if (exact or files.items.len != 0) {
             try err.interface.writeAll("xsht: `--exact-id` cannot combine with FILTER or `--exact`\n");
             return 2;
         }
         if (try selectExact(arena, io, env, &err.interface, exact_ids.items, &files)) |status| return status;
-    } else if (files.items.len == 0) {
-        if (std.Io.Dir.cwd().statFile(io, "xsht-config.ini", .{})) |stat| {
-            if (stat.kind == .file) {
-                var discovery = try Discovery.init(arena, io, &err.interface);
-                const discovered = discovery.testFiles() catch |failure| switch (failure) {
-                    error.DiscoveryFailed => return 2,
-                    else => return failure,
-                };
-                try files.appendSlice(arena, discovered);
-                std.mem.sort([]const u8, files.items, {}, pathLessThan);
-            }
-        } else |cause| switch (cause) {
-            error.FileNotFound => discoverTests(gpa, arena, io, &files) catch |failure| {
-                try err.interface.print("xsht: cannot discover tests: {s}\n", .{@errorName(failure)});
-                return 2;
-            },
-            else => {
-                try err.interface.print("xsht: cannot inspect xsht-config.ini: {s}\n", .{@errorName(cause)});
-                return 2;
-            },
-        }
+    } else if (project_filters != null) {
+        var discovery = try Discovery.init(arena, io, &err.interface);
+        const discovered = discovery.testFiles() catch |failure| switch (failure) {
+            error.DiscoveryFailed => return 2,
+            else => return failure,
+        };
+        files = .empty;
+        try files.appendSlice(arena, discovered);
+        std.mem.sort([]const u8, files.items, {}, pathLessThan);
     }
     if (zxsh.eval.native_interrupt_signal.load(.acquire) != 0) forwardNativeInterrupt(io, null);
 
@@ -336,25 +376,45 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
     const temp_base = env.get("TMPDIR") orelse "/tmp";
     var totals: Totals = .{};
     const run_nanos = std.Io.Timestamp.now(io, .real).toNanoseconds();
-    for (files.items) |path| {
-        runFile(.{
-            .gpa = gpa,
-            .arena = arena,
-            .io = io,
-            .out = &out.interface,
-            .err = &err.interface,
-            .events = if (events) |*writer| writer else null,
-            .executable = executable,
-            .env = env,
-            .xsh_bin = xsh_bin,
-            .temp_base = temp_base,
-            .test_limit = limit,
-            .keep_temp = keep_temp,
-            .stop_on_refusal = stop_on_refusal,
-            .run_nanos = run_nanos,
-            .exact_ids = exact_ids.items,
-            .jobs = jobs,
-        }, path, &totals) catch |e| switch (e) {
+    const run: Run = .{
+        .gpa = gpa,
+        .arena = arena,
+        .io = io,
+        .out = &out.interface,
+        .err = &err.interface,
+        .events = if (events) |*writer| writer else null,
+        .executable = executable,
+        .env = env,
+        .xsh_bin = xsh_bin,
+        .temp_base = temp_base,
+        .test_limit = limit,
+        .keep_temp = keep_temp,
+        .stop_on_refusal = stop_on_refusal,
+        .run_nanos = run_nanos,
+        .exact_ids = exact_ids.items,
+        .jobs = if (fail_fast or nocapture) 1 else jobs,
+        .fail_fast = fail_fast,
+        .nocapture = nocapture,
+        .filters = project_filters orelse &.{},
+        .exact_filter = exact,
+    };
+    var project_files: std.ArrayList(NativeFile) = .empty;
+    if (project_filters != null) {
+        if (try prepareProjectTests(run, files.items, &project_files, &totals)) |status| return status;
+    }
+    const file_count = if (project_filters == null) files.items.len else project_files.items.len;
+    for (0..file_count) |index| {
+        const file = if (project_filters != null) project_files.items[index] else blk: {
+            break :blk readTestFile(run, files.items[index], &totals) catch |e| switch (e) {
+                error.EventWriteFailed => {
+                    const cause = events.?.err orelse error.WriteFailed;
+                    try err.interface.print("zxsht: cannot write test events {s}: {s}\n", .{ events_path.?, @errorName(cause) });
+                    return 2;
+                },
+                else => return e,
+            } orelse continue;
+        };
+        runFile(run, file, &totals) catch |e| switch (e) {
             error.EventWriteFailed => {
                 const cause = events.?.err orelse error.WriteFailed;
                 try err.interface.print("zxsht: cannot write test events {s}: {s}\n", .{ events_path.?, @errorName(cause) });
@@ -364,7 +424,7 @@ fn runMain(argv_source: std.process.Args, env: *std.process.Environ.Map, gpa: st
         };
         if (zxsh.eval.native_interrupt_signal.load(.acquire) != 0) forwardNativeInterrupt(io, null);
         if (totals.invalid_selection) return 2;
-        if (totals.forced) break;
+        if (totals.forced or (run.fail_fast and totals.failed != 0)) break;
     }
     if (totals.failures.items.len != 0) {
         try out.interface.writeAll("\nfailures:\n\n");
@@ -391,7 +451,7 @@ fn hasListOption(args: []const [:0]const u8) bool {
         if (std.mem.eql(u8, args[index], "--")) break;
         switch (testOption(args[index])) {
             .list, .list_json => return true,
-            .exact_id, .exact_ids_file, .timeout, .jobs, .events_jsonl => index += 1,
+            .exact_id, .exact_ids_file, .timeout, .jobs, .events_jsonl, .coverage_json => index += 1,
             else => {},
         }
     }
@@ -402,6 +462,8 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
     var text = false;
     var json = false;
     var exact = false;
+    var coverage = false;
+    var coverage_api = false;
     var events = false;
     var options = true;
     var filter: ?[]const u8 = null;
@@ -413,13 +475,12 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
             options = false;
             continue;
         }
-        if (options and std.mem.eql(u8, arg, "--exact")) {
-            exact = true;
-            continue;
-        }
         switch (if (options) testOption(arg) else .file) {
             .list => text = true,
             .list_json => json = true,
+            .exact => exact = true,
+            .coverage => coverage = true,
+            .api => coverage_api = true,
             .help => {
                 try out.writeAll(xsht_reference.help("test").?);
                 return 0;
@@ -431,7 +492,7 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
                 }
                 filter = arg;
             },
-            .exact_id, .events_jsonl, .jobs, .timeout => |option| {
+            .exact_id, .events_jsonl, .jobs, .timeout, .coverage_json => |option| {
                 index += 1;
                 if (index == args.len) {
                     try err.print("xsht: `xsht test {s}` requires {s}\n", .{ arg, switch (option) {
@@ -439,6 +500,7 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
                         .events_jsonl => "PATH",
                         .jobs => "N",
                         .timeout => "DURATION",
+                        .coverage_json => "FILE",
                         else => unreachable,
                     } });
                     return 2;
@@ -450,14 +512,17 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
                     return 2;
                 }
             },
-            .stop_on_refusal, .keep_temp => {},
+            .stop_on_refusal, .keep_temp, .fail_fast, .nocapture => {},
             .exact_ids_file => return refuse(io, env, err, "`xsht test --exact-ids-file` is not supported by zxsh yet"),
-            .coverage => return refuse(io, env, err, "`xsht test` coverage is not supported by zxsh yet"),
             .unknown => {
                 try err.print("xsht: unknown `xsht test` option '{s}'\n", .{arg});
                 return 2;
             },
         }
+    }
+    if (coverage_api and !coverage) {
+        try err.writeAll("xsht: `--api` requires `--cov`\n");
+        return 2;
     }
     if (text and json) {
         try err.writeAll("xsht: `--list-json` cannot combine with `--list`\n");
@@ -465,6 +530,10 @@ fn listTests(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
     }
     if (events) {
         try err.print("xsht: `--events-jsonl` cannot combine with `{s}`\n", .{if (json) "--list-json" else "--list"});
+        return 2;
+    }
+    if (exact and filter == null) {
+        try err.writeAll("xsht: `--exact` requires FILTER\n");
         return 2;
     }
     var exact_paths: std.ArrayList([]const u8) = .empty;
@@ -750,8 +819,7 @@ fn formatFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
             if (std.mem.eql(u8, diagnostic.code, "check.redundant-parens")) {
                 const span = diagnostic.span;
                 if (span.end <= original.len) {
-                    try removals.append(arena, .{ .span = .{ .start = span.start, .end = span.start + 1 }, .replacement = "" });
-                    try removals.append(arena, .{ .span = .{ .start = span.end - 1, .end = span.end }, .replacement = "" });
+                    try removeParens(arena, &removals, span);
                 }
                 continue;
             }
@@ -787,6 +855,13 @@ fn formatFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
         status = @max(status, @intFromEnum(installed.status));
     }
     return status;
+}
+
+fn removeParens(arena: std.mem.Allocator, edits: *std.ArrayList(zxsh.diag.SourceEdit), span: @import("source.zig").Span) !void {
+    try edits.appendSlice(arena, &.{
+        .{ .span = .{ .start = span.start, .end = span.start + 1 }, .replacement = "" },
+        .{ .span = .{ .start = span.end - 1, .end = span.end }, .replacement = "" },
+    });
 }
 
 fn lintOptions(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, out: *std.Io.Writer, err: *std.Io.Writer, args: []const [:0]const u8) !?u8 {
@@ -859,19 +934,58 @@ fn lintOptions(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
         try err.writeAll("xsht: `xsht lint --format` requires --list\n");
         return 2;
     }
+    if (!unknown_option) {
+        var discovery = try Discovery.init(arena, io, err);
+        discovery.validateCwdLintConfig() catch |failure| switch (failure) {
+            error.DiscoveryFailed => return 2,
+            else => return failure,
+        };
+    }
     if (!unknown_option and only.items.len != 0) scoped: {
         for (only.items) |rule| {
-            if (!std.mem.eql(u8, rule, "check.bool-statement") and !std.mem.eql(u8, rule, "check.ignored-result") and !std.mem.eql(u8, rule, "lint.prefer-const")) break :scoped;
+            if (!std.mem.eql(u8, rule, "check.bool-statement") and !std.mem.eql(u8, rule, "check.ignored-result") and
+                !std.mem.eql(u8, rule, "check.redundant-parens") and !std.mem.eql(u8, rule, "lint.prefer-const") and
+                !std.mem.eql(u8, rule, "lint.needless-annotation") and !std.mem.eql(u8, rule, "lint.redundant-command-interpolation") and
+                !std.mem.eql(u8, rule, "lint.prefer-as-conversion")) break :scoped;
         }
         const status = try lintCheckerFixes(arena, io, env, err, paths.items, only.items, fix);
+        return status;
+    }
+    if (!unknown_option and fix and only.items.len == 0) {
+        const status = try lintFixFiles(arena, io, env, err, paths.items);
         return status;
     }
     return null;
 }
 
+fn lintFixFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, paths: []const []const u8) !u8 {
+    var discovery = try Discovery.init(arena, io, err);
+    const discovered = discovery.scripts(paths, .scripts) catch |failure| switch (failure) {
+        error.DiscoveryFailed => return 2,
+        else => return failure,
+    };
+    const files = try arena.dupe([]const u8, discovered);
+    std.mem.sort([]const u8, files, {}, pathLessThan);
+    var seen: std.StringHashMapUnmanaged(void) = .empty;
+    var diagnostics: std.StringHashMapUnmanaged(void) = .empty;
+    var status: u8 = 0;
+    for (files) |path| {
+        const canonical = std.Io.Dir.cwd().realPathFileAlloc(io, path, arena) catch path;
+        if ((try seen.getOrPut(arena, canonical)).found_existing) continue;
+        switch (try handler_tools.runWithDiagnostics(arena, io, env, err, .lint_fix, path, &diagnostics)) {
+            .status => |result| status = @max(status, @intFromEnum(result)),
+            .unsupported => |reason| return refuse(io, env, err, reason),
+        }
+    }
+    return status;
+}
+
 fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, paths: []const []const u8, only: []const []const u8, fix: bool) !u8 {
-    const prefer_const = for (only) |rule| {
-        if (std.mem.eql(u8, rule, "lint.prefer-const")) break true;
+    const checked_rules = for (only) |rule| {
+        if (std.mem.startsWith(u8, rule, "lint.") and !std.mem.eql(u8, rule, "lint.prefer-as-conversion")) break true;
+    } else false;
+    const prefer_conversion = for (only) |rule| {
+        if (std.mem.eql(u8, rule, "lint.prefer-as-conversion")) break true;
     } else false;
     const started = std.Io.Clock.Timestamp.now(io, .awake);
     var discovery = try Discovery.init(arena, io, err);
@@ -901,7 +1015,7 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
         };
         const check_started = std.Io.Clock.Timestamp.now(io, .awake);
         var analysis: zxsh.Analysis = undefined;
-        const preparation = try zxsh.prepareScriptAnalyzed(arena, io, env, path, original, .check, if (prefer_const) &analysis else null);
+        const preparation = try zxsh.prepareScriptAnalyzed(arena, io, env, path, original, .check, if (checked_rules or prefer_conversion) &analysis else null);
         check_time += elapsedNanos(io, check_started);
         switch (preparation) {
             .project_error => |message| {
@@ -912,33 +1026,48 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
             .prepared => {},
         }
         const lint_started = std.Io.Clock.Timestamp.now(io, .awake);
+        const checked_source = switch (preparation.prepared) {
+            .program => |p| p.source,
+            .rejected => |r| r.source,
+        };
+        discovery.validateLintConfigs(checked_source) catch |failure| switch (failure) {
+            error.DiscoveryFailed => {
+                status = @max(status, 2);
+                continue;
+            },
+            else => return failure,
+        };
         var edits: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
         if (preparation.prepared == .program) {
-            if (prefer_const) {
+            if (prefer_conversion) {
                 const source = preparation.prepared.program.source;
-                for (analysis.entry.stmts) |statement| {
-                    if (statement.kind != .let) continue;
-                    const binding = statement.kind.let;
-                    if (binding.constant or binding.mutable or binding.name == null or binding.pipeline_input or binding.ty != null) continue;
-                    if (!inertLiteral(binding.value)) continue;
-                    const keyword = if (binding.exported) std.mem.indexOf(u8, source.slice(statement.span), "let") orelse continue else 0;
-                    const start = statement.span.start + @as(u32, @intCast(keyword));
-                    const span: @import("source.zig").Span = .{ .start = start, .end = start + 3 };
-                    if (!std.mem.eql(u8, source.slice(span), "let")) continue;
-                    if (fix) {
-                        try edits.append(arena, .{ .span = span, .replacement = "const" });
-                    } else {
-                        try zxsh.diag.render(err, source, .{
-                            .severity = .warn,
-                            .code = "lint.prefer-const",
-                            .message = "module data can be declared as const",
-                            .span = span,
-                            .label = "this initializer is inert and can be prepared",
-                            .primary_marker = '-',
-                            .help = "declare prepared immutable data -> const",
-                        });
-                        status = @max(status, 1);
-                    }
+                const findings = try xsht_lint.Findings.collectConversions(arena, source, &analysis);
+                for (findings) |finding| {
+                    if (!std.mem.eql(u8, finding.code, "lint.prefer-as-conversion")) continue;
+                    if (fix) if (finding.fix_edit) |edit| {
+                        for (edits.items) |other| {
+                            if (edit.span.start < other.span.end and other.span.start < edit.span.end) break;
+                        } else try edits.append(arena, edit);
+                        continue;
+                    };
+                    try zxsh.diag.render(err, source, finding);
+                    status = @max(status, 1);
+                }
+            }
+            if (checked_rules) {
+                const source = preparation.prepared.program.source;
+                for (try xsht_lint.Findings.collect(arena, source, &analysis, false)) |finding| {
+                    for (only) |rule| {
+                        if (std.mem.eql(u8, rule, finding.code)) break;
+                    } else continue;
+                    if (fix) if (finding.fix_edit) |edit| {
+                        for (edits.items) |other| {
+                            if (edit.span.start < other.span.end and other.span.start < edit.span.end) break;
+                        } else try edits.append(arena, edit);
+                        continue;
+                    };
+                    try zxsh.diag.render(err, source, finding);
+                    status = @max(status, 1);
                 }
             }
         } else {
@@ -950,6 +1079,11 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
                 } else false;
                 if (!selected and std.mem.startsWith(u8, diagnostic.code, "check.")) continue;
                 if (fix and selected) {
+                    const span = diagnostic.span;
+                    if (std.mem.eql(u8, diagnostic.code, "check.redundant-parens") and span.end <= original.len) {
+                        try removeParens(arena, &edits, span);
+                        continue;
+                    }
                     if (diagnostic.fix_edit) |edit| {
                         if (edit.span.end <= rejected.source.files[0].end) {
                             try edits.append(arena, edit);
@@ -966,7 +1100,20 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
             const fix_started = std.Io.Clock.Timestamp.now(io, .awake);
             const rewritten = (try handler_tools.applyEdits(arena, original, edits.items)) orelse
                 return refuse(io, env, err, "overlapping checker fixes are not supported by zxsh yet");
-            const installed = try handler_tools.install(arena, io, .cwd(), err, path, original, rewritten);
+            const cleaned = if (prefer_conversion and preparation.prepared == .program)
+                (try cleanupConversionFixes(arena, io, env, err, path, rewritten)) orelse {
+                    status = @max(status, 2);
+                    continue;
+                }
+            else rewritten;
+            if (checked_rules and preparation.prepared == .program) {
+                const checked = try zxsh.prepareScript(arena, io, env, path, cleaned, .check);
+                if (checked != .prepared or checked.prepared != .program) {
+                    status = @max(status, 2);
+                    continue;
+                }
+            }
+            const installed = try handler_tools.install(arena, io, .cwd(), err, path, original, cleaned);
             status = @max(status, @intFromEnum(installed.status));
             fix_time += elapsedNanos(io, fix_started);
         }
@@ -985,15 +1132,32 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
     return status;
 }
 
-fn inertLiteral(expr: *const zxsh.ast.Expr) bool {
-    return switch (expr.kind) {
-        .boolean, .int, .uint, .float, .duration, .string, .path, .bytes => true,
-        .paren => |inner| inertLiteral(inner),
-        .list => |items| for (items) |item| {
-            if (!inertLiteral(item)) break false;
-        } else items.len != 0,
-        else => false,
-    };
+fn cleanupConversionFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, text: []const u8) !?[]const u8 {
+    var candidate = text;
+    while (true) {
+        const preparation = try zxsh.prepareScript(arena, io, env, path, candidate, .check);
+        switch (preparation) {
+            .project_error => |message| {
+                try err.print("xsht: {s}\n", .{message});
+                return null;
+            },
+            .prepared => |prepared| switch (prepared) {
+                .program => return candidate,
+                .rejected => |rejected| {
+                    var removals: std.ArrayList(zxsh.diag.SourceEdit) = .empty;
+                    for (rejected.diagnostics) |diagnostic| {
+                        if (!std.mem.eql(u8, diagnostic.code, "check.redundant-parens") or diagnostic.span.end > candidate.len) {
+                            try zxsh.diag.renderAll(err, rejected.source, rejected.diagnostics);
+                            return null;
+                        }
+                        try removeParens(arena, &removals, diagnostic.span);
+                    }
+                    if (removals.items.len == 0) return null;
+                    candidate = (try handler_tools.applyEdits(arena, candidate, removals.items)) orelse return null;
+                },
+            },
+        }
+    }
 }
 
 /// Checks the IDs as `xsht test --exact-id` does before anything runs, then
@@ -1062,50 +1226,6 @@ fn selectExact(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
     }
     try files.appendSlice(arena, texts.keys());
     return null;
-}
-
-fn discoverTests(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, files: *std.ArrayList([]const u8)) !void {
-    const cwd = std.Io.Dir.cwd();
-    const tests = cwd.statFile(io, "tests", .{}) catch |err| switch (err) {
-        error.FileNotFound, error.NotDir => return,
-        else => return err,
-    };
-    if (tests.kind != .directory) return;
-
-    const absolute = try cwd.realPathFileAlloc(io, ".", arena);
-    var ancestor: []const u8 = absolute;
-    while (std.fs.path.dirname(ancestor)) |parent| {
-        const git = try std.fs.path.join(arena, &.{ ancestor, ".git" });
-        const jj = try std.fs.path.join(arena, &.{ ancestor, ".jj" });
-        if (try markerExists(cwd, io, git) or try markerExists(cwd, io, jj)) break;
-        ancestor = parent;
-    }
-    const cwd_relative = std.mem.trimStart(u8, absolute[ancestor.len..], "/");
-    const tests_path = try std.fs.path.join(arena, &.{ cwd_relative, "tests" });
-    const root = try Root.open(ancestor);
-    defer root.close();
-
-    var walker = try Walk.initSubtree(gpa, io, root, tests_path, .{ .skip_git_dir = false });
-    defer walker.deinit(gpa, io);
-    const prefix = if (cwd_relative.len == 0) 0 else cwd_relative.len + 1;
-    while (try walker.next(gpa, io)) |entry| {
-        if (zxsh.eval.native_interrupt_signal.load(.acquire) != 0) return;
-        if (entry.kind != .file or !std.mem.eql(u8, std.fs.path.extension(entry.name), ".xsh")) continue;
-        try files.append(arena, try arena.dupe(u8, entry.path[prefix..]));
-    }
-    std.mem.sort([]const u8, files.items, {}, struct {
-        fn lessThan(_: void, lhs: []const u8, rhs: []const u8) bool {
-            return std.mem.lessThan(u8, lhs, rhs);
-        }
-    }.lessThan);
-}
-
-fn markerExists(dir: std.Io.Dir, io: std.Io, path: []const u8) !bool {
-    dir.access(io, path, .{}) catch |err| switch (err) {
-        error.FileNotFound => return false,
-        else => return err,
-    };
-    return true;
 }
 
 /// Prepares each file and reports its diagnostics. Exit 1 for lint warnings,
@@ -1232,7 +1352,6 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
     var reached: CheckStage = .discover;
     var status: u8 = 0;
     var refused = false;
-    var linted = false;
     var annotation_edits: std.ArrayList(FormatEdit) = .empty;
     var printed: std.StringHashMapUnmanaged(void) = .empty;
     var summaries: std.StringArrayHashMapUnmanaged(SummaryEntry) = .empty;
@@ -1249,7 +1368,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
         };
         const check_started = std.Io.Clock.Timestamp.now(io, .awake);
         var analysis: zxsh.Analysis = undefined;
-        const preparation = zxsh.prepareScriptAnalyzed(arena, io, env, path, text, purpose, if (annotate != null) &analysis else null) catch |e| switch (e) {
+        const preparation = zxsh.prepareScriptAnalyzed(arena, io, env, path, text, purpose, if (annotate != null or tool == .lint) &analysis else null) catch |e| switch (e) {
             error.VerificationFailed => {
                 try err.print("zxsht: internal error: {s} failed verification\n", .{path});
                 status = 2;
@@ -1266,14 +1385,27 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
             },
             .prepared => |prepared| prepared,
         };
+        if (tool != .check) {
+            const source = switch (prepared) {
+                .program => |p| p.source,
+                .rejected => |r| r.source,
+            };
+            discovery.validateLintConfigs(source) catch |failure| switch (failure) {
+                error.DiscoveryFailed => {
+                    status = @max(status, 2);
+                    continue;
+                },
+                else => return failure,
+            };
+        }
         const stage: CheckStage, const source: zxsh.Source, const shown: []const zxsh.diag.Diagnostic = switch (prepared) {
             .rejected => |r| blk: {
                 if (tool == .lint) {
                     for (r.diagnostics) |finding| {
                         if (finding.severity == .err) break;
                     } else {
-                        linted = true;
-                        break :blk .{ .lint, r.source, &.{} };
+                        status = @max(status, 1);
+                        break :blk .{ .lint, r.source, r.diagnostics };
                     }
                 }
                 status = 2;
@@ -1301,8 +1433,27 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                     status = @max(status, 1);
                     break;
                 };
-                if (tool == .lint) linted = true;
-                break :blk .{ if (tool == .check) .lower else .lint, p.source, if (tool == .lint) &.{} else p.notes };
+                if (tool == .lint) {
+                    const lint_started = std.Io.Clock.Timestamp.now(io, .awake);
+                    const infer_returns = discovery.inferPureReturns(path) catch |failure| switch (failure) {
+                        error.DiscoveryFailed => {
+                            status = 2;
+                            break :blk .{ .lint, p.source, &.{} };
+                        },
+                        else => return failure,
+                    };
+                    const findings = try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{
+                        try xsht_lint.Findings.collect(arena, p.source, &analysis, infer_returns),
+                        try xsht_lint.Findings.collectReachability(arena, p.source, &analysis),
+                    });
+                    stage_nanos.getPtr(.lint).* += elapsedNanos(io, lint_started);
+                    for (findings) |finding| if (xsht_lint.blocksLint(finding)) {
+                        status = @max(status, 1);
+                        break;
+                    };
+                    break :blk .{ .lint, p.source, findings };
+                }
+                break :blk .{ if (tool == .check) .lower else .lint, p.source, p.notes };
             },
         };
         reached = @enumFromInt(@max(@intFromEnum(reached), @intFromEnum(stage)));
@@ -1331,7 +1482,6 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
         const installed = try handler_tools.install(arena, io, .cwd(), err, edit.path, edit.original, edit.formatted);
         status = @max(status, @intFromEnum(installed.status));
     }
-    if (linted) return refuse(io, env, err, "`xsht lint` rules are not supported by zxsh yet");
     if (refused) notePreparationRefusal(io, env, "child xsht preparation is not supported by zxsh yet");
     if (summary) {
         try err.writeAll("xsht check summary:\n");
@@ -1644,6 +1794,10 @@ const Run = struct {
     exact_ids: []const []const u8,
     /// `--jobs`: the most tests run at once.
     jobs: ?usize = null,
+    fail_fast: bool = false,
+    nocapture: bool = false,
+    filters: []const []const u8 = &.{},
+    exact_filter: bool = false,
 };
 
 /// XSH's default time limit for one native test.
@@ -1775,9 +1929,10 @@ fn concurrency(jobs: ?usize, count: usize) usize {
 fn runTests(run: Run, path: []const u8, program: zxsh.ir.Program, totals: *Totals) !void {
     var selected: std.ArrayList(Selected) = .empty;
     for (program.functions, 0..) |f, index| {
-        if (f.kind != .@"test") continue;
+        if (!entryTest(f)) continue;
         const id = try std.fmt.allocPrint(run.arena, "{s}::{s}", .{ path, f.name });
         if (run.exact_ids.len != 0 and !exactSelected(run.exact_ids, id)) continue;
+        if (!matchesTestFilter(run, id)) continue;
         try selected.append(run.arena, .{ .function = @intCast(index), .name = f.name, .id = id });
     }
     std.mem.sort(Selected, selected.items, {}, struct {
@@ -1842,6 +1997,8 @@ fn runTests(run: Run, path: []const u8, program: zxsh.ir.Program, totals: *Total
         while (reported < count) : (reported += 1) {
             const result = results[reported] orelse break;
             try report(run, totals, selected.items[reported].id, result);
+            if (run.nocapture) try run.out.flush();
+            if (run.fail_fast and totals.failed != 0) admitting = false;
         }
     }
 }
@@ -1963,6 +2120,10 @@ fn interruptWorkers(run: Run, slots: []Slot) noreturn {
 }
 
 fn spawnWorker(run: Run, path: []const u8, slot: *Slot) !void {
+    if (run.nocapture) {
+        try run.out.flush();
+        try run.err.flush();
+    }
     var pair: [2]std.c.fd_t = undefined;
     if (std.c.socketpair(std.c.AF.UNIX, std.c.SOCK.STREAM, 0, &pair) != 0) return error.SystemResources;
     errdefer _ = std.c.close(pair[0]);
@@ -1971,10 +2132,10 @@ fn spawnWorker(run: Run, path: []const u8, slot: *Slot) !void {
     const limit = if (run.test_limit) |duration| try std.fmt.allocPrint(run.arena, "{d}", .{duration.nanoseconds}) else "none";
     var argv: std.ArrayList([]const u8) = .empty;
     try argv.appendSlice(run.arena, &.{
-        run.executable,                                         worker_flag,
+        run.executable,                                       worker_flag,
         try std.fmt.allocPrint(run.arena, "{d}", .{pair[1]}), path,
-        limit,                                                  if (run.keep_temp) "1" else "0",
-        if (run.stop_on_refusal) "1" else "0",
+        limit,                                                if (run.keep_temp) "1" else "0",
+        if (run.stop_on_refusal) "1" else "0",                if (run.nocapture) "1" else "0",
     });
     try argv.appendSlice(run.arena, run.exact_ids);
     slot.child = try process.Child.spawn(run.gpa, run.io, .{
@@ -2067,11 +2228,11 @@ fn readResult(arena: std.mem.Allocator, channel: std.c.fd_t) !TestResult {
     };
 }
 
-/// `zxsht --zxsht-test-worker FD FILE LIMIT KEEP STOP [ID...]` prepares FILE
+/// `zxsht --zxsht-test-worker FD FILE LIMIT KEEP STOP NOCAPTURE [ID...]` prepares FILE
 /// as `zxsht test` does, then runs each test the parent sends on the socket
 /// FD and answers with its result, until the parent closes the socket.
 fn testWorker(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, args: []const [:0]const u8) !u8 {
-    if (args.len < 5) {
+    if (args.len < 6) {
         try err.writeAll(usage);
         return 2;
     }
@@ -2086,8 +2247,8 @@ fn testWorker(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env:
     const path = args[1];
     const limit: ?std.Io.Duration = if (std.mem.eql(u8, args[2], "none")) null else .fromNanoseconds(std.fmt.parseInt(i96, args[2], 10) catch return 2);
     const executable = std.process.executablePathAlloc(io, arena) catch "zxsht";
-    const exact_ids = try arena.alloc([]const u8, args.len - 5);
-    for (exact_ids, args[5..]) |*id, arg| id.* = arg;
+    const exact_ids = try arena.alloc([]const u8, args.len - 6);
+    for (exact_ids, args[6..]) |*id, arg| id.* = arg;
     const run: Run = .{
         .gpa = gpa,
         .arena = arena,
@@ -2102,6 +2263,7 @@ fn testWorker(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env:
         .test_limit = limit,
         .keep_temp = std.mem.eql(u8, args[3], "1"),
         .stop_on_refusal = std.mem.eql(u8, args[4], "1"),
+        .nocapture = std.mem.eql(u8, args[5], "1"),
         .run_nanos = 0,
         .exact_ids = exact_ids,
     };
@@ -2132,6 +2294,8 @@ fn runAssigned(run: Run, program: PreparedProgram, function: u32, temp_root: []c
     defer captured_out.deinit();
     var captured_err: std.Io.Writer.Allocating = .init(run.gpa);
     defer captured_err.deinit();
+    var stdout = std.Io.File.stdout().writerStreaming(run.io, &.{});
+    var stderr = std.Io.File.stderr().writerStreaming(run.io, &.{});
     var failure: std.Io.Writer.Allocating = .init(run.gpa);
     defer failure.deinit();
     // Removing the root is best effort: a test may leave it unremovable,
@@ -2146,8 +2310,10 @@ fn runAssigned(run: Run, program: PreparedProgram, function: u32, temp_root: []c
     var task: TestThread = .{ .arena = run.arena, .program = program.ir, .function = function, .name = name, .host = .{
         .gpa = run.gpa,
         .io = run.io,
-        .out = &captured_out.writer,
-        .err = &captured_err.writer,
+        .out = if (run.nocapture) &stdout.interface else &captured_out.writer,
+        .err = if (run.nocapture) &stderr.interface else &captured_err.writer,
+        .stdout_file = if (run.nocapture) .stdout() else null,
+        .stderr_file = if (run.nocapture) .stderr() else null,
         .test_failure = &failure.writer,
         .executable = run.executable,
         .args = &.{},
@@ -2236,18 +2402,88 @@ fn abandonTest(run: Run, channel: std.c.fd_t, root: []const u8, clock: *zxsh.eva
     std.c._exit(1);
 }
 
-fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
+const NativeFile = struct {
+    path: []const u8,
+    prepared: zxsh.ScriptPreparation,
+};
+
+fn matchesTestFilter(run: Run, id: []const u8) bool {
+    return run.filters.len == 0 or for (run.filters) |filter| {
+        if (if (run.exact_filter) std.mem.eql(u8, id, filter) else std.mem.indexOf(u8, id, filter) != null) break true;
+    } else false;
+}
+
+fn entryTest(function: zxsh.ir.Function) bool {
+    return function.kind == .@"test" and std.mem.indexOfScalar(u8, function.name, '.') == null;
+}
+
+fn prepareProjectTests(run: Run, paths: []const []const u8, files: *std.ArrayList(NativeFile), totals: *Totals) !?u8 {
+    const matched = try run.arena.alloc(bool, run.filters.len);
+    @memset(matched, false);
+    var count: usize = 0;
+    for (paths) |path| {
+        if (zxsh.eval.native_interrupt_signal.load(.acquire) != 0) forwardNativeInterrupt(run.io, null);
+        if (run.exact_filter) {
+            for (run.filters) |filter| {
+                const id = test_select.split(filter) orelse continue;
+                if (std.mem.eql(u8, id.file, path)) break;
+            } else continue;
+        }
+        const file = (try readTestFile(run, path, totals)) orelse continue;
+        const before = count;
+        switch (file.prepared) {
+            .prepared => |prepared| switch (prepared) {
+                .program => |program| for (program.ir.functions) |function| {
+                    if (!entryTest(function)) continue;
+                    const id = try std.fmt.allocPrint(run.arena, "{s}::{s}", .{ path, function.name });
+                    if (!matchesTestFilter(run, id)) continue;
+                    count += 1;
+                    if (run.exact_filter) for (run.filters, matched) |filter, *found| {
+                        if (std.mem.eql(u8, id, filter)) found.* = true;
+                    };
+                },
+                .rejected => {
+                    count += 1;
+                    if (run.exact_filter) for (run.filters, matched) |filter, *found| {
+                        if (test_select.split(filter)) |id| {
+                            if (std.mem.eql(u8, id.file, path)) found.* = true;
+                        }
+                    };
+                },
+            },
+            .project_error => count += 1,
+        }
+        if (count != before) try files.append(run.arena, file);
+    }
+    if (run.exact_filter) for (run.filters, matched) |filter, found| {
+        if (!found) {
+            try run.err.print("xsht: no native tests matched exact filter: {s}\n", .{filter});
+            return 2;
+        }
+    };
+    try run.out.print("running {d} tests\n", .{count});
+    return null;
+}
+
+fn readTestFile(run: Run, path: []const u8, totals: *Totals) !?NativeFile {
     const text = std.Io.Dir.cwd().readFileAlloc(run.io, path, run.arena, .limited(zxsh.max_source_bytes)) catch |e| {
         try run.err.print("zxsht: cannot read {s}: {s}\n", .{ path, @errorName(e) });
         totals.rejected_files += 1;
         try event(run.events, .{ .event = "file_rejected", .file = path, .reason = "unreadable" });
-        return;
+        return null;
     };
     if (!std.unicode.utf8ValidateSlice(text)) {
         try run.err.print("zxsht: {s} is not valid UTF-8\n", .{path});
         totals.rejected_files += 1;
         try event(run.events, .{ .event = "file_rejected", .file = path, .reason = "invalid-utf8" });
-        return;
+        return null;
+    }
+    if (!matchesTestFilter(run, path)) {
+        for (try test_select.declaredTests(run.arena, path, text)) |declaration| {
+            if (declaration.kind == .helper and !std.mem.startsWith(u8, declaration.name, "test_")) continue;
+            const id = try std.fmt.allocPrint(run.arena, "{s}::{s}", .{ path, declaration.name });
+            if (matchesTestFilter(run, id)) break;
+        } else return null;
     }
     const display = if (std.mem.indexOfScalar(u8, path, '/') == null) try std.fmt.allocPrint(run.arena, "./{s}", .{path}) else path;
     const prepared = prepareTests(run, path, display, text) catch |e| switch (e) {
@@ -2255,11 +2491,16 @@ fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
             try run.err.print("zxsht: internal error: {s} failed verification\n", .{path});
             totals.rejected_files += 1;
             try event(run.events, .{ .event = "file_rejected", .file = path, .reason = "internal" });
-            return;
+            return null;
         },
         else => |other| return other,
     };
-    const script = switch (prepared) {
+    return .{ .path = path, .prepared = prepared };
+}
+
+fn runFile(run: Run, file: NativeFile, totals: *Totals) !void {
+    const path = file.path;
+    const script = switch (file.prepared) {
         .project_error => |message| {
             try run.err.print("xsht: {s}\n", .{message});
             totals.rejected_files += 1;
@@ -2395,13 +2636,13 @@ fn compareQualification(arena: std.mem.Allocator, io: std.Io, env: *const std.pr
         if (!std.mem.eql(u8, old, new)) try changed_sources.put(arena, resolved, new);
     }
     const changed_message = "qualification of changed checked bodies is not supported by zxsh yet";
-    if (changed_sources.count() != 0 and (changed_sources.count() != 1 or paths.len != 1)) return refuse(io, env, err, changed_message);
     const working_dir = try std.process.currentPathAlloc(io, arena);
     const spelling = try std.fs.path.resolveAlloc(arena, &.{ working_dir, candidate_arg });
     var entries: std.StringHashMapUnmanaged(void) = .empty;
     var files: std.StringHashMapUnmanaged(void) = .empty;
     var callables: usize = 0;
     var cli_entries: usize = 0;
+    var failures: std.Io.Writer.Allocating = .init(arena);
     for (paths) |path| {
         const absolute = try std.fs.path.resolveAlloc(arena, &.{ working_dir, path });
         const relative = insideRoot(spelling, absolute) orelse insideRoot(candidate, absolute) orelse
@@ -2427,10 +2668,17 @@ fn compareQualification(arena: std.mem.Allocator, io: std.Io, env: *const std.pr
             },
         };
         if (changed_sources.count() != 0) {
-            const new = changed_sources.get(original_entry) orelse return refuse(io, env, err, changed_message);
-            if (source.files.len != 1) return refuse(io, env, err, changed_message);
-            if (try compareExportedTypeNames(arena, err, old_relative, source, new)) |status| return status;
-            return refuse(io, env, err, changed_message);
+            const candidate_text = try cwd.readFileAlloc(io, candidate_entry, arena, .limited(zxsh.max_source_bytes));
+            const checked = try zxsh.prepareScript(arena, io, env, candidate_entry, candidate_text, .check);
+            const candidate_source = switch (checked) {
+                .project_error => |message| return comparisonFailure(err, message),
+                .prepared => |prepared| switch (prepared) {
+                    .program => |program| program.source,
+                    .rejected => return refuse(io, env, err, changed_message),
+                },
+            };
+            try compareExportedTypeNames(arena, &failures, old_relative, original, source, candidate, candidate_source);
+            continue;
         }
         for (source.files) |file| {
             const relative_file = insideRoot(original, file.path) orelse continue;
@@ -2448,55 +2696,49 @@ fn compareQualification(arena: std.mem.Allocator, io: std.Io, env: *const std.pr
             }
         }
     }
+    if (failures.written().len != 0) return comparisonFailure(err, failures.written());
+    if (changed_sources.count() != 0) return refuse(io, env, err, changed_message);
     if (callables == 0 and cli_entries == 0) return comparisonFailure(err, "selected programs must contain callable declarations on both sides");
     try out.print("xsht check interface qualification: {d} callable, {d} CLI\n", .{ callables, cli_entries });
     return 0;
 }
 
-fn compareExportedTypeNames(arena: std.mem.Allocator, err: *std.Io.Writer, relative: []const u8, old: zxsh.Source, new_text: []const u8) !?u8 {
-    const checked = try zxsh.prepare(arena, old.path, new_text, .check);
-    if (checked != .program) return null;
-    const new = checked.program.source;
-    var diagnostics: zxsh.diag.List = .{ .arena = arena };
-    const lhs = try zxsh.parser.parseFile(arena, old, old.files[0], 0, &diagnostics);
-    const rhs = try zxsh.parser.parseFile(arena, new, new.files[0], 0, &diagnostics);
-    if (diagnostics.has() or lhs.stmts.len != rhs.stmts.len) return null;
-    var old_names: std.StringArrayHashMapUnmanaged(void) = .empty;
-    var new_names: std.StringArrayHashMapUnmanaged(void) = .empty;
-    var a_end: u32 = 0;
-    var b_end: u32 = 0;
-    var callable = false;
-    for (lhs.stmts, rhs.stmts) |a, b| {
-        if (a.kind != .type_decl or b.kind != .type_decl) {
-            if (a.kind == .func and a.kind.func.kind != .@"test") callable = true;
-            continue;
+const ExportedType = struct {
+    path: []const u8,
+    name: []const u8,
+
+    fn lessThan(_: void, a: ExportedType, b: ExportedType) bool {
+        if (std.mem.eql(u8, a.path, b.path)) return std.mem.lessThan(u8, a.name, b.name);
+        return pathLessThan({}, a.path, b.path);
+    }
+};
+
+fn exportedTypes(arena: std.mem.Allocator, root: []const u8, source: zxsh.Source) ![]const ExportedType {
+    var names: std.ArrayList(ExportedType) = .empty;
+    for (source.files) |file| {
+        const relative = insideRoot(root, file.path) orelse continue;
+        var diagnostics: zxsh.diag.List = .{ .arena = arena };
+        const parsed = try zxsh.parser.parseFile(arena, source, file, 0, &diagnostics);
+        for (parsed.stmts) |statement| {
+            if (statement.kind == .type_decl and statement.kind.type_decl.exported) {
+                try names.append(arena, .{ .path = relative, .name = statement.kind.type_decl.name });
+            }
         }
-        const before = a.kind.type_decl;
-        const after = b.kind.type_decl;
-        if (!before.exported or !after.exported or before.nominal or after.nominal) continue;
-        if (!std.mem.eql(u8, old.text[a_end..before.name_span.start], new.text[b_end..after.name_span.start])) return null;
-        a_end = before.name_span.end;
-        b_end = after.name_span.end;
-        try old_names.put(arena, before.name, {});
-        try new_names.put(arena, after.name, {});
     }
-    if (!callable or !std.mem.eql(u8, old.text[a_end..old.files[0].end], new.text[b_end..new.files[0].end])) return null;
-    const original_names = try arena.dupe([]const u8, old_names.keys());
-    const candidate_names = try arena.dupe([]const u8, new_names.keys());
-    std.mem.sort([]const u8, original_names, {}, pathLessThan);
-    std.mem.sort([]const u8, candidate_names, {}, pathLessThan);
-    var failures: std.Io.Writer.Allocating = .init(arena);
-    for (original_names) |name| {
-        if (new_names.contains(name)) continue;
-        if (failures.written().len != 0) try failures.writer.writeByte('\n');
-        try failures.writer.print("entry {s}: {s}: public type name contract mismatch: missing candidate exported type {s}", .{ relative, relative, name });
+    std.mem.sort(ExportedType, names.items, {}, ExportedType.lessThan);
+    return names.items;
+}
+
+fn compareExportedTypeNames(arena: std.mem.Allocator, failures: *std.Io.Writer.Allocating, entry: []const u8, original_root: []const u8, original: zxsh.Source, candidate_root: []const u8, candidate: zxsh.Source) !void {
+    const original_names = try exportedTypes(arena, original_root, original);
+    const candidate_names = try exportedTypes(arena, candidate_root, candidate);
+    for ([_][]const ExportedType{ original_names, candidate_names }, [_][]const ExportedType{ candidate_names, original_names }, [_][]const u8{ "missing", "extra" }) |names, others, kind| {
+        var next: usize = 0;
+        for (names) |name| {
+            while (next < others.len and ExportedType.lessThan({}, others[next], name)) next += 1;
+            if (next < others.len and !ExportedType.lessThan({}, name, others[next])) continue;
+            if (failures.written().len != 0) try failures.writer.writeByte('\n');
+            try failures.writer.print("entry {s}: {s}: public type name contract mismatch: {s} candidate exported type {s}", .{ entry, name.path, kind, name.name });
+        }
     }
-    for (candidate_names) |name| {
-        if (old_names.contains(name)) continue;
-        if (failures.written().len != 0) try failures.writer.writeByte('\n');
-        try failures.writer.print("entry {s}: {s}: public type name contract mismatch: extra candidate exported type {s}", .{ relative, relative, name });
-    }
-    if (failures.written().len == 0) return null;
-    const status = try comparisonFailure(err, failures.written());
-    return status;
 }

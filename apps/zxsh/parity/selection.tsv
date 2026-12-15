@@ -16,6 +16,13 @@
 # as their dedicated modes. xsh-test-helper invokes the authored Python
 # probe with the helper installed beside each interpreter.
 local/bpoz118-record-index	local:cases/bpoz118-record-index.xsh	[]
+local/bpoz315/as-uint	local:cases/bpoz315-as-uint.xsh	[]
+local/bpoz315/pattern-alias	local:cases/bpoz315-pattern-alias.xsh	[]
+local/bpoz315/check-as-uint	local:cases/bpoz315-as-uint.xsh	[]	{}	xsht-check
+local/bpoz315/check-pattern-alias	local:cases/bpoz315-pattern-alias.xsh	[]	{}	xsht-check
+local/bpoz315/conversion-context	local:cases/bpoz315/conversion-context.xsh	[]	{}	xsht-check
+local/bpoz315/invalid-numeric-conversion	local:cases/bpoz315/invalid-numeric-conversion.xsh	[]	{}	xsht-check
+local/bpoz315/pattern-test-alias	local:cases/bpoz315/pattern-test-alias.xsh	[]	{}	xsht-check
 xsh/bench/codemode/contexts/checks/candidate/bare-print	xsh:bench/codemode/contexts/checks/candidate/bare-print.xsh	[]
 xsh/bench/codemode/contexts/checks/candidate/implicit-conversion	xsh:bench/codemode/contexts/checks/candidate/implicit-conversion.xsh	[]
 xsh/bench/codemode/contexts/checks/candidate/inline-record	xsh:bench/codemode/contexts/checks/candidate/inline-record.xsh	[]
@@ -4749,6 +4756,18 @@ local/bpoz302/module-test-names	local:cases/bpoz302/module-test-names/main.xsh	[
 local/bpoz302/imported-errors-once	local:cases/bpoz302/imported-errors-once/main.xsh	["cases/bpoz302/imported-errors-once/other.xsh"]	{}	xsht-check
 local/bpoz302/bool-statement	local:cases/bpoz302/bool-statement.xsh	[]	{}	xsht-check
 local/bpoz302/lint-bool-statement	local:cases/bpoz302/lint-bool-statement.xsh	[]	{}	xsht-lint
+local/bpoz302/lint-read-only	local:cases/bpoz302/lint-read-only.xsh	[]	{}	xsht-lint
+local/bpoz302/lint-unused-local	local:cases/bpoz302/lint-unused-local.xsh	[]	{}	xsht-lint
+local/bpoz302/lint-command-value	local:cases/bpoz302/lint-command-value.xsh	[]	{}	xsht-lint
+local/bpoz302/lint-mkdir-default	local:cases/bpoz302/lint-mkdir-default.xsh	[]	{}	xsht-lint
+local/bpoz302/lint-only-all	local:cases/bpoz302/lint-only.xsh	[]	{}	xsht-lint
+local/bpoz302/lint-only-filter	local:cases/bpoz302/lint-only.xsh	["--only","lint.needless-annotation,lint.redundant-command-interpolation"]	{}	xsht-lint
+local/bpoz302/lint-callable	local:cases/bpoz302/lint-callable/entry.xsh	["lint","{file}"]	{}	xsht-cli
+local/bpoz302/lint-match-assert	local:cases/bpoz302/lint-match-assert.xsh	["lint","--fix","{file}"]	{}	xsht-cli
+local/bpoz302/lint-fix-discovery	local:cases/bpoz302-fix-discovery/main.xsh	["lint","--fix","."]	{}	xsht-cli
+local/bpoz302/lint-fix-dedup	local:cases/bpoz302-fix-dedup/first.xsh	["lint","--fix","{file}","second.xsh"]	{}	xsht-cli
+local/bpoz302/lint-path-constructor	local:cases/bpoz302/lint-path-constructor.xsh	[]	{}	xsht-lint
+local/bpoz302/lint-invalid-config	local:cases/bpoz302/lint-invalid-config/entry.xsh	["lint","{file}"]	{}	xsht-cli
 local/bpoz302/lint-imported-errors-once	local:cases/bpoz302/imported-errors-once/main.xsh	["cases/bpoz302/imported-errors-once/other.xsh"]	{}	xsht-lint
 local/bpoz302/regex-large-count	local:cases/bpoz302/regex-large-count.xsh	[]
 local/bpoz302/spaced-call	local:cases/bpoz302/spaced-call.xsh	[]
@@ -5075,6 +5094,9 @@ local/bpoz291-test-list	local:cases/bpoz291/tool.xsh	["test","--list"]	{}	xsht-c
 local/bpoz291-test-list-json	local:cases/bpoz291/tool.xsh	["test","--list-json","alpha"]	{}	xsht-cli
 local/bpoz291-test-list-exact	local:cases/bpoz291/tool.xsh	["test","--list","--exact","checks/listing.xsh::zebra"]	{}	xsht-cli
 local/bpoz291-test-list-conflict	local:cases/bpoz291/tool.xsh	["test","--list","--list-json"]	{}	xsht-cli
+local/bpoz291-test-exact-missing	local:cases/bpoz291/tool.xsh	["test","--exact","checks/listing.xsh::missing"]	{}	xsht-cli
+local/bpoz291-test-cov-list	local:cases/bpoz291/tool.xsh	["test","--cov","--list","--exact","checks/listing.xsh::zebra"]	{}	xsht-cli
+local/bpoz291-test-api-requires-cov	local:cases/bpoz291/tool.xsh	["test","--api","--list"]	{}	xsht-cli
 local/bpoz302-check-discover	local:cases/bpoz302/entry.xsh	["check","--summary"]	{}	xsht-cli
 local/bpoz302-check-directory	local:cases/bpoz302/entry.xsh	["check","--summary","project"]	{}	xsht-cli
 local/bpoz302-check-directory-excludes	local:cases/bpoz302/entry.xsh	["check","--summary","project/ignored"]	{}	xsht-cli
@@ -5113,6 +5135,9 @@ local/bpoz302-annotate-import	local:cases/bpoz302-annotate-import/entry.xsh	["ch
 local/bpoz302-unscoped-check-fix	local:cases/bpoz302-fixes/unscoped-check-fix.xsh	["lint","--fix","{file}"]	{}	xsht-cli
 local/bpoz302-lint-prefer-const	local:cases/bpoz302-fixes/prefer-const.xsh	["lint","--only","lint.prefer-const","{file}"]	{}	xsht-cli
 local/bpoz302-compare-type-drift	local:cases/bpoz302-compare-drift/entry.xsh	["check","--compare-with","original","--candidate-root","candidate","candidate/main.xsh"]	{}	xsht-cli
+local/bpoz302-compare-imported-type-drift	local:cases/bpoz302-compare-imported-drift/entry.xsh	["check","--compare-with","original","--candidate-root","candidate","candidate/event.xsh","candidate/model.xsh"]	{}	xsht-cli
+local/bpoz302-path-absolute	local:cases/bpoz302-path-absolute.xsh	[]
+local/bpoz302-par-map-match	local:cases/bpoz302-par-map-match.xsh	[]
 local/bpoz291-fmt-command-expr	local:cases/bpoz291-fmt/command-expr.xsh	["fmt","{file}"]	{}	xsht-cli
 local/bpoz302-annotate-leading-doc	local:cases/bpoz302-fixes/annotate-leading-doc.xsh	["check","--annotate","{file}"]	{}	xsht-cli
 local/bpoz302-annotate-config-line-width	local:cases/bpoz302-width/main.xsh	["check","--annotate","{file}"]	{}	xsht-cli

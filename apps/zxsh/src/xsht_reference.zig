@@ -61,6 +61,16 @@ pub fn grammar(arena: std.mem.Allocator, out: *std.Io.Writer, err: *std.Io.Write
 
 pub const LintRule = struct { code: []const u8, summary: []const u8 };
 
+pub fn isLintRule(code: []const u8) bool {
+    const prefix = "{\"code\":\"";
+    var lines = std.mem.tokenizeScalar(u8, lint_jsonl, '\n');
+    while (lines.next()) |line| {
+        if (std.mem.startsWith(u8, line, prefix) and std.mem.startsWith(u8, line[prefix.len..], code) and
+            line.len > prefix.len + code.len and line[prefix.len + code.len] == '"') return true;
+    }
+    return false;
+}
+
 pub fn lintRules(arena: std.mem.Allocator) ![]const LintRule {
     var rules: std.ArrayList(LintRule) = .empty;
     var lines = std.mem.tokenizeScalar(u8, lint_jsonl, '\n');

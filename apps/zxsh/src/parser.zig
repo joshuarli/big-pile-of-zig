@@ -2059,6 +2059,18 @@ const Parser = struct {
         };
     }
 
+    fn appendScalarMatchPattern(self: *Parser, patterns: *std.ArrayList(*ast.Expr), pattern: *ast.Expr) Error!void {
+        switch (pattern.kind) {
+            .paren => |inner| try self.appendScalarMatchPattern(patterns, inner),
+            .binary => |binary| {
+                if (binary.op != .set_union) return patterns.append(self.arena, pattern);
+                try self.appendScalarMatchPattern(patterns, binary.lhs);
+                try self.appendScalarMatchPattern(patterns, binary.rhs);
+            },
+            else => try patterns.append(self.arena, pattern),
+        }
+    }
+
     fn parseScalarMatchArms(self: *Parser, start: Span, subject: *ast.Expr, context: MatchArmContext) Error!*ast.Expr {
         var arms: std.ArrayList(ast.ScalarMatchArm) = .empty;
         var saw_else = false;
@@ -2187,7 +2199,7 @@ const Parser = struct {
                             }
                             break :pattern parsed;
                         } else return self.unsupported(self.tok.span, "this match pattern");
-                        try patterns.append(self.arena, pattern);
+                        try self.appendScalarMatchPattern(&patterns, pattern);
                     }
                     if (self.tok.tag != .pipe) break;
                     self.advance();
@@ -5759,6 +5771,19 @@ const Parser = struct {
                 }
                 const ty = try self.parseType();
                 if (self.tok.tag == .lparen or self.tok.tag == .pipe) return self.unsupported(self.tok.span, "this `is` pattern");
+                if (self.isIdent("as")) {
+                    self.advance();
+                    const alias = try self.expect(.ident, "a pattern alias");
+                    const span = ty.span.join(alias.span);
+                    const message = "pattern tests cannot contain aliases";
+                    try self.diags.add(.{ .code = "check.pattern-test-binding", .message = message, .span = span, .label = message });
+                    if (std.mem.eql(u8, self.text(ty.span), ty.name) and std.ascii.isUpper(ty.name[0])) {
+                        const binding = try self.diags.fmt("`{s}` would bind a new name that matches anything; write `is {s}` for an error facet, `Family.{s}` for a variant, or a lowercase name to bind", .{ ty.name, ty.name, ty.name });
+                        try self.diags.add(.{ .code = "check.pattern-capitalized-binding", .message = binding, .span = ty.span, .label = binding });
+                    }
+                    lhs = try self.newExpr(lhs.span.join(span), .{ .boolean = false });
+                    continue;
+                }
                 lhs = try self.newExpr(lhs.span.join(ty.span), .{ .is_type = .{ .value = lhs, .ty = ty } });
                 continue;
             }
@@ -5766,22 +5791,27 @@ const Parser = struct {
             if (self.isIdent("as") and min_level <= ast.BinaryOp.mul.level() + 1) {
                 const operator = self.tok.span;
                 self.advance();
-                const parse_method: ?[]const u8 = if (self.isIdent("Int")) "parse_int" else if (self.isIdent("UInt")) "parse_uint" else if (self.isIdent("Float")) "parse_float" else null;
-                if (parse_method) |name| {
-                    const end = self.tok.span;
-                    self.advance();
-                    const span = lhs.span.join(end);
-                    const parsed = try self.newExpr(span, .{ .method = .{
-                        .receiver = lhs, .name = name, .name_span = operator.join(end), .args = &.{}, .conversion = true,
-                    } });
-                    lhs = try self.newExpr(span, .{ .@"try" = parsed });
-                    continue;
+                const target = try self.parseType();
+                const span = lhs.span.join(target.span);
+                if (target.module == null and target.args.len == 0 and !target.optional and target.callable_type == null) {
+                    if (std.mem.eql(u8, target.name, "Path")) {
+                        lhs = try self.newExpr(span, .{ .path_conversion = lhs });
+                        continue;
+                    }
+                    if (std.mem.eql(u8, target.name, "Str")) {
+                        lhs = try self.newExpr(span, .{ .text_conversion = lhs });
+                        continue;
+                    }
                 }
-                const path = self.isIdent("Path");
-                if (!path and !self.isIdent("Str")) return self.unsupported(operator, "the `as` operator");
-                const end = self.tok.span;
-                self.advance();
-                lhs = try self.newExpr(lhs.span.join(end), if (path) .{ .path_conversion = lhs } else .{ .text_conversion = lhs });
+                const parsed = try self.newExpr(span, .{ .method = .{
+                    .receiver = lhs,
+                    .name = if (std.mem.eql(u8, target.name, "Int")) "parse_int" else if (std.mem.eql(u8, target.name, "UInt")) "parse_uint" else if (std.mem.eql(u8, target.name, "Float")) "parse_float" else "",
+                    .name_span = operator.join(target.span),
+                    .args = &.{},
+                    .conversion = true,
+                    .conversion_target = target,
+                } });
+                lhs = try self.newExpr(span, .{ .@"try" = parsed });
                 continue;
             }
             var membership: ?ast.BinaryOp = null;

@@ -55,6 +55,7 @@ pub const Call = enum(u32) {
     fs_mounts,
     fs_mount_for,
     path_parse_bytes,
+    path_absolute,
     path_metadata,
     path_is_file,
     path_executable,
@@ -1012,6 +1013,9 @@ const signatures = std.EnumArray(Call, Signature).init(.{
     } },
     .path_parse_bytes = .{ .owner = .path_type, .module = "Path", .name = "parse_bytes", .output = .path, .effects = &.{}, .params = &.{
         .{ .name = "bytes", .arg = .bytes },
+    } },
+    .path_absolute = .{ .owner = .module, .module = "path", .name = "absolute", .output = .path, .effects = &.{}, .params = &.{
+        .{ .name = "path", .arg = .path },
     } },
     .path_metadata = .{ .owner = .path_method, .module = "Path", .name = "metadata", .output = .metadata, .effects = fs, .params = &.{} },
     .path_is_file = .{ .owner = .path_method, .module = "Path", .name = "is_file", .output = .bool, .effects = fs, .params = &.{} },

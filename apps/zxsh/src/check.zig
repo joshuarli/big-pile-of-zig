@@ -898,6 +898,7 @@ pub const Reveal = struct {
 
 pub const Facts = struct {
     dead_code: []const Span = &.{},
+    top_level_expressions: []const u32 = &.{},
     reveals: std.AutoArrayHashMapUnmanaged(u32, Reveal) = .empty,
     types: []Type,
     assertion_error: ?Type = null,
@@ -1286,6 +1287,7 @@ pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, 
         }.less);
         c.facts.dead_code = dead_spans;
     }
+    c.facts.top_level_expressions = c.entry_operands.items;
     return c.facts;
 }
 
@@ -3050,7 +3052,7 @@ const Checker = struct {
             for (info.sites.items) |site| switch (site) {
                 .direct => |d| if (!d.reported and !allows(declared, d.effect)) {
                     try self.diags.add(.{ .code = "check.effect-violation", .message = d.message, .span = d.span, .label = d.message, .note = d.note });
-                    if (d.needs_result) try self.err("check.try-context", "`?` requires a Result-returning context", d.span, "`?` requires a Result-returning context");
+                    if (d.needs_result) try self.diags.add(.{ .code = "check.try-context", .message = "`?` requires a Result-returning context", .span = d.span, .label = "`?` requires a Result-returning context", .note = d.note });
                 },
                 .erased_call => |erased| {
                     const message = try self.diags.fmt("callable `{s}` has an unknown or unrestricted effect contract; use a named callable with checked effects or establish an explicit checked contract at its declaration", .{erased.name});
@@ -3365,6 +3367,10 @@ const Checker = struct {
         return self.requireResultPropagation(span, "`?` requires the `error` effect", null);
     }
 
+    fn requireMethodPropagation(self: *Checker, span: Span, conversion: bool) error{OutOfMemory}!void {
+        return self.requireResultPropagation(span, "`?` requires the `error` effect", if (conversion) "`as` fails the enclosing function when the conversion fails, as `?` does" else null);
+    }
+
     fn requireResultPropagation(self: *Checker, span: Span, message: []const u8, note: ?[]const u8) error{OutOfMemory}!void {
         if (self.ctx.retry_attempt != null) return self.unsupported(span, "implicit errors in a retry attempt");
         if (self.ctx.parallel_worker and self.ctx.kind == .proc and self.ctx.ret != .unit and !self.ctx.in_recovery and self.facts.table.desc(self.ctx.ret) != .result) return self.unsupported(span, "Result propagation from a worker without a Result-returning enclosing function");
@@ -3379,7 +3385,7 @@ const Checker = struct {
                 const function = self.ctx.func orelse return self.err("check.try-context", message_text, span, message_text);
                 const name = self.facts.funcs[function].decl.name;
                 const help = try self.diags.fmt("or declare `proc {s}(...)`: a proc's failures propagate to its caller", .{name});
-                try self.diags.add(.{ .code = "check.try-context", .message = message_text, .span = span, .label = message_text, .help = help });
+                try self.diags.add(.{ .code = "check.try-context", .message = message_text, .span = span, .label = message_text, .note = note, .help = help });
             }
         }
         try self.recordEffect(.{ .effect = .@"error", .span = span, .message = message, .needs_result = needs_result, .note = note });
@@ -10778,17 +10784,7 @@ const Checker = struct {
         const tool = literalWord(words[0]) orelse return null;
         if (!std.mem.eql(u8, tool, "xsht")) return null;
         const command = literalWord(words[1]) orelse return null;
-        if (std.mem.eql(u8, command, "test") and words.len == 3) {
-            if (literalWord(words[2])) |path| {
-                if (!std.mem.startsWith(u8, path, "-") and std.mem.eql(u8, std.fs.path.extension(path), ".xsh")) return null;
-            }
-        }
-        const labels = [_][2][]const u8{
-            .{ "test", "a nested `xsht test` command" },
-            .{ "profile", "a nested `xsht profile` command" },
-        };
-        for (labels) |entry| if (std.mem.eql(u8, command, entry[0])) return entry[1];
-        return null;
+        return if (std.mem.eql(u8, command, "profile")) "a nested `xsht profile` command" else null;
     }
 
     fn literalWord(word: ast.Word) ?[]const u8 {
@@ -10892,15 +10888,17 @@ const Checker = struct {
                     },
                     .dotted => {
                         const message = "field access and indexing in print require `$`; use `$ident.field` or `${expr}`";
+                        const replacement = if (std.mem.indexOfScalar(u8, text, '[') != null)
+                            try self.diags.fmt("${{{s}}}", .{text})
+                        else
+                            try self.diags.fmt("${s}", .{text});
                         try self.diags.add(.{
                             .code = "check.bare-print-ident",
                             .message = message,
                             .span = word.span,
                             .label = message,
-                            .help = if (std.mem.indexOfScalar(u8, text, '[') != null)
-                                try self.diags.fmt("use `$` shorthand -> ${{{s}}}", .{text})
-                            else
-                                try self.diags.fmt("use `$` shorthand -> ${s}", .{text}),
+                            .help = try self.diags.fmt("use `$` shorthand -> {s}", .{replacement}),
+                            .fix_edit = .{ .span = word.span, .replacement = replacement },
                         });
                         continue;
                     },
@@ -13267,7 +13265,7 @@ const Checker = struct {
                 return self.mapLiteralType(entries, expected, e.span);
             },
             .text_conversion => |value| {
-                const source = try self.checkOperand(value);
+                const source = try self.checkConversionOperand(value);
                 if (!self.ctx.in_recovery) {
                     const result = self.facts.table.desc(self.ctx.ret);
                     if (result == .typed_result) {
@@ -13291,7 +13289,7 @@ const Checker = struct {
                 return .str;
             },
             .path_conversion => |value| {
-                const source = try self.checkOperand(value);
+                const source = try self.checkConversionOperand(value);
                 if (!self.ctx.in_recovery) {
                     const result = self.facts.table.desc(self.ctx.ret);
                     if (result == .typed_result) {
@@ -16073,14 +16071,27 @@ const Checker = struct {
             try self.checkShadowedModuleRead(m.receiver, m.name, m.receiver.span.join(m.name_span));
             return self.plainMethodType(e, m, propagated, expected);
         }
-        const diagnostics_start = self.diags.items.items.len;
-        const ty = try self.plainMethodType(e, m, propagated, expected);
-        if (self.facts.types[m.receiver.id] == .str) {
-            if (propagated and ty == .int and self.facts.builtins[e.id] == .str_parse_uint) return .uint;
-            return ty;
+        const receiver = self.solver.resolve(try self.checkConversionOperand(m.receiver));
+        const target = try self.resolveType(m.conversion_target.?);
+        if (receiver == .poison or target == .poison) return .poison;
+        if (self.facts.table.isOpen(receiver)) return self.unsupportedTypeExpr(e, "an inferred numeric conversion operand");
+        if (receiver == .str and (target == .int or target == .uint or target == .float)) {
+            self.facts.builtins[e.id] = switch (target) {
+                .int => .str_parse_int,
+                .uint => .str_parse_uint,
+                .float => .str_parse_float,
+                else => unreachable,
+            };
+            return if (propagated and target != .float) target else self.facts.table.result(self.arena, target);
         }
-        self.diags.items.shrinkRetainingCapacity(diagnostics_start);
-        return self.unsupportedTypeExpr(e, "the `as` operator");
+        if (receiver == .int and target == .uint) {
+            self.facts.builtins[e.id] = .any_require;
+            return if (propagated) .uint else self.facts.table.result(self.arena, .uint);
+        }
+        if ((target == .str and receiver == .bytes) or (target == .path and (receiver == .str or receiver == .bytes)))
+            return self.unsupportedTypeExpr(e, "a conversion to a text or path alias");
+        try self.rejectConversion(receiver, target, e.span);
+        return .poison;
     }
 
     /// Path.mkdir with its optional `parents`, positional or named.
@@ -19677,14 +19688,26 @@ const Checker = struct {
         const desc = self.facts.table.desc(from);
         const note: ?[]const u8 = if (from == to)
             "the value already has this type"
+        else if (from == .uint and to == .int)
+            "a `UInt` is already an `Int` wherever one is expected"
+        else if (from == .float and (to == .int or to == .uint))
+            "choose the rounding: `.floor()`, `.ceil()`, or `.round()` return a `Result[Int]`"
+        else if ((from == .int or from == .uint) and to == .float)
+            "use `.float()`, which is exact only up to 9007199254740992"
         else if (from == .path and to == .str)
             "use `.display()`, which replaces bytes that are not UTF-8, or `.bytes().utf8()` to fail on them"
+        else if (from == .str and to == .bytes)
+            "use `bytes.from_text(text)`, which cannot fail"
+        else if (from == .path and to == .bytes)
+            "use `.bytes()`, which cannot fail"
         else if (from == .any)
             "validate a dynamic value with `.require(TYPE)`"
         else if (self.facts.table.view().isOptional(from))
             "handle `null` first, with `??`, `if let`, or `guard let`"
         else if (desc == .result or desc == .typed_result)
             "propagate or handle the `Result` first"
+        else if (self.facts.table.view().isOptional(to))
+            "`T?` is the optional type; a conversion already propagates its failure, so write the plain type"
         else if (to == .str)
             "format the value with an f-string"
         else
@@ -20608,8 +20631,9 @@ const Checker = struct {
         }
         const ty = try self.methodType(inner, inner.kind.method, true, expected);
         self.facts.types[inner.id] = ty;
+        if (ty == .poison and inner.kind.method.conversion) return .poison;
         if (self.facts.builtins[inner.id] == .any_require) {
-            try self.requirePropagation(e.span);
+            try self.requireMethodPropagation(e.span, inner.kind.method.conversion);
             return ty;
         }
         if (ty == .any and self.facts.builtins[inner.id] == .json_get) {
@@ -20649,7 +20673,7 @@ const Checker = struct {
         if (sqlite_adapter.resultItem(self.facts.table.view(), ty) != null) {
             return self.checkPropagationType(ty, e.span);
         }
-        try self.requirePropagation(e.span);
+        try self.requireMethodPropagation(e.span, inner.kind.method.conversion);
         if (self.facts.table.desc(ty) == .result) return self.facts.table.desc(ty).result;
         return ty;
     }
@@ -28255,9 +28279,15 @@ const Checker = struct {
         for_body,
         unary,
         postfix,
+        conversion,
         lhs: ast.BinaryOp,
         rhs: ast.BinaryOp,
     };
+
+    fn checkConversionOperand(self: *Checker, operand: *const ast.Expr) error{OutOfMemory}!Type {
+        try self.redundantParens(operand, .conversion);
+        return self.checkOperand(operand);
+    }
 
     fn ambiguousGrouping(self: *Checker, e: *const ast.Expr, position: Position) error{OutOfMemory}!void {
         if (position == .none or position == .for_body) return;
@@ -28363,7 +28393,7 @@ fn parallelValueCallback(body: *const ast.Block) bool {
         else => return false,
     }
     for (stmts[0 .. stmts.len - 1]) |stmt| switch (stmt.kind) {
-        .let, .assign, .env_assign, .expr, .command, .deferred, .@"if", .if_let, .@"return", .assert => {},
+        .let, .assign, .env_assign, .expr, .command, .deferred, .@"if", .if_let, .result_match, .@"return", .assert => {},
         else => return false,
     };
     return true;
@@ -28704,7 +28734,7 @@ fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
     // `is` binds like equality.
     if (inner.kind == .is_type or inner.kind == .is_result or (inner.kind == .scalar_match and inner.kind.scalar_match.pattern_test)) return switch (position) {
         .none, .for_body => false,
-        .unary, .postfix => true,
+        .unary, .postfix, .conversion => true,
         .lhs => |op| op.isOrdering() or ast.BinaryOp.eq.level() < op.level(),
         .rhs => |op| op.isOrdering() or ast.BinaryOp.eq.level() <= op.level(),
     };
@@ -28714,7 +28744,7 @@ fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
     };
     switch (position) {
         .none, .for_body => return false,
-        .unary, .postfix => return true,
+        .unary, .postfix, .conversion => return true,
         .lhs, .rhs => |op| {
             if (op.isOrdering() and b.op.isOrdering()) return true;
             if ((op.isEquality() and b.op.isOrdering()) or (op.isOrdering() and b.op.isEquality())) return true;

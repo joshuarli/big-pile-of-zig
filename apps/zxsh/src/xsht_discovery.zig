@@ -3,6 +3,7 @@ const ini = @import("ini").xsh;
 const rootfs = @import("rootfs");
 const walk = @import("walk").xsh;
 const zxsh = @import("zxsh.zig");
+const xsht_reference = @import("xsht_reference.zig");
 
 const config_name = "xsht-config.ini";
 pub const Purpose = enum { scripts, formatting };
@@ -152,6 +153,10 @@ pub const Discovery = struct {
 
     pub fn lineWidth(self: *Discovery, path: []const u8) !usize {
         const doc = (try self.nearestConfig(path)) orelse return 120;
+        return self.configLineWidth(doc);
+    }
+
+    fn configLineWidth(self: *Discovery, doc: ini.Document) !usize {
         const settings = doc.section("format") orelse return 120;
         const value = iniText(settings.fields.get("line-width")) orelse return 120;
         const width = std.fmt.parseInt(usize, value, 10) catch 0;
@@ -187,6 +192,32 @@ pub const Discovery = struct {
             .string => |value| std.mem.eql(u8, value, "true"),
             else => false,
         };
+    }
+
+    fn validateLintConfig(self: *Discovery, doc: ini.Document) !void {
+        _ = try self.configLineWidth(doc);
+        for (doc.globals.keys()) |name| {
+            if (!std.mem.startsWith(u8, name, "lint.")) continue;
+            try self.err.print("xsht: xsht-config.ini [{s}] must be a section\n", .{name});
+            return error.DiscoveryFailed;
+        }
+        for (doc.sections.keys()) |name| {
+            if (std.mem.startsWith(u8, name, "lint.") and !xsht_reference.isLintRule(name)) {
+                try self.err.print("xsht: xsht-config.ini [{s}] does not name a lint rule\n", .{name});
+                return error.DiscoveryFailed;
+            }
+        }
+    }
+
+    pub fn validateCwdLintConfig(self: *Discovery) !void {
+        if (try self.config(self.cwd)) |doc| try self.validateLintConfig(doc);
+    }
+
+    pub fn validateLintConfigs(self: *Discovery, source: zxsh.Source) !void {
+        for (source.files) |file| {
+            const doc = (try self.nearestConfig(file.path)) orelse continue;
+            try self.validateLintConfig(doc);
+        }
     }
 
     pub fn lintRoots(self: *Discovery, env: *const std.process.Environ.Map, paths: []const []const u8, candidates: []const []const u8) ![]const []const u8 {

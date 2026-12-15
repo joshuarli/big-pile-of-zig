@@ -554,17 +554,37 @@ test "a rejected zero exit remains a successful Status in the error payload" {
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
-test "as Int on a value that is not Str is named as unsupported" {
+test "numeric as conversion rejects unsupported type pairs" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    for ([_][]const u8{ "let n = 5\nlet v = n as Int\n", "let n = 5\nlet v = n as UInt\n" }) |source| {
+    for ([_][]const u8{ "let n = 5\nlet v = n as Int\n", "let n = 5.0\nlet v = n as UInt\n" }) |source| {
         switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
             .program => return error.TestUnexpectedResult,
             .rejected => |r| {
                 try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
-                try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+                try testing.expectEqualStrings("check.conversion", r.diagnostics[0].code);
             },
         }
+    }
+}
+
+test "as checks named and optional targets before attempting propagation" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\let field = "4"
+        \\let a = field as Int?
+        \\let b = field as Bool
+        \\field as root
+    ;
+    switch (try zxsh.prepare(state.allocator(), "as.xsh", source, .check)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 3), r.diagnostics.len);
+            try testing.expectEqualStrings("check.conversion", r.diagnostics[0].code);
+            try testing.expectEqualStrings("check.conversion", r.diagnostics[1].code);
+            try testing.expectEqualStrings("check.unknown-type", r.diagnostics[2].code);
+        },
     }
 }
 
@@ -3274,6 +3294,20 @@ test "a test file may only declare at its top level" {
     }
 }
 
+test "native tests diagnose legacy procedures before checking the body" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const source = "proc test_old(ctx: TestContext) -> Result[Unit] {}\n";
+    switch (try zxsh.prepare(arena, "legacy.xsh", source, .tests)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            try testing.expectEqualStrings("check.legacy-test-proc", r.diagnostics[0].code);
+        },
+    }
+}
+
 test "the verifier rejects a required cli list without a rest parameter" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -4434,7 +4468,7 @@ test "a rejected literal, sigil or operator is named by its form" {
         .{ .source = "let d = b\"\"\"abc\"\"\"\n", .message = "this `b\"\"\"` string literal is not supported by zxsh yet" },
         .{ .source = "let x = fp\"\"\"abc\"\"\"\n", .message = "this `fp\"\"\"` string literal is not supported by zxsh yet" },
         .{ .source = "let a = @args\n", .message = "this `@` expression is not supported by zxsh yet" },
-        .{ .source = "let a = 1\nlet b = a as Int\n", .message = "the `as` operator is not supported by zxsh yet" },
+        .{ .source = "let a = 1\nlet b = a as Int\n", .code = "check.conversion", .message = "no conversion from Int to Int" },
         .{ .source = "let a = 1\nlet b = a |> f\n", .message = "the `|>` operator is not supported by zxsh yet" },
         .{ .source = "let a = [1] | [2]\n", .message = "`|` requires two sets, not List[Int]", .code = "check.set-operator" },
         .{ .source = "let a = [1] & [2]\n", .message = "`&` requires two sets, not List[Int]", .code = "check.set-operator" },
@@ -11606,13 +11640,88 @@ test "test runner recognizes options and rejects unknown options" {
     try testing.expectEqual(xsht.TestOption.events_jsonl, xsht.testOption("--events-jsonl"));
     try testing.expectEqual(xsht.TestOption.exact_id, xsht.testOption("--exact-id"));
     try testing.expectEqual(xsht.TestOption.coverage, xsht.testOption("--cov"));
-    try testing.expectEqual(xsht.TestOption.coverage, xsht.testOption("--cov-json"));
+    try testing.expectEqual(xsht.TestOption.coverage_json, xsht.testOption("--cov-json"));
+    try testing.expectEqual(xsht.TestOption.api, xsht.testOption("--api"));
+    try testing.expectEqual(xsht.TestOption.exact, xsht.testOption("--exact"));
     try testing.expectEqual(xsht.TestOption.list, xsht.testOption("--list"));
     try testing.expectEqual(xsht.TestOption.help, xsht.testOption("--help"));
     try testing.expectEqual(xsht.TestOption.help, xsht.testOption("-h"));
     try testing.expectEqual(xsht.TestOption.file, xsht.testOption("file.xsh"));
     try testing.expectEqual(xsht.TestOption.unknown, xsht.testOption("--bogus"));
     try testing.expectEqual(xsht.TestOption.unknown, xsht.testOption("-x"));
+}
+
+test "test runner fail-fast stops across discovered files" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDir(testing.io, "tests", .default_dir);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "tests/a.xsh", .data = "test first { assert false }\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "tests/b.xsh", .data = "test second { assert true }\n" });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "test", "--fail-fast" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 1 }, result.term);
+    try testing.expect(std.mem.startsWith(u8, result.stdout, "running 2 tests\ntests/a.xsh::first ... FAILED\n"));
+    try testing.expect(std.mem.indexOf(u8, result.stdout, "tests/b.xsh::second") == null);
+    try testing.expect(std.mem.endsWith(u8, result.stdout, "test result: FAILED. 0 passed; 1 failed; 0 skipped\n"));
+}
+
+test "lint and fmt keep only required conversion parentheses" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const original =
+        \\let field = "4"
+        \\let a = (field)   as   Int
+        \\let b = -(field as Int)
+        \\let c = (field as Int) * 2
+        \\let d = (field as Int).float()
+        \\let e = (field as Int) as UInt
+        \\let f = try { (field as Int) }
+        \\print $a $b $c $d $e ${f ?? 0}
+        \\
+        \\pure width(text: Str) -> Result[Int] {
+        \\  (text as Int)
+        \\}
+        \\
+    ;
+    const expected =
+        \\let field = "4"
+        \\let a = field as Int
+        \\let b = -(field as Int)
+        \\let c = field as Int * 2
+        \\let d = (field as Int).float()
+        \\let e = field as Int as UInt
+        \\let f = try { field as Int }
+        \\print $a $b $c $d $e ${f ?? 0}
+        \\
+        \\pure width(text: Str) -> Result[Int] {
+        \\  text as Int
+        \\}
+        \\
+    ;
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "as.xsh", .data = original });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--fix", "--only", "check.redundant-parens", "as.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    if (result.term != .exited or result.term.exited != 0) std.debug.print("{s}", .{result.stderr});
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    const formatted = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "fmt", "as.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    if (formatted.term != .exited or formatted.term.exited != 0) std.debug.print("{s}", .{formatted.stderr});
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, formatted.term);
+    try testing.expectEqualStrings(expected, try tmp.dir.readFileAlloc(testing.io, "as.xsh", arena, .limited(4096)));
 }
 
 test "with else is named as unsupported" {
@@ -13242,17 +13351,11 @@ test "byte comprehensions and list growth do not allocate a list for each elemen
     }
 }
 
-test "explicit-file nested xsht tests prepare while unsupported tooling forms are refused" {
+test "nested xsht tests defer argument handling to the child tool" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const cases = [_]struct { source: []const u8, message: []const u8 }{
-        .{ .source = "let out = run.capture --text \"xsht\" test --cov tests\n", .message = "a nested `xsht test` command is not supported by zxsh yet" },
-        .{ .source = "run xsht test\n", .message = "a nested `xsht test` command is not supported by zxsh yet" },
-        .{ .source = "run xsht test test_name\n", .message = "a nested `xsht test` command is not supported by zxsh yet" },
-        .{ .source = "run xsht test \"--filter=f.xsh\"\n", .message = "a nested `xsht test` command is not supported by zxsh yet" },
-        .{ .source = "run xsht test a.xsh b.xsh\n", .message = "a nested `xsht test` command is not supported by zxsh yet" },
-        .{ .source = "let file = \"a.xsh\"\nrun xsht test $file\n", .message = "a nested `xsht test` command is not supported by zxsh yet" },
         .{ .source = "run xsht profile --json report.json f.xsh\n", .message = "a nested `xsht profile` command is not supported by zxsh yet" },
         .{ .source = "let out = run.text xsht profile f.xsh\n", .message = "a nested `xsht profile` command is not supported by zxsh yet" },
     };
@@ -13266,6 +13369,16 @@ test "explicit-file nested xsht tests prepare while unsupported tooling forms ar
     for ([_][]const u8{
         "let out = run.capture --text xsht check f.xsh\n",
         "run xsht trace --raw f.xsh\n",
+        "let out = run.capture --text xsht test --help\n",
+        "let out = run.capture --text xsht test --list test_name\n",
+        "let out = run.capture --text xsht test --list-json --exact tests/main.xsh::test_name\n",
+        "let out = run.capture --text \"xsht\" test --cov tests\n",
+        "run xsht test\n",
+        "run xsht test test_name\n",
+        "run xsht test \"--filter=f.xsh\"\n",
+        "run xsht test a.xsh b.xsh\n",
+        "let file = \"a.xsh\"\nrun xsht test $file\n",
+        "run xsht test --exact tests/main.xsh::test_name\n",
         "let out = run.capture --text \"xsht\" test \"tests/example.xsh\"\n",
     }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
         .program => {},

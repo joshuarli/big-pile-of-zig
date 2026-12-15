@@ -1,22 +1,88 @@
 const std = @import("std");
 const ast = @import("ast.zig");
+const host = @import("host.zig");
+const Type = @import("types.zig").Type;
 const zxsh = @import("zxsh.zig");
 const fmt = @import("xsht_format.zig");
 const Span = @import("source.zig").Span;
 const Edit = zxsh.diag.SourceEdit;
+
+pub fn blocksLint(finding: zxsh.diag.Diagnostic) bool {
+    return finding.severity != .note and !(finding.severity == .warn and std.mem.eql(u8, finding.code, "lint.path-constructor"));
+}
 
 pub const Findings = struct {
     arena: std.mem.Allocator,
     source: zxsh.Source,
     analysis: *const zxsh.Analysis,
     infer_returns: bool,
+    prefer_conversion: bool = false,
     visited: []bool,
     diagnostics: std.ArrayList(zxsh.diag.Diagnostic) = .empty,
+    function: ?u32 = null,
+    locals_read: []const bool = &.{},
 
     pub fn collect(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool) ![]zxsh.diag.Diagnostic {
+        return collectWithOptions(arena, source, analysis, infer_returns, false);
+    }
+
+    pub fn collectReachability(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis) ![]zxsh.diag.Diagnostic {
+        var self: Findings = .{ .arena = arena, .source = source, .analysis = analysis, .infer_returns = false, .visited = &.{} };
+        const facts = &analysis.facts;
+        const reachable = try arena.alloc(bool, facts.funcs.len);
+        @memset(reachable, false);
+        var pending: std.ArrayList(u32) = .empty;
+        for (facts.funcs, 0..) |info, index| {
+            const decl = info.decl;
+            if (decl.exported or (decl.kind == .proc and std.mem.eql(u8, decl.name, "main")) or
+                (info.module == 0 and (decl.kind == .@"test" or decl.signal != null)))
+            {
+                try markCallable(arena, &pending, reachable, @intCast(index));
+            }
+        }
+        try self.visitCalls(&pending, reachable, facts.top_level_expressions);
+        while (pending.pop()) |index| try self.visitCalls(&pending, reachable, facts.funcs[index].expressions.items);
+        for (facts.funcs, reachable) |info, used| {
+            const decl = info.decl;
+            if (used or decl.signal != null or decl.kind == .@"test") continue;
+            try self.add("lint.unused-callable", try std.fmt.allocPrint(arena, "unused callable `{s}`", .{decl.name}), "this unexported callable is not reachable from a bundle entry point", decl.span, null);
+        }
+        return self.diagnostics.items;
+    }
+
+    fn markCallable(arena: std.mem.Allocator, pending: *std.ArrayList(u32), reachable: []bool, index: u32) !void {
+        if (index >= reachable.len or reachable[index]) return;
+        reachable[index] = true;
+        try pending.append(arena, index);
+    }
+
+    fn visitCalls(self: Findings, pending: *std.ArrayList(u32), reachable: []bool, expressions: []const u32) !void {
+        const facts = &self.analysis.facts;
+        for (expressions) |id| {
+            try markCallable(self.arena, pending, reachable, facts.calls[id]);
+            if (facts.refs[id] == .callable) try markCallable(self.arena, pending, reachable, facts.refs[id].callable);
+            if (facts.closed_calls.get(id)) |reference| {
+                if (reference == .callable) try markCallable(self.arena, pending, reachable, reference.callable);
+            }
+            if (facts.function_handles.get(id)) |target| try markCallable(self.arena, pending, reachable, target);
+            if (facts.pure_values.get(id)) |value| try markCallable(self.arena, pending, reachable, value.target);
+            if (facts.proc_values.get(id)) |target| try markCallable(self.arena, pending, reachable, target);
+            if (facts.closed_values.get(id)) |target| try markCallable(self.arena, pending, reachable, target);
+            if (facts.poly_calls.get(id)) |call| {
+                for (call.alternatives) |alternative| try markCallable(self.arena, pending, reachable, alternative.callee);
+            }
+        }
+    }
+
+    pub fn collectConversions(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis) ![]zxsh.diag.Diagnostic {
+        return collectWithOptions(arena, source, analysis, false, true);
+    }
+
+    fn collectWithOptions(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool, prefer_conversion: bool) ![]zxsh.diag.Diagnostic {
         const visited = try arena.alloc(bool, analysis.facts.types.len);
         @memset(visited, false);
-        var self: Findings = .{ .arena = arena, .source = source, .analysis = analysis, .infer_returns = infer_returns, .visited = visited };
+        var self: Findings = .{ .arena = arena, .source = source, .analysis = analysis, .infer_returns = infer_returns, .prefer_conversion = prefer_conversion, .visited = visited };
+        if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.preferConst(stmt);
         try self.visit(analysis.entry.stmts);
         return self.diagnostics.items;
     }
@@ -27,10 +93,27 @@ pub const Findings = struct {
 
     fn visit(self: *Findings, value: anytype) error{ OutOfMemory, WriteFailed }!void {
         const T = @TypeOf(value);
+        const previous_function = self.function;
+        const previous_reads = self.locals_read;
+        defer {
+            self.function = previous_function;
+            self.locals_read = previous_reads;
+        }
         if (T == *ast.Expr or T == *const ast.Expr) {
             if (self.visited[value.id]) return;
             self.visited[value.id] = true;
             switch (value.kind) {
+                .call => |call| {
+                    if (!self.prefer_conversion and self.analysis.facts.builtins[value.id] == .path_construct) try self.pathConstructor(value.span, call.args[0]);
+                },
+                .@"try" => |inner| if (self.prefer_conversion) try self.propagatedConversion(value, inner),
+                .method => |method| if (!self.prefer_conversion and
+                    self.analysis.facts.builtins[value.id] == .path_mkdir and method.args.len == 0 and method.named.len == 1)
+                {
+                    const arg = method.named[0];
+                    if (std.mem.eql(u8, arg.name, "parents") and arg.value.kind == .boolean and arg.value.kind.boolean)
+                        try self.redundantMkdirDefault(value.span, arg);
+                },
                 .result_match_values => |m| if (m.arms.len == 2 and m.arms[0].pattern != m.arms[1].pattern and m.arms[1].binding == null) {
                     const a = m.arms[0];
                     const b = m.arms[1];
@@ -48,12 +131,21 @@ pub const Findings = struct {
             }
         } else if (T == *ast.Stmt or T == *const ast.Stmt) {
             try self.statement(value);
+            if (value.kind == .func and !self.prefer_conversion) {
+                self.function = self.analysis.facts.func_index.get(value.kind.func);
+                self.locals_read = if (self.function) |index| try self.readLocals(index) else &.{};
+            }
             if (value.kind == .result_match) {
                 const m = value.kind.result_match;
                 try self.visit(m.value);
                 try self.visit(m.success);
                 try self.visit(m.failure);
                 return;
+            }
+        } else if (T == ast.Word) {
+            if (!self.prefer_conversion) {
+                try self.commandValue(value);
+                try self.commandInterpolation(value);
             }
         } else if (T == ast.NamedArg) {
             if (value.value.shorthand_span == null and value.value.kind == .name and std.mem.eql(u8, value.name, value.value.kind.name)) {
@@ -62,6 +154,7 @@ pub const Findings = struct {
                     .replacement = try std.fmt.allocPrint(self.arena, "{s}:", .{value.name}),
                 };
                 try self.add("lint.prefer-named-argument-pun", "named argument repeats its value's name", "use the lexical named-argument shorthand", value.span, edit);
+                if (edit) |fix| self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "omit the repeated value name -> {s}", .{fix.replacement});
             }
         }
         switch (@typeInfo(T)) {
@@ -83,6 +176,236 @@ pub const Findings = struct {
             },
             else => {},
         }
+    }
+
+    fn commandValue(self: *Findings, word: ast.Word) !void {
+        const raw = self.source.slice(word.span);
+        if (raw.len == 0 or raw[0] != '(' or word.parts.len != 1 or word.parts[0] != .value) return;
+        const value = word.parts[0].value;
+        if (!isCommandValue(value)) return;
+        var output: std.Io.Writer.Allocating = .init(self.arena);
+        try writeCommandValue(&output.writer, value);
+        const replacement = output.written();
+        const edit: ?Edit = if (fmt.containsComment(raw)) null else .{ .span = word.span, .replacement = replacement };
+        try self.add("lint.command-value", "redundant parentheses around a command value", "a name or field path takes `$`", word.span, edit);
+        if (edit != null) self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "write it with `$` -> {s}", .{replacement});
+    }
+
+    fn commandInterpolation(self: *Findings, word: ast.Word) !void {
+        const raw = self.source.slice(word.span);
+        if (raw.len == 0 or raw[0] != '$' or word.splice or word.parts.len != 1 or word.parts[0] != .value) return;
+        const expr = word.parts[0].value;
+        if (!bareCommandChain(expr) or !chainHasCallOrIndex(expr)) return;
+        const replacement = self.source.text[@max(word.span.start + 1, expr.span.start)..expr.span.end];
+        try self.add("lint.redundant-command-interpolation", "command args can use expression syntax directly", "this interpolation is unnecessary", word.span, .{ .span = word.span, .replacement = replacement });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "use the expression directly -> {s}", .{replacement});
+    }
+
+    fn bareCommandChain(expr: *const ast.Expr) bool {
+        return switch (expr.kind) {
+            .name, .int, .float, .duration, .string, .path, .fstring, .fpath, .glob_literal, .call => true,
+            .method => |method| !method.conversion and bareCommandChain(method.receiver),
+            .field => |field| bareCommandChain(field.target),
+            .index => |index| index.index.kind == .int and bareCommandChain(index.target),
+            else => false,
+        };
+    }
+
+    fn chainHasCallOrIndex(expr: *const ast.Expr) bool {
+        return switch (expr.kind) {
+            .call, .method, .index => true,
+            .field => |field| chainHasCallOrIndex(field.target),
+            else => false,
+        };
+    }
+
+    fn preferConst(self: *Findings, stmt: *const ast.Stmt) !void {
+        if (stmt.kind != .let) return;
+        const binding = stmt.kind.let;
+        if (binding.constant or binding.mutable or binding.name == null or binding.pipeline_input or !inertLiteral(binding.value)) return;
+        var start = stmt.span.start;
+        if (binding.exported) {
+            const prefix = self.source.text[start..binding.name_span.start];
+            start += @intCast(std.mem.lastIndexOf(u8, prefix, "let") orelse return);
+        }
+        const span: Span = .{ .start = start, .end = start + 3 };
+        if (!std.mem.eql(u8, self.source.slice(span), "let")) return;
+        if (binding.ty) |ty| {
+            const kind = literalType(binding.value) orelse return;
+            if (!std.mem.eql(u8, kind, ty.name) or ty.optional or ty.module != null) return;
+        }
+        try self.add("lint.prefer-const", "module data can be declared as const", "this initializer is inert and can be prepared", span, .{ .span = span, .replacement = "const" });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = "declare prepared immutable data -> const";
+    }
+
+    fn literalType(expr: *const ast.Expr) ?[]const u8 {
+        return switch (expr.kind) {
+            .int => "Int",
+            .boolean => "Bool",
+            .string => "Str",
+            .float => "Float",
+            .duration => "Duration",
+            .path => "Path",
+            .bytes => "Bytes",
+            .regex => "Regex",
+            .paren => |inner| literalType(inner),
+            else => null,
+        };
+    }
+
+    fn inertLiteral(expr: *const ast.Expr) bool {
+        return switch (expr.kind) {
+            .null, .boolean, .int, .uint, .float, .duration, .string, .path, .bytes, .regex => true,
+            .paren => |inner| inertLiteral(inner),
+            .list => |items| for (items) |item| {
+                if (!inertLiteral(item)) break false;
+            } else items.len != 0,
+            else => false,
+        };
+    }
+
+    fn isCommandValue(expr: *const ast.Expr) bool {
+        return switch (expr.kind) {
+            .name => true,
+            .field => |field| field.access == .direct and isCommandValue(field.target),
+            else => false,
+        };
+    }
+
+    fn writeCommandValue(out: *std.Io.Writer, expr: *const ast.Expr) std.Io.Writer.Error!void {
+        switch (expr.kind) {
+            .name => |name| try out.print("${s}", .{name}),
+            .field => |field| {
+                try writeCommandValue(out, field.target);
+                try out.print(".{s}", .{field.name});
+            },
+            else => unreachable,
+        }
+    }
+
+    fn redundantMkdirDefault(self: *Findings, call: Span, arg: ast.NamedArg) !void {
+        const before = std.mem.trimEnd(u8, self.source.text[call.start..arg.span.start], " \r\n\t");
+        const trailing = std.mem.trimStart(u8, self.source.text[arg.span.end..call.end], " \r\n\t");
+        const after = std.mem.trimStart(u8, if (std.mem.startsWith(u8, trailing, ",")) trailing[1..] else trailing, " \r\n\t");
+        const edit: ?Edit = if (std.mem.endsWith(u8, before, "(") and std.mem.startsWith(u8, after, ")")) .{
+            .span = .{ .start = call.start + @as(u32, @intCast(before.len)), .end = call.end - @as(u32, @intCast(after.len)) },
+            .replacement = "",
+        } else null;
+        try self.add("lint.redundant-default", "`parents: true` is redundant", "mkdir creates parent directories by default", arg.span, edit);
+        if (edit != null) self.diagnostics.items[self.diagnostics.items.len - 1].help = "remove redundant argument";
+    }
+
+    fn readLocals(self: *Findings, index: u32) ![]const bool {
+        const facts = &self.analysis.facts;
+        const info = facts.funcs[index];
+        const read = try self.arena.alloc(bool, info.locals.items.len);
+        @memset(read, false);
+        for (info.expressions.items) |id| {
+            const ref = facts.refs[id];
+            if (ref == .local and ref.local < read.len) read[ref.local] = true;
+        }
+        return read;
+    }
+
+    fn unusedLocal(self: *Findings, stmt: *const ast.Stmt) !void {
+        const function = self.function orelse return;
+        const name = stmt.kind.let.name orelse return;
+        if (std.mem.eql(u8, name, "_")) return;
+        const facts = &self.analysis.facts;
+        const ref = facts.bindings.get(stmt) orelse return;
+        if (ref != .local or ref.local >= self.locals_read.len or self.locals_read[ref.local]) return;
+        const ty = facts.funcs[function].locals.items[ref.local];
+        if (!ty.isScalar() and ty != .null and ty != .unit) return;
+        try self.add("lint.unused-local", try std.fmt.allocPrint(self.arena, "unused local variable `{s}`", .{name}), "binding is never read", stmt.span, null);
+    }
+
+    fn pathConstructor(self: *Findings, span: Span, operand: *const ast.Expr) !void {
+        const literal = operand.kind == .string or operand.kind == .fstring;
+        const replacement = if (fmt.containsComment(self.source.slice(span))) null else try self.pathConstructorReplacement(operand);
+        try self.add("lint.path-constructor", if (literal) "prefer path literal syntax for path construction" else "prefer p-string interpolation over `Path(...)`", "use path string syntax instead", span, if (replacement) |value| .{ .span = span, .replacement = value } else null);
+        const diagnostic = &self.diagnostics.items[self.diagnostics.items.len - 1];
+        diagnostic.note = "`Path(...)` remains a cast, but p-strings are the preferred path syntax";
+        if (replacement) |value| diagnostic.help = try std.fmt.allocPrint(self.arena, "replace with path string -> {s}", .{value});
+    }
+
+    fn pathConstructorReplacement(self: *Findings, operand: *const ast.Expr) !?[]const u8 {
+        const source = self.source.slice(operand.span);
+        const facts = &self.analysis.facts;
+        if (operand.kind == .method and facts.builtins[operand.id] == .path_display) return self.source.slice(operand.kind.method.receiver.span);
+        switch (operand.kind) {
+            .string => return try std.fmt.allocPrint(self.arena, "p{s}", .{source}),
+            .fstring => |parts| {
+                if (parts.len == 1 and parts[0] == .expr) {
+                    const inner = parts[0].expr;
+                    if (inner.kind == .method and facts.builtins[inner.id] == .path_display) return self.source.slice(inner.kind.method.receiver.span);
+                    return if (facts.types[inner.id] == .path) self.source.slice(inner.span) else null;
+                }
+                if (!std.mem.startsWith(u8, source, "f\"")) return null;
+                for (parts) |part| if (part == .expr) switch (facts.types[part.expr.id]) {
+                    .str, .bool, .int, .float, .duration, .path => {},
+                    else => return null,
+                };
+                return try std.fmt.allocPrint(self.arena, "fp{s}", .{source[1..]});
+            },
+            else => {},
+        }
+        if (std.mem.indexOfAny(u8, source, "\r\n") != null) return null;
+        return if (std.mem.startsWith(u8, source, "{"))
+            try std.fmt.allocPrint(self.arena, "fp\"{{ {s} }}\"", .{source})
+        else
+            try std.fmt.allocPrint(self.arena, "fp\"{{{s}}}\"", .{source});
+    }
+
+    fn propagatedConversion(self: *Findings, expr: *const ast.Expr, inner: *const ast.Expr) !void {
+        if (inner.kind != .method or inner.kind.method.conversion) return;
+        const m = inner.kind.method;
+        if (m.named.len != 0) return;
+        const facts = &self.analysis.facts;
+        var operand: *const ast.Expr = m.receiver;
+        const builtin = facts.builtins[inner.id];
+        const path = facts.host_calls.get(inner.id) == @as(?host.Call, .path_parse_bytes);
+        const target: Type = if (path) .path else switch (builtin) {
+            .str_parse_int => .int,
+            .str_parse_uint, .any_require => .uint,
+            .str_parse_float => .float,
+            .bytes_utf8 => .str,
+            else => return,
+        };
+        const expected: Type = if (path) source_type: {
+            if (m.args.len != 1) return;
+            operand = m.args[0];
+            if (operand.kind == .method and facts.builtins[operand.id] == .bytes_from_text and operand.kind.method.args.len == 1 and operand.kind.method.named.len == 0) {
+                operand = operand.kind.method.args[0];
+                break :source_type .str;
+            }
+            break :source_type .bytes;
+        } else if (builtin == .any_require) source_type: {
+            if (!std.mem.eql(u8, m.name, "require") or m.args.len != 1 or
+                !std.mem.eql(u8, self.source.slice(m.args[0].span), "UInt") or facts.types[expr.id] != .uint) return;
+            break :source_type .int;
+        } else source_type: {
+            if (m.args.len != 0) return;
+            break :source_type if (target == .str) .bytes else .str;
+        };
+        if (facts.types[operand.id] != expected) return;
+        const name = try facts.table.name(self.arena, target);
+        const from = try facts.table.name(self.arena, expected);
+        const raw = self.source.slice(expr.span);
+        const inside = operand.span.start >= expr.span.start and operand.span.end <= expr.span.end;
+        const spelled = inside and (path or std.mem.startsWith(u8, self.source.text[operand.span.end..expr.span.end], "."));
+        const edit: ?Edit = if (spelled and std.mem.indexOfScalar(u8, raw, '\n') == null and !fmt.containsComment(raw)) edit: {
+            break :edit .{
+                .span = expr.span,
+                .replacement = if (path)
+                    try std.fmt.allocPrint(self.arena, "(({s}) as {s})", .{ self.source.slice(operand.span), name })
+                else
+                    try std.fmt.allocPrint(self.arena, "({s} as {s})", .{ self.source.slice(operand.span), name }),
+            };
+        } else null;
+        try self.add("lint.prefer-as-conversion",
+            try std.fmt.allocPrint(self.arena, "prefer `as {s}` over the propagated operation it names", .{name}),
+            try std.fmt.allocPrint(self.arena, "this converts {s} to {s} and propagates a failure; write `... as {s}`", .{ from, name, name }),
+            expr.span, edit);
     }
 
     fn match(self: *Findings, at: Span, subject: *const ast.Expr, pattern: Span, binds: bool, yes: *const ast.Expr, no: *const ast.Expr) !void {
@@ -141,20 +464,21 @@ pub const Findings = struct {
                 try self.conditional(stmt.span, m.value, pattern, m.success.span, m.failure.span, fmt.containsComment(self.source.slice(stmt.span)));
             },
             .let => |b| {
+                try self.unusedLocal(stmt);
                 const ty = b.ty orelse return;
                 if (b.value.kind == .record) {
                     try self.record(ty, b.value);
-                } else if (b.constant and b.name != null and ty.module == null and !ty.optional and ty.args.len == 0) {
-                    const name: []const u8 = switch (b.value.kind) {
-                        .int => "Int",
-                        .boolean => "Bool",
-                        .string => "Str",
+                } else if (!b.mutable and b.name != null and ty.module == null and !ty.optional and ty.args.len == 0) {
+                    const name = literalType(b.value) orelse switch (self.analysis.facts.builtins[b.value.id]) {
+                        .list_len, .str_byte_len => "Int",
                         else => return,
                     };
                     if (!std.mem.eql(u8, ty.name, name)) return;
                     const span: Span = .{ .start = b.name_span.end, .end = ty.span.end };
-                    if (!fmt.containsComment(self.source.slice(span)))
+                    if (!fmt.containsComment(self.source.slice(span))) {
                         try self.add("lint.needless-annotation", "needless type annotation", "this type annotation is redundant with the initializer", ty.span, .{ .span = span, .replacement = "" });
+                        self.diagnostics.items[self.diagnostics.items.len - 1].help = "remove needless annotation";
+                    }
                 }
             },
             .func => |f| {

@@ -47,6 +47,11 @@ pub fn renderMigrationWarnings(err: *std.Io.Writer, source: zxsh.Source, diagnos
 }
 
 pub fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, command: Command, path: []const u8) !Result {
+    var printed: std.StringHashMapUnmanaged(void) = .empty;
+    return runWithDiagnostics(arena, io, env, err, command, path, &printed);
+}
+
+pub fn runWithDiagnostics(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, command: Command, path: []const u8, printed: *std.StringHashMapUnmanaged(void)) !Result {
     const cwd = std.Io.Dir.cwd();
     const stat = cwd.statFile(io, path, .{}) catch |cause| {
         try err.print("xsht: failed to read '{s}': {s}\n", .{ path, @errorName(cause) });
@@ -72,6 +77,15 @@ pub fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
     }
     var analysis: zxsh.Analysis = undefined;
     const prepared = (try prepareAnalyzed(arena, io, env, err, path, original, &analysis)) orelse return .{ .status = .rejected };
+    var discovery = try Discovery.init(arena, io, err);
+    const source = switch (prepared) {
+        .program => |p| p.source,
+        .rejected => |r| r.source,
+    };
+    discovery.validateLintConfigs(source) catch |failure| switch (failure) {
+        error.DiscoveryFailed => return .{ .status = .rejected },
+        else => return failure,
+    };
     const edits = switch (prepared) {
         .rejected => |r| legacy: {
             if (unportedMigrationOnly(r.diagnostics)) return .{ .unsupported = "lint fixes for removed `type` enum declarations and `record.require` calls are not supported by zxsh yet" };
@@ -84,14 +98,13 @@ pub fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
                 } else if (checker_edits.items.len != 0) {
                     const changed = (try applyEdits(arena, original, checker_edits.items)) orelse
                         return .{ .unsupported = "overlapping checker fixes are not supported by zxsh yet" };
-                    const discovery = @import("xsht_discovery.zig").Discovery;
-                    var config = try discovery.init(arena, io, err);
-                    const width = try config.lineWidth(path);
+                    const width = try discovery.lineWidth(path);
                     const patched = try zxsh.Source.init(arena, path, changed);
-                    const formatted = (try @import("xsht_format.zig").format(arena, patched, width)) orelse return unsupported_format;
-                    const checked = (try prepare(arena, io, env, err, path, formatted)) orelse return .{ .status = .rejected };
+                    const formatted = (try xsht_format.format(arena, patched, width)) orelse return unsupported_format;
+                    var after: zxsh.Analysis = undefined;
+                    const checked = (try prepareAnalyzed(arena, io, env, err, path, formatted, &after)) orelse return .{ .status = .rejected };
                     if (checked == .rejected) return unsupported_format;
-                    return install(arena, io, cwd, err, path, original, formatted);
+                    return lintChecked(arena, io, env, err, path, original, checked.program.source, &after, &discovery, printed);
                 }
                 for (r.diagnostics) |finding| {
                     if (std.mem.eql(u8, finding.code, "check.unsupported-api") and
@@ -103,7 +116,7 @@ pub fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
                     if (!std.mem.eql(u8, finding.code, "check.compatibility-vocabulary") and std.mem.indexOf(u8, help, " -> ") != null)
                         return .{ .unsupported = "lint fixes beyond guard error-handler headers are not supported by zxsh yet" };
                 }
-                try diag.renderAll(err, r.source, r.diagnostics);
+                try renderNew(arena, err, r.source, r.diagnostics, printed);
                 return .{ .status = .rejected };
             }
             var legacy_edits: std.ArrayList(diag.SourceEdit) = .empty;
@@ -119,7 +132,7 @@ pub fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
             }
             break :legacy legacy_edits.items;
         },
-        .program => |p| return lintChecked(arena, io, env, err, path, original, p.source, &analysis),
+        .program => |p| return lintChecked(arena, io, env, err, path, original, p.source, &analysis, &discovery, printed),
     };
     var rewritten = (try applyEdits(arena, original, edits)) orelse {
         return .{ .unsupported = "overlapping block-header edits are not supported by zxsh yet" };
@@ -139,14 +152,26 @@ pub fn run(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
         checked = (try prepare(arena, io, env, err, path, rewritten)) orelse return .{ .status = .rejected };
     }
     if (checked == .rejected) {
-        try diag.renderAll(err, checked.rejected.source, checked.rejected.diagnostics);
+        try renderNew(arena, err, checked.rejected.source, checked.rejected.diagnostics, printed);
         return .{ .status = .rejected };
     }
     return install(arena, io, cwd, err, path, original, rewritten);
 }
 
-fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, original: []const u8, source: zxsh.Source, analysis: *const zxsh.Analysis) !Result {
-    var discovery = try Discovery.init(arena, io, err);
+fn renderNew(arena: std.mem.Allocator, err: *std.Io.Writer, source: zxsh.Source, diagnostics: []const diag.Diagnostic, printed: *std.StringHashMapUnmanaged(void)) !void {
+    var first = true;
+    for (diagnostics) |finding| {
+        var rendered: std.Io.Writer.Allocating = .init(arena);
+        try diag.render(&rendered.writer, source, finding);
+        if ((try printed.getOrPut(arena, rendered.written())).found_existing) continue;
+        if (!first) try err.writeByte('\n');
+        first = false;
+        try err.writeAll(rendered.written());
+    }
+}
+
+fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, original: []const u8, source: zxsh.Source, analysis: *const zxsh.Analysis, discovery: *Discovery, printed: *std.StringHashMapUnmanaged(void)) !Result {
+    const text = source.text[0..source.files[0].end];
     const infer_returns = discovery.inferPureReturns(path) catch |failure| switch (failure) {
         error.DiscoveryFailed => return .{ .status = .rejected },
         else => return failure,
@@ -155,9 +180,10 @@ fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
     var edits: std.ArrayList(diag.SourceEdit) = .empty;
     for (findings) |finding| {
         const edit = finding.fix_edit orelse continue;
+        if (edit.span.end > text.len) continue;
         if (std.mem.eql(u8, finding.code, "lint.prefer-inferred-pure-return")) {
             var single = [_]diag.SourceEdit{edit};
-            const candidate = (try applyEdits(arena, original, &single)) orelse continue;
+            const candidate = (try applyEdits(arena, text, &single)) orelse continue;
             var after: zxsh.Analysis = undefined;
             const checked = try zxsh.prepareScriptAnalyzed(arena, io, env, path, candidate, .check, &after);
             if (checked != .prepared or checked.prepared != .program or !try preservesTypes(arena, analysis, &after)) continue;
@@ -167,11 +193,11 @@ fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
         } else try edits.append(arena, edit);
     }
     if (edits.items.len == 0) {
-        for (findings) |finding| if (finding.fix_edit == null) try diag.render(err, source, finding);
-        for (findings) |finding| if (finding.fix_edit == null) return .{ .status = .findings };
-        return .{ .status = .ok };
+        for (findings) |finding| if (finding.fix_edit == null) try renderNew(arena, err, source, &.{finding}, printed);
+        for (findings) |finding| if (finding.fix_edit == null and xsht_lint.blocksLint(finding)) return .{ .status = .findings };
+        return install(arena, io, .cwd(), err, path, original, text);
     }
-    const rewritten = (try applyEdits(arena, original, edits.items)) orelse return .{ .status = .rejected };
+    const rewritten = (try applyEdits(arena, text, edits.items)) orelse return .{ .status = .rejected };
     const width = discovery.lineWidth(path) catch |failure| switch (failure) {
         error.DiscoveryFailed => return .{ .status = .rejected },
         else => return failure,
@@ -180,7 +206,7 @@ fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
     const formatted = (try xsht_format.format(arena, candidate_source, width)) orelse rewritten;
     const checked = (try prepare(arena, io, env, err, path, formatted)) orelse return .{ .status = .rejected };
     if (checked == .rejected) {
-        try diag.renderAll(err, checked.rejected.source, checked.rejected.diagnostics);
+        try renderNew(arena, err, checked.rejected.source, checked.rejected.diagnostics, printed);
         return .{ .status = .rejected };
     }
     return install(arena, io, .cwd(), err, path, original, formatted);
