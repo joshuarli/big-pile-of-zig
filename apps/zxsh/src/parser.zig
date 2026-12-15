@@ -5675,6 +5675,7 @@ const Parser = struct {
             }
             if (self.isIdent("is") and min_level <= ast.BinaryOp.eq.level()) {
                 self.advance();
+                while (self.tok.tag == .newline) self.advance();
                 if (self.tok.tag == .lparen) {
                     lhs = try self.parseGroupedPatternTest(lhs);
                     continue;
