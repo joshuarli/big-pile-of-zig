@@ -143,12 +143,37 @@ pub const Discovery = struct {
 
     fn nearestConfig(self: *Discovery, path: []const u8) !?ini.Document {
         const absolute = try std.fs.path.resolve(self.arena, &.{ self.cwd, path });
+        const found = (try self.configForAbsolute(absolute)) orelse return null;
+        return found.doc;
+    }
+
+    const LocatedConfig = struct { dir: []const u8, doc: ini.Document };
+
+    fn configForAbsolute(self: *Discovery, absolute: []const u8) !?LocatedConfig {
         var dir = std.fs.path.dirname(absolute) orelse "/";
         while (true) {
-            if (try self.config(dir)) |doc| return doc;
+            if (try self.config(dir)) |doc| return .{ .dir = dir, .doc = doc };
             if (std.mem.eql(u8, dir, "/")) return null;
             dir = std.fs.path.dirname(dir) orelse "/";
         }
+    }
+
+    pub fn filterLintFindings(self: *Discovery, source: zxsh.Source, findings: []zxsh.diag.Diagnostic) ![]zxsh.diag.Diagnostic {
+        var kept: usize = 0;
+        for (findings) |finding| {
+            const path = source.pathAt(finding.span.start);
+            const absolute = try std.fs.path.resolve(self.arena, &.{ self.cwd, path });
+            if (try self.configForAbsolute(absolute)) |found| {
+                if (found.doc.section(finding.code)) |rule| {
+                    if (relativeTo(found.dir, absolute)) |local| {
+                        if (matchesExcludes(rule.fields.get("exclude"), local)) continue;
+                    }
+                }
+            }
+            findings[kept] = finding;
+            kept += 1;
+        }
+        return findings[0..kept];
     }
 
     pub fn lineWidth(self: *Discovery, path: []const u8) !usize {

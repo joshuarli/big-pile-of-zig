@@ -18,12 +18,13 @@ pub fn format(arena: std.mem.Allocator, source: zxsh.Source, width: usize) !?[]c
         const leading = std.mem.trimStart(u8, raw_trivia, " \t\r\n");
         const trivia = if (cursor == 0 and std.mem.startsWith(u8, leading, "##!")) leading else raw_trivia;
         const attached_blank = std.mem.indexOfScalar(u8, trivia, '#') != null and std.mem.startsWith(u8, trivia, "\n");
-        if (cursor != 0 and (previous_declaration or declaration or std.mem.startsWith(u8, trivia, "\n")) and !attached_blank) try output.writer.writeByte('\n');
+        const statement_match = statement.kind == .expr and statement.kind.expr.kind == .scalar_match;
+        if (cursor != 0 and (previous_declaration or declaration or statement_match or std.mem.startsWith(u8, trivia, "\n")) and !attached_blank) try output.writer.writeByte('\n');
         if (!try writeTrivia(&output.writer, trivia)) return null;
         if (cursor == 0 and std.mem.startsWith(u8, trivia, "##!") and std.mem.endsWith(u8, trivia, "\n\n")) {
             try output.writer.writeByte('\n');
         }
-        previous_declaration = declaration;
+        previous_declaration = declaration or statement_match;
         if (!try writeStmt(arena, &output.writer, source, statement, width, 0)) return null;
         const statement_end = statement.span.end;
         const line_end = std.mem.indexOfScalarPos(u8, text, statement_end, '\n') orelse text.len;
@@ -275,6 +276,16 @@ fn writeBranch(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Sourc
     } else if (block.stmts.len != 0) try out.writeByte(' ');
     try out.writeByte('}');
     return true;
+}
+
+pub fn canonicalArmBody(arena: std.mem.Allocator, source: zxsh.Source, expr: *const ast.Expr) std.Io.Writer.Error!?[]const u8 {
+    var out: std.Io.Writer.Allocating = .init(arena);
+    if (expr.kind == .block and expr.kind.block.stmts.len == 1 and
+        !std.mem.startsWith(u8, source.slice(expr.span), "{"))
+    {
+        if (!try writeStmt(arena, &out.writer, source, expr.kind.block.stmts[0], std.math.maxInt(usize), 0)) return null;
+    } else if (!try writeExpr(arena, &out.writer, source, expr, std.math.maxInt(usize), 0)) return null;
+    return out.written();
 }
 
 fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, expr: *const ast.Expr, width: usize, indent: usize) std.Io.Writer.Error!bool {

@@ -19,6 +19,7 @@ pub const Findings = struct {
     prefer_conversion: bool = false,
     visited: []bool,
     diagnostics: std.ArrayList(zxsh.diag.Diagnostic) = .empty,
+    named_messages: std.ArrayList(struct { family: []const u8, variant: []const u8 }) = .empty,
     function: ?u32 = null,
     locals_read: []const bool = &.{},
 
@@ -84,6 +85,7 @@ pub const Findings = struct {
         var self: Findings = .{ .arena = arena, .source = source, .analysis = analysis, .infer_returns = infer_returns, .prefer_conversion = prefer_conversion, .visited = visited };
         if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.preferConst(stmt);
         try self.visit(analysis.entry.stmts);
+        if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.implicitMessageDeclaration(stmt);
         return self.diagnostics.items;
     }
 
@@ -107,19 +109,25 @@ pub const Findings = struct {
                     if (!self.prefer_conversion and self.analysis.facts.builtins[value.id] == .path_construct) try self.pathConstructor(value.span, call.args[0]);
                 },
                 .@"try" => |inner| if (self.prefer_conversion) try self.propagatedConversion(value, inner),
-                .method => |method| if (!self.prefer_conversion and
-                    self.analysis.facts.builtins[value.id] == .path_mkdir and method.args.len == 0 and method.named.len == 1)
-                {
-                    const arg = method.named[0];
-                    if (std.mem.eql(u8, arg.name, "parents") and arg.value.kind == .boolean and arg.value.kind.boolean)
-                        try self.redundantMkdirDefault(value.span, arg);
+                .method => |method| if (!self.prefer_conversion) {
+                    switch (self.analysis.facts.builtins[value.id]) {
+                        .typed_error => try self.implicitMessageCall(value, method.named),
+                        .path_mkdir => if (method.args.len == 0 and method.named.len == 1) {
+                            const arg = method.named[0];
+                            if (std.mem.eql(u8, arg.name, "parents") and arg.value.kind == .boolean and arg.value.kind.boolean)
+                                try self.redundantMkdirDefault(value.span, arg);
+                        },
+                        else => {},
+                    }
                 },
                 .result_match_values => |m| if (m.arms.len == 2 and m.arms[0].pattern != m.arms[1].pattern and m.arms[1].binding == null) {
                     const a = m.arms[0];
                     const b = m.arms[1];
                     try self.match(value.span, m.value, a.span, a.binding != null, a.value, b.value);
                 },
-                .scalar_match => |m| if (!m.pattern_condition and m.arms.len == 2) {
+                .scalar_match => |m| if (!m.pattern_condition and !m.pattern_test) arm: {
+                    if (!self.prefer_conversion) try self.identicalScalarArms(m.arms);
+                    if (m.arms.len != 2) break :arm;
                     const a = m.arms[0];
                     const b = m.arms[1];
                     if (a.constructor != null and b.wildcard and a.guard == null and b.guard == null and
@@ -175,6 +183,102 @@ pub const Findings = struct {
                 }
             },
             else => {},
+        }
+    }
+
+    fn identicalScalarArms(self: *Findings, arms: []const ast.ScalarMatchArm) !void {
+        var start: usize = 0;
+        while (start + 1 < arms.len) {
+            const first = arms[start];
+            const first_pattern = literalArmPattern(first) orelse {
+                start += 1;
+                continue;
+            };
+            const body = (try fmt.canonicalArmBody(self.arena, self.source, first.value)) orelse {
+                start += 1;
+                continue;
+            };
+            var end = start + 1;
+            while (end < arms.len) : (end += 1) {
+                const next = arms[end];
+                _ = literalArmPattern(next) orelse break;
+                const other = (try fmt.canonicalArmBody(self.arena, self.source, next.value)) orelse break;
+                if (!std.mem.eql(u8, body, other)) break;
+            }
+            if (end > start + 1) {
+                const span = first.arm_span.?.join(arms[end - 1].arm_span.?);
+                if (!fmt.containsComment(self.source.slice(span))) {
+                    var replacement: std.Io.Writer.Allocating = .init(self.arena);
+                    try replacement.writer.writeAll(self.source.slice(first_pattern));
+                    for (arms[start + 1 .. end]) |arm| {
+                        try replacement.writer.print(" | {s}", .{self.source.slice(literalArmPattern(arm).?)});
+                    }
+                    try replacement.writer.print(" => {s}", .{self.source.slice(first.value.span)});
+                    try self.add("lint.identical-match-arms", "adjacent match arms can share an alternative pattern", "unguarded arms share a checked body and capture contract", span, .{ .span = span, .replacement = replacement.written() });
+                    self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "combine the compatible alternatives -> {s}", .{replacement.written()});
+                }
+            }
+            start = end;
+        }
+    }
+
+    fn literalArmPattern(arm: ast.ScalarMatchArm) ?Span {
+        if (arm.arm_span == null or arm.guard != null or arm.binding != null or arm.alias != null or
+            arm.constructor != null or arm.alternatives.len != 0) return null;
+        const pattern = arm.pattern orelse return null;
+        return switch (pattern.kind) {
+            .int, .uint, .boolean, .string, .bytes, .null => pattern.span,
+            else => null,
+        };
+    }
+
+    fn implicitMessageCall(self: *Findings, value: *const ast.Expr, named: []const ast.NamedArg) !void {
+        if (named.len != 1) return;
+        const desc = self.analysis.facts.table.desc(self.analysis.facts.types[value.id]);
+        if (desc != .error_family) return;
+        const family = desc.error_family;
+        const index = self.analysis.facts.error_variants[value.id];
+        if (index >= family.variants.len) return;
+        const variant = family.variants[index];
+        if (variant.implicit_message or variant.fields.len != 1 or variant.fields[0].ty != .str or
+            !std.mem.eql(u8, variant.fields[0].name, "message")) return;
+        if (family.module == 0) try self.named_messages.append(self.arena, .{ .family = family.name, .variant = variant.name });
+        const arg = named[0];
+        const lead = self.source.slice(.{ .start = arg.span.start, .end = arg.value.span.start });
+        const tail = self.source.slice(.{ .start = arg.value.span.end, .end = arg.span.end });
+        const rest = std.mem.trim(u8, tail, " \t\r\n");
+        const replacement = self.source.slice(arg.value.span);
+        const edit: ?Edit = if (std.mem.indexOfScalar(u8, lead, '#') == null and
+            (rest.len == 0 or std.mem.eql(u8, rest, ":"))) .{ .span = arg.span, .replacement = replacement } else null;
+        const message = try std.fmt.allocPrint(self.arena, "`{s}` takes its message positionally", .{variant.name});
+        try self.add("lint.prefer-implicit-message", message, "`message` is this variant's only field", arg.span, edit);
+        if (edit != null) self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "pass the message positionally -> {s}", .{replacement});
+    }
+
+    fn implicitMessageDeclaration(self: *Findings, stmt: *const ast.Stmt) !void {
+        if (stmt.kind != .type_decl) return;
+        const decl = stmt.kind.type_decl;
+        if (decl.exported) return;
+        for (decl.value.error_variants) |variant| {
+            if (variant.fields.len != 1) continue;
+            const field = variant.fields[0];
+            if (!std.mem.eql(u8, field.name, "message") or !std.mem.eql(u8, self.source.slice(field.ty.span), "Str")) continue;
+            const tail = self.source.slice(.{ .start = field.ty.span.end, .end = variant.span.end });
+            const close = std.mem.indexOfScalar(u8, tail, ')') orelse continue;
+            const span: Span = .{ .start = variant.span.start + @as(u32, @intCast(variant.name.len)), .end = field.ty.span.end + @as(u32, @intCast(close + 1)) };
+            const named_calls = for (self.named_messages.items) |call| {
+                if (std.mem.eql(u8, decl.name, call.family) and std.mem.eql(u8, variant.name, call.variant)) break true;
+            } else false;
+            const edit: ?Edit = if (named_calls or std.mem.indexOfScalar(u8, self.source.slice(span), '#') != null)
+                null
+            else
+                .{ .span = span, .replacement = "" };
+            const message = try std.fmt.allocPrint(self.arena, "variant `{s}` restates the message every error carries", .{variant.name});
+            const label = try std.fmt.allocPrint(self.arena, "declare `{s}` without a payload; its constructor takes the message positionally", .{variant.name});
+            try self.add("lint.prefer-implicit-message", message, label, span, edit);
+            const finding = &self.diagnostics.items[self.diagnostics.items.len - 1];
+            if (named_calls) finding.note = try std.fmt.allocPrint(self.arena, "first pass the message positionally at each `{s}(message: ...)` call in this file", .{variant.name});
+            if (edit != null) finding.help = "declare the variant without a payload";
         }
     }
 

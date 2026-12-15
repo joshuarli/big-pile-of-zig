@@ -15,6 +15,8 @@
 # at the working-directory root. Check and lint timings use the same masks
 # as their dedicated modes. xsh-test-helper invokes the authored Python
 # probe with the helper installed beside each interpreter.
+xsh/bpoz315/native-as-conversion	xsh:tests/xsh/as-conversion.xsh	["--exact-id","tests/xsh/as-conversion.xsh::test_as_fails_with_the_error_of_its_operation","--exact-id","tests/xsh/as-conversion.xsh::test_as_reads_as_a_conversion_in_a_match_subject_and_before_is"]	{}	xsht-test
+local/bpoz302/identical-match-arms	local:cases/bpoz302-identical-match-arms.xsh	[]	{}	xsht-lint
 local/bpoz118-record-index	local:cases/bpoz118-record-index.xsh	[]
 local/bpoz315/as-uint	local:cases/bpoz315-as-uint.xsh	[]
 local/bpoz315/pattern-alias	local:cases/bpoz315-pattern-alias.xsh	[]
@@ -5134,6 +5136,10 @@ local/bpoz302-annotate-signature	local:cases/bpoz302-fixes/annotate-signature.xs
 local/bpoz302-annotate-import	local:cases/bpoz302-annotate-import/entry.xsh	["check","--annotate=locals","{file}"]	{}	xsht-cli
 local/bpoz302-unscoped-check-fix	local:cases/bpoz302-fixes/unscoped-check-fix.xsh	["lint","--fix","{file}"]	{}	xsht-cli
 local/bpoz302-lint-prefer-const	local:cases/bpoz302-fixes/prefer-const.xsh	["lint","--only","lint.prefer-const","{file}"]	{}	xsht-cli
+local/bpoz302-lint-rule-exclude	local:cases/bpoz302-rule-exclude/main.xsh	["lint","--only","lint.prefer-const","excluded/main.xsh"]	{}	xsht-cli
+local/bpoz302-lint-rule-exclude-fix	local:cases/bpoz302-rule-exclude/main.xsh	["lint","--fix","--only","lint.prefer-const","excluded/main.xsh"]	{}	xsht-cli
+local/bpoz302-lint-implicit-message	local:cases/bpoz302-implicit-message.xsh	["lint","--only","lint.prefer-implicit-message","{file}"]	{}	xsht-cli
+local/bpoz302-lint-implicit-message-fix	local:cases/bpoz302-implicit-message.xsh	["lint","--fix","--only","lint.prefer-implicit-message","{file}"]	{}	xsht-cli
 local/bpoz302-compare-type-drift	local:cases/bpoz302-compare-drift/entry.xsh	["check","--compare-with","original","--candidate-root","candidate","candidate/main.xsh"]	{}	xsht-cli
 local/bpoz302-compare-imported-type-drift	local:cases/bpoz302-compare-imported-drift/entry.xsh	["check","--compare-with","original","--candidate-root","candidate","candidate/event.xsh","candidate/model.xsh"]	{}	xsht-cli
 local/bpoz302-path-absolute	local:cases/bpoz302-path-absolute.xsh	[]
