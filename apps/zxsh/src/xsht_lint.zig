@@ -23,6 +23,7 @@ pub const Findings = struct {
     function: ?u32 = null,
     locals_read: []const bool = &.{},
     pending_locals: std.ArrayList(*const ast.Stmt) = .empty,
+    sentinels: std.ArrayList(struct { name: []const u8, span: Span, lhs: []const u8, function: ?u32 }) = .empty,
     names: std.ArrayList([]const u8) = .empty,
     scope_starts: std.ArrayList(usize) = .empty,
 
@@ -144,6 +145,29 @@ pub const Findings = struct {
                 },
                 .@"try" => |inner| if (self.prefer_conversion) try self.propagatedConversion(value, inner),
                 .method => |method| if (!self.prefer_conversion) {
+                    if (std.mem.eql(u8, method.name, "is_empty") and method.receiver.kind == .name) {
+                        const tested = method.receiver.kind.name;
+                        for (self.sentinels.items, 0..) |candidate, index| {
+                            if (candidate.function != self.function or !std.mem.eql(u8, candidate.name, tested)) continue;
+                            _ = self.sentinels.swapRemove(index);
+                            try self.diagnostics.append(self.arena, .{
+                                .severity = .note,
+                                .code = "lint.empty-sentinel",
+                                .message = try std.fmt.allocPrint(self.arena, "`{s}` is `\"\"` both when there is no value and when the value is empty", .{candidate.name}),
+                                .span = candidate.span,
+                                .label = "a missing value becomes the empty string here",
+                                .secondary = &.{
+                                    .{
+                                        .span = value.span,
+                                        .label = try std.fmt.allocPrint(self.arena, "and is tested here; `if let Ok({s}) = {s} {{ ... }}` keeps the missing case apart", .{ candidate.name, candidate.lhs }),
+                                    },
+                                },
+                                .note = "not rewritten: the value may itself be `\"\"`, and an optional binding would then take the present branch",
+                                .primary_marker = '-',
+                            });
+                            break;
+                        }
+                    }
                     switch (self.analysis.facts.builtins[value.id]) {
                         .typed_error => try self.implicitMessageCall(value, method.named),
                         .path_mkdir => if (method.args.len == 0 and method.named.len == 1) {
@@ -653,6 +677,12 @@ pub const Findings = struct {
                     try self.names.append(self.arena, name);
                 }
                 if (self.function != null) try self.pending_locals.append(self.arena, stmt);
+                if (!self.prefer_conversion and b.name != null and b.value.kind == .binary and b.value.kind.binary.op == .fallback) {
+                    const rhs = b.value.kind.binary.rhs;
+                    if (rhs.kind == .string and rhs.kind.string.len == 0) {
+                        try self.sentinels.append(self.arena, .{ .name = b.name.?, .span = rhs.span, .lhs = self.source.slice(b.value.kind.binary.lhs.span), .function = self.function });
+                    }
+                }
                 const ty = b.ty orelse return;
                 if (b.value.kind == .record) {
                     try self.record(ty, b.value);
