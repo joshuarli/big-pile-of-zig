@@ -7287,6 +7287,26 @@ test "workers evaluate supported pure host calls" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
+test "workers evaluate pure module and method host calls" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let decoded = ["a=1", "a=1"] |> par-map(jobs: 2) { |text| json.encode(toml.decode(text)?)? }
+        \\assert decoded == ["{\"a\":1}", "{\"a\":1}"]
+        \\let quoted = [1, 1] |> par-map(jobs: 2) { |n| shlex.quote("a b") }
+        \\assert quoted == ["'a b'", "'a b'"]
+        \\let majors = [1] |> par-map(jobs: 2) { |n| fs.dev_major(fs.makedev(8, n)) }
+        \\assert majors == [8]
+        \\let paths = [1, 1] |> par-map(jobs: 2) { |n| p"a.txt".with_ext("md").display() }
+        \\assert paths == ["a.md", "a.md"]
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("", ran.stdout);
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 test "allocation failures release worker frames and partial worker results" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
