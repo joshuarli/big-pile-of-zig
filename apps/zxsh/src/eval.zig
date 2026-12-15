@@ -22260,7 +22260,8 @@ const Machine = struct {
         return switch (err) {
             error.OutOfMemory => error.OutOfMemory,
             error.FileNotFound => self.failureValue(try std.fmt.allocPrint(self.arena, "executable not found: \"{s}\"", .{target}), "not-found", span),
-            error.AccessDenied, error.InvalidExe => self.failureValue("path is not an executable file", "not-executable", span),
+            error.AccessDenied => self.failureValue("path is not an executable file", "not-executable", span),
+            error.InvalidExe => self.failureValue("executable format error", "exec-format", span),
             else => self.failureValue(@errorName(err), "process-spawn", span),
         };
     }
@@ -22984,10 +22985,10 @@ const Machine = struct {
         var scratch = std.heap.ArenaAllocator.init(self.heap);
         defer scratch.deinit();
         const cwd = if (values[2] == .path) try self.hostPath(scratch.allocator(), values[2].path.bytes) else self.childCwd();
-        const executable = if (inst.op == .process_run or background != null) resolved: {
+        const executable = if (inst.op == .process_run or inst.op == .spawn or background != null) resolved: {
             const resolution = try self.resolveExec(scratch.allocator(), cwd orelse self.cwd, target, environment.get("PATH"));
             if (resolution != .path) {
-                self.store(&s[inst.a], if (background != null)
+                self.store(&s[inst.a], if (background != null or inst.op == .spawn)
                     try self.execResolutionFailure(scratch.allocator(), resolution, target, inst.span)
                 else
                     try self.successValue(.{ .process_status = .exec }));
