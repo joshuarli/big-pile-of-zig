@@ -6,6 +6,15 @@ const zxsh = @import("zxsh.zig");
 const xsht_reference = @import("xsht_reference.zig");
 
 const config_name = "xsht-config.ini";
+
+pub const KeyedRules = struct {
+    item_shorthand: bool = false,
+    proc_return: bool = false,
+    set_: bool = false,
+    text_pattern: bool = false,
+    private_effects: bool = false,
+    env_string: bool = false,
+};
 pub const Purpose = enum { scripts, formatting };
 
 pub const Discovery = struct {
@@ -213,6 +222,25 @@ pub const Discovery = struct {
             .string => |value| std.mem.eql(u8, value, "true"),
             else => default_value,
         };
+    }
+
+    pub fn keyedRules(self: *Discovery, path: []const u8, only: []const []const u8) !KeyedRules {
+        const selected = struct {
+            fn has(rules: []const []const u8, code: []const u8) bool {
+                for (rules) |rule| if (std.mem.eql(u8, rule, code)) return true;
+                return false;
+            }
+        }.has;
+        var rules: KeyedRules = .{
+            .item_shorthand = selected(only, "lint.prefer-item-shorthand") or try self.lintKeyEnabled(path, "prefer-item-shorthand", true),
+            .set_ = selected(only, "lint.prefer-set") or try self.lintKeyEnabled(path, "prefer-set", false),
+            .text_pattern = selected(only, "lint.prefer-text-pattern") or try self.lintKeyEnabled(path, "prefer-text-pattern", false),
+            .private_effects = selected(only, "lint.prefer-inferred-private-effects") or try self.lintKeyEnabled(path, "prefer-inferred-private-effects", true),
+            .env_string = selected(only, "lint.prefer-env-string") or try self.lintKeyEnabled(path, "prefer-env-string", true),
+        };
+        rules.proc_return = !try self.annotateIncludesReturns(path) and
+            (selected(only, "lint.prefer-inferred-proc-return") or try self.lintKeyEnabled(path, "prefer-inferred-proc-return", false));
+        return rules;
     }
 
     pub fn annotateIncludesReturns(self: *Discovery, path: []const u8) !bool {

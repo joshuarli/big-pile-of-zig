@@ -998,11 +998,11 @@ fn lintFixFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.En
         if (preparation != .prepared or preparation.prepared != .program) continue;
         const source = preparation.prepared.program.source;
         const infer_returns = discovery.inferPureReturns(path) catch false;
-        const item_shorthand = discovery.lintKeyEnabled(path, "prefer-item-shorthand", true) catch false;
+        const keyed: @import("xsht_discovery.zig").KeyedRules = discovery.keyedRules(path, &.{}) catch .{ .item_shorthand = true, .private_effects = true, .env_string = true };
         var dead_code: std.ArrayList(zxsh.diag.Diagnostic) = .empty;
         for (preparation.prepared.program.notes) |note| if (std.mem.eql(u8, note.code, "lint.dead-code")) try dead_code.append(arena, note);
         const collected = try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{
-            try xsht_lint.Findings.collectGated(arena, source, &analysis, infer_returns, item_shorthand),
+            try xsht_lint.Findings.collectGated(arena, source, &analysis, infer_returns, keyed),
             try xsht_lint.Findings.collectReachability(arena, source, &analysis),
             dead_code.items,
         });
@@ -1104,11 +1104,9 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
                 const infer_returns = (try discovery.inferPureReturns(path)) or ((for (only) |rule| {
                     if (std.mem.eql(u8, rule, "lint.prefer-inferred-pure-return")) break true;
                 } else false) and !(try discovery.annotateIncludesReturns(path)));
-                const item_shorthand = (for (only) |rule| {
-                    if (std.mem.eql(u8, rule, "lint.prefer-item-shorthand")) break true;
-                } else false) or (try discovery.lintKeyEnabled(path, "prefer-item-shorthand", true));
+                const keyed = try discovery.keyedRules(path, only);
                 const findings = try discovery.filterLintFindings(source, try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{
-                    try xsht_lint.Findings.collectGated(arena, source, &analysis, infer_returns, item_shorthand),
+                    try xsht_lint.Findings.collectGated(arena, source, &analysis, infer_returns, keyed),
                     try xsht_lint.Findings.collectReachability(arena, source, &analysis),
                     dead_code.items,
                 }));
@@ -1217,11 +1215,9 @@ fn convergeSelectedLints(arena: std.mem.Allocator, io: std.Io, env: *const std.p
         const infer_returns = (try discovery.inferPureReturns(path)) or ((for (only) |rule| {
             if (std.mem.eql(u8, rule, "lint.prefer-inferred-pure-return")) break true;
         } else false) and !(try discovery.annotateIncludesReturns(path)));
-        const item_shorthand = if (only.len != 0) (for (only) |rule| {
-            if (std.mem.eql(u8, rule, "lint.prefer-item-shorthand")) break true;
-        } else false) else (try discovery.lintKeyEnabled(path, "prefer-item-shorthand", true));
+        const keyed = try discovery.keyedRules(path, only);
         const findings = try discovery.filterLintFindings(source, try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{
-            try xsht_lint.Findings.collectGated(arena, source, resolved, infer_returns, item_shorthand),
+            try xsht_lint.Findings.collectGated(arena, source, resolved, infer_returns, keyed),
             try xsht_lint.Findings.collectReachability(arena, source, resolved),
             dead_code.items,
         }));
@@ -1557,9 +1553,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                             }) or ((for (only) |rule| {
                                 if (std.mem.eql(u8, rule, "lint.prefer-inferred-pure-return")) break true;
                             } else false) and !(discovery.annotateIncludesReturns(path) catch false));
-                            const item_shorthand = (for (only) |rule| {
-                                if (std.mem.eql(u8, rule, "lint.prefer-item-shorthand")) break true;
-                            } else false) or discovery.lintKeyEnabled(path, "prefer-item-shorthand", true) catch |failure| switch (failure) {
+                            const keyed = discovery.keyedRules(path, only) catch |failure| switch (failure) {
                                 error.DiscoveryFailed => {
                                     status = 2;
                                     break :blk .{ .lint, r.source, r.diagnostics };
@@ -1567,7 +1561,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                                 else => return failure,
                             };
                             const collected = try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{
-                                try xsht_lint.Findings.collectGated(arena, r.source, rejected_analysis, infer_returns, item_shorthand),
+                                try xsht_lint.Findings.collectGated(arena, r.source, rejected_analysis, infer_returns, keyed),
                                 try xsht_lint.Findings.collectReachability(arena, r.source, rejected_analysis),
                             });
                             const findings = try discovery.filterLintFindings(r.source, collected);
@@ -1623,9 +1617,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                     }) or ((for (only) |rule| {
                         if (std.mem.eql(u8, rule, "lint.prefer-inferred-pure-return")) break true;
                     } else false) and !(discovery.annotateIncludesReturns(path) catch false));
-                    const item_shorthand = (for (only) |rule| {
-                        if (std.mem.eql(u8, rule, "lint.prefer-item-shorthand")) break true;
-                    } else false) or discovery.lintKeyEnabled(path, "prefer-item-shorthand", true) catch |failure| switch (failure) {
+                    const keyed = discovery.keyedRules(path, only) catch |failure| switch (failure) {
                         error.DiscoveryFailed => {
                             status = 2;
                             break :blk .{ .lint, p.source, &.{} };
@@ -1635,7 +1627,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                     var dead_code: std.ArrayList(zxsh.diag.Diagnostic) = .empty;
                     for (p.notes) |note| if (std.mem.eql(u8, note.code, "lint.dead-code")) try dead_code.append(arena, note);
                     const collected = try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{
-                        try xsht_lint.Findings.collectGated(arena, p.source, &analysis, infer_returns, item_shorthand),
+                        try xsht_lint.Findings.collectGated(arena, p.source, &analysis, infer_returns, keyed),
                         try xsht_lint.Findings.collectReachability(arena, p.source, &analysis),
                         dead_code.items,
                     });

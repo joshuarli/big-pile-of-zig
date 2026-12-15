@@ -4,6 +4,7 @@ const host = @import("host.zig");
 const Type = @import("types.zig").Type;
 const zxsh = @import("zxsh.zig");
 const fmt = @import("xsht_format.zig");
+const KeyedRules = @import("xsht_discovery.zig").KeyedRules;
 const Span = @import("source.zig").Span;
 const Edit = zxsh.diag.SourceEdit;
 
@@ -24,18 +25,19 @@ pub const Findings = struct {
     locals_read: []const bool = &.{},
     pending_locals: std.ArrayList(*const ast.Stmt) = .empty,
     sentinels: std.ArrayList(struct { name: []const u8, span: Span, lhs: []const u8, function: ?u32 }) = .empty,
-    item_shorthand: bool = false,
+    keyed: KeyedRules = .{},
     used_type_names: std.StringHashMapUnmanaged(void) = .empty,
+    set_annotations: std.ArrayList(struct { span: Span, element: []const u8 }) = .empty,
     type_decls: std.ArrayList(struct { name: []const u8, span: Span }) = .empty,
     names: std.ArrayList([]const u8) = .empty,
     scope_starts: std.ArrayList(usize) = .empty,
 
     pub fn collect(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool) ![]zxsh.diag.Diagnostic {
-        return collectWithOptions(arena, source, analysis, infer_returns, false, false);
+        return collectWithOptions(arena, source, analysis, infer_returns, false, .{});
     }
 
-    pub fn collectGated(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool, item_shorthand: bool) ![]zxsh.diag.Diagnostic {
-        return collectWithOptions(arena, source, analysis, infer_returns, false, item_shorthand);
+    pub fn collectGated(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool, keyed: KeyedRules) ![]zxsh.diag.Diagnostic {
+        return collectWithOptions(arena, source, analysis, infer_returns, false, keyed);
     }
 
     pub fn collectReachability(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis) ![]zxsh.diag.Diagnostic {
@@ -87,13 +89,13 @@ pub const Findings = struct {
     }
 
     pub fn collectConversions(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis) ![]zxsh.diag.Diagnostic {
-        return collectWithOptions(arena, source, analysis, false, true, false);
+        return collectWithOptions(arena, source, analysis, false, true, .{});
     }
 
-    fn collectWithOptions(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool, prefer_conversion: bool, item_shorthand: bool) ![]zxsh.diag.Diagnostic {
+    fn collectWithOptions(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool, prefer_conversion: bool, keyed: KeyedRules) ![]zxsh.diag.Diagnostic {
         const visited = try arena.alloc(bool, analysis.facts.types.len);
         @memset(visited, false);
-        var self: Findings = .{ .arena = arena, .source = source, .analysis = analysis, .infer_returns = infer_returns, .prefer_conversion = prefer_conversion, .item_shorthand = item_shorthand, .visited = visited };
+        var self: Findings = .{ .arena = arena, .source = source, .analysis = analysis, .infer_returns = infer_returns, .prefer_conversion = prefer_conversion, .keyed = keyed, .visited = visited };
         if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.preferConst(stmt);
         try self.visit(analysis.entry.stmts);
         if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.implicitMessageDeclaration(stmt);
@@ -114,6 +116,19 @@ pub const Findings = struct {
                 if (self.used_type_names.contains(decl.name)) continue;
                 try self.add("lint.unused-type", try std.fmt.allocPrint(arena, "unused type declaration `{s}`", .{decl.name}), "type is declared but never referenced", decl.span, null);
                 self.diagnostics.items[self.diagnostics.items.len - 1].help = "remove unused type declaration (apply manually)";
+            }
+            if (self.keyed.set_) {
+                for (self.set_annotations.items) |annotation| {
+                    try self.diagnostics.append(arena, .{
+                        .severity = .warn,
+                        .code = "lint.prefer-set",
+                        .message = "a map with `Bool` values may be a set",
+                        .label = try std.fmt.allocPrint(arena, "if only `true` is ever stored, this is a `Set[{s}]`", .{annotation.element}),
+                        .span = annotation.span,
+                        .note = "a set has `in`, `|`, `&`, `-`, `.add`, and `.remove`; keep the map when a stored `false` means something different from a missing key",
+                        .primary_marker = '-',
+                    });
+                }
             }
         }
         return self.diagnostics.items;
@@ -204,20 +219,23 @@ pub const Findings = struct {
                         else => {},
                     }
                 },
-                .pipeline => |p| if (self.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.body, p.binding, p.binding_span, true),
-                .count_pipeline => |p| if (self.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.key.body, p.key.binding, p.key.binding_span, true),
-                .sort_pipeline => |p| if (self.item_shorthand and !self.prefer_conversion) if (p.key) |key| try self.itemShorthand(key.body, key.binding, key.binding_span, true),
-                .key_pipeline => |p| if (self.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.key.body, p.key.binding, p.key.binding_span, true),
-                .parallel_pipeline => |p| if (self.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.callback.body, p.callback.binding, p.callback.binding_span, true),
-                .binary => |binary| if (self.item_shorthand and !self.prefer_conversion and binary.op == .fallback) {
-                    const rhs = unparenLocal(binary.rhs);
-                    if (rhs.kind == .block) {
-                        if (rhs.kind.block.fallback_binding) |binding| {
-                            try self.itemShorthand(rhs.kind.block, binding.name, binding.span, false);
-                        } else if (rhs.kind.block.parameters.len == 1) {
-                            const param_span = rhs.kind.block.parameters[0];
-                            const raw_name = std.mem.trim(u8, self.source.slice(param_span), " \t|");
-                            try self.itemShorthand(rhs.kind.block, raw_name, param_span, false);
+                .pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.body, p.binding, p.binding_span, true),
+                .count_pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.key.body, p.key.binding, p.key.binding_span, true),
+                .sort_pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) if (p.key) |key| try self.itemShorthand(key.body, key.binding, key.binding_span, true),
+                .key_pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.key.body, p.key.binding, p.key.binding_span, true),
+                .parallel_pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.callback.body, p.callback.binding, p.callback.binding_span, true),
+                .binary => |binary| if (!self.prefer_conversion and binary.op == .fallback) {
+                    if (self.keyed.env_string) try self.envString(value, binary.lhs, binary.rhs);
+                    if (self.keyed.item_shorthand) {
+                        const rhs = unparenLocal(binary.rhs);
+                        if (rhs.kind == .block) {
+                            if (rhs.kind.block.fallback_binding) |binding| {
+                                try self.itemShorthand(rhs.kind.block, binding.name, binding.span, false);
+                            } else if (rhs.kind.block.parameters.len == 1) {
+                                const param_span = rhs.kind.block.parameters[0];
+                                const raw_name = std.mem.trim(u8, self.source.slice(param_span), " \t|");
+                                try self.itemShorthand(rhs.kind.block, raw_name, param_span, false);
+                            }
                         }
                     }
                 },
@@ -257,10 +275,16 @@ pub const Findings = struct {
         } else if (T == *ast.TypeExpr or T == *const ast.TypeExpr) {
             if (!self.prefer_conversion and value.module == null and value.name.len != 0) {
                 try self.used_type_names.put(self.arena, value.name, {});
+                if (self.keyed.set_ and std.mem.eql(u8, value.name, "Map") and value.args.len == 2 and
+                    value.args[1].module == null and value.args[1].args.len == 0 and std.mem.eql(u8, value.args[1].name, "Bool"))
+                {
+                    try self.set_annotations.append(self.arena, .{ .span = value.span, .element = self.source.slice(value.args[0].span) });
+                }
             }
         } else if (T == ast.Block) {
             block_mark = self.names.items.len;
             try self.scope_starts.append(self.arena, block_mark.?);
+            if (!self.prefer_conversion and self.keyed.text_pattern) try self.textPattern(value);
         } else if (T == ast.Word) {
             if (!self.prefer_conversion) {
                 try self.commandValue(value);
@@ -306,6 +330,77 @@ pub const Findings = struct {
             self.names.items.len = mark;
             _ = self.scope_starts.pop();
         }
+    }
+
+    fn textPattern(self: *Findings, block: ast.Block) !void {
+        const isWord = struct {
+            fn f(c: u8) bool {
+                return std.ascii.isAlphanumeric(c) or c == '_';
+            }
+        }.f;
+        for (block.stmts, 0..) |stmt, index| {
+            if (stmt.kind != .let) continue;
+            const binding = stmt.kind.let;
+            const name = binding.name orelse continue;
+            const value = unparenLocal(binding.value);
+            if (value.kind != .method) continue;
+            const method = value.kind.method;
+            if (!std.mem.eql(u8, method.name, "split") or method.args.len != 1 or method.named.len != 0) continue;
+            if (self.analysis.facts.types[unparenLocal(method.receiver).id] != .str) continue;
+            const arg = unparenLocal(method.args[0]);
+            if (arg.kind != .string or arg.kind.string.len == 0) continue;
+            if (std.mem.indexOfScalar(u8, self.source.slice(arg.span), '\\') != null) continue;
+            const separator = arg.kind.string;
+            if (std.mem.indexOfAny(u8, separator, "\"{}") != null) continue;
+            var matched = false;
+            for (block.stmts[index + 1..]) |later| {
+                const text = self.source.slice(later.span);
+                var at: usize = 0;
+                while (std.mem.indexOf(u8, text[at..], name)) |rel| {
+                    const start = at + rel;
+                    at = start + 1;
+                    if (start != 0 and isWord(text[start - 1])) continue;
+                    var cursor = start + name.len;
+                    if (cursor >= text.len or text[cursor] != '[') continue;
+                    cursor += 1;
+                    const digit_start = cursor;
+                    while (cursor < text.len and std.ascii.isDigit(text[cursor])) cursor += 1;
+                    if (cursor == digit_start or cursor >= text.len or text[cursor] != ']') continue;
+                    matched = true;
+                    break;
+                }
+                if (matched) break;
+            }
+            if (!matched) continue;
+            try self.diagnostics.append(self.arena, .{
+                .severity = .note,
+                .code = "lint.prefer-text-pattern",
+                .message = "pieces of a split are read by position; a text pattern names them",
+                .label = try std.fmt.allocPrint(self.arena, "`{s}[N]` is read below; consider `if let f\"{{a}}{s}{{b}}\" = ...`", .{ name, separator }),
+                .span = stmt.span,
+                .note = "the pattern must match the whole text, and its last hole takes the rest, including any further separator",
+                .primary_marker = '-',
+            });
+        }
+    }
+
+    fn envString(self: *Findings, value: *const ast.Expr, lhs: *const ast.Expr, rhs: *const ast.Expr) !void {
+        const fallback_rhs = unparenLocal(rhs);
+        if (fallback_rhs.kind != .string or fallback_rhs.kind.string.len != 0) return;
+        const call = unparenLocal(lhs);
+        if (call.kind != .method) return;
+        const method = call.kind.method;
+        if (!std.mem.eql(u8, method.name, "get") or method.args.len != 1 or method.named.len != 0) return;
+        const receiver = unparenLocal(method.receiver);
+        if (receiver.kind != .name or !std.mem.eql(u8, receiver.kind.name, "env")) return;
+        const arg = unparenLocal(method.args[0]);
+        if (arg.kind != .string or arg.kind.string.len == 0) return;
+        if (std.mem.indexOfScalar(u8, self.source.slice(arg.span), '\\') != null) return;
+        const literal = arg.kind.string;
+        const replacement = try std.fmt.allocPrint(self.arena, "e\"{s}\"", .{literal});
+        const edit: ?Edit = if (std.mem.indexOfScalar(u8, self.source.slice(value.span), '#') != null) null else .{ .span = value.span, .replacement = replacement };
+        try self.add("lint.prefer-env-string", "read an environment variable with a literal name as an e-string", "this reads one named variable", call.span, edit);
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "write `e\"{s}\"` -> e\"{s}\"", .{ literal, literal });
     }
 
     fn scanUses(self: *Findings, value: anytype, name: []const u8, uses: *std.ArrayList(*const ast.Expr), receivers: *std.ArrayList(*const ast.Expr), nested: *std.ArrayList(Span)) error{OutOfMemory}!void {
@@ -982,16 +1077,67 @@ pub const Findings = struct {
                 }
             },
             .func => |f| {
-                if (!self.infer_returns or f.exported or f.kind != .pure) return;
-                const ret = f.ret orelse return;
-                if (ret.module != null or ret.args.len != 0 or ret.optional or self.analysis.facts.func_index.get(f) == null) return;
-                if (!std.mem.eql(u8, ret.name, "Str") and !std.mem.eql(u8, ret.name, "Int") and !std.mem.eql(u8, ret.name, "Bool")) return;
-                const before = self.source.text[stmt.span.start..ret.span.start];
-                const arrow = std.mem.lastIndexOf(u8, before, "->") orelse return;
-                const start = stmt.span.start + std.mem.trimEnd(u8, before[0..arrow], " \t").len;
-                const span: Span = .{ .start = @intCast(start), .end = ret.span.end };
-                if (!fmt.containsComment(self.source.slice(span)))
-                    try self.add("lint.prefer-inferred-pure-return", "private pure return type can be inferred exactly", "infer the private pure return", ret.span, .{ .span = span, .replacement = "" });
+                if (self.prefer_conversion) return;
+                const index = self.analysis.facts.func_index.get(f) orelse return;
+                if (self.keyed.private_effects and !f.exported) {
+                    if (f.effects) |effects| if (effects.len != 0) {
+                        const info = self.analysis.facts.funcs[index];
+                        var declared: zxsh.check.EffectSet = .empty;
+                        for (effects) |effect| declared.insert(effect);
+                        if (declared.subsetOf(info.effects) and info.effects.subsetOf(declared)) {
+                            const head = self.source.text[stmt.span.start..f.body.span.start];
+                            if (std.mem.indexOf(u8, head, "[")) |open_rel| {
+                                if (std.mem.indexOfScalar(u8, head[open_rel..], ']')) |close_rel| {
+                                    const clause: Span = .{ .start = stmt.span.start + @as(u32, @intCast(open_rel)), .end = stmt.span.start + @as(u32, @intCast(open_rel + close_rel + 1)) };
+                                    var edit_span = clause;
+                                    if (edit_span.start > stmt.span.start and self.source.text[edit_span.start - 1] == ' ') edit_span.start -= 1;
+                                    if (!fmt.containsComment(self.source.slice(clause))) {
+                                        try self.add("lint.prefer-inferred-private-effects", "private effect clause names exactly the inferred effects", "checked body, caller contracts, and statement purposes remain equivalent", clause, .{ .span = edit_span, .replacement = "" });
+                                        self.diagnostics.items[self.diagnostics.items.len - 1].help = "infer the private effects";
+                                    }
+                                }
+                            }
+                        }
+                    };
+                }
+                if (f.kind == .pure and self.infer_returns and !f.exported) {
+                    if (f.ret) |ret| {
+                        if (ret.module == null and ret.args.len == 0 and !ret.optional and
+                            (std.mem.eql(u8, ret.name, "Str") or std.mem.eql(u8, ret.name, "Int") or std.mem.eql(u8, ret.name, "Bool")))
+                        {
+                            const before = self.source.text[stmt.span.start..ret.span.start];
+                            if (std.mem.lastIndexOf(u8, before, "->")) |arrow| {
+                                const start = stmt.span.start + std.mem.trimEnd(u8, before[0..arrow], " \t").len;
+                                const span: Span = .{ .start = @intCast(start), .end = ret.span.end };
+                                if (!fmt.containsComment(self.source.slice(span)))
+                                    try self.add("lint.prefer-inferred-pure-return", "private pure return type can be inferred exactly", "infer the private pure return", ret.span, .{ .span = span, .replacement = "" });
+                            }
+                        }
+                    }
+                }
+                if (self.keyed.proc_return and f.kind == .proc and !f.exported) {
+                    if (f.ret) |ret| {
+                        const info = self.analysis.facts.funcs[index];
+                        const ret_desc = self.analysis.facts.table.desc(info.ret);
+                        if (ret.module == null and !ret.optional and ret_desc == .result and f.body.stmts.len != 0) {
+                            const tail = f.body.stmts[f.body.stmts.len - 1];
+                            if (tail.kind == .expr) {
+                                const tail_desc = self.analysis.facts.table.desc(self.analysis.facts.types[unparenLocal(tail.kind.expr).id]);
+                                if (tail_desc == .result and tail_desc.result == ret_desc.result) {
+                                    const before = self.source.text[stmt.span.start..ret.span.start];
+                                    if (std.mem.lastIndexOf(u8, before, "->")) |arrow| {
+                                        const start = stmt.span.start + std.mem.trimEnd(u8, before[0..arrow], " \t").len;
+                                        const span: Span = .{ .start = @intCast(start), .end = ret.span.end };
+                                        if (!fmt.containsComment(self.source.slice(span))) {
+                                            try self.add("lint.prefer-inferred-proc-return", "private proc return type is inferred exactly", "every checked type in this file stays the same without this annotation", ret.span, .{ .span = span, .replacement = "" });
+                                            self.diagnostics.items[self.diagnostics.items.len - 1].help = "infer the private proc return";
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             },
             else => {},
         }

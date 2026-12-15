@@ -184,12 +184,12 @@ fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
         error.DiscoveryFailed => return .{ .status = .rejected },
         else => return failure,
     };
-    const item_shorthand = discovery.lintKeyEnabled(path, "prefer-item-shorthand", true) catch |failure| switch (failure) {
+    const keyed = discovery.keyedRules(path, &.{}) catch |failure| switch (failure) {
         error.DiscoveryFailed => return .{ .status = .rejected },
         else => return failure,
     };
     const findings = try discovery.filterLintFindings(source, try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{
-        try xsht_lint.Findings.collectGated(arena, source, analysis, infer_returns, item_shorthand),
+        try xsht_lint.Findings.collectGated(arena, source, analysis, infer_returns, keyed),
         try xsht_lint.Findings.collectReachability(arena, source, analysis),
     }));
     var edits: std.ArrayList(diag.SourceEdit) = .empty;
