@@ -1028,6 +1028,7 @@ test {
     _ = @import("net_job.zig");
     _ = @import("net_transport.zig");
     _ = @import("host_scalar.zig");
+    _ = @import("base_encoding.zig");
     _ = @import("test_cli_timeout.zig");
     _ = @import("test_select.zig");
     _ = @import("compression.zig");

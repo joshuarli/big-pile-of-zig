@@ -199,6 +199,8 @@ pub const Call = enum(u32) {
     float_round,
     float_format,
     str_words,
+    str_base64_decode,
+    str_base32_decode,
     user_current,
     user_add,
     user_lookup,
@@ -814,9 +816,7 @@ const descriptor_io: []const ast.Effect = &.{ .process, .net };
 const net: []const ast.Effect = &.{.net};
 const ssh_io: []const ast.Effect = &.{};
 
-const signatures = blk: {
-    @setEvalBranchQuota(10_000);
-    break :blk std.EnumArray(Call, Signature).init(.{
+const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .fs_lock = .{ .owner = .module, .module = "fs", .name = "lock", .output = .fs_lock, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "shared", .arg = .bool, .optional = true },
@@ -1957,6 +1957,8 @@ const signatures = blk: {
         .{ .name = "precision", .arg = .int, .optional = true },
     } },
     .str_words = .{ .owner = .str_method, .module = "Str", .name = "words", .output = .str_list, .fallible = false, .effects = &.{}, .params = &.{} },
+    .str_base64_decode = .{ .owner = .str_method, .module = "Str", .name = "base64_decode", .output = .bytes, .effects = &.{}, .params = &.{} },
+    .str_base32_decode = .{ .owner = .str_method, .module = "Str", .name = "base32_decode", .output = .bytes, .effects = &.{}, .params = &.{} },
     .bytes_pack_le = .{ .owner = .module, .module = "bytes", .name = "pack_le", .output = .bytes, .effects = &.{}, .params = &.{
         .{ .name = "value", .arg = .int },
         .{ .name = "width", .arg = .int },
@@ -2206,7 +2208,15 @@ const signatures = blk: {
     .codec_decode_all_bytes = .{ .owner = .module, .module = "codec", .name = "decode_all_bytes", .output = .codec_sequence, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "bytes", .arg = .bytes } } },
     .codec_read_all = .{ .owner = .module, .module = "codec", .name = "read_all", .output = .codec_sequence, .effects = fs, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "path", .arg = .path } } },
     .codec_formats = .{ .owner = .module, .module = "codec", .name = "formats", .output = .codec_formats, .fallible = false, .effects = &.{}, .params = &.{} },
-});
+};
+
+const signatures = blk: {
+    @setEvalBranchQuota(20_000);
+    var result: std.EnumArray(Call, Signature) = .initUndefined();
+    for (std.enums.values(Call)) |call| {
+        result.set(call, @field(signature_values, @tagName(call)));
+    }
+    break :blk result;
 };
 
 /// The path overload of a `hash` digest function, which shares its name
