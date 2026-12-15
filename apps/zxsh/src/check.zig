@@ -584,7 +584,7 @@ const PipelineKeyDomain = enum { sort, count };
 const CallbackInstantiations = std.AutoHashMapUnmanaged(Type, []const Type);
 
 const BinaryRequirement = struct {
-    kind: enum { equality, ordering, integer_add, generic_add, recursive_add, subtract, uint_div, membership, grounded_membership },
+    kind: enum { equality, ordering, integer_add, generic_add, generic_mul, generic_rem, recursive_add, subtract, uint_div, membership, grounded_membership },
     left: Type,
     right: Type,
 };
@@ -22116,6 +22116,12 @@ const Checker = struct {
                             return lhs;
                         }
                     }
+                    if ((b.op == .mul or b.op == .rem) and left_variable and right_variable) {
+                        if (!try self.inferredPresence(b.lhs) and !try self.inferredPresence(b.rhs)) {
+                            try info.operator_requirements.append(self.arena, .{ .binary = .{ .kind = if (b.op == .mul) .generic_mul else .generic_rem, .left = lhs, .right = rhs } });
+                            return lhs;
+                        }
+                    }
                     if (left_variable and ((b.op == .div and right_variable) or
                         (b.op == .sub and (right_variable or self.facts.table.desc(rhs) == .set))) and
                         !try self.inferredPresence(b.lhs) and !try self.inferredPresence(b.rhs))
@@ -27982,6 +27988,8 @@ const Checker = struct {
             .generic_add => (left == right and (left == .int or left == .float or left == .str or left == .duration or self.facts.table.isList(left))) or
                 ((left == .int or left == .uint) and (right == .int or right == .uint)) or
                 (self.facts.table.isList(left) and self.facts.table.isList(right) and self.facts.table.item(left) == self.facts.table.item(right)),
+            .generic_mul => ((left == .int or left == .uint) and (right == .int or right == .uint)) or (left == .float and right == .float),
+            .generic_rem => (left == .int or left == .uint) and (right == .int or right == .uint),
             .uint_div => ((left == .int or left == .uint) and (right == .int or right == .uint)) or
                 (left == .duration and right == .duration),
             .recursive_add => left == right and (left == .int or left == .float),
@@ -27997,8 +28005,8 @@ const Checker = struct {
                 try self.diags.fmt("callable application requirement failed: operation requires Int, found {s}", .{try self.typeName(left)})
             else
                 try self.diags.fmt("callable application requirement failed: Divide is not defined for {s} and {s}", .{ try self.typeName(left), try self.typeName(right) }),
-            .integer_add, .generic_add, .recursive_add, .subtract, .equality => try self.diags.fmt("callable application requirement failed: {s} is not defined for {s} and {s}", .{
-                switch (requirement.kind) { .integer_add, .generic_add, .recursive_add => "Add", .subtract => "Subtract", else => "equality" }, try self.typeName(left), try self.typeName(right),
+            .integer_add, .generic_add, .generic_mul, .generic_rem, .recursive_add, .subtract, .equality => try self.diags.fmt("callable application requirement failed: {s} is not defined for {s} and {s}", .{
+                switch (requirement.kind) { .integer_add, .generic_add, .recursive_add => "Add", .generic_mul => "Multiply", .generic_rem => "Remainder", .subtract => "Subtract", else => "equality" }, try self.typeName(left), try self.typeName(right),
             }),
         };
         try self.err(if (requirement.kind == .equality) "check.type-mismatch" else "check.operator-type", message, at, message);

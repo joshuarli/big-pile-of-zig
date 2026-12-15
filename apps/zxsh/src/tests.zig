@@ -4476,6 +4476,26 @@ test "inferred addition accepts UInt operands" {
     try testing.expectEqualStrings("", ran.stderr);
 }
 
+test "inferred multiplication and remainder accept numeric operand pairs" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure m(a, b) { a * b }
+        \\pure r(a, b) { a % b }
+        \\let x: UInt = 3
+        \\let y: UInt = 4
+        \\print ${m(3, y)}
+        \\print ${m(x, 4)}
+        \\print ${m(1.5, 2.0)}
+        \\print ${r(7, 2)}
+        \\print ${r(x, 2)}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("12\n12\n3\n1\n1\n", ran.stdout);
+    try testing.expectEqualStrings("", ran.stderr);
+}
+
 test "record spreads preserve runtime fields outside the operand type" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -11058,25 +11078,6 @@ test "try before a run.stream form is named as unsupported" {
         },
     }
 }
-
-test "operators on inferred types are named as unsupported" {
-    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
-    defer arena_state.deinit();
-    const cases = [_]struct { source: []const u8, refusal: []const u8 }{
-        .{ .source = "pure f(left, right) { left * right }\n", .refusal = "`*` on an inferred type" },
-        .{ .source = "pure f(left, right) { left % right }\n", .refusal = "`%` on an inferred type" },
-    };
-    for (cases) |case| {
-        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", case.source, .run)) {
-            .program => return error.TestUnexpectedResult,
-            .rejected => |r| {
-                try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
-                try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, case.refusal) != null);
-            },
-        }
-    }
-}
-
 
 test "two levels of failed generic arithmetic identify the unsupported recovery" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
