@@ -120,6 +120,12 @@ const process_error_variants = [_]struct { name: []const u8, facets: []const []c
     .{ .name = "Unknown", .facets = &.{}, .kinds = &.{} },
 };
 
+const builtin_error_facets = [_][]const u8{ "NotFound", "PermissionDenied", "NonzeroExit", "ProcessFailure", "Signal", "Timeout", "Canceled", "CaptureLimit", "InvalidData", "HostIo" };
+
+pub fn builtinErrorFacetNames() []const []const u8 {
+    return &builtin_error_facets;
+}
+
 pub fn isProcessErrorFamily(family: ErrorFamily) bool {
     return family.module == null and std.mem.eql(u8, family.name, "ProcessError");
 }

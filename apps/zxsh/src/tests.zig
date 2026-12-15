@@ -12300,6 +12300,15 @@ test "pattern test diagnostics for reserved unknown and ambiguous names" {
     try expectDiagnostic(arena, "type NotFound = Int\npure value() -> Any { 1 }\nlet matches = value() is NotFound\n", "check.pattern-test-ambiguous");
 }
 
+test "unknown error facets in match arms name the nearest known facet" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    try expectDiagnostic(arena, "match p\"missing.log\".read_text() {\n  Ok(_) => print \"ok\"\n  Err(is NotFoud) => print \"caught\"\n  Err(error) => print ${error.message}\n}\n", "check.pattern-constructor");
+    try expectDiagnostic(arena, "error StoreError = Gone(message: Str) : Vanished\npure describe(failure: StoreError) -> Str {\n  match failure {\n    is Vanishd => return \"gone\"\n    else => return \"other\"\n  }\n}\n", "check.pattern-constructor");
+    try expectDiagnostic(arena, "pure f(v: Error) -> Str {\n  match v {\n    is NotFoud => return \"gone\"\n    else => return \"other\"\n  }\n}\n", "check.pattern-constructor");
+}
+
 test "const initializers accept target-typed enum variants" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

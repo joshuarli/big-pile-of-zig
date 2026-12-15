@@ -9778,10 +9778,19 @@ const Checker = struct {
                     if (!self.isDeclaredErrorFacet(self.source.slice(facet_span))) return self.unsupportedTypeExpr(expression, "this dynamic error facet");
                     try self.facts.scalar_nonerror_facets.put(self.arena, arm, {});
                 } else {
-                if (enum_desc != .error_family) return self.unsupportedTypeExpr(expression, "this match facet");
                 const name = self.source.slice(facet_span);
+                if (enum_desc != .error_family) {
+                    if (enum_desc == .failure and !try self.knownErrorFacetName(name)) {
+                        try self.unknownErrorFacet(facet_span, name, null);
+                        return .poison;
+                    }
+                    return self.unsupportedTypeExpr(expression, "this match facet");
+                }
                 const variants = try self.errorFacetVariants(enum_desc.error_family, name);
-                if (variants.len == 0) return self.unsupportedTypeExpr(expression, "this match facet");
+                if (variants.len == 0) {
+                    try self.unknownErrorFacet(facet_span, name, subject);
+                    return .poison;
+                }
                 if (arm.guard == null) {
                     for (variants) |index| covered[index] = true;
                 }
@@ -9966,7 +9975,13 @@ const Checker = struct {
         const side = arm.constructor.?.side;
         try self.facts.constructor_arms.put(self.arena, arm, .{ .ty = payload.*, .tested_variant = false });
         if (arm.facet) |facet| {
-            if (side == .err and self.facts.table.desc(payload.*) == .failure and types.ErrorFacet.fromName(self.source.slice(facet)) != null) return true;
+            const facet_name = self.source.slice(facet);
+            if (side == .err and self.facts.table.desc(payload.*) == .failure and types.ErrorFacet.fromName(facet_name) != null) return true;
+            if (!try self.knownErrorFacetName(facet_name)) {
+                const payload_desc = self.facts.table.desc(payload.*);
+                try self.unknownErrorFacet(facet, facet_name, if (payload_desc == .typed_result) payload_desc.typed_result.failure else null);
+                return false;
+            }
             try self.unsupported(arm.constructor.?.span, "an error facet inside this match pattern");
             return false;
         }
@@ -10177,6 +10192,47 @@ const Checker = struct {
             }
         }
         return variants.toOwnedSlice(self.arena);
+    }
+
+    fn knownErrorFacetName(self: *Checker, name: []const u8) error{OutOfMemory}!bool {
+        if (types.ErrorFacet.fromName(name) != null or self.isDeclaredErrorFacet(name)) return true;
+        for (types.builtinErrorFacetNames()) |facet| {
+            if (std.mem.eql(u8, facet, name)) return true;
+        }
+        return false;
+    }
+
+    fn unknownErrorFacet(self: *Checker, span: Span, name: []const u8, family_ty: ?Type) error{OutOfMemory}!void {
+        var nearest: NearestName = .{ .unknown = name };
+        const fam = if (family_ty) |ty| blk: {
+            const descriptor = self.facts.table.desc(ty);
+            break :blk if (descriptor == .error_family) descriptor.error_family else null;
+        } else null;
+        if (fam) |family| {
+            for (family.variants) |variant| for (variant.facets) |facet| try nearest.consider(self.arena, facet);
+        } else {
+            for (types.builtinErrorFacetNames()) |facet| try nearest.consider(self.arena, facet);
+            var declarations = self.module_types[self.module].iterator();
+            while (declarations.next()) |entry| {
+                const declaration = self.type_decls.items[entry.value_ptr.*].stmt.kind.type_decl.value;
+                for (declaration.error_variants) |variant| for (variant.facets) |facet| try nearest.consider(self.arena, facet);
+            }
+        }
+        var display_span = span;
+        {
+            var start = span.start;
+            while (start > 0 and (self.source.text[start - 1] == ' ' or self.source.text[start - 1] == '\t')) start -= 1;
+            if (start >= 2 and std.mem.eql(u8, self.source.text[start - 2 .. start], "is") and (start == 2 or !(std.ascii.isAlphanumeric(self.source.text[start - 3]) or self.source.text[start - 3] == '_'))) {
+                display_span.start = start - 2;
+            }
+        }
+        try self.diags.add(.{
+            .code = "check.pattern-constructor",
+            .message = try self.diags.fmt("unknown error facet `{s}`", .{name}),
+            .span = display_span,
+            .label = "unknown error facet",
+            .note = if (nearest.name) |near| try self.diags.fmt("did you mean `{s}`?", .{near}) else null,
+        });
     }
 
     fn isEnumPatternLiteral(expression: *const ast.Expr) bool {
