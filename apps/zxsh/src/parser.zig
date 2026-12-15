@@ -1876,8 +1876,11 @@ const Parser = struct {
         if (stmt.kind != .@"if") return null;
         const branch = stmt.kind.@"if";
         const fallback = branch.otherwise orelse return null;
-        if (fallback != .block) return null;
-        const expression = try self.newExpr(stmt.span, .{ .if_expr = .{ .cond = branch.cond, .then = branch.then, .otherwise = fallback.block } });
+        const otherwise = switch (fallback) {
+            .block => |b| b,
+            .@"if" => |nested| try self.singleStatementBlock(nested),
+        };
+        const expression = try self.newExpr(stmt.span, .{ .if_expr = .{ .cond = branch.cond, .then = branch.then, .otherwise = otherwise } });
         return expression;
     }
 
