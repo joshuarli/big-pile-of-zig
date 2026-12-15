@@ -799,6 +799,7 @@ pub const Signature = struct {
     failure: Failure = .untyped,
     /// Refused in a pure function even when it names no effect.
     impure: bool = false,
+    worker_local: bool = false,
     effects: []const ast.Effect,
 
     pub fn forbidsPure(signature: Signature) bool {
@@ -817,96 +818,96 @@ const net: []const ast.Effect = &.{.net};
 const ssh_io: []const ast.Effect = &.{};
 
 const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
-    .fs_lock = .{ .owner = .module, .module = "fs", .name = "lock", .output = .fs_lock, .effects = fs, .params = &.{
+    .fs_lock = .{ .owner = .module, .module = "fs", .name = "lock", .output = .fs_lock, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "shared", .arg = .bool, .optional = true },
         .{ .name = "nonblocking", .arg = .bool, .optional = true },
     } },
-    .fs_unlock = .{ .owner = .module, .module = "fs", .name = "unlock", .output = .unit, .effects = fs, .params = &.{
+    .fs_unlock = .{ .owner = .module, .module = "fs", .name = "unlock", .output = .unit, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "lock", .arg = .fs_lock },
     } },
-    .fs_tempdir = .{ .owner = .module, .module = "fs", .name = "tempdir", .output = .fs_root, .effects = fs, .params = &.{} },
-    .root_close = .{ .owner = .root_method, .module = "FsRoot", .name = "close", .output = .unit, .effects = fs, .params = &.{} },
-    .root_path = .{ .owner = .root_method, .module = "FsRoot", .name = "host_path", .output = .path, .effects = fs, .params = &.{} },
-    .root_exists = .{ .owner = .root_method, .module = "FsRoot", .name = "exists", .output = .bool, .effects = fs, .params = &.{
+    .fs_tempdir = .{ .owner = .module, .module = "fs", .name = "tempdir", .output = .fs_root, .worker_local = true, .effects = fs, .params = &.{} },
+    .root_close = .{ .owner = .root_method, .module = "FsRoot", .name = "close", .output = .unit, .worker_local = true, .effects = fs, .params = &.{} },
+    .root_path = .{ .owner = .root_method, .module = "FsRoot", .name = "host_path", .output = .path, .worker_local = true, .effects = fs, .params = &.{} },
+    .root_exists = .{ .owner = .root_method, .module = "FsRoot", .name = "exists", .output = .bool, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
-    .root_open_root = .{ .owner = .root_method, .module = "FsRoot", .name = "open_root", .output = .fs_root, .effects = fs, .params = &.{
+    .root_open_root = .{ .owner = .root_method, .module = "FsRoot", .name = "open_root", .output = .fs_root, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
-    .root_read_text = .{ .owner = .root_method, .module = "FsRoot", .name = "read_text", .output = .str, .effects = fs, .params = &.{
+    .root_read_text = .{ .owner = .root_method, .module = "FsRoot", .name = "read_text", .output = .str, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
-    .root_write = .{ .owner = .root_method, .module = "FsRoot", .name = "write", .output = .unit, .effects = fs, .params = &.{
+    .root_write = .{ .owner = .root_method, .module = "FsRoot", .name = "write", .output = .unit, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "data", .arg = .text_or_bytes },
     } },
-    .root_read_bytes = .{ .owner = .root_method, .module = "FsRoot", .name = "read_bytes", .output = .bytes, .effects = fs, .params = &.{
+    .root_read_bytes = .{ .owner = .root_method, .module = "FsRoot", .name = "read_bytes", .output = .bytes, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .rel_path },
     } },
-    .root_mkdir = .{ .owner = .root_method, .module = "FsRoot", .name = "mkdir", .output = .unit, .effects = fs, .params = &.{
+    .root_mkdir = .{ .owner = .root_method, .module = "FsRoot", .name = "mkdir", .output = .unit, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .rel_path },
         .{ .name = "mode", .arg = .int, .optional = true },
         .{ .name = "parents", .arg = .bool, .optional = true },
     } },
-    .root_symlink = .{ .owner = .root_method, .module = "FsRoot", .name = "symlink", .output = .unit, .effects = fs, .params = &.{
+    .root_symlink = .{ .owner = .root_method, .module = "FsRoot", .name = "symlink", .output = .unit, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "target", .arg = .path, .labeled = true },
         .{ .name = "path", .arg = .rel_path, .labeled = true },
         .{ .name = "parents", .arg = .bool, .optional = true },
         .{ .name = "overwrite", .arg = .bool, .optional = true },
     } },
-    .root_children = .{ .owner = .root_method, .module = "FsRoot", .name = "children", .output = .root_children, .effects = fs, .params = &.{
+    .root_children = .{ .owner = .root_method, .module = "FsRoot", .name = "children", .output = .root_children, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .rel_path },
         .{ .name = "max_entries", .arg = .int, .optional = true },
         .{ .name = "ordered", .arg = .bool, .optional = true },
     } },
-    .root_filesystem_stats = .{ .owner = .root_method, .module = "FsRoot", .name = "filesystem_stats", .output = .root_filesystem_stats, .effects = fs, .params = &.{
+    .root_filesystem_stats = .{ .owner = .root_method, .module = "FsRoot", .name = "filesystem_stats", .output = .root_filesystem_stats, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .rel_path },
     } },
-    .root_stat = .{ .owner = .root_method, .module = "FsRoot", .name = "stat", .output = .stat, .effects = fs, .params = &.{
+    .root_stat = .{ .owner = .root_method, .module = "FsRoot", .name = "stat", .output = .stat, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .rel_path },
         .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
     } },
-    .root_read_regular = .{ .owner = .root_method, .module = "FsRoot", .name = "read_regular", .output = .regular_file, .effects = fs, .params = &.{
+    .root_read_regular = .{ .owner = .root_method, .module = "FsRoot", .name = "read_regular", .output = .regular_file, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .rel_path },
         .{ .name = "max_bytes", .arg = .int, .optional = true },
     } },
-    .root_write_atomic = .{ .owner = .root_method, .module = "FsRoot", .name = "write_atomic", .output = .unit, .effects = fs, .params = &.{
+    .root_write_atomic = .{ .owner = .root_method, .module = "FsRoot", .name = "write_atomic", .output = .unit, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .rel_path },
         .{ .name = "data", .arg = .text_or_bytes },
         .{ .name = "mode", .arg = .int, .optional = true },
         .{ .name = "replace", .arg = .str, .optional = true },
     } },
-    .root_chmod = .{ .owner = .root_method, .module = "FsRoot", .name = "chmod", .output = .unit, .effects = fs, .params = &.{
+    .root_chmod = .{ .owner = .root_method, .module = "FsRoot", .name = "chmod", .output = .unit, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .rel_path },
         .{ .name = "mode", .arg = .int },
     } },
-    .root_remove = .{ .owner = .root_method, .module = "FsRoot", .name = "remove", .output = .unit, .effects = fs, .params = &.{
+    .root_remove = .{ .owner = .root_method, .module = "FsRoot", .name = "remove", .output = .unit, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .rel_path },
         .{ .name = "dir", .arg = .bool, .optional = true },
     } },
-    .root_rename = .{ .owner = .root_method, .module = "FsRoot", .name = "rename", .output = .unit, .effects = fs, .params = &.{
+    .root_rename = .{ .owner = .root_method, .module = "FsRoot", .name = "rename", .output = .unit, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "from", .arg = .rel_path, .labeled = true },
         .{ .name = "to", .arg = .rel_path, .labeled = true },
         .{ .name = "replace", .arg = .bool, .optional = true },
     } },
-    .root_readlink = .{ .owner = .root_method, .module = "FsRoot", .name = "readlink", .output = .path, .effects = fs, .params = &.{
+    .root_readlink = .{ .owner = .root_method, .module = "FsRoot", .name = "readlink", .output = .path, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .rel_path },
     } },
-    .fs_stat = .{ .owner = .module, .module = "fs", .name = "stat", .output = .stat, .effects = fs, .params = &.{
+    .fs_stat = .{ .owner = .module, .module = "fs", .name = "stat", .output = .stat, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
     } },
-    .fs_link = .{ .owner = .module, .module = "fs", .name = "link", .output = .unit, .effects = fs, .params = &.{
+    .fs_link = .{ .owner = .module, .module = "fs", .name = "link", .output = .unit, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "source", .arg = .path },
         .{ .name = "dest", .arg = .path },
         .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
     } },
-    .fs_mkfifo = .{ .owner = .module, .module = "fs", .name = "mkfifo", .output = .unit, .effects = fs, .params = &.{
+    .fs_mkfifo = .{ .owner = .module, .module = "fs", .name = "mkfifo", .output = .unit, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "mode", .arg = .int },
     } },
-    .fs_install = .{ .owner = .module, .module = "fs", .name = "install", .output = .unit, .effects = fs, .params = &.{
+    .fs_install = .{ .owner = .module, .module = "fs", .name = "install", .output = .unit, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "source", .arg = .path },
         .{ .name = "dest", .arg = .path },
         .{ .name = "mode", .arg = .int },
@@ -1027,72 +1028,72 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "gid", .arg = .optional_int, .optional = true },
         .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
     } },
-    .path_parse_bytes = .{ .owner = .path_type, .module = "Path", .name = "parse_bytes", .output = .path, .effects = &.{}, .params = &.{
+    .path_parse_bytes = .{ .owner = .path_type, .module = "Path", .name = "parse_bytes", .output = .path, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "bytes", .arg = .bytes },
     } },
-    .path_absolute = .{ .owner = .module, .module = "path", .name = "absolute", .output = .path, .effects = &.{}, .params = &.{
+    .path_absolute = .{ .owner = .module, .module = "path", .name = "absolute", .output = .path, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
-    .path_metadata = .{ .owner = .path_method, .module = "Path", .name = "metadata", .output = .metadata, .effects = fs, .params = &.{} },
-    .path_du = .{ .owner = .path_method, .module = "Path", .name = "du", .output = .int, .effects = fs, .params = &.{} },
-    .path_is_file = .{ .owner = .path_method, .module = "Path", .name = "is_file", .output = .bool, .effects = fs, .params = &.{} },
-    .path_executable = .{ .owner = .path_method, .module = "Path", .name = "executable", .output = .bool, .effects = fs, .params = &.{} },
-    .path_is_symlink = .{ .owner = .path_method, .module = "Path", .name = "is_symlink", .output = .bool, .effects = fs, .params = &.{} },
-    .path_readlink = .{ .owner = .path_method, .module = "Path", .name = "readlink", .output = .path, .effects = fs, .params = &.{} },
-    .path_symlink = .{ .owner = .path_method, .module = "Path", .name = "symlink", .output = .unit, .effects = fs, .params = &.{
+    .path_metadata = .{ .owner = .path_method, .module = "Path", .name = "metadata", .output = .metadata, .worker_local = true, .effects = fs, .params = &.{} },
+    .path_du = .{ .owner = .path_method, .module = "Path", .name = "du", .output = .int, .worker_local = true, .effects = fs, .params = &.{} },
+    .path_is_file = .{ .owner = .path_method, .module = "Path", .name = "is_file", .output = .bool, .worker_local = true, .effects = fs, .params = &.{} },
+    .path_executable = .{ .owner = .path_method, .module = "Path", .name = "executable", .output = .bool, .worker_local = true, .effects = fs, .params = &.{} },
+    .path_is_symlink = .{ .owner = .path_method, .module = "Path", .name = "is_symlink", .output = .bool, .worker_local = true, .effects = fs, .params = &.{} },
+    .path_readlink = .{ .owner = .path_method, .module = "Path", .name = "readlink", .output = .path, .worker_local = true, .effects = fs, .params = &.{} },
+    .path_symlink = .{ .owner = .path_method, .module = "Path", .name = "symlink", .output = .unit, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "to", .arg = .path, .labeled = true },
     } },
-    .path_chmod = .{ .owner = .path_method, .module = "Path", .name = "chmod", .output = .unit, .effects = fs, .params = &.{
+    .path_chmod = .{ .owner = .path_method, .module = "Path", .name = "chmod", .output = .unit, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "mode", .arg = .int },
         .{ .name = "follow_symlinks", .arg = .bool, .optional = true },
     } },
-    .path_remove = .{ .owner = .path_method, .module = "Path", .name = "remove", .output = .unit, .effects = fs, .params = &.{
+    .path_remove = .{ .owner = .path_method, .module = "Path", .name = "remove", .output = .unit, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "missing_ok", .arg = .bool, .optional = true },
     } },
-    .path_rename = .{ .owner = .path_method, .module = "Path", .name = "rename", .output = .unit, .effects = fs, .params = &.{
+    .path_rename = .{ .owner = .path_method, .module = "Path", .name = "rename", .output = .unit, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "to", .arg = .path, .labeled = true },
         .{ .name = "overwrite", .arg = .bool, .optional = true },
     } },
-    .path_truncate = .{ .owner = .path_method, .module = "Path", .name = "truncate", .output = .unit, .effects = fs, .params = &.{
+    .path_truncate = .{ .owner = .path_method, .module = "Path", .name = "truncate", .output = .unit, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "size", .arg = .int },
     } },
-    .path_copy = .{ .owner = .path_method, .module = "Path", .name = "copy", .output = .unit, .effects = fs, .params = &.{
+    .path_copy = .{ .owner = .path_method, .module = "Path", .name = "copy", .output = .unit, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "to", .arg = .path, .labeled = true },
         .{ .name = "overwrite", .arg = .bool, .optional = true },
     } },
-    .path_hardlink = .{ .owner = .path_method, .module = "Path", .name = "hardlink", .output = .unit, .effects = fs, .params = &.{
+    .path_hardlink = .{ .owner = .path_method, .module = "Path", .name = "hardlink", .output = .unit, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "at", .arg = .path, .labeled = true },
     } },
-    .path_glob = .{ .owner = .path_method, .module = "Path", .name = "glob", .output = .path_list, .effects = fs, .params = &.{
+    .path_glob = .{ .owner = .path_method, .module = "Path", .name = "glob", .output = .path_list, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "pattern", .arg = .str },
     } },
-    .path_rglob = .{ .owner = .path_method, .module = "Path", .name = "rglob", .output = .path_list, .effects = fs, .params = &.{
+    .path_rglob = .{ .owner = .path_method, .module = "Path", .name = "rglob", .output = .path_list, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "pattern", .arg = .str },
     } },
-    .path_remove_dir = .{ .owner = .path_method, .module = "Path", .name = "remove_dir", .output = .unit, .effects = fs, .params = &.{} },
-    .path_write_lines = .{ .owner = .path_method, .module = "Path", .name = "write_lines", .output = .unit, .effects = fs, .params = &.{
+    .path_remove_dir = .{ .owner = .path_method, .module = "Path", .name = "remove_dir", .output = .unit, .worker_local = true, .effects = fs, .params = &.{} },
+    .path_write_lines = .{ .owner = .path_method, .module = "Path", .name = "write_lines", .output = .unit, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "lines", .arg = .str_list },
     } },
-    .path_unlink = .{ .owner = .path_method, .module = "Path", .name = "unlink", .output = .unit, .effects = fs, .params = &.{} },
-    .path_touch = .{ .owner = .path_method, .module = "Path", .name = "touch", .output = .unit, .effects = fs, .params = &.{
+    .path_unlink = .{ .owner = .path_method, .module = "Path", .name = "unlink", .output = .unit, .worker_local = true, .effects = fs, .params = &.{} },
+    .path_touch = .{ .owner = .path_method, .module = "Path", .name = "touch", .output = .unit, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "create", .arg = .bool, .optional = true },
     } },
-    .path_relative_to = .{ .owner = .path_method, .module = "Path", .name = "relative_to", .output = .path, .fallible = false, .effects = &.{}, .params = &.{
+    .path_relative_to = .{ .owner = .path_method, .module = "Path", .name = "relative_to", .output = .path, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "base", .arg = .path },
     } },
-    .path_components = .{ .owner = .path_method, .module = "Path", .name = "components", .output = .path_list, .fallible = false, .effects = &.{}, .params = &.{} },
-    .bytes_compare = .{ .owner = .bytes_method, .module = "Bytes", .name = "compare", .output = .bytes_comparison, .fallible = false, .effects = &.{}, .params = &.{
+    .path_components = .{ .owner = .path_method, .module = "Path", .name = "components", .output = .path_list, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{} },
+    .bytes_compare = .{ .owner = .bytes_method, .module = "Bytes", .name = "compare", .output = .bytes_comparison, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "other", .arg = .bytes },
     } },
-    .bytes_strings = .{ .owner = .bytes_method, .module = "Bytes", .name = "strings", .output = .str_list, .fallible = false, .effects = &.{}, .params = &.{
+    .bytes_strings = .{ .owner = .bytes_method, .module = "Bytes", .name = "strings", .output = .str_list, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "min_len", .arg = .int, .optional = true },
     } },
-    .float_sqrt = .{ .owner = .float_method, .module = "Float", .name = "sqrt", .output = .float, .fallible = false, .effects = &.{}, .params = &.{} },
-    .float_ln = .{ .owner = .float_method, .module = "Float", .name = "ln", .output = .float, .fallible = false, .effects = &.{}, .params = &.{} },
-    .float_exp = .{ .owner = .float_method, .module = "Float", .name = "exp", .output = .float, .fallible = false, .effects = &.{}, .params = &.{} },
-    .float_sin = .{ .owner = .float_method, .module = "Float", .name = "sin", .output = .float, .fallible = false, .effects = &.{}, .params = &.{} },
-    .float_cos = .{ .owner = .float_method, .module = "Float", .name = "cos", .output = .float, .fallible = false, .effects = &.{}, .params = &.{} },
-    .float_tan = .{ .owner = .float_method, .module = "Float", .name = "tan", .output = .float, .fallible = false, .effects = &.{}, .params = &.{} },
+    .float_sqrt = .{ .owner = .float_method, .module = "Float", .name = "sqrt", .output = .float, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{} },
+    .float_ln = .{ .owner = .float_method, .module = "Float", .name = "ln", .output = .float, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{} },
+    .float_exp = .{ .owner = .float_method, .module = "Float", .name = "exp", .output = .float, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{} },
+    .float_sin = .{ .owner = .float_method, .module = "Float", .name = "sin", .output = .float, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{} },
+    .float_cos = .{ .owner = .float_method, .module = "Float", .name = "cos", .output = .float, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{} },
+    .float_tan = .{ .owner = .float_method, .module = "Float", .name = "tan", .output = .float, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{} },
     .unix_open_fd = .{ .owner = .module, .module = "unix", .name = "open_fd", .output = .int, .effects = process, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "write", .arg = .bool, .optional = true },
@@ -1126,22 +1127,22 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "mode", .arg = .int, .optional = true },
         .{ .name = "exact_create_mode", .arg = .bool, .optional = true },
     } },
-    .bytes_read_at = .{ .owner = .module, .module = "bytes", .name = "read_at", .output = .bytes, .effects = fs, .params = &.{
+    .bytes_read_at = .{ .owner = .module, .module = "bytes", .name = "read_at", .output = .bytes, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "offset", .arg = .int },
         .{ .name = "length", .arg = .int },
         .{ .name = "regular", .arg = .bool, .optional = true },
     } },
-    .bytes_squeeze = .{ .owner = .module, .module = "bytes", .name = "squeeze", .output = .bytes, .effects = &.{}, .params = &.{
+    .bytes_squeeze = .{ .owner = .module, .module = "bytes", .name = "squeeze", .output = .bytes, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "data", .arg = .bytes },
         .{ .name = "byte", .arg = .int },
     } },
     .io_stdin_read = .{ .owner = .module, .module = "io", .name = "stdin_read", .output = .bytes, .effects = &.{.io}, .params = &.{
         .{ .name = "max_bytes", .arg = .int },
     } },
-    .env_entries = .{ .owner = .module, .module = "env", .name = "entries", .output = .env_entries, .effects = &.{.env}, .params = &.{} },
-    .process_which = .{ .owner = .module, .module = "process", .name = "which", .output = .path, .effects = process, .params = &.{.{ .name = "name", .arg = .process_word }} },
-    .system_uname = .{ .owner = .module, .module = "system", .name = "uname", .output = .uname, .effects = &.{.env}, .params = &.{} },
+    .env_entries = .{ .owner = .module, .module = "env", .name = "entries", .output = .env_entries, .worker_local = true, .effects = &.{.env}, .params = &.{} },
+    .process_which = .{ .owner = .module, .module = "process", .name = "which", .output = .path, .worker_local = true, .effects = process, .params = &.{.{ .name = "name", .arg = .process_word }} },
+    .system_uname = .{ .owner = .module, .module = "system", .name = "uname", .output = .uname, .worker_local = true, .effects = &.{.env}, .params = &.{} },
     .system_hostname = .{ .owner = .module, .module = "system", .name = "hostname", .output = .str, .effects = &.{.env}, .params = &.{} },
     .system_memory = .{ .owner = .module, .module = "system", .name = "memory", .output = .system_memory, .effects = &.{.env}, .params = &.{} },
     .system_os_release = .{ .owner = .module, .module = "system", .name = "os_release", .output = .system_os_release, .effects = &.{.env}, .params = &.{} },
@@ -1604,33 +1605,33 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "fd", .arg = .int, .optional = true },
         .{ .name = "when", .arg = .str, .optional = true },
     } },
-    .io_flush_stderr = .{ .owner = .module, .module = "io", .name = "flush_stderr", .output = .unit, .effects = &.{.io}, .params = &.{} },
-    .regex_replace = .{ .owner = .regex_method, .module = "Regex", .name = "replace", .output = .str, .fallible = false, .effects = &.{}, .params = &.{
+    .io_flush_stderr = .{ .owner = .module, .module = "io", .name = "flush_stderr", .output = .unit, .worker_local = true, .effects = &.{.io}, .params = &.{} },
+    .regex_replace = .{ .owner = .regex_method, .module = "Regex", .name = "replace", .output = .str, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "text", .arg = .str },
         .{ .name = "with", .arg = .str, .labeled = true },
     } },
-    .system_long_double_precision = .{ .owner = .module, .module = "system", .name = "long_double_precision", .output = .int, .fallible = false, .effects = &.{}, .params = &.{} },
-    .bytes_chunks = .{ .owner = .bytes_method, .module = "Bytes", .name = "chunks", .output = .bytes_list, .fallible = false, .effects = &.{}, .params = &.{
+    .system_long_double_precision = .{ .owner = .module, .module = "system", .name = "long_double_precision", .output = .int, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{} },
+    .bytes_chunks = .{ .owner = .bytes_method, .module = "Bytes", .name = "chunks", .output = .bytes_list, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "size", .arg = .int },
     } },
-    .bytes_lower = .{ .owner = .bytes_method, .module = "Bytes", .name = "lower", .output = .bytes, .fallible = false, .effects = &.{}, .params = &.{} },
-    .bytes_base32 = .{ .owner = .bytes_method, .module = "Bytes", .name = "base32", .output = .str, .fallible = false, .effects = &.{}, .params = &.{} },
-    .bytes_dump = .{ .owner = .bytes_method, .module = "Bytes", .name = "dump", .output = .str, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "format", .arg = .str, .optional = true }} },
-    .bytes_split = .{ .owner = .bytes_method, .module = "Bytes", .name = "split", .output = .bytes_list, .fallible = false, .effects = &.{}, .params = &.{
+    .bytes_lower = .{ .owner = .bytes_method, .module = "Bytes", .name = "lower", .output = .bytes, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{} },
+    .bytes_base32 = .{ .owner = .bytes_method, .module = "Bytes", .name = "base32", .output = .str, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{} },
+    .bytes_dump = .{ .owner = .bytes_method, .module = "Bytes", .name = "dump", .output = .str, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{.{ .name = "format", .arg = .str, .optional = true }} },
+    .bytes_split = .{ .owner = .bytes_method, .module = "Bytes", .name = "split", .output = .bytes_list, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "separator", .arg = .bytes },
     } },
-    .bytes_zero = .{ .owner = .module, .module = "bytes", .name = "zero", .output = .bytes, .effects = &.{}, .params = &.{
+    .bytes_zero = .{ .owner = .module, .module = "bytes", .name = "zero", .output = .bytes, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "length", .arg = .int },
     } },
-    .bytes_unpack_float = .{ .owner = .module, .module = "bytes", .name = "unpack_float", .output = .float, .effects = &.{}, .params = &.{
+    .bytes_unpack_float = .{ .owner = .module, .module = "bytes", .name = "unpack_float", .output = .float, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "data", .arg = .bytes },
         .{ .name = "offset", .arg = .int },
         .{ .name = "format", .arg = .str },
         .{ .name = "endian", .arg = .str },
     } },
-    .float_abs = .{ .owner = .float_method, .module = "Float", .name = "abs", .output = .float, .fallible = false, .effects = &.{}, .params = &.{} },
-    .float_floor = .{ .owner = .float_method, .module = "Float", .name = "floor", .output = .int, .effects = &.{}, .params = &.{} },
-    .float_log = .{ .owner = .float_method, .module = "Float", .name = "log", .output = .float, .fallible = false, .effects = &.{}, .params = &.{
+    .float_abs = .{ .owner = .float_method, .module = "Float", .name = "abs", .output = .float, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{} },
+    .float_floor = .{ .owner = .float_method, .module = "Float", .name = "floor", .output = .int, .worker_local = true, .effects = &.{}, .params = &.{} },
+    .float_log = .{ .owner = .float_method, .module = "Float", .name = "log", .output = .float, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "base", .arg = .float },
     } },
     .process_signal_action = .{ .owner = .module, .module = "process", .name = "signal_action", .output = .str, .effects = process, .params = &.{
@@ -1640,43 +1641,43 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "signal", .arg = .str },
         .{ .name = "action", .arg = .str },
     } },
-    .regex_find_bytes = .{ .owner = .module, .module = "regex", .name = "find_bytes", .output = .regex_matches, .effects = &.{}, .params = &.{
+    .regex_find_bytes = .{ .owner = .module, .module = "regex", .name = "find_bytes", .output = .regex_matches, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "pattern", .arg = .str },
         .{ .name = "input", .arg = .bytes },
         .{ .name = "extended", .arg = .bool, .optional = true },
         .{ .name = "ignore_case", .arg = .bool, .optional = true },
     } },
-    .regex_compile = .{ .owner = .module, .module = "regex", .name = "compile", .output = .regex, .effects = &.{}, .params = &.{
+    .regex_compile = .{ .owner = .module, .module = "regex", .name = "compile", .output = .regex, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "pattern", .arg = .str },
     } },
-    .regex_find = .{ .owner = .regex_method, .module = "Regex", .name = "find", .output = .regex_found, .fallible = false, .effects = &.{}, .params = &.{
+    .regex_find = .{ .owner = .regex_method, .module = "Regex", .name = "find", .output = .regex_found, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "text", .arg = .str },
     } },
-    .regex_captures_bytes = .{ .owner = .module, .module = "regex", .name = "captures_bytes", .output = .regex_captures, .effects = &.{}, .params = &.{
+    .regex_captures_bytes = .{ .owner = .module, .module = "regex", .name = "captures_bytes", .output = .regex_captures, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "pattern", .arg = .str },
         .{ .name = "input", .arg = .bytes },
         .{ .name = "offset", .arg = .int, .optional = true },
         .{ .name = "extended", .arg = .bool, .optional = true },
         .{ .name = "ignore_case", .arg = .bool, .optional = true },
     } },
-    .regex_captures_host_bytes = .{ .owner = .module, .module = "regex", .name = "captures_host_bytes", .output = .regex_captures, .effects = &.{}, .params = &.{
+    .regex_captures_host_bytes = .{ .owner = .module, .module = "regex", .name = "captures_host_bytes", .output = .regex_captures, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "pattern", .arg = .str },
         .{ .name = "input", .arg = .bytes },
         .{ .name = "offset", .arg = .int, .optional = true },
         .{ .name = "extended", .arg = .bool, .optional = true },
         .{ .name = "ignore_case", .arg = .bool, .optional = true },
     } },
-    .time_format = .{ .owner = .module, .module = "time", .name = "format", .output = .str, .effects = &.{.time}, .params = &.{
+    .time_format = .{ .owner = .module, .module = "time", .name = "format", .output = .str, .worker_local = true, .effects = &.{.time}, .params = &.{
         .{ .name = "epoch_ns", .arg = .int },
         .{ .name = "format", .arg = .str },
         .{ .name = "utc", .arg = .bool, .optional = true },
     } },
-    .time_format_ms = .{ .owner = .module, .module = "time", .name = "format_ms", .output = .str, .effects = &.{.time}, .params = &.{
+    .time_format_ms = .{ .owner = .module, .module = "time", .name = "format_ms", .output = .str, .worker_local = true, .effects = &.{.time}, .params = &.{
         .{ .name = "epoch_ms", .arg = .int },
         .{ .name = "format", .arg = .str },
         .{ .name = "utc", .arg = .bool, .optional = true },
     } },
-    .time_monotonic = .{ .owner = .module, .module = "time", .name = "monotonic", .output = .int, .effects = &.{.time}, .params = &.{} },
+    .time_monotonic = .{ .owner = .module, .module = "time", .name = "monotonic", .output = .int, .worker_local = true, .effects = &.{.time}, .params = &.{} },
     .time_boottime = .{ .owner = .module, .module = "time", .name = "boottime", .output = .int, .effects = &.{.time}, .params = &.{} },
     .time_clock_resolution = .{ .owner = .module, .module = "time", .name = "clock_resolution", .output = .int, .effects = &.{.time}, .params = &.{} },
     .tui_reset = .{ .owner = .module, .module = "tui", .name = "reset", .output = .str, .fallible = false, .effects = &.{}, .params = &.{} },
@@ -1757,29 +1758,29 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .utils_cache = .{ .owner = .module, .module = "utils", .name = "cache", .output = .any, .fallible = false, .impure = true, .effects = &.{}, .params = &.{ .{ .name = "fn", .arg = .any }, .{ .name = "args", .arg = .any_list, .optional = true } } },
     .cli_usage = .{ .owner = .module, .module = "cli", .name = "usage", .output = .str, .fallible = false, .effects = &.{}, .params = &.{ .{ .name = "schema", .arg = .record }, .{ .name = "command", .arg = .str, .optional = true } } },
     .time_duration_compact = .{ .owner = .module, .module = "time", .name = "duration_compact", .output = .str, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "seconds", .arg = .int }} },
-    .fs_children = .{ .owner = .module, .module = "fs", .name = "children", .output = .directory_entries, .effects = fs, .params = &.{
+    .fs_children = .{ .owner = .module, .module = "fs", .name = "children", .output = .directory_entries, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "stat", .arg = .bool, .optional = true },
         .{ .name = "ordered", .arg = .bool, .optional = true },
     } },
-    .process_argv_words = .{ .owner = .module, .module = "process", .name = "argv_words", .output = .str_list, .effects = &.{}, .params = &.{.{ .name = "text", .arg = .str }} },
-    .path_ext = .{ .owner = .path_method, .module = "Path", .name = "ext", .output = .str, .fallible = false, .effects = &.{}, .params = &.{} },
+    .process_argv_words = .{ .owner = .module, .module = "process", .name = "argv_words", .output = .str_list, .worker_local = true, .effects = &.{}, .params = &.{.{ .name = "text", .arg = .str }} },
+    .path_ext = .{ .owner = .path_method, .module = "Path", .name = "ext", .output = .str, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{} },
     .path_with_ext = .{ .owner = .path_method, .module = "Path", .name = "with_ext", .output = .path, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "ext", .arg = .str }} },
-    .fs_files = .{ .owner = .module, .module = "fs", .name = "files", .output = .directory_entries, .effects = fs, .params = &.{
+    .fs_files = .{ .owner = .module, .module = "fs", .name = "files", .output = .directory_entries, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "gitignore", .arg = .bool, .optional = true },
         .{ .name = "stat", .arg = .bool, .optional = true },
         .{ .name = "exts", .arg = .str_list, .optional = true },
         .{ .name = "hidden", .arg = .bool, .optional = true },
     } },
-    .fs_walk = .{ .owner = .module, .module = "fs", .name = "walk", .output = .directory_entries, .effects = fs, .params = &.{
+    .fs_walk = .{ .owner = .module, .module = "fs", .name = "walk", .output = .directory_entries, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "gitignore", .arg = .bool, .optional = true },
         .{ .name = "stat", .arg = .bool, .optional = true },
         .{ .name = "hidden", .arg = .bool, .optional = true },
     } },
-    .status_signal_number = .{ .owner = .status_method, .module = "ProcessStatus", .name = "signal_number", .output = .int, .effects = &.{}, .params = &.{} },
-    .fs_set_times = .{ .owner = .module, .module = "fs", .name = "set_times", .output = .unit, .effects = fs, .params = &.{
+    .status_signal_number = .{ .owner = .status_method, .module = "ProcessStatus", .name = "signal_number", .output = .int, .worker_local = true, .effects = &.{}, .params = &.{} },
+    .fs_set_times = .{ .owner = .module, .module = "fs", .name = "set_times", .output = .unit, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "atime_ns", .arg = .optional_int, .optional = true },
         .{ .name = "mtime_ns", .arg = .optional_int, .optional = true },
@@ -1791,11 +1792,11 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "mtime_sec", .arg = .optional_int, .optional = true },
         .{ .name = "mtime_nsec", .arg = .optional_int, .optional = true },
     } },
-    .time_to_calendar = .{ .owner = .module, .module = "time", .name = "to_calendar", .output = .calendar, .effects = &.{.time}, .params = &.{
+    .time_to_calendar = .{ .owner = .module, .module = "time", .name = "to_calendar", .output = .calendar, .worker_local = true, .effects = &.{.time}, .params = &.{
         .{ .name = "epoch_ns", .arg = .int },
         .{ .name = "utc", .arg = .bool, .optional = true },
     } },
-    .env_bool = .{ .owner = .module, .module = "env", .name = "bool", .output = .bool, .effects = &.{.env}, .params = &.{
+    .env_bool = .{ .owner = .module, .module = "env", .name = "bool", .output = .bool, .worker_local = true, .effects = &.{.env}, .params = &.{
         .{ .name = "name", .arg = .str },
         .{ .name = "fallback", .arg = .bool, .optional = true },
     } },
@@ -1813,7 +1814,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "addr", .arg = .str },
     } },
     .dns_nameservers = .{ .owner = .module, .module = "dns", .name = "nameservers", .output = .str_list, .effects = net, .params = &.{} },
-    .compression_transform = .{ .owner = .module, .module = "compression", .name = "transform", .output = .unit, .effects = fs, .params = &.{
+    .compression_transform = .{ .owner = .module, .module = "compression", .name = "transform", .output = .unit, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "source", .arg = .optional_path, .optional = true },
         .{ .name = "destination", .arg = .optional_path, .optional = true },
         .{ .name = "format", .arg = .str, .optional = true },
@@ -1824,35 +1825,35 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "overwrite", .arg = .bool, .optional = true },
         .{ .name = "pass_through", .arg = .bool, .optional = true },
     } },
-    .compression_gzip_name = .{ .owner = .module, .module = "compression", .name = "gzip_name", .output = .optional_path, .effects = fs, .params = &.{
+    .compression_gzip_name = .{ .owner = .module, .module = "compression", .name = "gzip_name", .output = .optional_path, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "source", .arg = .path },
     } },
-    .archive_compress = .{ .owner = .module, .module = "archive", .name = "compress", .output = .unit, .failure = .archive, .effects = fs, .params = &.{
+    .archive_compress = .{ .owner = .module, .module = "archive", .name = "compress", .output = .unit, .failure = .archive, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "source", .arg = .path },
         .{ .name = "dest", .arg = .path },
         .{ .name = "format", .arg = .archive_compression, .optional = true },
         .{ .name = "level", .arg = .optional_int, .optional = true },
         .{ .name = "collision", .arg = .archive_collision, .optional = true },
     } },
-    .archive_decompress = .{ .owner = .module, .module = "archive", .name = "decompress", .output = .unit, .failure = .archive, .effects = fs, .params = &.{
+    .archive_decompress = .{ .owner = .module, .module = "archive", .name = "decompress", .output = .unit, .failure = .archive, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "source", .arg = .path },
         .{ .name = "dest", .arg = .path },
         .{ .name = "format", .arg = .archive_compression, .optional = true },
         .{ .name = "collision", .arg = .archive_collision, .optional = true },
     } },
-    .archive_decompress_bytes = .{ .owner = .module, .module = "archive", .name = "decompress_bytes", .output = .bytes, .failure = .archive, .effects = fs, .params = &.{
+    .archive_decompress_bytes = .{ .owner = .module, .module = "archive", .name = "decompress_bytes", .output = .bytes, .failure = .archive, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "source", .arg = .path },
         .{ .name = "format", .arg = .archive_compression, .optional = true },
         .{ .name = "max_bytes", .arg = .optional_uint, .optional = true },
     } },
-    .bytes_write_at = .{ .owner = .module, .module = "bytes", .name = "write_at", .output = .int, .effects = fs, .params = &.{
+    .bytes_write_at = .{ .owner = .module, .module = "bytes", .name = "write_at", .output = .int, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "offset", .arg = .int },
         .{ .name = "data", .arg = .bytes },
         .{ .name = "create", .arg = .bool, .optional = true },
         .{ .name = "regular", .arg = .bool, .optional = true },
     } },
-    .archive_list = .{ .owner = .module, .module = "archive", .name = "list", .output = .archive_entries, .failure = .archive, .effects = fs, .params = &.{
+    .archive_list = .{ .owner = .module, .module = "archive", .name = "list", .output = .archive_entries, .failure = .archive, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "source", .arg = .archive_source },
         .{ .name = "format", .arg = .archive_format },
         .{ .name = "compression", .arg = .archive_compression, .optional = true },
@@ -1861,7 +1862,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "max_entry", .arg = .optional_uint, .optional = true },
         .{ .name = "max_entries", .arg = .optional_uint, .optional = true },
     } },
-    .archive_create = .{ .owner = .module, .module = "archive", .name = "create", .output = .unit, .failure = .archive, .effects = fs, .params = &.{
+    .archive_create = .{ .owner = .module, .module = "archive", .name = "create", .output = .unit, .failure = .archive, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "dest", .arg = .path },
         .{ .name = "root", .arg = .path },
         .{ .name = "entries", .arg = .path_list },
@@ -1902,22 +1903,22 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "max_entry", .arg = .optional_uint, .optional = true },
         .{ .name = "max_entries", .arg = .optional_uint, .optional = true },
     } },
-    .net_validate_root_bundle = .{ .owner = .module, .module = "net", .name = "validate_root_bundle", .output = .unit, .effects = &.{}, .params = &.{.{ .name = "pem", .arg = .bytes }} },
-    .time_seconds = .{ .owner = .module, .module = "time", .name = "seconds", .output = .duration, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "seconds", .arg = .int }} },
+    .net_validate_root_bundle = .{ .owner = .module, .module = "net", .name = "validate_root_bundle", .output = .unit, .worker_local = true, .effects = &.{}, .params = &.{.{ .name = "pem", .arg = .bytes }} },
+    .time_seconds = .{ .owner = .module, .module = "time", .name = "seconds", .output = .duration, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{.{ .name = "seconds", .arg = .int }} },
     .time_measure = .{ .owner = .module, .module = "time", .name = "measure", .output = .measured_command, .effects = &.{.time}, .params = &.{
         .{ .name = "command", .arg = .command },
         .{ .name = "quiet", .arg = .bool, .optional = true },
     } },
-    .ssh_connect = .{ .owner = .module, .module = "ssh", .name = "connect", .output = .ssh_session, .failure = .ssh, .impure = true, .effects = ssh_io, .params = &.{.{ .name = "options", .arg = .record }} },
-    .ssh_connect_all = .{ .owner = .module, .module = "ssh", .name = "connect_all", .output = .ssh_sessions, .failure = .ssh, .impure = true, .effects = ssh_io, .params = &.{.{ .name = "options", .arg = .record }} },
-    .ssh_info = .{ .owner = .module, .module = "ssh", .name = "info", .output = .ssh_info, .failure = .ssh, .impure = true, .effects = ssh_io, .params = &.{.{ .name = "session", .arg = .ssh_session }} },
-    .ssh_close = .{ .owner = .module, .module = "ssh", .name = "close", .output = .unit, .failure = .ssh, .impure = true, .effects = ssh_io, .params = &.{.{ .name = "session", .arg = .ssh_session }} },
-    .ssh_exec = .{ .owner = .module, .module = "ssh", .name = "exec", .output = .ssh_exec, .failure = .ssh, .impure = true, .effects = ssh_io, .params = &.{ .{ .name = "session", .arg = .ssh_session }, .{ .name = "command", .arg = .str }, .{ .name = "options", .arg = .record } } },
-    .ssh_certainty = .{ .owner = .module, .module = "ssh", .name = "certainty", .output = .ssh_certainty, .fallible = false, .effects = &.{}, .params = &.{.{ .name = "error", .arg = .ssh_error }} },
+    .ssh_connect = .{ .owner = .module, .module = "ssh", .name = "connect", .output = .ssh_session, .failure = .ssh, .impure = true, .worker_local = true, .effects = ssh_io, .params = &.{.{ .name = "options", .arg = .record }} },
+    .ssh_connect_all = .{ .owner = .module, .module = "ssh", .name = "connect_all", .output = .ssh_sessions, .failure = .ssh, .impure = true, .worker_local = true, .effects = ssh_io, .params = &.{.{ .name = "options", .arg = .record }} },
+    .ssh_info = .{ .owner = .module, .module = "ssh", .name = "info", .output = .ssh_info, .failure = .ssh, .impure = true, .worker_local = true, .effects = ssh_io, .params = &.{.{ .name = "session", .arg = .ssh_session }} },
+    .ssh_close = .{ .owner = .module, .module = "ssh", .name = "close", .output = .unit, .failure = .ssh, .impure = true, .worker_local = true, .effects = ssh_io, .params = &.{.{ .name = "session", .arg = .ssh_session }} },
+    .ssh_exec = .{ .owner = .module, .module = "ssh", .name = "exec", .output = .ssh_exec, .failure = .ssh, .impure = true, .worker_local = true, .effects = ssh_io, .params = &.{ .{ .name = "session", .arg = .ssh_session }, .{ .name = "command", .arg = .str }, .{ .name = "options", .arg = .record } } },
+    .ssh_certainty = .{ .owner = .module, .module = "ssh", .name = "certainty", .output = .ssh_certainty, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{.{ .name = "error", .arg = .ssh_error }} },
     .net_request = .{ .owner = .module, .module = "net", .name = "request", .output = .net_response, .effects = net, .params = &.{.{ .name = "request", .arg = .record }} },
     .net_download = .{ .owner = .module, .module = "net", .name = "download", .output = .net_transfer, .effects = net, .params = &.{.{ .name = "request", .arg = .record }} },
     .net_upload = .{ .owner = .module, .module = "net", .name = "upload", .output = .net_transfer, .effects = net, .params = &.{.{ .name = "request", .arg = .record }} },
-    .test_mock = .{ .owner = .module, .module = "test", .name = "mock", .output = .unit, .effects = &.{}, .params = &.{
+    .test_mock = .{ .owner = .module, .module = "test", .name = "mock", .output = .unit, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "ctx", .arg = .test_context },
         .{ .name = "op", .arg = .str },
         .{ .name = "matcher", .arg = .record },
@@ -1928,9 +1929,9 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "ctx", .arg = .test_context },
         .{ .name = "op", .arg = .str, .optional = true },
     } },
-    .net_start = .{ .owner = .module, .module = "net", .name = "start", .output = .net_job, .effects = net, .params = &.{.{ .name = "request", .arg = .record }} },
-    .net_job_wait = .{ .owner = .net_job_method, .module = "NetJob", .name = "wait", .output = .net_response, .effects = net, .params = &.{} },
-    .net_job_cancel = .{ .owner = .net_job_method, .module = "NetJob", .name = "cancel", .output = .unit, .effects = net, .params = &.{} },
+    .net_start = .{ .owner = .module, .module = "net", .name = "start", .output = .net_job, .worker_local = true, .effects = net, .params = &.{.{ .name = "request", .arg = .record }} },
+    .net_job_wait = .{ .owner = .net_job_method, .module = "NetJob", .name = "wait", .output = .net_response, .worker_local = true, .effects = net, .params = &.{} },
+    .net_job_cancel = .{ .owner = .net_job_method, .module = "NetJob", .name = "cancel", .output = .unit, .worker_local = true, .effects = net, .params = &.{} },
     .net_request_many = .{ .owner = .module, .module = "net", .name = "request_many", .output = .net_responses, .effects = net, .params = &.{.{ .name = "batch", .arg = .record }} },
     .net_download_many = .{ .owner = .module, .module = "net", .name = "download_many", .output = .net_transfers, .effects = net, .params = &.{.{ .name = "batch", .arg = .record }} },
     .net_pool = .{ .owner = .module, .module = "net", .name = "pool", .output = .net_pool, .effects = net, .params = &.{
@@ -1940,7 +1941,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     } },
     .net_close_pool = .{ .owner = .module, .module = "net", .name = "close_pool", .output = .unit, .effects = net, .params = &.{.{ .name = "name", .arg = .str, .optional = true }} },
     .net_close_all_pools = .{ .owner = .module, .module = "net", .name = "close_all_pools", .output = .unit, .effects = net, .params = &.{} },
-    .time_from_calendar = .{ .owner = .module, .module = "time", .name = "from_calendar", .output = .int, .effects = &.{.time}, .params = &.{
+    .time_from_calendar = .{ .owner = .module, .module = "time", .name = "from_calendar", .output = .int, .worker_local = true, .effects = &.{.time}, .params = &.{
         .{ .name = "year", .arg = .int },
         .{ .name = "month", .arg = .int },
         .{ .name = "day", .arg = .int },
@@ -1952,48 +1953,48 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     } },
     .io_stdin_text = .{ .owner = .module, .module = "io", .name = "stdin_text", .output = .str, .effects = &.{.io}, .params = &.{} },
     .io_stdin_line = .{ .owner = .module, .module = "io", .name = "stdin_line", .output = .str, .effects = &.{.io}, .params = &.{} },
-    .float_round = .{ .owner = .float_method, .module = "Float", .name = "round", .output = .int, .effects = &.{}, .params = &.{} },
-    .float_format = .{ .owner = .float_method, .module = "Float", .name = "format", .output = .str, .fallible = false, .effects = &.{}, .params = &.{
+    .float_round = .{ .owner = .float_method, .module = "Float", .name = "round", .output = .int, .worker_local = true, .effects = &.{}, .params = &.{} },
+    .float_format = .{ .owner = .float_method, .module = "Float", .name = "format", .output = .str, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "precision", .arg = .int, .optional = true },
     } },
-    .str_words = .{ .owner = .str_method, .module = "Str", .name = "words", .output = .str_list, .fallible = false, .effects = &.{}, .params = &.{} },
-    .str_base64_decode = .{ .owner = .str_method, .module = "Str", .name = "base64_decode", .output = .bytes, .effects = &.{}, .params = &.{} },
-    .str_base32_decode = .{ .owner = .str_method, .module = "Str", .name = "base32_decode", .output = .bytes, .effects = &.{}, .params = &.{} },
-    .bytes_pack_le = .{ .owner = .module, .module = "bytes", .name = "pack_le", .output = .bytes, .effects = &.{}, .params = &.{
+    .str_words = .{ .owner = .str_method, .module = "Str", .name = "words", .output = .str_list, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{} },
+    .str_base64_decode = .{ .owner = .str_method, .module = "Str", .name = "base64_decode", .output = .bytes, .worker_local = true, .effects = &.{}, .params = &.{} },
+    .str_base32_decode = .{ .owner = .str_method, .module = "Str", .name = "base32_decode", .output = .bytes, .worker_local = true, .effects = &.{}, .params = &.{} },
+    .bytes_pack_le = .{ .owner = .module, .module = "bytes", .name = "pack_le", .output = .bytes, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "value", .arg = .int },
         .{ .name = "width", .arg = .int },
     } },
-    .bytes_pack_be = .{ .owner = .module, .module = "bytes", .name = "pack_be", .output = .bytes, .effects = &.{}, .params = &.{
+    .bytes_pack_be = .{ .owner = .module, .module = "bytes", .name = "pack_be", .output = .bytes, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "value", .arg = .int },
         .{ .name = "width", .arg = .int },
     } },
-    .bytes_unpack_le = .{ .owner = .module, .module = "bytes", .name = "unpack_le", .output = .int, .effects = &.{}, .params = &.{
+    .bytes_unpack_le = .{ .owner = .module, .module = "bytes", .name = "unpack_le", .output = .int, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "data", .arg = .bytes },
         .{ .name = "width", .arg = .int },
         .{ .name = "offset", .arg = .uint, .optional = true },
     } },
-    .bytes_repeat_prefix_count = .{ .owner = .module, .module = "bytes", .name = "repeat_prefix_count", .output = .int, .effects = &.{}, .params = &.{
+    .bytes_repeat_prefix_count = .{ .owner = .module, .module = "bytes", .name = "repeat_prefix_count", .output = .int, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "data", .arg = .bytes },
         .{ .name = "pattern", .arg = .bytes },
     } },
-    .bytes_human = .{ .owner = .module, .module = "bytes", .name = "human", .output = .str, .fallible = false, .effects = &.{}, .params = &.{
+    .bytes_human = .{ .owner = .module, .module = "bytes", .name = "human", .output = .str, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "size", .arg = .int },
     } },
-    .bytes_zero_at = .{ .owner = .module, .module = "bytes", .name = "zero_at", .output = .int, .effects = fs, .params = &.{
+    .bytes_zero_at = .{ .owner = .module, .module = "bytes", .name = "zero_at", .output = .int, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "offset", .arg = .uint },
         .{ .name = "length", .arg = .int },
         .{ .name = "create", .arg = .bool, .optional = true },
         .{ .name = "regular", .arg = .bool, .optional = true },
     } },
-    .bytes_resize = .{ .owner = .module, .module = "bytes", .name = "resize", .output = .unit, .effects = fs, .params = &.{
+    .bytes_resize = .{ .owner = .module, .module = "bytes", .name = "resize", .output = .unit, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "size", .arg = .int },
         .{ .name = "create", .arg = .bool, .optional = true },
         .{ .name = "exclusive", .arg = .bool, .optional = true },
         .{ .name = "regular", .arg = .bool, .optional = true },
     } },
-    .bytes_copy = .{ .owner = .module, .module = "bytes", .name = "copy", .output = .bytes_copy, .effects = fs, .params = &.{
+    .bytes_copy = .{ .owner = .module, .module = "bytes", .name = "copy", .output = .bytes_copy, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "source", .arg = .path },
         .{ .name = "dest", .arg = .path },
         .{ .name = "block_size", .arg = .int, .optional = true },
@@ -2002,7 +2003,7 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "seek", .arg = .int, .optional = true },
         .{ .name = "overwrite", .arg = .bool, .optional = true },
     } },
-    .bytes_copy_file = .{ .owner = .module, .module = "bytes", .name = "copy_file", .output = .bytes_copy, .effects = fs, .params = &.{
+    .bytes_copy_file = .{ .owner = .module, .module = "bytes", .name = "copy_file", .output = .bytes_copy, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "source", .arg = .path },
         .{ .name = "dest", .arg = .path },
         .{ .name = "source_offset", .arg = .int, .optional = true },
@@ -2011,74 +2012,74 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
         .{ .name = "create", .arg = .bool, .optional = true },
         .{ .name = "truncate", .arg = .bool, .optional = true },
     } },
-    .hash_md5 = .{ .owner = .module, .module = "hash", .name = "md5", .output = .digest, .fallible = false, .effects = &.{}, .params = &.{
+    .hash_md5 = .{ .owner = .module, .module = "hash", .name = "md5", .output = .digest, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "data", .arg = .bytes },
     } },
-    .hash_sha1 = .{ .owner = .module, .module = "hash", .name = "sha1", .output = .digest, .fallible = false, .effects = &.{}, .params = &.{
+    .hash_sha1 = .{ .owner = .module, .module = "hash", .name = "sha1", .output = .digest, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "data", .arg = .bytes },
     } },
-    .hash_sha256 = .{ .owner = .module, .module = "hash", .name = "sha256", .output = .digest, .fallible = false, .effects = &.{}, .params = &.{
+    .hash_sha256 = .{ .owner = .module, .module = "hash", .name = "sha256", .output = .digest, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "data", .arg = .bytes },
     } },
-    .hash_sha512 = .{ .owner = .module, .module = "hash", .name = "sha512", .output = .digest, .fallible = false, .effects = &.{}, .params = &.{
+    .hash_sha512 = .{ .owner = .module, .module = "hash", .name = "sha512", .output = .digest, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "data", .arg = .bytes },
     } },
-    .hash_md5_file = .{ .owner = .module, .module = "hash", .name = "md5", .output = .digest, .impure = true, .effects = &.{}, .params = &.{
+    .hash_md5_file = .{ .owner = .module, .module = "hash", .name = "md5", .output = .digest, .impure = true, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
-    .hash_sha1_file = .{ .owner = .module, .module = "hash", .name = "sha1", .output = .digest, .impure = true, .effects = &.{}, .params = &.{
+    .hash_sha1_file = .{ .owner = .module, .module = "hash", .name = "sha1", .output = .digest, .impure = true, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
-    .hash_sha256_file = .{ .owner = .module, .module = "hash", .name = "sha256", .output = .digest, .impure = true, .effects = &.{}, .params = &.{
+    .hash_sha256_file = .{ .owner = .module, .module = "hash", .name = "sha256", .output = .digest, .impure = true, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
-    .hash_sha512_file = .{ .owner = .module, .module = "hash", .name = "sha512", .output = .digest, .impure = true, .effects = &.{}, .params = &.{
+    .hash_sha512_file = .{ .owner = .module, .module = "hash", .name = "sha512", .output = .digest, .impure = true, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "path", .arg = .path },
     } },
-    .bytes_md5 = .{ .owner = .bytes_method, .module = "Bytes", .name = "md5", .output = .digest, .fallible = false, .effects = &.{}, .params = &.{} },
-    .bytes_sha1 = .{ .owner = .bytes_method, .module = "Bytes", .name = "sha1", .output = .digest, .fallible = false, .effects = &.{}, .params = &.{} },
-    .bytes_sha256 = .{ .owner = .bytes_method, .module = "Bytes", .name = "sha256", .output = .digest, .fallible = false, .effects = &.{}, .params = &.{} },
-    .bytes_sha512 = .{ .owner = .bytes_method, .module = "Bytes", .name = "sha512", .output = .digest, .fallible = false, .effects = &.{}, .params = &.{} },
-    .digest_hex = .{ .owner = .digest_method, .module = "Digest", .name = "hex", .output = .str, .fallible = false, .effects = &.{}, .params = &.{} },
-    .digest_base64 = .{ .owner = .digest_method, .module = "Digest", .name = "base64", .output = .str, .fallible = false, .effects = &.{}, .params = &.{} },
-    .hash_crc32 = .{ .owner = .module, .module = "hash", .name = "crc32", .output = .int, .fallible = false, .effects = &.{}, .params = &.{
+    .bytes_md5 = .{ .owner = .bytes_method, .module = "Bytes", .name = "md5", .output = .digest, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{} },
+    .bytes_sha1 = .{ .owner = .bytes_method, .module = "Bytes", .name = "sha1", .output = .digest, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{} },
+    .bytes_sha256 = .{ .owner = .bytes_method, .module = "Bytes", .name = "sha256", .output = .digest, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{} },
+    .bytes_sha512 = .{ .owner = .bytes_method, .module = "Bytes", .name = "sha512", .output = .digest, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{} },
+    .digest_hex = .{ .owner = .digest_method, .module = "Digest", .name = "hex", .output = .str, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{} },
+    .digest_base64 = .{ .owner = .digest_method, .module = "Digest", .name = "base64", .output = .str, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{} },
+    .hash_crc32 = .{ .owner = .module, .module = "hash", .name = "crc32", .output = .int, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "data", .arg = .bytes },
     } },
-    .hash_crc32c = .{ .owner = .module, .module = "hash", .name = "crc32c", .output = .int, .fallible = false, .effects = &.{}, .params = &.{
+    .hash_crc32c = .{ .owner = .module, .module = "hash", .name = "crc32c", .output = .int, .fallible = false, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "data", .arg = .bytes },
     } },
-    .hash_digest_file = .{ .owner = .module, .module = "hash", .name = "digest_file", .output = .digest, .impure = true, .effects = &.{}, .params = &.{
+    .hash_digest_file = .{ .owner = .module, .module = "hash", .name = "digest_file", .output = .digest, .impure = true, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "algorithm", .arg = .str },
         .{ .name = "length", .arg = .int, .optional = true },
     } },
-    .hash_digest_stdin = .{ .owner = .module, .module = "hash", .name = "digest_stdin", .output = .digest, .impure = true, .effects = &.{}, .params = &.{
+    .hash_digest_stdin = .{ .owner = .module, .module = "hash", .name = "digest_stdin", .output = .digest, .impure = true, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "algorithm", .arg = .str },
         .{ .name = "length", .arg = .int, .optional = true },
     } },
-    .hash_checksum = .{ .owner = .module, .module = "hash", .name = "checksum", .output = .hash_checksum, .impure = true, .effects = &.{}, .params = &.{
+    .hash_checksum = .{ .owner = .module, .module = "hash", .name = "checksum", .output = .hash_checksum, .impure = true, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "algorithm", .arg = .str },
     } },
-    .hash_checksum_stdin = .{ .owner = .module, .module = "hash", .name = "checksum_stdin", .output = .hash_checksum, .impure = true, .effects = &.{}, .params = &.{
+    .hash_checksum_stdin = .{ .owner = .module, .module = "hash", .name = "checksum_stdin", .output = .hash_checksum, .impure = true, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "algorithm", .arg = .str },
     } },
-    .hash_parse_check_line = .{ .owner = .module, .module = "hash", .name = "parse_check_line", .output = .checksum_line, .effects = &.{}, .params = &.{
+    .hash_parse_check_line = .{ .owner = .module, .module = "hash", .name = "parse_check_line", .output = .checksum_line, .worker_local = true, .effects = &.{}, .params = &.{
         .{ .name = "line", .arg = .str },
     } },
-    .hash_verify_md5 = .{ .owner = .module, .module = "hash", .name = "verify_file", .output = .unit, .effects = fs, .params = &.{
+    .hash_verify_md5 = .{ .owner = .module, .module = "hash", .name = "verify_file", .output = .unit, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "md5", .arg = .str, .labeled = true },
     } },
-    .hash_verify_sha1 = .{ .owner = .module, .module = "hash", .name = "verify_file", .output = .unit, .effects = fs, .params = &.{
+    .hash_verify_sha1 = .{ .owner = .module, .module = "hash", .name = "verify_file", .output = .unit, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "sha1", .arg = .str, .labeled = true },
     } },
-    .hash_verify_sha256 = .{ .owner = .module, .module = "hash", .name = "verify_file", .output = .unit, .effects = fs, .params = &.{
+    .hash_verify_sha256 = .{ .owner = .module, .module = "hash", .name = "verify_file", .output = .unit, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "sha256", .arg = .str, .labeled = true },
     } },
-    .hash_verify_sha512 = .{ .owner = .module, .module = "hash", .name = "verify_file", .output = .unit, .effects = fs, .params = &.{
+    .hash_verify_sha512 = .{ .owner = .module, .module = "hash", .name = "verify_file", .output = .unit, .worker_local = true, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
         .{ .name = "sha512", .arg = .str, .labeled = true },
     } },
