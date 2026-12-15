@@ -4592,7 +4592,7 @@ const Machine = struct {
         return self.successValue(try self.ownStr(try output.toOwnedSlice()));
     }
 
-    fn codecCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+    fn codecCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, result_type: ir.Type, schema: u32, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         if (call == .codec_formats) {
             const view: ir.types.View = .{ .descs = self.p.types };
             const fields = view.desc(view.desc(result_type).list).record;
@@ -4609,16 +4609,35 @@ const Machine = struct {
             return .{ .list = list };
         }
         const name = args.get(0).?.str.bytes;
-        const context: CodecContext = .{ .format = name, .path = if (call == .codec_read or call == .codec_write) args.get(1).? else .none };
-        const value = try self.codecValueCall(call, scratch, args, context, span);
+        const context: CodecContext = .{ .format = name, .path = if (call == .codec_read or call == .codec_read_as or call == .codec_write) args.get(1).? else .none };
+        const value = try self.codecValueCall(call, scratch, args, context, schema, span);
         return if (call == .codec_write) value else self.contextualCodecResult(value, context, span);
     }
 
-    fn codecValueCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, context: CodecContext, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
+    fn codecValueCall(self: *Machine, call: host_api.Call, scratch: std.mem.Allocator, args: HostOperands, context: CodecContext, schema: u32, span: u32) (Error || error{ Failed, WithinExpired, ShutdownPending })!Slot {
         const name = context.format;
         const format = std.meta.stringToEnum(CodecFormat, name) orelse
             return self.failureValue(try std.fmt.allocPrint(scratch, "unsupported codec format `{s}`", .{name}), "CodecError.UnsupportedFormat", span);
         switch (call) {
+            .codec_decode_as, .codec_read_as => {
+                if (format != .csv and format != .tsv and format != .ini)
+                    return self.contextualCodecError(.UnsupportedFormat, context, .{}, "typed lexical decoding requires CSV, TSV, or INI", span);
+                const text = if (call == .codec_decode_as) args.get(1).?.str.bytes else switch (try self.readCodecTextWithContext(scratch, args.path(1), context, span)) {
+                    .text => |text| text,
+                    .failed => |failed| return failed,
+                };
+                const decoded = try self.codecDecode(scratch, format, text, context, span);
+                if (decoded != .result_ok) return decoded;
+                defer self.release(decoded);
+                const view: ir.types.View = .{ .descs = self.p.types };
+                var path: SchemaPath = .{};
+                const value = decoded.result_ok.?.value;
+                var replacement: ?Slot = null;
+                defer if (replacement) |converted| self.release(converted);
+                if (try self.checkSchema(value, @enumFromInt(schema), &path, 0, .lexical, &replacement)) |failure|
+                    return self.contextualCodecError(.Schema, context, .{ .value_path = failure.path }, try failure.render(self.arena, view), span);
+                return self.successValue(share(replacement orelse value));
+            },
             .codec_decode => return self.codecDecode(scratch, format, args.get(1).?.str.bytes, context, span),
             .codec_decode_bytes => {
                 const bytes = args.get(1).?.bytes.bytes;
@@ -12616,7 +12635,7 @@ const Machine = struct {
         };
     }
 
-    fn hostCall(self: *Machine, call: host_api.Call, args: HostOperands, result_type: ir.Type, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
+    fn hostCall(self: *Machine, call: host_api.Call, args: HostOperands, result_type: ir.Type, schema: u32, span: u32) (Error || error{Failed, WithinExpired, ShutdownPending})!Slot {
         var buffer = std.heap.ArenaAllocator.init(self.heap);
         defer buffer.deinit();
         const scratch = buffer.allocator();
@@ -12646,7 +12665,7 @@ const Machine = struct {
             .ini_decode, .ini_encode, .ini_read, .ini_write => return self.iniCall(call, scratch, args, span),
             .csv_decode, .csv_encode, .csv_read, .csv_write => return self.csvCall(call, scratch, args, span),
             .codec_decode_all, .codec_decode_all_bytes, .codec_read_all => return self.openCodecSequence(scratch, call, args, result_type, span),
-            .codec_decode, .codec_decode_bytes, .codec_encode, .codec_encode_bytes, .codec_encode_all, .codec_encode_all_bytes, .codec_read, .codec_write, .codec_formats => return self.codecCall(call, scratch, args, result_type, span),
+            .codec_decode, .codec_decode_as, .codec_decode_bytes, .codec_encode, .codec_encode_bytes, .codec_encode_all, .codec_encode_all_bytes, .codec_read, .codec_read_as, .codec_write, .codec_formats => return self.codecCall(call, scratch, args, result_type, schema, span),
             .shlex_quote => return self.ownStr(try host_shlex.quote(self.heap, args.get(0).?.str.bytes)),
             .shlex_join => {
                 const items = args.get(0).?.list.items.items;
@@ -19735,7 +19754,7 @@ const Machine = struct {
                         return .next;
                     }
                     const result_type = self.p.slot_types[f.slots.start + inst.a];
-                    const result = try self.hostCall(call, .{ .slots = s, .indexes = self.operands(inst.b) }, result_type, inst.span);
+                    const result = try self.hostCall(call, .{ .slots = s, .indexes = self.operands(inst.b) }, result_type, inst.d, inst.span);
                     self.store(&s[inst.a], result);
                 },
                 .fs_root_metadata, .fs_root_readlink => {
@@ -21654,12 +21673,69 @@ const Machine = struct {
         }
     };
 
+    fn lexicalAtom(view: ir.types.View, wanted: ir.Type, text: []const u8) ?Slot {
+        if (view.desc(wanted) == .optional) {
+            if (text.len == 0) return .none;
+            return lexicalAtom(view, view.desc(wanted).optional, text);
+        }
+        switch (wanted) {
+            .bool => {
+                if (std.mem.eql(u8, text, "true")) return .{ .boolean = true };
+                if (std.mem.eql(u8, text, "false")) return .{ .boolean = false };
+                return null;
+            },
+            .uint, .int, .float => {},
+            else => return null,
+        }
+        var i: usize = @intFromBool(text.len != 0 and (text[0] == '+' or text[0] == '-'));
+        const start = i;
+        while (i < text.len and std.ascii.isDigit(text[i])) : (i += 1) {}
+        var digits = i - start;
+        if (wanted == .float and i < text.len and text[i] == '.') {
+            i += 1;
+            const fraction = i;
+            while (i < text.len and std.ascii.isDigit(text[i])) : (i += 1) {}
+            digits += i - fraction;
+        }
+        if (digits == 0) return null;
+        if (wanted == .float and i < text.len and (text[i] == 'e' or text[i] == 'E')) {
+            i += 1;
+            if (i < text.len and (text[i] == '+' or text[i] == '-')) i += 1;
+            const exponent = i;
+            while (i < text.len and std.ascii.isDigit(text[i])) : (i += 1) {}
+            if (i == exponent) return null;
+        }
+        if (i != text.len) return null;
+        if (wanted == .float) {
+            const number = std.fmt.parseFloat(f64, text) catch return null;
+            return if (std.math.isFinite(number)) .{ .float = number } else null;
+        }
+        return .{ .int = std.fmt.parseInt(i64, text, 10) catch return null };
+    }
+
+    fn schemaAdmitsText(view: ir.types.View, wanted: ir.Type) bool {
+        if (wanted == .str or wanted == .any) return true;
+        return switch (view.desc(wanted)) {
+            .optional => |inner| schemaAdmitsText(view, inner),
+            .@"union" => |members| for (members) |member| {
+                if (schemaAdmitsText(view, member)) break true;
+            } else false,
+            else => false,
+        };
+    }
+
     // A replacement is owned by the caller even on failure. Passing null only
     // validates, so checked call boundaries never implicitly decode wire values.
-    fn checkSchema(self: *Machine, value: Slot, wanted: ir.Type, path: *SchemaPath, depth: usize, mode: ir.SchemaCheck, replacement: ?*?Slot) Error!?SchemaFailure {
+    fn checkSchema(self: *Machine, input: Slot, wanted: ir.Type, path: *SchemaPath, depth: usize, mode: ir.SchemaCheck, replacement: ?*?Slot) Error!?SchemaFailure {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const converted = if (mode == .lexical and input == .str) lexicalAtom(view, wanted, input.str.bytes) else null;
+        const value = converted orelse input;
         if (depth > @import("types.zig").max_type_depth) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
         std.debug.assert(path.len <= depth and depth <= @import("types.zig").max_type_depth);
-        const view: ir.types.View = .{ .descs = self.p.types };
+        if (converted != null and self.holds(value, wanted)) {
+            if (replacement) |output| output.* = value;
+            return null;
+        }
         if (wanted == .env_path_list) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
         if (mode != .type_pattern and wanted == .pure_handle and value == .function_ref and value.function_ref != 0 and self.p.functions[value.function_ref].kind == .pure) if (replacement) |output| {
             output.* = .{ .pure_handle = value.function_ref };
@@ -21824,6 +21900,41 @@ const Machine = struct {
                 return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
             },
             .optional => |inner| if (value != .none) return self.checkSchema(value, inner, path, depth + 1, mode, replacement),
+            .@"union" => |members| {
+                if (mode != .lexical) {
+                    if (self.holds(value, wanted)) return null;
+                    return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
+                }
+                if (value != .str or schemaAdmitsText(view, wanted)) {
+                    for (members) |member| {
+                        var candidate: ?Slot = null;
+                        defer if (candidate) |slot| self.release(slot);
+                        if (try self.checkSchema(value, member, path, depth + 1, if (value == .str) .require else mode, if (replacement != null) &candidate else null) != null) continue;
+                        if (replacement) |output| output.* = if (candidate) |slot| share(slot) else null;
+                        return null;
+                    }
+                    return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
+                }
+                var accepted: ?Slot = null;
+                var first_primitive: ?Slot = null;
+                defer if (accepted) |candidate| self.release(candidate);
+                for (members) |member| {
+                    const primitive = lexicalAtom(view, member, value.str.bytes) orelse value;
+                    if (first_primitive) |earlier| if (valuesEqual(earlier, primitive)) continue;
+                    var candidate: ?Slot = null;
+                    defer if (candidate) |slot| self.release(slot);
+                    if (try self.checkSchema(primitive, member, path, depth + 1, mode, &candidate) != null) continue;
+                    if (accepted != null)
+                        return .{ .path = try path.format(self.arena), .ty = wanted, .detail = "ambiguous lexical union interpretations" };
+                    accepted = share(candidate orelse primitive);
+                    first_primitive = primitive;
+                }
+                if (accepted) |candidate| {
+                    if (replacement) |output| output.* = share(candidate);
+                    return null;
+                }
+                return .{ .path = try path.format(self.arena), .ty = wanted, .detail = "no lexical union interpretation satisfies the schema" };
+            },
             .set => |item_ty| {
                 if (mode != .type_pattern and value == .list and replacement != null) return self.checkSetSchema(value.list.items.items, item_ty, path, depth, replacement.?);
                 if (value != .set) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
@@ -24597,13 +24708,14 @@ const Machine = struct {
                 call_path = true;
             },
             .stream_exit => |x| {
-                if (self.streamFailureNeedsExcerpt()) {
+                const needs_excerpt = self.streamFailureNeedsExcerpt();
+                if (needs_excerpt) {
                     const message = try std.fmt.allocPrint(self.arena, "`{s}` exited with status {d}", .{ x.name, x.code });
                     try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[x.span], .label = "" });
                 }
                 try w.print("err: `{s}` exited {d}\n", .{ x.name, x.code });
                 span = x.span;
-                call_path = true;
+                call_path = !needs_excerpt;
             },
             .process => |p| {
                 if (crossed or p.show_detail) {

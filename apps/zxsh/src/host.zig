@@ -490,12 +490,14 @@ pub const Call = enum(u32) {
     csv_read,
     csv_write,
     codec_decode,
+    codec_decode_as,
     codec_decode_bytes,
     codec_decode_all,
     codec_decode_all_bytes,
     codec_read_all,
     codec_encode,
     codec_encode_bytes,
+    codec_read_as,
     codec_encode_all,
     codec_encode_all_bytes,
     codec_read,
@@ -794,6 +796,10 @@ pub const Signature = struct {
         return signature.impure or signature.effects.len != 0;
     }
 };
+
+pub fn codecSchemaCall(call: Call) bool {
+    return call == .codec_decode_as or call == .codec_read_as;
+}
 
 const fs: []const ast.Effect = &.{.fs};
 const process: []const ast.Effect = &.{.process};
@@ -2162,6 +2168,8 @@ const signatures = std.EnumArray(Call, Signature).init(.{
         .{ .name = "overwrite", .arg = .bool, .optional = true, .labeled = true },
     } },
     .codec_decode = .{ .owner = .module, .module = "codec", .name = "decode", .output = .any, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "text", .arg = .str } } },
+    .codec_decode_as = .{ .owner = .module, .module = "codec", .name = "decode_as", .output = .any, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "text", .arg = .str } } },
+    .codec_read_as = .{ .owner = .module, .module = "codec", .name = "read_as", .output = .any, .failure = .codec, .effects = fs, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "path", .arg = .path } } },
     .codec_decode_bytes = .{ .owner = .module, .module = "codec", .name = "decode_bytes", .output = .any, .failure = .codec, .effects = &.{}, .params = &.{ .{ .name = "format", .arg = .str }, .{ .name = "bytes", .arg = .bytes } } },
     .codec_encode = .{ .owner = .module, .module = "codec", .name = "encode", .output = .str, .failure = .codec, .effects = &.{}, .params = &.{
         .{ .name = "format", .arg = .str },

@@ -551,6 +551,7 @@ pub const SchemaCheck = enum(u32) {
     type_pattern = 1,
     require_exact = 2,
     require_stripped = 3,
+    lexical = 4,
 
     pub fn fromPolicy(policy: SchemaPolicy) SchemaCheck {
         return switch (policy) {
@@ -562,7 +563,7 @@ pub const SchemaCheck = enum(u32) {
 
     pub fn unknownFields(self: SchemaCheck) SchemaPolicy {
         return switch (self) {
-            .require, .type_pattern => .preserve,
+            .require, .type_pattern, .lexical => .preserve,
             .require_exact => .exact,
             .require_stripped => .stripped,
         };

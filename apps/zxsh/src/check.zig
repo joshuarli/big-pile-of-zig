@@ -19224,6 +19224,16 @@ const Checker = struct {
         if (std.mem.eql(u8, module, "hash")) if (host.fileDigest(m.name)) |file_call| return self.checkHashDigest(e, m, file_call);
         if (std.mem.eql(u8, module, "hash") and std.mem.eql(u8, m.name, "verify_file")) return self.checkHashVerify(e, m);
         if (host.find(if (std.mem.eql(u8, module, "Path")) .path_type else .module, module, m.name)) |call| {
+            if (host.codecSchemaCall(call)) {
+                if (m.args.len != 3 or m.named.len != 0 or m.args[2].kind != .schema_type)
+                    return self.unsupportedTypeExpr(e, "a typed codec call without a schema");
+                const schema = try self.resolveType(m.args[2].kind.schema_type);
+                if (schema == .poison) return .poison;
+                self.facts.types[m.args[2].id] = schema;
+                const checked = try self.checkHostCall(e, call, m.args[0..2], &.{});
+                if (checked == .poison) return .poison;
+                return host.Failure.codec.resultType(schema, &self.facts.table, self.arena);
+            }
             if (call.signature().output == .any and call != .utils_cache) try self.checkUncheckedJsonOutput(e.span, result_expected, if (propagated) .propagated else .result);
             return self.checkHostCall(e, call, m.args, m.named);
         }

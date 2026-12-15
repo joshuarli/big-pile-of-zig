@@ -6015,7 +6015,7 @@ test "stream propagation reports the error excerpt and retains the producer call
     }
 }
 
-test "process stream exits report the consuming procedure" {
+test "process stream exits report the consuming procedure when propagated" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
@@ -6029,6 +6029,13 @@ test "process stream exits report the consuming procedure" {
     try testing.expectEqualStrings("row\n", proc.stdout);
     try testing.expect(std.mem.startsWith(u8, proc.stderr, "err: `/bin/sh` exited 2\n"));
     try testing.expect(std.mem.indexOf(u8, proc.stderr, "call path:\n  1. proc consume at ") != null);
+    const plain = try runCounted(arena, try std.mem.concat(arena, u8, &.{
+        "proc consume() -> Int {\n", run, "return 1\n}\nprint (consume())\n",
+    }), &.{});
+    try testing.expectEqual(@as(u8, 3), plain.status);
+    try testing.expectEqualStrings("row\n", plain.stdout);
+    try testing.expect(std.mem.startsWith(u8, plain.stderr, "err[runtime.error]: `/bin/sh` exited with status 2\n"));
+    try testing.expect(std.mem.indexOf(u8, plain.stderr, "call path:") == null);
 }
 
 test "scalar comprehension retains its collection contract" {
@@ -13488,6 +13495,39 @@ test "codec encode source preserves TOML spelling and supports edits" {
     , &.{});
     try testing.expectEqualStrings("", ran.stderr);
     try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "typed lexical codecs convert only schema-selected leaves" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const result = try runCounted(state.allocator(),
+        \\type Service = {name: Str, port: UInt, active: Bool, ratio: Float, label: Str?}
+        \\type Row = {port: Int, name: Str}
+        \\type Port = {port: Int}
+        \\let text = "name=007\nport=8080\nactive=true\nratio=2.5e-1\nlabel=\n"
+        \\let service = codec.decode_as(format: "ini", text: text, Service)?
+        \\assert service.name == "007"
+        \\assert service.port == 8080
+        \\assert service.active
+        \\assert service.ratio == 0.25
+        \\assert service.label == null
+        \\let rows = codec.decode_as("tsv", "port\tname\n17\t001\n", List[Row])?
+        \\assert rows[0].port == 17
+        \\assert rows[0].name == "001"
+        \\let exact = codec.decode_as("ini", "port=007", Map[Str, Union[Int, Str]])?
+        \\assert exact["port"] is Str
+        \\test.error_kind(codec.decode_as("ini", "port=7", Map[Str, Union[Int, Float]]), "CodecError.Schema")?
+        \\test.error_kind(codec.decode_as("ini", "port=no", Port), "CodecError.Schema")?
+        \\test.error_kind(codec.decode_as("json", "17", Int), "CodecError.UnsupportedFormat")?
+        \\let root = fs.tempdir()?
+        \\defer root.close()?
+        \\let path = fp"{root.host_path()?}/service.ini"
+        \\path.write(text)
+        \\assert codec.read_as("ini", path, Service)?.port == 8080
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", result.stderr);
+    try testing.expectEqual(@as(u8, 0), result.status);
 }
 
 test "list patterns around codec error variants remain unsupported" {

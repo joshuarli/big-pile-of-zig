@@ -899,8 +899,10 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 },
                 else => return "bad host call result",
             } else result;
-            if ((pure and signature.forbidsPure()) or !host.matchesOutput(signature.output, view, payload) or
-                p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad host call";
+            if ((pure and signature.forbidsPure()) or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad host call";
+            if (host.codecSchemaCall(call)) {
+                if (inst.d != @intFromEnum(payload)) return "bad host call schema";
+            } else if (inst.d != ir.none or !host.matchesOutput(signature.output, view, payload)) return "bad host call";
             const args = operands(p, inst.b) orelse return "bad host call operands";
             if (args.len != host.operandCount(call)) return "bad host call arity";
             for (args, 0..) |arg, index| {
@@ -1471,6 +1473,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const desc = s.table().desc(dst);
             const source = s.typeOf(inst.b) orelse return "bad Any requirement";
             const mode = std.enums.fromInt(ir.SchemaCheck, inst.c) orelse return "bad Any requirement";
+            if (mode == .lexical) return "bad Any requirement";
             if (mode == .type_pattern and (desc != .result or inst.d != ir.none)) return "bad Any requirement";
             if (inst.d != ir.none and inst.d != ir.schema_unwrapped) return "bad Any requirement";
             const failure = s.table().desc(source) == .failure or s.table().desc(source) == .error_family;

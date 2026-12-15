@@ -6071,7 +6071,12 @@ const Parser = struct {
                             if (!std.mem.eql(u8, self.text(first.span), "List")) return self.unsupported(first.span, "a generic schema argument");
                         }
                     }
-                    const args = try self.parseArgs(name_span);
+                    const name = self.text(name_span);
+                    const codec_schema = e.kind == .name and std.mem.eql(u8, e.kind.name, "codec") and eqlAny(name, &.{ "decode_as", "read_as" });
+                    const args = if (codec_schema)
+                        try self.parseCodecSchemaArgs(name_span, if (std.mem.eql(u8, name, "read_as")) "path" else "text")
+                    else
+                        try self.parseArgs(name_span);
                     if (e.kind == .@"try" and e.propagation_span != null) e.guarded_method_span = e.span.join(args.close);
                     e = try self.newExpr(e.span.join(args.close), .{ .method = .{
                         .receiver = e,
@@ -7418,6 +7423,41 @@ const Parser = struct {
         named: []const ast.NamedArg,
         close: Span,
     };
+
+    fn parseCodecSchemaArgs(self: *Parser, at: Span, input: []const u8) Error!Args {
+        try self.enter(at);
+        defer self.leave();
+        self.advance();
+        self.bracket_depth += 1;
+        defer self.bracket_depth -= 1;
+        const args = try self.arena.alloc(*ast.Expr, 3);
+        for ([_][]const u8{ "format", input }, args[0..2]) |label, *arg| {
+            self.skipNewlines();
+            if (self.tok.tag == .at or self.tok.tag == .dot or self.tok.tag == .dotdot)
+                return self.fail("parse.codec-schema-argument", "typed codec schema calls do not accept argument spreads", self.tok.span, "supply format, input, and an explicit schema");
+            var probe = self.lex;
+            if (self.tok.tag == .ident and probe.next().tag == .colon) {
+                const span = self.tok.span;
+                const name = self.text(span);
+                if (!eqlAny(name, &.{ "format", input }))
+                    return self.fail("parse.codec-schema-argument", "unknown typed codec value argument", span, "expected format or input argument");
+                if (!std.mem.eql(u8, name, label))
+                    return self.fail("parse.codec-schema-argument", "typed codec schema calls require value operands in declared order", span, "supply format before input, then the schema");
+                self.advance();
+                self.advance();
+                self.skipNewlines();
+            }
+            arg.* = try self.parseExpr();
+            self.skipNewlines();
+            _ = try self.expect(.comma, "`,` before the next codec operand");
+        }
+        self.skipNewlines();
+        const schema = try self.parseType();
+        args[2] = try self.newExpr(schema.span, .{ .schema_type = schema });
+        self.skipNewlines();
+        const close = try self.expect(.rparen, "`)` after codec schema");
+        return .{ .positional = args, .named = &.{}, .close = close.span };
+    }
 
     /// Positional arguments, then named ones (`name: value`, or the pun
     /// `name:`).
