@@ -125,7 +125,9 @@ pub const Findings = struct {
                     const b = m.arms[1];
                     try self.match(value.span, m.value, a.span, a.binding != null, a.value, b.value);
                 },
-                .scalar_match => |m| if (!m.pattern_condition and m.arms.len == 2) {
+                .scalar_match => |m| if (!m.pattern_condition and !m.pattern_test) arm: {
+                    if (!self.prefer_conversion) try self.identicalScalarArms(m.arms);
+                    if (m.arms.len != 2) break :arm;
                     const a = m.arms[0];
                     const b = m.arms[1];
                     if (a.constructor != null and b.wildcard and a.guard == null and b.guard == null and
@@ -182,6 +184,52 @@ pub const Findings = struct {
             },
             else => {},
         }
+    }
+
+    fn identicalScalarArms(self: *Findings, arms: []const ast.ScalarMatchArm) !void {
+        var start: usize = 0;
+        while (start + 1 < arms.len) {
+            const first = arms[start];
+            const first_pattern = literalArmPattern(first) orelse {
+                start += 1;
+                continue;
+            };
+            const body = (try fmt.canonicalArmBody(self.arena, self.source, first.value)) orelse {
+                start += 1;
+                continue;
+            };
+            var end = start + 1;
+            while (end < arms.len) : (end += 1) {
+                const next = arms[end];
+                _ = literalArmPattern(next) orelse break;
+                const other = (try fmt.canonicalArmBody(self.arena, self.source, next.value)) orelse break;
+                if (!std.mem.eql(u8, body, other)) break;
+            }
+            if (end > start + 1) {
+                const span = first.arm_span.?.join(arms[end - 1].arm_span.?);
+                if (!fmt.containsComment(self.source.slice(span))) {
+                    var replacement: std.Io.Writer.Allocating = .init(self.arena);
+                    try replacement.writer.writeAll(self.source.slice(first_pattern));
+                    for (arms[start + 1 .. end]) |arm| {
+                        try replacement.writer.print(" | {s}", .{self.source.slice(literalArmPattern(arm).?)});
+                    }
+                    try replacement.writer.print(" => {s}", .{self.source.slice(first.value.span)});
+                    try self.add("lint.identical-match-arms", "adjacent match arms can share an alternative pattern", "unguarded arms share a checked body and capture contract", span, .{ .span = span, .replacement = replacement.written() });
+                    self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "combine the compatible alternatives -> {s}", .{replacement.written()});
+                }
+            }
+            start = end;
+        }
+    }
+
+    fn literalArmPattern(arm: ast.ScalarMatchArm) ?Span {
+        if (arm.arm_span == null or arm.guard != null or arm.binding != null or arm.alias != null or
+            arm.constructor != null or arm.alternatives.len != 0) return null;
+        const pattern = arm.pattern orelse return null;
+        return switch (pattern.kind) {
+            .int, .uint, .boolean, .string, .bytes, .null => pattern.span,
+            else => null,
+        };
     }
 
     fn implicitMessageCall(self: *Findings, value: *const ast.Expr, named: []const ast.NamedArg) !void {

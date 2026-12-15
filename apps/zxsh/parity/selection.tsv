@@ -16,6 +16,7 @@
 # as their dedicated modes. xsh-test-helper invokes the authored Python
 # probe with the helper installed beside each interpreter.
 xsh/bpoz315/native-as-conversion	xsh:tests/xsh/as-conversion.xsh	["--exact-id","tests/xsh/as-conversion.xsh::test_as_fails_with_the_error_of_its_operation","--exact-id","tests/xsh/as-conversion.xsh::test_as_reads_as_a_conversion_in_a_match_subject_and_before_is"]	{}	xsht-test
+local/bpoz302/identical-match-arms	local:cases/bpoz302-identical-match-arms.xsh	[]	{}	xsht-lint
 local/bpoz118-record-index	local:cases/bpoz118-record-index.xsh	[]
 local/bpoz315/as-uint	local:cases/bpoz315-as-uint.xsh	[]
 local/bpoz315/pattern-alias	local:cases/bpoz315-pattern-alias.xsh	[]

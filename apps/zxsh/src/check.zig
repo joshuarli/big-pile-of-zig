@@ -9749,7 +9749,10 @@ const Checker = struct {
             const saved_open_tail = self.ctx.open_proc_tail;
             defer self.ctx.open_proc_tail = saved_open_tail;
             if (saved_open_tail == expression.id) self.ctx.open_proc_tail = armTail(arm.value);
-            const actual = try self.checkMatchArm(arm.value, expected, success, statement);
+            const value = unparen(arm.value);
+            const empty_list = value.kind == .list and value.kind.list.len == 0;
+            const arm_expected = expected orelse if (empty_list and joined != null and self.facts.table.desc(joined.?) == .list) joined else null;
+            const actual = try self.checkMatchArm(arm.value, arm_expected, success, statement);
             if (expected != null or statement or actual == .poison) continue;
             const prior = joined orelse {
                 joined = actual;
