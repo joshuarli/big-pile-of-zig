@@ -14084,6 +14084,33 @@ test "sort-by collects an inline walk stream before sorting" {
     try testing.expectEqualStrings("", ran.stderr);
 }
 
+test "exists honours follow_symlinks" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "real.txt", .data = "hello" });
+    try tmp.dir.symLink(testing.io, "real.txt", "link.txt", .{});
+    try tmp.dir.symLink(testing.io, "nope.txt", "dangling.txt", .{});
+    const arena = state.allocator();
+    const directory = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const ran = try runCounted(arena,
+        \\let dir = env.get("EXISTS_DIR")? as Path
+        \\let dangling = fp"{dir}/dangling.txt"
+        \\let link = fp"{dir}/link.txt"
+        \\print ${dangling.exists() ?? false}
+        \\print ${dangling.exists(follow_symlinks: false) ?? false}
+        \\print ${link.exists(follow_symlinks: false) ?? false}
+        \\let follow = false
+        \\print ${dangling.exists(follow_symlinks: follow) ?? false}
+        \\
+    , &.{.{ "EXISTS_DIR", directory }});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("false\ntrue\ntrue\ntrue\n", ran.stdout);
+    try testing.expectEqualStrings("", ran.stderr);
+    try expectDiagnostic(arena, "print ${p\"x\".is_dir(follow_symlinks: false) ?? false}\n", "check.arity");
+}
+
 test "empty paths are absent and recursive removal does not follow symlinks" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

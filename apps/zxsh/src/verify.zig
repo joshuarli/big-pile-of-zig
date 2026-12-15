@@ -1514,6 +1514,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 else => item == .bool,
             };
             if (pure or !s.is(inst.b, .path) or !valid) return "bad path read";
+            if (inst.op == .path_exists and inst.c != ir.none and inst.c != 0 and !s.is(inst.c, .bool)) return "bad path read";
         },
         .path_stream => {
             const result = s.typeOf(inst.a) orelse return "bad file stream";

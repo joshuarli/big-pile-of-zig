@@ -4940,7 +4940,8 @@ const Lowerer = struct {
                 if (pathQueryOp(self.facts.builtins[e.id])) |operation| {
                     const receiver = try self.expr(m.receiver);
                     const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = operation, .a = dst, .b = receiver, .span = try self.spanPair(e.span, e.span) });
+                    const follow = if (operation == .path_exists and m.named.len == 1) try self.expr(m.named[0].value) else ir.none;
+                    try self.emit(.{ .op = operation, .a = dst, .b = receiver, .c = follow, .span = try self.spanPair(e.span, e.span) });
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .error_fail) {
@@ -5356,7 +5357,8 @@ const Lowerer = struct {
                 const method_builtin = self.facts.inferred_methods.get(e.id) orelse self.facts.builtins[e.id];
                 if (pathQueryOp(method_builtin)) |op| {
                     const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = op, .a = dst, .b = receiver, .span = try self.spanPair(e.span, e.span) });
+                    const follow = if (op == .path_exists and m.named.len == 1) try self.expr(m.named[0].value) else ir.none;
+                    try self.emit(.{ .op = op, .a = dst, .b = receiver, .c = follow, .span = try self.spanPair(e.span, e.span) });
                     return dst;
                 }
                 if (method_builtin == .str_byte_slice or method_builtin == .bytes_slice) {
@@ -5744,7 +5746,8 @@ const Lowerer = struct {
                     .path_read_text, .path_read_bytes, .path_read_lines, .path_exists, .path_is_dir => |builtin| {
                         const receiver = try self.expr(m.receiver);
                         const failable = try self.temp(self.facts.fs_results.get(inner.id).?);
-                        try self.emit(.{ .op = pathQueryOp(builtin).?, .a = failable, .b = receiver, .span = spans });
+                        const follow = if (builtin == .path_exists and m.named.len == 1) try self.expr(m.named[0].value) else ir.none;
+                        try self.emit(.{ .op = pathQueryOp(builtin).?, .a = failable, .b = receiver, .c = follow, .span = spans });
                         return self.propagateResult(failable, self.typeOf(e), spans, propagation_span);
                     },
                     .env_int => try self.envInt(inner, dst, spans),

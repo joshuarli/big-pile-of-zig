@@ -17009,6 +17009,30 @@ const Checker = struct {
             if (receiver == .process_handle and std.mem.eql(u8, m.name, "cancel")) return self.processHandleCancel(e, m);
             if (receiver == .path and std.mem.eql(u8, m.name, "touch_from")) return self.pathTouchMethod(e, m);
             if (receiver == .path and std.mem.eql(u8, m.name, "mkdir") and m.args.len == 0 and m.named.len == 1 and std.mem.eql(u8, m.named[0].name, "parents")) return self.pathMkdirType(e, m);
+            if (receiver == .path and (std.mem.eql(u8, m.name, "exists") or std.mem.eql(u8, m.name, "is_dir")) and m.args.len == 0) {
+                if (std.mem.eql(u8, m.name, "exists") and m.named.len == 1 and std.mem.eql(u8, m.named[0].name, "follow_symlinks")) {
+                    const found = try self.checkExpr(m.named[0].value);
+                    try self.mismatch(m.named[0].value.span, .bool, found);
+                    if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
+                    try self.requireEffect(.fs, e.span, try self.diags.fmt("method `{s}` requires the `fs` effect", .{m.name}));
+                    self.facts.builtins[e.id] = .path_exists;
+                    if (!propagated) {
+                        if (self.implicit_path_condition != e.id) return self.facts.table.result(self.arena, .bool);
+                        try self.requireResultPropagation(e.span, "condition failure propagation requires the `error` effect", null);
+                    }
+                    return .bool;
+                }
+                for (m.named, 0..) |arg, index| {
+                    if (std.mem.eql(u8, m.name, "exists") and std.mem.eql(u8, arg.name, "follow_symlinks") and index == 0) continue;
+                    const message = if (std.mem.eql(u8, m.name, "exists") and std.mem.eql(u8, arg.name, "follow_symlinks"))
+                        try self.diags.fmt("parameter `{s}` supplied more than once", .{arg.name})
+                    else
+                        try self.diags.fmt("unknown named parameter `{s}`", .{arg.name});
+                    try self.err("check.arity", message, arg.span, message);
+                    return .poison;
+                }
+                return .poison;
+            }
             if (receiver == .env_path_list and (std.mem.eql(u8, m.name, "prepend") or std.mem.eql(u8, m.name, "append") or std.mem.eql(u8, m.name, "pop"))) return self.envPathMethod(e, m);
             if (receiver == .pure_handle and std.mem.eql(u8, m.name, "call")) {
                 try self.noteErasedPureCall(e.span);
@@ -17663,7 +17687,7 @@ const Checker = struct {
             self.facts.builtins[e.id] = if (binary) .path_stream_bytes else .path_stream_lines;
             return self.facts.table.result(self.arena, try self.facts.table.stream(self.arena, if (binary) .bytes else .str));
         }
-        if (receiver == .path and m.args.len == 0 and
+        if (receiver == .path and m.args.len == 0 and m.named.len == 0 and
             (std.mem.eql(u8, m.name, "read_text") or std.mem.eql(u8, m.name, "read_bytes") or std.mem.eql(u8, m.name, "read_lines") or std.mem.eql(u8, m.name, "exists") or std.mem.eql(u8, m.name, "is_dir")))
         {
             if (self.ctx.kind == .pure) {
