@@ -6816,6 +6816,13 @@ const Checker = struct {
         if (prior == .poison) return ty;
         if (ty == .poison) return prior;
         if (prior == ty) return prior;
+        if (self.ctx.inferred_pure) {
+            const prior_desc = self.facts.table.desc(prior);
+            const ty_desc = self.facts.table.desc(ty);
+            if ((prior_desc == .result or prior_desc == .typed_result) and (ty_desc == .result or ty_desc == .typed_result)) {
+                return self.joinCompletions(prior, ty, span);
+            }
+        }
         if (prior == .null) return self.facts.table.optional(self.arena, ty);
         if (ty == .null) return self.facts.table.optional(self.arena, prior);
         if (try self.joinOptionalRecord(prior, ty, span)) |joined| return joined;
@@ -7171,8 +7178,14 @@ const Checker = struct {
                 if (first_failure == second_failure) break :blk first_failure;
                 const first_family = self.facts.table.desc(first_failure) == .error_family or self.facts.table.desc(first_failure) == .failure;
                 const second_family = self.facts.table.desc(second_failure) == .error_family or self.facts.table.desc(second_failure) == .failure;
+                if ((first_failure == .str and second_family) or (second_failure == .str and first_family)) {
+                    const label = try self.diags.fmt("expected {s}, found {s}", .{ try self.typeName(first), try self.typeName(second) });
+                    try self.err("check.type-mismatch", "type mismatch", span, label);
+                    break :blk .poison;
+                }
                 break :blk if (first_family and second_family) try self.facts.table.errorValue(self.arena) else first_failure;
             };
+            if (failure == .poison) return .poison;
             return if (self.facts.table.desc(failure) == .failure)
                 self.facts.table.result(self.arena, item)
             else
@@ -23741,6 +23754,15 @@ const Checker = struct {
             if (failure == .poison) return .poison;
             const failure_desc = self.facts.table.desc(failure);
             if (failure != .str and failure != .null and failure_desc != .error_family and failure_desc != .failure and failure_desc != .result and failure_desc != .typed_result) return self.unsupportedTypeExpr(e, "`Err` with this failure payload");
+            if (self.ctx.inferred_pure) {
+                const success = try self.solver.fresh(e.span);
+                try self.ctx.inferred_pure_error_items.append(self.arena, success);
+                try self.facts.generic_constructors.put(self.arena, e.id, .result_error);
+                return if (failure == .str or failure_desc == .error_family)
+                    self.facts.table.typedResult(self.arena, success, failure)
+                else
+                    self.facts.table.result(self.arena, success);
+            }
             self.facts.builtins[e.id] = .result_error;
             if (failure_desc == .failure) return self.facts.table.result(self.arena, .unit);
             return self.facts.table.typedResult(self.arena, .unit, failure);
