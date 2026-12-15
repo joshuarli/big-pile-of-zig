@@ -1141,6 +1141,10 @@ fn ViewFor(comptime Descriptor: type) type {
     /// equal types, optional widening (including a Result's success type
     /// when its failure type is unchanged), and members of a union.
     pub fn assignable(self: Self, from: Type, to: Type) bool {
+        return self.assignableAt(from, to, true);
+    }
+
+    fn assignableAt(self: Self, from: Type, to: Type, structural_records: bool) bool {
         if (from == to or from == .poison or to == .poison) return true;
         const source = self.desc(from);
         const target = self.desc(to);
@@ -1148,7 +1152,7 @@ fn ViewFor(comptime Descriptor: type) type {
         if (from == .null and target == .optional) return true;
         if (source == .result and target == .result) {
             if (source.result == .uint and target.result == .int) return true;
-            if (target.result == .any and self.assignable(source.result, .any)) return true;
+            if (target.result == .any and self.assignableAt(source.result, .any, structural_records)) return true;
             if (self.desc(target.result) == .optional and self.desc(target.result).optional == source.result) return true;
             if (target.result == .erased_record and self.isRecord(source.result) and !self.containsTypedError(source.result)) return true;
         }
@@ -1175,14 +1179,37 @@ fn ViewFor(comptime Descriptor: type) type {
         if (self.desc(from) == .module_callable or self.desc(to) == .module_callable) return false;
         if ((from == .uint and to == .int) or self.fitsValidatedBase(from, to)) return true;
         if (to == .erased_record and self.isRecord(from)) return true;
+        const structural_target = self.isRecord(self.present(to)) and self.nominal(self.present(to)) == null;
+        if (structural_records and self.isRecord(from) and structural_target and self.nominal(from) == null and self.containsNullField(from, 0))
+            return self.nullFieldsFit(from, self.present(to));
         if (to == .any) return !self.containsTypedError(from);
         if (self.isUnion(to)) return self.within(from, to);
         const optional_item = switch (self.desc(to)) {
             .optional => |inner| inner,
             else => return false,
         };
-        if (self.desc(optional_item) == .optional and self.assignable(from, optional_item)) return true;
+        if (self.desc(optional_item) == .optional and self.assignableAt(from, optional_item, structural_records)) return true;
         return from == .null or self.within(from, optional_item);
+    }
+
+    fn containsNullField(self: Self, ty: Type, depth: usize) bool {
+        std.debug.assert(depth <= max_type_depth + 1);
+        if (depth > max_type_depth or !self.isRecord(ty)) return false;
+        for (self.desc(ty).record) |field_value| {
+            if (field_value.ty == .null or self.containsNullField(field_value.ty, depth + 1)) return true;
+        }
+        return false;
+    }
+
+    fn nullFieldsFit(self: Self, from: Type, to: Type) bool {
+        const source = self.desc(from).record;
+        const target = self.desc(to).record;
+        if (source.len != target.len) return false;
+        for (target) |field_value| {
+            const index = self.field(from, field_value.name) orelse return false;
+            if (!self.assignable(source[index].ty, field_value.ty)) return false;
+        }
+        return true;
     }
 
     pub fn supportsTypedErrorEquality(self: Self, ty: Type) bool {
@@ -1269,10 +1296,11 @@ fn ViewFor(comptime Descriptor: type) type {
 
     fn recordListItemFitsAt(self: Self, from: Type, to: Type, depth: usize) bool {
         if (from == to) return true;
+        std.debug.assert(depth <= max_type_depth + 1);
         if (depth > max_type_depth or !self.isRecord(from) or !self.isRecord(to)) return false;
         const source = self.desc(from).record;
         const target = self.desc(to).record;
-        if (target.len == 0) return false;
+        if (target.len == 0) return depth != 0;
         for (target) |field_value| {
             const index = self.field(from, field_value.name) orelse return false;
             if (!self.recordListItemFitsAt(source[index].ty, field_value.ty, depth + 1)) return false;
@@ -1321,7 +1349,7 @@ fn ViewFor(comptime Descriptor: type) type {
         if (source.len != target.len) return false;
         for (source, target) |a, b| {
             if (!std.mem.eql(u8, a.name, b.name)) return false;
-            if (self.assignable(a.ty, b.ty)) continue;
+            if (self.assignableAt(a.ty, b.ty, false)) continue;
             if (a.ty == .int and self.present(b.ty) == .uint) continue;
             if (a.ty == .uint and self.present(b.ty) == .int) continue;
             if (self.recordUintConvertibleAt(a.ty, b.ty, depth + 1)) continue;
