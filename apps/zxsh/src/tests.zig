@@ -12876,6 +12876,13 @@ test "nominal record identity remains directional inside collections" {
     const record_list = try table.list(arena, record);
     try testing.expect(table.assignable(package_list, record_list));
     try testing.expect(!table.assignable(record_list, package_list));
+    const filled_inner = (try table.record(arena, &.{.{ .name = "value", .ty = .str }})).?;
+    const empty_inner = (try table.record(arena, &.{})).?;
+    const nested_source = (try table.record(arena, &.{.{ .name = "nested", .ty = filled_inner }})).?;
+    const nested_target_base = (try table.record(arena, &.{.{ .name = "nested", .ty = empty_inner }})).?;
+    const nested_target_nominal = try table.nominalRecord(arena, 0, "NestedTarget", nested_target_base);
+    try testing.expect(table.view().recordListItemFits(nested_source, nested_target_base));
+    try testing.expect(!table.view().recordListItemFits(nested_source, nested_target_nominal));
     const family = try table.errorFamily(arena, .{ .module = 0, .name = "Failure", .variants = &.{.{ .name = "Bad", .fields = &.{.{ .name = "message", .ty = .str }} }} });
     const payload = (try table.record(arena, &.{.{ .name = "failure", .ty = family }})).?;
     const envelope = try table.nominalRecord(arena, 0, "Envelope", payload);

@@ -1298,6 +1298,7 @@ fn ViewFor(comptime Descriptor: type) type {
         if (from == to) return true;
         std.debug.assert(depth <= max_type_depth + 1);
         if (depth > max_type_depth or !self.isRecord(from) or !self.isRecord(to)) return false;
+        if (self.nominal(to) != null) return false;
         const source = self.desc(from).record;
         const target = self.desc(to).record;
         if (target.len == 0) return depth != 0;
