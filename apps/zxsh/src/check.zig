@@ -5327,8 +5327,14 @@ const Checker = struct {
             return .poison;
         }
         for (members.items) |member| {
+            const member_desc = self.facts.table.desc(member);
+            if (member_desc == .optional or member == .null) {
+                const message = "a member cannot be `Null` or optional; write `Union[...]?` around the non-null members";
+                try self.err("check.union-type", message, t.span, message);
+                return .poison;
+            }
             if (!member.isScalar() and !types.isFilesystemAuthorityUnion(members.items)) {
-                if (has_record or self.facts.table.view().nominal(member) == null) {
+                if (has_record or (self.facts.table.view().nominal(member) == null and member_desc != .enumeration)) {
                     try self.unsupported(t.span, "a union of these types");
                     return .poison;
                 }

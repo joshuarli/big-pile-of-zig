@@ -801,7 +801,7 @@ fn ViewFor(comptime Descriptor: type) type {
                     for (members, 0..) |m, mi| {
                         if (!earlier(m, i)) return "invalid union member";
                         if (!m.isScalar() and !isFilesystemAuthorityUnion(members)) {
-                            if (has_record or self.nominal(m) == null) return "invalid non-scalar union member";
+                            if (has_record or (self.nominal(m) == null and self.desc(m) != .enumeration)) return "invalid non-scalar union member";
                             has_record = true;
                         }
                         if (std.mem.indexOfScalar(Type, members[0..mi], m) != null) return "a union lists a member twice";

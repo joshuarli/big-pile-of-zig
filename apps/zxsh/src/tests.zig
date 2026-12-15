@@ -12177,6 +12177,46 @@ test "alternative enum patterns bind the same payload name" {
     try expectDiagnostic(arena, "enum Tok { TokWord(Str), TokNum(Int) }\npure f(t: Tok) -> Str { match t { TokWord(w) | TokNum(w) => \"x\"; else => \"\" } }\n", "check.pattern-alternative-binding");
 }
 
+test "union with an enum member matches by type pattern" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\enum Scalar { Empty, Numeric(Float), String(Str) }
+        \\type RecordField = Union[Str, Scalar]
+        \\pure f(fields: List[RecordField]) -> Result[Str] {
+        \\  let pieces = collect {
+        \\    for field in fields {
+        \\      match field {
+        \\        text is Str => yield text
+        \\        value is Scalar => yield "scalar"
+        \\      }
+        \\    }
+        \\  }
+        \\  Ok(pieces.join(","))
+        \\}
+        \\print ${f([String("hi"), "plain"]) ?? "err"}
+        \\
+    ;
+    const program = try prepared(arena, source);
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = testing.allocator,
+        .io = testing.io,
+        .out = &out.writer,
+        .err = &err.writer,
+        .executable = "zxsh",
+        .args = &.{},
+        .env = &empty_env,
+        .source = try zxsh.Source.init(arena, "t.xsh", source),
+    }, program);
+    try testing.expectEqual(@as(u8, 0), status);
+    try testing.expectEqualStrings("scalar,plain\n", out.written());
+    try testing.expectEqualStrings("", err.written());
+    try expectDiagnostic(arena, "type U = Union[Str, Int?]\n", "check.union-type");
+}
+
 test "script path failure keeps the host call span across a plain proc return" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
