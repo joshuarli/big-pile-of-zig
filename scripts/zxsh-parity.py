@@ -3052,7 +3052,7 @@ def fixture_controls(target: str, directory: Path, reference: Path) -> tuple[int
     dev_fixtures = (
         (TEST_CHECK_WORKFLOWS, 'test_the_repository_workflows_are_valid'),
         (TEST_CORE_CASES, 'test_the_command_line_prepares_one_case_and_refuses_bad_arguments'),
-        ('dev/tests/test-cargo-steps.xsh', 'test_host_triple_is_read_from_the_compiler_report'),
+        ('dev/tests/test-cargo-steps.xsh', 'test_build_steps_run_cargo_under_the_preload_and_test_runs_do_not'),
         (TEST_LIFECYCLE, 'test_a_gate_build_resolves_the_image_from_the_build_not_the_tag'),
         (TEST_LIFECYCLE, 'test_docker_dist_creates_host_scratch_before_pulling_the_image'),
     )
