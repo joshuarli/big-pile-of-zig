@@ -1041,7 +1041,7 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
         if (preparation.prepared == .program) {
             if (prefer_conversion) {
                 const source = preparation.prepared.program.source;
-                const findings = try xsht_lint.Findings.collectConversions(arena, source, &analysis);
+                const findings = try discovery.filterLintFindings(source, try xsht_lint.Findings.collectConversions(arena, source, &analysis));
                 for (findings) |finding| {
                     if (!std.mem.eql(u8, finding.code, "lint.prefer-as-conversion")) continue;
                     if (fix) if (finding.fix_edit) |edit| {
@@ -1056,7 +1056,8 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
             }
             if (checked_rules) {
                 const source = preparation.prepared.program.source;
-                for (try xsht_lint.Findings.collect(arena, source, &analysis, false)) |finding| {
+                const findings = try discovery.filterLintFindings(source, try xsht_lint.Findings.collect(arena, source, &analysis, false));
+                for (findings) |finding| {
                     for (only) |rule| {
                         if (std.mem.eql(u8, rule, finding.code)) break;
                     } else continue;
@@ -1442,10 +1443,11 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                         },
                         else => return failure,
                     };
-                    const findings = try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{
+                    const collected = try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{
                         try xsht_lint.Findings.collect(arena, p.source, &analysis, infer_returns),
                         try xsht_lint.Findings.collectReachability(arena, p.source, &analysis),
                     });
+                    const findings = try discovery.filterLintFindings(p.source, collected);
                     stage_nanos.getPtr(.lint).* += elapsedNanos(io, lint_started);
                     for (findings) |finding| if (xsht_lint.blocksLint(finding)) {
                         status = @max(status, 1);

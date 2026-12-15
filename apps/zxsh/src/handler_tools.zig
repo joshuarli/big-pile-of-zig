@@ -176,7 +176,7 @@ fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
         error.DiscoveryFailed => return .{ .status = .rejected },
         else => return failure,
     };
-    const findings = try xsht_lint.Findings.collect(arena, source, analysis, infer_returns);
+    const findings = try discovery.filterLintFindings(source, try xsht_lint.Findings.collect(arena, source, analysis, infer_returns));
     var edits: std.ArrayList(diag.SourceEdit) = .empty;
     for (findings) |finding| {
         const edit = finding.fix_edit orelse continue;
