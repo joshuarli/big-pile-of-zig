@@ -205,6 +205,29 @@ pub const Discovery = struct {
         return iniText(settings.fields.get("annotate"));
     }
 
+    pub fn lintKeyEnabled(self: *Discovery, path: []const u8, key: []const u8, default_value: bool) !bool {
+        const doc = (try self.nearestConfig(path)) orelse return default_value;
+        const settings = doc.section("lint") orelse return default_value;
+        return switch (settings.fields.get(key) orelse return default_value) {
+            .boolean => |enabled| enabled,
+            .string => |value| std.mem.eql(u8, value, "true"),
+            else => default_value,
+        };
+    }
+
+    pub fn annotateIncludesReturns(self: *Discovery, path: []const u8) !bool {
+        const doc = (try self.nearestConfig(path)) orelse return false;
+        const settings = doc.section("check") orelse return false;
+        const classes = iniText(settings.fields.get("annotate")) orelse return false;
+        return switch (@import("xsht_annotate.zig").Policy.parse(classes, '\n')) {
+            .valid => |policy| policy.returns,
+            .unknown => |name| {
+                try self.err.print("xsht: invalid xsht-config.ini check.annotate: unknown annotation class '{s}' (expected {s})\n", .{ name, @import("xsht_annotate.zig").expected_classes });
+                return error.DiscoveryFailed;
+            },
+        };
+    }
+
     pub fn inferPureReturns(self: *Discovery, path: []const u8) !bool {
         const doc = (try self.nearestConfig(path)) orelse return false;
         if (doc.section("check")) |settings| {

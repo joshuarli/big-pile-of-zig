@@ -24,13 +24,18 @@ pub const Findings = struct {
     locals_read: []const bool = &.{},
     pending_locals: std.ArrayList(*const ast.Stmt) = .empty,
     sentinels: std.ArrayList(struct { name: []const u8, span: Span, lhs: []const u8, function: ?u32 }) = .empty,
+    item_shorthand: bool = false,
     used_type_names: std.StringHashMapUnmanaged(void) = .empty,
     type_decls: std.ArrayList(struct { name: []const u8, span: Span }) = .empty,
     names: std.ArrayList([]const u8) = .empty,
     scope_starts: std.ArrayList(usize) = .empty,
 
     pub fn collect(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool) ![]zxsh.diag.Diagnostic {
-        return collectWithOptions(arena, source, analysis, infer_returns, false);
+        return collectWithOptions(arena, source, analysis, infer_returns, false, false);
+    }
+
+    pub fn collectGated(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool, item_shorthand: bool) ![]zxsh.diag.Diagnostic {
+        return collectWithOptions(arena, source, analysis, infer_returns, false, item_shorthand);
     }
 
     pub fn collectReachability(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis) ![]zxsh.diag.Diagnostic {
@@ -82,13 +87,13 @@ pub const Findings = struct {
     }
 
     pub fn collectConversions(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis) ![]zxsh.diag.Diagnostic {
-        return collectWithOptions(arena, source, analysis, false, true);
+        return collectWithOptions(arena, source, analysis, false, true, false);
     }
 
-    fn collectWithOptions(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool, prefer_conversion: bool) ![]zxsh.diag.Diagnostic {
+    fn collectWithOptions(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool, prefer_conversion: bool, item_shorthand: bool) ![]zxsh.diag.Diagnostic {
         const visited = try arena.alloc(bool, analysis.facts.types.len);
         @memset(visited, false);
-        var self: Findings = .{ .arena = arena, .source = source, .analysis = analysis, .infer_returns = infer_returns, .prefer_conversion = prefer_conversion, .visited = visited };
+        var self: Findings = .{ .arena = arena, .source = source, .analysis = analysis, .infer_returns = infer_returns, .prefer_conversion = prefer_conversion, .item_shorthand = item_shorthand, .visited = visited };
         if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.preferConst(stmt);
         try self.visit(analysis.entry.stmts);
         if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.implicitMessageDeclaration(stmt);
@@ -199,6 +204,23 @@ pub const Findings = struct {
                         else => {},
                     }
                 },
+                .pipeline => |p| if (self.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.body, p.binding, p.binding_span, true),
+                .count_pipeline => |p| if (self.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.key.body, p.key.binding, p.key.binding_span, true),
+                .sort_pipeline => |p| if (self.item_shorthand and !self.prefer_conversion) if (p.key) |key| try self.itemShorthand(key.body, key.binding, key.binding_span, true),
+                .key_pipeline => |p| if (self.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.key.body, p.key.binding, p.key.binding_span, true),
+                .parallel_pipeline => |p| if (self.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.callback.body, p.callback.binding, p.callback.binding_span, true),
+                .binary => |binary| if (self.item_shorthand and !self.prefer_conversion and binary.op == .fallback) {
+                    const rhs = unparenLocal(binary.rhs);
+                    if (rhs.kind == .block) {
+                        if (rhs.kind.block.fallback_binding) |binding| {
+                            try self.itemShorthand(rhs.kind.block, binding.name, binding.span, false);
+                        } else if (rhs.kind.block.parameters.len == 1) {
+                            const param_span = rhs.kind.block.parameters[0];
+                            const raw_name = std.mem.trim(u8, self.source.slice(param_span), " \t|");
+                            try self.itemShorthand(rhs.kind.block, raw_name, param_span, false);
+                        }
+                    }
+                },
                 .result_match_values => |m| if (m.arms.len == 2 and m.arms[0].pattern != m.arms[1].pattern and m.arms[1].binding == null) {
                     const a = m.arms[0];
                     const b = m.arms[1];
@@ -284,6 +306,144 @@ pub const Findings = struct {
             self.names.items.len = mark;
             _ = self.scope_starts.pop();
         }
+    }
+
+    fn scanUses(self: *Findings, value: anytype, name: []const u8, uses: *std.ArrayList(*const ast.Expr), receivers: *std.ArrayList(*const ast.Expr), nested: *std.ArrayList(Span)) error{OutOfMemory}!void {
+        const T = @TypeOf(value);
+        if (T == *ast.Expr or T == *const ast.Expr) {
+            switch (value.kind) {
+                .name => |n| if (std.mem.eql(u8, n, name)) try uses.append(self.arena, value),
+                .field => |field| try receivers.append(self.arena, field.target),
+                .method => |method| try receivers.append(self.arena, method.receiver),
+                .pipeline => |p| try nested.append(self.arena, p.body.span),
+                .count_pipeline => |p| try nested.append(self.arena, p.key.body.span),
+                .sort_pipeline => |p| if (p.key) |key| try nested.append(self.arena, key.body.span),
+                .key_pipeline => |p| try nested.append(self.arena, p.key.body.span),
+                .parallel_pipeline => |p| try nested.append(self.arena, p.callback.body.span),
+                .binary => |binary| if (binary.op == .fallback) {
+                    const rhs = unparenLocal(binary.rhs);
+                    if (rhs.kind == .block) try nested.append(self.arena, rhs.kind.block.span);
+                },
+                else => {},
+            }
+        }
+        switch (@typeInfo(T)) {
+            .pointer => |pointer| switch (pointer.size) {
+                .one => try self.scanUses(value.*, name, uses, receivers, nested),
+                .slice => if (pointer.child != u8) {
+                    for (value) |child| try self.scanUses(child, name, uses, receivers, nested);
+                },
+                else => {},
+            },
+            .optional => if (value) |child| try self.scanUses(child, name, uses, receivers, nested),
+            .@"struct" => |structure| inline for (structure.field_names) |field| {
+                try self.scanUses(@field(value, field), name, uses, receivers, nested);
+            },
+            .@"union" => |info| if (info.tag_type != null) {
+                switch (value) {
+                    inline else => |child| try self.scanUses(child, name, uses, receivers, nested),
+                }
+            },
+            else => {},
+        }
+    }
+
+    fn wordCount(text: []const u8, word: []const u8) usize {
+        const isWord = struct {
+            fn f(c: u8) bool {
+                return std.ascii.isAlphanumeric(c) or c == '_';
+            }
+        }.f;
+        var count: usize = 0;
+        var at: usize = 0;
+        while (std.mem.indexOf(u8, text[at..], word)) |rel| {
+            const start = at + rel;
+            const before_ok = start == 0 or !isWord(text[start - 1]);
+            const after_ok = start + word.len >= text.len or !isWord(text[start + word.len]);
+            if (before_ok and after_ok) count += 1;
+            at = start + 1;
+        }
+        return count;
+    }
+
+    fn parameterHeaderSpan(self: *Findings, block: Span, param: Span) ?Span {
+        const before = self.source.text[block.start..param.start];
+        const open_rel = std.mem.lastIndexOfScalar(u8, before, '|') orelse return null;
+        const open = block.start + @as(u32, @intCast(open_rel));
+        const after = self.source.text[param.end..block.end];
+        const close_rel = std.mem.indexOfScalar(u8, after, '|') orelse return null;
+        const close = param.end + @as(u32, @intCast(close_rel)) + 1;
+        if (close < self.source.text.len and self.source.text[close] == ' ') {
+            return .{ .start = open, .end = close + 1 };
+        }
+        var start = open;
+        while (start > block.start and (self.source.text[start - 1] == ' ' or self.source.text[start - 1] == '\t')) start -= 1;
+        return .{ .start = start, .end = close };
+    }
+
+    fn itemShorthand(self: *Findings, block: *const ast.Block, name: []const u8, param_span: Span, stage: bool) !void {
+        if (name.len == 0 or std.mem.eql(u8, name, "_")) return;
+        const text = self.source.slice(block.span);
+        if (wordCount(text, name) < 2) return;
+        var uses: std.ArrayList(*const ast.Expr) = .empty;
+        var receiver_ptrs: std.ArrayList(*const ast.Expr) = .empty;
+        var nested: std.ArrayList(Span) = .empty;
+        try self.scanUses(block.stmts, name, &uses, &receiver_ptrs, &nested);
+        if (uses.items.len + 1 != wordCount(text, name)) return;
+        for (uses.items) |used| {
+            for (nested.items) |outer| {
+                if (used.span.start >= outer.start and used.span.end <= outer.end) return;
+            }
+        }
+        var receivers: std.AutoHashMapUnmanaged(*const ast.Expr, void) = .empty;
+        for (receiver_ptrs.items) |ptr| try receivers.put(self.arena, ptr, {});
+        var any_receiver = false;
+        for (uses.items) |used| if (receivers.contains(used)) {
+            any_receiver = true;
+            break;
+        };
+        if (!any_receiver) return;
+        const header = self.parameterHeaderSpan(block.span, param_span) orelse return;
+        const TextEdit = struct { span: Span, replacement: []const u8 };
+        var edits: std.ArrayList(TextEdit) = .empty;
+        try edits.append(self.arena, .{ .span = header, .replacement = "" });
+        for (uses.items) |used| {
+            try edits.append(self.arena, .{ .span = used.span, .replacement = if (receivers.contains(used)) "" else "." });
+        }
+        std.mem.sort(TextEdit, edits.items, {}, struct {
+            fn less(_: void, a: TextEdit, b: TextEdit) bool {
+                return a.span.start > b.span.start;
+            }
+        }.less);
+        var replacement_bytes: std.ArrayList(u8) = .empty;
+        try replacement_bytes.appendSlice(self.arena, text);
+        for (edits.items) |edit| {
+            const start = edit.span.start - block.span.start;
+            const end = edit.span.end - block.span.start;
+            try replacement_bytes.replaceRange(self.arena, start, end - start, edit.replacement);
+        }
+        const replacement = replacement_bytes.items;
+        var help_replacement = replacement;
+        if (stage and block.stmts.len == 1 and block.stmts[0].kind == .expr) {
+            const expr_span = block.stmts[0].kind.expr.span;
+            var expr_bytes: std.ArrayList(u8) = .empty;
+            try expr_bytes.appendSlice(self.arena, self.source.slice(expr_span));
+            for (edits.items) |edit| {
+                if (edit.span.start < expr_span.start or edit.span.end > expr_span.end) continue;
+                try expr_bytes.replaceRange(self.arena, edit.span.start - expr_span.start, edit.span.end - edit.span.start, edit.replacement);
+            }
+            help_replacement = expr_bytes.items;
+        }
+        try self.diagnostics.append(self.arena, .{
+            .severity = .warn,
+            .code = "lint.prefer-item-shorthand",
+            .message = try std.fmt.allocPrint(self.arena, "`{s}` is only read through its fields; leave the parameter implicit and write `.`", .{name}),
+            .label = "this parameter can be the item `.`",
+            .span = param_span,
+            .fix_edit = .{ .span = block.span, .replacement = replacement },
+            .primary_marker = '-',
+        });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "rewrite this callback with an implicit item -> {s}", .{help_replacement});
     }
 
     fn identicalScalarArms(self: *Findings, arms: []const ast.ScalarMatchArm) !void {
@@ -867,3 +1027,9 @@ pub const Findings = struct {
         try self.add("lint.prefer-record-constructor", "schema record can use its named constructor", "construct the declared schema", value.span, edit);
     }
 };
+
+fn unparenLocal(expr: *const ast.Expr) *const ast.Expr {
+    var current = expr;
+    while (current.kind == .paren) current = current.kind.paren;
+    return current;
+}
