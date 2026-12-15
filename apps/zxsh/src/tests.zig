@@ -4441,6 +4441,23 @@ test "inferred addition mixes List and NonEmpty operands" {
     try testing.expectEqualStrings("", ran.stderr);
 }
 
+test "maps of NonEmpty values can be read and pushed" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let a: Map[NonEmpty[Int]] = {x: [1]}
+        \\print ${a["x"].len()}
+        \\let b = a.push("x", 2)
+        \\print ${b["x"].len()}
+        \\let c = a.push("y", 5)
+        \\print ${c["y"].len()}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("1\n2\n1\n", ran.stdout);
+    try testing.expectEqualStrings("", ran.stderr);
+}
+
 test "record spreads preserve runtime fields outside the operand type" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -13492,10 +13509,8 @@ test "inferred applications Rust accepts but zxsh does not model are refused" {
         "error A = One()\npure pick(n: Int) { return Err(A.One()) when n == 1; return Ok(3) when n == 2; 7 }\nprint \"x\"\n",
         // A live stream supplying the source of an inferred reduce-by.
         "stream items(a: Int, b: Int) { yield a; yield b }\npure total(values) { values |> reduce-by(sum: true) { |value| {key: \"all\", value: value} } }\nlet t = total(items(1, 2))\n",
-        // Maps of NonEmpty values cannot be read or updated through verified IR.
+        // A NonEmpty map value cannot be replaced through verified IR.
         "let a: Map[NonEmpty[Int]] = {x: [1]}\nlet b = a.set(\"y\", [5])\nprint ${b.len()}\n",
-        "let a: Map[NonEmpty[Int]] = {x: [1]}\nlet b = a.push(\"x\", 2)\nprint ${b.len()}\n",
-        "let a: Map[NonEmpty[Int]] = {x: [1]}\nprint ${a[\"x\"].len()}\n",
     }) |source| try expectRefusedSource(arena, source);
 }
 

@@ -13873,8 +13873,6 @@ const Checker = struct {
                 if (collection == .map) {
                     const key = try self.pathLiteralAs(x.index, try self.checkExpr(x.index), collection.map.key);
                     if (!self.mapKeyFits(collection.map.key, key)) try self.mismatch(x.index.span, collection.map.key, key);
-                    // The verifier cannot establish a NonEmpty value from a map read.
-                    if (self.facts.table.desc(collection.map.value) == .nonempty) return self.unsupportedTypeExpr(e, "indexing a map of NonEmpty values");
                     return collection.map.value;
                 }
                 if (target != .poison and self.facts.table.view().isOptional(target)) {
@@ -17010,9 +17008,7 @@ const Checker = struct {
             }
             const push = std.mem.eql(u8, m.name, "push");
             if (m.args.len == 2 and (push or std.mem.eql(u8, m.name, "set"))) {
-                // Rust cannot encode a NonEmpty map update, and the verifier
-                // cannot establish a NonEmpty value from one.
-                if (self.facts.table.desc(map.value) == .nonempty) return self.unsupportedTypeExpr(e, "updating a map of NonEmpty values");
+                if (!push and self.facts.table.desc(map.value) == .nonempty) return self.unsupportedTypeExpr(e, "updating a map of NonEmpty values");
                 try self.checkConvertedArgument(m.args[0], map.key, .expression);
                 if (push and !self.isList(map.value)) {
                     _ = try self.checkExpr(m.args[1]);
