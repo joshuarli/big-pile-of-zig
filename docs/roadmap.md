@@ -2,6 +2,9 @@
 
 ## Status
 
+**Winding down.** No new work starts; the handoff below replaces this
+block when the pause lands.
+
 **Linux native ratchet recorded.** The qualifying Linux x86-64 musl run at
 `e8e7036b` against XSH `065c8f9889fd66af89a88f73cb46bd0fcc00a312`
 scored 9,521 passed as recorded, 206 skipped as recorded, 7,433 unsupported,
