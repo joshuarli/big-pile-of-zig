@@ -44,6 +44,7 @@ pub const Prepared = union(enum) {
     rejected: struct {
         source: Source,
         diagnostics: []const diag.Diagnostic,
+        analysis: ?Analysis = null,
 
         pub fn hasUnsupported(self: @This()) bool {
             return self.unsupportedReason() != null;
@@ -232,12 +233,12 @@ fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, purpos
         .run, .tests => .run,
         .check => .check,
     });
-    if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
+    if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered(), .analysis = .{ .entry = modules[0].program, .facts = facts } } };
     if (purpose != .check and purpose != .lint_dead_code and facts.reveals.count() != 0) {
         const reveal = facts.reveals.values()[0];
         const message = "`reveal_type` is available only through `xsht check`";
         try diags.add(.{ .code = "check.reveal-type", .message = message, .span = reveal.call_span, .label = message });
-        return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
+        return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered(), .analysis = .{ .entry = modules[0].program, .facts = facts } } };
     }
     if (purpose == .module) {
         for (modules) |module| for (module.program.stmts) |stmt| {
@@ -249,12 +250,12 @@ fn prepareLoadedAnalyzed(arena: std.mem.Allocator, loaded: loader.Loaded, purpos
             const bound = facts.bindings.get(stmt) orelse null;
             if (bound == null or bound.? != .callable) try unsupportedInitializer(&diags, stmt.kind.let.value);
         };
-        if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
+        if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered(), .analysis = .{ .entry = modules[0].program, .facts = facts } } };
     }
     if (purpose == .module) facts.main = null;
     const lowered = lower.lower(arena, source, modules, loaded.order, &facts, &diags, purpose == .module) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
-        error.Reported => return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } },
+        error.Reported => return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered(), .analysis = .{ .entry = modules[0].program, .facts = facts } } },
     };
     switch (try verify.verify(arena, lowered)) {
         .ok => {},

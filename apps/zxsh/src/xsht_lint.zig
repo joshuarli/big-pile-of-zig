@@ -93,6 +93,27 @@ pub const Findings = struct {
         try self.diagnostics.append(self.arena, .{ .severity = .warn, .code = code, .message = message, .label = label, .span = at, .fix_edit = edit, .primary_marker = '-' });
     }
 
+    fn splicedVector(self: *Findings, command: ast.Command) !void {
+        if (command.kind != .run) return;
+        for (command.words) |word| {
+            if (!word.splice or word.parts.len != 1 or word.parts[0] != .value) continue;
+            const expr = word.parts[0].value;
+            const ty = self.analysis.facts.types[expr.id];
+            if (ty == .poison) continue;
+            if (self.analysis.facts.table.view().desc(ty) == .list) {
+                try self.diagnostics.append(self.arena, .{
+                    .severity = .note,
+                    .code = "lint.prefer-non-empty-argv",
+                    .message = "this command vector may be empty, which fails only when it runs",
+                    .label = "this is a `List[Str]`; a `NonEmpty[Str]` always names a program",
+                    .span = word.span,
+                    .note = "declare the vector `NonEmpty[Str]` where it is built, or validate it with `.require(NonEmpty[Str])?`",
+                    .primary_marker = '-',
+                });
+            }
+        }
+    }
+
     fn visit(self: *Findings, value: anytype) error{ OutOfMemory, WriteFailed }!void {
         const T = @TypeOf(value);
         const previous_function = self.function;
@@ -107,6 +128,13 @@ pub const Findings = struct {
             switch (value.kind) {
                 .call => |call| {
                     if (!self.prefer_conversion and self.analysis.facts.builtins[value.id] == .path_construct) try self.pathConstructor(value.span, call.args[0]);
+                },
+                .run_capture => |run| if (!self.prefer_conversion) {
+                    try self.splicedVector(run.command);
+                    for (run.tail) |command| try self.splicedVector(command);
+                },
+                .spawn => |spawn| if (!self.prefer_conversion and spawn == .run) {
+                    for (spawn.run) |segment| try self.splicedVector(segment.command);
                 },
                 .@"try" => |inner| if (self.prefer_conversion) try self.propagatedConversion(value, inner),
                 .method => |method| if (!self.prefer_conversion) {
@@ -554,6 +582,7 @@ pub const Findings = struct {
 
     fn statement(self: *Findings, stmt: *const ast.Stmt) !void {
         switch (stmt.kind) {
+            .command => |command| if (!self.prefer_conversion) try self.splicedVector(command),
             .@"if" => |branch| {
                 if (branch.otherwise != null or branch.comprehension_filter != null or branch.cond.kind != .boolean or !branch.cond.kind.boolean) return;
                 if (!std.mem.startsWith(u8, self.source.slice(stmt.span), "if ") or stmt.span.start >= branch.then.span.start) return;

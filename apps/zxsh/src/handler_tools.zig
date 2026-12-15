@@ -90,6 +90,14 @@ pub fn runWithDiagnostics(arena: std.mem.Allocator, io: std.Io, env: *const std.
         .rejected => |r| legacy: {
             if (unportedMigrationOnly(r.diagnostics)) return .{ .unsupported = "lint fixes for removed `type` enum declarations and `record.require` calls are not supported by zxsh yet" };
             if (!migrationOnly(r.diagnostics)) {
+                if (r.analysis) |*rejected_analysis| {
+                    const warning_only = for (r.diagnostics) |finding| {
+                        if (finding.severity == .err) break false;
+                    } else true;
+                    if (warning_only) {
+                        return lintChecked(arena, io, env, err, path, original, r.source, rejected_analysis, &discovery, printed);
+                    }
+                }
                 var checker_edits: std.ArrayList(diag.SourceEdit) = .empty;
                 for (r.diagnostics) |finding| {
                     const edit = finding.fix_edit orelse break;
@@ -113,7 +121,7 @@ pub fn runWithDiagnostics(arena: std.mem.Allocator, io: std.Io, env: *const std.
                         return .{ .unsupported = "lint fixes for removed FsRoot module calls are not supported by zxsh yet" };
                     }
                     const help = finding.help orelse continue;
-                    if (!std.mem.eql(u8, finding.code, "check.compatibility-vocabulary") and std.mem.indexOf(u8, help, " -> ") != null)
+                    if (std.mem.eql(u8, finding.code, "check.compatibility-vocabulary") and std.mem.indexOf(u8, help, " -> ") != null and finding.migration_edit == null)
                         return .{ .unsupported = "lint fixes beyond guard error-handler headers are not supported by zxsh yet" };
                 }
                 try renderNew(arena, err, r.source, r.diagnostics, printed);
@@ -176,7 +184,10 @@ fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
         error.DiscoveryFailed => return .{ .status = .rejected },
         else => return failure,
     };
-    const findings = try discovery.filterLintFindings(source, try xsht_lint.Findings.collect(arena, source, analysis, infer_returns));
+    const findings = try discovery.filterLintFindings(source, try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{
+        try xsht_lint.Findings.collect(arena, source, analysis, infer_returns),
+        try xsht_lint.Findings.collectReachability(arena, source, analysis),
+    }));
     var edits: std.ArrayList(diag.SourceEdit) = .empty;
     for (findings) |finding| {
         const edit = finding.fix_edit orelse continue;
