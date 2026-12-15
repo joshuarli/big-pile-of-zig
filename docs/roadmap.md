@@ -2,213 +2,31 @@
 
 ## Status
 
-**Winding down.** No new work starts; the handoff below replaces this
-block when the pause lands.
+paused 2026-12-15
 
-**Linux native ratchet recorded.** The qualifying Linux x86-64 musl run at
-`e8e7036b` against XSH `065c8f9889fd66af89a88f73cb46bd0fcc00a312`
-scored 9,521 passed as recorded, 206 skipped as recorded, 7,433 unsupported,
-and five needing environment across 17,166 tests in 1,170 files, with no
-differences, rejections, missing or extra tests, or spurious passes. The
-runner wrote 9,727 IDs to the [Linux passing ratchet](../apps/zxsh/compat/progress/linux-x86-64-musl/065c8f9889fd66af89a88f73cb46bd0fcc00a312/passing.txt).
+`main` at `e3c23fc0` plus the freeze commit; full `tests/xsh` corpus
+3126 passed / 988 failed / 152 skipped at `d71df41f`, zxsh unit suite
+green. Linux ratchet and inventory records stay under
+`apps/zxsh/compat/inventory/`; the superseded status narrative is in
+git history.
 
-One other case, `core/tests/test-nc.xsh::test_nc_unix_datagram_listener_answers_a_client`,
-passed live but was excluded from the ratchet. On this pin, only the exact
-empty-reply assertion is scored as the upstream race [xsh#251](https://github.com/laputa-systems/xsh/issues/251),
-not as a pass. Under AppArmor's `docker-default` profile, the client read
-can return `EACCES` if the listener closes first. The
-[ordered repro](../scripts/zxsh-nc-race.py) demonstrates both orderings on
-ZXSH and pinned Rust XSH.
+Parked lanes (pushed to origin, worktrees removed):
+- `lane/base-decoders` @ `34c9a667` — string base decoding; unmerged,
+  rebase onto `main` and re-verify before merging.
+- `lane/builtin-registration-metadata` @ `7230eaf1` — worker host-call
+  admission refactor; unmerged, same retry condition.
+- `recovery/devin-925c6b1f-z5core` @ `4832b0da` — recovered timeout-lane
+  fragments; salvage only, do not merge wholesale.
+- `lane/zxsh-type-corpus` @ `ac65cbbb` — WIP type-corpus harness experiment;
+  retry only if the harness is wanted again.
 
-**Linux x86-64 retarget.** `main` moves ZXSH
-to XSH `065c8f9889fd66af89a88f73cb46bd0fcc00a312`. The foundation pin and
-historical Darwin inventory and ratchets are unchanged. Linux qualification
-starts with a separate native reference record; do not count passes from
-the previous pin against this target. Rust `xsh`, `xsht` and `xsh-test-helper` built at the
-exact pin with `nightly-2026-11-09` in the fleet Alpine 3.24.2/musl 1.2.6
-builder. All three passed the fleet static ELF verifier; the native Rust
-`test-echo.xsh` smoke passed 10/10. ZXSH's `x86_64-linux-musl` verification
-build passed static ELF verification for both executables; app tests passed
-551/551, and the root check and lint passed. Two exact-pin Rust contract
-replays each reproduced 154 of 156 foundation observations. BPOZ-316 tracks
-the intentional TOML calendar-value change; BPOZ-317 tracks the sparse-copy
-filesystem requirement. See the [target-scoped classifications](../apps/zxsh/compat/inventory/linux-x86-64-musl/065c8f9889fd66af89a88f73cb46bd0fcc00a312/contract-deltas.md).
-The foundation observations are unchanged. The complete Rust native run
-recorded 17,166 of 17,166 outcomes: 16,814 passed, 342 skipped, and 10 failed,
-with no timeouts or cancellations. See the [Linux reference receipt](../apps/zxsh/compat/inventory/linux-x86-64-musl/065c8f9889fd66af89a88f73cb46bd0fcc00a312/reference.json).
-The run used `xsht test --jobs 6 --events-jsonl` from the exact XSH worktree,
-with a writable ext4 `TMPDIR` under BPOZ's `.work`, Python 3.15.1, OpenSSL
-3.5.10, and the helper beside `xsh` (SHA-256
-`05bb40e6efe362a76ad57962bec369a1704b6c2e551e5780bc4e17274bd88740`).
-BPOZ-328 tracks the ten recorded failures; none was recast as a pass.
-Platform-scoped tooling is on `main` (`ec663d91`). BPOZ-318 is fixed
-in `925a253c`; both staged discovery witnesses now match. `1b94a1dd` matches
-the retargeted prefix-`not` diagnostic and preserves the removed widening
-snippet as a local witness. Paired selection matched 5,244 of 5,349 cases
-(104 differ, 1 invalid). The sweep of 2,074 files and 388 separate core
-checks reported 59 divergences and no invalid cases. Adding the target's
-`unix.fd_info(fd)?.kind` made 16 core checks match (197 of 388 total)
-in a follow-up sweep, leaving 43 divergences and no new ones. BPOZ-319 and
-BPOZ-320–327 tracked those differences. At that point, neither gate was clean
-and the Linux passing ratchet and Z5 integration were not yet qualified.
-The status redirection and explicit completion-effect diagnostics now match
-in three Linux musl selection cases. At `8c93455c`, the qualified full
-selection matched 5,249 of 5,349 cases (99 differ, 1 invalid) and the full
-sweep confirmed the 43 divergences. Runtime timeout propagation and captured
-status result typing remain open.
-At `cc262cc5`, the qualified Linux selection matched 5,250 of 5,349
-cases (98 differ, 0 invalid, 1 need environment). The sweep reported 42
-divergences and no invalid cases: grouped structured pipelines made the
-`core/lib/sort_bulk.xsh` check match. At `0c866a18`, all 14 previously
-divergent `predicate-compare` and `map-get-null` witnesses produced the exact
-reference diagnostics in focused native Linux musl comparisons. The qualified
-sweep at that revision also matched `29-condition-propagation-rejected`,
-leaving 27 divergences, no invalid cases and six unmeasured
-(receipt `20261214T102813Z-sweep-107438`).
-At `7cdf40ad`, an exploratory paired Linux musl run matched 5,253 of 5,349
-selection cases (95 differ, 0 invalid, 1 needs environment) and reported
-11 sweep divergences, no invalid cases, and six unmeasured. Local bindings
-are now diagnosed at standard-module reads, while declarations such as
-`proc path()` are still rejected. The 16 affected sweep witnesses match.
-`89475a49` also implements `Bytes.find`; all ten native tests in
-`tests/xsh/absence-lookups.xsh` pass on each implementation. At that revision,
-the qualifying paired run after the z5-tls merge matched 5,261 of 5,356
-selection cases (94 differ, 0 invalid, 1 needs environment; receipt
-`20261214T104449Z-selection-152911`). The sweep had 10 divergences, no
-invalid cases, and six unmeasured (receipt `20261214T104449Z-sweep-152906`).
-The Linux passing ratchet is not derived. The 5,261 paired selection matches
-are not native inventory IDs; the updater records native IDs that match
-their recorded Linux outcomes and refuses to update on native disagreement.
-The native runner now removes sealed fixtures beyond `PATH_MAX` without
-following symlinks. The two Linux deep-tree `rm` tests report
-**Needs environment** when both runners fail fixture creation with
-`ENAMETOOLONG` before removal. A descriptor-relative `mkdirat` probe with
-200-byte components failed at level 41 on both the workspace filesystem and
-`/dev/shm` on this VM. These are not passing ratchet entries. Linux privilege
-queries, CPU feature reporting, and aligned direct descriptor transfers are
-on main. A checked stderr flush reports a closed descriptor when output is
-pending. Regex search reuse removes the 10,000-factor multiplier timeout.
-On Linux, ZXSH runs scripts on a separate stack when the inherited main
-stack is too small, without changing the limit visible to the script.
-All 14 GNU dd tests matched their recorded Linux outcomes, including the
-256 KiB bytes-log case (exploratory receipt `20261214T130229Z-native-764729`).
-At `772e0494`, native module
-metadata passed all four `modinfo` tests, and resolving a procfs pipe
-descriptor now matches the reference mountpoint behavior (receipt
-`20261214T123340Z-native-649645`).
-Root `test-unit` passed on Linux x86-64 musl at `edcece03` after provisioning
-the locked Rustls Python peer (599/599 build steps). Four ML-DSA interop
-tests reported labelled skips with the host OpenSSL and ran successfully
-in the focused suite with fixture OpenSSL 3.5.10.
-The Darwin-only kernel rejection witness reports **Needs environment** on
-Linux, not a pass or an invalid case: it assumes those calls are unsupported,
-but Linux can execute them. Its Darwin coverage is unchanged; Linux coverage
-needs a separately qualified fixture.
-**Needs environment:** Rust native tests reported that this VM's container
-cannot create the required private mount, IPC, PID or network namespaces.
-Those skips do not qualify the corresponding fixtures. Three remaining
-`mountpoint` comparisons reach the fixture's util-linux 2.42.4
-`mountpoint --show` path, where `statmount` returns `ENOSYS`. The native
-runner labels those comparisons only when the installed utility reports that
-`--show` is unavailable and both XSH and ZXSH encounter the matching
-assertion failure. Qualify them on a host with that facility.
+Next slice: `lint2-expressions` non-fmt tests (core-assert complex
+conditions, identical match-arms fix, legacy test-proc migration,
+redundant discard, value pipeline), then formatter parity. Deferred
+lanes unchanged: dynamic module contracts, match subject typing,
+`xsht api` port, formatter parity, inferred unification, trace events.
+Resume by reading this block, then "Working the campaign" below.
 
-**Before the retarget (2026-12-13).** `campaign/z5-small` merged on `main` at `04927cca`. Its lane checks passed on `ff8f89fa`: selection 5,349/5,349, sweep 0 divergent, full native run 0 differ and 0 rejected with 71 new (ratchet 8,134 ids, 857 check-clean files, 1,413 gaps in `8930a753`). No single batch gate run on `main` was clean: four runs each failed on one load-dependent case that also fails the pre-merge binary. Two are fixed: `baffb583` (`bpoz192-stream-hook`; the pinned Rust reference relays TERM after an overrun hook) and `19734d8e` (`bpoz192-stream-idle`; an empty ready marker), each with 0 failures in at least 200 loaded runs. BPOZ-314 (`test-uu-tee` warn-nopipe) is open. Use a `-Dzxsh-native-tests=true` build for any manual parity run.
-
-**Owner direction, 2026-12-13 PT: Linux x86-64 first.** Finish and promote
-ZXSH for native Linux x86-64 musl without waiting for any Mac. The Linux agent
-owns the full Linux-applicable surface, through Z7: scripts, stdlib and core
-commands, `zxsht` tooling, feature-enabled interactive shell, packaging and
-Linux product witnesses. Close and publish the Linux x86-64 result when its own
-gates pass, subject to existing release and production approval boundaries.
-Do not claim completion from a glibc development smoke, cross-build,
-emulator, or fixture that did not run. Once Linux x86-64 is complete, hand
-the qualified source and evidence to a Mac-led follow-up for independent
-native macOS arm64 and Linux arm64 qualification. A supported native ARM64
-Linux VM is valid only for the capabilities it actually exercises. Neither
-ARM64 target blocks Linux x86-64 or inherits its pass.
-
-### Resume on Linux x86-64
-
-1. Start at current BPOZ `main` in a clean Linux workspace. Fetch
-   `laputa-systems/xsh` master and set `XSH_REPO` to the absolute checkout
-   path. Before choosing a new target, run `python3 -I scripts/zxsh-drift.py`
-   against exact oracle builds and implement the reported language, API and
-   tooling drift in small batches. Record the chosen SHA as the new `target`
-   in `apps/zxsh/compat/pins.json` only in the controlled retarget slice;
-   do not rebuild the superseded `2c92eebef` oracle, change the foundation
-   pin, or reset the campaign whenever upstream moves. At the
-   Linux setup check, BPOZ was `32b36b47` and XSH tip was
-   `060d0d727afd3ec08420ab06700bde14c3f9a5a4`; fetch again before retargeting.
-2. Use the repository's checksum-verified Zig 0.17.1 and a writable cache.
-   This clean Linux sequence built both binaries and passed a native test
-   locally. The resulting default debug binaries linked glibc; this is
-   setup evidence, not the musl acceptance run.
-
-   ```sh
-   export ZIG_GLOBAL_CACHE_DIR="$PWD/.work/global-cache"
-   ./zig version
-   ./zig build zxsh-build -Dzxsh-native-tests=true --prefix .work/tmp/zxsh-build
-   .work/tmp/zxsh-build/bin/zxsht test apps/zxsh/parity/cases/target-typed-error-payload.xsh
-   ```
-
-   From the same build, `zxsht test --jobs 1 --timeout 10s "$XSH_REPO/core/tests/test-echo.xsh"`
-   passed 10/10 on the fetched tip's unchanged scripts. This isn't a paired
-   Rust parity run.
-3. In owned Alpine/musl, build `xsh` and `xsht` from the exact target
-   with its pinned `nightly-2026-11-09`: `cargo fetch --locked --target x86_64-unknown-linux-musl`,
-   then `cargo build --offline --locked --profile verification --target x86_64-unknown-linux-musl -p xsh --bin xsh -p xsht --bin xsht`.
-   At the setup check no owned release existed at the fetched tip
-   (`439ecf3d` was older); the locked fetch succeeded without credentials
-   and the offline build started, but no exact Rust binary or paired
-   parity run was verified. Use an exact owned release only if one now exists.
-4. Make the inventory, native runner and progress gates explicitly target
-   aware as the first implementation slice: `scripts/zxsh-inventory.py`
-   currently requires `--macos-events` for the recorded outcomes, and the
-   native/progress runners consume them. Record whole-suite native Rust
-   events on Linux x86-64 musl at the exact retargeted revision
-   (`xsht test --events-jsonl`), run
-   `XSH_ORACLE_REVISION=<tip> scripts/xsh-oracle.sh check`, and derive the
-   Linux outcome inventory and ratchet from those inputs. Keep baseline
-   output and provenance target-scoped; do not overwrite a Darwin receipt,
-   assert that a different pin passed, or compare against its outcomes.
-   Add a negative control rejecting the wrong platform, ABI or revision
-   before updating a ratchet. Keep historical files and receipts readable.
-5. Run the paired selection, sweep, full Linux native inventory, milestone
-   witnesses, app tests, and check/lint at that exact pin using owned musl
-   artifacts. Preserve no-loss ratchets, label real platform skips and keep
-   required fixtures out of the pass count until exercised. Take required
-   mount, namespace or device cases to an authorized Linux environment
-   that supports them; an ordinary Cloud runner or a Mac is not a substitute.
-   Record exact Rust and Zig revisions, target/libc, fixtures, gate counts
-   and artifacts. File new differences instead of loosening the gate.
-6. Resolve BPOZ-314 if it breaks integration. After a clean applicable gate,
-   review BPOZ-185, 186, 236 and 237 for closure and record remaining scope
-   on BPOZ-191 and 272 (BPOZ-188 was never started). Reconcile the parked Z5
-   lanes in the order `z5-types`, `z5-check`, `z5-xsht`, `z5-tls`: merge
-   main into the lane (no rebase), finish its tickets, run the lane checks,
-   then integrate. Carry the same Linux gate through Z6–Z7 before handing
-   off ARM64. Keep BPOZ-11 approval, macOS-only blockers and unrelated
-   ownership work separate. For a load flake, the historical reproduction
-   drove the same parity case 40 times beside 30 CPU load loops; use owned
-   isolated capacity rather than a shared Cloud runner.
-
-**Local state deleted 2026-12-13:** `.work/`, `zig-out/` and every `.zig-cache/` were removed; no lane worktrees exist. Before the first gate, rebuild in this order: `./zig version` (extracts the pinned compiler into `.work/toolchain/`), `./zig build zxsh-build -Dzxsh-native-tests=true --prefix .work/tmp/zxsh-build`, then `python3 -I scripts/zxsh-parity.py --candidate .work/tmp/zxsh-build/bin/zxsh`, whose first run builds Rust XSH at the `apps/zxsh/compat/pins.json` target into `.work/tmp/xsh-oracle/` from `~/repos/laputa-systems/xsh`. The prebuilt `2c92eebef` reference outside the clone was deleted; do not rebuild it. Old scratch (probes, gate and lane logs, review notes, parity receipts) is on `archive/zxsh-dec13-scratch`, paths mirroring `.work/`; restore with `git fetch origin archive/zxsh-dec13-scratch && mkdir -p .work/archive && git archive FETCH_HEAD | tar -x -C .work/archive`.
-
-**Suspended-session recovery and parked branches** (2026-12-15). `main` is `30db4722`; big-pile-of-zig PRs #30–34 are merged and no BPOZ PR is open. Every `campaign/z5-*` branch on origin is 0 ahead of `main`, so the earlier `z5-check`, `z5-xsht` and `z5-tls` parked-lane notes are obsolete. At target `065c8f98`, the Linux x86-64 musl ratchet has 9,727 passing IDs and a 1,170-row frontier; Z5 remains 895 files and 14,362 IDs. Run ratchets through `scripts/zxsh-parity-gate.sh` in the pinned fixture container from `docs/commands.md`; host runs show spurious lost IDs.
-
-- Ada's coordinator session (`devin-2358a3d1fa20439daa8eb6ab06925402`) has no attached PRs. Its Changes view was not recoverable after the browser session ended, so treat it as coordination context unless that view later shows otherwise.
-- The argv/socket lane (`devin-2f3625137f89446594dc30d5e198dbb5`) pushed before suspension. Its recovered editor diffs are merged or superseded by `main` (`96198180`, `5ceba3c1`, `0e3ad699`, `2669c001`, `e9f7f700`, `50fa4314`, `8a83d75d`, `b6159d96`, `30db4722` and the earlier batch commits); nothing is stranded there.
-- The campaign lane (`devin-e946bbcfe82a42199f1ae957c4b45bb4`) also pushed before suspension. Its final recovered source state matches `main` except for later `selection.tsv` movement; nothing is stranded there.
-- The timeout lane (`devin-925c6b1f27ca4ca5bbc079165c0bbccd`) merged PR #34, then suspended with uncommitted Z5-core work. That work is preserved byte-for-byte on `recovery/devin-925c6b1f-z5core` (`4832b0da`, based on `8a61ecf0`): 64 `apps/zxsh/parity/cases/z5core/*.xsh` cases, orphan Linux helper fragments `host_block.zig` and `host_namespaces.zig`, verifier path-operand fixes, structural-record and host-shape edits, fixture-staging edits, and incomplete bytes/float/fs-mode fragments. It is recovery evidence, not a clean integration branch: its final commit includes merge artifacts, it does not rebase onto current `main`, and it has not compiled or passed a gate. Mine the cases and small fixes into the Z5 tickets that own them; oracle-verify every case at the pin and add the missing eval/lower/check integration rather than applying the branch wholesale.
-- In that recovery, Linux procfs process rows, `path.absolute`, typed codec schemas and TOML/codec source-preserving encoding are already on `main`. Still missing or incomplete are the path verifier operands, `ProcessEntry`/`EnvRawEntry` standard shapes, the `PermissionDenied` error facet, null-seeded and wider structural-record rules, `run` cpumax/environment/overlay verifier fragments, `.links.tsv` fixture staging, Linux block and namespace helper wiring, `Bytes.dump`, `Bytes.base32`, `Str.base64_decode`, float transcendental methods, fs mode-bit helpers and `parse_uint_positive`. The recovered parser-form cases are evidence inputs; the batch does not contain a parser implementation for them.
-- `campaign/misc-verify` (`1ceb791f`, 17 ahead / 533 behind) was diff-reviewed on 2026-12-15: the patch-identical commits are already on `main`, and the six non-identical patches are present or superseded (HTTP/3 trailing-frame model, QUIC loss-timer pinning, PascalCase renames, and consumer-export archive documentation). Delete the branch after owner confirmation.
-
-**Blocked:** BPOZ-311 on laputa-systems/xsh#175 (the macOS `/dev/fd` stat race that also fails Rust); rerun an affected cat-test frontier gap alone before treating it as a regression. Performance tickets (BPOZ-182, 194, 305, 310) stay deferred by the owner. BPOZ-11 needs owner sign-off. Rust defects found this batch: laputa-systems/xsh#171, #177, #178.
-
-**Ownership lane:** zig-build `spike/ownership` is at `4bd1806` (B-tree range-write summaries; `keys_40` accepted at 50,046 visits, `keys_1000` unproven at key 114). `spike/o7a-baseline` adds `f7cda2a` (ArrayList growth) and `25be8ec` (intern loads), which the lane reported verified but the coordinator has not yet rechecked, and `3faefcc`, unverified parametric whole-call summary work toward `keys_1000`. Next: rerun the air and score suites and the Lisa controls on `25be8ec`, fast-forward `spike/ownership`, then continue from `3faefcc`. The independent client stays parked on `spike/o7-independent-client` `91b09bd` for a later inventory version.
-
-**Older branches:** `archive/zxsh-dec03-*`, `campaign/dec03-*`, `campaign/dec3-*`, `campaign/bpoz-1*`, `campaign/resume-z2-*`, `campaign/z2-*`, `campaign/{binding-defects-target-variant,bpoz-operator-routing,bpoz-z2-followthrough,pure-error-return-domains,recoverable-typed-error-fields}`, `park/m1-max/*`, `devin/*`, `repomod/fix/{938a9ad7…,a854b0eb…}`, `bake/bake-{astra-med,terra-high}`, `docs/z4-linux-https-replay`, `draft/linux-cpumax-unqualified` and `fix/zxsh-{nested-xsht-test,result-match-block-completion}` preserve earlier prototypes and superseded lane tips. Compare against them before reimplementing a construct; delete each one once a review shows `main` supersedes it.
 
 ## Zig ownership consumer lane
 
