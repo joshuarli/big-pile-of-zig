@@ -6968,14 +6968,9 @@ const Checker = struct {
             if (actual_desc != .result and actual_desc != .typed_result) continue;
             const actual_failure = if (actual_desc == .result) try self.facts.table.errorValue(self.arena) else self.solver.resolve(actual_desc.typed_result.failure);
             if (first_failure == actual_failure) continue;
-            if (self.facts.table.desc(first_failure) == .error_family or self.facts.table.desc(actual_failure) == .error_family) {
-                // Rust joins nominal error families with each other and with
-                // ordinary errors (or rejects the completion shape); the
-                // combined failure type is not modelled.
-                try self.unsupported(if (candidate.explicit_return) candidate.span else func.body.span, "inferred mixed Result failure types");
-                self.ctx.inferred_type = .poison;
-                return;
-            }
+            const first_family = self.facts.table.desc(first_failure) == .error_family or self.facts.table.desc(first_failure) == .failure;
+            const actual_family = self.facts.table.desc(actual_failure) == .error_family or self.facts.table.desc(actual_failure) == .failure;
+            if (first_family and actual_family) continue;
             const item = if (first_desc == .result) first_desc.result else self.solver.resolve(first_desc.typed_result.item);
             const first_is_error = self.facts.table.desc(first_failure) == .failure;
             const actual_is_error = self.facts.table.desc(actual_failure) == .failure;
@@ -7147,7 +7142,20 @@ const Checker = struct {
             const owned = for (self.ctx.inferred_pure_error_items.items) |error_item| {
                 if (self.solver.resolve(error_item) == self.solver.resolve(item)) break true;
             } else false;
-            if (owned) {
+            const saw_ok = blk: {
+                if (self.ctx.inferred_returns.items.len == 0) break :blk false;
+                for (self.ctx.inferred_returns.items[0 .. self.ctx.inferred_returns.items.len - 1]) |prior| {
+                    const prior_desc = self.facts.table.desc(self.solver.resolve(prior.ty));
+                    const prior_item = switch (prior_desc) {
+                        .result => |r| r,
+                        .typed_result => |r| r.item,
+                        else => continue,
+                    };
+                    if (self.solver.resolve(prior_item) == self.solver.resolve(plain) and prior_item != .unit) break :blk true;
+                }
+                break :blk false;
+            };
+            if (owned and !saw_ok) {
                 const joined = try self.joinReturnTypes(item, plain, span);
                 if (joined == .poison) return .poison;
                 return if (wrapper == .result) self.facts.table.result(self.arena, joined) else self.facts.table.typedResult(self.arena, joined, wrapper.typed_result.failure);
@@ -7157,7 +7165,14 @@ const Checker = struct {
             const first_item = if (a == .result) a.result else a.typed_result.item;
             const second_item = if (b == .result) b.result else b.typed_result.item;
             const item = try self.joinReturnTypes(first_item, second_item, span);
-            const failure = if (a == .result) try self.facts.table.errorValue(self.arena) else a.typed_result.failure;
+            const first_failure = if (a == .result) try self.facts.table.errorValue(self.arena) else a.typed_result.failure;
+            const second_failure = if (b == .result) try self.facts.table.errorValue(self.arena) else b.typed_result.failure;
+            const failure = blk: {
+                if (first_failure == second_failure) break :blk first_failure;
+                const first_family = self.facts.table.desc(first_failure) == .error_family or self.facts.table.desc(first_failure) == .failure;
+                const second_family = self.facts.table.desc(second_failure) == .error_family or self.facts.table.desc(second_failure) == .failure;
+                break :blk if (first_family and second_family) try self.facts.table.errorValue(self.arena) else first_failure;
+            };
             return if (self.facts.table.desc(failure) == .failure)
                 self.facts.table.result(self.arena, item)
             else

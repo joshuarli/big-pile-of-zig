@@ -4499,6 +4499,26 @@ test "inferred multiplication and remainder accept numeric operand pairs" {
     try testing.expectEqualStrings("", ran.stderr);
 }
 
+test "inferred returns join nominal error families to Error" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error A = One()
+        \\error B = Two()
+        \\pure pick(n: Int) { return Err(A.One()) when n == 1; return Err(B.Two()) when n == 2; Ok(3) }
+        \\match pick(1) { Ok(v) => print $v
+        \\  Err(e) => print "err" }
+        \\match pick(2) { Ok(v) => print $v
+        \\  Err(e) => print "err" }
+        \\match pick(3) { Ok(v) => print $v
+        \\  Err(e) => print "err" }
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("err\nerr\n3\n", ran.stdout);
+    try testing.expectEqualStrings("", ran.stderr);
+}
+
 test "record spreads preserve runtime fields outside the operand type" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -13525,10 +13545,6 @@ test "inferred applications Rust accepts but zxsh does not model are refused" {
     for ([_][]const u8{
         // A guarded field whose type differs from the other branch.
         "pure sel(value) { if value != null { value.x } else { 0 } }\nlet v = {x: \"s\"}\nprint ${sel(v)}\n",
-        // Returns failing with different nominal families, or a nominal and an ordinary error.
-        "error A = One()\nerror B = Two()\npure pick(n: Int) { return Err(A.One()) when n == 1; return Err(B.Two()) when n == 2; 7 }\nprint \"x\"\n",
-        "error A = One()\npure pick(n: Int) { return Err(A.One()) when n == 1; Ok(3) }\nprint \"x\"\n",
-        "error A = One()\npure pick(n: Int) { return Err(A.One()) when n == 1; return Ok(3) when n == 2; 7 }\nprint \"x\"\n",
         // A live stream supplying the source of an inferred reduce-by.
         "stream items(a: Int, b: Int) { yield a; yield b }\npure total(values) { values |> reduce-by(sum: true) { |value| {key: \"all\", value: value} } }\nlet t = total(items(1, 2))\n",
         // A NonEmpty map value cannot be replaced through verified IR.
