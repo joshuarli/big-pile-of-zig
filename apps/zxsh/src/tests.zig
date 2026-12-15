@@ -4402,6 +4402,23 @@ test "inferred record spread copies the operand" {
     try testing.expectEqualStrings("", ran.stderr);
 }
 
+test "inferred record copy adds a field" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\pure add(x) { {...x, b: 2} }
+        \\print add({a: 1}).b
+        \\print (add({a: 1}) == {a: 1, b: 2})
+        \\pure read(x) { let y = {...x, b: 2}
+        \\ y.b }
+        \\print read({a: 1})
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("2\ntrue\n2\n", ran.stdout);
+    try testing.expectEqualStrings("", ran.stderr);
+}
+
 test "record spreads preserve runtime fields outside the operand type" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -13445,9 +13462,8 @@ test "inferred applications Rust accepts but zxsh does not model are refused" {
     defer state.deinit();
     const arena = state.allocator();
     for ([_][]const u8{
-        // A record copy that changes a field type or adds a field.
+        // A record copy that changes a field type.
         "pure reset(state) { {...state, at: \"s\"} }\nlet r = reset({at: 1, n: 2})\n",
-        "pure reset(state) { {...state, extra: 1} }\nlet r = reset({at: 1})\n",
         // Addition of a NonEmpty and a List.
         "pure f(a, b) { a + b }\nlet xs: NonEmpty[Int] = [1]\nprint ${f(xs, [2]).len()}\n",
         "pure f(a, b) { a + b }\nlet xs: NonEmpty[Int] = [1]\nlet l: List[Int] = [2]\nprint ${f(l, xs).len()}\n",

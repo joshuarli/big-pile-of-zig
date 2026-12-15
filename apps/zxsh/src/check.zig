@@ -683,6 +683,7 @@ const StoreRequirement = struct {
     span: Span,
     kind: enum { field, record_copy, record_argument, nullable_local, nullable_parameter, nullable_branch, unsigned_local },
     when_present: ?Type = null,
+    literal: u32 = 0,
 };
 
 const ArgumentSite = enum { expression, parameter, result_constructor, branch_value, grouped_block_tail, inferred_record_store, returned_record };
@@ -937,6 +938,7 @@ pub const Facts = struct {
     callback_calls: std.AutoHashMapUnmanaged(u32, void) = .empty,
     callback_parameter_arguments: std.AutoHashMapUnmanaged(u32, void) = .empty,
     callback_receivers: std.AutoHashMapUnmanaged(u32, Ref) = .empty,
+    copied_literal_locals: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     empty_map_calls: std.AutoHashMapUnmanaged(u32, void) = .empty,
     map_pipelines: std.AutoHashMapUnmanaged(u32, MapPipeline) = .empty,
     reduce_items: std.AutoHashMapUnmanaged(u32, u32) = .empty,
@@ -2021,6 +2023,46 @@ const Checker = struct {
                 stream.next = try self.solver.substitute(stream.next, variables, arguments);
                 try instance.stream_sources.put(self.arena, id, stream);
             };
+        }
+        for (info.callOperators()) |operator| {
+            if (operator != .store or operator.store.kind != .record_copy or operator.store.literal == 0) continue;
+            const base = instance.types.get(operator.store.literal) orelse continue;
+            const view = self.facts.table.view();
+            if (!view.isRecord(base)) continue;
+            const name = blk: {
+                for (info.callProjections()) |requirement| {
+                    if (requirement.selection == .field and requirement.selection.field.access == .read and
+                        self.solver.resolve(requirement.types.field_type) == self.solver.resolve(operator.store.destination)) break :blk requirement.selection.field.name;
+                }
+                break :blk null;
+            } orelse continue;
+            if (view.field(base, name) != null) continue;
+            const field_ty = try self.solver.substitute(operator.store.value, variables, arguments);
+            var fields: std.ArrayList(types.Field) = .empty;
+            defer fields.deinit(self.arena);
+            try fields.appendSlice(self.arena, view.desc(base).record);
+            try fields.append(self.arena, .{ .name = name, .ty = field_ty });
+            const extended = (try self.facts.table.record(self.arena, fields.items)) orelse continue;
+            const flows: u32 = blk: {
+                if (info.decl.body.stmts.len > 0) {
+                    const last = info.decl.body.stmts[info.decl.body.stmts.len - 1];
+                    if (last.kind == .expr) break :blk unparen(last.kind.expr).id;
+                }
+                break :blk 0;
+            };
+            if (operator.store.literal != flows and !self.facts.copied_literal_locals.contains(operator.store.literal)) continue;
+            try instance.types.put(self.arena, operator.store.literal, extended);
+            if (self.facts.copied_literal_locals.get(operator.store.literal)) |local| {
+                if (local < locals.len) locals[local] = extended;
+            }
+            const tail_literal: u32 = blk: {
+                if (info.decl.body.stmts.len > 0) {
+                    const last = info.decl.body.stmts[info.decl.body.stmts.len - 1];
+                    if (last.kind == .expr) break :blk unparen(last.kind.expr).id;
+                }
+                break :blk 0;
+            };
+            if (operator.store.literal == tail_literal) instance.ret = extended;
         }
         var values = self.facts.value_ifs.iterator();
         while (values.next()) |entry| {
@@ -8532,6 +8574,9 @@ const Checker = struct {
                 break :blk local;
             } else try self.declare(name, if (unproduced_pipeline_list and ty == .poison) .unit else ty, l.mutable, binding_span);
             try self.facts.bindings.put(self.arena, stmt, ref);
+            if (!l.mutable and ref == .local and unparen(l.value).kind == .record_spread) {
+                try self.facts.copied_literal_locals.put(self.arena, unparen(l.value).id, ref.local);
+            }
             const scope = &self.scopes.items[self.scopes.items.len - 1];
             const binding = &scope.items[scope.items.len - 1];
             binding.inferred_nullable_payload = inferred_nullable_payload;
@@ -13258,7 +13303,7 @@ const Checker = struct {
                     try self.err("check.type-mismatch", message, e.span, message);
                     return .poison;
                 }
-                const record = try self.recordSpreadType(entries, result_expected);
+                const record = try self.recordSpreadType(entries, result_expected, e.id);
                 if (!self.constant_initializer and self.facts.table.exceedsTypeSize(record)) {
                     try self.err("check.type-size", "type exceeds the supported size", e.span, "type exceeds the supported size");
                     return .poison;
@@ -15278,7 +15323,7 @@ const Checker = struct {
         return (try self.facts.table.record(self.arena, typed.items)).?;
     }
 
-    fn recordSpreadType(self: *Checker, entries: []const ast.RecordEntry, expected: ?Type) error{OutOfMemory}!Type {
+    fn recordSpreadType(self: *Checker, entries: []const ast.RecordEntry, expected: ?Type, literal_id: u32) error{OutOfMemory}!Type {
         if (expected) |ty| if (self.facts.table.desc(ty) == .map) {
             const map_entries = try self.arena.alloc(ast.MapEntry, entries.len);
             for (entries, map_entries) |entry, *target| target.* = switch (entry) {
@@ -15304,7 +15349,7 @@ const Checker = struct {
                 const literal = unparen(field.value);
                 if (literal.kind == .list and literal.kind.list.len == 0) try self.unifyTypes(destination, value, literal.span);
                 try self.facts.funcs[function].operator_requirements.append(self.arena, .{ .store = .{
-                    .destination = destination, .value = value, .span = field.span, .kind = .record_copy,
+                    .destination = destination, .value = value, .span = field.span, .kind = .record_copy, .literal = literal_id,
                 } });
             }
             return source;
@@ -26179,6 +26224,7 @@ const Checker = struct {
         var effect_targets: std.ArrayList(u32) = .empty;
         var closed_effects: EffectSet = .empty;
         var rejected_permission = false;
+        var widened_result = result;
         for (projections, 0..) |template, index| {
             var requirement = template;
             const skips_for_null = switch (requirement.selection) {
@@ -26428,21 +26474,54 @@ const Checker = struct {
                 try self.rejectSlicePathOperand(.int, call.span);
                 return .poison;
             }
-            if (requirement.selection == .field and requirement.selection.field.access == .read and receiver != .erased_record) record_copy: {
+            const adds_field = blk: {
+                if (requirement.selection != .field or requirement.selection.field.access != .read or receiver == .erased_record) break :blk false;
                 const view = self.facts.table.view();
                 const record = view.isRecord(receiver);
-                if (record and view.field(receiver, requirement.selection.field.name) != null) break :record_copy;
+                if (record and view.field(receiver, requirement.selection.field.name) != null) break :blk false;
                 for (info.callOperators()) |operator| {
-                    if (operator != .store or operator.store.kind != .record_copy or
-                        self.solver.resolve(operator.store.destination) != self.solver.resolve(requirement.types.field_type)) continue;
+                    if (operator != .store or operator.store.kind != .record_copy) continue;
+                    const same_destination = self.solver.resolve(operator.store.destination) == self.solver.resolve(requirement.types.field_type);
+                    const same_name = named: {
+                        for (info.callProjections()) |candidate| {
+                            if (candidate.selection == .field and candidate.selection.field.access == .read and
+                                self.solver.resolve(candidate.types.field_type) == self.solver.resolve(operator.store.destination) and
+                                std.mem.eql(u8, candidate.selection.field.name, requirement.selection.field.name)) break :named true;
+                        }
+                        break :named false;
+                    };
+                    if (!same_destination and !same_name) continue;
                     if (!record) {
                         try self.mismatch(call.span, .erased_record, receiver);
                         return .poison;
                     }
-                    try self.unsupported(call.span, "an inferred record copy that adds a field");
-                    return .poison;
+                    const tail_literal: u32 = tail: {
+                        if (info.decl.body.stmts.len > 0) {
+                            const last = info.decl.body.stmts[info.decl.body.stmts.len - 1];
+                            if (last.kind == .expr) break :tail unparen(last.kind.expr).id;
+                        }
+                        break :tail 0;
+                    };
+                    const own_literal = operator.store.span.start >= info.decl.body.span.start and operator.store.span.end <= info.decl.body.span.end;
+                    if (own_literal and operator.store.literal != tail_literal and !self.facts.copied_literal_locals.contains(operator.store.literal)) {
+                        try self.unsupported(call.span, "an inferred record copy that adds a field");
+                        return .poison;
+                    }
+                    const value_type = try self.applicationType(operator.store.value, scheme.variables, call.arguments);
+                    try self.unifyTypes(field_type, value_type, call.span);
+                    if (self.solver.resolve(widened_result) == self.solver.resolve(receiver)) {
+                        const base = if (view.isRecord(widened_result)) widened_result else receiver;
+                        var fields: std.ArrayList(types.Field) = .empty;
+                        defer fields.deinit(self.arena);
+                        try fields.appendSlice(self.arena, view.desc(base).record);
+                        try fields.append(self.arena, .{ .name = requirement.selection.field.name, .ty = field_type });
+                        if (try self.facts.table.record(self.arena, fields.items)) |extended| widened_result = extended;
+                    }
+                    break :blk true;
                 }
-            }
+                break :blk false;
+            };
+            if (adds_field) continue;
             if (requirement.selection == .field and requirement.selection.field.access == .read and !self.facts.table.isOpen(field_type)) guarded: {
                 // Rust lets a guarded field take a different type than the
                 // other branches of its expression; the join is not modelled.
@@ -26471,7 +26550,7 @@ const Checker = struct {
                 .closed = closed_effects,
             });
         }
-        return self.indexedCompletionReturn(info, scheme.variables, call.arguments, result);
+        return self.indexedCompletionReturn(info, scheme.variables, call.arguments, widened_result);
     }
 
     fn applicationType(self: *Checker, template: Type, variables: []const Type, arguments: []const Type) error{OutOfMemory}!Type {
