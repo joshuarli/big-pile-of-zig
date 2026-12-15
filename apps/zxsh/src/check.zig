@@ -1071,6 +1071,7 @@ pub const Facts = struct {
     scalar_error_alternative_fields: std.AutoHashMapUnmanaged(*const ast.Expr, ScalarErrorFields) = .empty,
     common_error_fields: std.AutoHashMapUnmanaged(u32, []const u32) = .empty,
     scalar_pattern_bindings: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, []const ScalarPatternBinding) = .empty,
+    scalar_pattern_alternative_bindings: std.AutoHashMapUnmanaged(*const ast.Expr, []const ScalarPatternBinding) = .empty,
     scalar_list_bindings: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, []const Ref) = .empty,
     dynamic_contracts: std.ArrayList(CheckedModuleContract) = .empty,
     dynamic_calls: std.AutoHashMapUnmanaged(u32, DynamicCall) = .empty,
@@ -10339,13 +10340,33 @@ const Checker = struct {
                     return;
                 }
                 var bindings: std.ArrayList(ScalarPatternBinding) = .empty;
+                var alt_bindings: std.ArrayList(ScalarPatternBinding) = .empty;
+                const first_pattern = arm.pattern != null and original == arm.pattern.?;
                 for (args, fields, 0..) |arg, expected, index| {
                     if (arg.kind == .name and std.mem.eql(u8, arg.kind.name, "_")) continue;
                     if (arg.kind == .name) {
-                        if (arm.alternatives.len != 0) return self.unsupported(arg.span, "bindings in alternative enum patterns");
                         if (arg.kind.name.len != 0 and std.ascii.isUpper(arg.kind.name[0])) {
                             if (try self.rejectNamedPattern(arg.kind.name, arg.span, expected)) continue;
                             return self.unsupported(arg.span, "this enum payload pattern");
+                        }
+                        if (arm.alternatives.len != 0 and !first_pattern) {
+                            const prior = self.lookup(arg.kind.name) orelse {
+                                const message = "pattern alternatives must bind the same names with identical resolved types";
+                                try self.err("check.pattern-alternative-binding", message, pattern.span, message);
+                                return;
+                            };
+                            const first = self.facts.scalar_pattern_bindings.get(arm) orelse &.{};
+                            var known = false;
+                            for (first) |entry| if (std.meta.eql(entry.ref, prior.ref)) {
+                                known = true;
+                            };
+                            if (!known or (try self.solver.substitute(expected, &.{}, &.{})) != (try self.solver.substitute(prior.ty, &.{}, &.{}))) {
+                                const message = "pattern alternatives must bind the same names with identical resolved types";
+                                try self.err("check.pattern-alternative-binding", message, pattern.span, message);
+                                return;
+                            }
+                            try alt_bindings.append(self.arena, .{ .ref = prior.ref, .field = @intCast(index) });
+                            continue;
                         }
                         const ref = try self.declare(arg.kind.name, expected, false, arg.span);
                         try bindings.append(self.arena, .{ .ref = ref, .field = @intCast(index) });
@@ -10356,10 +10377,28 @@ const Checker = struct {
                         for (arg.kind.list, 0..) |entry, position| {
                             if (entry.kind == .name and std.mem.eql(u8, entry.kind.name, "_")) continue;
                             if (entry.kind == .name) {
-                                if (arm.alternatives.len != 0) return self.unsupported(entry.span, "bindings in alternative enum patterns");
                                 if (entry.kind.name.len != 0 and std.ascii.isUpper(entry.kind.name[0])) {
                                     if (try self.rejectNamedPattern(entry.kind.name, entry.span, element)) continue;
                                     return self.unsupported(entry.span, "this enum payload pattern");
+                                }
+                                if (arm.alternatives.len != 0 and !first_pattern) {
+                                    const prior = self.lookup(entry.kind.name) orelse {
+                                        const message = "pattern alternatives must bind the same names with identical resolved types";
+                                        try self.err("check.pattern-alternative-binding", message, pattern.span, message);
+                                        return;
+                                    };
+                                    const first = self.facts.scalar_pattern_bindings.get(arm) orelse &.{};
+                                    var known = false;
+                                    for (first) |entry_binding| if (std.meta.eql(entry_binding.ref, prior.ref)) {
+                                        known = true;
+                                    };
+                                    if (!known or (try self.solver.substitute(element, &.{}, &.{})) != (try self.solver.substitute(prior.ty, &.{}, &.{}))) {
+                                        const message = "pattern alternatives must bind the same names with identical resolved types";
+                                        try self.err("check.pattern-alternative-binding", message, pattern.span, message);
+                                        return;
+                                    }
+                                    try alt_bindings.append(self.arena, .{ .ref = prior.ref, .field = @intCast(index), .element = @intCast(position) });
+                                    continue;
                                 }
                                 const ref = try self.declare(entry.kind.name, element, false, entry.span);
                                 try bindings.append(self.arena, .{ .ref = ref, .field = @intCast(index), .element = @intCast(position) });
@@ -10375,7 +10414,20 @@ const Checker = struct {
                     try self.mismatch(arg.span, expected, try self.checkExpr(arg));
                     total = false;
                 }
-                if (bindings.items.len != 0) try self.facts.scalar_pattern_bindings.put(self.arena, arm, try bindings.toOwnedSlice(self.arena));
+                if (arm.alternatives.len != 0) {
+                    const plan = if (first_pattern) try bindings.toOwnedSlice(self.arena) else try alt_bindings.toOwnedSlice(self.arena);
+                    if (!first_pattern) if (self.facts.scalar_pattern_bindings.get(arm)) |first| {
+                        if (plan.len != first.len) {
+                            const message = "pattern alternatives must bind the same names with identical resolved types";
+                            try self.err("check.pattern-alternative-binding", message, pattern.span, message);
+                            return;
+                        }
+                    };
+                    try self.facts.scalar_pattern_alternative_bindings.put(self.arena, original, plan);
+                    if (first_pattern and plan.len != 0) try self.facts.scalar_pattern_bindings.put(self.arena, arm, plan);
+                } else if (bindings.items.len != 0) {
+                    try self.facts.scalar_pattern_bindings.put(self.arena, arm, try bindings.toOwnedSlice(self.arena));
+                }
             } else if (payload_count != 0) {
                 if (pattern.kind == .name and try self.rejectNamedPattern(name, pattern.span, subject.*)) {
                     if (unguarded) self.rejected_pattern_catch_all = true;

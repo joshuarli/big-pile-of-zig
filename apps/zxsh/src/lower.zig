@@ -7400,16 +7400,47 @@ const Lowerer = struct {
                 }
             }
             if (self.facts.scalar_pattern_bindings.get(arm)) |bindings| {
-                const ordinal = self.facts.scalar_pattern_variants.get(arm.pattern.?).?;
                 const enumeration = self.facts.table.desc(dynamic_enum orelse self.typeOf(match.subject)).enumeration;
-                for (bindings) |binding| {
-                    const field = try self.temp(enumeration.payloads.?[ordinal][binding.field]);
-                    try self.emit(.{ .op = .enum_field, .a = field, .b = narrowed_subject, .c = ordinal, .d = binding.field });
-                    if (binding.element) |position| {
-                        const element = try self.temp(self.facts.table.item(self.slots.items[field]));
-                        try self.emit(.{ .op = .list_get, .a = element, .b = field, .c = try self.constInt(position), .span = try self.span(arm.pattern.?.span) });
-                        try self.write(binding.ref, element);
-                    } else try self.write(binding.ref, field);
+                if (arm.alternatives.len != 0) {
+                    const exits = try self.arena.alloc(u32, arm.alternatives.len);
+                    for (0..arm.alternatives.len + 1) |i| {
+                        const pattern = if (i == 0) arm.pattern.? else arm.alternatives[i - 1];
+                        const alt_ordinal = self.facts.scalar_pattern_variants.get(pattern).?;
+                        const alt_bindings = self.facts.scalar_pattern_alternative_bindings.get(pattern) orelse &.{};
+                        const next: ?u32 = if (i < arm.alternatives.len) blk: {
+                            const matches = try self.temp(.bool);
+                            try self.emit(.{ .op = .enum_is, .a = matches, .b = narrowed_subject, .c = alt_ordinal });
+                            const branch_at = self.here();
+                            try self.emit(.{ .op = .branch, .a = matches, .b = branch_at + 1 });
+                            break :blk branch_at;
+                        } else null;
+                        for (alt_bindings) |binding| {
+                            const field = try self.temp(enumeration.payloads.?[alt_ordinal][binding.field]);
+                            try self.emit(.{ .op = .enum_field, .a = field, .b = narrowed_subject, .c = alt_ordinal, .d = binding.field });
+                            if (binding.element) |position| {
+                                const element = try self.temp(self.facts.table.item(self.slots.items[field]));
+                                try self.emit(.{ .op = .list_get, .a = element, .b = field, .c = try self.constInt(position), .span = try self.span(arm.pattern.?.span) });
+                                try self.write(binding.ref, element);
+                            } else try self.write(binding.ref, field);
+                        }
+                        if (next) |branch_at| {
+                            exits[i] = self.here();
+                            try self.emit(.{ .op = .jump });
+                            self.body.items[branch_at].c = self.here();
+                        }
+                    }
+                    for (exits) |exit_at| self.patchTarget(exit_at, self.here());
+                } else {
+                    const ordinal = self.facts.scalar_pattern_variants.get(arm.pattern.?).?;
+                    for (bindings) |binding| {
+                        const field = try self.temp(enumeration.payloads.?[ordinal][binding.field]);
+                        try self.emit(.{ .op = .enum_field, .a = field, .b = narrowed_subject, .c = ordinal, .d = binding.field });
+                        if (binding.element) |position| {
+                            const element = try self.temp(self.facts.table.item(self.slots.items[field]));
+                            try self.emit(.{ .op = .list_get, .a = element, .b = field, .c = try self.constInt(position), .span = try self.span(arm.pattern.?.span) });
+                            try self.write(binding.ref, element);
+                        } else try self.write(binding.ref, field);
+                    }
                 }
             }
             const guard_branch: ?u32 = if (arm.guard) |guard| blk: {
