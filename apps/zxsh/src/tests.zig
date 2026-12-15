@@ -14226,6 +14226,29 @@ test "an optional receiver skips a host method call and its arguments when absen
     try testing.expectEqualStrings("ok\n", ran.stdout);
 }
 
+test "Path ends_with and Str parse_uint_positive match component and positivity rules" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\proc main() {
+        \\  assert p"a/b".ends_with("b")
+        \\  assert p"a/b".ends_with("a/b")
+        \\  assert ! p"a/b".ends_with("a")
+        \\  assert p"/a/b".ends_with("a/b")
+        \\  assert ! p"/a/b".ends_with("/b")
+        \\  assert "42".parse_uint_positive()? == 42
+        \\  assert " 42 ".parse_uint_positive()? == 42
+        \\  assert "0".parse_uint_positive() is Err(_)
+        \\  assert "+42".parse_uint_positive() is Err(_)
+        \\  print "ok"
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqualStrings("ok\n", ran.stdout);
+}
+
 test "ProcessEntry names the process.list record shape" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

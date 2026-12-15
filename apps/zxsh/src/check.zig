@@ -307,6 +307,7 @@ pub const Builtin = enum {
     path_bytes,
     path_strip_prefix,
     path_starts_with,
+    path_ends_with,
     path_parent,
     path_normalize,
     path_name,
@@ -1020,6 +1021,7 @@ pub const Facts = struct {
     /// `Str.parse_int_decimal` calls: plain ASCII digits, no sign, prefix,
     /// whitespace or leading zero.
     decimal_int_parses: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    positive_uint_parses: std.AutoHashMapUnmanaged(u32, void) = .empty,
     /// `.collect()` method calls, which collect their receiver as `|> collect` does.
     method_collections: std.AutoHashMapUnmanaged(u32, void) = .empty,
     /// Result match arms whose block never completes; the match takes the other arm's type.
@@ -17528,9 +17530,11 @@ const Checker = struct {
         }
         if (m.args.len == 0 and m.named.len == 0) {
             const decimal = std.mem.eql(u8, m.name, "parse_int_decimal");
-            const parse_builtin: ?Builtin = if (decimal or std.mem.eql(u8, m.name, "parse_int")) .str_parse_int else if (std.mem.eql(u8, m.name, "parse_uint")) .str_parse_uint else null;
+            const positive = std.mem.eql(u8, m.name, "parse_uint_positive");
+            const parse_builtin: ?Builtin = if (decimal or std.mem.eql(u8, m.name, "parse_int")) .str_parse_int else if (std.mem.eql(u8, m.name, "parse_uint") or positive) .str_parse_uint else null;
             if (parse_builtin) |builtin| {
                 if (decimal) try self.facts.decimal_int_parses.put(self.arena, e.id, {});
+                if (positive) try self.facts.positive_uint_parses.put(self.arena, e.id, {});
                 if (guardedBuiltinReceiver(m)) |source| {
                     const view = self.facts.table.view();
                     if (!propagated and view.isOptional(receiver) and view.present(receiver) == .str and self.facts.types[source.id] == receiver) {
@@ -17736,6 +17740,11 @@ const Checker = struct {
         if ((receiver == .path or receiver == .rel_path) and std.mem.eql(u8, m.name, "starts_with") and m.args.len == 1 and m.named.len == 0 and !propagated) {
             try self.checkArgAs(m.args[0], .path);
             self.facts.builtins[e.id] = .path_starts_with;
+            return .bool;
+        }
+        if ((receiver == .path or receiver == .rel_path) and std.mem.eql(u8, m.name, "ends_with") and m.args.len == 1 and m.named.len == 0 and !propagated) {
+            try self.checkArgAs(m.args[0], .path);
+            self.facts.builtins[e.id] = .path_ends_with;
             return .bool;
         }
         if ((receiver == .path or receiver == .rel_path) and std.mem.eql(u8, m.name, "display") and m.args.len == 0 and !propagated) {
@@ -18263,7 +18272,7 @@ const Checker = struct {
     fn guardedBuiltinReceiver(method: anytype) ?*const ast.Expr {
         if (method.receiver.kind != .@"try") return null;
         const byte_length = std.mem.eql(u8, method.name, "byte_len") or std.mem.eql(u8, method.name, "count_bytes");
-        if (!byte_length and !std.mem.eql(u8, method.name, "replace") and !std.mem.eql(u8, method.name, "parse_int") and !std.mem.eql(u8, method.name, "parse_uint") and !std.mem.eql(u8, method.name, "join") and !std.mem.eql(u8, method.name, "len") and !std.mem.eql(u8, method.name, "display")) return null;
+        if (!byte_length and !std.mem.eql(u8, method.name, "replace") and !std.mem.eql(u8, method.name, "parse_int") and !std.mem.eql(u8, method.name, "parse_uint") and !std.mem.eql(u8, method.name, "parse_uint_positive") and !std.mem.eql(u8, method.name, "join") and !std.mem.eql(u8, method.name, "len") and !std.mem.eql(u8, method.name, "display")) return null;
         if (method.name_span.start <= method.receiver.span.end or method.name_span.start - method.receiver.span.end != 1) return null;
         return method.receiver.kind.@"try";
     }

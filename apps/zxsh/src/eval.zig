@@ -832,6 +832,7 @@ const ResultFailureKind = enum {
     assertion_failed,
     parse_int,
     parse_uint,
+    parse_uint_positive,
     codec_limit,
     codec_unsupported_value,
     sqlite_closed,
@@ -866,6 +867,7 @@ const ResultFailureKind = enum {
             .assertion_failed => "AssertionError.Failed",
             .parse_int => "parse-int",
             .parse_uint => "parse-uint",
+            .parse_uint_positive => "parse-uint-positive",
             .codec_limit => "CodecError.Limit",
             .codec_unsupported_value => "CodecError.UnsupportedValue",
             .sqlite_closed => "SqliteError.Closed",
@@ -19256,9 +19258,10 @@ const Machine = struct {
                 .str_parse_int, .str_parse_uint => {
                     const text = s[inst.b].str.bytes;
                     const trimmed = trimWhitespace(text);
-                    const kind: ResultFailureKind = if (inst.op == .str_parse_int) .parse_int else .parse_uint;
+                    const positive = inst.c == ir.parse_positive;
+                    const kind: ResultFailureKind = if (inst.op == .str_parse_int) .parse_int else if (positive) .parse_uint_positive else .parse_uint;
                     const decimal = inst.c == ir.parse_decimal;
-                    const number = (if (decimal) parseDecimalDigits(text) else if (kind == .parse_int) parseSignedInteger(self.heap, trimmed) else parseUnsignedDecimal(trimmed)) catch |err| {
+                    const number = (if (decimal) parseDecimalDigits(text) else if (kind == .parse_int) parseSignedInteger(self.heap, trimmed) else if (positive) parsePositiveDecimal(trimmed) else parseUnsignedDecimal(trimmed)) catch |err| {
                         if (err == error.OutOfMemory) return error.OutOfMemory;
                         const signed = trimmed.len != 0 and (trimmed[0] == '+' or trimmed[0] == '-');
                         const specific: ?[]const u8 = if (decimal) null else if (err == error.ExpectedDigits) "expected integer" else if (kind == .parse_uint and signed) "expected unsigned integer" else null;
@@ -19676,6 +19679,11 @@ const Machine = struct {
                     const path = s[inst.b].path.bytes;
                     const prefix = s[inst.c].path.bytes;
                     self.store(&s[inst.a], .{ .boolean = pathPrefixRemainder(path, prefix) != null });
+                },
+                .path_ends_with => {
+                    const path = s[inst.b].path.bytes;
+                    const suffix = s[inst.c].path.bytes;
+                    self.store(&s[inst.a], .{ .boolean = try pathHasSuffix(self.heap, path, suffix) });
                 },
                 .path_strip_prefix => {
                     const path = s[inst.b].path.bytes;
@@ -25596,6 +25604,26 @@ fn relativeTo(path: []const u8, base: []const u8) ?[]const u8 {
     return rest;
 }
 
+fn pathHasSuffix(gpa: std.mem.Allocator, path: []const u8, suffix: []const u8) std.mem.Allocator.Error!bool {
+    var suffix_parts: std.ArrayList([]const u8) = .empty;
+    defer suffix_parts.deinit(gpa);
+    if (std.fs.path.isAbsolute(suffix)) try suffix_parts.append(gpa, "/");
+    var suffix_it = std.mem.tokenizeScalar(u8, suffix, '/');
+    while (nextPrefixComponent(&suffix_it)) |component| try suffix_parts.append(gpa, component);
+    if (suffix_parts.items.len == 0) return true;
+    var path_parts: std.ArrayList([]const u8) = .empty;
+    defer path_parts.deinit(gpa);
+    if (std.fs.path.isAbsolute(path)) try path_parts.append(gpa, "/");
+    var path_it = std.mem.tokenizeScalar(u8, path, '/');
+    while (nextPrefixComponent(&path_it)) |component| try path_parts.append(gpa, component);
+    if (path_parts.items.len < suffix_parts.items.len) return false;
+    const offset = path_parts.items.len - suffix_parts.items.len;
+    for (suffix_parts.items, 0..) |component, index| {
+        if (!std.mem.eql(u8, component, path_parts.items[offset + index])) return false;
+    }
+    return true;
+}
+
 fn pathPrefixRemainder(path: []const u8, prefix: []const u8) ?[]const u8 {
     if (std.fs.path.isAbsolute(path) != std.fs.path.isAbsolute(prefix)) return null;
     var source = std.mem.tokenizeScalar(u8, path, '/');
@@ -25903,6 +25931,12 @@ fn parseSignedInteger(allocator: std.mem.Allocator, text: []const u8) (std.fmt.P
 fn parseUnsignedDecimal(text: []const u8) std.fmt.ParseIntError!i64 {
     for (text) |byte| if (!std.ascii.isDigit(byte)) return error.InvalidCharacter;
     return std.fmt.parseInt(i64, text, 10);
+}
+
+fn parsePositiveDecimal(text: []const u8) std.fmt.ParseIntError!i64 {
+    const number = try parseUnsignedDecimal(text);
+    if (number == 0) return error.InvalidCharacter;
+    return number;
 }
 
 fn parseDecimalDigits(text: []const u8) std.fmt.ParseIntError!i64 {

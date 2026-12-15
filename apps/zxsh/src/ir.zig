@@ -446,6 +446,7 @@ pub const Op = enum(u16) {
     path_bytes,
     path_strip_prefix,
     path_starts_with,
+    path_ends_with,
     test_eq,
     test_ne,
     test_ok,
@@ -483,6 +484,7 @@ pub const constraint_caller_span: u32 = 0;
 pub const stream_delegate_pull: u32 = 0;
 /// str_parse_int.c accepts only unsigned decimal digits, as `Str.parse_int_decimal` does.
 pub const parse_decimal: u32 = 0;
+pub const parse_positive: u32 = 1;
 pub const ErrorFacet = @import("types.zig").ErrorFacet;
 
 /// scope_enter.c marks the frame's existing owner at function entry.
