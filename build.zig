@@ -102,6 +102,22 @@ pub fn build(b: *std.Build) void {
     zxsh_build.dependOn(&b.addInstallArtifact(zxsht_exe, .{}).step);
     zxsh_build.dependOn(&b.addInstallArtifact(test_helper_exe, .{}).step);
 
+    const zxsh_type_corpus_path = b.option([]const u8, "zxsh-type-corpus-path", "Read this XSH typing corpus instead of the embedded fixture");
+    const zxsh_type_corpus_exe = b.addExecutable(.{
+        .name = "zxsh-type-corpus",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("apps/zxsh/src/main_type_corpus.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    const zxsh_type_corpus_run = b.addRunArtifact(zxsh_type_corpus_exe);
+    if (zxsh_type_corpus_path) |path| zxsh_type_corpus_run.addArg(path);
+    zxsh_type_corpus_run.setCwd(b.path("."));
+    zxsh_type_corpus_run.has_side_effects = true;
+    const zxsh_type_corpus_step = b.step("zxsh-type-corpus", "Compare zxsh type assignability with XSH typing corpus pairs");
+    zxsh_type_corpus_step.dependOn(&zxsh_type_corpus_run.step);
+
     const zxsh_cross = b.step("zxsh-cross", "Cross-compile zxsh and its test tools for aarch64-linux-musl and x86_64-linux-musl");
     for ([_][]const u8{ "aarch64-linux-musl", "x86_64-linux-musl" }) |triple| {
         const query = std.Target.Query.parse(.{ .arch_os_abi = triple }) catch unreachable;

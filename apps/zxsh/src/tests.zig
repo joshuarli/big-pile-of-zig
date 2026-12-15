@@ -1,6 +1,7 @@
 const std = @import("std");
 const zxsh = @import("zxsh.zig");
 const types = @import("types.zig");
+const type_corpus = @import("type_corpus.zig");
 const ir = zxsh.ir;
 const verify = zxsh.verify;
 const process = @import("process");
@@ -14071,4 +14072,55 @@ test "Linux path write to a full device preserves errno" {
     , &.{});
     try testing.expectEqualStrings("", ran.stderr);
     try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "type corpus harness accepts matching verdicts" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    var output: std.Io.Writer.Allocating = .init(state.allocator());
+    const input =
+        \\{"processError":"ProcessError","optional":[],"unions":[],"pairs":[
+        \\["Int","Int",true],
+        \\["Int","Str",false]
+        \\]}
+        \\
+    ;
+    const outcome = try type_corpus.evaluateText(testing.allocator, input, &output.writer);
+    try testing.expect(outcome == .summary);
+    try testing.expectEqualDeep(type_corpus.Summary{ .total = 2, .matches = 2, .mismatches = 0, .skips = 0 }, outcome.summary);
+    try testing.expectEqual(@as(u8, 0), type_corpus.exitStatus(outcome.summary));
+}
+
+test "type corpus harness reports an intentionally wrong verdict" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    var output: std.Io.Writer.Allocating = .init(state.allocator());
+    const input =
+        \\{"processError":"ProcessError","optional":[],"unions":[],"pairs":[
+        \\["Int","Str",true]
+        \\]}
+        \\
+    ;
+    const outcome = try type_corpus.evaluateText(testing.allocator, input, &output.writer);
+    try testing.expect(outcome == .summary);
+    try testing.expectEqualDeep(type_corpus.Summary{ .total = 1, .matches = 0, .mismatches = 1, .skips = 0 }, outcome.summary);
+    try testing.expectEqual(@as(u8, 1), type_corpus.exitStatus(outcome.summary));
+    try testing.expect(std.mem.indexOf(u8, output.written(), "row=[\"Int\",\"Str\",true]") != null);
+}
+
+test "type corpus harness separates unsupported forms from mismatches" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    var output: std.Io.Writer.Allocating = .init(state.allocator());
+    const input =
+        \\{"processError":"ProcessError","optional":[],"unions":[],"pairs":[
+        \\[["Range","Int",0,10],"Int",true]
+        \\]}
+        \\
+    ;
+    const outcome = try type_corpus.evaluateText(testing.allocator, input, &output.writer);
+    try testing.expect(outcome == .summary);
+    try testing.expectEqualDeep(type_corpus.Summary{ .total = 1, .matches = 0, .mismatches = 0, .skips = 1 }, outcome.summary);
+    try testing.expectEqual(@as(u8, 0), type_corpus.exitStatus(outcome.summary));
+    try testing.expect(std.mem.indexOf(u8, output.written(), "bounded integer validations") != null);
 }
