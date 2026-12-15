@@ -31,6 +31,8 @@ pub const Findings = struct {
     type_decls: std.ArrayList(struct { name: []const u8, span: Span }) = .empty,
     names: std.ArrayList([]const u8) = .empty,
     scope_starts: std.ArrayList(usize) = .empty,
+    guards: std.ArrayList(struct { end: u32, name: []const u8 }) = .empty,
+    in_match_arm: bool = false,
 
     pub fn collect(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool) ![]zxsh.diag.Diagnostic {
         return collectWithOptions(arena, source, analysis, infer_returns, false, .{});
@@ -171,6 +173,7 @@ pub const Findings = struct {
         var flush_start: ?usize = null;
         var saved_names: ?usize = null;
         var block_mark: ?usize = null;
+        var arm_saved: ?bool = null;
         if (T == *ast.Expr or T == *const ast.Expr) {
             if (self.visited[value.id]) return;
             self.visited[value.id] = true;
@@ -185,7 +188,7 @@ pub const Findings = struct {
                 .spawn => |spawn| if (!self.prefer_conversion and spawn == .run) {
                     for (spawn.run) |segment| try self.splicedVector(segment.command);
                 },
-                .@"try" => |inner| if (self.prefer_conversion) try self.propagatedConversion(value, inner),
+                .@"try" => |inner| if (self.prefer_conversion) try self.propagatedConversion(value, inner) else try self.coreAssert(value, unparenLocal(inner)),
                 .method => |method| if (!self.prefer_conversion) {
                     if (std.mem.eql(u8, method.name, "is_empty") and method.receiver.kind == .name) {
                         const tested = method.receiver.kind.name;
@@ -210,6 +213,9 @@ pub const Findings = struct {
                             break;
                         }
                     }
+                    if (!self.in_match_arm) try self.coreAssert(value, value);
+                    try self.requireRedundant(value);
+                    if (self.keyed.env_string) try self.envGetString(value);
                     switch (self.analysis.facts.builtins[value.id]) {
                         .typed_error => try self.implicitMessageCall(value, method.named),
                         .path_mkdir => if (method.args.len == 0 and method.named.len == 1) {
@@ -220,13 +226,22 @@ pub const Findings = struct {
                         else => {},
                     }
                 },
+                .field => |field| if (!self.prefer_conversion and self.keyed.env_string) {
+                    const target = unparenLocal(field.target);
+                    if (target.kind == .field and std.mem.eql(u8, target.kind.field.name, "Str")) {
+                        const root = unparenLocal(target.kind.field.target);
+                        if (root.kind == .name and std.mem.eql(u8, root.kind.name, "env") and envIdent(field.name)) try self.envString(value, field.name);
+                    }
+                },
                 .pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.body, p.binding, p.binding_span, true),
                 .count_pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.key.body, p.key.binding, p.key.binding_span, true),
                 .sort_pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) if (p.key) |key| try self.itemShorthand(key.body, key.binding, key.binding_span, true),
                 .key_pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.key.body, p.key.binding, p.key.binding_span, true),
                 .parallel_pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.callback.body, p.callback.binding, p.callback.binding_span, true),
-                .binary => |binary| if (!self.prefer_conversion and binary.op == .fallback) {
-                    if (self.keyed.env_string) try self.envString(value, binary.lhs, binary.rhs);
+                .binary => |binary| if (!self.prefer_conversion) {
+                    if (binary.op == .add) try self.blockString(value);
+                    if (binary.op == .fallback) {
+                    try self.redundantFallback(value, binary.lhs, binary.rhs);
                     if (self.keyed.item_shorthand) {
                         const rhs = unparenLocal(binary.rhs);
                         if (rhs.kind == .block) {
@@ -239,13 +254,18 @@ pub const Findings = struct {
                             }
                         }
                     }
+                    }
                 },
                 .result_match_values => |m| if (m.arms.len == 2 and m.arms[0].pattern != m.arms[1].pattern and m.arms[1].binding == null) {
+                    arm_saved = self.in_match_arm;
+                    self.in_match_arm = true;
                     const a = m.arms[0];
                     const b = m.arms[1];
                     try self.match(value.span, m.value, a.span, a.binding != null, a.value, b.value);
                 },
                 .scalar_match => |m| if (!m.pattern_condition and !m.pattern_test) arm: {
+                    arm_saved = self.in_match_arm;
+                    self.in_match_arm = true;
                     if (!self.prefer_conversion) try self.identicalScalarArms(m.arms);
                     if (m.arms.len != 2) break :arm;
                     const a = m.arms[0];
@@ -269,8 +289,11 @@ pub const Findings = struct {
             if (value.kind == .result_match) {
                 const m = value.kind.result_match;
                 try self.visit(m.value);
+                const saved_arm = self.in_match_arm;
+                self.in_match_arm = true;
                 try self.visit(m.success);
                 try self.visit(m.failure);
+                self.in_match_arm = saved_arm;
                 return;
             }
         } else if (T == *ast.TypeExpr or T == *const ast.TypeExpr) {
@@ -287,6 +310,7 @@ pub const Findings = struct {
             try self.scope_starts.append(self.arena, block_mark.?);
             if (!self.prefer_conversion and self.keyed.text_pattern) try self.textPattern(value);
             if (!self.prefer_conversion and self.keyed.tempdir_scope) try self.tempdirScope(value.stmts);
+            if (!self.prefer_conversion) try self.scanGuards(value.stmts);
         } else if (T == ast.Word) {
             if (!self.prefer_conversion) {
                 try self.commandValue(value);
@@ -327,6 +351,7 @@ pub const Findings = struct {
             for (self.pending_locals.items[start..]) |pending| try self.unusedLocal(pending);
             self.pending_locals.items.len = start;
         }
+        if (arm_saved) |saved| self.in_match_arm = saved;
         if (saved_names) |len| self.names.items.len = len;
         if (block_mark) |mark| {
             self.names.items.len = mark;
@@ -556,23 +581,35 @@ pub const Findings = struct {
         }
     }
 
-    fn envString(self: *Findings, value: *const ast.Expr, lhs: *const ast.Expr, rhs: *const ast.Expr) !void {
-        const fallback_rhs = unparenLocal(rhs);
-        if (fallback_rhs.kind != .string or fallback_rhs.kind.string.len != 0) return;
-        const call = unparenLocal(lhs);
-        if (call.kind != .method) return;
-        const method = call.kind.method;
-        if (!std.mem.eql(u8, method.name, "get") or method.args.len != 1 or method.named.len != 0) return;
+    fn envIdent(name: []const u8) bool {
+        if (name.len == 0) return false;
+        const first = name[0];
+        if (!((first >= 'a' and first <= 'z') or (first >= 'A' and first <= 'Z') or first == '_')) return false;
+        for (name[1..]) |c| {
+            if (!((c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or (c >= '0' and c <= '9') or c == '_')) return false;
+        }
+        return true;
+    }
+
+    fn envString(self: *Findings, value: *const ast.Expr, literal: []const u8) !void {
+        const replacement = try std.fmt.allocPrint(self.arena, "e\"{s}\"", .{literal});
+        const edit: ?Edit = if (fmt.containsComment(self.source.slice(value.span))) null else .{ .span = value.span, .replacement = replacement };
+        try self.add("lint.prefer-env-string", "read an environment variable with a literal name as an e-string", "this reads one named variable", value.span, edit);
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "write `e\"{s}\"` -> e\"{s}\"", .{ literal, literal });
+    }
+
+    fn envGetString(self: *Findings, value: *const ast.Expr) !void {
+        if (value.kind != .method) return;
+        const method = value.kind.method;
+        if (!std.mem.eql(u8, method.name, "get")) return;
         const receiver = unparenLocal(method.receiver);
         if (receiver.kind != .name or !std.mem.eql(u8, receiver.kind.name, "env")) return;
-        const arg = unparenLocal(method.args[0]);
-        if (arg.kind != .string or arg.kind.string.len == 0) return;
+        var arg_expr: ?*const ast.Expr = null;
+        if (method.args.len == 1 and method.named.len == 0) arg_expr = method.args[0] else if (method.args.len == 0 and method.named.len == 1 and std.mem.eql(u8, method.named[0].name, "name")) arg_expr = method.named[0].value;
+        const arg = unparenLocal(arg_expr orelse return);
+        if (arg.kind != .string or !envIdent(arg.kind.string)) return;
         if (std.mem.indexOfScalar(u8, self.source.slice(arg.span), '\\') != null) return;
-        const literal = arg.kind.string;
-        const replacement = try std.fmt.allocPrint(self.arena, "e\"{s}\"", .{literal});
-        const edit: ?Edit = if (std.mem.indexOfScalar(u8, self.source.slice(value.span), '#') != null) null else .{ .span = value.span, .replacement = replacement };
-        try self.add("lint.prefer-env-string", "read an environment variable with a literal name as an e-string", "this reads one named variable", call.span, edit);
-        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "write `e\"{s}\"` -> e\"{s}\"", .{ literal, literal });
+        try self.envString(value, arg.kind.string);
     }
 
     fn scanUses(self: *Findings, value: anytype, name: []const u8, uses: *std.ArrayList(*const ast.Expr), receivers: *std.ArrayList(*const ast.Expr), nested: *std.ArrayList(Span)) error{OutOfMemory}!void {
@@ -1037,6 +1074,254 @@ pub const Findings = struct {
         return self.analysis.facts.funcs[index].decl.kind == .proc;
     }
 
+    fn nullCheckedName(expr: *const ast.Expr) ?[]const u8 {
+        const core = unparenLocal(expr);
+        if (core.kind == .name) return core.kind.name;
+        if (core.kind == .binary and core.kind.binary.op == .ne) {
+            const lhs = unparenLocal(core.kind.binary.lhs);
+            const rhs = unparenLocal(core.kind.binary.rhs);
+            if (lhs.kind == .name and rhs.kind == .null) return lhs.kind.name;
+            if (rhs.kind == .name and lhs.kind == .null) return rhs.kind.name;
+        }
+        return null;
+    }
+
+    fn scanGuards(self: *Findings, stmts: []const *const ast.Stmt) !void {
+        var available: std.StringHashMapUnmanaged([]const u8) = .empty;
+        for (stmts) |stmt| {
+            switch (stmt.kind) {
+                .let => |b| {
+                    const name = b.name orelse continue;
+                    _ = available.remove(name);
+                    if (unparenLocal(b.value).kind == .binary and unparenLocal(b.value).kind.binary.op == .ne) {
+                        if (nullCheckedName(b.value)) |checked| try available.put(self.arena, name, checked);
+                    }
+                    var i: usize = self.guards.items.len;
+                    while (i != 0) {
+                        i -= 1;
+                        if (std.mem.eql(u8, self.guards.items[i].name, name)) _ = self.guards.swapRemove(i);
+                    }
+                },
+                .assign => |a| {
+                    _ = available.remove(a.name);
+                    var i: usize = self.guards.items.len;
+                    while (i != 0) {
+                        i -= 1;
+                        if (std.mem.eql(u8, self.guards.items[i].name, a.name)) _ = self.guards.swapRemove(i);
+                    }
+                },
+                .guard => |g| {
+                    const cond = unparenLocal(g.cond);
+                    if (cond.kind == .binary and cond.kind.binary.op == .ne) {
+                        if (nullCheckedName(g.cond)) |checked| try self.guards.append(self.arena, .{ .end = stmt.span.end, .name = checked });
+                    } else if (cond.kind == .name) {
+                        if (available.get(cond.kind.name)) |checked| try self.guards.append(self.arena, .{ .end = stmt.span.end, .name = checked });
+                    }
+                },
+                else => {},
+            }
+        }
+    }
+
+    fn redundantFallback(self: *Findings, value: *const ast.Expr, lhs: *const ast.Expr, rhs: *const ast.Expr) !void {
+        const core_rhs = unparenLocal(rhs);
+        switch (core_rhs.kind) {
+            .string, .int, .uint, .boolean, .null => {},
+            else => return,
+        }
+        const core_lhs = unparenLocal(lhs);
+        if (core_lhs.kind != .name) return;
+        const name = core_lhs.kind.name;
+        for (self.guards.items) |guarded| {
+            if (guarded.end <= value.span.start and std.mem.eql(u8, guarded.name, name)) {
+                try self.add("lint.redundant-optional-fallback", "this Optional receiver is proved present", "the fallback cannot be reached", value.span, .{ .span = value.span, .replacement = self.source.slice(lhs.span) });
+                self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "use the proved present value -> {s}", .{self.source.slice(lhs.span)});
+                return;
+            }
+        }
+    }
+
+    fn blockString(self: *Findings, value: *const ast.Expr) !void {
+        var combined: std.ArrayList(u8) = .empty;
+        var leaves: usize = 0;
+        var stack: std.ArrayList(*const ast.Expr) = .empty;
+        try stack.append(self.arena, value);
+        while (stack.pop()) |expr| {
+            const core = unparenLocal(expr);
+            if (core.kind == .binary and core.kind.binary.op == .add) {
+                try stack.append(self.arena, core.kind.binary.rhs);
+                try stack.append(self.arena, core.kind.binary.lhs);
+                continue;
+            }
+            if (core.kind != .string) return;
+            const raw = self.source.slice(core.span);
+            if (raw.len == 0 or raw[0] != '"') return;
+            leaves += 1;
+            try combined.appendSlice(self.arena, core.kind.string);
+        }
+        if (leaves < 2 or std.mem.indexOfScalar(u8, combined.items, '\n') == null) return;
+        var line_start: usize = value.span.start;
+        while (line_start != 0 and self.source.text[line_start - 1] != '\n') line_start -= 1;
+        var indent_end = line_start;
+        while (indent_end < value.span.start and (self.source.text[indent_end] == ' ' or self.source.text[indent_end] == '\t')) indent_end += 1;
+        const base = self.source.text[line_start..indent_end];
+        var replacement: std.ArrayList(u8) = .empty;
+        try replacement.appendSlice(self.arena, "\"\"\"\n");
+        var segments = std.mem.splitScalar(u8, combined.items, '\n');
+        while (segments.next()) |segment| {
+            try replacement.appendSlice(self.arena, base);
+            try replacement.appendSlice(self.arena, "  ");
+            try replacement.appendSlice(self.arena, segment);
+            try replacement.append(self.arena, '\n');
+        }
+        try replacement.appendSlice(self.arena, base);
+        try replacement.appendSlice(self.arena, "  \"\"\"");
+        try self.add("lint.prefer-block-string", "constant multiline concatenation can use a block string", "all pieces are literal text in source order", value.span, .{ .span = value.span, .replacement = replacement.items });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "preserve the exact decoded text -> {s}", .{replacement.items});
+    }
+
+    fn coreAssert(self: *Findings, whole: *const ast.Expr, inner: *const ast.Expr) !void {
+        if (inner.kind != .method) return;
+        const method = inner.kind.method;
+        const receiver = unparenLocal(method.receiver);
+        if (receiver.kind != .name or !std.mem.eql(u8, receiver.kind.name, "test")) return;
+        const bare = whole == inner;
+        if (bare) {
+            const desc = self.analysis.facts.table.desc(self.analysis.facts.types[inner.id]);
+            if (desc != .result) return;
+        }
+        var replacement: []const u8 = undefined;
+        if (std.mem.eql(u8, method.name, "eq") or std.mem.eql(u8, method.name, "ne")) {
+            if (method.args.len != 2 or method.named.len != 0) return;
+            const op: []const u8 = if (std.mem.eql(u8, method.name, "eq")) "==" else "!=";
+            replacement = try std.fmt.allocPrint(self.arena, "assert {s} {s} {s}", .{ self.source.slice(method.args[0].span), op, self.source.slice(method.args[1].span) });
+        } else if (std.mem.eql(u8, method.name, "ok")) {
+            if (method.args.len != 1 or method.named.len != 0) return;
+            replacement = try std.fmt.allocPrint(self.arena, "assert {s}", .{self.source.slice(method.args[0].span)});
+        } else return;
+        if (self.in_match_arm) replacement = try std.fmt.allocPrint(self.arena, "{{ {s} }}", .{replacement});
+        const edit: ?Edit = if (fmt.containsComment(self.source.slice(whole.span))) null else .{ .span = whole.span, .replacement = replacement };
+        try self.add("lint.core-assert", "use an `assert` statement", "preserve custom messages, consumed Results, and argument evaluation order", inner.span, edit);
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "rewrite assertion -> {s}", .{replacement});
+    }
+
+    fn requireRedundant(self: *Findings, value: *const ast.Expr) !void {
+        if (value.kind != .method) return;
+        const method = value.kind.method;
+        if (!std.mem.eql(u8, method.name, "require") or method.args.len != 1 or method.named.len != 0) return;
+        const receiver = method.receiver;
+        if (receiver.kind != .@"try") return;
+        const get_expr = unparenLocal(receiver.kind.@"try");
+        if (get_expr.kind != .method) return;
+        const get = get_expr.kind.method;
+        if (!std.mem.eql(u8, get.name, "get") or get.args.len != 1 or get.named.len != 0) return;
+        const key = unparenLocal(get.args[0]);
+        if (key.kind != .string) return;
+        const base_ty = self.analysis.facts.types[get.receiver.id];
+        const desc = self.analysis.facts.table.desc(base_ty);
+        var fields: []const @import("types.zig").Field = &.{};
+        switch (desc) {
+            .record => |rec| fields = rec,
+            .nominal_record => |nominal| {
+                const inner = self.analysis.facts.table.desc(nominal.base);
+                if (inner == .record) fields = inner.record else return;
+            },
+            else => return,
+        }
+        const field = for (fields) |candidate| {
+            if (std.mem.eql(u8, candidate.name, key.kind.string)) break candidate;
+        } else return;
+        const field_ty = field.ty;
+        if (field_ty != .str and field_ty != .int and field_ty != .bool) return;
+        const want_ty = self.analysis.facts.types[value.id];
+        const want_desc = self.analysis.facts.table.desc(want_ty);
+        const wanted = if (want_desc == .result) want_desc.result else want_ty;
+        if (wanted != field_ty) return;
+        const receiver_text = self.source.slice(receiver.span);
+        var edit_span = value.span;
+        if (want_desc != .result and edit_span.end < self.source.text.len and self.source.text[edit_span.end] == '?') edit_span.end += 1;
+        try self.add("lint.redundant-require", "redundant schema require", "this expression already has the required type", receiver.span, .{ .span = edit_span, .replacement = receiver_text });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "use the already-typed value -> {s}", .{receiver_text});
+    }
+
+    fn scalarIteration(self: *Findings, stmt: *const ast.Stmt, binding: ast.ForBinding, iterable: *const ast.Expr, body: *const ast.Block) !void {
+        const core = unparenLocal(iterable);
+        if (core.kind == .method and std.mem.eql(u8, core.kind.method.name, "split")) {
+            const method = core.kind.method;
+            var empty = false;
+            if (method.args.len == 1 and method.named.len == 0) {
+                const arg = unparenLocal(method.args[0]);
+                empty = arg.kind == .string and arg.kind.string.len == 0;
+            } else if (method.args.len == 0 and method.named.len == 1 and std.mem.eql(u8, method.named[0].name, "separator")) {
+                const arg = unparenLocal(method.named[0].value);
+                empty = arg.kind == .string and arg.kind.string.len == 0;
+            }
+            if (empty) {
+                const recv_ty = self.analysis.facts.types[method.receiver.id];
+                if (recv_ty == .str or recv_ty == .bytes) {
+                    try self.add("lint.prefer-scalar-iteration", "iterate over Unicode scalars without a split List", "the checked Str source is retained once", core.span, .{ .span = core.span, .replacement = self.source.slice(method.receiver.span) });
+                    self.diagnostics.items[self.diagnostics.items.len - 1].help = "iterate over the Str directly";
+                    return;
+                }
+            }
+        }
+        if (binding != .name) return;
+        const elem_name = binding.name;
+        if (core.kind != .call or !std.mem.eql(u8, core.kind.call.callee, "range") or core.kind.call.args.len != 1) return;
+        const bound = unparenLocal(core.kind.call.args[0]);
+        if (bound.kind != .method or !std.mem.eql(u8, bound.kind.method.name, "len") or bound.kind.method.args.len != 0) return;
+        const payload = unparenLocal(bound.kind.method.receiver);
+        if (payload.kind != .name) return;
+        const payload_ty = self.analysis.facts.types[payload.id];
+        if (payload_ty != .bytes) return;
+        if (body.stmts.len == 0) return;
+        const octet_stmt = body.stmts[0];
+        if (octet_stmt.kind != .let) return;
+        const octet = octet_stmt.kind.let;
+        const octet_name = octet.name orelse return;
+        const octet_value = unparenLocal(octet.value);
+        if (octet_value.kind != .method or !std.mem.eql(u8, octet_value.kind.method.name, "byte_at") or octet_value.kind.method.args.len != 1) return;
+        const octet_recv = unparenLocal(octet_value.kind.method.receiver);
+        if (octet_recv.kind != .name or !std.mem.eql(u8, octet_recv.kind.name, payload.kind.name)) return;
+        const index_arg = unparenLocal(octet_value.kind.method.args[0]);
+        if (index_arg.kind != .name or !std.mem.eql(u8, index_arg.kind.name, elem_name)) return;
+        var let_end = octet_stmt.span.end;
+        while (let_end < self.source.text.len and self.source.text[let_end] != '\n') : (let_end += 1) {
+            if (self.source.text[let_end] == '#') return;
+        }
+        if (let_end < self.source.text.len) let_end += 1;
+        const rest = self.source.text[octet_stmt.span.end..stmt.span.end];
+        const is_word = struct {
+            fn f(c: u8) bool {
+                return (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or (c >= '0' and c <= '9') or c == '_';
+            }
+        }.f;
+        var scan: usize = 0;
+        while (scan < rest.len) {
+            if (std.mem.startsWith(u8, rest[scan..], elem_name) and (scan == 0 or !is_word(rest[scan - 1])) and (scan + elem_name.len >= rest.len or !is_word(rest[scan + elem_name.len]))) return;
+            scan += 1;
+        }
+        scan = 0;
+        const payload_name = self.source.slice(payload.span);
+        while (scan < rest.len) {
+            if (std.mem.startsWith(u8, rest[scan..], payload_name) and (scan == 0 or !is_word(rest[scan - 1]))) {
+                var after = scan + payload_name.len;
+                while (after < rest.len and (rest[after] == ' ' or rest[after] == '\t')) after += 1;
+                if (after < rest.len and rest[after] == '=' and (after + 1 >= rest.len or rest[after + 1] != '=')) return;
+                if (after < rest.len and (rest[after] == '+' or rest[after] == '|' or rest[after] == '&') and after + 1 < rest.len and rest[after + 1] == '=') return;
+            }
+            scan += 1;
+        }
+        const payload_text = self.source.slice(payload.span);
+        const header = try std.fmt.allocPrint(self.arena, "for {s} in {s} {{", .{ octet_name, payload_text });
+        var replacement: std.ArrayList(u8) = .empty;
+        try replacement.appendSlice(self.arena, header);
+        try replacement.append(self.arena, '\n');
+        try replacement.appendSlice(self.arena, self.source.text[let_end..stmt.span.end]);
+        try self.add("lint.prefer-scalar-iteration", "iterate over bytes instead of constructing unused offsets", "the immutable Bytes source covers the exact full range", .{ .start = stmt.span.start, .end = core.span.end }, .{ .span = stmt.span, .replacement = replacement.items });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "bind each byte directly -> {s}\n", .{header});
+    }
+
     fn unusedLocal(self: *Findings, stmt: *const ast.Stmt) !void {
         const function = self.function orelse return;
         const name = stmt.kind.let.name orelse return;
@@ -1188,8 +1473,10 @@ pub const Findings = struct {
                     self.diagnostics.items[self.diagnostics.items.len - 1].help = "remove `?`";
                     var head_end = question.start;
                     while (head_end > stmt.span.start and (self.source.text[head_end - 1] == ' ' or self.source.text[head_end - 1] == '\t')) head_end -= 1;
-                    try self.add("lint.run-status", "remove `?` when inspecting an expected nonzero status", "nonzero status is expected for this command", .{ .start = stmt.span.start, .end = head_end }, null);
-                    self.diagnostics.items[self.diagnostics.items.len - 1].help = "remove status propagation";
+                    if (command.accept == null) {
+                        try self.add("lint.run-status", "remove `?` when inspecting an expected nonzero status", "nonzero status is expected for this command", .{ .start = stmt.span.start, .end = head_end }, null);
+                        self.diagnostics.items[self.diagnostics.items.len - 1].help = "remove status propagation";
+                    }
                 };
             },
             .expr => |expr| if (!self.prefer_conversion and expr.kind == .@"try" and self.propagates()) {
@@ -1201,6 +1488,7 @@ pub const Findings = struct {
                     self.diagnostics.items[self.diagnostics.items.len - 1].help = "remove `?`";
                 }
             },
+            .@"for" => |loop| if (!self.prefer_conversion) try self.scalarIteration(stmt, loop.binding, loop.iterable, loop.body),
             .@"if" => |branch| {
                 if (branch.otherwise != null or branch.comprehension_filter != null or branch.cond.kind != .boolean or !branch.cond.kind.boolean) return;
                 if (!std.mem.startsWith(u8, self.source.slice(stmt.span), "if ") or stmt.span.start >= branch.then.span.start) return;

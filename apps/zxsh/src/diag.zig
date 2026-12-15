@@ -85,7 +85,7 @@ pub fn render(w: *std.Io.Writer, source: Source, d: Diagnostic) std.Io.Writer.Er
     for (d.additional_notes) |note| try w.print("note: {s}\n", .{note});
     if (d.help) |help| {
         try w.print("help: {s}\n", .{help});
-        if (std.mem.indexOfScalar(u8, help, '\n') != null) try w.writeByte('\n');
+        if (help.len != 0 and std.mem.indexOfScalar(u8, help[0 .. help.len - 1], '\n') != null) try w.writeByte('\n');
     }
     for (d.additional_help) |help| {
         try w.print("help: {s}\n", .{help});

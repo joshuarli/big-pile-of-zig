@@ -5075,7 +5075,7 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .env_get or self.facts.builtins[e.id] == .env_get_or) {
-                    const name = try self.expr(m.args[0]);
+                    const name = try self.expr(if (m.args.len != 0) m.args[0] else m.named[0].value);
                     const fallback = if (self.facts.builtins[e.id] == .env_get) ir.none else if (m.args.len == 2) try self.expr(m.args[1]) else try self.constStr("");
                     const dst = try self.temp(self.typeOf(e));
                     try self.emit(.{ .op = .env_get, .a = dst, .b = name, .c = fallback, .span = try self.spanPair(e.span, e.span) });

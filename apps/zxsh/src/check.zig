@@ -20040,7 +20040,7 @@ const Checker = struct {
         if (std.mem.eql(u8, module, "test") and (std.mem.eql(u8, m.name, "temp_path") or std.mem.eql(u8, m.name, "temp_dir") or std.mem.eql(u8, m.name, "temp_file"))) {
             return self.testTempType(e, m, propagated);
         }
-        if (m.named.len != 0 and isStandardModule(module)) {
+        if (m.named.len != 0 and isStandardModule(module) and !(std.mem.eql(u8, module, "env") and std.mem.eql(u8, m.name, "get") and m.args.len == 0 and m.named.len == 1 and std.mem.eql(u8, m.named[0].name, "name"))) {
             for (m.args) |arg| try self.checkUnsupportedApiArg(arg);
             for (m.named) |arg| try self.checkUnsupportedApiArg(arg.value);
             if (std.mem.eql(u8, module, "fs") and try self.rejectUnknownFsApi(e.span, m.name)) return .poison;
@@ -20081,9 +20081,10 @@ const Checker = struct {
             return self.facts.table.result(self.arena, .path);
         }
         if (std.mem.eql(u8, module, "env") and (std.mem.eql(u8, m.name, "get") or std.mem.eql(u8, m.name, "get_or")) and
-            (m.args.len == 1 or (std.mem.eql(u8, m.name, "get_or") and m.args.len == 2)))
+            (m.args.len == 1 or (std.mem.eql(u8, m.name, "get_or") and m.args.len == 2) or
+                (std.mem.eql(u8, m.name, "get") and m.args.len == 0 and m.named.len == 1 and std.mem.eql(u8, m.named[0].name, "name"))))
         {
-            for (m.args) |arg| try self.checkArgAs(arg, .str);
+            if (m.args.len == 0) try self.checkArgAs(m.named[0].value, .str) else for (m.args) |arg| try self.checkArgAs(arg, .str);
             if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
             try self.requireEffect(.env, e.span, "environment access requires the `env` effect");
             self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "get")) .env_get else .env_get_or;
