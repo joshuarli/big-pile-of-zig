@@ -1204,6 +1204,7 @@ const Lowerer = struct {
         const result = if (self.pipelineStream(expression.id)) |stream|
             try self.collectPipelineInput(stream, try self.span(sort.source.span))
         else blk: {
+            if (try self.collectHostStreamInput(sort.source, self.typeOf(expression), try self.span(sort.source.span))) |rows| break :blk rows;
             const source = try self.temp(self.typeOf(sort.source));
             try self.copyInto(source, try self.expr(sort.source));
             break :blk source;
@@ -1228,6 +1229,7 @@ const Lowerer = struct {
         const source = if (direct) |stream|
             if (live) try self.openStream(stream, where) else try self.collectPipelineInput(stream, where)
         else blk: {
+            if (try self.collectHostStreamInput(sort.source, self.typeOf(expression), where)) |rows| break :blk rows;
             const saved = try self.temp(self.typeOf(sort.source));
             try self.copyInto(saved, try self.expr(sort.source));
             break :blk saved;
@@ -1468,6 +1470,18 @@ const Lowerer = struct {
     fn pipelineStream(self: *Lowerer, id: u32) ?check.ForStream {
         if (self.instance) |instance| if (instance.stream_sources.get(id)) |source| return source;
         return self.facts.collected_streams.get(id);
+    }
+
+    fn collectHostStreamInput(self: *Lowerer, source: *const ast.Expr, list_type: ir.Type, where: u32) Error!?u32 {
+        const ty = self.typeOf(source);
+        if (self.facts.table.desc(ty) != .stream or !self.facts.aggregate_stream_next.contains(ty)) return null;
+        try self.emit(.{ .op = .scope_enter, .span = where });
+        self.cleanup_depth += 1;
+        defer self.cleanup_depth -= 1;
+        const host = (try self.openHostStream(source, where)).?;
+        const rows = try self.collectStream(host.cursor, host.next, list_type, where);
+        try self.leaveWithValue(rows, where);
+        return rows;
     }
 
     fn collectPipelineInput(self: *Lowerer, stream: check.ForStream, where: u32) Error!u32 {

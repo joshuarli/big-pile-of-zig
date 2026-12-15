@@ -15063,9 +15063,14 @@ const Checker = struct {
             break :blk collected;
         } else try self.checkExpr(sort.source);
         if (list == .poison) return .poison;
-        if (!self.isList(list)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        var collected = list;
+        if (self.facts.table.desc(list) == .stream) {
+            const item = (try self.hostStreamItem(sort.source, list)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
+            collected = (try self.listOf(item)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        } else if (!self.isList(list)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        const list_result = collected;
         if (sort.descending) |descending| try self.checkArgAs(descending, .bool);
-        const item = self.itemOf(list);
+        const item = self.itemOf(list_result);
         if (sort.key) |callback| {
             if (!self.runnableNamedStageCallback(callback.named)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
             if (!plainValueCallback(callback.body)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
@@ -15074,7 +15079,7 @@ const Checker = struct {
             const keys = (try self.listOf(keyed.ty)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
             try self.facts.key_stages.put(self.arena, expression.id, .{ .item = keyed.local, .keys = keys });
         } else if (!try self.requirePipelineKey(.sort, item, sort.stage)) return .poison;
-        return list;
+        return list_result;
     }
 
     fn countPipelineType(self: *Checker, expression: *const ast.Expr, count: anytype) error{OutOfMemory}!Type {

@@ -13976,6 +13976,31 @@ test "guard let binds and collects a directory stream only after success" {
     try testing.expectEqualStrings("", ran.stderr);
 }
 
+test "sort-by collects an inline walk stream before sorting" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "a.txt", .data = "" });
+    try tmp.dir.createDir(testing.io, "b", .default_dir);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "b/c.txt", .data = "" });
+    const arena = state.allocator();
+    const directory = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const expected = try std.fmt.allocPrint(arena, "{s}|{s}/a.txt|{s}/b|{s}/b/c.txt", .{ directory, directory, directory, directory });
+    const ran = try runCounted(arena,
+        \\let dir = env.get("WALK_DIR")? as Path
+        \\let items = fs.walk(dir)? |> sort-by .path
+        \\let paths = collect {
+        \\  for entry in items { yield entry.path.display() }
+        \\}
+        \\print ${paths.join("|")}
+        \\
+    , &.{.{ "WALK_DIR", directory }});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings(try std.fmt.allocPrint(arena, "{s}\n", .{expected}), ran.stdout);
+    try testing.expectEqualStrings("", ran.stderr);
+}
+
 test "empty paths are absent and recursive removal does not follow symlinks" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
