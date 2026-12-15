@@ -4489,10 +4489,13 @@ test "inferred multiplication and remainder accept numeric operand pairs" {
         \\print ${m(1.5, 2.0)}
         \\print ${r(7, 2)}
         \\print ${r(x, 2)}
+        \\let d: Duration = 2s
+        \\print ${m(d, 3)}
+        \\print ${m(3, d)}
         \\
     , &.{});
     try testing.expectEqual(@as(u8, 0), ran.status);
-    try testing.expectEqualStrings("12\n12\n3\n1\n1\n", ran.stdout);
+    try testing.expectEqualStrings("12\n12\n3\n1\n1\n6s\n6s\n", ran.stdout);
     try testing.expectEqualStrings("", ran.stderr);
 }
 

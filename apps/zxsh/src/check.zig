@@ -587,6 +587,7 @@ const BinaryRequirement = struct {
     kind: enum { equality, ordering, integer_add, generic_add, generic_mul, generic_rem, recursive_add, subtract, uint_div, membership, grounded_membership },
     left: Type,
     right: Type,
+    expression: u32 = 0,
 };
 
 const ComponentConstraint = struct {
@@ -2067,6 +2068,21 @@ const Checker = struct {
                 break :blk 0;
             };
             if (operator.store.literal == tail_literal) instance.ret = extended;
+        }
+        for (info.callOperators()) |operator| {
+            if (operator != .binary or operator.binary.kind != .generic_mul or operator.binary.expression == 0) continue;
+            const left = try self.solver.substitute(operator.binary.left, variables, arguments);
+            const right = try self.solver.substitute(operator.binary.right, variables, arguments);
+            if (left != .duration and right != .duration) continue;
+            try instance.types.put(self.arena, operator.binary.expression, .duration);
+            const tail_literal: u32 = blk: {
+                if (info.decl.body.stmts.len > 0) {
+                    const last = info.decl.body.stmts[info.decl.body.stmts.len - 1];
+                    if (last.kind == .expr) break :blk unparen(last.kind.expr).id;
+                }
+                break :blk 0;
+            };
+            if (operator.binary.expression == tail_literal) instance.ret = .duration;
         }
         var values = self.facts.value_ifs.iterator();
         while (values.next()) |entry| {
@@ -22118,7 +22134,7 @@ const Checker = struct {
                     }
                     if ((b.op == .mul or b.op == .rem) and left_variable and right_variable) {
                         if (!try self.inferredPresence(b.lhs) and !try self.inferredPresence(b.rhs)) {
-                            try info.operator_requirements.append(self.arena, .{ .binary = .{ .kind = if (b.op == .mul) .generic_mul else .generic_rem, .left = lhs, .right = rhs } });
+                            try info.operator_requirements.append(self.arena, .{ .binary = .{ .kind = if (b.op == .mul) .generic_mul else .generic_rem, .left = lhs, .right = rhs, .expression = e.id } });
                             return lhs;
                         }
                     }
@@ -26223,14 +26239,22 @@ const Checker = struct {
     fn applyCallProjections(self: *Checker, call: GenericCall, expression: u32, result: Type, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
         const info = self.facts.funcs[call.callee];
         const projections = info.callProjections();
-        if (projections.len == 0) return result;
+        var widened_result = result;
+        if (info.scheme) |scheme| {
+            for (info.callOperators()) |requirement| {
+                if (requirement != .binary or requirement.binary.kind != .generic_mul) continue;
+                const left = try self.applicationType(requirement.binary.left, scheme.variables, call.arguments);
+                const right = try self.applicationType(requirement.binary.right, scheme.variables, call.arguments);
+                if ((left == .duration or right == .duration) and self.solver.resolve(widened_result) == self.solver.resolve(left)) widened_result = .duration;
+            }
+        }
+        if (projections.len == 0) return widened_result;
         if (info.refused_inferred_field_write or info.rejected_callback_permission) return .poison;
         const scheme = info.scheme.?;
         var callbacks: CallbackInstantiations = .empty;
         var effect_targets: std.ArrayList(u32) = .empty;
         var closed_effects: EffectSet = .empty;
         var rejected_permission = false;
-        var widened_result = result;
         for (projections, 0..) |template, index| {
             var requirement = template;
             const skips_for_null = switch (requirement.selection) {
@@ -27988,7 +28012,7 @@ const Checker = struct {
             .generic_add => (left == right and (left == .int or left == .float or left == .str or left == .duration or self.facts.table.isList(left))) or
                 ((left == .int or left == .uint) and (right == .int or right == .uint)) or
                 (self.facts.table.isList(left) and self.facts.table.isList(right) and self.facts.table.item(left) == self.facts.table.item(right)),
-            .generic_mul => ((left == .int or left == .uint) and (right == .int or right == .uint)) or (left == .float and right == .float),
+            .generic_mul => ((left == .int or left == .uint) and (right == .int or right == .uint)) or (left == .float and right == .float) or (left == .duration and right == .int) or (left == .int and right == .duration),
             .generic_rem => (left == .int or left == .uint) and (right == .int or right == .uint),
             .uint_div => ((left == .int or left == .uint) and (right == .int or right == .uint)) or
                 (left == .duration and right == .duration),
