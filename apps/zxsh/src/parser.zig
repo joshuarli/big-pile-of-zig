@@ -4220,8 +4220,13 @@ const Parser = struct {
         if (startsTypedArgument(t, start)) {
             self.typed_argument_group = t[start] == '(';
             defer self.typed_argument_group = false;
-            const typed = try self.parseEmbedded(start, @intCast(t.len), if (t[start] == '(') .command_argument else .prefix);
-            try self.rejectCommandCall(typed);
+            const parsed = try self.parseEmbedded(start, @intCast(t.len), if (t[start] == '(') .command_argument else .prefix);
+            try self.rejectCommandCall(parsed);
+            var typed = parsed;
+            if (typed.kind == .@"try") {
+                const inner = typed.kind.@"try";
+                if (inner.span.end < typed.span.end - 1) typed = inner;
+            }
             pos.* = typed.span.end;
             const e = switch (typed.kind) {
                 .paren => |inner| inner,

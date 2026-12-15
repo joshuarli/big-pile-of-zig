@@ -242,6 +242,8 @@ pub const Findings = struct {
         } else if (T == ast.Word) {
             if (!self.prefer_conversion) {
                 try self.commandValue(value);
+                try self.commandPathDisplay(value);
+                try self.commandFmt(value);
                 try self.commandInterpolation(value);
             }
         } else if (T == ast.NamedArg) {
@@ -391,6 +393,100 @@ pub const Findings = struct {
         const edit: ?Edit = if (fmt.containsComment(raw)) null else .{ .span = word.span, .replacement = replacement };
         try self.add("lint.command-value", "redundant parentheses around a command value", "a name or field path takes `$`", word.span, edit);
         if (edit != null) self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "write it with `$` -> {s}", .{replacement});
+    }
+
+    fn pathDisplayBase(self: *Findings, expr: *const ast.Expr) ?*const ast.Expr {
+        if (expr.kind != .method) return null;
+        const method = expr.kind.method;
+        if (!std.mem.eql(u8, method.name, "display") or method.args.len != 0 or method.named.len != 0) return null;
+        if (self.analysis.facts.types[method.receiver.id] != .path) return null;
+        return method.receiver;
+    }
+
+    fn pathDisplayFinding(self: *Findings, expr: *const ast.Expr, edit: ?Edit, help_replacement: []const u8) !void {
+        try self.diagnostics.append(self.arena, .{
+            .severity = .warn,
+            .code = "lint.redundant-path-display",
+            .message = "needless `.display()` on an interpolated Path",
+            .label = "interpolation already renders the Path",
+            .span = expr.span,
+            .note = "fp-strings and command words take the Path's native bytes; keep `.display()` where a Str is required",
+            .fix_edit = edit,
+            .primary_marker = '-',
+        });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "interpolate the Path directly -> {s}", .{help_replacement});
+    }
+
+    fn commandPathDisplay(self: *Findings, word: ast.Word) !void {
+        const raw = self.source.slice(word.span);
+        for (word.parts) |part| {
+            if (part != .value) continue;
+            const expr = part.value;
+            if (expr.kind == .fstring or expr.kind == .fpath) {
+                const fparts: []const ast.FPart = switch (expr.kind) {
+                    .fstring => |parts| parts,
+                    .fpath => |parts| parts,
+                    else => unreachable,
+                };
+                for (fparts) |fpart| {
+                    if (fpart != .expr) continue;
+                    const inner = fpart.expr;
+                    const base = self.pathDisplayBase(inner) orelse continue;
+                    const base_text = self.source.slice(base.span);
+                    const edit: ?Edit = if (std.mem.indexOfScalar(u8, self.source.slice(inner.span), '#') != null) null else .{ .span = inner.span, .replacement = base_text };
+                    try self.pathDisplayFinding(inner, edit, base_text);
+                }
+                continue;
+            }
+            const base = self.pathDisplayBase(expr) orelse continue;
+            const base_text = self.source.slice(base.span);
+            if (word.splice) {
+                try self.pathDisplayFinding(expr, null, base_text);
+            } else if (word.parts.len == 1 and !std.mem.startsWith(u8, raw, "${")) {
+                var replacement_out: std.Io.Writer.Allocating = .init(self.arena);
+                var replacement: []const u8 = undefined;
+                if (isCommandValue(base)) {
+                    try writeCommandValue(&replacement_out.writer, base);
+                    replacement = replacement_out.written();
+                } else {
+                    replacement = try std.fmt.allocPrint(self.arena, "${{{s}}}", .{base_text});
+                }
+                const edit: ?Edit = if (std.mem.indexOfScalar(u8, raw, '#') != null) null else .{ .span = word.span, .replacement = replacement };
+                try self.pathDisplayFinding(expr, edit, replacement);
+            } else {
+                const edit: ?Edit = if (std.mem.indexOfScalar(u8, self.source.slice(expr.span), '#') != null) null else .{ .span = expr.span, .replacement = base_text };
+                try self.pathDisplayFinding(expr, edit, base_text);
+            }
+        }
+    }
+
+    fn commandFmt(self: *Findings, word: ast.Word) !void {
+        if (word.parts.len != 1 or word.parts[0] != .value) return;
+        const expr = word.parts[0].value;
+        if (expr.kind != .fstring) return;
+        const fparts = expr.kind.fstring;
+        if (fparts.len != 1 or fparts[0] != .expr) return;
+        const inner = fparts[0].expr;
+        if (!isCommandValue(inner)) return;
+        switch (self.analysis.facts.types[inner.id]) {
+            .str, .bool, .int, .float, .duration, .bytes => {},
+            else => return,
+        }
+        var output: std.Io.Writer.Allocating = .init(self.arena);
+        try writeCommandValue(&output.writer, inner);
+        const replacement = output.written();
+        const raw = self.source.slice(word.span);
+        const edit: ?Edit = if (std.mem.indexOfScalar(u8, raw, '#') != null) null else .{ .span = word.span, .replacement = replacement };
+        try self.diagnostics.append(self.arena, .{
+            .severity = .warn,
+            .code = "lint.redundant-command-fmt",
+            .message = "redundant single-value command f-string",
+            .label = "use command value syntax directly",
+            .span = expr.span,
+            .fix_edit = edit,
+            .primary_marker = '-',
+        });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "use command value syntax -> {s}", .{replacement});
     }
 
     fn commandInterpolation(self: *Findings, word: ast.Word) !void {
