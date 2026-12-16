@@ -23620,6 +23620,10 @@ const Machine = struct {
         const result = self.slotType(inst.a);
         const view: ir.types.View = .{ .descs = self.p.types };
         const t = view.fallbackPayload(result) orelse result;
+        if (kind == .expect and t == .unit) {
+            try self.storeFallibleValue(s, inst.a, .none);
+            return;
+        }
         const observed = record: {
             const values = try self.heap.alloc(Slot, 6);
             @memset(values, .none);

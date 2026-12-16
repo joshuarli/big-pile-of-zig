@@ -1939,17 +1939,19 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const desc = s.table().desc(result);
             const record = if (desc == .result) desc.result else result;
             const kind = std.enums.fromInt(ir.TestScriptKind, inst.c) orelse return "bad test script kind";
-            if (pure or !s.table().isRecord(record) or (!extended and kind != .run_script and kind != .expect)) return "bad test script";
+            if (pure or (!s.table().isRecord(record) and !(kind == .expect and record == .unit)) or (!extended and kind != .run_script and kind != .expect)) return "bad test script";
             if ((desc == .result and inst.c == 1) != (inst.d != ir.none)) return "bad test script failure type";
             if (inst.d != ir.none and !isAssertionFamily(s.table(), inst.d)) return "bad test expectation failure type";
-            const fields = s.table().desc(record).record;
-            const expected = [_]ir.types.Field{
-                .{ .name = "status", .ty = .int }, .{ .name = "stderr", .ty = .str }, .{ .name = "stderr_bytes", .ty = .bytes },
-                .{ .name = "stdout", .ty = .str }, .{ .name = "stdout_bytes", .ty = .bytes }, .{ .name = "success", .ty = .bool },
-            };
-            if (fields.len != expected.len) return "bad test script result fields";
-            for (fields, expected) |field, want| {
-                if (!std.mem.eql(u8, field.name, want.name) or field.ty != want.ty) return "bad test script result fields";
+            if (s.table().isRecord(record)) {
+                const fields = s.table().desc(record).record;
+                const expected = [_]ir.types.Field{
+                    .{ .name = "status", .ty = .int }, .{ .name = "stderr", .ty = .str }, .{ .name = "stderr_bytes", .ty = .bytes },
+                    .{ .name = "stdout", .ty = .str }, .{ .name = "stdout_bytes", .ty = .bytes }, .{ .name = "success", .ty = .bool },
+                };
+                if (fields.len != expected.len) return "bad test script result fields";
+                for (fields, expected) |field, want| {
+                    if (!std.mem.eql(u8, field.name, want.name) or field.ty != want.ty) return "bad test script result fields";
+                }
             }
             const args = operands(p, inst.b) orelse return "test script operands out of bounds";
             if (args.len != (if (extended) @as(usize, 10) else 7)) return "bad number of test script operands";

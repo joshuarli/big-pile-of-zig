@@ -16,6 +16,7 @@ pub const KeyedRules = struct {
     env_string: bool = false,
     tempdir_scope: bool = false,
     line_width: usize = 120,
+    test_roots: []const []const u8 = &.{},
 };
 pub const Purpose = enum { scripts, formatting };
 
@@ -244,7 +245,20 @@ pub const Discovery = struct {
         rules.proc_return = !try self.annotateIncludesReturns(path) and
             (selected(only, "lint.prefer-inferred-proc-return") or try self.lintKeyEnabled(path, "prefer-inferred-proc-return", false));
         rules.line_width = try self.lineWidth(path);
+        rules.test_roots = try self.testRoots(path);
         return rules;
+    }
+
+    pub fn testRoots(self: *Discovery, path: []const u8) ![]const []const u8 {
+        const doc = (try self.nearestConfig(path)) orelse return &.{"tests"};
+        const configured = iniText(doc.global("test_roots")) orelse return &.{"tests"};
+        var roots: std.ArrayList([]const u8) = .empty;
+        var split = std.mem.splitScalar(u8, configured, '\n');
+        while (split.next()) |root| {
+            const trimmed = std.mem.trim(u8, root, " \t\r");
+            if (trimmed.len != 0) try roots.append(self.arena, trimmed);
+        }
+        return roots.items;
     }
 
     pub fn annotateIncludesReturns(self: *Discovery, path: []const u8) !bool {

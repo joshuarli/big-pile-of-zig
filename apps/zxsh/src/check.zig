@@ -319,6 +319,7 @@ pub const Builtin = enum {
     env_path_pop,
     env_get,
     env_get_or,
+    fs_symlink,
     env_typed_read,
     path_read_text,
     path_read_bytes,
@@ -7476,6 +7477,22 @@ const Checker = struct {
                         try self.ignoredValue(stmt.kind.expr.span, ty, if (stmt.spelling == .postfix_guard) .postfix_guard else .plain);
                     } else try self.mismatch(unparen(stmt.kind.expr).span, .unit, ty);
                     continue;
+                }
+                const tail_expr = unparen(stmt.kind.expr);
+                if (tail_expr.kind == .@"try") {
+                    const operand = unparen(tail_expr.kind.@"try");
+                    if (operand.kind == .method and operand.kind.method.receiver.kind == .name and std.mem.eql(u8, operand.kind.method.receiver.kind.name, "test") and std.mem.eql(u8, operand.kind.method.name, "expect") and self.facts.test_scripts.get(operand.id) != null and self.facts.test_scripts.get(operand.id).?.kind == .expect) {
+                        const payload_unit = switch (self.facts.table.desc(ret)) {
+                            .result => |item| item == .unit,
+                            .typed_result => |result| result.item == .unit,
+                            else => false,
+                        };
+                        if (payload_unit) {
+                            self.facts.types[stmt.kind.expr.id] = .unit;
+                            self.facts.types[tail_expr.id] = .unit;
+                            continue;
+                        }
+                    }
                 }
                 const candidate = if (!self.isResultType(ty)) switch (self.facts.table.desc(ret)) {
                     .result => |item| item,
@@ -19622,6 +19639,16 @@ const Checker = struct {
 
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, result_expected: ?Type) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
+        if (std.mem.eql(u8, module, "fs") and std.mem.eql(u8, m.name, "symlink") and m.args.len == 2 and m.named.len == 0) {
+            for (m.args) |arg| try self.checkArgAs(arg, .path);
+            if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
+            try self.requireEffect(.fs, e.span, "filesystem access requires the `fs` effect");
+            try self.requirePathFailureEffect(e);
+            self.facts.builtins[e.id] = .fs_symlink;
+            try self.facts.fs_results.put(self.arena, e.id, try self.facts.table.result(self.arena, .unit));
+            try self.facts.host_calls.put(self.arena, e.id, .path_symlink);
+            return if (propagated) .unit else self.facts.table.result(self.arena, .unit);
+        }
         if (std.mem.eql(u8, module, "fs") and std.mem.eql(u8, m.name, "ls")) {
             try self.removedVocabulary(m.name_span, m.name_span, "ls", "children", "children", null);
             return self.checkHostCall(e, .fs_children, m.args, m.named);

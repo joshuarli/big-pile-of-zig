@@ -5074,6 +5074,21 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .path_touch_from, .a = dst, .b = receiver, .c = reference, .span = try self.spanPair(e.span, e.span) });
                     return dst;
                 }
+                if (self.facts.builtins[e.id] == .fs_symlink) {
+                    var operands = [_]u32{ try self.expr(m.args[1]), try self.expr(m.args[0]) };
+                    const call = @import("host.zig").Call.path_symlink;
+                    for (&operands, 0..) |*operand, index| {
+                        if (operand.* == ir.none) continue;
+                        const arg = @import("host.zig").operandArg(call, index);
+                        const widen: ?ir.Type = if (self.slots.items[operand.*] == .uint and arg == .int) .int else if (self.slots.items[operand.*] == .rel_path and arg == .path) .path else null;
+                        const widened = try self.temp(widen orelse continue);
+                        try self.copyInto(widened, operand.*);
+                        operand.* = widened;
+                    }
+                    const result = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .host_call, .a = result, .b = try self.list(&operands), .c = @intFromEnum(call), .d = ir.none, .span = try self.spanPair(e.span, e.span) });
+                    return result;
+                }
                 if (self.facts.builtins[e.id] == .env_get or self.facts.builtins[e.id] == .env_get_or) {
                     const name = try self.expr(if (m.args.len != 0) m.args[0] else m.named[0].value);
                     const fallback = if (self.facts.builtins[e.id] == .env_get) ir.none else if (m.args.len == 2) try self.expr(m.args[1]) else try self.constStr("");
@@ -5742,6 +5757,21 @@ const Lowerer = struct {
                 }
                 const m = inner.kind.method;
                 const spans = try self.spanPair(inner.span, propagation_span);
+                if (self.facts.builtins[inner.id] == .fs_symlink) {
+                    const call = @import("host.zig").Call.path_symlink;
+                    var operands = [_]u32{ try self.expr(m.args[1]), try self.expr(m.args[0]) };
+                    for (&operands, 0..) |*operand, index| {
+                        if (operand.* == ir.none) continue;
+                        const arg = @import("host.zig").operandArg(call, index);
+                        const widen: ?ir.Type = if (self.slots.items[operand.*] == .uint and arg == .int) .int else if (self.slots.items[operand.*] == .rel_path and arg == .path) .path else null;
+                        const widened = try self.temp(widen orelse continue);
+                        try self.copyInto(widened, operand.*);
+                        operand.* = widened;
+                    }
+                    const failable = try self.temp(self.facts.fs_results.get(inner.id).?);
+                    try self.emit(.{ .op = .host_call, .a = failable, .b = try self.list(&operands), .c = @intFromEnum(call), .d = ir.none, .span = spans });
+                    return self.propagateResult(failable, .unit, spans, propagation_span);
+                }
                 if (self.facts.builtins[inner.id] == .path_mkdir) {
                     const receiver = try self.expr(m.receiver);
                     const parents = try self.mkdirParents(m);
@@ -5801,7 +5831,7 @@ const Lowerer = struct {
                     .test_timeout => unreachable,
                     .test_script => try self.testScript(inner, dst, spans),
                     .test_temp => try self.testTemp(inner, dst, spans),
-                    .none, .cli_call, .pure_call, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .env_path_value, .env_typed_read, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .test_error_kind, .test_eq, .test_ne, .test_ok, .test_fail, .str_replace, .str_split, .str_fields, .str_wrap, .str_reverse, .str_count_words, .str_translate, .str_delete, .str_squeeze, .float_atan2, .float_format_number, .str_find, .regex_matches, .regex_captures, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_ints, .bytes_unpack_be, .bytes_from_text, .bytes_utf8, .process_command, .process_run, .process_exit_code, .status_ok, .status_kind, .status_exited, .status_signaled, .status_exited_with, .bytes_concat, .set_from, .set_empty, .set_add, .set_remove, .set_to_list, .time_now, .time_millis, .time_sleep, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .map_get, .map_set, .map_remove, .map_push, .map_len, .map_keys, .map_values, .nonempty_first, .nonempty_last, .record_get, .json_get, .json_encode, .json_decode, .json_edit, .error_fail, .test_skip_result, .list_len, .list_join, .list_push, .list_extend, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_starts_with, .path_ends_with, .path_touch_from, .path_stream_lines, .path_stream_bytes, .path_parent, .path_normalize, .path_name, .path_basename, .path_write, .path_write_atomic, .path_mkdir, .host_call, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .result_context, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction, .int_float, .float_pow, .process_shell_code, .float_ceil, .str_parse_float, .process_handle_pid, .process_handle_cancel, .process_kill, .process_kill_group, .process_current_pid, .process_signal, .process_wait_timeout, .process_wait_any, .process_wait_ready, .process_list => unreachable,
+                    .none, .cli_call, .pure_call, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .env_path_value, .env_typed_read, .fs_symlink, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .test_error_kind, .test_eq, .test_ne, .test_ok, .test_fail, .str_replace, .str_split, .str_fields, .str_wrap, .str_reverse, .str_count_words, .str_translate, .str_delete, .str_squeeze, .float_atan2, .float_format_number, .str_find, .regex_matches, .regex_captures, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_ints, .bytes_unpack_be, .bytes_from_text, .bytes_utf8, .process_command, .process_run, .process_exit_code, .status_ok, .status_kind, .status_exited, .status_signaled, .status_exited_with, .bytes_concat, .set_from, .set_empty, .set_add, .set_remove, .set_to_list, .time_now, .time_millis, .time_sleep, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .map_get, .map_set, .map_remove, .map_push, .map_len, .map_keys, .map_values, .nonempty_first, .nonempty_last, .record_get, .json_get, .json_encode, .json_decode, .json_edit, .error_fail, .test_skip_result, .list_len, .list_join, .list_push, .list_extend, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_starts_with, .path_ends_with, .path_touch_from, .path_stream_lines, .path_stream_bytes, .path_parent, .path_normalize, .path_name, .path_basename, .path_write, .path_write_atomic, .path_mkdir, .host_call, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .result_context, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction, .int_float, .float_pow, .process_shell_code, .float_ceil, .str_parse_float, .process_handle_pid, .process_handle_cancel, .process_kill, .process_kill_group, .process_current_pid, .process_signal, .process_wait_timeout, .process_wait_any, .process_wait_ready, .process_list => unreachable,
                 }
                 return dst;
             },

@@ -33,8 +33,10 @@ pub const Findings = struct {
     scope_starts: std.ArrayList(usize) = .empty,
     guards: std.ArrayList(struct { end: u32, name: []const u8 }) = .empty,
     in_match_arm: bool = false,
+    in_capture: bool = false,
     line_width: usize = 120,
     guard_skip_span: ?Span = null,
+    tail_stmts: std.AutoHashMapUnmanaged(*const ast.Stmt, void) = .empty,
 
     pub fn collect(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool) ![]zxsh.diag.Diagnostic {
         return collectWithOptions(arena, source, analysis, infer_returns, false, .{});
@@ -102,6 +104,10 @@ pub const Findings = struct {
         var self: Findings = .{ .arena = arena, .source = source, .analysis = analysis, .infer_returns = infer_returns, .prefer_conversion = prefer_conversion, .keyed = keyed, .visited = visited, .line_width = keyed.line_width };
         if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.preferConst(stmt);
         try self.visit(analysis.entry.stmts);
+        if (!prefer_conversion) {
+            try self.blockPipelines(analysis.entry.stmts);
+            try self.testExpectRun(analysis.entry.stmts);
+        }
         if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.implicitMessageDeclaration(stmt);
         if (!prefer_conversion and self.keyed.tempdir_scope) try self.tempdirScope(analysis.entry.stmts);
         if (!prefer_conversion) {
@@ -176,12 +182,14 @@ pub const Findings = struct {
         var saved_names: ?usize = null;
         var block_mark: ?usize = null;
         var arm_saved: ?bool = null;
+        var capture_saved: ?bool = null;
         if (T == *ast.Expr or T == *const ast.Expr) {
             if (self.visited[value.id]) return;
             self.visited[value.id] = true;
             switch (value.kind) {
                 .call => |call| {
                     if (!self.prefer_conversion and self.analysis.facts.builtins[value.id] == .path_construct) try self.pathConstructor(value.span, call.args[0]);
+                    if (!self.prefer_conversion) try self.nestedPipeline(value);
                 },
                 .run_capture => |run| if (!self.prefer_conversion) {
                     try self.splicedVector(run.command);
@@ -190,8 +198,22 @@ pub const Findings = struct {
                 .spawn => |spawn| if (!self.prefer_conversion and spawn == .run) {
                     for (spawn.run) |segment| try self.splicedVector(segment.command);
                 },
-                .@"try" => |inner| if (self.prefer_conversion) try self.propagatedConversion(value, inner) else try self.coreAssert(value, unparenLocal(inner)),
+                .@"try" => |inner| {
+                    if (self.prefer_conversion) {
+                        try self.propagatedConversion(value, inner);
+                    } else {
+                        if (self.in_match_arm) try self.coreAssert(value, unparenLocal(inner));
+                        capture_saved = self.in_capture;
+                        self.in_capture = true;
+                    }
+                },
+                .retry_delays, .recovery => {
+                    capture_saved = self.in_capture;
+                    self.in_capture = true;
+                },
                 .method => |method| if (!self.prefer_conversion) {
+                    try self.nestedPipeline(value);
+                    try self.argumentLabel(value);
                     if (std.mem.eql(u8, method.name, "is_empty") and method.receiver.kind == .name) {
                         const tested = method.receiver.kind.name;
                         for (self.sentinels.items, 0..) |candidate, index| {
@@ -215,7 +237,6 @@ pub const Findings = struct {
                             break;
                         }
                     }
-                    if (!self.in_match_arm) try self.coreAssert(value, value);
                     try self.requireRedundant(value);
                     if (self.keyed.env_string) try self.envGetString(value);
                     switch (self.analysis.facts.builtins[value.id]) {
@@ -268,7 +289,7 @@ pub const Findings = struct {
                 .scalar_match => |m| if (!m.pattern_condition and !m.pattern_test) arm: {
                     arm_saved = self.in_match_arm;
                     self.in_match_arm = true;
-                    if (!self.prefer_conversion) try self.identicalScalarArms(m.arms);
+                    if (!self.prefer_conversion) try self.identicalScalarArms(m.subject, m.arms);
                     if (m.arms.len != 2) break :arm;
                     const a = m.arms[0];
                     const b = m.arms[1];
@@ -287,6 +308,8 @@ pub const Findings = struct {
                 flush_start = self.pending_locals.items.len;
                 saved_names = self.names.items.len;
                 for (value.kind.func.params) |param| try self.names.append(self.arena, param.name);
+                self.tail_stmts.clearRetainingCapacity();
+                try self.collectTail(value.kind.func.body);
             }
             if (value.kind == .result_match) {
                 const m = value.kind.result_match;
@@ -314,6 +337,8 @@ pub const Findings = struct {
             if (!self.prefer_conversion and self.keyed.text_pattern) try self.textPattern(value);
             if (!self.prefer_conversion and self.keyed.tempdir_scope) try self.tempdirScope(value.stmts);
             if (!self.prefer_conversion) try self.scanGuards(value.stmts);
+            if (!self.prefer_conversion) try self.blockPipelines(value.stmts);
+            if (!self.prefer_conversion) try self.testExpectRun(value.stmts);
         } else if (T == ast.Word) {
             if (!self.prefer_conversion) {
                 try self.commandValue(value);
@@ -354,6 +379,7 @@ pub const Findings = struct {
             for (self.pending_locals.items[start..]) |pending| try self.unusedLocal(pending);
             self.pending_locals.items.len = start;
         }
+        if (capture_saved) |saved| self.in_capture = saved;
         if (arm_saved) |saved| self.in_match_arm = saved;
         if (saved_names) |len| self.names.items.len = len;
         if (block_mark) |mark| {
@@ -753,11 +779,87 @@ pub const Findings = struct {
         self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "rewrite this callback with an implicit item -> {s}", .{help_replacement});
     }
 
-    fn identicalScalarArms(self: *Findings, arms: []const ast.ScalarMatchArm) !void {
+    fn armPatternSpan(arm: ast.ScalarMatchArm) ?Span {
+        if (arm.arm_span == null or arm.guard != null or arm.alias != null or arm.alternatives.len != 0 or
+            arm.facet != null or arm.type_pattern != null or arm.error_fields != null or arm.error_literals.len != 0 or
+            arm.structural_pattern != null)
+            return null;
+        if (literalArmPattern(arm)) |span| return span;
+        const pattern = arm.pattern orelse return null;
+        return pattern.span;
+    }
+
+    const Capture = struct { name: []const u8, ty: Type };
+
+    fn collectPatternNames(self: *Findings, expr: *const ast.Expr, out: *std.ArrayList(Capture)) !void {
+        switch (expr.kind) {
+            .name => |n| try out.append(self.arena, .{ .name = n, .ty = self.analysis.facts.types[expr.id] }),
+            .call => |call| {
+                for (call.args) |arg| try self.collectPatternNames(arg, out);
+                for (call.named) |arg| try self.collectPatternNames(arg.value, out);
+            },
+            else => {
+                const walker = struct {
+                    fn walk(findings: *Findings, value: anytype, captures: *std.ArrayList(Capture)) error{OutOfMemory}!void {
+                        const T = @TypeOf(value);
+                        switch (@typeInfo(T)) {
+                            .pointer => |pointer| switch (pointer.size) {
+                                .one => {
+                                    if (T == *ast.Expr or T == *const ast.Expr) {
+                                        try findings.collectPatternNames(value, captures);
+                                    } else try walk(findings, value.*, captures);
+                                },
+                                .slice => if (pointer.child != u8) for (value) |child| try walk(findings, child, captures),
+                                else => {},
+                            },
+                            .optional => if (value) |child| try walk(findings, child, captures),
+                            .@"struct" => |structure| inline for (structure.field_names) |field| try walk(findings, @field(value, field), captures),
+                            .@"union" => |info| if (info.tag_type != null) switch (value) {
+                                inline else => |child| try walk(findings, child, captures),
+                            },
+                            else => {},
+                        }
+                    }
+                };
+                try walker.walk(self, expr.kind, out);
+            },
+        }
+    }
+
+    fn armPayloads(self: *Findings, subject_ty: Type, arm: ast.ScalarMatchArm) []const Type {
+        const pattern = arm.pattern orelse return &.{};
+        if (pattern.kind != .call) return &.{};
+        const desc = self.analysis.facts.table.desc(subject_ty);
+        if (desc != .enumeration) return &.{};
+        const payloads = desc.enumeration.payloads orelse return &.{};
+        for (desc.enumeration.variants, 0..) |variant, index| {
+            if (std.mem.eql(u8, variant, pattern.kind.call.callee) and index < payloads.len) return payloads[index];
+        }
+        return &.{};
+    }
+
+    fn sameCaptures(self: *Findings, subject_ty: Type, a: ast.ScalarMatchArm, b: ast.ScalarMatchArm) !bool {
+        const left_payloads = self.armPayloads(subject_ty, a);
+        const right_payloads = self.armPayloads(subject_ty, b);
+        if (left_payloads.len != right_payloads.len) return false;
+        for (left_payloads, right_payloads) |x, y| if (x != y) return false;
+        var left: std.ArrayList(Capture) = .empty;
+        var right: std.ArrayList(Capture) = .empty;
+        if (a.pattern) |pattern| try self.collectPatternNames(pattern, &left);
+        if (b.pattern) |pattern| try self.collectPatternNames(pattern, &right);
+        if (left.items.len != right.items.len) return false;
+        for (left.items, right.items) |x, y| {
+            if (!std.mem.eql(u8, x.name, y.name) or x.ty != y.ty) return false;
+        }
+        return true;
+    }
+
+    fn identicalScalarArms(self: *Findings, subject: *const ast.Expr, arms: []const ast.ScalarMatchArm) !void {
+        const subject_ty = self.analysis.facts.types[subject.id];
         var start: usize = 0;
         while (start + 1 < arms.len) {
             const first = arms[start];
-            const first_pattern = literalArmPattern(first) orelse {
+            const first_pattern = armPatternSpan(first) orelse {
                 start += 1;
                 continue;
             };
@@ -768,7 +870,8 @@ pub const Findings = struct {
             var end = start + 1;
             while (end < arms.len) : (end += 1) {
                 const next = arms[end];
-                _ = literalArmPattern(next) orelse break;
+                _ = armPatternSpan(next) orelse break;
+                if (!try self.sameCaptures(subject_ty, first, next)) break;
                 const other = (try fmt.canonicalArmBody(self.arena, self.source, next.value)) orelse break;
                 if (!std.mem.eql(u8, body, other)) break;
             }
@@ -778,7 +881,7 @@ pub const Findings = struct {
                     var replacement: std.Io.Writer.Allocating = .init(self.arena);
                     try replacement.writer.writeAll(self.source.slice(first_pattern));
                     for (arms[start + 1 .. end]) |arm| {
-                        try replacement.writer.print(" | {s}", .{self.source.slice(literalArmPattern(arm).?)});
+                        try replacement.writer.print(" | {s}", .{self.source.slice(armPatternSpan(arm).?)});
                     }
                     try replacement.writer.print(" => {s}", .{self.source.slice(first.value.span)});
                     try self.add("lint.identical-match-arms", "adjacent match arms can share an alternative pattern", "unguarded arms share a checked body and capture contract", span, .{ .span = span, .replacement = replacement.written() });
@@ -1183,6 +1286,41 @@ pub const Findings = struct {
         self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "preserve the exact decoded text -> {s}", .{replacement.items});
     }
 
+    fn containsCall(self: *Findings, expr: *const ast.Expr) bool {
+        switch (expr.kind) {
+            .call, .method, .run_capture, .spawn => return true,
+            else => {},
+        }
+        const walker = struct {
+            fn walk(findings: *Findings, value: anytype) bool {
+                const T = @TypeOf(value);
+                switch (@typeInfo(T)) {
+                    .pointer => |pointer| switch (pointer.size) {
+                        .one => {
+                            if (T == *ast.Expr or T == *const ast.Expr) {
+                                return findings.containsCall(value);
+                            } else return walk(findings, value.*);
+                        },
+                        .slice => if (pointer.child != u8) {
+                            for (value) |child| if (walk(findings, child)) return true;
+                        },
+                        else => return false,
+                    },
+                    .optional => if (value) |child| return walk(findings, child),
+                    .@"struct" => |structure| {
+                        inline for (structure.field_names) |field| if (walk(findings, @field(value, field))) return true;
+                    },
+                    .@"union" => |info| if (info.tag_type != null) switch (value) {
+                        inline else => |child| return walk(findings, child),
+                    },
+                    else => {},
+                }
+                return false;
+            }
+        };
+        return walker.walk(self, expr.kind);
+    }
+
     fn coreAssert(self: *Findings, whole: *const ast.Expr, inner: *const ast.Expr) !void {
         if (inner.kind != .method) return;
         const method = inner.kind.method;
@@ -1193,16 +1331,50 @@ pub const Findings = struct {
             const desc = self.analysis.facts.table.desc(self.analysis.facts.types[inner.id]);
             if (desc != .result) return;
         }
-        var replacement: []const u8 = undefined;
+        var message: ?*const ast.Expr = null;
+        const messageOf = struct {
+            fn f(args: []const *const ast.Expr, named: []const ast.NamedArg, positional: usize) ?*const ast.Expr {
+                if (args.len == positional + 1 and named.len == 0) return args[positional];
+                if (args.len == positional and named.len == 1 and std.mem.eql(u8, named[0].name, "message")) return named[0].value;
+                return null;
+            }
+        }.f;
+        var cond: []const u8 = undefined;
         if (std.mem.eql(u8, method.name, "eq") or std.mem.eql(u8, method.name, "ne")) {
-            if (method.args.len != 2 or method.named.len != 0) return;
+            if (method.args.len < 2) return;
+            if (self.analysis.facts.types[method.args[0].id] == .any or self.analysis.facts.types[method.args[1].id] == .any) return;
             const op: []const u8 = if (std.mem.eql(u8, method.name, "eq")) "==" else "!=";
-            replacement = try std.fmt.allocPrint(self.arena, "assert {s} {s} {s}", .{ self.source.slice(method.args[0].span), op, self.source.slice(method.args[1].span) });
+            cond = try std.fmt.allocPrint(self.arena, "{s} {s} {s}", .{ self.source.slice(method.args[0].span), op, self.source.slice(method.args[1].span) });
+            message = messageOf(method.args, method.named, 2);
+            if (method.args.len != 2 and message == null) return;
+            if (method.args.len == 2 and method.named.len != 0 and message == null) return;
         } else if (std.mem.eql(u8, method.name, "ok")) {
-            if (method.args.len != 1 or method.named.len != 0) return;
-            replacement = try std.fmt.allocPrint(self.arena, "assert {s}", .{self.source.slice(method.args[0].span)});
+            if (method.args.len < 1) return;
+            cond = self.source.slice(method.args[0].span);
+            message = messageOf(method.args, method.named, 1);
+            if (method.args.len != 1 and message == null) return;
+            if (method.args.len == 1 and method.named.len != 0 and message == null) return;
         } else return;
+        var replacement: []const u8 = undefined;
+        if (message) |msg| {
+            replacement = try std.fmt.allocPrint(self.arena, "assert {s}, {s}", .{ cond, self.source.slice(msg.span) });
+        } else {
+            replacement = try std.fmt.allocPrint(self.arena, "assert {s}", .{cond});
+        }
         if (self.in_match_arm) replacement = try std.fmt.allocPrint(self.arena, "{{ {s} }}", .{replacement});
+        if (message) |msg| {
+            const eager = self.containsCall(msg);
+            const edit: ?Edit = if (eager or fmt.containsComment(self.source.slice(whole.span))) null else .{ .span = whole.span, .replacement = replacement };
+            try self.add("lint.core-assert", "use a core assertion for statement assertion context", "assert condition, message", inner.span, edit);
+            const diagnostic = &self.diagnostics.items[self.diagnostics.items.len - 1];
+            diagnostic.primary_marker = '^';
+            if (eager) {
+                diagnostic.note = "the existing message runs eagerly; retain this call or bind operands and then the message in their original order before asserting";
+            } else if (edit != null) {
+                diagnostic.help = try std.fmt.allocPrint(self.arena, "use failure-only assertion context -> {s}", .{replacement});
+            }
+            return;
+        }
         const edit: ?Edit = if (fmt.containsComment(self.source.slice(whole.span))) null else .{ .span = whole.span, .replacement = replacement };
         try self.add("lint.core-assert", "use an `assert` statement", "preserve custom messages, consumed Results, and argument evaluation order", inner.span, edit);
         self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "rewrite assertion -> {s}", .{replacement});
@@ -1325,6 +1497,466 @@ pub const Findings = struct {
         self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "bind each byte directly -> {s}\n", .{header});
     }
 
+    fn lineIndent(self: *Findings, at: Span) []const u8 {
+        var start: usize = at.start;
+        while (start != 0 and self.source.text[start - 1] != '\n') start -= 1;
+        const prefix = self.source.text[start..at.start];
+        var end = prefix.len;
+        while (end != 0 and (prefix[end - 1] == ' ' or prefix[end - 1] == '\t')) end -= 1;
+        return prefix[end..];
+    }
+
+    fn splitTopLevel(self: *Findings, text: []const u8) ![][]const u8 {
+        var parts: std.ArrayList([]const u8) = .empty;
+        var depth: usize = 0;
+        var in_string = false;
+        var escaped = false;
+        var block_string = false;
+        var start: usize = 0;
+        var i: usize = 0;
+        while (i < text.len) {
+            const c = text[i];
+            if (in_string) {
+                if (block_string) {
+                    if (std.mem.startsWith(u8, text[i..], "\"\"\"")) {
+                        in_string = false;
+                        i += 3;
+                        continue;
+                    }
+                } else if (escaped) {
+                    escaped = false;
+                } else if (c == '\\') {
+                    escaped = true;
+                } else if (c == '"') {
+                    in_string = false;
+                }
+                i += 1;
+                continue;
+            }
+            if (c == '"') {
+                block_string = i + 2 < text.len and text[i + 1] == '"' and text[i + 2] == '"';
+                in_string = true;
+                i += if (block_string) 3 else 1;
+                continue;
+            }
+            switch (c) {
+                '(', '[', '{' => depth += 1,
+                ')', ']', '}' => depth -= 1,
+                ',' => if (depth == 0) {
+                    try parts.append(self.arena, std.mem.trim(u8, text[start..i], " \t"));
+                    start = i + 1;
+                },
+                else => {},
+            }
+            i += 1;
+        }
+        const tail = std.mem.trim(u8, text[start..], " \t");
+        if (tail.len != 0 or parts.items.len != 0) try parts.append(self.arena, tail);
+        return parts.items;
+    }
+
+    fn matchParen(text: []const u8, open: usize) ?usize {
+        var depth: usize = 0;
+        var in_string = false;
+        var escaped = false;
+        var block_string = false;
+        var i: usize = open;
+        while (i < text.len) {
+            const c = text[i];
+            if (in_string) {
+                if (block_string) {
+                    if (std.mem.startsWith(u8, text[i..], "\"\"\"")) {
+                        in_string = false;
+                        i += 3;
+                        continue;
+                    }
+                } else if (escaped) {
+                    escaped = false;
+                } else if (c == '\\') {
+                    escaped = true;
+                } else if (c == '"') {
+                    in_string = false;
+                }
+                i += 1;
+                continue;
+            }
+            if (c == '"') {
+                block_string = i + 2 < text.len and text[i + 1] == '"' and text[i + 2] == '"';
+                in_string = true;
+                i += if (block_string) 3 else 1;
+                continue;
+            }
+            if (c == '(') depth += 1;
+            if (c == ')') {
+                depth -= 1;
+                if (depth == 0) return i;
+            }
+            i += 1;
+        }
+        return null;
+    }
+
+    fn breakListArg(self: *Findings, arg_indent: []const u8, arg: []const u8) ![]const u8 {
+        const open = std.mem.indexOfScalar(u8, arg, '[') orelse return arg;
+        if (!std.mem.endsWith(u8, arg, "]")) return arg;
+        const elems = try self.splitTopLevel(arg[open + 1 .. arg.len - 1]);
+        if (elems.len == 0) return arg;
+        var out: std.ArrayList(u8) = .empty;
+        try out.appendSlice(self.arena, arg[0 .. open + 1]);
+        try out.append(self.arena, '\n');
+        for (elems) |elem| {
+            try out.appendSlice(self.arena, arg_indent);
+            try out.appendSlice(self.arena, "  ");
+            try out.appendSlice(self.arena, elem);
+            try out.appendSlice(self.arena, ",\n");
+        }
+        try out.appendSlice(self.arena, arg_indent);
+        try out.append(self.arena, ']');
+        return out.items;
+    }
+
+    fn renderCall(self: *Findings, at: Span, prefix: []const u8, args: []const []const u8, suffix: []const u8) ![]const u8 {
+        const indent = self.lineIndent(at);
+        var one: std.ArrayList(u8) = .empty;
+        try one.appendSlice(self.arena, prefix);
+        try one.append(self.arena, '(');
+        for (args, 0..) |arg, index| {
+            if (index != 0) try one.appendSlice(self.arena, ", ");
+            try one.appendSlice(self.arena, arg);
+        }
+        try one.append(self.arena, ')');
+        try one.appendSlice(self.arena, suffix);
+        if (indent.len + one.items.len <= self.line_width) return one.items;
+        var out: std.ArrayList(u8) = .empty;
+        try out.appendSlice(self.arena, prefix);
+        try out.appendSlice(self.arena, "(\n");
+        const arg_indent_tuple = try std.fmt.allocPrint(self.arena, "{s}  ", .{indent});
+        for (args) |arg| {
+            try out.appendSlice(self.arena, arg_indent_tuple);
+            const rendered = try self.breakListArg(arg_indent_tuple, arg);
+            try out.appendSlice(self.arena, rendered);
+            try out.appendSlice(self.arena, ",\n");
+        }
+        try out.appendSlice(self.arena, indent);
+        try out.append(self.arena, ')');
+        try out.appendSlice(self.arena, suffix);
+        return out.items;
+    }
+
+    fn parseCallText(self: *Findings, text: []const u8) ?struct { prefix: []const u8, args: [][]const u8, suffix: []const u8 } {
+        const open = std.mem.indexOfScalar(u8, text, '(') orelse return null;
+        const close = matchParen(text, open) orelse return null;
+        return .{
+            .prefix = text[0..open],
+            .args = self.splitTopLevel(text[open + 1 .. close]) catch return null,
+            .suffix = text[close + 1 ..],
+        };
+    }
+
+    fn collectTail(self: *Findings, block: *const ast.Block) !void {
+        if (block.stmts.len == 0) return;
+        const last = block.stmts[block.stmts.len - 1];
+        try self.tail_stmts.put(self.arena, last, {});
+        switch (last.kind) {
+            .@"if" => |branch| {
+                try self.collectTail(branch.then);
+                if (branch.otherwise) |other| switch (other) {
+                    .block => |body| try self.collectTail(body),
+                    else => {},
+                };
+            },
+            else => {},
+        }
+    }
+
+    fn fieldOf(self: *Findings, expr: *const ast.Expr, root: []const u8) ?[]const u8 {
+        _ = self;
+        const core = unparenLocal(expr);
+        if (core.kind != .field) return null;
+        const target = unparenLocal(core.kind.field.target);
+        if (target.kind != .name or !std.mem.eql(u8, target.kind.name, root)) return null;
+        return core.kind.field.name;
+    }
+
+    fn testExpectRun(self: *Findings, stmts: []const *const ast.Stmt) !void {
+        var i: usize = 0;
+        while (i < stmts.len) {
+            const stmt = stmts[i];
+            i += 1;
+            if (stmt.kind != .let) continue;
+            const binding = stmt.kind.let;
+            const name = binding.name orelse continue;
+            if (std.mem.eql(u8, name, "_")) continue;
+            const value = unparenLocal(binding.value);
+            if (value.kind != .@"try") continue;
+            const inner = unparenLocal(value.kind.@"try");
+            if (inner.kind != .method) continue;
+            const method = inner.kind.method;
+            const receiver = unparenLocal(method.receiver);
+            if (receiver.kind != .name or !std.mem.eql(u8, receiver.kind.name, "test")) continue;
+            if (!std.mem.eql(u8, method.name, "run_script") or method.args.len != 2 or method.named.len != 0) continue;
+            if (i >= stmts.len) continue;
+            const status_stmt = stmts[i];
+            if (status_stmt.kind != .assert) continue;
+            const status_assert = status_stmt.kind.assert;
+            const status_cond = unparenLocal(status_assert.cond);
+            if (status_cond.kind != .binary or status_cond.kind.binary.op != .eq) continue;
+            const status_text = self.fieldOf(status_cond.kind.binary.lhs, name) orelse continue;
+            if (!std.mem.eql(u8, status_text, "status")) continue;
+            const status_rhs = unparenLocal(status_cond.kind.binary.rhs);
+            if (status_rhs.kind != .int and status_rhs.kind != .uint) continue;
+            const status_msg = status_assert.message orelse continue;
+            const status_msg_field = self.fieldOf(status_msg, name) orelse continue;
+            if (!std.mem.eql(u8, status_msg_field, "stderr")) continue;
+            var stdout_frags: std.ArrayList([]const u8) = .empty;
+            var stderr_frags: std.ArrayList([]const u8) = .empty;
+            var end = i + 1;
+            while (end < stmts.len) {
+                const candidate = stmts[end];
+                if (candidate.kind != .assert) break;
+                const assertion = candidate.kind.assert;
+                const cond = unparenLocal(assertion.cond);
+                if (cond.kind != .binary or cond.kind.binary.op != .in) break;
+                const lhs = unparenLocal(cond.kind.binary.lhs);
+                if (lhs.kind != .string) break;
+                const stream = self.fieldOf(cond.kind.binary.rhs, name) orelse break;
+                if (!std.mem.eql(u8, stream, "stdout") and !std.mem.eql(u8, stream, "stderr")) break;
+                const message = assertion.message orelse break;
+                const message_field = self.fieldOf(message, name) orelse break;
+                if (!std.mem.eql(u8, message_field, stream)) break;
+                if (std.mem.eql(u8, stream, "stdout")) {
+                    try stdout_frags.append(self.arena, self.source.slice(lhs.span));
+                } else {
+                    try stderr_frags.append(self.arena, self.source.slice(lhs.span));
+                }
+                end += 1;
+            }
+            var uses: std.ArrayList(*const ast.Expr) = .empty;
+            var receivers: std.ArrayList(*const ast.Expr) = .empty;
+            var nested: std.ArrayList(Span) = .empty;
+            for (stmts[end..]) |rest| try self.scanUses(rest, name, &uses, &receivers, &nested);
+            if (uses.items.len != 0) continue;
+            var args: std.ArrayList([]const u8) = .empty;
+            try args.append(self.arena, self.source.slice(method.args[0].span));
+            try args.append(self.arena, self.source.slice(method.args[1].span));
+            try args.append(self.arena, try std.fmt.allocPrint(self.arena, "status: {s}", .{self.source.slice(status_rhs.span)}));
+            if (stdout_frags.items.len != 0) {
+                var joined: std.ArrayList(u8) = .empty;
+                for (stdout_frags.items, 0..) |frag, index| {
+                    if (index != 0) try joined.appendSlice(self.arena, ", ");
+                    try joined.appendSlice(self.arena, frag);
+                }
+                try args.append(self.arena, try std.fmt.allocPrint(self.arena, "stdout: [{s}]", .{joined.items}));
+            }
+            if (stderr_frags.items.len != 0) {
+                var joined: std.ArrayList(u8) = .empty;
+                for (stderr_frags.items, 0..) |frag, index| {
+                    if (index != 0) try joined.appendSlice(self.arena, ", ");
+                    try joined.appendSlice(self.arena, frag);
+                }
+                try args.append(self.arena, try std.fmt.allocPrint(self.arena, "stderr: [{s}]", .{joined.items}));
+            }
+            const replacement = try self.renderCall(stmt.span, "let _ = test.expect", args.items, "?");
+            const edit_span: Span = .{ .start = stmt.span.start, .end = stmts[end - 1].span.end };
+            const edit: ?Edit = if (fmt.containsComment(self.source.slice(edit_span))) null else .{ .span = edit_span, .replacement = replacement };
+            try self.add("lint.prefer-test-expect", "a script run is followed by assertions that `test.expect` states", "`test.expect` takes the status and the output fragments, and reports the whole output when one is wrong", stmt.span, edit);
+            if (edit != null) self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "run the script with `test.expect` -> {s}", .{replacement});
+            i = end;
+        }
+    }
+
+    fn callArgValues(expr: *const ast.Expr) []const *const ast.Expr {
+        return switch (expr.kind) {
+            .call => expr.kind.call.args,
+            .method => expr.kind.method.args,
+            else => &.{},
+        };
+    }
+
+    fn blockPipelines(self: *Findings, stmts: []const *const ast.Stmt) !void {
+        var i: usize = 0;
+        while (i + 1 < stmts.len) {
+            defer i += 1;
+            const first = stmts[i];
+            const second = stmts[i + 1];
+            if (first.kind != .let or second.kind != .let) continue;
+            const first_binding = first.kind.let;
+            const name = first_binding.name orelse continue;
+            if (std.mem.eql(u8, name, "_")) continue;
+            const inner = unparenLocal(first_binding.value);
+            if (inner.kind != .call and inner.kind != .method) continue;
+            const second_binding = second.kind.let;
+            const second_name = second_binding.name orelse continue;
+            _ = second_name;
+            const outer = unparenLocal(second_binding.value);
+            if (outer.kind != .call and outer.kind != .method) continue;
+            var hole: ?*const ast.Expr = null;
+            var hole_count: usize = 0;
+            const named_values: []const ast.NamedArg = switch (outer.kind) {
+                .call => outer.kind.call.named,
+                .method => outer.kind.method.named,
+                else => &.{},
+            };
+            for (callArgValues(outer)) |arg| {
+                const core = unparenLocal(arg);
+                if (core.kind == .name and std.mem.eql(u8, core.kind.name, name)) {
+                    hole = core;
+                    hole_count += 1;
+                }
+            }
+            for (named_values) |arg| {
+                const core = unparenLocal(arg.value);
+                if (core.kind == .name and std.mem.eql(u8, core.kind.name, name)) {
+                    hole = core;
+                    hole_count += 1;
+                }
+            }
+            if (hole_count != 1) continue;
+            const hole_expr = hole.?;
+            var uses: std.ArrayList(*const ast.Expr) = .empty;
+            var receivers: std.ArrayList(*const ast.Expr) = .empty;
+            var nested: std.ArrayList(Span) = .empty;
+            try self.scanUses(second, name, &uses, &receivers, &nested);
+            if (uses.items.len != 1) continue;
+            uses.clearRetainingCapacity();
+            for (stmts[i + 2 ..]) |rest| try self.scanUses(rest, name, &uses, &receivers, &nested);
+            if (uses.items.len != 0) continue;
+            var replacement: std.ArrayList(u8) = .empty;
+            try replacement.appendSlice(self.arena, self.source.text[second.span.start..outer.span.start]);
+            try replacement.appendSlice(self.arena, self.source.slice(inner.span));
+            try replacement.appendSlice(self.arena, " |> ");
+            try replacement.appendSlice(self.arena, self.source.text[outer.span.start..hole_expr.span.start]);
+            try replacement.append(self.arena, '_');
+            try replacement.appendSlice(self.arena, self.source.text[hole_expr.span.end..second.span.end]);
+            const edit_span: Span = .{ .start = first.span.start, .end = second.span.end };
+            const edit: ?Edit = if (fmt.containsComment(self.source.slice(edit_span))) null else .{ .span = edit_span, .replacement = replacement.items };
+            try self.add("lint.prefer-value-pipeline", "single-use temporary forms a value pipeline", "retain the input directly in the following ordinary call", first.span, edit);
+            if (edit != null) self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "collapse the single-use temporary -> {s}", .{replacement.items});
+        }
+    }
+
+    fn nestedPipeline(self: *Findings, value: *const ast.Expr) !void {
+        var found: ?*const ast.Expr = null;
+        const named_values: []const ast.NamedArg = switch (value.kind) {
+            .call => value.kind.call.named,
+            .method => value.kind.method.named,
+            else => return,
+        };
+        for (callArgValues(value)) |arg| {
+            const core = unparenLocal(arg);
+            if ((core.kind == .call or core.kind == .method) and found == null) found = core;
+        }
+        if (found == null) for (named_values) |arg| {
+            const core = unparenLocal(arg.value);
+            if ((core.kind == .call or core.kind == .method) and found == null) found = core;
+        };
+        const inner = found orelse return;
+        var replacement: std.ArrayList(u8) = .empty;
+        try replacement.appendSlice(self.arena, self.source.slice(inner.span));
+        try replacement.appendSlice(self.arena, " |> ");
+        try replacement.appendSlice(self.arena, self.source.text[value.span.start..inner.span.start]);
+        try replacement.append(self.arena, '_');
+        try replacement.appendSlice(self.arena, self.source.text[inner.span.end..value.span.end]);
+        const edit: ?Edit = if (fmt.containsComment(self.source.slice(value.span))) null else .{ .span = value.span, .replacement = replacement.items };
+        try self.add("lint.prefer-value-pipeline", "nested calls form a value pipeline", "place the retained input at an explicit argument hole", value.span, edit);
+        if (edit != null) self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "use an explicit value pipeline -> {s}", .{replacement.items});
+    }
+
+    fn redundantDiscard(self: *Findings, stmt: *const ast.Stmt, b: anytype) !void {
+        if (b.name) |name| if (!std.mem.eql(u8, name, "_")) return;
+        if (self.function) |index| {
+            if (self.analysis.facts.funcs[index].decl.ret == null and self.tail_stmts.contains(stmt)) return;
+        }
+        const value = unparenLocal(b.value);
+        if (value.kind != .@"try") return;
+        const inner = unparenLocal(value.kind.@"try");
+        if (inner.kind != .call and inner.kind != .method) return;
+        const span: Span = .{ .start = stmt.span.start, .end = b.value.span.start };
+        var replacement: []const u8 = self.source.slice(b.value.span);
+        if (self.parseCallText(replacement)) |call| replacement = try self.renderCall(stmt.span, call.prefix, call.args, call.suffix);
+        const edit: ?Edit = if (fmt.containsComment(self.source.slice(stmt.span))) null else .{ .span = stmt.span, .replacement = replacement };
+        try self.add("lint.redundant-discard", "`let _ =` discards a value that the statement may drop by itself", "the call's value is discardable once its failure is propagated", span, edit);
+        if (edit != null) self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "remove `let _ =` -> {s}", .{replacement});
+    }
+
+    fn legacyTestProc(self: *Findings, stmt: *const ast.Stmt, f: anytype) !void {
+        if (f.kind != .proc) return;
+        if (!std.mem.startsWith(u8, f.name, "test_")) return;
+        const path = self.source.pathAt(stmt.span.start);
+        var in_root = false;
+        for (self.keyed.test_roots) |root| {
+            const trimmed = std.mem.trim(u8, root, "/");
+            if (trimmed.len == 0) continue;
+            if (std.mem.startsWith(u8, path, trimmed) and (path.len == trimmed.len or path[trimmed.len] == '/')) {
+                in_root = true;
+            }
+            if (std.mem.indexOf(u8, path, trimmed)) |at| {
+                const after = at + trimmed.len;
+                if ((at == 0 or path[at - 1] == '/') and (after == path.len or path[after] == '/')) in_root = true;
+            }
+        }
+        if (!in_root) return;
+        var head_end = f.body.span.start;
+        while (head_end > stmt.span.start and (self.source.text[head_end - 1] == ' ' or self.source.text[head_end - 1] == '\t' or self.source.text[head_end - 1] == '\n' or self.source.text[head_end - 1] == '{')) head_end -= 1;
+        const head_span: Span = .{ .start = stmt.span.start, .end = head_end };
+        const index = self.analysis.facts.func_index.get(f) orelse return;
+        var called = false;
+        for (self.analysis.facts.calls) |callee| if (callee == index) {
+            called = true;
+        };
+        if (!called) for (self.analysis.facts.refs) |reference| if (reference == .callable and reference.callable == index) {
+            called = true;
+        };
+        const ctx_param: ?[]const u8 = if (f.params.len == 1 and f.params[0].ty != null and f.params[0].ty.?.module == null and f.params[0].ty.?.args.len == 0 and !f.params[0].ty.?.optional and std.mem.eql(u8, f.params[0].ty.?.name, "TestContext")) f.params[0].name else null;
+        const fixable = !called and ctx_param != null;
+        var edit: ?Edit = null;
+        var effects_text: []const u8 = "";
+        if (fixable) {
+            const head = self.source.slice(head_span);
+            if (std.mem.indexOfScalar(u8, head, '[')) |open| {
+                if (std.mem.indexOfScalar(u8, head[open..], ']')) |close| effects_text = head[open .. open + close + 1];
+            }
+            const replacement = try std.fmt.allocPrint(self.arena, "test {s}{s} {{ |{s}|", .{ f.name, if (effects_text.len != 0) try std.fmt.allocPrint(self.arena, " {s}", .{effects_text}) else "", ctx_param.? });
+            if (!fmt.containsComment(head)) {
+                var edit_end = f.body.span.start;
+                if (edit_end < self.source.text.len and self.source.text[edit_end] == '{') edit_end += 1;
+                edit = .{ .span = .{ .start = stmt.span.start, .end = edit_end }, .replacement = replacement };
+            }
+        }
+        try self.add("lint.legacy-test-proc", "legacy native test proc requires an explicit test declaration", "preserve the exact name to retain the test ID", head_span, edit);
+        const diagnostic = &self.diagnostics.items[self.diagnostics.items.len - 1];
+        diagnostic.primary_marker = '^';
+        if (fixable and edit != null) {
+            diagnostic.help = try std.fmt.allocPrint(self.arena, "register the checked harness entrypoint -> test {s} {s} ", .{ f.name, effects_text });
+            const additional = try self.arena.alloc([]const u8, 1);
+            additional[0] = try std.fmt.allocPrint(self.arena, "bind the immutable TestContext header ->  |{s}|", .{ctx_param.?});
+            diagnostic.additional_help = additional;
+        } else if (called) {
+            const secondary = try self.arena.alloc(zxsh.diag.Secondary, 1);
+            secondary[0] = .{ .span = stmt.span, .label = "extract callable shared work into an ordinary helper; signature comments require manual migration" };
+            diagnostic.secondary = secondary;
+        }
+    }
+
+    fn argumentLabel(self: *Findings, value: *const ast.Expr) !void {
+        if (value.kind != .method) return;
+        const method = value.kind.method;
+        if (!std.mem.eql(u8, method.name, "symlink") or method.args.len != 2 or method.named.len != 0) return;
+        const receiver = unparenLocal(method.receiver);
+        if (receiver.kind != .name or !std.mem.eql(u8, receiver.kind.name, "fs")) return;
+        const link = unparenLocal(method.args[1]);
+        if (link.kind != .string) return;
+        const raw = self.source.slice(link.span);
+        if (raw.len == 0 or raw[0] != '"') return;
+        if (std.mem.indexOfScalar(u8, raw, '\\') != null) return;
+        const prefix = try std.fmt.allocPrint(self.arena, "p\"{s}\".symlink", .{link.kind.string});
+        const args = [_][]const u8{try std.fmt.allocPrint(self.arena, "to: {s}", .{self.source.slice(method.args[0].span)})};
+        const replacement = try self.renderCall(value.span, prefix, &args, "");
+        const edit: ?Edit = if (fmt.containsComment(self.source.slice(value.span))) null else .{ .span = value.span, .replacement = replacement };
+        try self.add("lint.prefer-argument-label", "`fs.symlink` takes the target first and the link second", "`LINK.symlink(to: TARGET)` says which is which", value.span, edit);
+        if (edit != null) self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "call the method on the link -> {s}", .{replacement});
+    }
+
     fn guardReplacement(self: *Findings, branch: anytype) !?[]const u8 {
         if (branch.otherwise != null or branch.comprehension_filter != null) return null;
         if (branch.then.stmts.len != 1) return null;
@@ -1337,9 +1969,11 @@ pub const Findings = struct {
                 .run_capture, .spawn => try std.fmt.allocPrint(self.arena, "({s})", .{payload_text}),
                 else => payload_text,
             };
-            return try std.fmt.allocPrint(self.arena, "return {s} when {s}", .{ wrapped, cond });
+            const replacement = try std.fmt.allocPrint(self.arena, "return {s} when {s}", .{ wrapped, cond });
+            return replacement;
         }
-        return try std.fmt.allocPrint(self.arena, "return when {s}", .{cond});
+        const replacement = try std.fmt.allocPrint(self.arena, "return when {s}", .{cond});
+        return replacement;
     }
 
     fn guardFits(self: *Findings, at: Span, replacement: []const u8) bool {
@@ -1538,13 +2172,19 @@ pub const Findings = struct {
                     }
                 };
             },
-            .expr => |expr| if (!self.prefer_conversion and expr.kind == .@"try" and self.propagates()) {
+            .expr => |expr| {
+                if (!self.prefer_conversion) {
+                    const bare = unparenLocal(expr);
+                    if (!self.in_capture and bare.kind == .@"try") try self.coreAssert(expr, unparenLocal(bare.kind.@"try")) else if (!self.in_capture and bare.kind == .method) try self.coreAssert(bare, bare);
+                }
+                if (!self.prefer_conversion and expr.kind == .@"try" and self.propagates()) {
                 const inner = expr.kind.@"try";
                 const desc = self.analysis.facts.table.desc(self.analysis.facts.types[inner.id]);
                 if ((desc == .result and desc.result == .unit) or self.analysis.facts.types[inner.id] == .unit) {
                     const question: Span = .{ .start = expr.span.end - 1, .end = expr.span.end };
                     try self.add("lint.redundant-propagation", "`?` on a statement that already propagates its failure", "a statement-position `Result[Unit]` propagates without `?`", question, .{ .span = question, .replacement = "" });
                     self.diagnostics.items[self.diagnostics.items.len - 1].help = "remove `?`";
+                }
                 }
             },
             .@"for" => |loop| if (!self.prefer_conversion) try self.scalarIteration(stmt, loop.binding, loop.iterable, loop.body),
@@ -1565,6 +2205,7 @@ pub const Findings = struct {
                 try self.conditional(stmt.span, m.value, pattern, m.success.span, m.failure.span, fmt.containsComment(self.source.slice(stmt.span)));
             },
             .let => |b| {
+                if (!self.prefer_conversion) try self.redundantDiscard(stmt, b);
                 if (b.name) |name| {
                     const outer_end = if (self.scope_starts.items.len != 0) self.scope_starts.items[self.scope_starts.items.len - 1] else 0;
                     const shadowed = for (self.names.items[0..outer_end]) |outer| {
@@ -1598,6 +2239,7 @@ pub const Findings = struct {
             },
             .func => |f| {
                 if (self.prefer_conversion) return;
+                try self.legacyTestProc(stmt, f);
                 const index = self.analysis.facts.func_index.get(f) orelse return;
                 if (self.keyed.private_effects and !f.exported) {
                     if (f.effects) |effects| if (effects.len != 0) {
