@@ -1810,6 +1810,10 @@ const Checker = struct {
                     else => continue,
                 };
                 if (func.signal) |signal| {
+                    if (func.exported) {
+                        const message = "signal hooks cannot be exported";
+                        try self.err("check.signal-hook", message, stmt.span, message);
+                    }
                     if (!module.entry) {
                         const message = "signal hooks are entry-script-only in v1";
                         try self.err("check.signal-hook-module", message, stmt.span, message);
@@ -1817,7 +1821,7 @@ const Checker = struct {
                         if (earlier.module != mi or earlier.decl.signal != signal) continue;
                         try self.diags.add(.{
                             .code = "check.duplicate-signal-hook", .message = "duplicate signal hook", .span = stmt.span,
-                            .label = try self.diags.fmt("duplicate hook for `{s}`", .{if (signal == .interrupt) "INT" else "TERM"}),
+                            .label = try self.diags.fmt("duplicate hook for `{s}`", .{@import("ir.zig").hookSignalName(signal)}),
                             .secondary = try self.arena.dupe(diag.Secondary, &.{.{ .span = earlier.decl.span, .label = "first hook declared here" }}),
                         });
                         break;
@@ -7638,7 +7642,7 @@ const Checker = struct {
     }
 
     fn checkBlockContents(self: *Checker, block: *const ast.Block, tail: BlockTail) error{OutOfMemory}!void {
-        try self.recordDeadCode(block);
+        if (!block.generated) try self.recordDeadCode(block);
         const saved_bounds = try self.enterEffectBounds(block);
         defer self.ctx.excluded = saved_bounds;
         try self.hoistConstants(block.stmts);
@@ -9059,6 +9063,13 @@ const Checker = struct {
     /// from where it stands.
     fn checkLoopControl(self: *Checker, span: Span, kind: enum { @"break", @"continue" }) error{OutOfMemory}!void {
         if (self.ctx.loops != 0) return;
+        if (self.ctx.func) |index| if (self.facts.funcs[index].decl.signal != null) {
+            const message = switch (kind) {
+                .@"break" => "`break` is not allowed in signal hooks",
+                .@"continue" => "`continue` is not allowed in signal hooks",
+            };
+            return self.err("check.signal-hook", message, span, message);
+        };
         if (self.ctx.in_defer) {
             const message = "loop control cannot leave a deferred cleanup block";
             return self.err("check.defer-control-flow", message, span, message);
@@ -21096,7 +21107,7 @@ const Checker = struct {
             }
         }
         if (self.ctx.in_recovery) {
-            if (inner.kind == .spawn or inner.kind == .wait or inner.kind == .call or inner.kind == .name or inner.kind == .method or inner.kind == .retry_delays or operand.kind == .@"try" or operand.kind == .recovery) {
+            if (inner.kind == .spawn or inner.kind == .wait or inner.kind == .call or inner.kind == .name or inner.kind == .method or inner.kind == .retry_delays or inner.kind == .within_scope or operand.kind == .@"try" or operand.kind == .recovery) {
                 const constructor_context = if (expected) |item| if (isErrorConstructor(inner)) construct: {
                     if (self.ctx.recovery_expected_failure) |failure| break :construct try self.facts.table.typedResult(self.arena, item, failure);
                     break :construct try self.facts.table.result(self.arena, item);
@@ -21105,6 +21116,7 @@ const Checker = struct {
                     .spawn, .wait, .call, .name => try self.checkExprExpected(inner, constructor_context),
                     .method => try self.recoveryMethodOperand(inner, e.span, expected),
                     .retry_delays => try self.checkExpr(inner),
+                    .within_scope => try self.checkExpr(inner),
                     else => try self.groupedPropagationOperand(inner),
                 };
                 const descriptor = self.facts.table.desc(ty);
@@ -29821,6 +29833,19 @@ fn withExpressionDivergesWithTargets(expression: *const ast.Expr, targets: Contr
     return switch (inner.kind) {
         .@"try" => |operand| withExpressionDivergesWithTargets(operand, targets),
         .scope => |scope| scope.kind == .@"with" and divergesWithTargets(scope.kind.@"with".body, targets),
+        .if_expr => |branch| withExpressionDivergesWithTargets(branch.cond, targets) or
+            (divergesWithTargets(branch.then, targets) and divergesWithTargets(branch.otherwise, targets)),
+        .call => |call| blk: {
+            for (call.args) |arg| if (withExpressionDivergesWithTargets(arg, targets)) break :blk true;
+            for (call.named) |arg| if (withExpressionDivergesWithTargets(arg.value, targets)) break :blk true;
+            break :blk false;
+        },
+        .method => |method| blk: {
+            if (withExpressionDivergesWithTargets(method.receiver, targets)) break :blk true;
+            for (method.args) |arg| if (withExpressionDivergesWithTargets(arg, targets)) break :blk true;
+            for (method.named) |arg| if (withExpressionDivergesWithTargets(arg.value, targets)) break :blk true;
+            break :blk false;
+        },
         else => false,
     };
 }

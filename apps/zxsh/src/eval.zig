@@ -535,6 +535,20 @@ fn archiveCanceled() bool {
     return shutdown.requested();
 }
 
+fn recordHookSignal(signal: std.posix.SIG) callconv(.c) void {
+    const errno = std.c._errno();
+    const saved_errno = errno.*;
+    defer errno.* = saved_errno;
+    shutdown.record(@intCast(@intFromEnum(signal)));
+}
+
+fn installHookSignalHandler(signal: ir.HookSignal) void {
+    const number: std.posix.SIG = @enumFromInt(ir.hookSignalNumber(signal));
+    if (number == std.posix.SIG.INT or number == std.posix.SIG.TERM) return;
+    const action: std.posix.Sigaction = .{ .handler = .{ .handler = recordHookSignal }, .mask = std.posix.sigemptyset(), .flags = std.posix.SA.RESTART };
+    std.posix.sigaction(number, &action, null);
+}
+
 pub const shutdown = struct {
     var primary: std.atomic.Value(u8) = .init(0);
     var escalation: std.atomic.Value(u8) = .init(0);
@@ -2352,7 +2366,7 @@ const Machine = struct {
     signal_capture: ?*SignalCapture = null,
     /// `ignore_pending_primary`: the signal was already recorded when the hook
     /// was armed, so it takes the unhooked path as in pinned XSH.
-    signal_hooks: [2]?struct { target: u32, span: u32, captures: []Slot, pre_cancel_ms: u64, ignore_pending_primary: bool = false } = @splat(null),
+    signal_hooks: [ir.hook_signal_count]?struct { target: u32, span: u32, captures: []Slot, pre_cancel_ms: u64, ignore_pending_primary: bool = false } = @splat(null),
     hook_frame: ?usize = null,
     running_hook: ir.HookSignal = .interrupt,
     hook_deadline: ?std.Io.Clock.Timestamp = null,
@@ -18969,11 +18983,7 @@ const Machine = struct {
 
     fn pendingHook(self: *const Machine) ?ir.HookSignal {
         if (self.parallel_worker != null or self.shutdown_handled or self.unwindingDeadline()) return null;
-        const signal: ir.HookSignal = switch (shutdown.primary.load(.acquire)) {
-            @intFromEnum(std.posix.SIG.INT) => .interrupt,
-            @intFromEnum(std.posix.SIG.TERM) => .terminate,
-            else => return null,
-        };
+        const signal = ir.hookSignalFromNumber(shutdown.primary.load(.acquire)) orelse return null;
         const hook = self.signal_hooks[@intFromEnum(signal)] orelse return null;
         return if (hook.ignore_pending_primary) null else signal;
     }
@@ -19052,7 +19062,8 @@ const Machine = struct {
             failure.payload_span = frame.call_span;
             return self.fail(.{ .result_failure = failure });
         }
-        return .{ .exit = .{ .status = 3, .span = frame.call_span, .hook_return = true } };
+        const status = ir.defaultHookSignalStatus(shutdown.primary.load(.acquire));
+        return .{ .exit = .{ .status = status, .span = frame.call_span, .hook_return = true } };
     }
 
     fn runInstructions(self: *Machine) (Error || error{Failed, WithinExpired, ShutdownPending})!Step {
@@ -19071,7 +19082,7 @@ const Machine = struct {
                     self.closeLiveProcessLines();
                     return self.fail(try self.signalFailure(shutdown.primary.load(.acquire), span));
                 }
-                return .{ .exit = .{ .status = 3, .span = span } };
+                return .{ .exit = .{ .status = ir.defaultHookSignalStatus(shutdown.primary.load(.acquire)), .span = span } };
             }
             if (self.cleanupShutdownPending() and !self.propagatingInterruptedPlan()) {
                 const pending = self.pendingHook();
@@ -19087,7 +19098,7 @@ const Machine = struct {
                     self.closeLiveProcessLines();
                     return self.fail(try self.signalFailure(shutdown.primary.load(.acquire), self.shutdownSpan()));
                 }
-                self.shutdown_exit = 3;
+                self.shutdown_exit = ir.defaultHookSignalStatus(shutdown.primary.load(.acquire));
             }
             if (self.shutdown_exit) |status| if (self.hook_frame == null and !self.inCleanup() and !self.propagatingFailure(false)) {
                 self.shutdown_exit = null;
@@ -19097,7 +19108,7 @@ const Machine = struct {
                 self.forwardOverdueHook();
                 if (!self.hook_escalated and shutdown.escalation.load(.acquire) != 0) {
                     self.hook_escalated = true;
-                    return .{ .exit = .{ .status = 3, .span = self.frames.items[self.frames.items.len - 1].call_span } };
+                    return .{ .exit = .{ .status = ir.defaultHookSignalStatus(shutdown.primary.load(.acquire)), .span = self.frames.items[self.frames.items.len - 1].call_span } };
                 }
             }
             try self.checkWorkerStop();
@@ -19115,10 +19126,9 @@ const Machine = struct {
                     for (self.p.captures[captures.start..captures.end()], saved) |index, *slot| slot.* = share(self.globals[index]);
                     if (self.signal_hooks[inst.a]) |previous| for (previous.captures) |value| self.release(value);
                     self.pauseSignalHookArming() catch |err| return self.propagate("signal-hook", @errorName(err), inst.span);
-                    const number: u32 = switch (@as(ir.HookSignal, @enumFromInt(inst.a))) {
-                        .interrupt => @intFromEnum(std.posix.SIG.INT),
-                        .terminate => @intFromEnum(std.posix.SIG.TERM),
-                    };
+                    const hook_signal: ir.HookSignal = @enumFromInt(inst.a);
+                    const number: u32 = ir.hookSignalNumber(hook_signal);
+                    installHookSignalHandler(hook_signal);
                     self.signal_hooks[inst.a] = .{
                         .target = inst.b,
                         .span = inst.span,

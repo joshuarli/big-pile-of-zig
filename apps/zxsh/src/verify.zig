@@ -784,7 +784,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
     switch (inst.op) {
         .match_no_arm => {},
         .register_hook => {
-            if (f.kind != .entry or inst.span == ir.none or inst.a > @intFromEnum(ir.HookSignal.terminate) or inst.b == 0 or inst.b >= p.functions.len) return "bad signal hook";
+            if (f.kind != .entry or inst.span == ir.none or inst.a >= ir.hook_signal_count or inst.b == 0 or inst.b >= p.functions.len) return "bad signal hook";
             if (inst.d != ir.none and inst.d >= p.ints.len) return "bad signal hook duration";
             const hook = p.functions[inst.b];
             if (hook.kind != .proc or hook.params != 0 or hook.worker_slots != null) return "bad signal hook body";

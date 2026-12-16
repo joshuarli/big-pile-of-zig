@@ -565,6 +565,11 @@ const Parser = struct {
                 const form = if (start.end < source.len and source[start.end] == '.') runValueForm(source, start.end) else null;
                 if (form == null or form.?.kind == .stream) return self.parseCommand(.run);
             }
+            if (std.mem.eql(u8, word, "wait") and self.nextIsIdent() and blk: {
+                var probe = self.lex;
+                const next = probe.next();
+                break :blk next.tag == .ident and std.mem.eql(u8, self.text(next.span), "until");
+            }) return self.parseWaitUntil();
             if (std.mem.eql(u8, word, "exit") and self.operandFollowsOnLine()) {
                 self.advance();
                 const value = try self.parseExpr();
@@ -1294,13 +1299,218 @@ const Parser = struct {
         return result;
     }
 
+    fn normalizeSignalHook(self: *Parser, name: Span, raw: []const u8) Error!@import("ir.zig").HookSignal {
+        const message = if (self.tok.tag == .int or self.tok.tag == .number_other)
+            "signal hooks require a named signal"
+        else blk: {
+            var upper = raw;
+            if (upper.len >= 3 and std.ascii.eqlIgnoreCase(upper[0..3], "SIG")) upper = upper[3..];
+            if (std.ascii.eqlIgnoreCase(upper, "KILL") or std.ascii.eqlIgnoreCase(upper, "STOP"))
+                break :blk try self.diags.fmt("signal `{s}` cannot be caught by a signal hook", .{raw});
+            if (std.ascii.eqlIgnoreCase(upper, "PIPE"))
+                break :blk "`PIPE` hooks are not supported in v1";
+            if (std.ascii.eqlIgnoreCase(upper, "CHLD") or std.ascii.eqlIgnoreCase(upper, "CONT") or
+                std.ascii.eqlIgnoreCase(upper, "TSTP") or std.ascii.eqlIgnoreCase(upper, "TTIN") or
+                std.ascii.eqlIgnoreCase(upper, "TTOU"))
+                break :blk try self.diags.fmt("signal `{s}` is outside the v1 shutdown hook surface", .{raw});
+            if (std.ascii.eqlIgnoreCase(upper, "HUP")) return .hangup;
+            if (std.ascii.eqlIgnoreCase(upper, "INT")) return .interrupt;
+            if (std.ascii.eqlIgnoreCase(upper, "QUIT")) return .quit;
+            if (std.ascii.eqlIgnoreCase(upper, "TERM")) return .terminate;
+            if (std.ascii.eqlIgnoreCase(upper, "USR1")) return .user1;
+            if (std.ascii.eqlIgnoreCase(upper, "USR2")) return .user2;
+            if (std.ascii.eqlIgnoreCase(upper, "ALRM")) return .alarm;
+            if (std.ascii.eqlIgnoreCase(upper, "XCPU")) return .cpu_limit;
+            if (std.ascii.eqlIgnoreCase(upper, "XFSZ")) return .file_size_limit;
+            break :blk try self.diags.fmt("unknown signal hook `{s}`", .{raw});
+        };
+        return self.fail("check.signal-hook", message, name, message);
+    }
+
+    fn newDurationType(self: *Parser, span: Span) Error!*ast.TypeExpr {
+        const ty = try self.arena.create(ast.TypeExpr);
+        ty.* = .{ .name = "Duration", .span = span, .args = &.{} };
+        return ty;
+    }
+
+    fn parseHeadDuration(self: *Parser, after: []const u8) Error!*ast.Expr {
+        const message = try self.diags.fmt("expected a duration literal or a name after `{s}`; bind any other expression to a name first", .{after});
+        if (self.tok.tag == .number_other) {
+            const operand = self.tok.span;
+            const value = try self.parsePrimary();
+            if (value.kind != .duration) return self.fail("parse.expected-expression", message, operand, message);
+            return value;
+        }
+        if (self.tok.tag != .ident) return self.fail("parse.expected-expression", message, self.tok.span, message);
+        const start = self.tok.span;
+        const name = self.text(start);
+        if (isKeyword(name)) return self.fail("parse.expected-expression", message, start, message);
+        self.advance();
+        var value = try self.newExpr(start, .{ .name = name });
+        var end = start;
+        while (self.tok.tag == .dot and self.tok.span.start == end.end) {
+            var probe = self.lex;
+            if (probe.next().tag != .ident) break;
+            self.advance();
+            const field = self.tok.span;
+            self.advance();
+            value = try self.newExpr(start.join(field), .{ .field = .{ .target = value, .name = self.text(field), .name_span = field } });
+            end = field;
+        }
+        return value;
+    }
+
+    fn parseWaitUntil(self: *Parser) Error!*ast.Stmt {
+        const start = self.tok.span;
+        self.advance();
+        const until_span = self.tok.span;
+        self.advance();
+        const condition = try self.parseCondition();
+        if (!self.isIdent("within")) {
+            const message = "expected `within LIMIT` after the condition of `wait until`";
+            return self.fail("parse.expected-keyword", message, self.tok.span, message);
+        }
+        const within_span = self.tok.span;
+        self.advance();
+        const limit = try self.parseHeadDuration("within");
+        var pace: ast.WaitUntilPace = .none;
+        var statement_end = limit.span;
+        var delay_span = start;
+        var delay_mutable = false;
+        var first_interval: *ast.Expr = undefined;
+        var cap_interval: ?*ast.Expr = null;
+        var cap_span: Span = start;
+        if (self.isIdent("every")) {
+            const every_span = self.tok.span;
+            self.advance();
+            const interval = try self.parseHeadDuration("every");
+            pace = .{ .every = interval };
+            first_interval = interval;
+            delay_span = every_span.join(interval.span);
+            statement_end = interval.span;
+        } else if (self.isIdent("backoff")) {
+            const backoff_span = self.tok.span;
+            self.advance();
+            const first = try self.parseHeadDuration("backoff");
+            if (self.tok.tag != .dotdot) {
+                const message = "expected `..` between the first and the largest interval of `backoff`";
+                return self.fail("parse.expected-token", message, self.tok.span, message);
+            }
+            self.advance();
+            const cap = try self.parseHeadDuration("..");
+            pace = .{ .backoff = .{ .first = first, .cap = cap } };
+            first_interval = first;
+            cap_interval = cap;
+            cap_span = backoff_span.join(cap.span);
+            delay_span = backoff_span.join(first.span);
+            delay_mutable = true;
+            statement_end = cap.span;
+        } else {
+            const default_interval = try self.newExpr(start, .{ .duration = 100 });
+            first_interval = default_interval;
+        }
+        const delay_type = try self.newDurationType(delay_span);
+        const delay_stmt = try self.newStmt(delay_span, .{ .let = .{
+            .mutable = delay_mutable,
+            .constant = false,
+            .name = "%delay",
+            .name_span = delay_span,
+            .ty = delay_type,
+            .value = first_interval,
+        } });
+        const cond_stmt = try self.newStmt(until_span, .@"break");
+        const cond_block = try self.singleStatementBlock(cond_stmt);
+        cond_block.generated = true;
+        const check_stmt = try self.newStmt(until_span.join(condition.span), .{ .@"if" = .{
+            .cond = condition,
+            .then = cond_block,
+            .otherwise = null,
+        } });
+        const time_receiver = try self.newExpr(start, .{ .name = "time" });
+        const delay_arg = try self.newExpr(start, .{ .name = "%delay" });
+        const sleep_args = try self.arena.alloc(*ast.Expr, 1);
+        sleep_args[0] = delay_arg;
+        const sleep_call = try self.newExpr(start, .{ .method = .{
+            .receiver = time_receiver,
+            .name = "sleep",
+            .name_span = start,
+            .args = sleep_args,
+        } });
+        const sleep_stmt = try self.newStmt(start, .{ .expr = sleep_call });
+        var loop_stmts: std.ArrayList(*ast.Stmt) = .empty;
+        try loop_stmts.append(self.arena, check_stmt);
+        try loop_stmts.append(self.arena, sleep_stmt);
+        if (cap_interval != null) {
+            const current = try self.newExpr(within_span, .{ .name = "%delay" });
+            const largest = try self.newExpr(within_span, .{ .name = "%cap" });
+            const two = try self.newExpr(within_span, .{ .int = 2 });
+            const half = try self.newExpr(within_span, .{ .binary = .{ .op = .div, .op_span = within_span, .lhs = largest, .rhs = two } });
+            const capped = try self.newExpr(within_span, .{ .binary = .{ .op = .gt, .op_span = within_span, .lhs = current, .rhs = half } });
+            const cap_expr = try self.newExpr(within_span, .{ .name = "%cap" });
+            const cap_stmt = try self.newStmt(within_span, .{ .expr = cap_expr });
+            const at_cap = try self.singleStatementBlock(cap_stmt);
+            at_cap.generated = true;
+            const current2 = try self.newExpr(within_span, .{ .name = "%delay" });
+            const two2 = try self.newExpr(within_span, .{ .int = 2 });
+            const doubled = try self.newExpr(within_span, .{ .binary = .{ .op = .mul, .op_span = within_span, .lhs = current2, .rhs = two2 } });
+            const double_stmt = try self.newStmt(within_span, .{ .expr = doubled });
+            const twice = try self.singleStatementBlock(double_stmt);
+            twice.generated = true;
+            const next = try self.newExpr(cap_span, .{ .if_expr = .{ .cond = capped, .then = at_cap, .otherwise = twice } });
+            const assign = try self.newStmt(cap_span, .{ .assign = .{
+                .name = "%delay",
+                .name_span = within_span,
+                .op = .set,
+                .value = next,
+            } });
+            try loop_stmts.append(self.arena, assign);
+        }
+        const loop_body = try self.arena.create(ast.Block);
+        loop_body.* = .{ .span = until_span.join(statement_end), .stmts = try loop_stmts.toOwnedSlice(self.arena), .generated = true };
+        const true_expr = try self.newExpr(start, .{ .boolean = true });
+        const loop_stmt = try self.newStmt(until_span.join(statement_end), .{ .@"while" = .{
+            .cond = true_expr,
+            .body = loop_body,
+            .has_break = true,
+        } });
+        const scope_stmts = try self.arena.alloc(*ast.Stmt, 1);
+        scope_stmts[0] = loop_stmt;
+        const scope_body = try self.arena.create(ast.Block);
+        scope_body.* = .{ .span = start.join(statement_end), .stmts = scope_stmts, .generated = true };
+        const scope_span = start.join(statement_end);
+        const within_expr = try self.newExpr(scope_span, .{ .within_scope = .{ .limit = limit, .body = scope_body } });
+        const propagate_span = within_span.join(statement_end);
+        const propagate_expr = try self.newExpr(propagate_span, .{ .@"try" = within_expr });
+        const propagate_stmt = try self.newStmt(propagate_span, .{ .expr = propagate_expr });
+        var outer_stmts: std.ArrayList(*ast.Stmt) = .empty;
+        try outer_stmts.append(self.arena, delay_stmt);
+        if (cap_interval) |cap| {
+            const cap_type = try self.newDurationType(cap_span);
+            const cap_stmt = try self.newStmt(cap_span, .{ .let = .{
+                .mutable = false,
+                .constant = false,
+                .name = "%cap",
+                .name_span = cap.span,
+                .ty = cap_type,
+                .value = cap,
+            } });
+            try outer_stmts.append(self.arena, cap_stmt);
+        }
+        try outer_stmts.append(self.arena, propagate_stmt);
+        const outer_span = until_span.join(statement_end);
+        const outer_block = try self.arena.create(ast.Block);
+        outer_block.* = .{ .span = outer_span, .stmts = try outer_stmts.toOwnedSlice(self.arena), .generated = true };
+        const outer = try self.newExpr(outer_span, .{ .block = outer_block });
+        outer.wait_until = .{ .span = start.join(statement_end), .condition = condition, .limit = limit, .pace = pace };
+        return self.newStmt(start.join(statement_end), .{ .expr = outer });
+    }
+
     fn parseSignalHook(self: *Parser) Error!*ast.Stmt {
         const start = self.tok.span;
         self.advance();
         const name = self.tok.span;
-        const signal: @import("ir.zig").HookSignal = if (self.isIdent("INT") or self.isIdent("SIGINT")) .interrupt
-            else if (self.isIdent("TERM") or self.isIdent("SIGTERM")) .terminate
-            else return self.unsupported(name, "this signal hook");
+        const raw = self.text(name);
+        const signal = try self.normalizeSignalHook(name, raw);
         self.advance();
         var pre_cancel_ms: ?u64 = null;
         while (self.tok.tag == .minus) {
@@ -1521,24 +1731,20 @@ const Parser = struct {
         const start = self.tok.span;
         self.advance();
         const word = self.text(self.tok.span);
-        if (!eqlAny(word, &.{ "proc", "pure", "stream", "const", "let", "type", "error", "enum", "nominal" })) {
-            if (!std.mem.eql(u8, word, "on")) {
-                const message = "`export` applies only to const, let, proc, pure, stream, type, enum, or error definitions";
-                var probe = self.lex;
-                try self.diags.add(.{
-                    .code = "parse.export-target",
-                    .message = message,
-                    .span = self.tok.span,
-                    .label = message,
-                    .note = if (self.tok.tag == .ident and probe.next().tag == .eq)
-                        "XSH `export` publishes module definitions; set an environment variable for commands with `env ({NAME: value}) { ... }`"
-                    else
-                        null,
-                });
-                return error.Reported;
-            }
-            const what = try self.diags.fmt("`export {s}`", .{word});
-            return self.unsupported(start.join(self.tok.span), what);
+        if (!eqlAny(word, &.{ "proc", "pure", "stream", "const", "let", "type", "error", "enum", "nominal", "on" })) {
+            const message = "`export` applies only to const, let, proc, pure, stream, type, enum, or error definitions";
+            var probe = self.lex;
+            try self.diags.add(.{
+                .code = "parse.export-target",
+                .message = message,
+                .span = self.tok.span,
+                .label = message,
+                .note = if (self.tok.tag == .ident and probe.next().tag == .eq)
+                    "XSH `export` publishes module definitions; set an environment variable for commands with `env ({NAME: value}) { ... }`"
+                else
+                    null,
+            });
+            return error.Reported;
         }
         const saved_export = self.export_start;
         self.export_start = if (std.mem.eql(u8, word, "type")) start else null;
@@ -7408,7 +7614,10 @@ const Parser = struct {
                 if (std.mem.eql(u8, word, "spawn")) return self.parseSpawn(t.span);
                 if (std.mem.eql(u8, word, "wait")) {
                     self.advance();
-                    if (self.isIdent("until")) return self.unsupported(t.span, "`wait`");
+                    if (self.isIdent("until")) {
+                        const message = "`wait until` is a statement";
+                        return self.fail("parse.expected-expression", message, t.span, message);
+                    }
                     const target = try self.parseUnary(.before_try);
                     return self.newExpr(t.span.join(target.span), .{ .wait = target });
                 }

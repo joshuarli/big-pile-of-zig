@@ -39,7 +39,57 @@ pub const TextTransform = enum(u32) { reverse, count_words, translate, delete, s
 
 pub const IntBitset = enum(u32) { bit_and, bit_or, clear_bits };
 
-pub const HookSignal = enum(u32) { interrupt, terminate };
+pub const HookSignal = enum(u32) { hangup, interrupt, quit, terminate, user1, user2, alarm, cpu_limit, file_size_limit };
+
+pub const hook_signal_count = 9;
+
+pub fn hookSignalNumber(signal: HookSignal) u8 {
+    return @intCast(@intFromEnum(switch (signal) {
+        .hangup => std.posix.SIG.HUP,
+        .interrupt => std.posix.SIG.INT,
+        .quit => std.posix.SIG.QUIT,
+        .terminate => std.posix.SIG.TERM,
+        .user1 => std.posix.SIG.USR1,
+        .user2 => std.posix.SIG.USR2,
+        .alarm => std.posix.SIG.ALRM,
+        .cpu_limit => std.posix.SIG.XCPU,
+        .file_size_limit => std.posix.SIG.XFSZ,
+    }));
+}
+
+pub fn hookSignalFromNumber(number: u8) ?HookSignal {
+    return switch (number) {
+        @intFromEnum(std.posix.SIG.HUP) => .hangup,
+        @intFromEnum(std.posix.SIG.INT) => .interrupt,
+        @intFromEnum(std.posix.SIG.QUIT) => .quit,
+        @intFromEnum(std.posix.SIG.TERM) => .terminate,
+        @intFromEnum(std.posix.SIG.USR1) => .user1,
+        @intFromEnum(std.posix.SIG.USR2) => .user2,
+        @intFromEnum(std.posix.SIG.ALRM) => .alarm,
+        @intFromEnum(std.posix.SIG.XCPU) => .cpu_limit,
+        @intFromEnum(std.posix.SIG.XFSZ) => .file_size_limit,
+        else => null,
+    };
+}
+
+pub fn hookSignalName(signal: HookSignal) []const u8 {
+    return switch (signal) {
+        .hangup => "HUP",
+        .interrupt => "INT",
+        .quit => "QUIT",
+        .terminate => "TERM",
+        .user1 => "USR1",
+        .user2 => "USR2",
+        .alarm => "ALRM",
+        .cpu_limit => "XCPU",
+        .file_size_limit => "XFSZ",
+    };
+}
+
+pub fn defaultHookSignalStatus(number: u8) u8 {
+    if (number == @intFromEnum(std.posix.SIG.INT) or number == @intFromEnum(std.posix.SIG.TERM)) return 3;
+    return @intCast(@min(255, 128 + @as(u16, number)));
+}
 
 pub const Op = enum(u16) {
     register_hook,

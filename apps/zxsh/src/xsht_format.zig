@@ -955,6 +955,27 @@ fn writeScalarMatch(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.
 }
 
 fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, expr: *const ast.Expr, width: usize, indent: usize) std.Io.Writer.Error!bool {
+    if (expr.wait_until) |sugar| {
+        if (containsComment(source.slice(sugar.span))) return false;
+        try out.writeAll("wait until ");
+        if (!try writeExpr(arena, out, source, sugar.condition, width, indent)) return false;
+        try out.writeAll(" within ");
+        if (!try writeExpr(arena, out, source, sugar.limit, width, indent)) return false;
+        switch (sugar.pace) {
+            .none => {},
+            .every => |interval| {
+                try out.writeAll(" every ");
+                if (!try writeExpr(arena, out, source, interval, width, indent)) return false;
+            },
+            .backoff => |range| {
+                try out.writeAll(" backoff ");
+                if (!try writeExpr(arena, out, source, range.first, width, indent)) return false;
+                try out.writeAll("..");
+                if (!try writeExpr(arena, out, source, range.cap, width, indent)) return false;
+            },
+        }
+        return true;
+    }
     if (containsComment(source.slice(expr.span))) {
         switch (expr.kind) {
             .block, .recovery, .collect, .scalar_match => {},

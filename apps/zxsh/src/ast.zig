@@ -301,6 +301,19 @@ pub const PipelineSuffix = union(enum) {
     count,
 };
 
+pub const WaitUntilPace = union(enum) {
+    none,
+    every: *Expr,
+    backoff: struct { first: *Expr, cap: *Expr },
+};
+
+pub const WaitUntilSugar = struct {
+    span: Span,
+    condition: *Expr,
+    limit: *Expr,
+    pace: WaitUntilPace,
+};
+
 pub const Expr = struct {
     id: u32,
     span: Span,
@@ -310,6 +323,7 @@ pub const Expr = struct {
     stage_spread_parameter: ?StageParameter = null,
     grouped_stage_input: bool = false,
     shorthand_span: ?Span = null,
+    wait_until: ?WaitUntilSugar = null,
 
     pub fn materializedSource(self: *const Expr) *const Expr {
         return if (self.kind == .collect_stream) self.kind.collect_stream else self;
@@ -554,6 +568,7 @@ pub const Block = struct {
     deferred_call: enum { none, implicit, propagated } = .none,
     fallback_handler: bool = false,
     atomic_replacement: bool = false,
+    generated: bool = false,
     fallback_binding: ?struct { name: []const u8, span: Span, used: bool } = null,
 };
 

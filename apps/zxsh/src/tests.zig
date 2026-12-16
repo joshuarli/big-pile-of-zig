@@ -14911,6 +14911,105 @@ test "trace runs proc and module calls and keeps script output on stdout" {
     try testing.expect(std.mem.indexOf(u8, result.stderr, "trace summary") != null);
 }
 
+test "wait until polls, honors pacing timeout and propagates from a try block" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\var polls = 0
+        \\wait until {
+        \\  polls += 1
+        \\  polls >= 3
+        \\} within 1s every 1ms
+        \\assert polls == 3
+        \\let late: Result[Unit] = try {
+        \\  wait until false within 20ms backoff 5ms..10ms
+        \\}
+        \\match late {
+        \\  Ok(_) => assert false
+        \\  Err(failure) => assert failure is Timeout
+        \\}
+        \\print "done"
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("done\n", ran.stdout);
+}
+
+test "wait until formats canonically and stays checkable" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{
+        .sub_path = "wait.xsh",
+        .data =
+        \\let step = 5ms
+        \\wait   until  true  within   5s
+        \\wait until true within 5s   every   step
+        \\wait until true within 5s backoff 1ms  ..  step
+        \\
+        ,
+    });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const formatted = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "fmt", "wait.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, formatted.term);
+    const text = try tmp.dir.readFileAlloc(testing.io, "wait.xsh", arena, .limited(zxsh.max_source_bytes));
+    try testing.expectEqualStrings(
+        \\let step = 5ms
+        \\wait until true within 5s
+        \\wait until true within 5s every step
+        \\wait until true within 5s backoff 1ms..step
+        \\
+    , text);
+    const stable = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "fmt", "--check", "wait.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, stable.term);
+    const checked = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "check", "wait.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, checked.term);
+}
+
+test "check accepts platform signal hook names and rejects exported hooks" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{
+        .sub_path = "hooks.xsh",
+        .data =
+        \\on HUP [] {}
+        \\on SIGUSR1 [] {}
+        \\on ALRM [] {}
+        \\on XCPU [] {}
+        \\on XFSZ [] {}
+        \\
+        ,
+    });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const accepted = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "check", "hooks.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, accepted.term);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "exported.xsh", .data = "export on SIGINT [] {}\n" });
+    const rejected = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "check", "exported.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 2 }, rejected.term);
+    try testing.expect(std.mem.indexOf(u8, rejected.stderr, "check.signal-hook") != null);
+}
+
 test "Linux path write to a full device preserves errno" {
     if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
     std.Io.Dir.cwd().access(testing.io, "/dev/full", .{}) catch return error.SkipZigTest;
