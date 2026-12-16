@@ -5718,3 +5718,6 @@ local/bpoz302/lint-private-effects-comments-fix	local:cases/bpoz302/lint2-effect
 local/bpoz302/fmt-lexical-ctx	local:cases/bpoz302/lint2-effects/ctx.xsh	["fmt","--check","{file}"]	{}	xsht-cli
 local/bpoz302/lint-signature-cli	local:cases/bpoz302/lint2-effects/signature-cli.xsh	["lint","--only","lint.prefer-signature-cli","{file}"]	{}	xsht-cli
 local/bpoz302/lint-signature-cli-fix	local:cases/bpoz302/lint2-effects/signature-cli.xsh	["lint","--fix","--only","lint.prefer-signature-cli","{file}"]	{}	xsht-cli
+local/bpoz302/fmt-env-string	local:cases/bpoz302/lint2-statements/env.xsh	["fmt","--check","{file}"]	{}	xsht-cli
+local/bpoz302/fmt-run-accept	local:cases/bpoz302/lint2-statements/accept.xsh	["fmt","{file}"]	{}	xsht-cli
+local/bpoz302/fmt-scalar-iteration	local:cases/bpoz302/lint2-statements/scalar-fixed.xsh	["fmt","{file}"]	{}	xsht-cli
