@@ -2,6 +2,8 @@
 
 ## Status
 
+**Winding down 2026-12-16.** No new slices start; in-flight work finishes or parks, then this block is rewritten in its paused form.
+
 **Active, owner clarification 2026-12-16.** ZXSH parity remains active; the December 15 winddown was a lane checkpoint, not an ongoing project pause. Continue Z5–Z7 on native Linux x86-64 musl first. Zig-build ownership research and the separate BPOZ ownership consumer lane are paused indefinitely; neither gates ZXSH.
 
 `main` at `adaa5cb4` (`feat(zxsh): lint2-expressions rules and
