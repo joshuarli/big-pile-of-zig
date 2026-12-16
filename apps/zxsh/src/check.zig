@@ -10343,7 +10343,10 @@ const Checker = struct {
                 if (std.mem.eql(u8, name, "ProcessError")) return try self.facts.table.processError(self.arena);
                 if (std.mem.eql(u8, name, "AssertionError")) return try self.facts.table.assertionError(self.arena);
                 if (std.mem.eql(u8, name, "CodecError")) return try @import("host_codec_sequence.zig").errorType(&self.facts.table, self.arena);
-                if (std.mem.eql(u8, name, host_net.family_name)) return try host_net.family(&self.facts.table, self.arena);
+                if (std.mem.eql(u8, name, host_net.family_name)) {
+            const family: Type = try host_net.family(&self.facts.table, self.arena);
+            return family;
+        }
                 if (std.mem.eql(u8, name, sqlite_adapter.family_name)) return try sqlite_adapter.family(&self.facts.table, self.arena);
                 return null;
             },
@@ -16922,7 +16925,7 @@ const Checker = struct {
                 if (std.mem.eql(u8, m.receiver.kind.name, "AssertionError"))
                     return self.typedErrorConstructor(e, m, propagated, try self.facts.table.assertionError(self.arena));
                 if (std.mem.eql(u8, m.receiver.kind.name, "ProcessError"))
-                    return self.unsupportedTypeExpr(e, "constructing a ProcessError");
+                    return self.typedErrorConstructor(e, m, propagated, try self.facts.table.processError(self.arena));
                 if (std.mem.eql(u8, m.receiver.kind.name, "record") and std.mem.eql(u8, m.name, "require"))
                     return self.removedRecordRequire(e, m);
                 for (m.args) |arg| if (arg.kind == .spread) {
@@ -20808,7 +20811,7 @@ const Checker = struct {
             },
             .name => |name| {
                 if (std.mem.eql(u8, name, "_") or (std.mem.eql(u8, name, "Error") and !self.module_types[self.module].contains(name))) return true;
-                if (self.module_types[self.module].contains(name) or std.mem.eql(u8, name, "AssertionError")) {
+                if (self.module_types[self.module].contains(name) or (try self.builtinErrorFamily(name)) != null) {
                     const checked = try self.checkRetrySelector(result, selector.span);
                     return checked != .poison;
                 }
@@ -20903,14 +20906,26 @@ const Checker = struct {
         return result;
     }
 
+    fn builtinErrorFamily(self: *Checker, name: []const u8) error{OutOfMemory}!?Type {
+        const family: ?Type = if (std.mem.eql(u8, name, "AssertionError"))
+            try self.facts.table.assertionError(self.arena)
+        else if (std.mem.eql(u8, name, "ProcessError"))
+            try self.facts.table.processError(self.arena)
+        else if (std.mem.eql(u8, name, host_net.family_name))
+            try host_net.family(&self.facts.table, self.arena)
+        else
+            null;
+        return family;
+    }
+
     fn checkRetrySelector(self: *Checker, result: Type, selector: Span) error{OutOfMemory}!Type {
         if (result == .poison) return .poison;
         const name = self.source.slice(selector);
         if (std.mem.eql(u8, name, "_") or (std.mem.eql(u8, name, "Error") and !self.module_types[self.module].contains(name))) return result;
         const family = if (self.module_types[self.module].get(name)) |declaration|
             try self.resolveDecl(declaration, selector)
-        else if (std.mem.eql(u8, name, "AssertionError"))
-            try self.facts.table.assertionError(self.arena)
+        else if (try self.builtinErrorFamily(name)) |builtin|
+            builtin
         else
             .poison;
         const descriptor = self.facts.table.desc(result);

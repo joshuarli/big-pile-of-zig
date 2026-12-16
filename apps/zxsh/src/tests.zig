@@ -15192,6 +15192,21 @@ test "exit inside a retry attempt aborts instead of retrying" {
     try testing.expectEqualStrings("attempt\n", ran.stdout);
 }
 
+test "ProcessError variants can be constructed and selected as a family" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\let result: Result[Unit, ProcessError] = retry [] on (ProcessError) { Err(ProcessError.NotFound(message: "missing", status: null))? }
+        \\match result { Err(ProcessError.NotFound {message}) => assert message == "missing"; else => assert false }
+        \\print "done"
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("done\n", ran.stdout);
+}
+
 test "Linux path write to a full device preserves errno" {
     if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
     std.Io.Dir.cwd().access(testing.io, "/dev/full", .{}) catch return error.SkipZigTest;
