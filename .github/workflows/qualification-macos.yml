@@ -17,7 +17,7 @@ defaults:
 
 jobs:
   qualification:
-    runs-on: xcode-27
+    runs-on: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/main' && 'smol-macos-arm64-xcode27' || 'xcode-27' }}
     timeout-minutes: 120
     permissions:
       contents: read
