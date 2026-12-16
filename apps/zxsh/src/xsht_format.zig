@@ -51,6 +51,18 @@ fn isTopLevelSection(statement: *const ast.Stmt) bool {
     };
 }
 
+fn writeEnvScope(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, scope: @FieldType(ast.Stmt.Kind, "env_scope"), width: usize, indent: usize) std.Io.Writer.Error!bool {
+    if (scope.kind == .tempdir) return false;
+    const overlay = scope.overlay orelse return false;
+    const inner = if (overlay.kind == .paren) overlay.kind.paren else overlay;
+    try out.writeAll(if (scope.kind == .cwd) "cd (" else "env (");
+    if (!try writeExpr(arena, out, source, inner, width, indent)) return false;
+    try out.writeAll(") ");
+    if (!try writeBlock(arena, out, source, scope.body, width, indent, null)) return false;
+    if (scope.propagated) try out.writeByte('?');
+    return true;
+}
+
 fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, statement: *const ast.Stmt, width: usize, indent: usize) std.Io.Writer.Error!bool {
     switch (statement.kind) {
         .let => |binding| {
@@ -170,6 +182,7 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
         .type_decl => |declaration| {
             if (!try writeTypeDecl(arena, out, source, statement, declaration, width, indent)) return false;
         },
+        .env_scope => |scope| if (!try writeEnvScope(arena, out, source, scope, width, indent)) return false,
         .if_let => |branch| {
             if (branch.continuation or branch.otherwise == null or branch.fields != null or branch.ty != null) return false;
             if (containsComment(source.text[statement.span.start..branch.then.span.start]) or
@@ -1296,6 +1309,15 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             }
             if (!try writeExpr(arena, out, source, inner, width, indent)) return false;
             try out.writeByte('?');
+        },
+        .scope => |scope| {
+            if (scope.kind != .env_scope) return false;
+            if (!try writeEnvScope(arena, out, source, scope.kind.env_scope, width, indent)) return false;
+        },
+        .schema_type => {
+            const text = source.slice(expr.span);
+            if (containsComment(text) or std.mem.indexOfScalar(u8, text, '\n') != null) return false;
+            try out.writeAll(text);
         },
         .path_conversion, .text_conversion => |operand| {
             if (containsComment(source.slice(expr.span))) return false;

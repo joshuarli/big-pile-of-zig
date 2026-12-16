@@ -89,6 +89,10 @@ pub fn prepare(arena: std.mem.Allocator, path: []const u8, text: []const u8, pur
     return prepareLoaded(arena, try loader.alone(arena, path, text), purpose);
 }
 
+pub fn prepareStandaloneAnalyzed(arena: std.mem.Allocator, path: []const u8, text: []const u8, purpose: Purpose, analysis: ?*Analysis) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
+    return prepareLoadedAnalyzed(arena, try loader.alone(arena, path, text), purpose, analysis);
+}
+
 /// Finds the modules `text` imports on the host, then prepares them with it.
 pub fn prepareScript(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8, purpose: Purpose) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ScriptPreparation {
     return prepareScriptAnalyzed(arena, io, env, path, text, purpose, null);

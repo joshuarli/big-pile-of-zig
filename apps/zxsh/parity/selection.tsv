@@ -5800,3 +5800,16 @@ local/bpoz302/lint-tail-ok-fix	local:cases/bpoz302/lint-returns/tail-ok.xsh	["li
 local/bpoz302/lint-tail-return-grouping-fix	local:cases/bpoz302/lint-returns/tail-return-grouping.xsh	["lint","--fix","--only","lint.redundant-tail-return","{file}"]	{}	xsht-cli
 local/bpoz302/lint-tail-return-lexical	local:cases/bpoz302/lint-returns/tail-return-lexical.xsh	["lint","--only","lint.redundant-tail-return","{file}"]	{}	xsht-cli
 local/bpoz302/lint-result-ceremony	local:cases/bpoz302/lint-returns/ceremony.xsh	["lint","{file}"]	{}	xsht-cli
+local/bpoz302/lint-context-scope-scaffold	local:cases/bpoz302/lint-annotations/context-scope-scaffold.xsh	["--only","lint.prefer-context-scope-value"]	{}	xsht-lint
+local/bpoz302/lint-context-scope-scaffold-fix	local:cases/bpoz302/lint-annotations/context-scope-scaffold.xsh	["lint","--fix","--only","lint.prefer-context-scope-value","{file}"]	{}	xsht-cli
+local/bpoz302/lint-default-param-type	local:cases/bpoz302/lint-annotations/default-param.xsh	["--only","lint.default-param-type"]	{}	xsht-lint
+local/bpoz302/lint-default-param-type-fix	local:cases/bpoz302/lint-annotations/default-param.xsh	["lint","--fix","--only","lint.default-param-type","{file}"]	{}	xsht-cli
+local/bpoz302/lint-env-scope	local:cases/bpoz302/lint-annotations/env-scope.xsh	[]	{}	xsht-lint
+local/bpoz302/lint-env-scope-fix	local:cases/bpoz302/lint-annotations/env-scope.xsh	["lint","--fix","--only","lint.env-scope","{file}"]	{}	xsht-cli
+local/bpoz302/lint-generic-record-constructor	local:cases/bpoz302/lint-annotations/generic-record-constructor.xsh	["--only","lint.prefer-generic-record-constructor"]	{}	xsht-lint
+local/bpoz302/lint-generic-record-constructor-fix	local:cases/bpoz302/lint-annotations/generic-record-constructor.xsh	["lint","--fix","--only","lint.prefer-generic-record-constructor","{file}"]	{}	xsht-cli
+local/bpoz302/lint-inferred-require-target	local:cases/bpoz302/lint-annotations/inferred-require-target.xsh	["--only","lint.inferred-require-target"]	{}	xsht-lint
+local/bpoz302/lint-inferred-require-target-fix	local:cases/bpoz302/lint-annotations/inferred-require-target.xsh	["lint","--fix","--only","lint.inferred-require-target","{file}"]	{}	xsht-cli
+local/bpoz302/lint-solved-local	local:cases/bpoz302/lint-annotations/solved-local.xsh	["--only","lint.needless-annotation"]	{}	xsht-lint
+local/bpoz302/lint-solved-local-fix	local:cases/bpoz302/lint-annotations/solved-local.xsh	["lint","--fix","--only","lint.needless-annotation","{file}"]	{}	xsht-cli
+local/bpoz302/lint-check-failed-fix	local:cases/bpoz302/lint-annotations/check-failed-fix.xsh	["lint","--fix","--only","lint.needless-annotation","{file}"]	{}	xsht-cli

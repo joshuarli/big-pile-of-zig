@@ -1149,8 +1149,10 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
                 deferred_rejected_source = rejected.source;
                 deferred_rejected_diagnostics = rejected.diagnostics;
             } else for (rejected.diagnostics) |diagnostic| {
+                const migration_code: ?[]const u8 = if (std.mem.eql(u8, diagnostic.code, "parse.env-scope-migration")) "lint.env-scope" else null;
                 const selected = for (only) |rule| {
                     if (std.mem.eql(u8, rule, diagnostic.code)) break true;
+                    if (migration_code) |code| if (std.mem.eql(u8, rule, code)) break true;
                 } else false;
                 if (!selected and std.mem.startsWith(u8, diagnostic.code, "check.")) continue;
                 if (fix and selected) {
@@ -1159,7 +1161,7 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
                         try removeParens(arena, &edits, span);
                         continue;
                     }
-                    if (diagnostic.fix_edit) |edit| {
+                    if (diagnostic.migration_edit orelse diagnostic.fix_edit) |edit| {
                         if (edit.span.end <= rejected.source.files[0].end) {
                             try edits.append(arena, edit);
                             continue;
@@ -1188,14 +1190,9 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
                     continue;
                 };
                 cleaned = result.text;
-                if (deferred_rejected_source != null and std.mem.eql(u8, cleaned, original)) {
-                    try zxsh.diag.renderAll(err, deferred_rejected_source.?, deferred_rejected_diagnostics);
-                    status = @max(status, 2);
-                } else {
-                    lint_notes += result.notes;
-                    lint_findings += result.findings;
-                    status = @max(status, result.status);
-                }
+                lint_notes += result.notes;
+                lint_findings += result.findings;
+                status = @max(status, result.status);
             }
             const installed = try handler_tools.install(arena, io, .cwd(), err, path, original, cleaned);
             status = @max(status, @intFromEnum(installed.status));
@@ -1273,7 +1270,6 @@ fn convergeSelectedLints(arena: std.mem.Allocator, io: std.Io, env: *const std.p
         }
         if (edits.items.len == 0) {
             if (changed) return .{ .text = candidate, .status = 0, .notes = 0, .findings = 0 };
-            if (checked.prepared == .rejected) return null;
             var notes: usize = 0;
             var findings_count: usize = 0;
             for (retained.items) |finding| {

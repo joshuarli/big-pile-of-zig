@@ -18,6 +18,7 @@ pub fn migrationOnly(diagnostics: []const diag.Diagnostic) bool {
     for (diagnostics) |finding| {
         if (!std.mem.eql(u8, finding.code, "parse.block-header-migration") and
             !std.mem.eql(u8, finding.code, "parse.compatibility-vocabulary") and
+            !std.mem.eql(u8, finding.code, "parse.env-scope-migration") and
             (!std.mem.eql(u8, finding.code, "check.compatibility-vocabulary") or finding.migration_edit == null)) return false;
     }
     return true;
@@ -39,7 +40,12 @@ pub fn renderMigrationWarnings(err: *std.Io.Writer, source: zxsh.Source, diagnos
     for (diagnostics, 0..) |finding, i| {
         if (i != 0) try err.writeByte('\n');
         var warning = finding;
-        warning.code = if (std.mem.eql(u8, finding.code, "parse.block-header-migration")) "lint.block-header" else "lint.compatibility-vocabulary";
+        warning.code = if (std.mem.eql(u8, finding.code, "parse.block-header-migration"))
+            "lint.block-header"
+        else if (std.mem.eql(u8, finding.code, "parse.env-scope-migration"))
+            "lint.env-scope"
+        else
+            "lint.compatibility-vocabulary";
         warning.severity = .warn;
         warning.primary_marker = '^';
         try diag.render(err, source, warning);

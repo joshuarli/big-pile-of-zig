@@ -3528,17 +3528,35 @@ const Parser = struct {
         self.skipNewlines();
         var fields: std.ArrayList(ast.RecordField) = .empty;
         var help: std.ArrayList([]const u8) = .empty;
+        var header_edits: std.ArrayList(diag.SourceEdit) = .empty;
+        try header_edits.append(self.arena, .{ .span = start, .replacement = "env (" });
         while (self.tok.tag != .rbrace and self.tok.tag != .eof) {
             const name = try self.expect(.ident, "environment name");
-            _ = try self.expect(.eq, "`=` in env assignment");
+            const eq = try self.expect(.eq, "`=` in env assignment");
+            try header_edits.append(self.arena, .{ .span = eq.span, .replacement = ":" });
             const value = try self.parseExpr();
             try fields.append(self.arena, .{ .name = self.text(name.span), .name_span = name.span, .value = value, .span = name.span.join(value.span) });
             try help.appendSlice(self.arena, &.{ "use a record field -> :", "separate overlay fields -> ," });
+            if (self.tok.tag == .semicolon) {
+                try header_edits.append(self.arena, .{ .span = self.tok.span, .replacement = "," });
+            } else {
+                try header_edits.append(self.arena, .{ .span = .{ .start = value.span.end, .end = value.span.end }, .replacement = "," });
+            }
             try self.expectTerminator(value.span, true);
             while (self.tok.tag == .newline or self.tok.tag == .semicolon) self.advance();
         }
         const close = try self.expect(.rbrace, "`}` after env assignments");
+        try header_edits.append(self.arena, .{ .span = close.span, .replacement = "})" });
         try help.append(self.arena, "close explicit overlay -> })");
+        var replacement: std.ArrayList(u8) = .empty;
+        var cursor: usize = start.start;
+        for (header_edits.items) |edit| {
+            if (edit.span.start < cursor or edit.span.end > close.span.end) continue;
+            try replacement.appendSlice(self.arena, self.source.text[cursor..edit.span.start]);
+            try replacement.appendSlice(self.arena, edit.replacement);
+            cursor = edit.span.end;
+        }
+        try replacement.appendSlice(self.arena, self.source.text[cursor..close.span.end]);
         try self.diags.add(.{
             .code = "parse.env-scope-migration",
             .message = "expression environment assignments require an explicit overlay",
@@ -3546,6 +3564,7 @@ const Parser = struct {
             .label = "use `env ({NAME: value}) { body }`",
             .help = "open explicit overlay -> env (",
             .additional_help = try help.toOwnedSlice(self.arena),
+            .migration_edit = .{ .span = start.join(close.span), .replacement = try self.arena.dupe(u8, replacement.items) },
         });
         self.skipNewlines();
         const overlay = try self.newExpr(open.join(close.span), .{ .record = try fields.toOwnedSlice(self.arena) });
@@ -6129,7 +6148,21 @@ const Parser = struct {
                                 } });
                                 continue;
                             }
-                            if (!std.mem.eql(u8, self.text(first.span), "List")) return self.unsupported(first.span, "a generic schema argument");
+                            if (!std.mem.eql(u8, self.text(first.span), "List")) {
+                                self.advance();
+                                const ty = try self.parseType();
+                                const argument = try self.newExpr(ty.span, .{ .schema_type = ty });
+                                const close = try self.expect(.rparen, "`)` after require schema");
+                                const positional = try self.arena.alloc(*ast.Expr, 1);
+                                positional[0] = argument;
+                                e = try self.newExpr(e.span.join(close.span), .{ .method = .{
+                                    .receiver = e,
+                                    .name = self.text(name_span),
+                                    .name_span = name_span,
+                                    .args = positional,
+                                } });
+                                continue;
+                            }
                         }
                     }
                     const name = self.text(name_span);

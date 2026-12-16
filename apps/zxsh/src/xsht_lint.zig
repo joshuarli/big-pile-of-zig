@@ -55,6 +55,8 @@ pub const Findings = struct {
     guard_skip_span: ?Span = null,
     tail_stmts: std.AutoHashMapUnmanaged(*const ast.Stmt, void) = .empty,
     record_type_names: std.StringHashMapUnmanaged(void) = .empty,
+    user_type_names: std.StringHashMapUnmanaged(void) = .empty,
+    has_signal_hook: bool = false,
 
     pub fn collect(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool) ![]zxsh.diag.Diagnostic {
         return collectWithOptions(arena, source, analysis, infer_returns, false, .{});
@@ -156,6 +158,11 @@ pub const Findings = struct {
         @memset(visited, false);
         var self: Findings = .{ .arena = arena, .source = source, .analysis = analysis, .infer_returns = infer_returns, .prefer_conversion = prefer_conversion, .check_failed = check_failed, .keyed = keyed, .visited = visited, .line_width = keyed.line_width };
         if (!prefer_conversion) try self.collectRecordTypeNames(analysis.entry.stmts);
+        if (!prefer_conversion) for (analysis.entry.stmts) |stmt| if (stmt.kind == .func and stmt.kind.func.signal != null) {
+            self.has_signal_hook = true;
+            break;
+        };
+        if (!prefer_conversion) try self.lintContextScopeScaffolds(analysis.entry.stmts);
         if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.preferConst(stmt);
         if (!prefer_conversion) try self.booleanGuards(analysis.entry.stmts);
         if (!prefer_conversion) try self.freshMapInitializations(analysis.entry.stmts);
@@ -956,6 +963,7 @@ pub const Findings = struct {
             byte_block_mark = self.bytes_bindings.items.len;
             try self.scope_starts.append(self.arena, block_mark.?);
             if (!self.prefer_conversion and self.in_match_arm and value.stmts.len == 1) try self.armGuard(value);
+            if (!self.prefer_conversion) try self.lintContextScopeScaffolds(value.stmts);
             if (!self.prefer_conversion) try self.freshMapInitializations(value.stmts);
             if (!self.prefer_conversion) try self.preferListElementAssignment(value.stmts);
             if (!self.prefer_conversion) try self.preferRecordDestructuring(value.stmts);
@@ -2667,6 +2675,7 @@ pub const Findings = struct {
     fn collectRecordTypeNames(self: *Findings, stmts: []const *const ast.Stmt) !void {
         for (stmts) |stmt| if (stmt.kind == .type_decl) {
             const decl = stmt.kind.type_decl;
+            try self.user_type_names.put(self.arena, decl.name, {});
             if (decl.value.record != null) try self.record_type_names.put(self.arena, decl.name, {});
         };
     }
@@ -4232,20 +4241,29 @@ pub const Findings = struct {
                         try self.sentinels.append(self.arena, .{ .name = b.name.?, .span = rhs.span, .lhs = self.source.slice(b.value.kind.binary.lhs.span), .function = self.function });
                     }
                 }
-                const ty = b.ty orelse return;
+                const ty = b.ty orelse {
+                    if (!self.prefer_conversion) try self.genericAliasConstructor(b.value);
+                    return;
+                };
+                if (!self.prefer_conversion) try self.inferredRequireTarget(b.value, ty);
                 if (b.value.kind == .record or b.value.kind == .record_spread or b.value.kind == .record_update) {
                     try self.record(ty, b.value);
-                } else if (b.name != null and !std.mem.eql(u8, b.name.?, "_") and !(b.mutable and astHasAssign(self.analysis.entry.stmts, b.name.?)) and self.annotationMatchesInitializer(ty, b.value)) {
-                    const span: Span = .{ .start = b.name_span.end, .end = ty.span.end };
-                    if (!fmt.containsComment(self.source.slice(span))) {
-                        try self.add("lint.needless-annotation", "needless type annotation", "this type annotation is redundant with the initializer", ty.span, .{ .span = span, .replacement = "" });
-                        self.diagnostics.items[self.diagnostics.items.len - 1].help = "remove needless annotation";
+                } else if (b.name != null and !std.mem.eql(u8, b.name.?, "_")) {
+                    const solved = if (!self.prefer_conversion) try self.solvedLocalAnnotation(stmt, b.exported, b.mutable, b.name.?, ty, b.value) else false;
+                    if (!solved and !(b.mutable and astHasAssign(self.analysis.entry.stmts, b.name.?)) and self.annotationMatchesInitializer(ty, b.value)) {
+                        const start = scanBeforeColon(self.source.text, ty.span.start);
+                        const span: Span = .{ .start = start, .end = ty.span.end };
+                        if (!fmt.containsComment(self.source.slice(span))) {
+                            try self.add("lint.needless-annotation", "needless type annotation", "this type annotation is redundant with the initializer", ty.span, .{ .span = span, .replacement = "" });
+                            self.diagnostics.items[self.diagnostics.items.len - 1].help = "remove needless annotation";
+                        }
                     }
                 }
             },
             .func => |f| {
                 if (self.prefer_conversion) return;
                 try self.legacyTestProc(stmt, f);
+                try self.defaultParameterAnnotations(f);
                 const index = self.analysis.facts.func_index.get(f) orelse return;
                 try self.missingEffects(stmt, f, index);
                 if (self.keyed.private_effects and !self.check_failed and !f.exported) {
@@ -4308,8 +4326,383 @@ pub const Findings = struct {
         }
     }
 
+    fn typeExprRefsUserType(self: *Findings, ty: *const ast.TypeExpr) bool {
+        if (ty.module != null) return true;
+        if (self.user_type_names.contains(ty.name)) return true;
+        for (ty.args) |arg| if (self.typeExprRefsUserType(arg)) return true;
+        if (ty.record) |fields| for (fields) |field| if (self.typeExprRefsUserType(field.ty)) return true;
+        if (ty.callable_type) |callable| {
+            for (callable.params) |param| if (param.ty) |param_ty| if (self.typeExprRefsUserType(param_ty)) return true;
+            if (self.typeExprRefsUserType(callable.ret)) return true;
+        }
+        return false;
+    }
+
+    fn typeShapeEqual(self: *Findings, left: Type, left_facts: *const zxsh.check.Facts, right: Type, right_facts: *const zxsh.check.Facts) !bool {
+        if (left_facts.table.isOpen(left) or right_facts.table.isOpen(right)) return false;
+        if (left == .poison or right == .poison) return left == right;
+        const left_name = try left_facts.table.name(self.arena, left);
+        const right_name = try right_facts.table.name(self.arena, right);
+        return std.mem.eql(u8, left_name, right_name);
+    }
+
+    fn effectSetsEqual(left: zxsh.check.EffectSet, right: zxsh.check.EffectSet) bool {
+        for (std.meta.tags(ast.Effect)) |effect| if (left.contains(effect) != right.contains(effect)) return false;
+        return true;
+    }
+
+    fn analysisPreserved(self: *Findings, candidate: *const zxsh.Analysis) !bool {
+        const facts = &self.analysis.facts;
+        const cfacts = &candidate.facts;
+        if (facts.types.len != cfacts.types.len) return false;
+        for (facts.types, cfacts.types) |left, right| if (!try self.typeShapeEqual(left, facts, right, cfacts)) return false;
+        if (facts.funcs.len != cfacts.funcs.len) return false;
+        for (facts.funcs, cfacts.funcs) |left, right| {
+            if (left.params.len != right.params.len or left.locals.items.len != right.locals.items.len) return false;
+            for (left.params, right.params) |left_ty, right_ty| if (!try self.typeShapeEqual(left_ty, facts, right_ty, cfacts)) return false;
+            for (left.locals.items, right.locals.items) |left_ty, right_ty| if (!try self.typeShapeEqual(left_ty, facts, right_ty, cfacts)) return false;
+            if (!try self.typeShapeEqual(left.ret, facts, right.ret, cfacts)) return false;
+            if ((left.stream_item == null) != (right.stream_item == null)) return false;
+            if (left.stream_item) |left_ty| if (!try self.typeShapeEqual(left_ty, facts, right.stream_item.?, cfacts)) return false;
+            if (!effectSetsEqual(left.effects, right.effects)) return false;
+            if ((left.declared == null) != (right.declared == null)) return false;
+            if (left.declared) |left_effects| if (!effectSetsEqual(left_effects, right.declared.?)) return false;
+        }
+        if (facts.globals.items.len != cfacts.globals.items.len) return false;
+        for (facts.globals.items, cfacts.globals.items) |left, right| if (!try self.typeShapeEqual(left, facts, right, cfacts)) return false;
+        return true;
+    }
+
+    fn probeCandidateText(self: *Findings, edit: Edit) !?[]const u8 {
+        if (self.source.files.len != 1) return null;
+        const file = self.source.files[0];
+        if (edit.span.start > edit.span.end or edit.span.end > file.end) return null;
+        const candidate = try std.mem.concat(self.arena, u8, &.{ self.source.text[0..edit.span.start], edit.replacement, self.source.text[edit.span.end..] });
+        return candidate;
+    }
+
+    fn probeEditPreserves(self: *Findings, edit: Edit) !bool {
+        const candidate_text = (try self.probeCandidateText(edit)) orelse return false;
+        var state: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+        defer state.deinit();
+        var candidate: zxsh.Analysis = undefined;
+        const prepared = zxsh.prepareStandaloneAnalyzed(state.allocator(), self.source.path, candidate_text, .lint, &candidate) catch return false;
+        if (prepared != .program) return false;
+        return self.analysisPreserved(&candidate);
+    }
+
+    fn probeEditClean(self: *Findings, edit: Edit) !bool {
+        const candidate_text = (try self.probeCandidateText(edit)) orelse return false;
+        var state: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+        defer state.deinit();
+        var candidate: zxsh.Analysis = undefined;
+        const prepared = zxsh.prepareStandaloneAnalyzed(state.allocator(), self.source.path, candidate_text, .lint, &candidate) catch return false;
+        return prepared == .program;
+    }
+
+    fn defaultParameterAnnotations(self: *Findings, f: *const ast.Func) !void {
+        for (f.params) |param| {
+            const ty = param.ty orelse continue;
+            if (param.default == null or param.rest) continue;
+            if (self.typeExprRefsUserType(ty)) continue;
+            const between = self.source.text[param.span.end..ty.span.start];
+            const colon = std.mem.lastIndexOfScalar(u8, between, ':') orelse continue;
+            const deletion: Span = .{ .start = @intCast(param.span.end + colon), .end = ty.span.end };
+            if (fmt.containsComment(self.source.slice(deletion))) continue;
+            if (!try self.probeEditPreserves(.{ .span = deletion, .replacement = "" })) continue;
+            try self.add("lint.default-param-type", "default establishes exactly the declared parameter type", "checked signatures, expression types, effects and conversions remain identical", ty.span, .{ .span = deletion, .replacement = "" });
+            self.diagnostics.items[self.diagnostics.items.len - 1].help = "infer the parameter type from its default";
+        }
+    }
+
+    fn probeLocalAnnotationPreserves(self: *Findings, stmt: *const ast.Stmt, deletion: Span) !bool {
+        const candidate_text = (try self.probeCandidateText(.{ .span = deletion, .replacement = "" })) orelse return false;
+        var state: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+        defer state.deinit();
+        var candidate: zxsh.Analysis = undefined;
+        const prepared = zxsh.prepareStandaloneAnalyzed(state.allocator(), self.source.path, candidate_text, .lint, &candidate) catch return false;
+        if (prepared != .program) return false;
+        const facts = &self.analysis.facts;
+        const cfacts = &candidate.facts;
+        const function = self.function orelse return false;
+        const reference = facts.bindings.get(stmt) orelse return false;
+        if (reference != .local or function >= facts.funcs.len or function >= cfacts.funcs.len) return false;
+        if (reference.local >= facts.funcs[function].locals.items.len or reference.local >= cfacts.funcs[function].locals.items.len) return false;
+        const left_local = facts.funcs[function].locals.items[reference.local];
+        const right_local = cfacts.funcs[function].locals.items[reference.local];
+        if (!cfacts.table.isOpen(right_local) and !facts.table.isOpen(left_local) and !try self.typeShapeEqual(left_local, facts, right_local, cfacts)) return false;
+        if (facts.types.len != cfacts.types.len) return false;
+        for (facts.types, cfacts.types) |left, right| {
+            if (facts.table.isOpen(left) or cfacts.table.isOpen(right)) continue;
+            if (!try self.typeShapeEqual(left, facts, right, cfacts)) return false;
+        }
+        return true;
+    }
+
+    fn solvedLocalAnnotation(self: *Findings, stmt: *const ast.Stmt, exported: bool, mutable: bool, name: []const u8, ty: *const ast.TypeExpr, value: *const ast.Expr) !bool {
+        if (self.function == null) return false;
+        if (exported or std.mem.eql(u8, name, "_")) return false;
+        if (self.typeExprRefsUserType(ty)) return false;
+        const init = unparenLocal(value);
+        const candidate = switch (init.kind) {
+            .list => |items| items.len == 0,
+            .null => mutable,
+            else => false,
+        };
+        if (!candidate) return false;
+        const start = scanBeforeColon(self.source.text, ty.span.start);
+        if (start >= ty.span.end) return true;
+        const deletion: Span = .{ .start = start, .end = ty.span.end };
+        if (fmt.containsComment(self.source.slice(deletion))) return true;
+        if (!try self.probeLocalAnnotationPreserves(stmt, deletion)) return true;
+        try self.add("lint.needless-annotation", "local type is determined by consistent checked constraints", "the whole local binding retains this fixed type without the annotation", ty.span, .{ .span = deletion, .replacement = "" });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = "remove the redundant local annotation";
+        return true;
+    }
+
+    fn findTypeDecl(self: *Findings, name: []const u8) ?@FieldType(ast.Stmt.Kind, "type_decl") {
+        for (self.analysis.entry.stmts) |stmt| {
+            if (stmt.kind != .type_decl) continue;
+            const decl = stmt.kind.type_decl;
+            if (std.mem.eql(u8, decl.name, name)) return decl;
+        }
+        return null;
+    }
+
+    fn literalExpressionType(expr: *const ast.Expr) ?Type {
+        return switch (unparenLocal(expr).kind) {
+            .int => .int,
+            .uint => .uint,
+            .float => .float,
+            .string => .str,
+            .path => .path,
+            .boolean => .bool,
+            .null => .null,
+            else => null,
+        };
+    }
+
+    fn genericAliasConstructor(self: *Findings, value: *const ast.Expr) !void {
+        const call = switch (value.kind) {
+            .call => |call| call,
+            else => return,
+        };
+        const alias = self.findTypeDecl(call.callee) orelse return;
+        if (alias.parameters.len != 0) return;
+        const applied = alias.value;
+        if (applied.module != null or applied.optional or applied.args.len == 0) return;
+        const definition = self.findTypeDecl(applied.name) orelse return;
+        if (definition.parameters.len == 0 or definition.value.record == null) return;
+        if (applied.args.len != definition.parameters.len) return;
+        if (definition.name.len == 0 or std.mem.eql(u8, definition.name, alias.name)) return;
+        const facts = &self.analysis.facts;
+        const original_type = facts.types[value.id];
+        if (original_type == .poison or facts.table.isOpen(original_type)) return;
+        const fields = switch (facts.table.desc(original_type)) {
+            .record => |fields| fields,
+            else => return,
+        };
+        var safe = !fmt.containsComment(self.source.slice(value.span)) and call.args.len == 0;
+        for (call.named) |arg| {
+            const expected = blk: {
+                for (fields) |field| if (std.mem.eql(u8, field.name, arg.name)) break :blk field.ty;
+                safe = false;
+                continue;
+            };
+            const actual = literalExpressionType(arg.value) orelse blk: {
+                const checked = facts.types[arg.value.id];
+                if (checked == .poison or facts.table.isOpen(checked)) {
+                    safe = false;
+                    continue;
+                }
+                break :blk checked;
+            };
+            if (actual == .null) {
+                safe = false;
+                continue;
+            }
+            const matches = actual == expected or switch (facts.table.desc(expected)) {
+                .optional => |inner| actual == inner,
+                else => false,
+            };
+            if (!matches) safe = false;
+        }
+        var edit: ?Edit = null;
+        if (safe) {
+            const rewrite: Edit = .{ .span = call.callee_span, .replacement = definition.name };
+            if (try self.probeEditPreserves(rewrite)) edit = rewrite;
+        }
+        try self.add("lint.prefer-generic-record-constructor", "constructor fields can infer the same concrete schema", "use the parameterized schema constructor", value.span, edit);
+        if (edit) |fix| self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "infer the same concrete constructor instance -> {s}", .{fix.replacement});
+    }
+
+    fn typeExprIdentity(self: *Findings, ty: *const ast.TypeExpr) !?[]const u8 {
+        var current = ty;
+        for (0..16) |_| {
+            if (current.module != null) {
+                if (current.args.len != 0) break;
+                const identity = try std.fmt.allocPrint(self.arena, "{s}.{s}", .{ current.module.?, current.name });
+                return identity;
+            }
+            if (current.args.len != 0) {
+                var out: std.Io.Writer.Allocating = .init(self.arena);
+                try out.writer.writeAll(current.name);
+                if (current.optional) try out.writer.writeByte('?');
+                try out.writer.writeByte('[');
+                for (current.args, 0..) |arg, index| {
+                    if (index != 0) try out.writer.writeAll(", ");
+                    try out.writer.writeAll((try self.typeExprIdentity(arg)) orelse "?");
+                }
+                try out.writer.writeByte(']');
+                return out.written();
+            }
+            if (self.findTypeDecl(current.name)) |decl| {
+                if (decl.parameters.len != 0) {
+                    const identity = try std.fmt.allocPrint(self.arena, "{s}{s}", .{ current.name, if (current.optional) "?" else "" });
+                    return identity;
+                }
+                if (!fmt.containsComment(self.source.slice(decl.value.span))) {
+                    current = decl.value;
+                    continue;
+                }
+            }
+            const identity = try std.fmt.allocPrint(self.arena, "{s}{s}", .{ current.name, if (current.optional) "?" else "" });
+            return identity;
+        }
+        return null;
+    }
+
+    fn schemaExprIdentity(self: *Findings, expr: *const ast.Expr) !?[]const u8 {
+        switch (expr.kind) {
+            .schema_type => |ty| return self.typeExprIdentity(ty),
+            .name => |name| {
+                const ty: ast.TypeExpr = .{ .name = name, .span = expr.span, .args = &.{} };
+                return self.typeExprIdentity(&ty);
+            },
+            .field => |field| {
+                if (field.access != .direct or field.target.kind != .name) return null;
+                return try std.fmt.allocPrint(self.arena, "{s}.{s}", .{ field.target.kind.name, field.name });
+            },
+            .index => |index| {
+                const inner = (try self.schemaExprIdentity(index.index)) orelse return null;
+                return try std.fmt.allocPrint(self.arena, "{s}[{s}]", .{ index.target.kind.name, inner });
+            },
+            else => return null,
+        }
+    }
+
+    fn inferredRequireTarget(self: *Findings, value: *const ast.Expr, annotation: *const ast.TypeExpr) !void {
+        const outer = unparenLocal(value);
+        if (outer.kind != .@"try") return;
+        const inner = unparenLocal(outer.kind.@"try");
+        if (inner.kind != .method) return;
+        const method = inner.kind.method;
+        if (method.named.len != 0 or method.args.len != 1 or ast.SchemaPolicy.fromMethod(method.name) == null) return;
+        if (fmt.containsComment(self.source.slice(inner.span))) return;
+        const schema_arg = method.args[0];
+        switch (schema_arg.kind) {
+            .name, .schema_type, .index, .field => {},
+            else => return,
+        }
+        const facts = &self.analysis.facts;
+        const actual = facts.types[inner.id];
+        const expected = facts.types[value.id];
+        if (actual == .poison or expected == .poison) return;
+        if (!try self.typeShapeEqual(actual, facts, expected, facts)) return;
+        const boundary_identity = try self.typeExprIdentity(annotation);
+        const schema_identity = try self.schemaExprIdentity(schema_arg);
+        if (boundary_identity != null and schema_identity != null and !std.mem.eql(u8, boundary_identity.?, schema_identity.?)) return;
+        try self.add("lint.inferred-require-target", "schema target is supplied by the checked boundary", "the same concrete schema is independently known here", schema_arg.span, .{ .span = schema_arg.span, .replacement = "" });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = "infer the validation target";
+    }
+
+    fn scalarScopeAtom(expr: *const ast.Expr) bool {
+        return switch (unparenLocal(expr).kind) {
+            .name, .int, .uint, .float, .string, .boolean, .path => true,
+            else => false,
+        };
+    }
+
+    fn stableScopeInput(expr: *const ast.Expr) bool {
+        const core = unparenLocal(expr);
+        if (scalarScopeAtom(core)) return true;
+        if (core.kind != .record) return false;
+        for (core.kind.record) |field| {
+            if (field.path_tail.len != 0 or !scalarScopeAtom(field.value)) return false;
+        }
+        return true;
+    }
+
+    fn stableScopeValue(self: *Findings, expr: *const ast.Expr) bool {
+        var selected = unparenLocal(expr);
+        if (selected.kind == .@"try") selected = unparenLocal(selected.kind.@"try");
+        if (scalarScopeAtom(selected)) return true;
+        if (selected.kind != .method) return false;
+        const method = selected.kind.method;
+        const receiver = unparenLocal(method.receiver);
+        if (receiver.kind != .name) return false;
+        const module_name = receiver.kind.name;
+        if (!std.mem.eql(u8, module_name, "env") and !std.mem.eql(u8, module_name, "fs")) return false;
+        for (self.names.items) |name| if (std.mem.eql(u8, name, module_name)) return false;
+        for (method.args) |arg| if (!scalarScopeAtom(arg)) return false;
+        for (method.named) |arg| if (!scalarScopeAtom(arg.value)) return false;
+        return true;
+    }
+
+    fn lintContextScopeScaffolds(self: *Findings, stmts: []const *const ast.Stmt) !void {
+        if (self.has_signal_hook or stmts.len < 2) return;
+        for (stmts[0 .. stmts.len - 1], 0..) |declaration, index| {
+            const binding = switch (declaration.kind) {
+                .let => |b| b,
+                else => continue,
+            };
+            if (!binding.mutable) continue;
+            const name = binding.name orelse continue;
+            if (std.mem.eql(u8, name, "_")) continue;
+            const initial = unparenLocal(binding.value);
+            switch (initial.kind) {
+                .int, .string, .boolean, .path => {},
+                else => continue,
+            }
+            const scope_stmt = stmts[index + 1];
+            if (scope_stmt.kind != .env_scope) continue;
+            const scope = scope_stmt.kind.env_scope;
+            if (!scope.propagated or scope.kind == .tempdir) continue;
+            const overlay = scope.overlay orelse continue;
+            if (scope.body.stmts.len != 1) continue;
+            const assign_stmt = scope.body.stmts[0];
+            if (assign_stmt.kind != .assign) continue;
+            const assignment = assign_stmt.kind.assign;
+            if (assignment.op != .set or assignment.target != null or !std.mem.eql(u8, assignment.name, name)) continue;
+            if (mentionsIdentifier(self.source.slice(overlay.span), name) or mentionsIdentifier(self.source.slice(assignment.value.span), name)) continue;
+            const facts = &self.analysis.facts;
+            const initial_ty = facts.types[initial.id];
+            const value_ty = facts.types[assignment.value.id];
+            if (initial_ty == .poison or value_ty == .poison or facts.table.isOpen(initial_ty) or initial_ty != value_ty) continue;
+            var scope_end = scope_stmt.span.end;
+            if (scope_end < self.source.files[0].end and self.source.text[scope_end] == '\n') scope_end += 1;
+            const edit_span: Span = .{ .start = declaration.span.start, .end = scope_end };
+            if (edit_span.start >= edit_span.end) continue;
+            const original = self.source.slice(edit_span);
+            const suffix: []const u8 = if (std.mem.endsWith(u8, original, "\n")) "\n" else if (std.mem.endsWith(u8, original, ";")) ";" else "";
+            const prefix = self.source.text[declaration.span.start..binding.value.span.start];
+            const input_text = self.source.slice(unparenLocal(overlay).span);
+            const value_text = self.source.slice(assignment.value.span);
+            const keyword = if (scope.kind == .cwd) "cd" else "env";
+            const replacement = try std.fmt.allocPrint(self.arena, "{s}{s} ({s}) {{ {s} }}?{s}", .{ prefix, keyword, input_text, value_text, suffix });
+            var edit: ?Edit = null;
+            const stable = stableScopeInput(overlay) and self.stableScopeValue(assignment.value);
+            if (stable and std.mem.indexOf(u8, self.source.text, "defer") == null and !fmt.containsComment(original)) {
+                const candidate: Edit = .{ .span = edit_span, .replacement = replacement };
+                if (try self.probeEditClean(candidate)) edit = candidate;
+            }
+            try self.add("lint.prefer-context-scope-value", "a fresh placeholder can consume the scope value", "initialize directly from the restored context", edit_span, edit);
+            if (edit != null) self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "consume the scope tail directly -> {s}", .{replacement});
+        }
+    }
+
     fn annotationMatchesInitializer(self: *Findings, ty: *const ast.TypeExpr, value: *const ast.Expr) bool {
-        if (ty.module != null or ty.optional) return false;
+        if (ty.module != null or ty.optional or self.typeExprRefsUserType(ty)) return false;
         if (ty.args.len == 0) {
             const name = literalType(value) orelse switch (self.analysis.facts.builtins[value.id]) {
                 .list_len, .str_byte_len => "Int",
@@ -6400,6 +6793,16 @@ fn redundantCloseLineSpan(source: []const u8, statement: Span) Span {
         else => {},
     };
     return .{ .start = @intCast(line_start), .end = @intCast(end) };
+}
+
+fn scanBeforeColon(text: []const u8, ty_start: u32) u32 {
+    var index: usize = ty_start;
+    while (index > 0 and text[index - 1] == ' ') index -= 1;
+    if (index > 0 and text[index - 1] == ':') {
+        index -= 1;
+        while (index > 0 and text[index - 1] == ' ') index -= 1;
+    }
+    return @intCast(index);
 }
 
 fn unparenLocal(expr: *const ast.Expr) *const ast.Expr {
