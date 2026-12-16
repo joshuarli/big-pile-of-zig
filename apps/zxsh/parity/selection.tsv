@@ -5735,3 +5735,15 @@ local/bpoz302/lint-map-literal-fix	local:cases/bpoz302/lint2-values/map-literal.
 local/bpoz302/fmt-map-literal	local:cases/bpoz302/lint2-values/map-literal-formatted.xsh	["fmt","--check","{file}"]	{}	xsht-cli
 local/bpoz302/lint-record-parametric	local:cases/bpoz302/lint2-values/record-parametric.xsh	["lint","--only","lint.prefer-record-constructor","{file}"]	{}	xsht-cli
 local/bpoz302/lint-record-parametric-fix	local:cases/bpoz302/lint2-values/record-parametric.xsh	["lint","--fix","--only","lint.prefer-record-constructor","{file}"]	{}	xsht-cli
+local/bpoz302/lint-known-field	local:cases/bpoz302/lint2-records/known-field.xsh	["lint","--only","lint.prefer-known-field-access","{file}"]	{}	xsht-cli
+local/bpoz302/lint-known-field-fix	local:cases/bpoz302/lint2-records/known-field.xsh	["lint","--fix","--only","lint.prefer-known-field-access","{file}"]	{}	xsht-cli
+local/bpoz302/lint-list-element	local:cases/bpoz302/lint2-records/list-element.xsh	["lint","--only","lint.prefer-list-element-assignment","{file}"]	{}	xsht-cli
+local/bpoz302/lint-list-element-fix	local:cases/bpoz302/lint2-records/list-element.xsh	["lint","--fix","--only","lint.prefer-list-element-assignment","{file}"]	{}	xsht-cli
+local/bpoz302/lint-list-element-refusal	local:cases/bpoz302/lint2-records/list-element-refusal.xsh	["lint","--only","lint.prefer-list-element-assignment","{file}"]	{}	xsht-cli
+local/bpoz302/lint-nested-update	local:cases/bpoz302/lint2-records/nested-update.xsh	["lint","--only","lint.prefer-nested-record-update","{file}"]	{}	xsht-cli
+local/bpoz302/lint-nested-update-fix	local:cases/bpoz302/lint2-records/nested-update.xsh	["lint","--fix","--only","lint.prefer-nested-record-update","{file}"]	{}	xsht-cli
+local/bpoz302/lint-nested-update-refusal	local:cases/bpoz302/lint2-records/nested-update-refusal.xsh	["lint","--only","lint.prefer-nested-record-update","{file}"]	{}	xsht-cli
+local/bpoz302/fmt-record-comments	local:cases/bpoz302/lint2-records/fmt-record-comments.xsh	["fmt","--check","{file}"]	{}	xsht-cli
+local/bpoz302/fmt-selector-comments	local:cases/bpoz302/lint2-records/fmt-selector-comments.xsh	["fmt","{file}"]	{}	xsht-cli
+local/bpoz302/fmt-record-update	local:cases/bpoz302/lint2-records/fmt-record-update.xsh	["fmt","--check","{file}"]	{}	xsht-cli
+local/bpoz302/fmt-aggregate-pipeline	local:cases/bpoz302/lint2-records/fmt-aggregate-pipeline.xsh	["fmt","--check","{file}"]	{}	xsht-cli

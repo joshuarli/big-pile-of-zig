@@ -40,6 +40,7 @@ pub const Findings = struct {
     type_decls: std.ArrayList(struct { name: []const u8, span: Span }) = .empty,
     names: std.ArrayList([]const u8) = .empty,
     name_mutability: std.ArrayList(bool) = .empty,
+    name_materialized: std.ArrayList(bool) = .empty,
     absence_bindings: std.ArrayList(struct { name: []const u8, lookup: bool }) = .empty,
     bytes_bindings: std.ArrayList(struct { name: []const u8, len: ?usize }) = .empty,
     initializing: std.ArrayList([]const u8) = .empty,
@@ -123,6 +124,7 @@ pub const Findings = struct {
         if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.preferConst(stmt);
         if (!prefer_conversion) try self.booleanGuards(analysis.entry.stmts);
         if (!prefer_conversion) try self.freshMapInitializations(analysis.entry.stmts);
+        if (!prefer_conversion) try self.preferListElementAssignment(analysis.entry.stmts);
         if (!prefer_conversion) try self.preferRecordDestructuring(analysis.entry.stmts);
         if (!prefer_conversion) try self.preferSignatureCli(analysis.entry.stmts);
         try self.visit(analysis.entry.stmts);
@@ -730,6 +732,8 @@ pub const Findings = struct {
             if (!self.prefer_conversion and !self.suppress_expression_rules) {
                 try self.redundantPathParse(value);
                 try self.mapLiteralChain(value);
+                try self.nestedRecordUpdate(value);
+                try self.knownFieldAccess(value);
             }
             switch (value.kind) {
                 .call => |call| {
@@ -878,6 +882,7 @@ pub const Findings = struct {
                 for (value.kind.func.params) |param| {
                     try self.names.append(self.arena, param.name);
                     try self.name_mutability.append(self.arena, false);
+                    try self.name_materialized.append(self.arena, false);
                     try self.absence_bindings.append(self.arena, .{ .name = param.name, .lookup = false });
                     try self.bytes_bindings.append(self.arena, .{ .name = param.name, .len = null });
                 }
@@ -911,6 +916,7 @@ pub const Findings = struct {
             try self.scope_starts.append(self.arena, block_mark.?);
             if (!self.prefer_conversion and self.in_match_arm and value.stmts.len == 1) try self.armGuard(value);
             if (!self.prefer_conversion) try self.freshMapInitializations(value.stmts);
+            if (!self.prefer_conversion) try self.preferListElementAssignment(value.stmts);
             if (!self.prefer_conversion) try self.preferRecordDestructuring(value.stmts);
             if (!self.prefer_conversion and self.keyed.text_pattern) try self.textPattern(value);
             if (!self.prefer_conversion and self.keyed.tempdir_scope) try self.tempdirScope(value.stmts);
@@ -977,12 +983,14 @@ pub const Findings = struct {
         if (saved_names) |len| {
             self.names.items.len = len;
             self.name_mutability.items.len = len;
+            self.name_materialized.items.len = len;
         }
         if (saved_absence) |len| self.absence_bindings.items.len = len;
         if (saved_bytes) |len| self.bytes_bindings.items.len = len;
         if (block_mark) |mark| {
             self.names.items.len = mark;
             self.name_mutability.items.len = mark;
+            self.name_materialized.items.len = mark;
             _ = self.scope_starts.pop();
         }
         if (absence_block_mark) |mark| self.absence_bindings.items.len = mark;
@@ -3858,6 +3866,7 @@ pub const Findings = struct {
                 if (b.name) |name| {
                     const byte_len: ?usize = if (b.mutable) null else self.provenByteLength(b.value);
                     const absence_lookup = !self.prefer_conversion and !b.mutable and self.provenAbsenceLookup(b.value);
+                    const materialized = !self.prefer_conversion and self.provenMaterializedRecord(b.value);
                     const outer_end = if (self.scope_starts.items.len != 0) self.scope_starts.items[self.scope_starts.items.len - 1] else 0;
                     const shadowed = for (self.names.items[0..outer_end]) |outer| {
                         if (std.mem.eql(u8, outer, name)) break true;
@@ -3865,6 +3874,7 @@ pub const Findings = struct {
                     if (shadowed) try self.diagnostics.append(self.arena, .{ .severity = .err, .code = "lint.shadowing", .message = "binding shadows an outer name", .label = "shadowed binding starts here", .span = stmt.span, .primary_marker = '-' });
                     try self.names.append(self.arena, name);
                     try self.name_mutability.append(self.arena, b.mutable);
+                    try self.name_materialized.append(self.arena, materialized);
                     try self.absence_bindings.append(self.arena, .{ .name = name, .lookup = absence_lookup });
                     try self.bytes_bindings.append(self.arena, .{ .name = name, .len = byte_len });
                 }
@@ -4253,6 +4263,280 @@ pub const Findings = struct {
         try self.mapLiteralDiagnostic(expr.span, replacement);
     }
 
+    fn provenMaterializedRecord(self: *const Findings, expr: *const ast.Expr) bool {
+        const desc = self.analysis.facts.table.desc(self.analysis.facts.types[expr.id]);
+        if (desc != .record) return false;
+        switch (expr.kind) {
+            .record, .record_spread, .record_update => return true,
+            .name => |name| {
+                if (astHasAssign(self.analysis.entry.stmts, name)) return false;
+                var index = self.names.items.len;
+                while (index > 0) {
+                    index -= 1;
+                    if (std.mem.eql(u8, self.names.items[index], name))
+                        return self.name_materialized.items[index] and !self.name_mutability.items[index];
+                }
+                return false;
+            },
+            .call => |call| {
+                for (self.analysis.entry.stmts) |stmt| {
+                    if (stmt.kind != .type_decl) continue;
+                    const declaration = stmt.kind.type_decl;
+                    if (declaration.value.record != null and std.mem.eql(u8, declaration.name, call.callee)) return true;
+                }
+                return false;
+            },
+            else => return false,
+        }
+    }
+
+    fn knownFieldAccess(self: *Findings, value: *const ast.Expr) !void {
+        if (value.kind != .@"try") return;
+        const inner = unparenLocal(value.kind.@"try");
+        if (inner.kind != .method) return;
+        const method = inner.kind.method;
+        if (method.conversion or !std.mem.eql(u8, method.name, "get") or !self.provenMaterializedRecord(method.receiver)) return;
+        const key = if (method.args.len == 1 and method.named.len == 0)
+            method.args[0]
+        else if (method.args.len == 0 and method.named.len == 1 and std.mem.eql(u8, method.named[0].name, "field"))
+            method.named[0].value
+        else
+            return;
+        const key_core = unparenLocal(key);
+        if (key_core.kind != .string) return;
+        const field_name = key_core.kind.string;
+        if (!bareFieldLabel(field_name)) return;
+        const base = method.receiver;
+        const base_desc = self.analysis.facts.table.desc(self.analysis.facts.types[base.id]);
+        const fields = switch (base_desc) {
+            .record => |record_fields| record_fields,
+            else => return,
+        };
+        if (findFieldIndex(fields, "get") != null) return;
+        const expected_index = findFieldIndex(fields, field_name) orelse return;
+        const expected = fields[expected_index].ty;
+        const inner_desc = self.analysis.facts.table.desc(self.analysis.facts.types[inner.id]);
+        const success = switch (inner_desc) {
+            .result => |ok| ok,
+            .typed_result => |pair| pair.item,
+            else => return,
+        };
+        if (success != expected or self.analysis.facts.types[value.id] != expected) return;
+        const span = value.span;
+        if (fmt.containsComment(self.source.slice(span))) return;
+        const receiver = self.source.slice(base.span);
+        const replacement = if (base.kind == .record or base.kind == .record_spread or base.kind == .record_update)
+            try std.fmt.allocPrint(self.arena, "({s}).{s}", .{ receiver, field_name })
+        else
+            try std.fmt.allocPrint(self.arena, "{s}.{s}", .{ receiver, field_name });
+        try self.add("lint.prefer-known-field-access", "a guaranteed field on an ordinary record can be selected directly", "the selected value retains its exact checked type", span, .{ .span = span, .replacement = replacement });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "select the known record field -> {s}", .{replacement});
+    }
+
+    fn preferListElementAssignment(self: *Findings, statements: []const *const ast.Stmt) !void {
+        for (statements, 0..) |stmt, position| {
+            if (stmt.kind != .assign) continue;
+            const assign = stmt.kind.assign;
+            if (assign.op != .set or assign.target != null) continue;
+            const name = assign.name;
+            const value = assign.value;
+            if (value.kind != .list or value.kind.list.len != 3) continue;
+            const items = value.kind.list;
+            if (items[0].kind != .spread or items[1].kind == .spread or items[2].kind != .spread) continue;
+            const prefix = unparenLocal(items[0].kind.spread);
+            const suffix = unparenLocal(items[2].kind.spread);
+            if (prefix.kind != .slice or suffix.kind != .slice) continue;
+            const prefix_slice = prefix.kind.slice;
+            const suffix_slice = suffix.kind.slice;
+            if (prefix_slice.access != .direct or suffix_slice.access != .direct) continue;
+            if (prefix_slice.start != null or prefix_slice.end == null or suffix_slice.start == null or suffix_slice.end != null) continue;
+            const first = unparenLocal(prefix_slice.target);
+            const last = unparenLocal(suffix_slice.target);
+            if (first.kind != .name or last.kind != .name or !std.mem.eql(u8, first.kind.name, name) or !std.mem.eql(u8, last.kind.name, name)) continue;
+            const end_core = unparenLocal(prefix_slice.end.?);
+            const start_core = unparenLocal(suffix_slice.start.?);
+            if (end_core.kind != .int or start_core.kind != .int or end_core.kind.int < 0 or start_core.kind.int < 0) continue;
+            const index: usize = @intCast(end_core.kind.int);
+            const after: usize = @intCast(start_core.kind.int);
+            if (index + 1 != after) continue;
+            const first_desc = self.analysis.facts.table.desc(self.analysis.facts.types[first.id]);
+            const element = switch (first_desc) {
+                .list => |item| item,
+                else => continue,
+            };
+            if (!preciseElementType(self.analysis.facts.table, element)) continue;
+            if (self.analysis.facts.types[value.id] != self.analysis.facts.types[first.id]) continue;
+            if (self.analysis.facts.types[items[1].id] != element) continue;
+            const length: ?usize = if (position > 0) blk: {
+                const previous = statements[position - 1];
+                if (previous.kind != .let) break :blk null;
+                const binding = previous.kind.let;
+                if (!binding.mutable or binding.name == null or !std.mem.eql(u8, binding.name.?, name)) break :blk null;
+                if (binding.value.kind != .list) break :blk null;
+                for (binding.value.kind.list) |item| {
+                    if (item.kind == .spread) break :blk null;
+                }
+                break :blk binding.value.kind.list.len;
+            } else null;
+            const edit_span: Span = .{ .start = stmt.span.start, .end = value.span.end };
+            const element_source: ?[]const u8 = blk: {
+                if (prefix.span.end > items[2].span.start) break :blk null;
+                const between = std.mem.trim(u8, self.source.text[prefix.span.end..items[2].span.start], " \t\r\n");
+                if (!std.mem.startsWith(u8, between, ",") or !std.mem.endsWith(u8, between, ",")) break :blk null;
+                break :blk std.mem.trim(u8, between[1 .. between.len - 1], " \t\r\n");
+            };
+            const module_level = self.scope_starts.items.len == 0;
+            const element_leaves_list_alone = if (element_source == null)
+                false
+            else if (module_level)
+                !exprMayHaveEffects(items[1])
+            else
+                !astMayAssignLocal(self, items[1], name, 0);
+            var edit: ?Edit = null;
+            if (element_source) |source_element| {
+                if (length != null and index < length.? and element_leaves_list_alone and !fmt.containsComment(self.source.slice(edit_span))) {
+                    const replacement = try std.fmt.allocPrint(self.arena, "{s}[{d}] = {s}", .{ name, index, source_element });
+                    edit = .{ .span = edit_span, .replacement = replacement };
+                }
+            }
+            var label_end = stmt.span.end;
+            while (label_end < self.source.text.len and switch (self.source.text[label_end]) {
+                ' ', '\t', '\r' => true,
+                else => false,
+            }) label_end += 1;
+            const label_span: Span = .{ .start = stmt.span.start, .end = label_end };
+            try self.add("lint.prefer-list-element-assignment", "prefer an element assignment when the list index is known valid", "replace one existing element", label_span, edit);
+            if (edit) |fix| {
+                self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "update the existing list element -> {s}", .{fix.replacement});
+            } else {
+                self.diagnostics.items[self.diagnostics.items.len - 1].note = "slice bounds clip but element indices must exist; an unproved length, an element that may assign the list, and comments require manual review";
+            }
+        }
+    }
+
+    const NestedUpdate = struct {
+        path: []const []const u8,
+        value: ?*const ast.Expr,
+    };
+
+    fn pathEqualsSelected(expr: *const ast.Expr, root: []const u8, prefix: []const []const u8) bool {
+        var current = expr;
+        var remaining = prefix.len;
+        while (remaining > 0) {
+            if (current.kind != .field or current.kind.field.access != .direct) return false;
+            remaining -= 1;
+            if (!std.mem.eql(u8, current.kind.field.name, prefix[remaining])) return false;
+            current = current.kind.field.target;
+        }
+        return current.kind == .name and std.mem.eql(u8, current.kind.name, root);
+    }
+
+    fn flattenRecordUpdates(self: *Findings, expr: *const ast.Expr, root: []const u8, prefix: []const []const u8, output: *std.ArrayList(NestedUpdate), depth: usize) !bool {
+        if (depth > zxsh.parser.max_depth) return false;
+        const entries = switch (expr.kind) {
+            .record_spread => |entries| entries,
+            .record_update => |entries| entries,
+            else => return false,
+        };
+        if (entries.len == 0 or entries[0] != .spread) return false;
+        if (!pathEqualsSelected(entries[0].spread.value, root, prefix)) return false;
+        for (entries[1..]) |entry| switch (entry) {
+            .spread => return false,
+            .field => |field| {
+                if (field.path_tail.len != 0) return false;
+                const path = try self.arena.alloc([]const u8, prefix.len + 1);
+                @memcpy(path[0..prefix.len], prefix);
+                path[prefix.len] = field.name;
+                const shorthand = field.name_span.end == field.span.end;
+                if (!shorthand and (field.value.kind == .record_spread or field.value.kind == .record_update)) {
+                    const nested_entries = switch (field.value.kind) {
+                        .record_spread => |nested| nested,
+                        .record_update => |nested| nested,
+                        else => unreachable,
+                    };
+                    if (nested_entries.len != 0 and nested_entries[0] == .spread) {
+                        if (!try self.flattenRecordUpdates(field.value, root, path, output, depth + 1)) return false;
+                        continue;
+                    }
+                }
+                try output.append(self.arena, .{ .path = path, .value = if (shorthand) null else field.value });
+            },
+        };
+        return true;
+    }
+
+    fn nestedRecordUpdate(self: *Findings, expr: *const ast.Expr) !void {
+        if (expr.kind != .record_spread and expr.kind != .record_update) return;
+        const entries = switch (expr.kind) {
+            .record_spread => |value| value,
+            .record_update => |value| value,
+            else => unreachable,
+        };
+        if (entries.len == 0 or entries[0] != .spread) return;
+        const base = entries[0].spread.value;
+        if (base.kind != .name) return;
+        const root = base.kind.name;
+        if (!self.receiverStable(root)) return;
+        const base_desc = self.analysis.facts.table.desc(self.analysis.facts.types[base.id]);
+        const base_fields = switch (base_desc) {
+            .record => |fields| fields,
+            else => return,
+        };
+        if (base_fields.len == 0) return;
+        if (std.mem.indexOfScalar(u8, self.source.slice(expr.span), '#') != null) return;
+        var updates: std.ArrayList(NestedUpdate) = .empty;
+        if (!try self.flattenRecordUpdates(expr, root, &.{}, &updates, 0) or updates.items.len == 0) return;
+        var has_nested = false;
+        for (updates.items) |update| if (update.path.len > 1) {
+            has_nested = true;
+            break;
+        };
+        if (!has_nested) return;
+        var rendered: std.ArrayList([]const u8) = .empty;
+        for (updates.items, 0..) |update, index| {
+            for (updates.items[0..index]) |prior| {
+                if (pathPrefix(update.path, prior.path) or pathPrefix(prior.path, update.path)) return;
+            }
+            var selected = self.analysis.facts.types[base.id];
+            for (update.path) |label| {
+                if (!bareFieldLabel(label)) return;
+                const selected_desc = self.analysis.facts.table.desc(selected);
+                const fields = switch (selected_desc) {
+                    .record => |record_fields| record_fields,
+                    else => return,
+                };
+                const field_index = findFieldIndex(fields, label) orelse return;
+                selected = fields[field_index].ty;
+            }
+            if (update.value) |value_expr| {
+                const actual = self.analysis.facts.types[value_expr.id];
+                if (typeContainsAny(self.analysis.facts.table, actual, 0)) return;
+                if (!self.analysis.facts.table.assignable(actual, selected)) return;
+            }
+            var buffer: std.Io.Writer.Allocating = .init(self.arena);
+            for (update.path, 0..) |label, path_index| {
+                if (path_index != 0) try buffer.writer.writeByte('.');
+                try buffer.writer.writeAll(label);
+            }
+            const value_text = if (update.value) |value_expr|
+                self.source.slice(value_expr.span)
+            else
+                update.path[update.path.len - 1];
+            try buffer.writer.print(": {s}", .{value_text});
+            try rendered.append(self.arena, try self.arena.dupe(u8, buffer.written()));
+        }
+        var replacement_writer: std.Io.Writer.Allocating = .init(self.arena);
+        try replacement_writer.writer.print("{{...{s}, ", .{root});
+        for (rendered.items, 0..) |entry, index| {
+            if (index != 0) try replacement_writer.writer.writeAll(", ");
+            try replacement_writer.writer.writeAll(entry);
+        }
+        try replacement_writer.writer.writeByte('}');
+        const replacement = try self.arena.dupe(u8, replacement_writer.written());
+        try self.add("lint.prefer-nested-record-update", "nested record spreads can use disjoint update paths", "the repeated record reads are stable and statically known", expr.span, .{ .span = expr.span, .replacement = replacement });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "replace nested spreads with static field paths -> {s}", .{replacement});
+    }
+
     fn resolveRecordSchema(self: *const Findings, ty: *const ast.TypeExpr, depth: usize) ?[]const ast.SchemaField {
         if (depth > 16 or ty.module != null or ty.optional) return null;
         for (self.analysis.entry.stmts) |stmt| {
@@ -4357,6 +4641,80 @@ pub const Findings = struct {
         if (edit) |fix| self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "use the schema constructor -> {s}", .{fix.replacement});
     }
 };
+
+fn bareFieldLabel(text: []const u8) bool {
+    if (text.len == 0) return false;
+    for (text, 0..) |byte, index| {
+        if (index == 0) {
+            if (!(byte == '_' or std.ascii.isAlphabetic(byte))) return false;
+        } else if (!(byte == '_' or std.ascii.isAlphanumeric(byte))) return false;
+    }
+    return true;
+}
+
+fn findFieldIndex(fields: []const @import("types.zig").Field, name: []const u8) ?usize {
+    for (fields, 0..) |field, index| {
+        if (std.mem.eql(u8, field.name, name)) return index;
+    }
+    return null;
+}
+
+fn mentionsIdentifier(text: []const u8, name: []const u8) bool {
+    if (name.len == 0) return false;
+    var position: usize = 0;
+    while (std.mem.indexOfPos(u8, text, position, name)) |found| {
+        const before_ok = found == 0 or !(text[found - 1] == '_' or std.ascii.isAlphanumeric(text[found - 1]));
+        const after = found + name.len;
+        const after_ok = after == text.len or !(text[after] == '_' or std.ascii.isAlphanumeric(text[after]));
+        if (before_ok and after_ok) return true;
+        position = found + 1;
+    }
+    return false;
+}
+
+fn astMayAssignLocal(self: *const Findings, value: anytype, name: []const u8, depth: usize) bool {
+    if (depth > zxsh.parser.max_depth * 4) return true;
+    const T = @TypeOf(value);
+    if (T == *ast.Expr or T == *const ast.Expr) {
+        switch (value.kind) {
+            .run_capture, .run_stream, .spawn, .wait => if (mentionsIdentifier(self.source.slice(value.span), name)) return true,
+            else => {},
+        }
+    }
+    if (T == *ast.Block or T == *const ast.Block) {
+        if (mentionsIdentifier(self.source.slice(value.span), name)) return true;
+    }
+    return switch (@typeInfo(T)) {
+        .pointer => |pointer| switch (pointer.size) {
+            .one => astMayAssignLocal(self, value.*, name, depth + 1),
+            .slice => if (pointer.child == u8) false else blk: {
+                for (value) |child| if (astMayAssignLocal(self, child, name, depth + 1)) break :blk true;
+                break :blk false;
+            },
+            else => false,
+        },
+        .optional => if (value) |child| astMayAssignLocal(self, child, name, depth + 1) else false,
+        .@"struct" => |structure| blk: {
+            inline for (structure.field_names) |field| {
+                if (astMayAssignLocal(self, @field(value, field), name, depth + 1)) break :blk true;
+            }
+            break :blk false;
+        },
+        .@"union" => |info| if (info.tag_type != null) switch (value) {
+            inline else => |child| astMayAssignLocal(self, child, name, depth + 1),
+        } else false,
+        else => false,
+    };
+}
+
+fn pathPrefix(path: []const []const u8, prefix: []const []const u8) bool {
+    if (prefix.len > path.len) return false;
+    for (prefix, 0..) |part, index| {
+        if (!std.mem.eql(u8, part, path[index])) return false;
+    }
+    return true;
+}
+
 
 fn findSchemaIndex(schema: []const ast.SchemaField, name: []const u8) ?usize {
     for (schema, 0..) |field, index| {

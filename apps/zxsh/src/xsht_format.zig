@@ -96,7 +96,6 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             } else try out.writeAll(flat.written());
         },
         .assign => |assignment| {
-            if (containsComment(source.slice(statement.span))) return false;
             if (assignment.target) |target| {
                 if (!try writeExpr(arena, out, source, target, width, indent)) return false;
             } else try out.writeAll(assignment.name);
@@ -881,8 +880,32 @@ fn writeScalarMatch(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.
 }
 
 fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, expr: *const ast.Expr, width: usize, indent: usize) std.Io.Writer.Error!bool {
+    if (containsComment(source.slice(expr.span))) {
+        switch (expr.kind) {
+            .block, .recovery, .collect, .scalar_match => {},
+            else => {
+                try out.writeAll(source.slice(expr.span));
+                return true;
+            },
+        }
+    }
     switch (expr.kind) {
         .record => |fields| if (!try writeRecord(arena, out, source, expr, fields, width, indent, false)) return false,
+        .record_spread => |entries| if (!try writeRecordEntries(arena, out, source, expr, entries, width, indent, false)) return false,
+        .record_update => |entries| if (!try writeRecordEntries(arena, out, source, expr, entries, width, indent, false)) return false,
+        .if_expr => |branch| {
+            try out.writeAll("if ");
+            if (!try writeExpr(arena, out, source, branch.cond, width, indent)) return false;
+            try out.writeByte(' ');
+            if (!try writeBranch(arena, out, source, branch.then, width, indent)) return false;
+            try out.writeAll(" else ");
+            if (!try writeBranch(arena, out, source, branch.otherwise, width, indent)) return false;
+        },
+        .aggregate_pipeline => |pipeline| {
+            if (!try writeExpr(arena, out, source, pipeline.source, width, indent)) return false;
+            try out.writeAll(" |> ");
+            try out.writeAll(@tagName(pipeline.operator));
+        },
         .map => |entries| if (!try writeMapLiteral(arena, out, source, expr, entries, width, indent)) return false,
         .map_collect => |rows| if (!try writeMapComprehension(arena, out, source, expr, rows, width, indent)) return false,
         .error_context => |context| {
@@ -1663,7 +1686,7 @@ fn writeMapLiteral(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.S
                 }
             },
             .spread => |spread| {
-                try out.writeAll("..");
+                try out.writeAll("...");
                 if (!try writeExpr(arena, out, source, spread.value, width, indent)) return false;
             },
         }
@@ -1761,17 +1784,45 @@ fn writeMapComprehension(arena: std.mem.Allocator, out: *std.Io.Writer, source: 
     return true;
 }
 
+fn writeRecordField(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, field: ast.RecordField, width: usize, indent: usize) std.Io.Writer.Error!bool {
+    try out.writeAll(source.slice(field.name_span));
+    for (field.path_spans) |path_span| {
+        try out.writeByte('.');
+        try out.writeAll(source.slice(path_span));
+    }
+    if (field.name_span.end != field.span.end) {
+        try out.writeAll(": ");
+        if (!try writeExpr(arena, out, source, field.value, width, indent)) return false;
+    }
+    return true;
+}
+
 fn writeRecord(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, expr: *const ast.Expr, fields: []const ast.RecordField, width: usize, indent: usize, expanded: bool) std.Io.Writer.Error!bool {
     if (containsComment(source.slice(expr.span))) return false;
     try out.writeByte('{');
     if (expanded) try out.writeByte('\n');
     for (fields, 0..) |field, i| {
         if (expanded) try out.splatByteAll(' ', indent + 2) else if (i != 0) try out.writeAll(", ");
-        try out.writeAll(source.slice(field.name_span));
-        if (field.name_span.end != field.span.end) {
-            if (field.path_tail.len != 0) return false;
-            try out.writeAll(": ");
-            if (!try writeExpr(arena, out, source, field.value, width, indent)) return false;
+        if (!try writeRecordField(arena, out, source, field, width, indent)) return false;
+        if (expanded) try out.writeAll(",\n");
+    }
+    if (expanded) try out.splatByteAll(' ', indent);
+    try out.writeByte('}');
+    return true;
+}
+
+fn writeRecordEntries(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, expr: *const ast.Expr, entries: []const ast.RecordEntry, width: usize, indent: usize, expanded: bool) std.Io.Writer.Error!bool {
+    if (containsComment(source.slice(expr.span))) return false;
+    try out.writeByte('{');
+    if (expanded) try out.writeByte('\n');
+    for (entries, 0..) |entry, i| {
+        if (expanded) try out.splatByteAll(' ', indent + 2) else if (i != 0) try out.writeAll(", ");
+        switch (entry) {
+            .spread => |spread| {
+                try out.writeAll("...");
+                if (!try writeExpr(arena, out, source, spread.value, width, indent)) return false;
+            },
+            .field => |field| if (!try writeRecordField(arena, out, source, field, width, indent)) return false,
         }
         if (expanded) try out.writeAll(",\n");
     }
