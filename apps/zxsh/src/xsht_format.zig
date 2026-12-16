@@ -824,6 +824,12 @@ fn writeScalarMatch(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.
 fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, expr: *const ast.Expr, width: usize, indent: usize) std.Io.Writer.Error!bool {
     switch (expr.kind) {
         .record => |fields| if (!try writeRecord(arena, out, source, expr, fields, width, indent, false)) return false,
+        .error_context => |context| {
+            try out.writeAll("ctx ");
+            if (!try writeExpr(arena, out, source, context.label, width, indent)) return false;
+            try out.writeByte(' ');
+            if (!try writeBlock(arena, out, source, context.body, width, indent, null)) return false;
+        },
         .if_let_expr => |branch| if (!try writeStmt(arena, out, source, branch, width, indent)) return false,
         .scalar_match => |m| if (!try writeScalarMatch(arena, out, source, expr, m, width, indent, false)) return false,
         .is_result => |pattern| {

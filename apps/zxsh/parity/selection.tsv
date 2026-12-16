@@ -5713,3 +5713,8 @@ local/bpoz302/lint-prefer-slice-fix	local:cases/bpoz302/lint-prefer-slice/slice.
 local/bpoz302/lint-prefer-record-destructuring	local:cases/bpoz302/lint-prefer-record-destructuring/destructure.xsh	["lint","--only","lint.prefer-record-destructuring","{file}"]	{}	xsht-cli
 local/bpoz302/lint-prefer-record-destructuring-fix	local:cases/bpoz302/lint-prefer-record-destructuring/destructure.xsh	["lint","--fix","--only","lint.prefer-record-destructuring","{file}"]	{}	xsht-cli
 local/bpoz302/fmt-record-binding	local:cases/bpoz302/fmt-record-binding/binding.xsh	["fmt","--check","{file}"]	{}	xsht-cli
+local/bpoz302/lint-private-effects-comments	local:cases/bpoz302/lint2-effects/private-effects.xsh	["lint","--only","lint.prefer-inferred-private-effects","{file}"]	{}	xsht-cli
+local/bpoz302/lint-private-effects-comments-fix	local:cases/bpoz302/lint2-effects/private-effects.xsh	["lint","--fix","--only","lint.prefer-inferred-private-effects","{file}"]	{}	xsht-cli
+local/bpoz302/fmt-lexical-ctx	local:cases/bpoz302/lint2-effects/ctx.xsh	["fmt","--check","{file}"]	{}	xsht-cli
+local/bpoz302/lint-signature-cli	local:cases/bpoz302/lint2-effects/signature-cli.xsh	["lint","--only","lint.prefer-signature-cli","{file}"]	{}	xsht-cli
+local/bpoz302/lint-signature-cli-fix	local:cases/bpoz302/lint2-effects/signature-cli.xsh	["lint","--fix","--only","lint.prefer-signature-cli","{file}"]	{}	xsht-cli

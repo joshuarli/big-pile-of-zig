@@ -121,6 +121,7 @@ pub const Findings = struct {
         if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.preferConst(stmt);
         if (!prefer_conversion) try self.booleanGuards(analysis.entry.stmts);
         if (!prefer_conversion) try self.preferRecordDestructuring(analysis.entry.stmts);
+        if (!prefer_conversion) try self.preferSignatureCli(analysis.entry.stmts);
         try self.visit(analysis.entry.stmts);
         if (!prefer_conversion) try self.redundantClosesInSequence(analysis.entry.stmts);
         if (!prefer_conversion) {
@@ -3205,6 +3206,179 @@ pub const Findings = struct {
         }
     }
 
+    fn preferSignatureCli(self: *Findings, statements: []const *const ast.Stmt) !void {
+        if (self.check_failed or statements.len == 0) return;
+        const first = statements[0];
+        const leading = std.mem.trimStart(u8, self.source.text[self.source.files[0].start..first.span.start], " \t\r\n");
+        if (std.mem.startsWith(u8, leading, "##!")) return;
+        for (statements) |stmt| {
+            switch (stmt.kind) {
+                .func => |function| if (function.exported) return,
+                .type_decl => |declaration| if (declaration.exported) return,
+                else => return,
+            }
+        }
+        for (statements) |stmt| {
+            if (stmt.kind != .func) continue;
+            const function = stmt.kind.func;
+            if (function.cli or function.exported or function.kind != .proc or !std.mem.eql(u8, function.name, "main")) continue;
+            if (function.params.len != 1) continue;
+            const argv = function.params[0];
+            if (!argv.rest) continue;
+            const argv_type = argv.ty orelse continue;
+            if (!isListStrType(argv_type)) continue;
+            if (function.body.stmts.len == 0) continue;
+            const binding_stmt = function.body.stmts[0];
+            if (binding_stmt.kind != .let) continue;
+            const binding = binding_stmt.kind.let;
+            const annotation = binding.ty orelse continue;
+            const bindings = binding.fields orelse continue;
+            if (binding.name != null or annotation.module != null or annotation.optional or annotation.args.len != 0) continue;
+            if (bindingFieldsHaveRest(self.source.text, binding_stmt.span, binding.value.span.start)) continue;
+            const record_ty = self.analysis.facts.binding_record_types.get(binding_stmt) orelse continue;
+            const expected_fields = switch (self.analysis.facts.table.desc(record_ty)) {
+                .record => |fields| fields,
+                else => continue,
+            };
+            const try_expr = binding.value;
+            if (try_expr.kind != .@"try") continue;
+            const method_expr = try_expr.kind.@"try";
+            if (method_expr.kind != .method) continue;
+            const method = method_expr.kind.method;
+            if (method.named.len != 0 or method.args.len != 2) continue;
+            if (!std.mem.eql(u8, method.name, "parse") or method.receiver.kind != .name or
+                !std.mem.eql(u8, method.receiver.kind.name, "cli")) continue;
+            if (method.args[0].kind != .name or !std.mem.eql(u8, method.args[0].kind.name, argv.name)) continue;
+            const schema_fields = switch (method.args[1].kind) {
+                .record => |fields| fields,
+                else => continue,
+            };
+            const CliParameter = struct { name: []const u8, text: []const u8 };
+            var parameters: std.ArrayList(CliParameter) = .empty;
+            for (schema_fields) |schema_field| {
+                for (parameters.items) |existing| {
+                    if (std.mem.eql(u8, existing.name, schema_field.name)) return;
+                }
+                const descriptor = switch (schema_field.value.kind) {
+                    .record => |fields| fields,
+                    else => return,
+                };
+                if (descriptor.len != 3) return;
+                var kind_expr: ?*const ast.Expr = null;
+                var default_expr: ?*const ast.Expr = null;
+                var help_expr: ?*const ast.Expr = null;
+                for (descriptor) |entry| {
+                    if (std.mem.eql(u8, entry.name, "kind") and kind_expr == null) {
+                        kind_expr = entry.value;
+                    } else if (std.mem.eql(u8, entry.name, "default") and default_expr == null) {
+                        default_expr = entry.value;
+                    } else if (std.mem.eql(u8, entry.name, "help") and help_expr == null) {
+                        help_expr = entry.value;
+                    } else return;
+                }
+                const kind_value = switch ((kind_expr orelse return).kind) {
+                    .string => |value| value,
+                    else => return,
+                };
+                const kind_ty: Type = if (std.mem.eql(u8, kind_value, "Int"))
+                    .int
+                else if (std.mem.eql(u8, kind_value, "UInt"))
+                    .uint
+                else if (std.mem.eql(u8, kind_value, "Bool"))
+                    .bool
+                else if (std.mem.eql(u8, kind_value, "Str"))
+                    .str
+                else if (std.mem.eql(u8, kind_value, "Path"))
+                    .path
+                else if (std.mem.eql(u8, kind_value, "Duration"))
+                    .duration
+                else
+                    return;
+                const expected_ty = for (expected_fields) |expected| {
+                    if (std.mem.eql(u8, expected.name, schema_field.name)) break expected.ty;
+                } else return;
+                if (expected_ty != kind_ty) return;
+                const default_value = default_expr orelse return;
+                const default_info = (try self.scalarDefault(default_value)) orelse return;
+                if (default_info.ty != expected_ty) return;
+                const expected_help = try std.fmt.allocPrint(self.arena, "{s}, default: {s}", .{ kind_value, default_info.help });
+                const help_value = switch ((help_expr orelse return).kind) {
+                    .string => |value| value,
+                    else => return,
+                };
+                if (!std.mem.eql(u8, help_value, expected_help)) return;
+                const text = try std.fmt.allocPrint(self.arena, "{s}: {s} = {s}", .{
+                    schema_field.name,
+                    kind_value,
+                    self.source.slice(default_value.span),
+                });
+                try parameters.append(self.arena, .{ .name = schema_field.name, .text = text });
+            }
+            if (parameters.items.len == 0 or parameters.items.len != expected_fields.len or parameters.items.len != bindings.len) continue;
+            for (bindings) |field| {
+                const target_name = switch (field.target) {
+                    .name => |name| name orelse return,
+                    .record => return,
+                };
+                if (!std.mem.eql(u8, target_name, field.name)) return;
+                var present = false;
+                for (parameters.items) |parameter| {
+                    if (std.mem.eql(u8, parameter.name, field.name)) {
+                        present = true;
+                        break;
+                    }
+                }
+                if (!present) return;
+            }
+            var i: usize = 1;
+            while (i < parameters.items.len) : (i += 1) {
+                const current = parameters.items[i];
+                var j = i;
+                while (j > 0 and std.mem.order(u8, current.name, parameters.items[j - 1].name) == .lt) : (j -= 1) {
+                    parameters.items[j] = parameters.items[j - 1];
+                }
+                parameters.items[j] = current;
+            }
+            var joined: std.ArrayList(u8) = .empty;
+            for (parameters.items, 0..) |parameter, index| {
+                if (index != 0) try joined.appendSlice(self.arena, ", ");
+                try joined.appendSlice(self.arena, parameter.text);
+            }
+            const tail_start = skipStatementNewline(self.source.text, binding_stmt.span.end, stmt.span.end);
+            const tail = self.source.text[tail_start..stmt.span.end];
+            if (std.mem.indexOf(u8, tail, argv.name) != null) continue;
+            const header = self.source.text[stmt.span.start..binding_stmt.span.start];
+            const open = std.mem.indexOfScalar(u8, header, '(') orelse continue;
+            const close = std.mem.indexOfScalarPos(u8, header, open + 1, ')') orelse continue;
+            const suffix = std.mem.trimEnd(u8, header[close + 1 ..], " \t\r\n");
+            const replacement = try std.fmt.allocPrint(self.arena, "cli main({s}){s}{s}", .{ joined.items, suffix, tail });
+            const commented = fmt.containsComment(self.source.slice(stmt.span)) or hasAttachedDoc(self.source.text, self.source.files[0].start, stmt.span.start);
+            try self.diagnostics.append(self.arena, .{
+                .severity = .warn,
+                .code = "lint.prefer-signature-cli",
+                .message = "this literal CLI schema can be represented by its entry signature",
+                .span = stmt.span,
+                .label = "parameter defaults and generated help match the strict option schema",
+                .note = if (commented) "no automatic fix: the entry contains documentation or comments" else null,
+                .fix_edit = if (commented) null else .{ .span = stmt.span, .replacement = replacement },
+                .help = if (commented) null else try std.fmt.allocPrint(self.arena, "derive the CLI from the signature -> {s}", .{replacement}),
+                .primary_marker = '-',
+            });
+        }
+    }
+
+    fn scalarDefault(self: *Findings, expr: *const ast.Expr) !?ScalarDefault {
+        return switch (expr.kind) {
+            .boolean => |value| .{ .ty = .bool, .help = if (value) "true" else "false" },
+            .int => |value| .{ .ty = .int, .help = try std.fmt.allocPrint(self.arena, "{d}", .{value}) },
+            .uint => |value| .{ .ty = .uint, .help = try std.fmt.allocPrint(self.arena, "{d}", .{value}) },
+            .string => |value| .{ .ty = .str, .help = try std.fmt.allocPrint(self.arena, "\"{s}\"", .{value}) },
+            .path => |value| .{ .ty = .path, .help = value },
+            .duration => |millis| .{ .ty = .duration, .help = try std.fmt.allocPrint(self.arena, "{d}ms", .{millis}) },
+            else => null,
+        };
+    }
+
     fn redundantClosesInSequence(self: *Findings, statements: []const *const ast.Stmt) !void {
         if (self.check_failed) return;
         const facts = &self.analysis.facts;
@@ -3607,16 +3781,12 @@ pub const Findings = struct {
                         var declared: zxsh.check.EffectSet = .empty;
                         for (effects) |effect| declared.insert(effect);
                         if (declared.subsetOf(info.effects) and info.effects.subsetOf(declared)) {
-                            const head = self.source.text[stmt.span.start..f.body.span.start];
-                            if (std.mem.indexOf(u8, head, "[")) |open_rel| {
-                                if (std.mem.indexOfScalar(u8, head[open_rel..], ']')) |close_rel| {
-                                    const clause: Span = .{ .start = stmt.span.start + @as(u32, @intCast(open_rel)), .end = stmt.span.start + @as(u32, @intCast(open_rel + close_rel + 1)) };
-                                    var edit_span = clause;
-                                    if (edit_span.start > stmt.span.start and self.source.text[edit_span.start - 1] == ' ') edit_span.start -= 1;
-                                    if (!fmt.containsComment(self.source.slice(clause))) {
-                                        try self.add("lint.prefer-inferred-private-effects", "private effect clause names exactly the inferred effects", "checked body, caller contracts, and statement purposes remain equivalent", clause, .{ .span = edit_span, .replacement = "" });
-                                        self.diagnostics.items[self.diagnostics.items.len - 1].help = "infer the private effects";
-                                    }
+                            if (effectClauseSpan(self.source.text, stmt.span, f.body.span)) |clause| {
+                                var edit_span = clause;
+                                if (edit_span.start > stmt.span.start and self.source.text[edit_span.start - 1] == ' ') edit_span.start -= 1;
+                                if (!fmt.containsComment(self.source.slice(clause))) {
+                                    try self.add("lint.prefer-inferred-private-effects", "private effect clause names exactly the inferred effects", "checked body, caller contracts, and statement purposes remain equivalent", clause, .{ .span = edit_span, .replacement = "" });
+                                    self.diagnostics.items[self.diagnostics.items.len - 1].help = "infer the private effects";
                                 }
                             }
                         }
@@ -3835,6 +4005,47 @@ const RecordExtraction = struct {
     path: []const []const u8,
     binding: []const u8,
 };
+
+const ScalarDefault = struct {
+    ty: Type,
+    help: []const u8,
+};
+
+fn isListStrType(ty: *const ast.TypeExpr) bool {
+    if (ty.module != null or ty.optional or ty.args.len != 1 or !std.mem.eql(u8, ty.name, "List")) return false;
+    const item = ty.args[0];
+    return item.module == null and !item.optional and item.args.len == 0 and std.mem.eql(u8, item.name, "Str");
+}
+
+fn bindingFieldsHaveRest(source: []const u8, statement: Span, value_start: u32) bool {
+    var scan = lexer.Lexer.init(source, statement.start, value_start);
+    var depth: usize = 0;
+    while (true) {
+        const token = scan.next();
+        if (token.tag == .eof) return false;
+        switch (token.tag) {
+            .lbrace => depth += 1,
+            .rbrace => if (depth != 0) {
+                depth -= 1;
+            },
+            .dotdot => if (depth == 1) return true,
+            else => {},
+        }
+    }
+}
+
+fn skipStatementNewline(source: []const u8, start: u32, limit: u32) u32 {
+    var index = start;
+    if (index < limit and source[index] == '\r') index += 1;
+    if (index < limit and source[index] == '\n') index += 1;
+    return index;
+}
+
+fn hasAttachedDoc(source: []const u8, file_start: u32, declaration_start: u32) bool {
+    const before = std.mem.trimEnd(u8, source[file_start..declaration_start], " \t\r\n");
+    const line = if (std.mem.lastIndexOfScalar(u8, before, '\n')) |index| before[index + 1 ..] else before;
+    return std.mem.startsWith(u8, std.mem.trimStart(u8, line, " \t\r"), "##");
+}
 
 fn recordDestructuringTarget(arena: std.mem.Allocator, entries: []const RecordExtraction, depth: usize) !?[]const u8 {
     const Group = struct { field: []const u8, entries: std.ArrayList(RecordExtraction) };
