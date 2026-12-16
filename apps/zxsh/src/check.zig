@@ -29628,15 +29628,19 @@ fn scopesEnv(stmt: *const ast.Stmt) bool {
 fn returnsErrorValue(stmt: *const ast.Stmt) bool {
     if (stmt.kind != .@"return") return false;
     const value = stmt.kind.@"return" orelse return false;
-    const call = switch (unparen(value).kind) {
-        .call => |call| call,
+    switch (unparen(value).kind) {
+        .call => |call| {
+            if (!std.mem.eql(u8, call.callee, "Err") or call.args.len != 1 or call.named.len != 0) return false;
+            return switch (unparen(call.args[0]).kind) {
+                .string, .fstring => false,
+                else => true,
+            };
+        },
+        .method => |method| return method.receiver.kind == .name and
+            std.mem.eql(u8, method.receiver.kind.name, "error") and
+            std.mem.eql(u8, method.name, "fail"),
         else => return false,
-    };
-    if (!std.mem.eql(u8, call.callee, "Err") or call.args.len != 1 or call.named.len != 0) return false;
-    return switch (unparen(call.args[0]).kind) {
-        .string, .fstring => false,
-        else => true,
-    };
+    }
 }
 
 fn containsStatement(block: *const ast.Block, comptime matches: fn (*const ast.Stmt) bool) bool {

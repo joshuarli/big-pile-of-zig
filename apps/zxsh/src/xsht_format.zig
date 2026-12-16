@@ -99,6 +99,12 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
                 if (!try writeExpr(arena, out, source, returned, width, indent)) return false;
             }
         },
+        .guard => |guard| {
+            try out.writeAll("guard ");
+            if (!try writeExpr(arena, out, source, guard.cond, width, indent)) return false;
+            try out.writeAll(" else ");
+            if (!try writeBranch(arena, out, source, guard.otherwise, width, indent)) return false;
+        },
         .type_decl => |declaration| {
             if (!try writeTypeDecl(arena, out, source, statement, declaration, width, indent)) return false;
         },

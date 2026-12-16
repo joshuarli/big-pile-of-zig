@@ -117,6 +117,7 @@ pub const Findings = struct {
         @memset(visited, false);
         var self: Findings = .{ .arena = arena, .source = source, .analysis = analysis, .infer_returns = infer_returns, .prefer_conversion = prefer_conversion, .check_failed = check_failed, .keyed = keyed, .visited = visited, .line_width = keyed.line_width };
         if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.preferConst(stmt);
+        if (!prefer_conversion) try self.booleanGuards(analysis.entry.stmts);
         try self.visit(analysis.entry.stmts);
         if (!prefer_conversion) {
             try self.importBlocks(analysis.entry.stmts);
@@ -882,6 +883,7 @@ pub const Findings = struct {
             if (!self.prefer_conversion and self.keyed.text_pattern) try self.textPattern(value);
             if (!self.prefer_conversion and self.keyed.tempdir_scope) try self.tempdirScope(value.stmts);
             if (!self.prefer_conversion) try self.scanGuards(value.stmts);
+            if (!self.prefer_conversion) try self.booleanGuards(value.stmts);
             if (!self.prefer_conversion) try self.blockPipelines(value.stmts);
             if (!self.prefer_conversion) try self.testExpectRun(value.stmts);
         } else if (T == ast.Word) {
@@ -2678,6 +2680,97 @@ pub const Findings = struct {
         const edit: ?Edit = if (fmt.containsComment(self.source.slice(value.span))) null else .{ .span = value.span, .replacement = replacement };
         try self.add("lint.prefer-argument-label", "`fs.symlink` takes the target first and the link second", "`LINK.symlink(to: TARGET)` says which is which", value.span, edit);
         if (edit != null) self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "call the method on the link -> {s}", .{replacement});
+    }
+
+    fn booleanGuards(self: *Findings, stmts: []const *const ast.Stmt) !void {
+        if (stmts.len == 0) return;
+        const first = stmts[0];
+        if (first.kind != .@"if" or first.spelling == .postfix_guard) return;
+        const branch = first.kind.@"if";
+        if (branch.otherwise != null or branch.comprehension_filter != null) return;
+        if (!self.blockExits(branch.then)) return;
+        const block_span = branch.then.span;
+        if (block_span.start < first.span.start) return;
+        if (std.mem.indexOfScalar(u8, self.source.text[first.span.start..block_span.start], '#') != null) return;
+        const condition = branch.cond;
+        const sourceExpr = struct {
+            fn text(findings: *Findings, expr: *const ast.Expr) []const u8 {
+                return std.mem.trim(u8, findings.source.slice(expr.span), " \t\r\n");
+            }
+        }.text;
+        const inverse: []const u8 = switch (condition.kind) {
+            .unary => |unary| if (unary.op == .not) sourceExpr(self, unary.operand) else return,
+            .binary => |binary| blk: {
+                const comparison = switch (binary.op) {
+                    .lt, .le, .ne => true,
+                    .eq => binary.rhs.kind == .null,
+                    else => false,
+                };
+                if (!comparison) return;
+                const both_int = self.analysis.facts.types[binary.lhs.id] == .int and self.analysis.facts.types[binary.rhs.id] == .int;
+                const operator: ?[]const u8 = switch (binary.op) {
+                    .lt => if (both_int) ">=" else null,
+                    .le => if (both_int) ">" else null,
+                    .ne => "==",
+                    .eq => "!=",
+                    else => null,
+                };
+                if (operator) |replacement_operator| {
+                    const between = self.source.text[binary.lhs.span.end..binary.rhs.span.start];
+                    const original = binary.op.text();
+                    const offset = std.mem.indexOf(u8, between, original) orelse return;
+                    const token_start = binary.lhs.span.end + offset;
+                    break :blk try std.fmt.allocPrint(self.arena, "{s}{s}{s}", .{
+                        self.source.text[condition.span.start..token_start],
+                        replacement_operator,
+                        self.source.text[token_start + original.len .. condition.span.end],
+                    });
+                }
+                break :blk try std.fmt.allocPrint(self.arena, "! ({s})", .{sourceExpr(self, condition)});
+            },
+            else => return,
+        };
+        const replacement = try std.fmt.allocPrint(self.arena, "guard {s} else {s}", .{ inverse, self.source.slice(block_span) });
+        try self.add("lint.boolean-guard", "leading failure branch can use a Boolean guard", "continue only when the condition succeeds", first.span, .{ .span = first.span, .replacement = replacement });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "use explicit guard failure branch -> {s}", .{replacement});
+    }
+
+    fn blockExits(self: *Findings, block: *const ast.Block) bool {
+        for (block.stmts) |stmt| {
+            if (self.stmtExits(stmt)) return true;
+        }
+        return false;
+    }
+
+    fn stmtExits(self: *Findings, stmt: *const ast.Stmt) bool {
+        return switch (stmt.kind) {
+            .@"return" => self.function != null,
+            .exit, .@"fail", .@"break", .@"continue" => true,
+            .expr => |expr| self.exprExits(expr),
+            .let => |binding| self.exprExits(binding.value),
+            .assign => |assignment| self.exprExits(assignment.value),
+            .@"if" => |branch| self.ifStmtExits(branch),
+            else => false,
+        };
+    }
+
+    fn ifStmtExits(self: *Findings, branch: anytype) bool {
+        if (branch.otherwise) |fallback| {
+            const fallback_exits = switch (fallback) {
+                .block => |body| self.blockExits(body),
+                .@"if" => |nested| self.stmtExits(nested),
+            };
+            return self.blockExits(branch.then) and fallback_exits;
+        }
+        return false;
+    }
+
+    fn exprExits(self: *Findings, expr: *const ast.Expr) bool {
+        return switch (expr.kind) {
+            .block => |body| self.blockExits(body),
+            .value_loop => |body| self.blockExits(body),
+            else => false,
+        };
     }
 
     fn guardReplacement(self: *Findings, branch: anytype) !?[]const u8 {

@@ -5690,3 +5690,7 @@ local/bpoz302/lint-item-shorthand-width	local:cases/bpoz302/lint-item-shorthand-
 local/bpoz302/lint-item-shorthand-width-fix	local:cases/bpoz302/lint-item-shorthand-width/main.xsh	["lint","--fix","--only","lint.prefer-item-shorthand","{file}"]	{}	xsht-cli
 local/bpoz302/lint-item-shorthand-handler	local:cases/bpoz302/lint-item-shorthand-handler/main.xsh	["lint","--only","lint.prefer-item-shorthand","{file}"]	{}	xsht-cli
 local/bpoz302/lint-item-shorthand-handler-fix	local:cases/bpoz302/lint-item-shorthand-handler/main.xsh	["lint","--fix","--only","lint.prefer-item-shorthand","{file}"]	{}	xsht-cli
+local/bpoz302/lint-boolean-guard	local:cases/bpoz302/lint-boolean-guard/main.xsh	["lint","--only","lint.boolean-guard","{file}"]	{}	xsht-cli
+local/bpoz302/lint-boolean-guard-fix	local:cases/bpoz302/lint-boolean-guard/main.xsh	["lint","--fix","--only","lint.boolean-guard","{file}"]	{}	xsht-cli
+local/bpoz302/check-proc-inferred-error-fail	local:cases/bpoz302/check-proc-inferred-error-fail.xsh	["--summary"]	{}	xsht-check
+local/bpoz302/check-proc-inferred-error-mismatch	local:cases/bpoz302/check-proc-inferred-error-mismatch.xsh	["--summary"]	{}	xsht-check
