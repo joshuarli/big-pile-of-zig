@@ -5747,3 +5747,11 @@ local/bpoz302/fmt-record-comments	local:cases/bpoz302/lint2-records/fmt-record-c
 local/bpoz302/fmt-selector-comments	local:cases/bpoz302/lint2-records/fmt-selector-comments.xsh	["fmt","{file}"]	{}	xsht-cli
 local/bpoz302/fmt-record-update	local:cases/bpoz302/lint2-records/fmt-record-update.xsh	["fmt","--check","{file}"]	{}	xsht-cli
 local/bpoz302/fmt-aggregate-pipeline	local:cases/bpoz302/lint2-records/fmt-aggregate-pipeline.xsh	["fmt","--check","{file}"]	{}	xsht-cli
+local/bpoz302/lint-list-compound	local:cases/bpoz302/lint-list-updates/compound.xsh	["lint","--only","lint.prefer-list-compound-assignment","{file}"]	{}	xsht-cli
+local/bpoz302/lint-list-compound-fix	local:cases/bpoz302/lint-list-updates/compound.xsh	["lint","--fix","--only","lint.prefer-list-compound-assignment","{file}"]	{}	xsht-cli
+local/bpoz302/lint-list-compound-refusal	local:cases/bpoz302/lint-list-updates/compound-refusal.xsh	["lint","--only","lint.prefer-list-compound-assignment","{file}"]	{}	xsht-cli
+local/bpoz302/lint-list-compound-chain	local:cases/bpoz302/lint-list-updates/compound-chain.xsh	["lint","--only","lint.prefer-list-compound-assignment","{file}"]	{}	xsht-cli
+local/bpoz302/lint-list-compound-chain-fix	local:cases/bpoz302/lint-list-updates/compound-chain.xsh	["lint","--fix","--only","lint.prefer-list-compound-assignment","{file}"]	{}	xsht-cli
+local/bpoz302/fmt-pipeline-collect	local:cases/bpoz302/lint-list-updates/fmt-pipeline-collect.xsh	["fmt","--check","{file}"]	{}	xsht-cli
+local/bpoz302/fmt-pipeline-multiline	local:cases/bpoz302/lint-list-updates/fmt-pipeline-multiline.xsh	["fmt","--check","{file}"]	{}	xsht-cli
+local/bpoz302/fmt-assignment-overflow	local:cases/bpoz302/lint-list-updates/fmt-assignment-overflow.xsh	["fmt","--check","{file}"]	{}	xsht-cli

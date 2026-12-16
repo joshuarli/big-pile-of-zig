@@ -5445,11 +5445,14 @@ const Lowerer = struct {
                     const argument = if (m.args.len == 1) m.args[0] else m.named[0].value;
                     var item = try self.dataExpr(argument);
                     const view = self.facts.table.view();
-                    if (view.present(view.item(ty)) == .uint and self.slots.items[item] == .int) {
+                    const wanted_item = view.item(ty);
+                    if (view.present(wanted_item) == .uint and self.slots.items[item] == .int) {
                         const converted = try self.temp(.uint);
                         const message = try self.string("value violates UInt constraint in UInt");
                         try self.emit(.{ .op = .require_uint, .a = converted, .b = item, .c = message + 2, .span = try self.span(argument.span) });
                         item = converted;
+                    } else if (self.slots.items[item] != wanted_item and view.recordUintConvertible(self.slots.items[item], wanted_item)) {
+                        item = try self.convertRecordUint(item, wanted_item, argument.span, "value violates UInt constraint in List[Record]");
                     }
                     const appended = try self.temp(ty);
                     try self.emit(.{ .op = .list_new, .a = appended, .b = try self.list(&.{item}) });

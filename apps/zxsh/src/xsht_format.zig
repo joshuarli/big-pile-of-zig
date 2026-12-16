@@ -96,11 +96,24 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             } else try out.writeAll(flat.written());
         },
         .assign => |assignment| {
+            var prefix: std.Io.Writer.Allocating = .init(arena);
             if (assignment.target) |target| {
-                if (!try writeExpr(arena, out, source, target, width, indent)) return false;
-            } else try out.writeAll(assignment.name);
-            try out.print(" {s} ", .{assignOpText(assignment.op)});
-            if (!try writeExpr(arena, out, source, assignment.value, width, indent)) return false;
+                if (!try writeExpr(arena, &prefix.writer, source, target, width, indent)) return false;
+            } else try prefix.writer.writeAll(assignment.name);
+            try prefix.writer.print(" {s} ", .{assignOpText(assignment.op)});
+            try out.writeAll(prefix.written());
+            var flat: std.Io.Writer.Allocating = .init(arena);
+            if (!try writeExpr(arena, &flat.writer, source, assignment.value, width, indent)) return false;
+            if (assignment.value.kind == .list and indent + prefix.written().len + flat.written().len > width) {
+                try out.writeAll("[\n");
+                for (assignment.value.kind.list) |item| {
+                    try out.splatByteAll(' ', indent + 2);
+                    if (!try writeExpr(arena, out, source, item, width, indent + 2)) return false;
+                    try out.writeAll(",\n");
+                }
+                try out.splatByteAll(' ', indent);
+                try out.writeByte(']');
+            } else try out.writeAll(flat.written());
         },
         .@"if" => |branch| {
             if (branch.comprehension_filter != null) return false;
@@ -511,6 +524,15 @@ fn writeBlockParams(out: *std.Io.Writer, params: []const ast.Param) std.Io.Write
     try out.writeByte('|');
 }
 
+fn writeBlockParameterSpans(out: *std.Io.Writer, source: zxsh.Source, params: []const Span) std.Io.Writer.Error!void {
+    try out.writeAll(" |");
+    for (params, 0..) |param, index| {
+        if (index != 0) try out.writeAll(", ");
+        try out.writeAll(source.slice(param));
+    }
+    try out.writeByte('|');
+}
+
 fn allSeparators(text: []const u8) bool {
     for (text) |byte| {
         if (byte != ';' and byte != ' ' and byte != '\t' and byte != '\r') return false;
@@ -570,9 +592,12 @@ fn writeBlockMode(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.So
     const comment = containsComment(raw);
     const multiline = force_broken or block.stmts.len > 1 or std.mem.indexOfScalar(u8, raw, '\n') != null or comment;
     const header_params = if (params) |items| items.len != 0 else false;
+    const block_params: []const Span = if (params == null) block.parameters else &.{};
+    const has_block_params = block_params.len != 0;
     if (!multiline) {
         try out.writeByte('{');
         if (header_params) try writeBlockParams(out, params.?);
+        if (has_block_params) try writeBlockParameterSpans(out, source, block_params);
         if (block.stmts.len == 1) {
             try out.writeByte(' ');
             if (!try writeStmt(arena, out, source, block.stmts[0], width, indent)) return false;
@@ -583,6 +608,7 @@ fn writeBlockMode(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.So
     }
     try out.writeByte('{');
     if (header_params) try writeBlockParams(out, params.?);
+    if (has_block_params) try writeBlockParameterSpans(out, source, block_params);
     if (block.stmts.len == 0) {
         try out.writeByte('\n');
         const close_pos = block.span.end - 1;
@@ -595,7 +621,7 @@ fn writeBlockMode(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.So
     }
     try out.writeByte('\n');
     var cursor: u32 = @intCast(block.span.start + 1);
-    if (header_params) {
+    if (header_params or has_block_params) {
         var probe = cursor;
         while (probe < block.span.end and (source.text[probe] == ' ' or source.text[probe] == '\t')) probe += 1;
         if (probe < block.span.end and source.text[probe] == '|') {
@@ -915,6 +941,10 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             if (!try writeBlock(arena, out, source, context.body, width, indent, null)) return false;
         },
         .collect => |block| if (!try writeListComprehension(arena, out, source, expr, block, width, indent)) return false,
+        .collect_stream => |source_expr| {
+            if (!try writeExpr(arena, out, source, source_expr, width, indent)) return false;
+            try out.writeAll(" |> collect()");
+        },
         .if_let_expr => |branch| if (!try writeStmt(arena, out, source, branch, width, indent)) return false,
         .scalar_match => |m| if (!try writeScalarMatch(arena, out, source, expr, m, width, indent, false)) return false,
         .is_result => |pattern| {
@@ -1012,11 +1042,19 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             }
             try out.writeByte(' ');
             const body = pipeline.body;
-            if (body.stmts.len == 1 and body.stmts[0].kind == .expr and body.parameters.len == 0 and
-                std.mem.indexOfScalar(u8, source.slice(body.span), '\n') == null)
+            const body_text = source.slice(body.span);
+            const braced_body = body_text.len != 0 and std.mem.trimStart(u8, body_text, " \t\r\n")[0] == '{';
+            if (!braced_body and body.stmts.len == 1 and body.stmts[0].kind == .expr and body.parameters.len == 0 and
+                std.mem.indexOfScalar(u8, body_text, '\n') == null)
             {
                 if (!try writeExpr(arena, out, source, body.stmts[0].kind.expr, width, indent)) return false;
-            } else if (!try writeBlock(arena, out, source, body, width, indent, null)) return false;
+            } else {
+                const explicit = pipeline.binding_span.start >= body.span.start and pipeline.binding_span.end <= body.span.end;
+                if (explicit) {
+                    const params = [_]ast.Param{.{ .name = pipeline.binding, .span = pipeline.binding_span, .ty = null }};
+                    if (!try writeBlock(arena, out, source, body, width, indent, &params)) return false;
+                } else if (!try writeBlock(arena, out, source, body, width, indent, null)) return false;
+            }
         },
         .paren => |inner| {
             try out.writeByte('(');

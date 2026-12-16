@@ -7,6 +7,7 @@ const fmt = @import("xsht_format.zig");
 const lexer = @import("lexer.zig");
 const KeyedRules = @import("xsht_discovery.zig").KeyedRules;
 const Span = @import("source.zig").Span;
+const scalarCount = @import("source.zig").scalarCount;
 const Edit = zxsh.diag.SourceEdit;
 
 pub fn blocksLint(finding: zxsh.diag.Diagnostic) bool {
@@ -41,6 +42,7 @@ pub const Findings = struct {
     names: std.ArrayList([]const u8) = .empty,
     name_mutability: std.ArrayList(bool) = .empty,
     name_materialized: std.ArrayList(bool) = .empty,
+    name_module: std.ArrayList(bool) = .empty,
     absence_bindings: std.ArrayList(struct { name: []const u8, lookup: bool }) = .empty,
     bytes_bindings: std.ArrayList(struct { name: []const u8, len: ?usize }) = .empty,
     initializing: std.ArrayList([]const u8) = .empty,
@@ -883,6 +885,7 @@ pub const Findings = struct {
                     try self.names.append(self.arena, param.name);
                     try self.name_mutability.append(self.arena, false);
                     try self.name_materialized.append(self.arena, false);
+                    try self.name_module.append(self.arena, false);
                     try self.absence_bindings.append(self.arena, .{ .name = param.name, .lookup = false });
                     try self.bytes_bindings.append(self.arena, .{ .name = param.name, .len = null });
                 }
@@ -984,6 +987,7 @@ pub const Findings = struct {
             self.names.items.len = len;
             self.name_mutability.items.len = len;
             self.name_materialized.items.len = len;
+            self.name_module.items.len = len;
         }
         if (saved_absence) |len| self.absence_bindings.items.len = len;
         if (saved_bytes) |len| self.bytes_bindings.items.len = len;
@@ -991,6 +995,7 @@ pub const Findings = struct {
             self.names.items.len = mark;
             self.name_mutability.items.len = mark;
             self.name_materialized.items.len = mark;
+            self.name_module.items.len = mark;
             _ = self.scope_starts.pop();
         }
         if (absence_block_mark) |mark| self.absence_bindings.items.len = mark;
@@ -3859,7 +3864,10 @@ pub const Findings = struct {
                 if (pattern.start > m.failure_pattern_span.start) return;
                 try self.conditional(stmt.span, m.value, pattern, m.success.span, m.failure.span, fmt.containsComment(self.source.slice(stmt.span)));
             },
-            .assign => |assignment| if (!self.prefer_conversion and stmt.spelling != .postfix_guard) try self.redundantCaptureTry(assignment.value),
+            .assign => |assignment| {
+                if (!self.prefer_conversion) try self.preferListCompoundAssignment(stmt, assignment);
+                if (!self.prefer_conversion and stmt.spelling != .postfix_guard) try self.redundantCaptureTry(assignment.value);
+            },
             .let => |b| {
                 if (!self.prefer_conversion) try self.redundantDiscard(stmt, b);
                 if (!self.prefer_conversion and stmt.spelling != .postfix_guard) try self.redundantCaptureTry(b.value);
@@ -3867,6 +3875,7 @@ pub const Findings = struct {
                     const byte_len: ?usize = if (b.mutable) null else self.provenByteLength(b.value);
                     const absence_lookup = !self.prefer_conversion and !b.mutable and self.provenAbsenceLookup(b.value);
                     const materialized = !self.prefer_conversion and self.provenMaterializedRecord(b.value);
+                    const module_binding = self.function == null and self.scope_starts.items.len == 0;
                     const outer_end = if (self.scope_starts.items.len != 0) self.scope_starts.items[self.scope_starts.items.len - 1] else 0;
                     const shadowed = for (self.names.items[0..outer_end]) |outer| {
                         if (std.mem.eql(u8, outer, name)) break true;
@@ -3875,6 +3884,7 @@ pub const Findings = struct {
                     try self.names.append(self.arena, name);
                     try self.name_mutability.append(self.arena, b.mutable);
                     try self.name_materialized.append(self.arena, materialized);
+                    try self.name_module.append(self.arena, module_binding);
                     try self.absence_bindings.append(self.arena, .{ .name = name, .lookup = absence_lookup });
                     try self.bytes_bindings.append(self.arena, .{ .name = name, .len = byte_len });
                 }
@@ -4399,18 +4409,138 @@ pub const Findings = struct {
                     edit = .{ .span = edit_span, .replacement = replacement };
                 }
             }
-            var label_end = stmt.span.end;
-            while (label_end < self.source.text.len and switch (self.source.text[label_end]) {
-                ' ', '\t', '\r' => true,
-                else => false,
-            }) label_end += 1;
-            const label_span: Span = .{ .start = stmt.span.start, .end = label_end };
+            const label_span = self.statementLabelSpan(stmt.span);
             try self.add("lint.prefer-list-element-assignment", "prefer an element assignment when the list index is known valid", "replace one existing element", label_span, edit);
             if (edit) |fix| {
                 self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "update the existing list element -> {s}", .{fix.replacement});
             } else {
                 self.diagnostics.items[self.diagnostics.items.len - 1].note = "slice bounds clip but element indices must exist; an unproved length, an element that may assign the list, and comments require manual review";
             }
+        }
+    }
+
+    fn statementLabelSpan(self: *const Findings, span: Span) Span {
+        var end = span.end;
+        while (end < self.source.text.len and switch (self.source.text[end]) {
+            ' ', '\t', '\r' => true,
+            else => false,
+        }) end += 1;
+        return .{ .start = span.start, .end = end };
+    }
+
+    const ListUpdate = struct {
+        method: []const u8,
+        argument: *const ast.Expr,
+        parenthesized: Span,
+    };
+
+    fn preferListCompoundAssignment(self: *Findings, stmt: *const ast.Stmt, assign: @FieldType(ast.Stmt.Kind, "assign")) !void {
+        if (assign.op != .set or assign.target != null) return;
+        const target_name = assign.name;
+        var binding_index: ?usize = null;
+        var index = self.names.items.len;
+        while (index > 0) {
+            index -= 1;
+            if (std.mem.eql(u8, self.names.items[index], target_name)) {
+                binding_index = index;
+                break;
+            }
+        }
+        const found = binding_index orelse return;
+        if (!self.name_mutability.items[found]) return;
+        const module_level = self.name_module.items[found];
+        const value = assign.value;
+        var updates: std.ArrayList(ListUpdate) = .empty;
+        var receiver = value;
+        while (receiver.kind == .method) {
+            const method = receiver.kind.method;
+            if (method.conversion or method.named.len != 0 or method.args.len != 1) break;
+            const is_push = std.mem.eql(u8, method.name, "push");
+            const is_extend = std.mem.eql(u8, method.name, "extend");
+            if (!is_push and !is_extend) break;
+            const parenthesized: Span = .{ .start = method.name_span.end, .end = receiver.span.end };
+            if (parenthesized.start > parenthesized.end) return;
+            try updates.append(self.arena, .{ .method = method.name, .argument = method.args[0], .parenthesized = parenthesized });
+            receiver = method.receiver;
+        }
+        if (updates.items.len == 0) return;
+        var has_non_push = false;
+        for (updates.items) |update| if (!std.mem.eql(u8, update.method, "push")) {
+            has_non_push = true;
+            break;
+        };
+        if (updates.items.len > 1 and has_non_push) return;
+        if (receiver.kind != .name or !std.mem.eql(u8, receiver.kind.name, target_name)) return;
+        if (self.analysis.facts.table.desc(self.analysis.facts.types[receiver.id]) != .list) return;
+        std.mem.reverse(ListUpdate, updates.items);
+        var argument_sources: std.ArrayList([]const u8) = .empty;
+        for (updates.items) |update| {
+            if (update.parenthesized.end > self.source.text.len) return;
+            const call = self.source.text[update.parenthesized.start..update.parenthesized.end];
+            const trimmed_call = std.mem.trim(u8, call, " \t\r\n");
+            if (!std.mem.startsWith(u8, trimmed_call, "(") or !std.mem.endsWith(u8, trimmed_call, ")")) return;
+            var inner = std.mem.trim(u8, trimmed_call[1 .. trimmed_call.len - 1], " \t\r\n");
+            if (std.mem.endsWith(u8, inner, ",")) inner = inner[0 .. inner.len - 1];
+            inner = std.mem.trimEnd(u8, inner, " \t\r\n");
+            try argument_sources.append(self.arena, inner);
+        }
+        var arguments_preserve_target = true;
+        for (updates.items) |update| {
+            if (module_level) {
+                if (!listUpdateArgumentStable(update.argument, 0)) {
+                    arguments_preserve_target = false;
+                    break;
+                }
+            } else if (astMayAssignLocal(self, update.argument, target_name, 0)) {
+                arguments_preserve_target = false;
+                break;
+            }
+        }
+        if (!arguments_preserve_target) return;
+        var multiline_argument = false;
+        for (argument_sources.items) |argument_source| {
+            if (std.mem.indexOfScalar(u8, argument_source, '\n') != null) {
+                multiline_argument = true;
+                break;
+            }
+        }
+        var replacement: []const u8 = undefined;
+        if (std.mem.eql(u8, updates.items[0].method, "push")) {
+            var one_line_writer: std.Io.Writer.Allocating = .init(self.arena);
+            try one_line_writer.writer.print("{s} += [", .{target_name});
+            for (argument_sources.items, 0..) |argument_source, at| {
+                if (at != 0) try one_line_writer.writer.writeAll(", ");
+                try one_line_writer.writer.writeAll(argument_source);
+            }
+            try one_line_writer.writer.writeByte(']');
+            const one_line = try self.arena.dupe(u8, one_line_writer.written());
+            const line_start = if (std.mem.lastIndexOfScalar(u8, self.source.text[0..stmt.span.start], '\n')) |last| last + 1 else 0;
+            const prefix = self.source.text[line_start..stmt.span.start];
+            if (!multiline_argument and scalarCount(prefix) + scalarCount(one_line) > self.line_width) {
+                var indent_end: usize = 0;
+                while (indent_end < prefix.len and (prefix[indent_end] == ' ' or prefix[indent_end] == '\t')) indent_end += 1;
+                const indent = prefix[0..indent_end];
+                var wrapped: std.Io.Writer.Allocating = .init(self.arena);
+                try wrapped.writer.print("{s} += [\n", .{target_name});
+                for (argument_sources.items) |argument_source| {
+                    try wrapped.writer.print("{s}  {s},\n", .{ indent, argument_source });
+                }
+                try wrapped.writer.print("{s}]", .{indent});
+                replacement = try self.arena.dupe(u8, wrapped.written());
+            } else {
+                replacement = one_line;
+            }
+        } else {
+            replacement = try std.fmt.allocPrint(self.arena, "{s} += {s}", .{ target_name, argument_sources.items[0] });
+        }
+        const edit_span: Span = .{ .start = stmt.span.start, .end = value.span.end };
+        const label_span = self.statementLabelSpan(stmt.span);
+        if (fmt.containsComment(self.source.slice(edit_span))) {
+            try self.add("lint.prefer-list-compound-assignment", "prefer list compound assignment for a local update", "append a list with `+=`", label_span, null);
+            self.diagnostics.items[self.diagnostics.items.len - 1].note = "comments inside the update require a manual rewrite";
+        } else {
+            try self.add("lint.prefer-list-compound-assignment", "prefer list compound assignment for a local update", "append a list with `+=`", label_span, .{ .span = edit_span, .replacement = replacement });
+            self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "rewrite as list compound assignment -> {s}", .{replacement});
         }
     }
 
@@ -4670,6 +4800,18 @@ fn mentionsIdentifier(text: []const u8, name: []const u8) bool {
         position = found + 1;
     }
     return false;
+}
+
+fn listUpdateArgumentStable(expr: *const ast.Expr, depth: usize) bool {
+    if (depth > zxsh.parser.max_depth) return false;
+    return switch (expr.kind) {
+        .name, .int, .uint, .string, .boolean, .null, .path, .duration, .float, .bytes, .regex => true,
+        .list => |items| blk: {
+            for (items) |item| if (!listUpdateArgumentStable(item, depth + 1)) break :blk false;
+            break :blk true;
+        },
+        else => false,
+    };
 }
 
 fn astMayAssignLocal(self: *const Findings, value: anytype, name: []const u8, depth: usize) bool {
