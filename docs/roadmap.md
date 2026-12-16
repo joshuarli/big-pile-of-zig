@@ -4,9 +4,16 @@
 
 paused 2026-12-15
 
-`main` at `e3c23fc0` plus the freeze commit; full `tests/xsh` corpus
-3126 passed / 988 failed / 152 skipped at `d71df41f`, zxsh unit suite
-green. Linux ratchet and inventory records stay under
+`main` at `adaa5cb4` (`feat(zxsh): lint2-expressions rules and
+fs.symlink`) on the `928f5e13` winddown handoff; zxsh unit suite,
+`check`, `lint`, and `gate-z0` green. Corpus `lint2-expressions`
+6/15 (2/15 at `928f5e13`): the remaining 9 fail at `fmt` steps (8)
+and the `xsht trace` step (1), on the deferred formatter and trace
+lanes, after their lint assertions pass. Adjacent lint files match
+their `928f5e13` counts (lint2-statements 6/10, lint2-guards 5/7).
+`zxsh-progress` was not run: no macOS inventory is recorded at pin
+`065c8f98`, and the Linux ratchet gate runs in the pinned fixture
+container. Linux ratchet and inventory records stay under
 `apps/zxsh/compat/inventory/`; the superseded status narrative is in
 git history.
 
@@ -20,11 +27,13 @@ Parked lanes (pushed to origin, worktrees removed):
 - `lane/zxsh-type-corpus` @ `ac65cbbb` — WIP type-corpus harness experiment;
   retry only if the harness is wanted again.
 
-Next slice: `lint2-expressions` non-fmt tests (core-assert complex
-conditions, identical match-arms fix, legacy test-proc migration,
-redundant discard, value pipeline), then formatter parity. Deferred
-lanes unchanged: dynamic module contracts, match subject typing,
-`xsht api` port, formatter parity, inferred unification, trace events.
+Next slice: formatter parity (the 8 fmt-blocked `lint2-expressions`
+tests, explicit `test_fmt_*` tests first). The trace-blocked
+core-assert test (`test_core_assert_fix_preserves_complex_conditions_and_source_order`)
+passes its lint fix, check, and convergence assertions by direct
+probe; only its `xsht trace` steps wait on trace events (BPOZ-291).
+Deferred lanes unchanged: dynamic module contracts, match subject
+typing, `xsht api` port, inferred unification, trace events.
 Resume by reading this block, then "Working the campaign" below.
 
 
