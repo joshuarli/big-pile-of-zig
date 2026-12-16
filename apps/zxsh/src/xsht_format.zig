@@ -158,6 +158,10 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
                 if (!try writeExpr(arena, out, source, returned, width, indent)) return false;
             }
         },
+        .exit => |value| {
+            try out.writeAll("exit ");
+            if (!try writeExpr(arena, out, source, value, width, indent)) return false;
+        },
         .yield => |item| {
             if (containsComment(source.slice(statement.span))) return false;
             try out.writeAll("yield ");

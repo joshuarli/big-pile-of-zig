@@ -85,8 +85,19 @@ pub const Findings = struct {
                 try markCallable(arena, &pending, reachable, @intCast(index));
             }
         }
+        var alias_edges = try arena.alloc(std.ArrayList(u32), facts.funcs.len);
+        @memset(alias_edges, .empty);
+        for (facts.callable_aliases.items) |alias| {
+            if (alias.shadowed) continue;
+            if (alias.owner) |owner| {
+                try alias_edges[owner].append(arena, alias.target);
+            } else try markCallable(arena, &pending, reachable, alias.target);
+        }
         try self.visitCalls(&pending, reachable, facts.top_level_expressions);
-        while (pending.pop()) |index| try self.visitCalls(&pending, reachable, facts.funcs[index].expressions.items);
+        while (pending.pop()) |index| {
+            try self.visitCalls(&pending, reachable, facts.funcs[index].expressions.items);
+            for (alias_edges[index].items) |target| try markCallable(arena, &pending, reachable, target);
+        }
         for (facts.funcs, reachable) |info, used| {
             const decl = info.decl;
             if (used or decl.signal != null or decl.kind == .@"test") continue;

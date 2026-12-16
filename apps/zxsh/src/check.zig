@@ -902,8 +902,11 @@ pub const Reveal = struct {
     type_name: []const u8,
 };
 
+pub const CallableAlias = struct { owner: ?u32, target: u32, shadowed: bool = false };
+
 pub const Facts = struct {
     dead_code: []const Span = &.{},
+    callable_aliases: std.ArrayListUnmanaged(CallableAlias) = .empty,
     top_level_expressions: []const u32 = &.{},
     reveals: std.AutoArrayHashMapUnmanaged(u32, Reveal) = .empty,
     types: []Type,
@@ -4624,6 +4627,18 @@ const Checker = struct {
         const ref: Ref = .{ .callable = target };
         try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = name, .ref = ref, .ty = .poison, .mutable = false, .exported = binding.exported, .declaration_span = stmt.span });
         try self.facts.bindings.put(self.arena, stmt, ref);
+        var shadowed = false;
+        if (value.kind == .name) {
+            for (self.module_statements) |other| {
+                if (other == stmt or other.kind != .let) continue;
+                const other_name = other.kind.let.name orelse continue;
+                if (std.mem.eql(u8, other_name, value.kind.name)) {
+                    shadowed = true;
+                    break;
+                }
+            }
+        }
+        try self.facts.callable_aliases.append(self.arena, .{ .owner = self.ctx.func, .target = target, .shadowed = shadowed });
         return true;
     }
 
