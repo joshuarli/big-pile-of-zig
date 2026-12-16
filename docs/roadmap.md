@@ -2,7 +2,7 @@
 
 ## Status
 
-paused 2026-12-15
+**Active, owner clarification 2026-12-16.** ZXSH parity remains active; the December 15 winddown was a lane checkpoint, not an ongoing project pause. Continue Z5–Z7 on native Linux x86-64 musl first. Zig-build ownership research and the separate BPOZ ownership consumer lane are paused indefinitely; neither gates ZXSH.
 
 `main` at `adaa5cb4` (`feat(zxsh): lint2-expressions rules and
 fs.symlink`) on the `928f5e13` winddown handoff; zxsh unit suite,
@@ -38,6 +38,8 @@ Resume by reading this block, then "Working the campaign" below.
 
 
 ## Zig ownership consumer lane
+
+**Paused indefinitely by owner, 2026-12-16.** The following is preserved research design and evidence, not executable work. No checker/exporter qualification or adoption until explicitly resumed. This does not pause ZXSH or its language ownership semantics.
 
 The owner clarified the delivery scope and cadence on 2026-12-12. The product is
 an opt-in Zig compiler check for lifetime and allocation errors, with explicit
