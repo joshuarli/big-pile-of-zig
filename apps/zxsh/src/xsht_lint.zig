@@ -127,6 +127,7 @@ pub const Findings = struct {
             try self.testExpectRun(analysis.entry.stmts);
         }
         if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.implicitMessageDeclaration(stmt);
+        if (!prefer_conversion) try self.preferFail();
         if (!prefer_conversion and self.keyed.tempdir_scope) try self.tempdirScope(analysis.entry.stmts);
         if (!prefer_conversion) {
             var reads: std.AutoHashMapUnmanaged(u32, void) = .empty;
@@ -1472,6 +1473,110 @@ pub const Findings = struct {
         };
     }
 
+    const FailFamily = struct { name: []const u8, variant: []const u8, declaration: Span, exported: bool };
+    const FailConstructor = struct { family: usize, call: Span };
+
+    fn preferFail(self: *Findings) !void {
+        const file_text = self.source.slice(.{ .start = self.source.files[0].start, .end = self.source.files[0].end });
+        if (std.mem.indexOf(u8, file_text, "error ") == null) return;
+        var families: std.ArrayList(FailFamily) = .empty;
+        for (self.analysis.entry.stmts) |stmt| {
+            if (stmt.kind != .type_decl) continue;
+            const decl = stmt.kind.type_decl;
+            if (decl.value.error_variants.len != 1) continue;
+            const variant = decl.value.error_variants[0];
+            if (variant.facets.len != 0) continue;
+            const message_only = switch (variant.fields.len) {
+                0 => true,
+                1 => std.mem.eql(u8, variant.fields[0].name, "message") and
+                    std.mem.eql(u8, self.source.slice(variant.fields[0].ty.span), "Str"),
+                else => false,
+            };
+            if (!message_only) continue;
+            try families.append(self.arena, .{ .name = decl.name, .variant = variant.name, .declaration = stmt.span, .exported = decl.exported });
+        }
+        if (families.items.len == 0) return;
+        var constructors: std.ArrayList(FailConstructor) = .empty;
+        for (self.analysis.entry.stmts) |stmt| try self.collectFailConstructors(stmt, families.items, &constructors);
+        for (families.items, 0..) |family, family_index| {
+            if (family.exported) continue;
+            var family_constructors: std.ArrayList(Span) = .empty;
+            for (constructors.items) |constructor| if (constructor.family == family_index) try family_constructors.append(self.arena, constructor.call);
+            const qualified = try std.fmt.allocPrint(self.arena, "{s}.{s}", .{ family.name, family.variant });
+            if (countFailWords(file_text, family.name) != family_constructors.items.len + 1 or
+                countFailWords(file_text, qualified) != family_constructors.items.len or
+                countDottedFailWords(file_text, family.variant) != family_constructors.items.len) continue;
+            if (family_constructors.items.len == 0) {
+                const declaration = preferFailDeclarationLines(file_text, family.declaration) catch |kept| {
+                    try self.diagnostics.append(self.arena, .{
+                        .severity = .warn,
+                        .code = "lint.prefer-fail",
+                        .message = try std.fmt.allocPrint(self.arena, "error family `{s}` is never constructed", .{family.name}),
+                        .label = "nothing in this file names it; delete the declaration",
+                        .span = family.declaration,
+                        .note = switch (kept) {
+                            error.CommentInside => "`--fix` leaves this declaration: it has a comment inside it, and a fix never removes a comment. Delete the declaration by hand, with the comment if it describes the family",
+                            error.CommentBeside => "`--fix` leaves this declaration: it has a comment beside it, and a fix never removes a comment. Delete the declaration by hand, with the comment if it describes the family",
+                            error.SharedLine => "`--fix` leaves this declaration: it shares its line with other code. Delete the declaration by hand",
+                        },
+                        .primary_marker = '-',
+                    });
+                    continue;
+                };
+                try self.add("lint.prefer-fail", try std.fmt.allocPrint(self.arena, "error family `{s}` is never constructed", .{family.name}), "nothing in this file names it; delete the declaration", family.declaration, .{ .span = declaration, .replacement = "" });
+                self.diagnostics.items[self.diagnostics.items.len - 1].help = "delete the unused error family";
+                continue;
+            }
+            for (family_constructors.items) |call| {
+                try self.diagnostics.append(self.arena, .{
+                    .severity = .note,
+                    .code = "lint.prefer-fail",
+                    .message = try std.fmt.allocPrint(self.arena, "`{s}` only carries a message; report it with `fail`", .{qualified}),
+                    .label = try std.fmt.allocPrint(self.arena, "nothing in this file matches on `{s}`", .{family.name}),
+                    .span = call,
+                    .note = try std.fmt.allocPrint(self.arena, "rewrite this failure by hand only if changing its nominal error family is intended; `fail MESSAGE` reports `validation` instead of `{s}`", .{qualified}),
+                    .primary_marker = '-',
+                });
+            }
+        }
+    }
+
+    fn collectFailConstructors(self: *Findings, value: anytype, families: []const FailFamily, out: *std.ArrayList(FailConstructor)) error{OutOfMemory}!void {
+        const T = @TypeOf(value);
+        if (T == *ast.Expr or T == *const ast.Expr) {
+            if (value.kind == .method) {
+                const method = value.kind.method;
+                if (method.receiver.kind == .name) {
+                    for (families, 0..) |family, index| {
+                        if (!std.mem.eql(u8, method.receiver.kind.name, family.name) or !std.mem.eql(u8, method.name, family.variant)) continue;
+                        const valid = (method.args.len == 1 and method.named.len == 0) or
+                            (method.args.len == 0 and method.named.len == 1 and std.mem.eql(u8, method.named[0].name, "message"));
+                        if (valid) try out.append(self.arena, .{ .family = index, .call = value.span });
+                    }
+                }
+            }
+        }
+        switch (@typeInfo(T)) {
+            .pointer => |pointer| switch (pointer.size) {
+                .one => try self.collectFailConstructors(value.*, families, out),
+                .slice => if (pointer.child != u8) {
+                    for (value) |child| try self.collectFailConstructors(child, families, out);
+                },
+                else => {},
+            },
+            .optional => if (value) |child| try self.collectFailConstructors(child, families, out),
+            .@"struct" => |structure| inline for (structure.field_names) |field| {
+                try self.collectFailConstructors(@field(value, field), families, out);
+            },
+            .@"union" => |info| if (info.tag_type != null) {
+                switch (value) {
+                    inline else => |child| try self.collectFailConstructors(child, families, out),
+                }
+            },
+            else => {},
+        }
+    }
+
     fn implicitMessageCall(self: *Findings, value: *const ast.Expr, named: []const ast.NamedArg) !void {
         if (named.len != 1) return;
         const desc = self.analysis.facts.table.desc(self.analysis.facts.types[value.id]);
@@ -2773,6 +2878,63 @@ pub const Findings = struct {
         };
     }
 
+    fn redundantCaptureTry(self: *Findings, expr: *const ast.Expr) !void {
+        const CaptureTry = struct { diagnostic: Span, edit: Edit, help: []const u8 };
+        const found: ?CaptureTry = blk: {
+            if (expr.kind == .paren) {
+                const inner = expr.kind.paren;
+                if (inner.kind == .@"try") {
+                    const operand = inner.kind.@"try";
+                    if (operand.kind == .run_capture and !operand.kind.run_capture.captured) {
+                        const written = self.source.slice(.{ .start = operand.span.end, .end = inner.span.end });
+                        if (std.mem.endsWith(u8, written, "?") and std.mem.trim(u8, written[0 .. written.len - 1], " \t") .len == 0) {
+                            break :blk .{
+                                .diagnostic = .{ .start = operand.span.end, .end = inner.span.end },
+                                .edit = .{ .span = expr.span, .replacement = self.source.slice(operand.span) },
+                                .help = try std.fmt.allocPrint(self.arena, "remove `?` and the parentheses -> {s}", .{self.source.slice(operand.span)}),
+                            };
+                        }
+                    }
+                }
+            }
+            if (expr.kind == .@"try") {
+                const operand = expr.kind.@"try";
+                if (operand.kind == .run_capture and !operand.kind.run_capture.captured) {
+                    const written = self.source.slice(.{ .start = operand.span.end, .end = expr.span.end });
+                    if (written.len != 0 and written[written.len - 1] == '?' and
+                        std.mem.trim(u8, written[0 .. written.len - 1], " \t").len == 0)
+                    {
+                        break :blk .{
+                            .diagnostic = .{ .start = operand.span.end, .end = expr.span.end },
+                            .edit = .{ .span = .{ .start = operand.span.end, .end = expr.span.end }, .replacement = "" },
+                            .help = "remove `?`",
+                        };
+                    }
+                }
+                if (operand.kind == .paren) {
+                    const inner = operand.kind.paren;
+                    if (inner.kind == .run_capture and !inner.kind.run_capture.captured and
+                        operand.span.end <= expr.span.end)
+                    {
+                        const written = self.source.slice(.{ .start = operand.span.end, .end = expr.span.end });
+                        if (std.mem.eql(u8, std.mem.trim(u8, written, " \t"), "?")) {
+                            const replacement = self.source.slice(inner.span);
+                            break :blk .{
+                                .diagnostic = .{ .start = operand.span.end, .end = expr.span.end },
+                                .edit = .{ .span = expr.span, .replacement = replacement },
+                                .help = try std.fmt.allocPrint(self.arena, "remove `?` and the parentheses -> {s}", .{replacement}),
+                            };
+                        }
+                    }
+                }
+            }
+            break :blk null;
+        };
+        const capture = found orelse return;
+        try self.add("lint.redundant-propagation", "`?` on a run form that already fails with its command", "a capturing run form propagates a failed command without `?`; `try run...` keeps the failure as a value", capture.diagnostic, capture.edit);
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = capture.help;
+    }
+
     fn guardReplacement(self: *Findings, branch: anytype) !?[]const u8 {
         if (branch.otherwise != null or branch.comprehension_filter != null) return null;
         if (branch.then.stmts.len != 1) return null;
@@ -2989,6 +3151,7 @@ pub const Findings = struct {
                 };
             },
             .expr => |expr| {
+                if (!self.prefer_conversion and stmt.spelling != .postfix_guard) try self.redundantCaptureTry(expr);
                 if (!self.prefer_conversion) {
                     const bare = unparenLocal(expr);
                     if (!self.in_capture and bare.kind == .@"try") try self.coreAssert(expr, unparenLocal(bare.kind.@"try")) else if (!self.in_capture and bare.kind == .method) try self.coreAssert(bare, bare);
@@ -3026,8 +3189,10 @@ pub const Findings = struct {
                 if (pattern.start > m.failure_pattern_span.start) return;
                 try self.conditional(stmt.span, m.value, pattern, m.success.span, m.failure.span, fmt.containsComment(self.source.slice(stmt.span)));
             },
+            .assign => |assignment| if (!self.prefer_conversion and stmt.spelling != .postfix_guard) try self.redundantCaptureTry(assignment.value),
             .let => |b| {
                 if (!self.prefer_conversion) try self.redundantDiscard(stmt, b);
+                if (!self.prefer_conversion and stmt.spelling != .postfix_guard) try self.redundantCaptureTry(b.value);
                 if (b.name) |name| {
                     const outer_end = if (self.scope_starts.items.len != 0) self.scope_starts.items[self.scope_starts.items.len - 1] else 0;
                     const shadowed = for (self.names.items[0..outer_end]) |outer| {
@@ -3232,6 +3397,59 @@ fn astHasAssign(value: anytype, name: []const u8) bool {
         } else false,
         else => false,
     };
+}
+
+fn failWordByte(byte: u8) bool {
+    return std.ascii.isAlphanumeric(byte) or byte == '_';
+}
+
+fn countFailWords(text: []const u8, word: []const u8) usize {
+    if (word.len == 0) return 0;
+    var count: usize = 0;
+    var pos: usize = 0;
+    while (std.mem.indexOfPos(u8, text, pos, word)) |at| {
+        const before_ok = at == 0 or !failWordByte(text[at - 1]);
+        const after = at + word.len;
+        const after_ok = after >= text.len or !failWordByte(text[after]);
+        if (before_ok and after_ok) count += 1;
+        pos = at + 1;
+    }
+    return count;
+}
+
+fn countDottedFailWords(text: []const u8, word: []const u8) usize {
+    if (word.len == 0) return 0;
+    var count: usize = 0;
+    var pos: usize = 0;
+    while (std.mem.indexOfPos(u8, text, pos, word)) |at| {
+        const before_ok = at == 0 or !failWordByte(text[at - 1]);
+        const after = at + word.len;
+        const after_ok = after >= text.len or !failWordByte(text[after]);
+        if (before_ok and after_ok and at > 0 and text[at - 1] == '.') count += 1;
+        pos = at + 1;
+    }
+    return count;
+}
+
+const FailDeclarationError = error{ CommentInside, CommentBeside, SharedLine };
+
+fn preferFailDeclarationLines(source: []const u8, declaration: Span) FailDeclarationError!Span {
+    if (declaration.end > source.len or declaration.start > declaration.end) return error.SharedLine;
+    const raw = std.mem.trimEnd(u8, source[declaration.start..declaration.end], " \t\r\n");
+    if (std.mem.indexOfScalar(u8, raw, '#') != null) return error.CommentInside;
+    const line_start = if (std.mem.lastIndexOfScalar(u8, source[0..declaration.start], '\n')) |at| at + 1 else 0;
+    const text_end = declaration.start + raw.len;
+    const next_newline = std.mem.indexOfScalarPos(u8, source, text_end, '\n');
+    const line_end = if (next_newline) |at| at + 1 else source.len;
+    const after = std.mem.trim(u8, source[text_end..line_end], " \t\r\n");
+    if (after.len != 0 and after[0] == '#') return error.CommentBeside;
+    if (after.len != 0) return error.SharedLine;
+    if (std.mem.trim(u8, source[line_start..declaration.start], " \t\r\n").len != 0) return error.SharedLine;
+    const before = if (line_start > 0 and source[line_start - 1] == '\n') source[0 .. line_start - 1] else source[0..line_start];
+    const prior_line_start = if (std.mem.lastIndexOfScalar(u8, before, '\n')) |at| at + 1 else 0;
+    const blank_before = std.mem.trim(u8, before[prior_line_start..], " \t\r\n").len == 0;
+    const end = if (line_end < source.len and source[line_end] == '\n' and blank_before) line_end + 1 else line_end;
+    return .{ .start = @intCast(line_start), .end = @intCast(end) };
 }
 
 fn unparenLocal(expr: *const ast.Expr) *const ast.Expr {

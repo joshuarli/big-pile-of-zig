@@ -5694,3 +5694,10 @@ local/bpoz302/lint-boolean-guard	local:cases/bpoz302/lint-boolean-guard/main.xsh
 local/bpoz302/lint-boolean-guard-fix	local:cases/bpoz302/lint-boolean-guard/main.xsh	["lint","--fix","--only","lint.boolean-guard","{file}"]	{}	xsht-cli
 local/bpoz302/check-proc-inferred-error-fail	local:cases/bpoz302/check-proc-inferred-error-fail.xsh	["--summary"]	{}	xsht-check
 local/bpoz302/check-proc-inferred-error-mismatch	local:cases/bpoz302/check-proc-inferred-error-mismatch.xsh	["--summary"]	{}	xsht-check
+local/bpoz302/lint-prefer-fail-nominal	local:cases/bpoz302/lint-prefer-fail/nominal.xsh	["lint","--only","lint.prefer-fail","{file}"]	{}	xsht-cli
+local/bpoz302/lint-prefer-fail-nominal-fix	local:cases/bpoz302/lint-prefer-fail/nominal.xsh	["lint","--fix","--only","lint.prefer-fail","{file}"]	{}	xsht-cli
+local/bpoz302/lint-prefer-fail-implicit-fix	local:cases/bpoz302/lint-prefer-fail/implicit.xsh	["lint","--fix","--only","lint.prefer-fail,lint.prefer-implicit-message","{file}"]	{}	xsht-cli
+local/bpoz302/lint-prefer-fail-unused	local:cases/bpoz302/lint-prefer-fail/unused.xsh	["lint","--only","lint.prefer-fail","{file}"]	{}	xsht-cli
+local/bpoz302/lint-prefer-fail-unused-fix	local:cases/bpoz302/lint-prefer-fail/unused.xsh	["lint","--fix","--only","lint.prefer-fail","{file}"]	{}	xsht-cli
+local/bpoz302/lint-redundant-propagation-initializers	local:cases/bpoz302/lint-redundant-propagation-initializers.xsh	["lint","--only","lint.redundant-propagation","{file}"]	{}	xsht-cli
+local/bpoz302/lint-redundant-propagation-initializers-fix	local:cases/bpoz302/lint-redundant-propagation-initializers.xsh	["lint","--fix","--only","lint.redundant-propagation","{file}"]	{}	xsht-cli
