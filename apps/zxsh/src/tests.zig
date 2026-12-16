@@ -1452,7 +1452,7 @@ test "recovery collections refuse effectful callbacks before execution" {
     }
 }
 
-test "typed try blocks refuse calls whose implicit error is inferred later" {
+test "a proc whose failure is inferred as a Result is accepted in a typed try block" {
     const source =
         \\error LocalError = Bad(message: Str)
         \\let data: Result[Int, LocalError] = Ok(3)
@@ -1466,11 +1466,8 @@ test "typed try blocks refuse calls whose implicit error is inferred later" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     switch (try zxsh.prepare(state.allocator(), "test.xsh", source, .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |result| {
-            try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code);
-            try testing.expect(std.mem.indexOf(u8, result.diagnostics[0].message, "a call with an implicit error in a try block with a typed failure") != null);
-        },
+        .program => {},
+        .rejected => return error.TestUnexpectedResult,
     }
 }
 
@@ -14741,6 +14738,57 @@ test "Path.write_lines writes a newline for each line and truncates existing con
     , &.{ .{ "LINES_PATH", path }, .{ "ABSENT_PATH", absent } });
     try testing.expectEqualStrings("", ran.stderr);
     try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
+test "lint checks unused exports across the discovered workspace" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDir(testing.io, "lib", .default_dir);
+    try tmp.dir.createDir(testing.io, "tests", .default_dir);
+    try tmp.dir.writeFile(testing.io, .{
+        .sub_path = "xsht-config.ini",
+        .data = "module_path = .\ntest_roots = tests\n",
+    });
+    try tmp.dir.writeFile(testing.io, .{
+        .sub_path = "lib/helper.xsh",
+        .data =
+        \\##! Helper module.
+        \\## Used by the entry.
+        \\export pure used() -> Int { 1 }
+        \\
+        \\## Used nowhere.
+        \\export pure dead() -> Int { 2 }
+        \\
+        \\## Used only in this module.
+        \\export pure own() -> Int { 3 }
+        \\pure reads_own() -> Int { own() }
+        \\
+        \\## Used only by the test.
+        \\export const test_only = 4
+        \\
+        ,
+    });
+    try tmp.dir.writeFile(testing.io, .{
+        .sub_path = "main.xsh",
+        .data = "use lib.helper as h\nprint h.used()\n",
+    });
+    try tmp.dir.writeFile(testing.io, .{
+        .sub_path = "tests/use_helper.xsh",
+        .data = "use lib.helper as helper\n\ntest test_limit {\n  assert helper.test_only == 4\n}\n",
+    });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--only", "lint.unused-export", "." },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 1 }, result.term);
+    try testing.expect(std.mem.indexOf(u8, result.stderr, "warn[lint.unused-export]: unused export `dead`") != null);
+    try testing.expect(std.mem.indexOf(u8, result.stderr, "unused export `used`") == null);
+    try testing.expect(std.mem.indexOf(u8, result.stderr, "note[lint.unused-export]: export `own` is used only inside its module") != null);
+    try testing.expect(std.mem.indexOf(u8, result.stderr, "note[lint.unused-export]: export `test_only` is used only by tests") != null);
 }
 
 test "Linux path write to a full device preserves errno" {

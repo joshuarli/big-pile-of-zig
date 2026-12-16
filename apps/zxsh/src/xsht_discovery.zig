@@ -195,6 +195,60 @@ pub const Discovery = struct {
         return findings[0..kept];
     }
 
+    pub const ExportOptions = struct { test_file: bool, public_api: bool, enabled: bool };
+
+    pub fn exportOptions(self: *Discovery, path: []const u8) !ExportOptions {
+        const absolute = try std.fs.path.resolve(self.arena, &.{ self.cwd, path });
+        const located = try self.configForAbsolute(absolute);
+        const config_dir = if (located) |found| found.dir else self.cwd;
+        const doc: ?ini.Document = if (located) |found| found.doc else null;
+        const canonical_file = std.Io.Dir.cwd().realPathFileAlloc(self.io, absolute, self.arena) catch absolute;
+        var roots: std.ArrayList([]const u8) = .empty;
+        if (doc) |found| {
+            if (iniText(found.global("test_roots"))) |configured| {
+                var lines = std.mem.splitScalar(u8, configured, '\n');
+                while (lines.next()) |raw| {
+                    const root = std.mem.trim(u8, raw, " \t\r");
+                    if (root.len != 0) try roots.append(self.arena, root);
+                }
+            }
+        }
+        if (roots.items.len == 0) try roots.append(self.arena, "tests");
+        var test_file = false;
+        for (roots.items) |root| {
+            const joined = if (std.fs.path.isAbsolutePosix(root)) root else try std.fs.path.join(self.arena, &.{ config_dir, root });
+            const absolute_root = try std.fs.path.resolve(self.arena, &.{ self.cwd, joined });
+            const canonical_root = std.Io.Dir.cwd().realPathFileAlloc(self.io, absolute_root, self.arena) catch absolute_root;
+            if (canonical_file.len == canonical_root.len and std.mem.eql(u8, canonical_file, canonical_root)) {
+                test_file = true;
+                break;
+            }
+            if (canonical_file.len > canonical_root.len and std.mem.startsWith(u8, canonical_file, canonical_root) and
+                (std.mem.eql(u8, canonical_root, "/") or canonical_file[canonical_root.len] == '/'))
+            {
+                test_file = true;
+                break;
+            }
+        }
+        const relative = relativeTo(config_dir, absolute);
+        var public_api = false;
+        var enabled = true;
+        if (doc) |found| {
+            if (relative) |local| {
+                if (found.section("dead-code")) |section| {
+                    if (matchesExcludes(section.fields.get("public-api"), local)) public_api = true;
+                    if (matchesExcludes(section.fields.get("exclude"), local)) enabled = false;
+                }
+                if (found.section("lint.unused-export")) |section| {
+                    if (matchesExcludes(section.fields.get("exclude"), local)) enabled = false;
+                }
+            } else {
+                public_api = false;
+            }
+        }
+        return .{ .test_file = test_file, .public_api = public_api, .enabled = enabled };
+    }
+
     pub fn lineWidth(self: *Discovery, path: []const u8) !usize {
         const doc = (try self.nearestConfig(path)) orelse return 120;
         return self.configLineWidth(doc);

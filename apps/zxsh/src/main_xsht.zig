@@ -19,6 +19,7 @@ const process = @import("process");
 const test_select = @import("test_select.zig");
 const xsht_annotate = @import("xsht_annotate.zig");
 const Discovery = @import("xsht_discovery.zig").Discovery;
+const xsht_exports = @import("xsht_exports.zig");
 const xsht_lint = @import("xsht_lint.zig");
 const xsht_reference = @import("xsht_reference.zig");
 const zxsh = @import("zxsh.zig");
@@ -1503,7 +1504,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
     var stage_nanos: std.enums.EnumArray(CheckStage, u64) = .initFill(0);
     var lint_notes: usize = 0;
     var lint_findings: usize = 0;
-    const entry_files = if (tool == .check) files.items else try discovery.lintRoots(env, paths.items, files.items);
+    const entry_files = files.items;
     stage_nanos.set(.discover, elapsedNanos(io, started));
     var reached: CheckStage = .discover;
     var status: u8 = 0;
@@ -1563,19 +1564,28 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                 if (tool == .lint) {
                     var has_error = false;
                     for (r.diagnostics) |finding| {
-                        if (finding.severity == .err) {
+                        if (finding.severity == .err and lintCheckCode(finding.code) == null) {
                             has_error = true;
                             break;
                         }
                     }
                     if (!has_error) {
                         status = @max(status, 1);
+                        const lint_diagnostics = try arena.alloc(zxsh.diag.Diagnostic, r.diagnostics.len);
+                        for (r.diagnostics, 0..) |finding, diagnostic_index| {
+                            lint_diagnostics[diagnostic_index] = finding;
+                            if (lintCheckCode(finding.code)) |mapped| {
+                                lint_diagnostics[diagnostic_index].code = mapped;
+                                lint_diagnostics[diagnostic_index].severity = .warn;
+                                lint_diagnostics[diagnostic_index].primary_marker = '^';
+                            }
+                        }
                         if (r.analysis) |*rejected_analysis| {
                             const lint_started = std.Io.Clock.Timestamp.now(io, .awake);
                             const infer_returns = (discovery.inferPureReturns(path) catch |failure| switch (failure) {
                                 error.DiscoveryFailed => {
                                     status = 2;
-                                    break :blk .{ .lint, r.source, r.diagnostics };
+                                    break :blk .{ .lint, r.source, lint_diagnostics };
                                 },
                                 else => return failure,
                             }) or ((for (only) |rule| {
@@ -1584,7 +1594,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                             const keyed = discovery.keyedRules(path, only) catch |failure| switch (failure) {
                                 error.DiscoveryFailed => {
                                     status = 2;
-                                    break :blk .{ .lint, r.source, r.diagnostics };
+                                    break :blk .{ .lint, r.source, lint_diagnostics };
                                 },
                                 else => return failure,
                             };
@@ -1602,10 +1612,10 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                                 status = @max(status, 1);
                                 break;
                             }
-                            const shown = try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{ r.diagnostics, findings });
+                            const shown = try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{ lint_diagnostics, findings });
                             break :blk .{ .lint, r.source, shown };
                         }
-                        break :blk .{ .lint, r.source, r.diagnostics };
+                        break :blk .{ .lint, r.source, lint_diagnostics };
                     }
                 }
                 status = 2;
@@ -1716,6 +1726,41 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
             }
         }
     }
+    if (tool == .lint and files.items.len != 0) {
+        const export_selected = for (only) |rule| {
+            if (std.mem.eql(u8, rule, "lint.unused-export")) break true;
+        } else false;
+        if (only.len == 0 or export_selected) {
+            const include_reduced_use = only.len != 0 and export_selected;
+            const export_findings = try xsht_exports.collectUnusedExports(arena, io, env, &discovery, files.items, include_reduced_use);
+            for (export_findings) |finding| {
+                const diagnostic = finding.diagnostic;
+                if (only.len != 0) {
+                    const selected = for (only) |rule| {
+                        if (std.mem.eql(u8, rule, diagnostic.code)) break true;
+                    } else false;
+                    if (!selected) continue;
+                }
+                if (diagnostic.severity == .note) lint_notes += 1 else lint_findings += 1;
+                if (diagnostic.severity != .note) status = @max(status, 1);
+                var rendered: std.Io.Writer.Allocating = .init(arena);
+                try zxsh.diag.render(&rendered.writer, finding.source, diagnostic);
+                if ((try printed.getOrPut(arena, rendered.written())).found_existing) continue;
+                if (format == .json) {
+                    try zxsh.diag.renderJson(err, finding.source, diagnostic);
+                } else {
+                    try err.writeAll(rendered.written());
+                }
+                const entry = try summaries.getOrPut(arena, diagnostic.code);
+                if (entry.found_existing) {
+                    entry.value_ptr.count += 1;
+                } else {
+                    const pos = finding.source.position(diagnostic.span.start);
+                    entry.value_ptr.* = .{ .count = 1, .first = try std.fmt.allocPrint(arena, "{s}:{d}:{d} {s}", .{ finding.source.pathAt(diagnostic.span.start), pos.line, pos.column, diagnostic.message }) };
+                }
+            }
+        }
+    }
     for (annotation_edits.items) |edit| {
         const installed = try handler_tools.install(arena, io, .cwd(), err, edit.path, edit.original, edit.formatted);
         status = @max(status, @intFromEnum(installed.status));
@@ -1771,6 +1816,11 @@ fn annotationEdit(arena: std.mem.Allocator, discovery: *Discovery, io: std.Io, e
     const checked = try zxsh.prepareScript(arena, io, env, path, rewritten, .check);
     if (checked != .prepared or checked.prepared != .program) return null;
     return rewritten;
+}
+
+fn lintCheckCode(code: []const u8) ?[]const u8 {
+    if (std.mem.eql(u8, code, "check.public-result-error")) return "lint.public-result-error";
+    return null;
 }
 
 fn parseOnly(diagnostics: []const zxsh.diag.Diagnostic) bool {

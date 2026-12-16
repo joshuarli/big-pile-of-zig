@@ -103,38 +103,7 @@ pub const Findings = struct {
             if (used or decl.signal != null or decl.kind == .@"test") continue;
             try self.add("lint.unused-callable", try std.fmt.allocPrint(arena, "unused callable `{s}`", .{decl.name}), "this unexported callable is not reachable from a bundle entry point", decl.span, null);
         }
-        for (facts.funcs, 0..) |info, raw_index| {
-            const decl = info.decl;
-            if (info.module != 0 or !decl.exported or std.mem.eql(u8, decl.name, "main")) continue;
-            const index: u32 = @intCast(raw_index);
-            if (callableReferenced(facts, index)) continue;
-            try self.add("lint.unused-export", try std.fmt.allocPrint(arena, "unused export `{s}`", .{decl.name}), "no module references this export", decl.span, null);
-        }
         return self.diagnostics.items;
-    }
-
-    fn callableReferenced(facts: *const @import("check.zig").Facts, index: u32) bool {
-        for (facts.calls) |callee| if (callee == index) return true;
-        for (facts.refs) |reference| switch (reference) {
-            .callable => |callee| if (callee == index) return true,
-            else => {},
-        };
-        var closed = facts.closed_calls.valueIterator();
-        while (closed.next()) |reference| switch (reference.*) {
-            .callable => |callee| if (callee == index) return true,
-            else => {},
-        };
-        var closed_values = facts.closed_values.valueIterator();
-        while (closed_values.next()) |callee| if (callee.* == index) return true;
-        var proc_values = facts.proc_values.valueIterator();
-        while (proc_values.next()) |callee| if (callee.* == index) return true;
-        var handles = facts.function_handles.valueIterator();
-        while (handles.next()) |callee| if (callee.* == index) return true;
-        var pure = facts.pure_values.valueIterator();
-        while (pure.next()) |value| if (value.target == index) return true;
-        var poly = facts.poly_calls.valueIterator();
-        while (poly.next()) |call| for (call.alternatives) |alternative| if (alternative.callee == index) return true;
-        return false;
     }
 
     fn markCallable(arena: std.mem.Allocator, pending: *std.ArrayList(u32), reachable: []bool, index: u32) !void {
