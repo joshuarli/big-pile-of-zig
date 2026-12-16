@@ -1056,19 +1056,13 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             }
             try out.writeByte(' ');
             const body = pipeline.body;
-            const body_text = source.slice(body.span);
-            const braced_body = body_text.len != 0 and std.mem.trimStart(u8, body_text, " \t\r\n")[0] == '{';
-            if (!braced_body and body.stmts.len == 1 and body.stmts[0].kind == .expr and body.parameters.len == 0 and
-                std.mem.indexOfScalar(u8, body_text, '\n') == null)
-            {
+            const explicit = pipeline.binding_span.start >= body.span.start and pipeline.binding_span.end <= body.span.end;
+            if (!explicit and body.parameters.len == 0 and body.stmts.len == 1 and body.stmts[0].kind == .expr) {
                 if (!try writeExpr(arena, out, source, body.stmts[0].kind.expr, width, indent)) return false;
-            } else {
-                const explicit = pipeline.binding_span.start >= body.span.start and pipeline.binding_span.end <= body.span.end;
-                if (explicit) {
-                    const params = [_]ast.Param{.{ .name = pipeline.binding, .span = pipeline.binding_span, .ty = null }};
-                    if (!try writeBlock(arena, out, source, body, width, indent, &params)) return false;
-                } else if (!try writeBlock(arena, out, source, body, width, indent, null)) return false;
-            }
+            } else if (explicit) {
+                const params = [_]ast.Param{.{ .name = pipeline.binding, .span = pipeline.binding_span, .ty = null }};
+                if (!try writeBlock(arena, out, source, body, width, indent, &params)) return false;
+            } else if (!try writeBlock(arena, out, source, body, width, indent, null)) return false;
         },
         .paren => |inner| {
             try out.writeByte('(');
