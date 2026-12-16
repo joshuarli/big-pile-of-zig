@@ -6963,6 +6963,29 @@ const Lowerer = struct {
         try self.copyIfValue(dst, value, at);
     }
 
+    fn structuralPatternCondition(self: *Lowerer, value: u32, pattern: ast.StructuralPattern, condition: u32) Error!void {
+        switch (pattern) {
+            .list => |items| try self.listPatternCondition(value, items, condition),
+            .record => |record| try self.recordPatternCondition(value, record.fields, condition),
+            .alternation => |alternation| {
+                try self.emit(.{ .op = .const_bool, .a = condition, .b = 0 });
+                var successes: std.ArrayList(u32) = .empty;
+                for (alternation.patterns) |alternative| {
+                    const alt_condition = try self.temp(.bool);
+                    try self.structuralPatternCondition(value, alternative, alt_condition);
+                    const branch_at = self.here();
+                    try self.emit(.{ .op = .branch, .a = alt_condition, .b = branch_at + 1, .c = 0 });
+                    try self.emit(.{ .op = .const_bool, .a = condition, .b = 1 });
+                    const done = self.here();
+                    try self.emit(.{ .op = .jump });
+                    try successes.append(self.arena, done);
+                    self.body.items[branch_at].c = self.here();
+                }
+                for (successes.items) |done| self.patchTarget(done, self.here());
+            },
+        }
+    }
+
     fn listPatternCondition(self: *Lowerer, value: u32, pattern: ast.ListPattern, condition: u32) Error!void {
         const length = try self.temp(.int);
         try self.emit(.{ .op = .list_len, .a = length, .b = value });
@@ -7352,10 +7375,7 @@ const Lowerer = struct {
                 break :test_type skip;
             } else if (arm.structural_pattern != null and (dst == ir.none or index + 1 < match.arms.len)) structural: {
                 const matches = try self.temp(.bool);
-                switch (arm.structural_pattern.?) {
-                    .list => |items| try self.listPatternCondition(subject, items, matches),
-                    .record => |record| try self.recordPatternCondition(subject, record.fields, matches),
-                }
+                try self.structuralPatternCondition(subject, arm.structural_pattern.?, matches);
                 const at = self.here();
                 try self.emit(.{ .op = .branch, .a = matches, .b = at + 2, .c = at + 1 });
                 const skip = self.here();
@@ -7472,7 +7492,12 @@ const Lowerer = struct {
                 break :test_patterns skip;
             } else null;
             if (self.facts.scalar_list_bindings.get(arm)) |bindings| {
-                try self.bindListPattern(subject, arm.structural_pattern.?.list, bindings);
+                const items = switch (arm.structural_pattern.?) {
+                    .list => |list_pattern| list_pattern,
+                    .alternation => |alternation| alternation.patterns[0].list,
+                    .record => unreachable,
+                };
+                try self.bindListPattern(subject, items, bindings);
             }
             if (self.facts.scalar_match_bindings.get(arm)) |ref| {
                 const bound = if (dynamic_type) |ty| narrowed: {

@@ -9818,6 +9818,16 @@ const Checker = struct {
                     try self.facts.scalar_list_bindings.put(self.arena, arm, try self.bindListPattern(items, subject, item));
                 },
                 .record => |record| try self.checkRecordMatchPattern(record, subject),
+                .alternation => |alternation| {
+                    if (!self.isList(subject)) return self.unsupportedTypeExpr(match.subject, "a list pattern on this subject");
+                    const item = self.itemOf(subject);
+                    for (alternation.patterns) |alternative| if (alternative != .list) return self.unsupportedTypeExpr(match.subject, "this structural alternation");
+                    const first = alternation.patterns[0].list;
+                    try self.facts.scalar_list_bindings.put(self.arena, arm, try self.bindListPattern(first, subject, item));
+                    for (alternation.patterns[1..]) |alternative| {
+                        if (!try self.checkListPatternAlternative(alternative.list, first, item)) return self.unsupportedTypeExpr(match.subject, "this structural alternation");
+                    }
+                },
             };
             if (match.pattern_test) if (arm.pattern) |original| {
                 const pattern = unparen(original);
@@ -10063,19 +10073,53 @@ const Checker = struct {
 
         fn add(self: *ListMatchCoverage, arm: *const ast.ScalarMatchArm) void {
             const shape = arm.structural_pattern orelse return;
-            if (shape != .list) return;
-            self.saw_list = true;
-            if (arm.guard != null) return;
-            const pattern = shape.list;
-            if (pattern.elements.len == 0) {
-                self.empty = true;
-                if (pattern.rest) self.nonempty = true;
-            } else if (pattern.rest and pattern.elements.len == 1) switch (pattern.elements[0]) {
-                .binding, .discard => self.nonempty = true,
-                .literal, .result => {},
-            };
+            self.addPattern(shape, arm.guard != null);
+        }
+
+        fn addPattern(self: *ListMatchCoverage, shape: ast.StructuralPattern, guarded: bool) void {
+            switch (shape) {
+                .record => {},
+                .alternation => |alternation| for (alternation.patterns) |alternative| self.addPattern(alternative, guarded),
+                .list => |pattern| {
+                    self.saw_list = true;
+                    if (guarded) return;
+                    if (pattern.elements.len == 0) {
+                        self.empty = true;
+                        if (pattern.rest) self.nonempty = true;
+                    } else if (pattern.rest and pattern.elements.len == 1) switch (pattern.elements[0]) {
+                        .binding, .discard => self.nonempty = true,
+                        .literal, .result => {},
+                    };
+                },
+            }
         }
     };
+
+    fn checkListPatternAlternative(self: *Checker, pattern: ast.ListPattern, reference: ast.ListPattern, item: Type) error{OutOfMemory}!bool {
+        if (pattern.elements.len != reference.elements.len) return false;
+        if ((pattern.tail != null) != (reference.tail != null)) return false;
+        if (pattern.tail) |tail| if (reference.tail) |other| {
+            if (!std.mem.eql(u8, self.source.slice(tail.name), self.source.slice(other.name))) return false;
+        };
+        for (pattern.elements, reference.elements) |element, expected| {
+            switch (element) {
+                .literal => |literal| try self.checkArgAs(literal, item),
+                .binding => |name| {
+                    if (expected != .binding or !std.mem.eql(u8, self.source.slice(name), self.source.slice(expected.binding))) return false;
+                },
+                .discard => if (expected != .discard) return false,
+                .result => |nested| {
+                    if (expected != .result) return false;
+                    if ((nested.binding == null) != (expected.result.binding == null)) return false;
+                    if (nested.binding) |name| if (expected.result.binding) |other| {
+                        if (!std.mem.eql(u8, self.source.slice(name), self.source.slice(other))) return false;
+                    };
+                    if (nested.constructor.side != expected.result.constructor.side) return false;
+                },
+            }
+        }
+        return true;
+    }
 
     fn checkConstructorArm(self: *Checker, arm: *const ast.ScalarMatchArm, payload: *Type) error{OutOfMemory}!bool {
         const side = arm.constructor.?.side;

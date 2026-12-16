@@ -59,13 +59,16 @@ fn supportedPatternArms(arms: []const ast.ScalarMatchArm) bool {
         if (arm.wildcard) continue;
         if (arm.pattern) |pattern| {
             if (!supported(pattern) or arm.error_fields != null or arm.error_literals.len != 0 or arm.alternatives.len != 0) return false;
-        } else if (arm.structural_pattern) |pattern| {
-            if (pattern != .list or pattern.list.tail != null) return false;
-            for (pattern.list.elements) |element| switch (element) {
-                .literal => |literal| if (!supported(literal)) return false,
-                .discard => {},
-                else => return false,
-            };
+        } else if (arm.structural_pattern) |pattern| switch (pattern) {
+            .list => |list| {
+                if (list.tail != null) return false;
+                for (list.elements) |element| switch (element) {
+                    .literal => |literal| if (!supported(literal)) return false,
+                    .discard => {},
+                    else => return false,
+                };
+            },
+            else => return false,
         } else return false;
     }
     return true;
@@ -244,8 +247,10 @@ fn matchPatternArms(arena: std.mem.Allocator, bindings: ?*Bindings, left: []cons
         if (a.pattern) |pattern| {
             if (!try matchNode(arena, bindings, pattern, b.pattern orelse return false)) return false;
         } else {
+            const a_shape = a.structural_pattern orelse return false;
             const other = b.structural_pattern orelse return false;
-            const list = a.structural_pattern.?.list;
+            if (a_shape != .list or other != .list) return false;
+            const list = a_shape.list;
             if (list.rest != other.list.rest or list.elements.len != other.list.elements.len) return false;
             for (list.elements, other.list.elements) |x, y| {
                 if (std.meta.activeTag(x) != std.meta.activeTag(y)) return false;

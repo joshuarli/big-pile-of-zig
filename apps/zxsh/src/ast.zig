@@ -506,6 +506,15 @@ pub const ScalarMatchArm = struct {
 pub const StructuralPattern = union(enum) {
     list: ListPattern,
     record: struct { span: Span, fields: []const ErrorFieldLiteral },
+    alternation: struct { span: Span, patterns: []const StructuralPattern },
+
+    pub fn spanValue(self: StructuralPattern) Span {
+        return switch (self) {
+            .list => |value| value.span,
+            .record => |value| value.span,
+            .alternation => |value| value.span,
+        };
+    }
 };
 
 pub const BindingField = struct {

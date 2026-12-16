@@ -2074,6 +2074,33 @@ const Parser = struct {
         }
     }
 
+    fn nextStartsStructuralPattern(self: *const Parser) bool {
+        if (self.tok.tag != .lparen) return false;
+        var probe = self.lex;
+        var next = probe.next();
+        while (next.tag == .newline) next = probe.next();
+        return next.tag == .lbracket;
+    }
+
+    fn parseStructuralPatternGroup(self: *Parser) Error!ast.StructuralPattern {
+        const open = (try self.expect(.lparen, "`(`")).span;
+        const saved_depth = self.bracket_depth;
+        self.bracket_depth += 1;
+        defer self.bracket_depth = saved_depth;
+        var patterns: std.ArrayList(ast.StructuralPattern) = .empty;
+        while (true) {
+            self.skipNewlines();
+            if (self.tok.tag != .lbracket) return self.unsupported(self.tok.span, "this match pattern");
+            try patterns.append(self.arena, .{ .list = try self.parseListPattern(.match_arm) });
+            self.skipNewlines();
+            if (self.tok.tag != .pipe) break;
+            self.advance();
+        }
+        const close = (try self.expect(.rparen, "`)`")).span;
+        if (patterns.items.len == 1) return patterns.items[0];
+        return .{ .alternation = .{ .span = open.join(close), .patterns = try patterns.toOwnedSlice(self.arena) } };
+    }
+
     fn parseScalarMatchArms(self: *Parser, start: Span, subject: *ast.Expr, context: MatchArmContext) Error!*ast.Expr {
         var arms: std.ArrayList(ast.ScalarMatchArm) = .empty;
         var saw_else = false;
@@ -2116,6 +2143,7 @@ const Parser = struct {
                 }
             }
             if (structural_pattern == null and self.tok.tag == .lbracket) structural_pattern = .{ .list = try self.parseListPattern(.match_arm) };
+            if (structural_pattern == null and self.nextStartsStructuralPattern()) structural_pattern = try self.parseStructuralPatternGroup();
             const side: ?@FieldType(ast.ResultConstructor, "side") = if (self.isIdent("Ok")) .ok else if (self.isIdent("Err")) .err else null;
             if (side == null and structural_pattern == null and !self.startsScalarMatchArm()) return self.unsupported(self.tok.span, "this match pattern");
             if (side != null) {
@@ -2137,7 +2165,22 @@ const Parser = struct {
             const structural = structural_pattern != null;
             const current_else = !structural and self.isIdent("else");
             if (structural) {
-                if (self.tok.tag == .pipe) return self.unsupported(self.tok.span, "alternative structural match patterns");
+                while (self.tok.tag == .pipe) {
+                    const pipe = self.tok.span;
+                    self.advance();
+                    const next_pattern: ast.StructuralPattern = if (self.tok.tag == .lbracket)
+                        .{ .list = try self.parseListPattern(.match_arm) }
+                    else if (self.nextStartsStructuralPattern())
+                        try self.parseStructuralPatternGroup()
+                    else
+                        return self.unsupported(pipe, "alternative structural match patterns");
+                    var patterns_list: std.ArrayList(ast.StructuralPattern) = .empty;
+                    if (structural_pattern.? == .alternation) {
+                        try patterns_list.appendSlice(self.arena, structural_pattern.?.alternation.patterns);
+                    } else try patterns_list.append(self.arena, structural_pattern.?);
+                    try patterns_list.append(self.arena, next_pattern);
+                    structural_pattern = .{ .alternation = .{ .span = patterns_list.items[0].spanValue().join(patterns_list.items[patterns_list.items.len - 1].spanValue()), .patterns = try patterns_list.toOwnedSlice(self.arena) } };
+                }
             } else if (current_else) {
                 self.advance();
                 saw_else = true;
@@ -2212,7 +2255,7 @@ const Parser = struct {
                 error_fields = (try self.parseBindingFields(&error_literals)).fields;
             }
             if (self.isIdent("as")) {
-                if (patterns.items.len == 0) return self.unsupported(self.tok.span, "this match binding");
+                if (patterns.items.len == 0 and structural_pattern == null) return self.unsupported(self.tok.span, "this match binding");
                 self.advance();
                 alias = try self.parsePatternAlias();
             }
