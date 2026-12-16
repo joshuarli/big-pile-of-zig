@@ -4770,6 +4770,8 @@ local/bpoz302/lint-redundant-newline-triple-string-fix	local:cases/bpoz302/lint-
 local/bpoz302/lint-unsorted-imports	local:cases/bpoz302/lint-unsorted-imports.xsh	["--only","lint.unsorted-imports"]	{}	xsht-lint
 local/bpoz302/lint-unsorted-imports-fix	local:cases/bpoz302/lint-unsorted-imports.xsh	["lint","--fix","--only","lint.unsorted-imports","{file}"]	{}	xsht-cli
 local/bpoz302/lint-organize-top-level-consts	local:cases/bpoz302/lint-organize-top-level-consts.xsh	["--only","lint.organize-top-level-consts"]	{}	xsht-lint
+local/bpoz302/fmt-statements	local:cases/bpoz302/fmt-statements.xsh	["fmt","{file}"]	{}	xsht-cli
+local/bpoz302/fmt-record-schema	local:cases/bpoz302/fmt-record-schema.xsh	["fmt","{file}"]	{}	xsht-cli
 local/bpoz302/lint-callable	local:cases/bpoz302/lint-callable/entry.xsh	["lint","{file}"]	{}	xsht-cli
 local/bpoz302/lint-match-assert	local:cases/bpoz302/lint-match-assert.xsh	["lint","--fix","{file}"]	{}	xsht-cli
 local/bpoz302/lint-fix-discovery	local:cases/bpoz302-fix-discovery/main.xsh	["lint","--fix","."]	{}	xsht-cli
