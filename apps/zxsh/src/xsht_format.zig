@@ -639,6 +639,23 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             if (std.mem.indexOfScalar(u8, text, '\n') != null) return false;
             try out.writeAll(text);
         },
+        .run_capture => |run| {
+            if (run.tail.len != 0 or run.captured or containsComment(source.slice(expr.span))) return false;
+            const command = run.command;
+            if (command.flush or command.grouped or command.try_operand != null or command.timeout != null or
+                command.accept != null or command.cpumax != null or command.overlays.len != 0 or command.redirects.len != 0) return false;
+            try out.writeAll(switch (run.form) {
+                .status => "run.status",
+                .text => "run.text",
+                .bytes => "run.bytes",
+                .capture_text => "run.capture --text",
+                .capture_bytes => "run.capture --bytes",
+            });
+            for (command.words) |word| {
+                try out.writeByte(' ');
+                if (!try writeCommandWord(arena, out, source, word, width, indent)) return false;
+            }
+        },
         .variant_payload => |payload| {
             if (containsComment(source.slice(expr.span))) return false;
             try out.print("{s}(", .{payload.name});

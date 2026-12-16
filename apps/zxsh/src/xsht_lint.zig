@@ -106,6 +106,8 @@ pub const Findings = struct {
         if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.preferConst(stmt);
         try self.visit(analysis.entry.stmts);
         if (!prefer_conversion) {
+            try self.importBlocks(analysis.entry.stmts);
+            try self.topLevelConstOrder(analysis.entry.stmts);
             try self.blockPipelines(analysis.entry.stmts);
             try self.testExpectRun(analysis.entry.stmts);
         }
@@ -148,6 +150,144 @@ pub const Findings = struct {
 
     fn add(self: *Findings, code: []const u8, message: []const u8, label: []const u8, at: Span, edit: ?Edit) !void {
         try self.diagnostics.append(self.arena, .{ .severity = .warn, .code = code, .message = message, .label = label, .span = at, .fix_edit = edit, .primary_marker = '-' });
+    }
+
+    const ImportItem = struct {
+        path: []const u8,
+        alias: ?[]const u8,
+    };
+
+    fn importItem(self: *Findings, stmt: *const ast.Stmt) !ImportItem {
+        const import = stmt.kind.use;
+        return .{
+            .path = try std.mem.join(self.arena, ".", import.segments),
+            .alias = if (import.explicit_alias) import.alias else null,
+        };
+    }
+
+    fn importLessThan(_: void, left: ImportItem, right: ImportItem) bool {
+        const order = std.mem.order(u8, left.path, right.path);
+        if (order != .eq) return order == .lt;
+        const left_alias = left.alias orelse "";
+        const right_alias = right.alias orelse "";
+        if (left.alias == null or right.alias == null) return left.alias == null and right.alias != null;
+        return std.mem.order(u8, left_alias, right_alias) == .lt;
+    }
+
+    fn importText(self: *Findings, item: ImportItem) ![]const u8 {
+        if (item.alias) |alias| return std.fmt.allocPrint(self.arena, "use {s} as {s}", .{ item.path, alias });
+        return std.fmt.allocPrint(self.arena, "use {s}", .{item.path});
+    }
+
+    fn importBlocks(self: *Findings, statements: []const *const ast.Stmt) !void {
+        var index: usize = 0;
+        while (index < statements.len) {
+            if (statements[index].kind != .use) {
+                index += 1;
+                continue;
+            }
+            const start = index;
+            while (index < statements.len and statements[index].kind == .use) index += 1;
+            const block = statements[start..index];
+            if (block.len < 2) continue;
+            const original = try self.arena.alloc(ImportItem, block.len);
+            const sorted = try self.arena.alloc(ImportItem, block.len);
+            for (block, 0..) |item_stmt, position| {
+                original[position] = try self.importItem(item_stmt);
+                sorted[position] = original[position];
+            }
+            var insert_at: usize = 1;
+            while (insert_at < sorted.len) : (insert_at += 1) {
+                const current = sorted[insert_at];
+                var position = insert_at;
+                while (position > 0 and importLessThan({}, current, sorted[position - 1])) : (position -= 1) {
+                    sorted[position] = sorted[position - 1];
+                }
+                sorted[position] = current;
+            }
+            var changed = false;
+            for (original, sorted) |before, after| {
+                if (!std.mem.eql(u8, before.path, after.path) or (before.alias != null) != (after.alias != null) or
+                    (before.alias != null and !std.mem.eql(u8, before.alias.?, after.alias.?))) changed = true;
+            }
+            if (!changed) continue;
+            const span = Span{ .start = block[0].span.start, .end = block[block.len - 1].span.end };
+            const raw = self.source.slice(span);
+            const commented = std.mem.indexOfScalar(u8, raw, '#') != null;
+            var replacement: std.Io.Writer.Allocating = .init(self.arena);
+            if (!commented) for (sorted, 0..) |item, position| {
+                if (position != 0) try replacement.writer.writeByte('\n');
+                try replacement.writer.writeAll(try self.importText(item));
+            };
+            const fixed = if (commented) null else if (span.end < self.source.text.len and self.source.text[span.end] == '\n')
+                replacement.written()
+            else
+                try std.fmt.allocPrint(self.arena, "{s}\n", .{replacement.written()});
+            const diagnostic = zxsh.diag.Diagnostic{
+                .severity = .warn,
+                .code = "lint.unsorted-imports",
+                .message = "import block is not sorted",
+                .label = "sort this contiguous import block by module path and alias",
+                .span = span,
+                .fix_edit = if (fixed) |text| .{ .span = span, .replacement = text } else null,
+                .note = if (commented) "comments in the import block make this a manual fix for now" else null,
+                .help = if (commented) null else try std.fmt.allocPrint(self.arena, "sort import block -> {s}", .{replacement.written()}),
+                .primary_marker = '-',
+            };
+            try self.diagnostics.append(self.arena, diagnostic);
+        }
+    }
+
+    const TopLevelPhase = enum { use, safe_const, type_decl, function, body };
+
+    fn isSafeConstExpr(expr: *const ast.Expr) bool {
+        return switch (expr.kind) {
+            .null, .boolean, .int, .uint, .float, .duration, .string, .path, .glob_literal, .bytes, .regex => true,
+            .list => |items| for (items) |item| {
+                if (!isSafeConstExpr(item)) break false;
+            } else true,
+            .record => |fields| for (fields) |field| {
+                if (!isSafeConstExpr(field.value)) break false;
+            } else true,
+            .unary => |unary| isSafeConstExpr(unary.operand),
+            .binary => |binary| isSafeConstExpr(binary.lhs) and isSafeConstExpr(binary.rhs),
+            .fstring => |parts| for (parts) |part| {
+                if (part != .text) break false;
+            } else true,
+            .fpath => |parts| for (parts) |part| {
+                if (part != .text) break false;
+            } else true,
+            else => false,
+        };
+    }
+
+    fn isSafeTopLevelConst(self: *Findings, stmt: *const ast.Stmt) bool {
+        if (stmt.kind != .let) return false;
+        const binding = stmt.kind.let;
+        if (binding.name == null or binding.fields != null) return false;
+        if (std.mem.indexOfScalar(u8, self.source.slice(stmt.span), '#') != null) return false;
+        return isSafeConstExpr(binding.value);
+    }
+
+    fn topLevelPhase(self: *Findings, stmt: *const ast.Stmt) TopLevelPhase {
+        return switch (stmt.kind) {
+            .use => .use,
+            .type_decl => .type_decl,
+            .func => |func| if (func.kind == .stream) .body else .function,
+            .let => if (self.isSafeTopLevelConst(stmt)) .safe_const else .body,
+            else => .body,
+        };
+    }
+
+    fn topLevelConstOrder(self: *Findings, statements: []const *const ast.Stmt) !void {
+        var saw_function = false;
+        for (statements) |item_stmt| {
+            const phase = self.topLevelPhase(item_stmt);
+            if (phase == .safe_const and saw_function) {
+                try self.add("lint.organize-top-level-consts", "top-level constant should be grouped after imports", "move this safe immutable binding before top-level functions", item_stmt.span, null);
+            }
+            if (phase == .function) saw_function = true;
+        }
     }
 
     fn nameInScope(self: *const Findings, name: []const u8) bool {
