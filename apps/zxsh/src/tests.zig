@@ -14791,6 +14791,92 @@ test "lint checks unused exports across the discovered workspace" {
     try testing.expect(std.mem.indexOf(u8, result.stderr, "note[lint.unused-export]: export `test_only` is used only by tests") != null);
 }
 
+test "lint migrates membership and assertion helpers into formatted checked source" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{
+        .sub_path = "migration.xsh",
+        .data =
+        \\proc probe(configured: Str, result: Result[Str], expected: Str) {
+        \\  test.eq(configured.contains("menucmd"), false)?
+        \\  test.ok(configured.contains("termcmd"))?
+        \\  match result {
+        \\    Ok(_) => test.fail("unexpected success")?
+        \\    Err(problem) => test.contains(
+        \\      problem.message,
+        \\      f"repeats {expected}",
+        \\    )?
+        \\  }
+        \\  match result {
+        \\    Ok(_) => assert true
+        \\    Err(problem) => assert problem.message.contains("repeats")
+        \\  }
+        \\}
+        \\
+        \\proc streams(mapping: Map[Int], keys: List[Str], names: Set[Str]) {
+        \\  assert ! set.has(names, "missing")
+        \\  let present = keys |> where mapping.has(.)
+        \\  let absent = keys |> where ! mapping.has(.) and ! mapping.has("other")
+        \\  let _ = present
+        \\  let _ = absent
+        \\}
+        \\
+        ,
+    });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const path = try tmp.dir.realPathFileAlloc(testing.io, "migration.xsh", arena);
+    const fixed = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "--fix", "--only", "lint.prefer-in,lint.core-assert", path },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, fixed.term);
+    const formatted = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "fmt", path },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, formatted.term);
+    const checked = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "check", path },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, checked.term);
+    const migrated = try tmp.dir.readFileAlloc(testing.io, "migration.xsh", arena, .limited(zxsh.max_source_bytes));
+    try testing.expect(std.mem.indexOf(u8, migrated, "assert \"menucmd\" in configured == false") != null);
+    try testing.expect(std.mem.indexOf(u8, migrated, "assert \"termcmd\" in configured") != null);
+    try testing.expect(std.mem.indexOf(u8, migrated, "assert \"missing\" not in names") != null);
+    try testing.expect(std.mem.indexOf(u8, migrated, "(.) in mapping") != null);
+    try testing.expect(std.mem.indexOf(u8, migrated, "(.) not in mapping") != null);
+}
+
+test "trace runs proc calls and keeps script output on stdout" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{
+        .sub_path = "trace.xsh",
+        .data =
+        \\proc emit() [io] {
+        \\  print 1
+        \\}
+        \\emit()
+        \\
+        ,
+    });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "trace", "trace.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    try testing.expectEqualStrings("1\n", result.stdout);
+    try testing.expect(std.mem.indexOf(u8, result.stderr, "trace summary") != null);
+}
+
 test "Linux path write to a full device preserves errno" {
     if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
     std.Io.Dir.cwd().access(testing.io, "/dev/full", .{}) catch return error.SkipZigTest;

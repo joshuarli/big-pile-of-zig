@@ -1564,22 +1564,26 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
                 if (tool == .lint) {
                     var has_error = false;
                     for (r.diagnostics) |finding| {
-                        if (finding.severity == .err and lintCheckCode(finding.code) == null) {
+                        if (finding.severity == .err and lintCheckCode(finding.code) == null and !lintHidesCheckDiagnostic(finding.code)) {
                             has_error = true;
                             break;
                         }
                     }
                     if (!has_error) {
                         status = @max(status, 1);
-                        const lint_diagnostics = try arena.alloc(zxsh.diag.Diagnostic, r.diagnostics.len);
-                        for (r.diagnostics, 0..) |finding, diagnostic_index| {
-                            lint_diagnostics[diagnostic_index] = finding;
+                        var lint_diagnostics_list: std.ArrayList(zxsh.diag.Diagnostic) = .empty;
+                        for (r.diagnostics) |finding| {
                             if (lintCheckCode(finding.code)) |mapped| {
-                                lint_diagnostics[diagnostic_index].code = mapped;
-                                lint_diagnostics[diagnostic_index].severity = .warn;
-                                lint_diagnostics[diagnostic_index].primary_marker = '^';
+                                var mapped_finding = finding;
+                                mapped_finding.code = mapped;
+                                mapped_finding.severity = .warn;
+                                mapped_finding.primary_marker = '^';
+                                try lint_diagnostics_list.append(arena, mapped_finding);
+                            } else if (!lintHidesCheckDiagnostic(finding.code)) {
+                                try lint_diagnostics_list.append(arena, finding);
                             }
                         }
+                        const lint_diagnostics = lint_diagnostics_list.items;
                         if (r.analysis) |*rejected_analysis| {
                             const lint_started = std.Io.Clock.Timestamp.now(io, .awake);
                             const infer_returns = (discovery.inferPureReturns(path) catch |failure| switch (failure) {
@@ -1823,6 +1827,10 @@ fn lintCheckCode(code: []const u8) ?[]const u8 {
     return null;
 }
 
+fn lintHidesCheckDiagnostic(code: []const u8) bool {
+    return std.mem.eql(u8, code, "check.removed-membership") or std.mem.eql(u8, code, "check.redundant-parens");
+}
+
 fn parseOnly(diagnostics: []const zxsh.diag.Diagnostic) bool {
     for (diagnostics) |d| {
         if (!std.mem.startsWith(u8, d.code, "parse.") and !std.mem.startsWith(u8, d.code, "source.")) return false;
@@ -1981,7 +1989,8 @@ fn trace(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env: *con
     switch (prepared) {
         .program => |program| {
             for (program.ir.code) |instruction| switch (instruction.op) {
-                .call, .closed_call, .proc_call, .pure_call, .cli_call => return refuse(io, env, err, "trace events for function calls are not supported by zxsh yet"),
+                .call, .closed_call, .proc_call, .pure_call => {},
+                .cli_call => return refuse(io, env, err, "trace events for function calls are not supported by zxsh yet"),
                 .module_load, .module_call, .host_call, .json_lines, .json_get, .json_encode, .json_decode, .json_edit => return refuse(io, env, err, "trace events for module calls are not supported by zxsh yet"),
                 .stream_open, .spawn => return refuse(io, env, err, "trace events for stream producers and spawned processes are not supported by zxsh yet"),
                 .par_map => return refuse(io, env, err, "trace events for parallel jobs are not supported by zxsh yet"),

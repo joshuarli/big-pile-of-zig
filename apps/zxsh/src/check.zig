@@ -904,6 +904,8 @@ pub const Reveal = struct {
 
 pub const CallableAlias = struct { owner: ?u32, target: u32, shadowed: bool = false };
 
+pub const MembershipMigration = enum { method, test_contains, test_not_contains, set_has };
+
 pub const Facts = struct {
     dead_code: []const Span = &.{},
     callable_aliases: std.ArrayListUnmanaged(CallableAlias) = .empty,
@@ -996,6 +998,7 @@ pub const Facts = struct {
     fs_result_subjects: std.AutoHashMapUnmanaged(u32, void) = .empty,
     test_temps: std.AutoHashMapUnmanaged(u32, TestTemp) = .empty,
     test_assertion_args: std.AutoHashMapUnmanaged(u32, [3]?*const ast.Expr) = .empty,
+    membership_migrations: std.AutoHashMapUnmanaged(u32, MembershipMigration) = .empty,
     for_map_entries: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     env_map_entries: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     for_ranges: std.AutoHashMapUnmanaged(*const ast.Stmt, ForRange) = .empty,
@@ -18038,6 +18041,7 @@ const Checker = struct {
             }
         }
         if (m.named.len == 0 and self.removedMembershipMethod(receiver, m.name)) {
+            try self.facts.membership_migrations.put(self.arena, e.id, .method);
             const message = "standard membership method was removed; use `in` or `not in`";
             const fix: ?diag.SourceEdit = if (self.ctx.statement_root == e.id and m.args.len == 1 and
                 (m.receiver.kind == .name or m.receiver.kind == .field) and
@@ -19748,6 +19752,11 @@ const Checker = struct {
         }
         const removed_test_membership = std.mem.eql(u8, module, "test") and (std.mem.eql(u8, m.name, "contains") or std.mem.eql(u8, m.name, "not_contains"));
         if (removed_test_membership or (std.mem.eql(u8, module, "set") and std.mem.eql(u8, m.name, "has"))) {
+            const migration: MembershipMigration = if (removed_test_membership)
+                if (std.mem.eql(u8, m.name, "contains")) .test_contains else .test_not_contains
+            else
+                .set_has;
+            try self.facts.membership_migrations.put(self.arena, e.id, migration);
             const message = "standard membership API was removed; use `in` or `not in`";
             try self.err("check.removed-membership", message, e.span, message);
             for (m.args) |arg| _ = try self.checkExpr(arg);
@@ -21066,7 +21075,7 @@ const Checker = struct {
                 return self.checkPropagationType(ty, e.span);
             }
             if (method.receiver.kind == .name and std.mem.eql(u8, method.receiver.kind.name, "test") and self.lookup("test") == null and
-                (std.mem.eql(u8, method.name, "eq") or std.mem.eql(u8, method.name, "ne") or std.mem.eql(u8, method.name, "ok") or std.mem.eql(u8, method.name, "fail")))
+                (std.mem.eql(u8, method.name, "eq") or std.mem.eql(u8, method.name, "ne") or std.mem.eql(u8, method.name, "ok") or std.mem.eql(u8, method.name, "fail") or std.mem.eql(u8, method.name, "contains") or std.mem.eql(u8, method.name, "not_contains")))
             {
                 const ty = try self.checkExpr(inner);
                 if (ty == .poison) return .poison;
@@ -29025,6 +29034,12 @@ const Checker = struct {
         if (e.grouped_stage_input and isStructuredPipeline(unparen(inner))) return;
         if (position == .none and self.ctx.statement_root == e.id and (unparen(inner).kind == .name or inner.kind == .if_expr or inner.kind == .if_let_expr)) return;
         if (self.grouped_command_target == e.id) return;
+        if (inner.kind == .name and inner.span.end > inner.span.start and inner.span.end - inner.span.start == 1 and self.source.text[inner.span.start] == '.') {
+            switch (position) {
+                .lhs => |op| if (op == .in or op == .not_in) return,
+                else => {},
+            }
+        }
         if (parensRequired(inner, position)) return;
         if ((inner.kind == .take_stream or inner.kind == .shape_pipeline) and position == .postfix and self.followsOperator(e.span.start)) return;
         if (inner.kind == .@"try") {
@@ -29044,7 +29059,7 @@ const Checker = struct {
 };
 
 fn isTestAssertionName(name: []const u8) bool {
-    for ([_][]const u8{ "error_kind", "fail", "eq", "ne", "ok" }) |candidate| if (std.mem.eql(u8, name, candidate)) return true;
+    for ([_][]const u8{ "error_kind", "fail", "eq", "ne", "ok", "contains", "not_contains" }) |candidate| if (std.mem.eql(u8, name, candidate)) return true;
     return false;
 }
 

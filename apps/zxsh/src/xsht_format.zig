@@ -138,6 +138,25 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             }
             if (!try writeIfStatement(arena, out, source, statement, width, indent)) return false;
         },
+        .result_match => |m| {
+            if (m.error_pattern != null or containsComment(source.slice(statement.span))) return false;
+            try out.writeAll("match ");
+            if (!try writeExpr(arena, out, source, m.value, width, indent)) return false;
+            try out.writeAll(" {\n");
+            const arm_indent = indent + 2;
+            try out.splatByteAll(' ', arm_indent);
+            try out.print("Ok({s}) => ", .{m.success_name});
+            if (!try writeStmt(arena, out, source, m.success, width, arm_indent)) return false;
+            try out.writeByte('\n');
+            try out.splatByteAll(' ', arm_indent);
+            if (m.error_binding) |binding| {
+                try out.print("Err({s}) => ", .{binding.name});
+            } else try out.writeAll("Err(_) => ");
+            if (!try writeStmt(arena, out, source, m.failure, width, arm_indent)) return false;
+            try out.writeByte('\n');
+            try out.splatByteAll(' ', indent);
+            try out.writeByte('}');
+        },
         .assert => |assertion| {
             try out.writeAll("assert ");
             if (!try writeExpr(arena, out, source, assertion.cond, width, indent)) return false;
@@ -665,7 +684,7 @@ fn writeBlockMode(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.So
         const gap = source.text[cursor..stmt.span.start];
         if (!try writeGapTrivia(out, gap, inner_indent, index == 0, true)) return false;
         const gap_blank = std.mem.indexOfScalar(u8, std.mem.trim(u8, gap, " \t\r"), '\n') != null;
-        if (index > 0 and block.stmts[index - 1].kind == .expr and block.stmts[index - 1].kind.expr.kind == .scalar_match and !gap_blank) try out.writeByte('\n');
+        if (index > 0 and (block.stmts[index - 1].kind == .result_match or (block.stmts[index - 1].kind == .expr and block.stmts[index - 1].kind.expr.kind == .scalar_match)) and !gap_blank) try out.writeByte('\n');
         if (previous_multiline_if and !gap_blank) try out.writeByte('\n');
         try out.splatByteAll(' ', inner_indent);
         var statement_output: std.Io.Writer.Allocating = .init(arena);
@@ -1080,7 +1099,9 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             try out.writeByte(' ');
             const body = pipeline.body;
             const explicit = pipeline.binding_span.start >= body.span.start and pipeline.binding_span.end <= body.span.end;
-            if (!explicit and body.parameters.len == 0 and body.stmts.len == 1 and body.stmts[0].kind == .expr) {
+            if (!explicit and body.parameters.len == 0 and body.stmts.len == 1 and body.stmts[0].kind == .expr and
+                !(std.mem.startsWith(u8, source.slice(body.span), "{") and containsImplicitMembership(body.stmts[0].kind.expr)))
+            {
                 if (!try writeExpr(arena, out, source, body.stmts[0].kind.expr, width, indent)) return false;
             } else if (explicit) {
                 const params = [_]ast.Param{.{ .name = pipeline.binding, .span = pipeline.binding_span, .ty = null }};
@@ -2056,6 +2077,24 @@ fn writeChainSegment(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh
     try out.splatByteAll(' ', indent);
     try out.writeByte(')');
     return true;
+}
+
+fn containsImplicitMembership(expr: *const ast.Expr) bool {
+    return switch (expr.kind) {
+        .binary => |b| (b.op == .in or b.op == .not_in) and (containsImplicitItem(b.lhs) or containsImplicitItem(b.rhs)) or containsImplicitMembership(b.lhs) or containsImplicitMembership(b.rhs),
+        .unary => |u| containsImplicitMembership(u.operand),
+        .paren => |inner| containsImplicitMembership(inner),
+        else => false,
+    };
+}
+
+fn containsImplicitItem(expr: *const ast.Expr) bool {
+    return switch (expr.kind) {
+        .name => |name| std.mem.eql(u8, name, "\x00stage-item") or (name.len == 1 and name[0] == '.'),
+        .paren => |inner| containsImplicitItem(inner),
+        .unary => |u| containsImplicitItem(u.operand),
+        else => false,
+    };
 }
 
 fn isImplicitItem(source: zxsh.Source, expr: *const ast.Expr) bool {

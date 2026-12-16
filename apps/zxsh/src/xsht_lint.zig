@@ -58,6 +58,12 @@ pub const Findings = struct {
     record_type_names: std.StringHashMapUnmanaged(void) = .empty,
     user_type_names: std.StringHashMapUnmanaged(void) = .empty,
     has_signal_hook: bool = false,
+    statement_calls: std.AutoHashMapUnmanaged(u32, Span) = .empty,
+    whole_statement_calls: std.AutoHashMapUnmanaged(u32, Span) = .empty,
+    negated_calls: std.AutoHashMapUnmanaged(u32, Span) = .empty,
+    stream_fixes: std.AutoHashMapUnmanaged(u32, StreamFix) = .empty,
+
+    const StreamFix = struct { span: Span, replacement: []const u8 };
 
     pub fn collect(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool) ![]zxsh.diag.Diagnostic {
         return collectWithOptions(arena, source, analysis, infer_returns, false, .{});
@@ -784,13 +790,18 @@ pub const Findings = struct {
                         try self.propagatedConversion(value, inner);
                     } else {
                         if (!self.suppress_expression_rules) {
-                            if (self.in_match_arm) try self.coreAssert(value, unparenLocal(inner));
                             try self.redundantRequireTry(value, inner);
                             try self.scalarDisplayParse(value, inner);
                             try self.jsonEncodeDecodeRoundtrip(inner);
                         }
                         capture_saved = self.in_capture;
                         self.in_capture = true;
+                    }
+                },
+                .unary => |unary| if (!self.prefer_conversion) {
+                    if (unary.op == .not) {
+                        const inner = unary.operand;
+                        if (inner.kind == .method or inner.kind == .call) try self.negated_calls.put(self.arena, inner.id, value.span);
                     }
                 },
                 .retry_delays, .recovery => {
@@ -808,6 +819,8 @@ pub const Findings = struct {
                         try self.preferSlice(value);
                         try self.durationArithmetic(value, method);
                         try self.preferStringConcat(value, method);
+                        try self.preferIn(value, method);
+                        try self.assertionHelperForMethod(value, method);
                     }
                     if (std.mem.eql(u8, method.name, "is_empty") and method.receiver.kind == .name) {
                         const tested = method.receiver.kind.name;
@@ -857,6 +870,7 @@ pub const Findings = struct {
                 },
                 .pipeline => |p| if (!self.prefer_conversion) {
                     try self.stageCallable(value, p);
+                    try self.prepareStreamPredicate(value, p);
                     if (self.keyed.item_shorthand) try self.itemShorthand(p.body, p.binding, p.binding_span, p.stage_span.start);
                 },
                 .count_pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.key.body, p.key.binding, p.key.binding_span, p.stage.start),
@@ -887,6 +901,12 @@ pub const Findings = struct {
                     }
                 },
                 .result_match_values => |m| {
+                    if (!self.prefer_conversion) {
+                        for (m.arms) |arm| {
+                            try self.markStatementCall(arm.value, true);
+                            try self.coreAssertStatement(arm.value);
+                        }
+                    }
                     regex_saved = self.regex_recovery_context;
                     self.regex_recovery_context = true;
                     if (m.arms.len == 2 and m.arms[0].pattern != m.arms[1].pattern and m.arms[1].binding == null) {
@@ -898,6 +918,12 @@ pub const Findings = struct {
                     }
                 },
                 .scalar_match => |m| if (!m.pattern_condition and !m.pattern_test) arm: {
+                    if (!self.prefer_conversion) {
+                        for (m.arms) |arm| {
+                            try self.markStatementCall(arm.value, true);
+                            try self.coreAssertStatement(arm.value);
+                        }
+                    }
                     regex_saved = self.regex_recovery_context;
                     self.regex_recovery_context = true;
                     arm_saved = self.in_match_arm;
@@ -915,6 +941,7 @@ pub const Findings = struct {
             }
         } else if (T == *ast.Stmt or T == *const ast.Stmt) {
             if (value.kind == .let) if (value.kind.let.name) |name| try self.initializing.append(self.arena, name);
+            if (!self.prefer_conversion and value.kind == .expr) try self.markStatementCall(value.kind.expr, value.spelling != .postfix_guard);
             try self.statement(value);
             if (value.kind == .func and !self.prefer_conversion) {
                 self.function = self.analysis.facts.func_index.get(value.kind.func);
@@ -2187,85 +2214,532 @@ pub const Findings = struct {
         return walker.walk(self, expr.kind);
     }
 
-    fn coreAssert(self: *Findings, whole: *const ast.Expr, inner: *const ast.Expr) !void {
-        if (inner.kind != .method) return;
-        const method = inner.kind.method;
-        const receiver = unparenLocal(method.receiver);
-        if (receiver.kind != .name or !std.mem.eql(u8, receiver.kind.name, "test")) return;
-        const bare = whole == inner;
-        if (bare) {
-            const desc = self.analysis.facts.table.desc(self.analysis.facts.types[inner.id]);
-            if (desc != .result) return;
+    const StreamMigration = struct { call_expr: *const ast.Expr, container: *const ast.Expr, item: *const ast.Expr };
+
+    fn markStatementCall(self: *Findings, expression: *const ast.Expr, whole: bool) !void {
+        const inner = switch (expression.kind) {
+            .@"try" => |value| value,
+            .unary => |unary| if (unary.op == .not) unary.operand else expression,
+            else => expression,
+        };
+        if (inner.kind != .method and inner.kind != .call) return;
+        try self.statement_calls.put(self.arena, inner.id, expression.span);
+        if (whole) try self.whole_statement_calls.put(self.arena, inner.id, expression.span);
+    }
+
+    fn migrationArgumentsOptional(self: *Findings, args: []const *const ast.Expr, named: []const ast.NamedArg, params: []const []const u8, out: []?*const ast.Expr) bool {
+        _ = self;
+        for (out) |*slot| slot.* = null;
+        var pi: usize = 0;
+        var ni: usize = 0;
+        var position: usize = 0;
+        while (pi < args.len or ni < named.len) : (position += 1) {
+            const use_named = ni < named.len and (pi == args.len or named[ni].span.start < args[pi].span.start);
+            if (!use_named) {
+                if (position >= out.len or out[position] != null) return false;
+                out[position] = args[pi];
+                pi += 1;
+            } else {
+                const argument = named[ni];
+                ni += 1;
+                const target = for (params, 0..) |param, index| {
+                    if (std.mem.eql(u8, argument.name, param)) break index;
+                } else return false;
+                if (target >= out.len or out[target] != null) return false;
+                out[target] = argument.value;
+            }
         }
-        var message: ?*const ast.Expr = null;
-        var left: ?*const ast.Expr = null;
-        var right: ?*const ast.Expr = null;
-        var ok_value: ?*const ast.Expr = null;
-        var cond: []const u8 = undefined;
-        var comparable = true;
-        if (std.mem.eql(u8, method.name, "eq") or std.mem.eql(u8, method.name, "ne")) {
-            if (method.args.len > 3) return;
-            if (method.args.len >= 1) left = method.args[0];
-            if (method.args.len >= 2) right = method.args[1];
-            if (method.args.len == 3) message = method.args[2];
-            for (method.named) |arg| {
-                if (std.mem.eql(u8, arg.name, "left")) {
-                    if (left != null) return;
-                    left = arg.value;
-                } else if (std.mem.eql(u8, arg.name, "right")) {
-                    if (right != null) return;
-                    right = arg.value;
-                } else if (std.mem.eql(u8, arg.name, "message")) {
-                    if (message != null) return;
-                    message = arg.value;
-                } else return;
-            }
-            const l = left orelse return;
-            const r = right orelse return;
-            const left_ty = self.analysis.facts.types[l.id];
-            const right_ty = self.analysis.facts.types[r.id];
-            if (left_ty == .poison or right_ty == .poison) return;
-            comparable = left_ty == right_ty and left_ty.isScalar();
-            const op: []const u8 = if (std.mem.eql(u8, method.name, "eq")) "==" else "!=";
-            cond = try std.fmt.allocPrint(self.arena, "{s} {s} {s}", .{ self.source.slice(l.span), op, self.source.slice(r.span) });
-        } else if (std.mem.eql(u8, method.name, "ok")) {
-            if (method.args.len > 2) return;
-            if (method.args.len >= 1) ok_value = method.args[0];
-            if (method.args.len == 2) message = method.args[1];
-            for (method.named) |arg| {
-                if (std.mem.eql(u8, arg.name, "message")) {
-                    if (message != null) return;
-                    message = arg.value;
-                } else return;
-            }
-            const value = ok_value orelse return;
-            comparable = self.analysis.facts.types[value.id] == .bool;
-            cond = self.source.slice(value.span);
-        } else return;
-        var replacement: []const u8 = undefined;
-        if (message) |msg| {
-            replacement = try std.fmt.allocPrint(self.arena, "assert {s}, {s}", .{ cond, self.source.slice(msg.span) });
-        } else {
-            replacement = try std.fmt.allocPrint(self.arena, "assert {s}", .{cond});
+        return true;
+    }
+
+    fn migrationArguments(self: *Findings, args: []const *const ast.Expr, named: []const ast.NamedArg, params: []const []const u8, out: []?*const ast.Expr) bool {
+        if (!self.migrationArgumentsOptional(args, named, params, out)) return false;
+        for (out) |slot| if (slot == null) return false;
+        return true;
+    }
+
+    fn migrationLiteral(_: *Findings, expr: *const ast.Expr) bool {
+        return switch (expr.kind) {
+            .null, .boolean, .int, .uint, .float, .duration, .string, .bytes, .path => true,
+            else => false,
+        };
+    }
+
+    fn migrationInert(self: *Findings, expr: *const ast.Expr) bool {
+        return self.migrationLiteral(expr) or expr.kind == .name;
+    }
+
+    fn migrationReorderSafe(self: *Findings, left: *const ast.Expr, right: *const ast.Expr) bool {
+        return self.migrationLiteral(left) or self.migrationLiteral(right) or (self.migrationInert(left) and self.migrationInert(right));
+    }
+
+    fn membershipTypesSupported(self: *Findings, container: *const ast.Expr, item: *const ast.Expr) bool {
+        const facts = &self.analysis.facts;
+        const container_ty = facts.types[container.id];
+        const item_ty = facts.types[item.id];
+        if (item_ty == .any or item_ty == .poison or facts.table.isOpen(item_ty)) return false;
+        if (container_ty == .poison or facts.table.isOpen(container_ty)) return false;
+        if (container_ty == .str) return item_ty == .str;
+        if (container_ty == .bytes) return item_ty == .bytes;
+        return switch (facts.table.desc(container_ty)) {
+            .list, .nonempty => |element| facts.table.assignable(item_ty, element),
+            .map => |map| facts.table.assignable(item_ty, map.key),
+            .set => |element| facts.table.assignable(item_ty, element),
+            .record => item_ty == .str,
+            else => false,
+        };
+    }
+
+    fn isImplicitItem(self: *Findings, expr: *const ast.Expr) bool {
+        return expr.kind == .name and expr.span.end - expr.span.start == 1 and
+            expr.span.start < self.source.text.len and self.source.text[expr.span.start] == '.';
+    }
+
+    fn expressionText(self: *Findings, expr: *const ast.Expr) []const u8 {
+        return self.source.slice(expr.span);
+    }
+
+    fn operandText(self: *Findings, expr: *const ast.Expr, op: ast.BinaryOp, is_rhs: bool) ![]const u8 {
+        if (self.isImplicitItem(expr)) return "(.)";
+        const raw = self.source.slice(expr.span);
+        if (expr.kind != .binary) return raw;
+        const inner = expr.kind.binary;
+        const needs = switch (op) {
+            .eq, .ne => inner.op.level() < op.level() or inner.op == .eq or inner.op == .ne,
+            .in, .not_in => inner.op.level() < op.level(),
+            else => false,
+        };
+        _ = is_rhs;
+        if (!needs) return raw;
+        return std.fmt.allocPrint(self.arena, "({s})", .{raw});
+    }
+
+    fn membershipReplacementText(self: *Findings, container: *const ast.Expr, item: *const ast.Expr, negated: bool) ![]const u8 {
+        const container_text = try self.operandText(container, .in, true);
+        const item_text = try self.operandText(item, .in, false);
+        return std.fmt.allocPrint(self.arena, "{s} {s} {s}", .{ item_text, if (negated) "not in" else "in", container_text });
+    }
+
+    fn membershipParameter(self: *Findings, method: anytype) []const u8 {
+        if (std.mem.eql(u8, method.name, "has")) {
+            const receiver_ty = self.analysis.facts.types[method.receiver.id];
+            return if (self.analysis.facts.table.desc(receiver_ty) == .map) "key" else "field";
         }
-        if (self.in_match_arm) replacement = try std.fmt.allocPrint(self.arena, "{{ {s} }}", .{replacement});
-        if (message) |msg| {
-            if (!comparable) return;
-            const eager = self.containsCall(msg);
-            const edit: ?Edit = if (eager or fmt.containsComment(self.source.slice(whole.span))) null else .{ .span = whole.span, .replacement = replacement };
-            try self.add("lint.core-assert", "use a core assertion for statement assertion context", "assert condition, message", inner.span, edit);
-            const diagnostic = &self.diagnostics.items[self.diagnostics.items.len - 1];
-            diagnostic.primary_marker = '^';
-            if (eager) {
-                diagnostic.note = "the existing message runs eagerly; retain this call or bind operands and then the message in their original order before asserting";
-            } else if (edit != null) {
-                diagnostic.help = try std.fmt.allocPrint(self.arena, "use failure-only assertion context -> {s}", .{replacement});
+        const receiver_ty = self.analysis.facts.types[method.receiver.id];
+        const descriptor = self.analysis.facts.table.desc(receiver_ty);
+        return if (descriptor == .list or descriptor == .nonempty) "item" else "needle";
+    }
+
+    fn preferIn(self: *Findings, expr: *const ast.Expr, method: anytype) !void {
+        const migration = self.analysis.facts.membership_migrations.get(expr.id) orelse return;
+        var container: *const ast.Expr = undefined;
+        var item: *const ast.Expr = undefined;
+        switch (migration) {
+            .test_contains, .test_not_contains => return,
+            .set_has => {
+                var arguments: [2]?*const ast.Expr = .{ null, null };
+                if (!self.migrationArguments(method.args, method.named, &.{ "set", "item" }, arguments[0..2])) return;
+                container = arguments[0].?;
+                item = arguments[1].?;
+            },
+            .method => {
+                if (method.receiver.kind == .@"try" and method.receiver.propagation_span != null) {
+                    try self.add("lint.prefer-in", "use canonical membership after explicitly handling the Optional or Result", "retain null-safe consumption and operand evaluation order", expr.span, null);
+                    return;
+                }
+                var arguments: [1]?*const ast.Expr = .{null};
+                if (!self.migrationArguments(method.args, method.named, &.{self.membershipParameter(method)}, arguments[0..1])) return;
+                container = method.receiver;
+                item = arguments[0].?;
+            },
+        }
+        const negated_span = self.negated_calls.get(expr.id);
+        var edit: ?Edit = null;
+        var help: ?[]const u8 = null;
+        if (self.stream_fixes.get(expr.id)) |fix| {
+            edit = .{ .span = fix.span, .replacement = fix.replacement };
+            help = try std.fmt.allocPrint(self.arena, "preserve the stream predicate callback -> {s}", .{fix.replacement});
+        } else if (self.membershipTypesSupported(container, item)) {
+            if (self.migrationReorderSafe(container, item)) {
+                const replacement = try self.membershipReplacementText(container, item, negated_span != null);
+                edit = .{ .span = negated_span orelse expr.span, .replacement = replacement };
+                help = try std.fmt.allocPrint(self.arena, "rewrite membership -> {s}", .{replacement});
+            } else if (self.whole_statement_calls.get(expr.id)) |statement_span| {
+                const container_name = try self.migrationTemporaryName("container", expr.span.start);
+                const item_name = try self.migrationTemporaryName("item", expr.span.start);
+                const container_text = try self.operandText(container, .in, true);
+                const item_text = try self.operandText(item, .in, false);
+                const replacement = try std.fmt.allocPrint(self.arena, "{{ let {s} = ({s}); let {s} = ({s}); {s} {s} {s} }}", .{
+                    container_name,
+                    container_text,
+                    item_name,
+                    item_text,
+                    item_name,
+                    if (negated_span != null) "not in" else "in",
+                    container_name,
+                });
+                edit = .{ .span = statement_span, .replacement = replacement };
+                help = try std.fmt.allocPrint(self.arena, "preserve operand order with local bindings -> {s}", .{replacement});
             }
+        }
+        try self.add("lint.prefer-in", "use canonical membership syntax", "use `in` or `not in`; bind operands in their original order if necessary", expr.span, edit);
+        if (help) |text| self.diagnostics.items[self.diagnostics.items.len - 1].help = text;
+    }
+
+    fn migrationTemporaryName(self: *Findings, role: []const u8, start: u32) ![]const u8 {
+        var suffix: u32 = start;
+        while (true) : (suffix += 1) {
+            const name = try std.fmt.allocPrint(self.arena, "membership_{s}_{d}", .{ role, suffix });
+            if (std.mem.indexOf(u8, self.source.text, name) == null) return name;
+        }
+    }
+
+    fn streamMigrationCall(self: *Findings, expr: *const ast.Expr) ?StreamMigration {
+        if (expr.kind != .method) return null;
+        const method = expr.kind.method;
+        const migration = self.analysis.facts.membership_migrations.get(expr.id) orelse return null;
+        var arguments: [2]?*const ast.Expr = .{ null, null };
+        var container: *const ast.Expr = undefined;
+        var item: *const ast.Expr = undefined;
+        switch (migration) {
+            .method => {
+                if (!self.migrationArguments(method.args, method.named, &.{self.membershipParameter(method)}, arguments[0..1])) return null;
+                container = method.receiver;
+                item = arguments[0].?;
+            },
+            .set_has => {
+                if (!self.migrationArguments(method.args, method.named, &.{ "set", "item" }, arguments[0..2])) return null;
+                container = arguments[0].?;
+                item = arguments[1].?;
+            },
+            .test_contains, .test_not_contains => return null,
+        }
+        if (!self.membershipTypesSupported(container, item)) return null;
+        return .{ .call_expr = expr, .container = container, .item = item };
+    }
+
+    fn collectStreamMigrationEdits(self: *Findings, expr: *const ast.Expr, edits: *std.ArrayList(Edit), keys: *std.ArrayList(u32)) error{OutOfMemory}!void {
+        if (expr.kind == .unary and expr.kind.unary.op == .not) {
+            if (self.streamMigrationCall(expr.kind.unary.operand)) |migration| {
+                const replacement = try self.membershipReplacementText(migration.container, migration.item, true);
+                try edits.append(self.arena, .{ .span = expr.span, .replacement = replacement });
+                try keys.append(self.arena, migration.call_expr.id);
+                return;
+            }
+        }
+        if (self.streamMigrationCall(expr)) |migration| {
+            const replacement = try self.membershipReplacementText(migration.container, migration.item, false);
+            try edits.append(self.arena, .{ .span = expr.span, .replacement = replacement });
+            try keys.append(self.arena, migration.call_expr.id);
             return;
         }
-        const edit: ?Edit = if (comparable and !fmt.containsComment(self.source.slice(whole.span))) .{ .span = whole.span, .replacement = replacement } else null;
-        try self.add("lint.core-assert", "use an `assert` statement", "preserve custom messages, consumed Results, and argument evaluation order", inner.span, edit);
-        if (edit != null) self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "rewrite assertion -> {s}", .{replacement});
+        const Walker = struct {
+            fn walk(findings: *Findings, value: anytype, out: *std.ArrayList(Edit), out_keys: *std.ArrayList(u32)) error{OutOfMemory}!void {
+                const T = @TypeOf(value);
+                switch (@typeInfo(T)) {
+                    .pointer => |pointer| switch (pointer.size) {
+                        .one => {
+                            if (T == *ast.Expr or T == *const ast.Expr) {
+                                try findings.collectStreamMigrationEdits(value, out, out_keys);
+                            } else try walk(findings, value.*, out, out_keys);
+                        },
+                        .slice => if (pointer.child != u8) {
+                            for (value) |child| try walk(findings, child, out, out_keys);
+                        },
+                        else => {},
+                    },
+                    .optional => if (value) |child| try walk(findings, child, out, out_keys),
+                    .@"struct" => |structure| inline for (structure.field_names) |field| try walk(findings, @field(value, field), out, out_keys),
+                    .@"union" => |info| if (info.tag_type != null) switch (value) {
+                        inline else => |child| try walk(findings, child, out, out_keys),
+                    },
+                    else => {},
+                }
+            }
+        };
+        try Walker.walk(self, expr.kind, edits, keys);
+    }
+
+    fn prepareStreamPredicate(self: *Findings, expr: *const ast.Expr, pipeline: anytype) !void {
+        _ = expr;
+        if (pipeline.stage != .where or pipeline.named_callback != null) return;
+        if (pipeline.body.parameters.len != 0 or pipeline.body.stmts.len != 1) return;
+        const predicate_stmt = pipeline.body.stmts[0];
+        if (predicate_stmt.kind != .expr) return;
+        const explicit = pipeline.binding_span.start >= pipeline.body.span.start and pipeline.binding_span.end <= pipeline.body.span.end;
+        if (explicit) return;
+        const predicate = predicate_stmt.kind.expr;
+        var edits: std.ArrayList(Edit) = .empty;
+        var keys: std.ArrayList(u32) = .empty;
+        try self.collectStreamMigrationEdits(predicate, &edits, &keys);
+        if (edits.items.len == 0) return;
+        std.mem.sort(Edit, edits.items, {}, struct {
+            fn lessThan(_: void, left: Edit, right: Edit) bool {
+                return left.span.start < right.span.start;
+            }
+        }.lessThan);
+        var text: std.ArrayList(u8) = .empty;
+        var cursor = predicate.span.start;
+        for (edits.items) |edit| {
+            if (edit.span.start < cursor or edit.span.end > predicate.span.end) return;
+            try text.appendSlice(self.arena, self.source.text[cursor..edit.span.start]);
+            try text.appendSlice(self.arena, edit.replacement);
+            cursor = edit.span.end;
+        }
+        try text.appendSlice(self.arena, self.source.text[cursor..predicate.span.end]);
+        const replacement = try std.fmt.allocPrint(self.arena, "{{ {s} }}", .{text.items});
+        const body_braced = pipeline.body.span.start < self.source.text.len and self.source.text[pipeline.body.span.start] == '{';
+        const fix_span = if (body_braced) pipeline.body.span else predicate.span;
+        for (keys.items) |key| try self.stream_fixes.put(self.arena, key, .{ .span = fix_span, .replacement = replacement });
+    }
+
+    fn assertionHelperForMethod(self: *Findings, expr: *const ast.Expr, method: anytype) !void {
+        const builtin = self.analysis.facts.builtins[expr.id];
+        if (builtin == .test_ok) return self.lintAssertionHelper(expr, method, false, "ok");
+        if (builtin == .test_eq) return self.lintAssertionHelper(expr, method, false, "eq");
+        if (builtin == .test_ne) return self.lintAssertionHelper(expr, method, false, "ne");
+        const migration = self.analysis.facts.membership_migrations.get(expr.id) orelse return;
+        switch (migration) {
+            .test_contains => return self.lintAssertionHelper(expr, method, true, "contains"),
+            .test_not_contains => return self.lintAssertionHelper(expr, method, true, "not_contains"),
+            else => {},
+        }
+    }
+
+    fn assertionPredicate(self: *Findings, name: []const u8, first: *const ast.Expr, second: ?*const ast.Expr) ![]const u8 {
+        if (std.mem.eql(u8, name, "ok")) return self.expressionText(first);
+        if (std.mem.eql(u8, name, "eq") or std.mem.eql(u8, name, "ne")) {
+            const op: ast.BinaryOp = if (std.mem.eql(u8, name, "eq")) .eq else .ne;
+            const left = try self.operandText(first, op, false);
+            const right = try self.operandText(second.?, op, true);
+            return std.fmt.allocPrint(self.arena, "{s} {s} {s}", .{ left, ast.BinaryOp.text(op), right });
+        }
+        const op: ast.BinaryOp = if (std.mem.eql(u8, name, "not_contains")) .not_in else .in;
+        const item = try self.operandText(second.?, op, false);
+        const container = try self.operandText(first, op, true);
+        return std.fmt.allocPrint(self.arena, "{s} {s} {s}", .{ item, ast.BinaryOp.text(op), container });
+    }
+
+    fn assertStatementText(self: *Findings, predicate: []const u8, fix_span: Span) ![]const u8 {
+        var end: usize = fix_span.end;
+        while (end < self.source.text.len and (self.source.text[end] == ' ' or self.source.text[end] == '\t')) end += 1;
+        const comma_terminated = end < self.source.text.len and self.source.text[end] == ',';
+        return if (comma_terminated)
+            std.fmt.allocPrint(self.arena, "{{ assert {s} }}", .{predicate})
+        else
+            std.fmt.allocPrint(self.arena, "assert {s}", .{predicate});
+    }
+
+    fn lintAssertionHelper(self: *Findings, expr: *const ast.Expr, method: anytype, membership: bool, name: []const u8) !void {
+        const params: []const []const u8 = if (std.mem.eql(u8, name, "ok"))
+            &.{ "condition", "message" }
+        else if (std.mem.eql(u8, name, "eq") or std.mem.eql(u8, name, "ne"))
+            &.{ "left", "right", "message" }
+        else
+            &.{ "haystack", "needle", "message" };
+        var arguments: [3]?*const ast.Expr = .{ null, null, null };
+        if (!self.migrationArgumentsOptional(method.args, method.named, params, arguments[0..params.len])) return;
+        const required: usize = if (std.mem.eql(u8, name, "ok")) 1 else 2;
+        for (arguments[0..required]) |slot| if (slot == null) return;
+        const custom_message: ?*const ast.Expr = if (params.len > required) arguments[required] else null;
+        const bare_span = self.statement_calls.get(expr.id);
+        if (!membership and (bare_span == null or custom_message != null)) return;
+        const first = arguments[0].?;
+        const second: ?*const ast.Expr = if (required == 2) arguments[1] else null;
+        const facts = &self.analysis.facts;
+        const supported = if (membership)
+            self.membershipTypesSupported(first, second.?)
+        else if (std.mem.eql(u8, name, "ok"))
+            facts.types[first.id] == .bool
+        else blk: {
+            const left = facts.types[first.id];
+            const right = facts.types[second.?.id];
+            if (left == .any or left == .poison or right == .any or right == .poison) break :blk false;
+            if (facts.table.isOpen(left) or facts.table.isOpen(right)) break :blk false;
+            break :blk facts.table.assignable(right, left);
+        };
+        var source_order: std.ArrayList(*const ast.Expr) = .empty;
+        var pi: usize = 0;
+        var ni: usize = 0;
+        while (pi < method.args.len or ni < method.named.len) {
+            const use_named = ni < method.named.len and (pi == method.args.len or method.named[ni].span.start < method.args[pi].span.start);
+            if (use_named) {
+                try source_order.append(self.arena, method.named[ni].value);
+                ni += 1;
+            } else {
+                try source_order.append(self.arena, method.args[pi]);
+                pi += 1;
+            }
+        }
+        var expected_order: std.ArrayList(*const ast.Expr) = .empty;
+        for (arguments[0..params.len]) |slot| if (slot) |value| try expected_order.append(self.arena, value);
+        var named_order_safe = source_order.items.len == expected_order.items.len;
+        if (named_order_safe) {
+            for (source_order.items, expected_order.items) |actual, expected| {
+                if (actual != expected) {
+                    named_order_safe = false;
+                    break;
+                }
+            }
+        }
+        if (!named_order_safe) {
+            named_order_safe = true;
+            for (source_order.items) |argument| {
+                if (!self.migrationInert(argument)) {
+                    named_order_safe = false;
+                    break;
+                }
+            }
+        }
+        var edit: ?Edit = null;
+        var help: ?[]const u8 = null;
+        if (supported and named_order_safe and (!membership or self.migrationReorderSafe(first, second.?))) {
+            const predicate = try self.assertionPredicate(name, first, second);
+            if (custom_message) |message| {
+                const message_text = self.expressionText(message);
+                const replacement = try std.fmt.allocPrint(self.arena, "test.ok({s}, message: {s})", .{ predicate, message_text });
+                edit = .{ .span = expr.span, .replacement = replacement };
+                help = try std.fmt.allocPrint(self.arena, "rewrite assertion -> {s}", .{replacement});
+            } else if (bare_span) |bare| {
+                const replacement = try self.assertStatementText(predicate, bare);
+                edit = .{ .span = bare, .replacement = replacement };
+                help = try std.fmt.allocPrint(self.arena, "rewrite assertion -> {s}", .{replacement});
+            } else {
+                const replacement = try std.fmt.allocPrint(self.arena, "test.ok({s})", .{predicate});
+                edit = .{ .span = expr.span, .replacement = replacement };
+                help = try std.fmt.allocPrint(self.arena, "rewrite assertion -> {s}", .{replacement});
+            }
+        }
+        if (edit == null and supported) {
+            if (self.whole_statement_calls.get(expr.id)) |statement_span| {
+                var names: std.AutoHashMapUnmanaged(u32, []const u8) = .empty;
+                var bindings: std.ArrayList(u8) = .empty;
+                for (source_order.items, 0..) |argument, index| {
+                    const text = self.expressionText(argument);
+                    const role = try std.fmt.allocPrint(self.arena, "argument_{d}", .{index});
+                    const binding = try self.migrationTemporaryName(role, expr.span.start);
+                    try bindings.appendSlice(self.arena, try std.fmt.allocPrint(self.arena, "let {s} = ({s}); ", .{ binding, text }));
+                    try names.put(self.arena, argument.id, binding);
+                }
+                const first_name = names.get(first.id).?;
+                const second_name: ?[]const u8 = if (second) |value| names.get(value.id).? else null;
+                var predicate: []const u8 = undefined;
+                if (std.mem.eql(u8, name, "ok")) {
+                    predicate = first_name;
+                } else if (std.mem.eql(u8, name, "eq") or std.mem.eql(u8, name, "ne")) {
+                    predicate = try std.fmt.allocPrint(self.arena, "{s} {s} {s}", .{ first_name, if (std.mem.eql(u8, name, "eq")) "==" else "!=", second_name.? });
+                } else {
+                    predicate = try std.fmt.allocPrint(self.arena, "{s} {s} {s}", .{ second_name.?, if (std.mem.eql(u8, name, "not_contains")) "not in" else "in", first_name });
+                }
+                var assertion: []const u8 = undefined;
+                if (custom_message) |message| {
+                    const same = statement_span.start == expr.span.start and statement_span.end == expr.span.end;
+                    assertion = try std.fmt.allocPrint(self.arena, "test.ok({s}, message: {s}){s}", .{ predicate, names.get(message.id).?, if (same) "" else "?" });
+                } else {
+                    assertion = try std.fmt.allocPrint(self.arena, "assert {s}", .{predicate});
+                }
+                try bindings.appendSlice(self.arena, assertion);
+                const replacement = try std.fmt.allocPrint(self.arena, "{{ {s} }}", .{bindings.items});
+                edit = .{ .span = statement_span, .replacement = replacement };
+                help = try std.fmt.allocPrint(self.arena, "preserve argument order with local bindings -> {s}", .{replacement});
+            }
+        }
+        const label = "preserve custom messages, consumed Results, and argument evaluation order";
+        if (membership) {
+            try self.add("lint.prefer-in", "use canonical membership syntax", label, expr.span, edit);
+        } else {
+            try self.add("lint.core-assert", "use an `assert` statement", label, expr.span, edit);
+        }
+        if (help) |text| self.diagnostics.items[self.diagnostics.items.len - 1].help = text;
+    }
+
+    fn scalarAssertionComparable(ty: Type) bool {
+        return switch (ty) {
+            .bool, .int, .float, .duration, .str, .bytes, .path => true,
+            else => false,
+        };
+    }
+
+    fn coreAssertStatement(self: *Findings, expression: *const ast.Expr) !void {
+        const call: *const ast.Expr = switch (expression.kind) {
+            .@"try" => |inner| inner,
+            .method, .call => expression,
+            else => return,
+        };
+        if (call.kind != .method) return;
+        const method = call.kind.method;
+        if (method.receiver.kind != .name or !std.mem.eql(u8, method.receiver.kind.name, "test")) return;
+        const builtin = self.analysis.facts.builtins[call.id];
+        const name: []const u8 = switch (builtin) {
+            .test_ok => "ok",
+            .test_eq => "eq",
+            .test_ne => "ne",
+            else => return,
+        };
+        const arity: usize = if (std.mem.eql(u8, name, "ok")) 2 else 3;
+        var values: [3]?*const ast.Expr = .{ null, null, null };
+        var pi: usize = 0;
+        var ni: usize = 0;
+        var position: usize = 0;
+        while (pi < method.args.len or ni < method.named.len) : (position += 1) {
+            const use_named = ni < method.named.len and (pi == method.args.len or method.named[ni].span.start < method.args[pi].span.start);
+            if (!use_named) {
+                if (position >= arity or values[position] != null) return;
+                values[position] = method.args[pi];
+                pi += 1;
+            } else {
+                const argument = method.named[ni];
+                ni += 1;
+                if (position + 1 != arity or !std.mem.eql(u8, argument.name, "message")) return;
+                if (values[position] != null) return;
+                values[position] = argument.value;
+            }
+        }
+        if (position != arity) return;
+        const call_ty = self.analysis.facts.types[call.id];
+        const result_unit = switch (self.analysis.facts.table.desc(call_ty)) {
+            .result => |item| item == .unit,
+            .typed_result => |pair| pair.item == .unit,
+            else => false,
+        };
+        if (!result_unit) return;
+        const facts = &self.analysis.facts;
+        var condition: []const u8 = undefined;
+        if (std.mem.eql(u8, name, "ok")) {
+            const value = values[0].?;
+            if (facts.types[value.id] != .bool) return;
+            condition = self.expressionText(value);
+        } else {
+            const left = values[0].?;
+            const right = values[1].?;
+            const left_ty = facts.types[left.id];
+            const right_ty = facts.types[right.id];
+            if (left_ty != right_ty or !scalarAssertionComparable(left_ty)) return;
+            const op: ast.BinaryOp = if (std.mem.eql(u8, name, "eq")) .eq else .ne;
+            const left_text = try self.operandText(left, op, false);
+            const right_text = try self.operandText(right, op, true);
+            condition = try std.fmt.allocPrint(self.arena, "{s} {s} {s}", .{ left_text, ast.BinaryOp.text(op), right_text });
+        }
+        const message = values[arity - 1].?;
+        if (facts.types[message.id] != .str) return;
+        var diagnostic: zxsh.diag.Diagnostic = .{
+            .severity = .warn,
+            .code = "lint.core-assert",
+            .message = "use a core assertion for statement assertion context",
+            .label = "assert condition, message",
+            .span = expression.span,
+            .primary_marker = '^',
+        };
+        if (message.kind == .string and std.mem.indexOfScalar(u8, self.source.slice(expression.span), '#') == null) {
+            const replacement = try std.fmt.allocPrint(self.arena, "assert {s}, {s}", .{ condition, self.source.slice(message.span) });
+            diagnostic.fix_edit = .{ .span = expression.span, .replacement = replacement };
+            diagnostic.help = try std.fmt.allocPrint(self.arena, "use failure-only assertion context -> {s}", .{replacement});
+            try self.diagnostics.append(self.arena, diagnostic);
+        } else {
+            diagnostic.fix_edit = null;
+            diagnostic.note = "the existing message runs eagerly; retain this call or bind operands and then the message in their original order before asserting";
+            try self.diagnostics.append(self.arena, diagnostic);
+        }
     }
 
     const Replacement = struct { label_span: Span, replacement: []const u8, ok: Type = .poison };
@@ -4473,9 +4947,8 @@ pub const Findings = struct {
             },
             .expr => |expr| {
                 if (!self.prefer_conversion and stmt.spelling != .postfix_guard) try self.redundantCaptureTry(expr);
-                if (!self.prefer_conversion) {
-                    const bare = unparenLocal(expr);
-                    if (!self.in_capture and bare.kind == .@"try") try self.coreAssert(expr, unparenLocal(bare.kind.@"try")) else if (!self.in_capture and bare.kind == .method) try self.coreAssert(bare, bare);
+                if (!self.prefer_conversion and !self.in_capture and !self.suppress_expression_rules) {
+                    try self.coreAssertStatement(expr);
                 }
                 if (!self.prefer_conversion and expr.kind == .@"try" and self.propagates()) {
                 const inner = expr.kind.@"try";
