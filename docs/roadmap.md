@@ -2,35 +2,13 @@
 
 ## Status
 
-Paused 2026-12-16. No lanes running, one checkout (`main`), nothing
-scheduled. Resume by reading this block, then "Working the campaign".
+Paused 2026-12-16. No lanes running, one checkout (`main`), nothing scheduled. Resume by reading this block, then "Working the campaign".
 
-`main` at `bad03647`: ZXSH parity continues Z5–Z7 on native Linux
-x86-64 musl first (owner clarification 2026-12-16); the Zig ownership
-consumer lane stays paused indefinitely and does not gate ZXSH.
-Landed since the last pause: wait-until + platform signal hooks,
-retry backoff, retry selector patterns, retry cleanup failures as
-attempt errors, exit in attempts, builtin error-family construction.
-Oracle: `wait-until.xsh` 15/15, `retry.xsh` 22/26, lint suites and
-unit/check/lint green. Linux ratchet baseline at pin `065c8f98` is
-committed under `apps/zxsh/compat/`; the exact reference-hash recipe
-is still unidentified, and no macOS inventory exists at the pin.
+`main` at `bad03647`: ZXSH parity continues Z5–Z7 on native Linux x86-64 musl first (owner clarification 2026-12-16); the Zig ownership consumer lane stays paused indefinitely and does not gate ZXSH. Landed since the last pause: wait-until + platform signal hooks, retry backoff, retry selector patterns, retry cleanup failures as attempt errors, exit in attempts, builtin error-family construction. Oracle: `wait-until.xsh` 15/15, `retry.xsh` 22/26, lint suites and unit/check/lint green. Linux ratchet baseline at pin `065c8f98` is committed under `apps/zxsh/compat/`; the exact reference-hash recipe is still unidentified, and no macOS inventory exists at the pin.
 
-Parked branches (on origin, unmerged, worktrees removed):
-- `lane/base-decoders` @ `34c9a667` — string base decoding; rebase
-  onto `main` and re-verify before merging.
-- `lane/builtin-registration-metadata` @ `7230eaf1` — worker host-call
-  admission refactor; rebase and re-verify before merging.
-- `lane/zxsh-type-corpus` @ `ac65cbbb` — WIP type-corpus harness;
-  retry only if the harness is wanted again.
-- `recovery/devin-925c6b1f-z5core` @ `4832b0da` — recovered timeout-lane
-  fragments; salvage only, never merge wholesale.
+Parked branches (on origin, unmerged, worktrees removed): `lane/base-decoders` @ `34c9a667` (string base decoding; rebase onto `main` and re-verify before merging), `lane/builtin-registration-metadata` @ `7230eaf1` (worker host-call admission refactor; rebase and re-verify), `lane/zxsh-type-corpus` @ `ac65cbbb` (WIP type-corpus harness; retry only if wanted again), `recovery/devin-925c6b1f-z5core` @ `4832b0da` (recovered timeout-lane fragments; salvage only, never merge wholesale).
 
-Next slices: `retry.xsh` remainders (loop/return transfers in
-attempts, delay-free narrowed-binding overwrite, stream try/yield
-frames), `desugar.xsh` expansions, then the BPOZ-287/288/289
-corpus-refusal sweep toward the Linux ratchet.
-
+Next slices: `retry.xsh` remainders (loop/return transfers in attempts, delay-free narrowed-binding overwrite, stream try/yield frames), `desugar.xsh` expansions, then the BPOZ-287/288/289 corpus-refusal sweep toward the Linux ratchet.
 
 ## Zig ownership consumer lane
 
