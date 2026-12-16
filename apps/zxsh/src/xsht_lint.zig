@@ -1890,28 +1890,49 @@ pub const Findings = struct {
             if (desc != .result) return;
         }
         var message: ?*const ast.Expr = null;
-        const messageOf = struct {
-            fn f(args: []const *const ast.Expr, named: []const ast.NamedArg, positional: usize) ?*const ast.Expr {
-                if (args.len == positional + 1 and named.len == 0) return args[positional];
-                if (args.len == positional and named.len == 1 and std.mem.eql(u8, named[0].name, "message")) return named[0].value;
-                return null;
-            }
-        }.f;
+        var left: ?*const ast.Expr = null;
+        var right: ?*const ast.Expr = null;
+        var ok_value: ?*const ast.Expr = null;
         var cond: []const u8 = undefined;
+        var comparable = true;
         if (std.mem.eql(u8, method.name, "eq") or std.mem.eql(u8, method.name, "ne")) {
-            if (method.args.len < 2) return;
-            if (self.analysis.facts.types[method.args[0].id] == .any or self.analysis.facts.types[method.args[1].id] == .any) return;
+            if (method.args.len > 3) return;
+            if (method.args.len >= 1) left = method.args[0];
+            if (method.args.len >= 2) right = method.args[1];
+            if (method.args.len == 3) message = method.args[2];
+            for (method.named) |arg| {
+                if (std.mem.eql(u8, arg.name, "left")) {
+                    if (left != null) return;
+                    left = arg.value;
+                } else if (std.mem.eql(u8, arg.name, "right")) {
+                    if (right != null) return;
+                    right = arg.value;
+                } else if (std.mem.eql(u8, arg.name, "message")) {
+                    if (message != null) return;
+                    message = arg.value;
+                } else return;
+            }
+            const l = left orelse return;
+            const r = right orelse return;
+            const left_ty = self.analysis.facts.types[l.id];
+            const right_ty = self.analysis.facts.types[r.id];
+            if (left_ty == .poison or right_ty == .poison) return;
+            comparable = left_ty == right_ty and left_ty.isScalar();
             const op: []const u8 = if (std.mem.eql(u8, method.name, "eq")) "==" else "!=";
-            cond = try std.fmt.allocPrint(self.arena, "{s} {s} {s}", .{ self.source.slice(method.args[0].span), op, self.source.slice(method.args[1].span) });
-            message = messageOf(method.args, method.named, 2);
-            if (method.args.len != 2 and message == null) return;
-            if (method.args.len == 2 and method.named.len != 0 and message == null) return;
+            cond = try std.fmt.allocPrint(self.arena, "{s} {s} {s}", .{ self.source.slice(l.span), op, self.source.slice(r.span) });
         } else if (std.mem.eql(u8, method.name, "ok")) {
-            if (method.args.len < 1) return;
-            cond = self.source.slice(method.args[0].span);
-            message = messageOf(method.args, method.named, 1);
-            if (method.args.len != 1 and message == null) return;
-            if (method.args.len == 1 and method.named.len != 0 and message == null) return;
+            if (method.args.len > 2) return;
+            if (method.args.len >= 1) ok_value = method.args[0];
+            if (method.args.len == 2) message = method.args[1];
+            for (method.named) |arg| {
+                if (std.mem.eql(u8, arg.name, "message")) {
+                    if (message != null) return;
+                    message = arg.value;
+                } else return;
+            }
+            const value = ok_value orelse return;
+            comparable = self.analysis.facts.types[value.id] == .bool;
+            cond = self.source.slice(value.span);
         } else return;
         var replacement: []const u8 = undefined;
         if (message) |msg| {
@@ -1921,6 +1942,7 @@ pub const Findings = struct {
         }
         if (self.in_match_arm) replacement = try std.fmt.allocPrint(self.arena, "{{ {s} }}", .{replacement});
         if (message) |msg| {
+            if (!comparable) return;
             const eager = self.containsCall(msg);
             const edit: ?Edit = if (eager or fmt.containsComment(self.source.slice(whole.span))) null else .{ .span = whole.span, .replacement = replacement };
             try self.add("lint.core-assert", "use a core assertion for statement assertion context", "assert condition, message", inner.span, edit);
@@ -1933,9 +1955,9 @@ pub const Findings = struct {
             }
             return;
         }
-        const edit: ?Edit = if (fmt.containsComment(self.source.slice(whole.span))) null else .{ .span = whole.span, .replacement = replacement };
+        const edit: ?Edit = if (comparable and !fmt.containsComment(self.source.slice(whole.span))) .{ .span = whole.span, .replacement = replacement } else null;
         try self.add("lint.core-assert", "use an `assert` statement", "preserve custom messages, consumed Results, and argument evaluation order", inner.span, edit);
-        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "rewrite assertion -> {s}", .{replacement});
+        if (edit != null) self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "rewrite assertion -> {s}", .{replacement});
     }
 
     const Replacement = struct { label_span: Span, replacement: []const u8, ok: Type = .poison };
@@ -2921,12 +2943,7 @@ pub const Findings = struct {
                 const ty = b.ty orelse return;
                 if (b.value.kind == .record) {
                     try self.record(ty, b.value);
-                } else if (!b.mutable and b.name != null and ty.module == null and !ty.optional and ty.args.len == 0) {
-                    const name = literalType(b.value) orelse switch (self.analysis.facts.builtins[b.value.id]) {
-                        .list_len, .str_byte_len => "Int",
-                        else => return,
-                    };
-                    if (!std.mem.eql(u8, ty.name, name)) return;
+                } else if (b.name != null and !std.mem.eql(u8, b.name.?, "_") and !(b.mutable and astHasAssign(self.analysis.entry.stmts, b.name.?)) and self.annotationMatchesInitializer(ty, b.value)) {
                     const span: Span = .{ .start = b.name_span.end, .end = ty.span.end };
                     if (!fmt.containsComment(self.source.slice(span))) {
                         try self.add("lint.needless-annotation", "needless type annotation", "this type annotation is redundant with the initializer", ty.span, .{ .span = span, .replacement = "" });
@@ -3002,6 +3019,31 @@ pub const Findings = struct {
         }
     }
 
+    fn annotationMatchesInitializer(self: *Findings, ty: *const ast.TypeExpr, value: *const ast.Expr) bool {
+        if (ty.module != null or ty.optional) return false;
+        if (ty.args.len == 0) {
+            const name = literalType(value) orelse switch (self.analysis.facts.builtins[value.id]) {
+                .list_len, .str_byte_len => "Int",
+                else => return false,
+            };
+            return std.mem.eql(u8, ty.name, name);
+        }
+        if (ty.args.len != 1 or !std.mem.eql(u8, ty.name, "List")) return false;
+        const items = switch (value.kind) {
+            .list => |items| items,
+            else => return false,
+        };
+        if (items.len == 0) return false;
+        const element = ty.args[0];
+        if (element.module != null or element.optional or element.args.len != 0) return false;
+        if (!builtinTypeExpr(element)) return false;
+        for (items) |item| {
+            const name = literalType(item) orelse return false;
+            if (!std.mem.eql(u8, element.name, name)) return false;
+        }
+        return true;
+    }
+
     fn record(self: *Findings, ty: *const ast.TypeExpr, value: *const ast.Expr) !void {
         if (ty.module != null or ty.optional or ty.args.len != 0) return;
         const schema = for (self.analysis.entry.stmts) |stmt| {
@@ -3032,6 +3074,34 @@ pub const Findings = struct {
         try self.add("lint.prefer-record-constructor", "schema record can use its named constructor", "construct the declared schema", value.span, edit);
     }
 };
+
+fn astHasAssign(value: anytype, name: []const u8) bool {
+    const T = @TypeOf(value);
+    if (T == *ast.Stmt or T == *const ast.Stmt) {
+        if (value.kind == .assign and std.mem.eql(u8, value.kind.assign.name, name)) return true;
+    }
+    return switch (@typeInfo(T)) {
+        .pointer => |pointer| switch (pointer.size) {
+            .one => astHasAssign(value.*, name),
+            .slice => if (pointer.child == u8) false else blk: {
+                for (value) |child| if (astHasAssign(child, name)) break :blk true;
+                break :blk false;
+            },
+            else => false,
+        },
+        .optional => if (value) |child| astHasAssign(child, name) else false,
+        .@"struct" => |structure| blk: {
+            inline for (structure.field_names) |field| {
+                if (astHasAssign(@field(value, field), name)) break :blk true;
+            }
+            break :blk false;
+        },
+        .@"union" => |info| if (info.tag_type != null) switch (value) {
+            inline else => |child| astHasAssign(child, name),
+        } else false,
+        else => false,
+    };
+}
 
 fn unparenLocal(expr: *const ast.Expr) *const ast.Expr {
     var current = expr;

@@ -4794,6 +4794,10 @@ local/bpoz302/lint-call-target-shadow	local:cases/bpoz302/lint-call-target-shado
 local/bpoz302/lint-command-fstring	local:cases/bpoz302/lint-command-fstring.xsh	[]	{}	xsht-lint
 local/bpoz302/lint-named-argument-pun	local:cases/bpoz302/lint-named-argument-pun.xsh	["--only","lint.prefer-named-argument-pun"]	{}	xsht-lint
 local/bpoz302/lint-named-argument-pun-fix	local:cases/bpoz302/lint-named-argument-pun.xsh	["lint","--fix","--only","lint.prefer-named-argument-pun","{file}"]	{}	xsht-cli
+local/bpoz302/lint-needless-annotation	local:cases/bpoz302/lint-needless-annotation.xsh	["--only","lint.needless-annotation"]	{}	xsht-lint
+local/bpoz302/lint-needless-annotation-fix	local:cases/bpoz302/lint-needless-annotation.xsh	["lint","--fix","--only","lint.needless-annotation","{file}"]	{}	xsht-cli
+local/bpoz302/lint-core-assert-named	local:cases/bpoz302/lint-core-assert-named.xsh	["--only","lint.core-assert"]	{}	xsht-lint
+local/bpoz302/lint-core-assert-named-fix	local:cases/bpoz302/lint-core-assert-named.xsh	["lint","--fix","--only","lint.core-assert","{file}"]	{}	xsht-cli
 local/bpoz302/lint-invalid-config	local:cases/bpoz302/lint-invalid-config/entry.xsh	["lint","{file}"]	{}	xsht-cli
 local/bpoz302/lint-imported-errors-once	local:cases/bpoz302/imported-errors-once/main.xsh	["cases/bpoz302/imported-errors-once/other.xsh"]	{}	xsht-lint
 local/bpoz302/regex-large-count	local:cases/bpoz302/regex-large-count.xsh	[]
