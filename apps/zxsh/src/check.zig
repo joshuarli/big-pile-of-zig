@@ -1470,7 +1470,7 @@ const InferredReturnCandidate = struct {
 const RetryReturn = struct { record: ?Type, optional: ?Type };
 const implicit_retry_error = "a call with an implicit error in a retry attempt";
 
-const RetryAttempt = struct { failure: ?Type = null, assertion_span: ?Span = null, returning: ?RetryReturn = null, implicit_stream_failure: bool = false, collect: ?*CollectScope = null };
+const RetryAttempt = struct { failure: ?Type = null, assertion_span: ?Span = null, returning: ?RetryReturn = null, implicit_stream_failure: bool = false, collect: ?*CollectScope = null, loop_depth: u32 = 0 };
 const ValueLoop = struct { ty: ?Type = null };
 
 const ExcludedEffect = struct { effect: ast.Effect, head: Span };
@@ -7924,7 +7924,8 @@ const Checker = struct {
                     self.ctx.retry_attempt.?.returning = .{ .record = record, .optional = try self.facts.table.optional(self.arena, record) };
                 }
             },
-            .@"fail", .@"break", .break_value, .@"continue", .exit => return self.unsupported(stmt.span, "this control transfer in a retry attempt"),
+            .@"fail", .exit => return self.unsupported(stmt.span, "this control transfer in a retry attempt"),
+            .@"break", .break_value, .@"continue" => if (self.ctx.loops == self.ctx.retry_attempt.?.loop_depth) return self.unsupported(stmt.span, "this control transfer in a retry attempt"),
             else => {},
         };
         if (self.ctx.in_recovery) switch (stmt.kind) {
@@ -12605,7 +12606,7 @@ const Checker = struct {
     fn eagerRecoveryExpr(self: *Checker, e: *const ast.Expr) bool {
         return switch (e.kind) {
             .collect => |body| !body.comprehension or !self.recoveryBlockCallsProcDepth(body, 0, true),
-            .pipeline, .parallel_pipeline, .fold_pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .reduce_by, .table_print, .buffer_adapter, .value_loop, .map_collect, .retry_delays => false,
+            .pipeline, .parallel_pipeline, .fold_pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .reduce_by, .table_print, .buffer_adapter, .value_loop, .map_collect => false,
             else => true,
         };
     }
@@ -20748,7 +20749,7 @@ const Checker = struct {
     }
 
     fn checkRetryDelays(self: *Checker, expr: *const ast.Expr, delays: *const ast.Expr, body: *const ast.Block, expected: ?Type) error{OutOfMemory}!Type {
-        if (self.ctx.in_recovery or self.ctx.retry_attempt != null or self.ctx.in_defer or self.ctx.in_default or
+        if (self.ctx.retry_attempt != null or self.ctx.in_defer or self.ctx.in_default or
             self.ctx.parallel_worker or (self.ctx.func != null and self.facts.funcs[self.ctx.func.?].decl.kind == .stream))
         {
             return self.unsupportedTypeExpr(expr, "retry in this context");
@@ -20765,9 +20766,35 @@ const Checker = struct {
         }
         const proofs = if (delays.kind.list.len == 0) try self.saveProofState() else null;
         const before = self.diags.items.items.len;
-        var attempt: RetryAttempt = .{ .collect = self.ctx.collect };
+        var attempt: RetryAttempt = .{ .collect = self.ctx.collect, .loop_depth = self.ctx.loops };
         self.ctx.retry_attempt = &attempt;
         defer self.ctx.retry_attempt = null;
+        const prior_in_recovery = self.ctx.in_recovery;
+        const prior_direct_recovery = self.ctx.direct_recovery;
+        const prior_recovery_failure = self.ctx.recovery_failure;
+        const prior_recovery_broad = self.ctx.recovery_broad;
+        const prior_recovery_expected_failure = self.ctx.recovery_expected_failure;
+        const prior_recovery_invalid_failure = self.ctx.recovery_invalid_failure;
+        const prior_recovery_expects_any_failure = self.ctx.recovery_expects_any_failure;
+        const prior_worker_recovery = self.ctx.worker_recovery;
+        self.ctx.in_recovery = false;
+        self.ctx.direct_recovery = null;
+        self.ctx.recovery_failure = null;
+        self.ctx.recovery_broad = false;
+        self.ctx.recovery_expected_failure = null;
+        self.ctx.recovery_invalid_failure = false;
+        self.ctx.recovery_expects_any_failure = false;
+        self.ctx.worker_recovery = null;
+        defer {
+            self.ctx.in_recovery = prior_in_recovery;
+            self.ctx.direct_recovery = prior_direct_recovery;
+            self.ctx.recovery_failure = prior_recovery_failure;
+            self.ctx.recovery_broad = prior_recovery_broad;
+            self.ctx.recovery_expected_failure = prior_recovery_expected_failure;
+            self.ctx.recovery_invalid_failure = prior_recovery_invalid_failure;
+            self.ctx.recovery_expects_any_failure = prior_recovery_expects_any_failure;
+            self.ctx.worker_recovery = prior_worker_recovery;
+        }
         const want = if (expected) |ty| self.facts.table.desc(ty) else null;
         const item_expected: ?Type = if (want) |desc| switch (desc) {
             .result => desc.result,
@@ -21027,7 +21054,7 @@ const Checker = struct {
             }
         }
         if (self.ctx.in_recovery) {
-            if (inner.kind == .spawn or inner.kind == .wait or inner.kind == .call or inner.kind == .name or inner.kind == .method or operand.kind == .@"try" or operand.kind == .recovery) {
+            if (inner.kind == .spawn or inner.kind == .wait or inner.kind == .call or inner.kind == .name or inner.kind == .method or inner.kind == .retry_delays or operand.kind == .@"try" or operand.kind == .recovery) {
                 const constructor_context = if (expected) |item| if (isErrorConstructor(inner)) construct: {
                     if (self.ctx.recovery_expected_failure) |failure| break :construct try self.facts.table.typedResult(self.arena, item, failure);
                     break :construct try self.facts.table.result(self.arena, item);
@@ -21035,6 +21062,7 @@ const Checker = struct {
                 const ty = switch (inner.kind) {
                     .spawn, .wait, .call, .name => try self.checkExprExpected(inner, constructor_context),
                     .method => try self.recoveryMethodOperand(inner, e.span),
+                    .retry_delays => try self.checkExpr(inner),
                     else => try self.groupedPropagationOperand(inner),
                 };
                 const descriptor = self.facts.table.desc(ty);

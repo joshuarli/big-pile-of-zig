@@ -5813,3 +5813,4 @@ local/bpoz302/lint-inferred-require-target-fix	local:cases/bpoz302/lint-annotati
 local/bpoz302/lint-solved-local	local:cases/bpoz302/lint-annotations/solved-local.xsh	["--only","lint.needless-annotation"]	{}	xsht-lint
 local/bpoz302/lint-solved-local-fix	local:cases/bpoz302/lint-annotations/solved-local.xsh	["lint","--fix","--only","lint.needless-annotation","{file}"]	{}	xsht-cli
 local/bpoz302/lint-check-failed-fix	local:cases/bpoz302/lint-annotations/check-failed-fix.xsh	["lint","--fix","--only","lint.needless-annotation","{file}"]	{}	xsht-cli
+local/bpoz302/lint-run-splice-nested	local:cases/bpoz302/lint-accumulators/run-splice-nested.xsh	["lint","--only","lint.prefer-list-comp","{file}"]	{}	xsht-cli
