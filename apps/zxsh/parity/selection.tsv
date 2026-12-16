@@ -5703,3 +5703,6 @@ local/bpoz302/lint-redundant-propagation-initializers	local:cases/bpoz302/lint-r
 local/bpoz302/lint-redundant-propagation-initializers-fix	local:cases/bpoz302/lint-redundant-propagation-initializers.xsh	["lint","--fix","--only","lint.redundant-propagation","{file}"]	{}	xsht-cli
 local/bpoz302/lint-redundant-close	local:cases/bpoz302/lint-redundant-close/root-close.xsh	["lint","--only","lint.redundant-close","{file}"]	{}	xsht-cli
 local/bpoz302/lint-redundant-close-fix	local:cases/bpoz302/lint-redundant-close/root-close.xsh	["lint","--fix","--only","lint.redundant-close","{file}"]	{}	xsht-cli
+local/bpoz302/fmt-lint2-guards-pick	local:cases/bpoz302/lint2-guards/pick.xsh	["fmt","--check","{file}"]	{}	xsht-cli
+local/bpoz302/lint-lint2-guards-arm-fix	local:cases/bpoz302/lint2-guards/prefer-guard-arm.xsh	["lint","--fix","--only","lint.prefer-guard","{file}"]	{}	xsht-cli
+local/bpoz302/fmt-lint2-guards-nested	local:cases/bpoz302/lint2-guards/nested-guard.xsh	["fmt","--check","{file}"]	{}	xsht-cli
