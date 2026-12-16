@@ -12,6 +12,13 @@ pub fn blocksLint(finding: zxsh.diag.Diagnostic) bool {
     return finding.severity != .note and !(finding.severity == .warn and std.mem.eql(u8, finding.code, "lint.path-constructor"));
 }
 
+fn isEmbeddedCommandLiteral(expr: *const ast.Expr) bool {
+    return switch (expr.kind) {
+        .int, .float, .uint, .duration, .regex, .string, .env_string, .path, .glob_literal, .bytes, .null, .boolean, .fstring, .fpath => true,
+        else => false,
+    };
+}
+
 pub const Findings = struct {
     arena: std.mem.Allocator,
     source: zxsh.Source,
@@ -36,6 +43,7 @@ pub const Findings = struct {
     guards: std.ArrayList(struct { end: u32, name: []const u8 }) = .empty,
     in_match_arm: bool = false,
     in_capture: bool = false,
+    suppress_expression_rules: bool = false,
     line_width: usize = 120,
     guard_skip_span: ?Span = null,
     tail_stmts: std.AutoHashMapUnmanaged(*const ast.Stmt, void) = .empty,
@@ -495,7 +503,7 @@ pub const Findings = struct {
 
     fn stringLiteral(self: *Findings, expr: *const ast.Expr, literal: []const u8) !void {
         const raw = self.source.slice(expr.span);
-        if (std.mem.eql(u8, literal, "\n") and std.mem.eql(u8, raw, "\"\"\"\n\n\n\"\"\"")) {
+        if (!self.suppress_expression_rules and std.mem.eql(u8, literal, "\n") and std.mem.eql(u8, raw, "\"\"\"\n\n\n\"\"\"")) {
             try self.diagnostics.append(self.arena, .{
                 .severity = .warn,
                 .code = "lint.redundant-newline-triple-string",
@@ -705,11 +713,11 @@ pub const Findings = struct {
         if (T == *ast.Expr or T == *const ast.Expr) {
             if (self.visited[value.id]) return;
             self.visited[value.id] = true;
-            if (!self.prefer_conversion) try self.redundantPathParse(value);
+            if (!self.prefer_conversion and !self.suppress_expression_rules) try self.redundantPathParse(value);
             switch (value.kind) {
                 .call => |call| {
-                    if (!self.prefer_conversion and self.analysis.facts.builtins[value.id] == .path_construct) try self.pathConstructor(value.span, call.args[0]);
-                    if (!self.prefer_conversion) try self.nestedPipeline(value);
+                    if (!self.prefer_conversion and !self.suppress_expression_rules and self.analysis.facts.builtins[value.id] == .path_construct) try self.pathConstructor(value.span, call.args[0]);
+                    if (!self.prefer_conversion and !self.suppress_expression_rules) try self.nestedPipeline(value);
                 },
                 .run_capture => |run| if (!self.prefer_conversion) {
                     try self.splicedVector(run.command);
@@ -722,10 +730,12 @@ pub const Findings = struct {
                     if (self.prefer_conversion) {
                         try self.propagatedConversion(value, inner);
                     } else {
-                        if (self.in_match_arm) try self.coreAssert(value, unparenLocal(inner));
-                        try self.redundantRequireTry(value, inner);
-                        try self.scalarDisplayParse(value, inner);
-                        try self.jsonEncodeDecodeRoundtrip(inner);
+                        if (!self.suppress_expression_rules) {
+                            if (self.in_match_arm) try self.coreAssert(value, unparenLocal(inner));
+                            try self.redundantRequireTry(value, inner);
+                            try self.scalarDisplayParse(value, inner);
+                            try self.jsonEncodeDecodeRoundtrip(inner);
+                        }
                         capture_saved = self.in_capture;
                         self.in_capture = true;
                     }
@@ -735,9 +745,11 @@ pub const Findings = struct {
                     self.in_capture = true;
                 },
                 .method => |method| if (!self.prefer_conversion) {
-                    try self.nestedPipeline(value);
-                    try self.argumentLabel(value);
-                    try self.fsRootReceiver(value, method);
+                    if (!self.suppress_expression_rules) {
+                        try self.nestedPipeline(value);
+                        try self.argumentLabel(value);
+                        try self.fsRootReceiver(value, method);
+                    }
                     if (std.mem.eql(u8, method.name, "is_empty") and method.receiver.kind == .name) {
                         const tested = method.receiver.kind.name;
                         for (self.sentinels.items, 0..) |candidate, index| {
@@ -775,8 +787,8 @@ pub const Findings = struct {
                 .string => |literal| if (!self.prefer_conversion) {
                     try self.stringLiteral(value, literal);
                 },
-                .fstring => |parts| if (!self.prefer_conversion) try self.redundantSingleInterpolation(value, parts, false),
-                .fpath => |parts| if (!self.prefer_conversion) try self.redundantSingleInterpolation(value, parts, true),
+                .fstring => |parts| if (!self.prefer_conversion and !self.suppress_expression_rules) try self.redundantSingleInterpolation(value, parts, false),
+                .fpath => |parts| if (!self.prefer_conversion and !self.suppress_expression_rules) try self.redundantSingleInterpolation(value, parts, true),
                 .field => |field| if (!self.prefer_conversion and self.keyed.env_string) {
                     const target = unparenLocal(field.target);
                     if (target.kind == .field and std.mem.eql(u8, target.kind.field.name, "Str")) {
@@ -879,6 +891,16 @@ pub const Findings = struct {
                 try self.commandFmt(value);
                 try self.commandInterpolation(value);
             }
+            for (value.parts) |part| switch (part) {
+                .text => {},
+                .value => |expr| {
+                    const saved = self.suppress_expression_rules;
+                    if (isEmbeddedCommandLiteral(expr)) self.suppress_expression_rules = true;
+                    try self.visit(expr);
+                    self.suppress_expression_rules = saved;
+                },
+            };
+            return;
         } else if (T == ast.NamedArg) {
             if (value.value.shorthand_span == null and value.value.kind == .name and std.mem.eql(u8, value.name, value.value.kind.name)) {
                 const edit: ?Edit = if (fmt.containsComment(self.source.slice(value.span))) null else .{

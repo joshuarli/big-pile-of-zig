@@ -1222,6 +1222,7 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
 
 fn convergeSelectedLints(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, text: []const u8, only: []const []const u8, discovery: *Discovery, deny_notes: bool) !?struct { text: []const u8, status: u8, notes: usize, findings: usize } {
     var candidate = text;
+    var changed = false;
     var seen: std.StringHashMapUnmanaged(void) = .empty;
     for (0..64) |_| {
         if ((try seen.getOrPut(arena, candidate)).found_existing) return null;
@@ -1268,6 +1269,7 @@ fn convergeSelectedLints(arena: std.mem.Allocator, io: std.Io, env: *const std.p
             } else try retained.append(arena, finding);
         }
         if (edits.items.len == 0) {
+            if (changed) return .{ .text = candidate, .status = 0, .notes = 0, .findings = 0 };
             var notes: usize = 0;
             var findings_count: usize = 0;
             for (retained.items) |finding| {
@@ -1278,6 +1280,7 @@ fn convergeSelectedLints(arena: std.mem.Allocator, io: std.Io, env: *const std.p
             return .{ .text = candidate, .status = if (blocking) 1 else 0, .notes = notes, .findings = findings_count };
         }
         candidate = (try handler_tools.applyEdits(arena, candidate, edits.items)) orelse return null;
+        changed = true;
     }
     return null;
 }
