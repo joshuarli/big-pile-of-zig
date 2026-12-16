@@ -39,6 +39,8 @@ pub const Findings = struct {
     set_annotations: std.ArrayList(struct { span: Span, element: []const u8 }) = .empty,
     type_decls: std.ArrayList(struct { name: []const u8, span: Span }) = .empty,
     names: std.ArrayList([]const u8) = .empty,
+    name_mutability: std.ArrayList(bool) = .empty,
+    absence_bindings: std.ArrayList(struct { name: []const u8, lookup: bool }) = .empty,
     bytes_bindings: std.ArrayList(struct { name: []const u8, len: ?usize }) = .empty,
     initializing: std.ArrayList([]const u8) = .empty,
     scope_starts: std.ArrayList(usize) = .empty,
@@ -120,6 +122,7 @@ pub const Findings = struct {
         var self: Findings = .{ .arena = arena, .source = source, .analysis = analysis, .infer_returns = infer_returns, .prefer_conversion = prefer_conversion, .check_failed = check_failed, .keyed = keyed, .visited = visited, .line_width = keyed.line_width };
         if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.preferConst(stmt);
         if (!prefer_conversion) try self.booleanGuards(analysis.entry.stmts);
+        if (!prefer_conversion) try self.freshMapInitializations(analysis.entry.stmts);
         if (!prefer_conversion) try self.preferRecordDestructuring(analysis.entry.stmts);
         if (!prefer_conversion) try self.preferSignatureCli(analysis.entry.stmts);
         try self.visit(analysis.entry.stmts);
@@ -714,17 +717,23 @@ pub const Findings = struct {
         }
         var flush_start: ?usize = null;
         var saved_names: ?usize = null;
+        var saved_absence: ?usize = null;
         var saved_bytes: ?usize = null;
         var block_mark: ?usize = null;
+        var absence_block_mark: ?usize = null;
         var byte_block_mark: ?usize = null;
         var arm_saved: ?bool = null;
         var capture_saved: ?bool = null;
         if (T == *ast.Expr or T == *const ast.Expr) {
             if (self.visited[value.id]) return;
             self.visited[value.id] = true;
-            if (!self.prefer_conversion and !self.suppress_expression_rules) try self.redundantPathParse(value);
+            if (!self.prefer_conversion and !self.suppress_expression_rules) {
+                try self.redundantPathParse(value);
+                try self.mapLiteralChain(value);
+            }
             switch (value.kind) {
                 .call => |call| {
+                    if (!self.prefer_conversion and !self.suppress_expression_rules and call.named.len != 0) try self.namedArgumentSpread(value.id, call.named);
                     if (!self.prefer_conversion and !self.suppress_expression_rules and self.analysis.facts.builtins[value.id] == .path_construct) try self.pathConstructor(value.span, call.args[0]);
                     if (!self.prefer_conversion and !self.suppress_expression_rules) try self.nestedPipeline(value);
                 },
@@ -755,10 +764,12 @@ pub const Findings = struct {
                 },
                 .method => |method| if (!self.prefer_conversion) {
                     if (!self.suppress_expression_rules) {
+                        if (method.named.len != 0) try self.namedArgumentSpread(value.id, method.named);
                         try self.nestedPipeline(value);
                         try self.argumentLabel(value);
                         try self.fsRootReceiver(value, method);
                         try self.preferSlice(value);
+                        try self.durationArithmetic(value, method);
                     }
                     if (std.mem.eql(u8, method.name, "is_empty") and method.receiver.kind == .name) {
                         const tested = method.receiver.kind.name;
@@ -815,6 +826,7 @@ pub const Findings = struct {
                 .key_pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.key.body, p.key.binding, p.key.binding_span, p.stage.start),
                 .parallel_pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.callback.body, p.callback.binding, p.callback.binding_span, p.stage.start),
                 .binary => |binary| if (!self.prefer_conversion) {
+                    if (!self.suppress_expression_rules and (binary.op == .eq or binary.op == .ne)) try self.lookupAbsence(value, binary);
                     if (binary.op == .add) try self.blockString(value);
                     if (binary.op == .fallback) {
                     try self.redundantFallback(value, binary.lhs, binary.rhs);
@@ -861,9 +873,12 @@ pub const Findings = struct {
                 self.locals_read = if (self.function) |index| try self.readLocals(index) else &.{};
                 flush_start = self.pending_locals.items.len;
                 saved_names = self.names.items.len;
+                saved_absence = self.absence_bindings.items.len;
                 saved_bytes = self.bytes_bindings.items.len;
                 for (value.kind.func.params) |param| {
                     try self.names.append(self.arena, param.name);
+                    try self.name_mutability.append(self.arena, false);
+                    try self.absence_bindings.append(self.arena, .{ .name = param.name, .lookup = false });
                     try self.bytes_bindings.append(self.arena, .{ .name = param.name, .len = null });
                 }
                 self.tail_stmts.clearRetainingCapacity();
@@ -891,9 +906,11 @@ pub const Findings = struct {
             }
         } else if (T == ast.Block) {
             block_mark = self.names.items.len;
+            absence_block_mark = self.absence_bindings.items.len;
             byte_block_mark = self.bytes_bindings.items.len;
             try self.scope_starts.append(self.arena, block_mark.?);
             if (!self.prefer_conversion and self.in_match_arm and value.stmts.len == 1) try self.armGuard(value);
+            if (!self.prefer_conversion) try self.freshMapInitializations(value.stmts);
             if (!self.prefer_conversion) try self.preferRecordDestructuring(value.stmts);
             if (!self.prefer_conversion and self.keyed.text_pattern) try self.textPattern(value);
             if (!self.prefer_conversion and self.keyed.tempdir_scope) try self.tempdirScope(value.stmts);
@@ -957,12 +974,18 @@ pub const Findings = struct {
         }
         if (capture_saved) |saved| self.in_capture = saved;
         if (arm_saved) |saved| self.in_match_arm = saved;
-        if (saved_names) |len| self.names.items.len = len;
+        if (saved_names) |len| {
+            self.names.items.len = len;
+            self.name_mutability.items.len = len;
+        }
+        if (saved_absence) |len| self.absence_bindings.items.len = len;
         if (saved_bytes) |len| self.bytes_bindings.items.len = len;
         if (block_mark) |mark| {
             self.names.items.len = mark;
+            self.name_mutability.items.len = mark;
             _ = self.scope_starts.pop();
         }
+        if (absence_block_mark) |mark| self.absence_bindings.items.len = mark;
         if (byte_block_mark) |mark| self.bytes_bindings.items.len = mark;
     }
 
@@ -1791,11 +1814,28 @@ pub const Findings = struct {
         const span: Span = .{ .start = start, .end = start + 3 };
         if (!std.mem.eql(u8, self.source.slice(span), "let")) return;
         if (binding.ty) |ty| {
-            const kind = literalType(binding.value) orelse return;
-            if (!std.mem.eql(u8, kind, ty.name) or ty.optional or ty.module != null) return;
+            if (!literalMatchesAnnotation(binding.value, ty)) return;
         }
         try self.add("lint.prefer-const", "module data can be declared as const", "this initializer is inert and can be prepared", span, .{ .span = span, .replacement = "const" });
         self.diagnostics.items[self.diagnostics.items.len - 1].help = "declare prepared immutable data -> const";
+    }
+
+    fn literalMatchesAnnotation(expr: *const ast.Expr, ty: *const ast.TypeExpr) bool {
+        if (ty.module != null or ty.optional) return false;
+        switch (expr.kind) {
+            .paren => |inner| return literalMatchesAnnotation(inner, ty),
+            .list => |items| {
+                if (!std.mem.eql(u8, ty.name, "List") or ty.args.len != 1) return false;
+                for (items) |item| {
+                    if (item.kind == .spread or !literalMatchesAnnotation(item, ty.args[0])) return false;
+                }
+                return true;
+            },
+            else => {
+                const kind = literalType(expr) orelse return false;
+                return std.mem.eql(u8, kind, ty.name) and ty.args.len == 0;
+            },
+        }
     }
 
     fn literalType(expr: *const ast.Expr) ?[]const u8 {
@@ -1818,10 +1858,83 @@ pub const Findings = struct {
             .null, .boolean, .int, .uint, .float, .duration, .string, .path, .bytes, .regex => true,
             .paren => |inner| inertLiteral(inner),
             .list => |items| for (items) |item| {
-                if (!inertLiteral(item)) break false;
-            } else items.len != 0,
+                if (item.kind == .spread or !inertLiteral(item)) break false;
+            } else true,
+            .record => |fields| for (fields) |field| {
+                if (!inertLiteral(field.value)) break false;
+            } else true,
             else => false,
         };
+    }
+
+    fn durationArithmetic(self: *Findings, value: *const ast.Expr, method: @FieldType(ast.Expr.Kind, "method")) !void {
+        const millis = std.mem.eql(u8, method.name, "millis");
+        if (!millis and !std.mem.eql(u8, method.name, "seconds")) return;
+        const receiver = unparenLocal(method.receiver);
+        if (receiver.kind != .name or !std.mem.eql(u8, receiver.kind.name, "time")) return;
+        if (self.nameInScope("time") or astHasAssign(self.analysis.entry.stmts, "time")) return;
+        for (self.analysis.entry.stmts) |stmt| {
+            if (stmt.kind != .use) continue;
+            const import = stmt.kind.use;
+            const bound = if (import.explicit_alias) import.alias else import.segments[import.segments.len - 1];
+            if (std.mem.eql(u8, bound, "time")) return;
+        }
+        if (method.args.len != 1 or method.named.len != 0) return;
+        const argument = unparenLocal(method.args[0]);
+        if (argument.kind != .int or argument.kind.int < 0) return;
+        const amount: u64 = @intCast(argument.kind.int);
+        const unit: u64 = if (millis) 1 else 1000;
+        _ = std.math.mul(u64, amount, unit) catch return;
+        if (self.analysis.facts.types[value.id] != .duration or self.analysis.facts.types[argument.id] != .int) return;
+        if (fmt.containsComment(self.source.slice(value.span))) return;
+        const suffix = if (millis) "1ms" else "1s";
+        const replacement = try std.fmt.allocPrint(self.arena, "{d} * {s}", .{ argument.kind.int, suffix });
+        try self.add("lint.duration-arithmetic", "bounded numeric conversion can use Duration arithmetic", "multiply by a duration unit", value.span, .{ .span = value.span, .replacement = replacement });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "use checked Duration arithmetic -> {s}", .{replacement});
+    }
+
+    fn lookupAbsence(self: *Findings, value: *const ast.Expr, binary: @FieldType(ast.Expr.Kind, "binary")) !void {
+        const sentinel = if (self.provenAbsenceLookup(binary.lhs) and isNegativeOneLiteral(binary.rhs))
+            binary.rhs
+        else if (self.provenAbsenceLookup(binary.rhs) and isNegativeOneLiteral(binary.lhs))
+            binary.lhs
+        else
+            return;
+        if (fmt.containsComment(self.source.slice(value.span))) return;
+        try self.add("lint.lookup-absence", "lookup absence is null rather than a numeric sentinel", "compare the proved lookup result with null", value.span, .{ .span = sentinel.span, .replacement = "null" });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = "use absence -> null";
+    }
+
+    fn provenAbsenceLookup(self: *const Findings, expr: *const ast.Expr) bool {
+        const core = unparenLocal(expr);
+        const ty = self.analysis.facts.types[core.id];
+        const desc = self.analysis.facts.table.desc(ty);
+        if (!(desc == .optional and desc.optional == .int)) return false;
+        switch (core.kind) {
+            .name => |name| {
+                if (astHasAssign(self.analysis.entry.stmts, name)) return false;
+                var index = self.absence_bindings.items.len;
+                while (index > 0) {
+                    index -= 1;
+                    const binding = self.absence_bindings.items[index];
+                    if (std.mem.eql(u8, binding.name, name)) return binding.lookup;
+                }
+                return false;
+            },
+            .method => |method| {
+                if (!std.mem.eql(u8, method.name, "find") and !std.mem.eql(u8, method.name, "byte_at")) return false;
+                const receiver = self.analysis.facts.types[method.receiver.id];
+                return receiver == .str or receiver == .bytes;
+            },
+            else => return false,
+        }
+    }
+
+    fn isNegativeOneLiteral(expr: *const ast.Expr) bool {
+        const core = unparenLocal(expr);
+        if (core.kind != .unary or core.kind.unary.op != .neg) return false;
+        const operand = unparenLocal(core.kind.unary.operand);
+        return operand.kind == .int and operand.kind.int == 1;
     }
 
     fn isCommandValue(expr: *const ast.Expr) bool {
@@ -3744,12 +3857,15 @@ pub const Findings = struct {
                 if (!self.prefer_conversion and stmt.spelling != .postfix_guard) try self.redundantCaptureTry(b.value);
                 if (b.name) |name| {
                     const byte_len: ?usize = if (b.mutable) null else self.provenByteLength(b.value);
+                    const absence_lookup = !self.prefer_conversion and !b.mutable and self.provenAbsenceLookup(b.value);
                     const outer_end = if (self.scope_starts.items.len != 0) self.scope_starts.items[self.scope_starts.items.len - 1] else 0;
                     const shadowed = for (self.names.items[0..outer_end]) |outer| {
                         if (std.mem.eql(u8, outer, name)) break true;
                     } else false;
                     if (shadowed) try self.diagnostics.append(self.arena, .{ .severity = .err, .code = "lint.shadowing", .message = "binding shadows an outer name", .label = "shadowed binding starts here", .span = stmt.span, .primary_marker = '-' });
                     try self.names.append(self.arena, name);
+                    try self.name_mutability.append(self.arena, b.mutable);
+                    try self.absence_bindings.append(self.arena, .{ .name = name, .lookup = absence_lookup });
                     try self.bytes_bindings.append(self.arena, .{ .name = name, .len = byte_len });
                 }
                 if (self.function != null) try self.pending_locals.append(self.arena, stmt);
@@ -3760,7 +3876,7 @@ pub const Findings = struct {
                     }
                 }
                 const ty = b.ty orelse return;
-                if (b.value.kind == .record) {
+                if (b.value.kind == .record or b.value.kind == .record_spread or b.value.kind == .record_update) {
                     try self.record(ty, b.value);
                 } else if (b.name != null and !std.mem.eql(u8, b.name.?, "_") and !(b.mutable and astHasAssign(self.analysis.entry.stmts, b.name.?)) and self.annotationMatchesInitializer(ty, b.value)) {
                     const span: Span = .{ .start = b.name_span.end, .end = ty.span.end };
@@ -3860,36 +3976,508 @@ pub const Findings = struct {
         return true;
     }
 
-    fn record(self: *Findings, ty: *const ast.TypeExpr, value: *const ast.Expr) !void {
-        if (ty.module != null or ty.optional or ty.args.len != 0) return;
-        const schema = for (self.analysis.entry.stmts) |stmt| {
+    fn namedArgumentSpread(self: *Findings, value_id: u32, named: []const ast.NamedArg) !void {
+        if (self.analysis.facts.types[value_id] == .poison) return;
+        var start: usize = 0;
+        while (start < named.len) {
+            const first = named[start];
+            if (first.value.kind != .field or first.value.kind.field.access != .direct) {
+                start += 1;
+                continue;
+            }
+            const first_field = first.value.kind.field;
+            if (!std.mem.eql(u8, first_field.name, first.name)) {
+                start += 1;
+                continue;
+            }
+            const base = first_field.target;
+            if (base.kind != .name) {
+                start += 1;
+                continue;
+            }
+            const receiver = base.kind.name;
+            const base_desc = self.analysis.facts.table.desc(self.analysis.facts.types[base.id]);
+            const fields = switch (base_desc) {
+                .record => |record_fields| record_fields,
+                else => {
+                    start += 1;
+                    continue;
+                },
+            };
+            if (fields.len < 2) {
+                start += 1;
+                continue;
+            }
+            const supplied = try self.arena.alloc(bool, fields.len);
+            @memset(supplied, false);
+            var end = start;
+            var edit_end = first.span.end;
+            var exact_types = true;
+            while (end < named.len) {
+                const arg = named[end];
+                if (arg.value.kind != .field or arg.value.kind.field.access != .direct) break;
+                const field = arg.value.kind.field;
+                if (!std.mem.eql(u8, field.name, arg.name) or field.target.kind != .name or
+                    !std.mem.eql(u8, field.target.kind.name, receiver)) break;
+                var found: ?usize = null;
+                for (fields, 0..) |schema_field, index| {
+                    if (std.mem.eql(u8, schema_field.name, field.name)) {
+                        found = index;
+                        break;
+                    }
+                }
+                if (found) |index| {
+                    if (supplied[index]) exact_types = false;
+                    supplied[index] = true;
+                    if (self.analysis.facts.types[arg.value.id] != fields[index].ty) exact_types = false;
+                } else exact_types = false;
+                edit_end = arg.span.end;
+                end += 1;
+            }
+            const edit_span: Span = .{ .start = first.span.start, .end = edit_end };
+            var all_supplied = true;
+            for (supplied) |seen| {
+                if (!seen) {
+                    all_supplied = false;
+                    break;
+                }
+            }
+            if (exact_types and all_supplied) {
+                const stable = self.receiverStable(receiver);
+                const has_comment = fmt.containsComment(self.source.slice(edit_span));
+                var edit: ?Edit = null;
+                if (stable and !has_comment) {
+                    edit = .{ .span = edit_span, .replacement = try std.fmt.allocPrint(self.arena, "...{s}", .{receiver}) };
+                }
+                try self.add("lint.prefer-named-argument-spread", "record fields can forward through a named argument spread", "forward exactly the checked visible fields", edit_span, edit);
+                if (edit) |fix| self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "spread the checked record fields -> {s}", .{fix.replacement});
+            }
+            start = @max(end, start + 1);
+        }
+    }
+
+    fn receiverStable(self: *const Findings, name: []const u8) bool {
+        if (astHasAssign(self.analysis.entry.stmts, name)) return false;
+        var index = self.names.items.len;
+        while (index > 0) {
+            index -= 1;
+            if (std.mem.eql(u8, self.names.items[index], name)) return !self.name_mutability.items[index];
+        }
+        return false;
+    }
+
+    fn isEmptyMapLiteralSource(self: *const Findings, expr: *const ast.Expr) bool {
+        switch (expr.kind) {
+            .record => |fields| return fields.len == 0 and self.analysis.facts.table.desc(self.analysis.facts.types[expr.id]) == .map,
+            .method => |method| return method.args.len == 0 and method.named.len == 0 and
+                std.mem.eql(u8, method.name, "empty") and method.receiver.kind == .name and
+                std.mem.eql(u8, method.receiver.kind.name, "map"),
+            else => return false,
+        }
+    }
+
+    const MapSetParts = struct {
+        base: *const ast.Expr,
+        key: *const ast.Expr,
+        value: *const ast.Expr,
+    };
+
+    fn mapSetParts(self: *const Findings, expr: *const ast.Expr) ?MapSetParts {
+        if (expr.kind != .method) return null;
+        const method = expr.kind.method;
+        if (!std.mem.eql(u8, method.name, "set") or method.args.len != 2 or method.named.len != 0) return null;
+        const receiver = method.receiver;
+        const receiver_desc = self.analysis.facts.table.desc(self.analysis.facts.types[receiver.id]);
+        const map = switch (receiver_desc) {
+            .map => |pair| pair,
+            else => return null,
+        };
+        if (!isMapKeyType(map.key)) return null;
+        if (self.analysis.facts.types[method.args[0].id] != map.key or self.analysis.facts.types[method.args[1].id] != map.value) return null;
+        return .{ .base = receiver, .key = method.args[0], .value = method.args[1] };
+    }
+
+    fn mapLiteralReplacement(self: *const Findings, keys: []const *const ast.Expr, values: []const *const ast.Expr) ![]const u8 {
+        var out: std.Io.Writer.Allocating = .init(self.arena);
+        try out.writer.writeByte('{');
+        for (keys, values, 0..) |key, value, index| {
+            if (index != 0) try out.writer.writeAll(", ");
+            try out.writer.print("[{s}]: {s}", .{ self.source.slice(key.span), self.source.slice(value.span) });
+        }
+        try out.writer.writeByte('}');
+        const literal = try self.arena.dupe(u8, out.written());
+        return literal;
+    }
+
+    fn prependMapEntries(self: *const Findings, originals: []const []const u8, literal: []const u8) ![]const u8 {
+        var out: std.Io.Writer.Allocating = .init(self.arena);
+        try out.writer.writeByte('{');
+        for (originals, 0..) |original, index| {
+            if (index != 0) try out.writer.writeAll(", ");
+            try out.writer.writeAll(original);
+        }
+        if (originals.len != 0 and literal.len > 2) try out.writer.writeAll(", ");
+        if (literal.len > 2) try out.writer.writeAll(literal[1 .. literal.len - 1]);
+        try out.writer.writeByte('}');
+        const joined = try self.arena.dupe(u8, out.written());
+        return joined;
+    }
+
+    fn mapLiteralDiagnostic(self: *Findings, span: Span, replacement: []const u8) !void {
+        if (std.mem.indexOfScalar(u8, self.source.slice(span), '#') != null) {
+            try self.diagnostics.append(self.arena, .{
+                .severity = .warn,
+                .code = "lint.prefer-map-literal",
+                .message = "prefer a Map literal for fresh Map construction",
+                .label = "construct the entries in one Map",
+                .span = span,
+                .note = "comments in the initialization require a manual rewrite",
+                .primary_marker = '-',
+            });
+            return;
+        }
+        try self.add("lint.prefer-map-literal", "prefer a Map literal for fresh Map construction", "construct the entries in one Map", span, .{ .span = span, .replacement = replacement });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "construct one Map literal -> {s}", .{replacement});
+    }
+
+    fn freshMapInitializations(self: *Findings, statements: []const *const ast.Stmt) !void {
+        var index: usize = 0;
+        while (index < statements.len) {
+            const stmt = statements[index];
+            if (stmt.kind != .let) {
+                index += 1;
+                continue;
+            }
+            const binding = stmt.kind.let;
+            if (!binding.mutable or binding.name == null or binding.fields != null) {
+                index += 1;
+                continue;
+            }
+            const name = binding.name.?;
+            const initializer = binding.value;
+            if (!self.isEmptyMapLiteralSource(initializer)) {
+                index += 1;
+                continue;
+            }
+            const map_desc = self.analysis.facts.table.desc(self.analysis.facts.types[initializer.id]);
+            const map = switch (map_desc) {
+                .map => |pair| pair,
+                else => {
+                    index += 1;
+                    continue;
+                },
+            };
+            if (!preciseElementType(self.analysis.facts.table, map.value)) {
+                index += 1;
+                continue;
+            }
+            var keys: std.ArrayList(*const ast.Expr) = .empty;
+            var values: std.ArrayList(*const ast.Expr) = .empty;
+            var end = stmt.span.end;
+            var next = index + 1;
+            while (next < statements.len) : (next += 1) {
+                const candidate = statements[next];
+                if (candidate.kind != .assign) break;
+                const assign = candidate.kind.assign;
+                if (assign.op != .set or assign.target != null or !std.mem.eql(u8, assign.name, name)) break;
+                const parts = self.mapSetParts(assign.value) orelse break;
+                if (parts.base.kind != .name or !std.mem.eql(u8, parts.base.kind.name, name)) break;
+                if (exprReferencesName(parts.key, name) or exprReferencesName(parts.value, name)) break;
+                if (exprMayHaveEffects(parts.key) or exprMayHaveEffects(parts.value)) break;
+                try keys.append(self.arena, parts.key);
+                try values.append(self.arena, parts.value);
+                end = candidate.span.end;
+            }
+            if (keys.items.len != 0) {
+                const literal = try self.mapLiteralReplacement(keys.items, values.items);
+                var span: Span = .{ .start = stmt.span.start, .end = end };
+                if (span.end < self.source.text.len and self.source.text[span.end] == '\n') span.end += 1;
+                const prefix = self.source.text[stmt.span.start..initializer.span.start];
+                const original = self.source.slice(span);
+                const trimmed = std.mem.trimEnd(u8, original, " \t\r\n");
+                const trailing = original[trimmed.len..];
+                const replacement = try std.fmt.allocPrint(self.arena, "{s}{s}{s}", .{ prefix, literal, trailing });
+                try self.mapLiteralDiagnostic(span, replacement);
+            }
+            index = next;
+        }
+    }
+
+    fn mapLiteralChain(self: *Findings, expr: *const ast.Expr) !void {
+        const expr_desc = self.analysis.facts.table.desc(self.analysis.facts.types[expr.id]);
+        const expr_map = switch (expr_desc) {
+            .map => |pair| pair,
+            else => return,
+        };
+        if (!preciseElementType(self.analysis.facts.table, expr_map.value)) return;
+        var base = expr;
+        var keys: std.ArrayList(*const ast.Expr) = .empty;
+        var values: std.ArrayList(*const ast.Expr) = .empty;
+        while (self.mapSetParts(base)) |parts| {
+            try keys.append(self.arena, parts.key);
+            try values.append(self.arena, parts.value);
+            base = parts.base;
+        }
+        if (keys.items.len == 0) return;
+        std.mem.reverse(*const ast.Expr, keys.items);
+        std.mem.reverse(*const ast.Expr, values.items);
+        var replacement = try self.mapLiteralReplacement(keys.items, values.items);
+        if (!self.isEmptyMapLiteralSource(base)) {
+            const base_desc = self.analysis.facts.table.desc(self.analysis.facts.types[base.id]);
+            const base_map = switch (base_desc) {
+                .map => |pair| pair,
+                else => return,
+            };
+            if (base_map.key != expr_map.key or base_map.value != expr_map.value) return;
+            var originals: std.ArrayList([]const u8) = .empty;
+            switch (base.kind) {
+                .map => |entries| for (entries) |entry| switch (entry) {
+                    .pair => |pair| {
+                        if (self.analysis.facts.types[pair.key.id] != base_map.key or self.analysis.facts.types[pair.value.id] != expr_map.value) return;
+                        try originals.append(self.arena, self.source.slice(pair.span));
+                    },
+                    .field => |field| {
+                        if (self.analysis.facts.types[field.value.id] != expr_map.value) return;
+                        try originals.append(self.arena, self.source.slice(field.span));
+                    },
+                    .spread => return,
+                },
+                .record => |fields| for (fields) |field| {
+                    if (field.path_tail.len != 0 or self.analysis.facts.types[field.value.id] != expr_map.value) return;
+                    try originals.append(self.arena, self.source.slice(field.span));
+                },
+                else => return,
+            }
+            if (originals.items.len != 0) replacement = try self.prependMapEntries(originals.items, replacement);
+        }
+        try self.mapLiteralDiagnostic(expr.span, replacement);
+    }
+
+    fn resolveRecordSchema(self: *const Findings, ty: *const ast.TypeExpr, depth: usize) ?[]const ast.SchemaField {
+        if (depth > 16 or ty.module != null or ty.optional) return null;
+        for (self.analysis.entry.stmts) |stmt| {
             if (stmt.kind != .type_decl) continue;
             const decl = stmt.kind.type_decl;
-            if (decl.parameters.len == 0 and std.mem.eql(u8, decl.name, ty.name)) break decl.value.record orelse return;
-        } else return;
-        var edit: ?Edit = null;
-        if (!fmt.containsComment(self.source.slice(value.span)) and value.kind.record.len == schema.len) candidate: {
-            var replacement: std.Io.Writer.Allocating = .init(self.arena);
-            const out = &replacement.writer;
-            try out.print("{s}(", .{ty.name});
-            var count: usize = 0;
-            for (value.kind.record, schema) |field, member| {
-                if (field.path_tail.len != 0 or !std.mem.eql(u8, field.name, member.name)) break :candidate;
-                if (member.default) |default| {
-                    if (field.value.kind == .boolean and default.kind == .boolean and field.value.kind.boolean == default.kind.boolean) continue;
-                }
-                if (count != 0) try out.writeAll(", ");
-                count += 1;
-                try out.print("{s}:", .{field.name});
-                if (field.value.kind != .name or !std.mem.eql(u8, field.name, field.value.kind.name))
-                    try out.print(" {s}", .{self.source.slice(field.value.span)});
+            if (!std.mem.eql(u8, decl.name, ty.name)) continue;
+            if (decl.value.record) |fields| {
+                if (decl.parameters.len == ty.args.len) return fields;
+                return null;
             }
-            try out.writeByte(')');
-            edit = .{ .span = value.span, .replacement = replacement.written() };
+            if (decl.parameters.len == 0) return self.resolveRecordSchema(decl.value, depth + 1);
+            return null;
+        }
+        return null;
+    }
+
+    fn record(self: *Findings, ty: *const ast.TypeExpr, value: *const ast.Expr) !void {
+        if (ty.module != null or ty.optional) return;
+        const schema = self.resolveRecordSchema(ty, 0) orelse return;
+        const checked_desc = self.analysis.facts.table.desc(self.analysis.facts.types[value.id]);
+        const checked_fields = switch (checked_desc) {
+            .record => |fields| fields,
+            else => return,
+        };
+        const is_plain_record = value.kind == .record;
+        var safe = is_plain_record and !fmt.containsComment(self.source.slice(value.span));
+        if (schema.len != checked_fields.len) {
+            safe = false;
+        } else for (checked_fields) |field| {
+            if (findSchemaIndex(schema, field.name) == null) {
+                safe = false;
+                break;
+            }
+        }
+        var line_start: usize = 0;
+        if (std.mem.lastIndexOfScalar(u8, self.source.text[0..value.span.start], '\n')) |newline| line_start = newline + 1;
+        var indentation_end = line_start;
+        while (indentation_end < value.span.start and (self.source.text[indentation_end] == ' ' or self.source.text[indentation_end] == '\t')) indentation_end += 1;
+        const base_indent = self.source.text[line_start..indentation_end];
+        const continuation_indent = try std.fmt.allocPrint(self.arena, "{s}  ", .{base_indent});
+        var args: std.ArrayList([]const u8) = .empty;
+        var indents: std.ArrayList([]const u8) = .empty;
+        var multiline = false;
+        var edit: ?Edit = null;
+        if (is_plain_record) {
+            const fields = value.kind.record;
+            const seen = try self.arena.alloc(bool, schema.len);
+            @memset(seen, false);
+            var previous_end = value.span.start;
+            for (fields) |field| {
+                if (field.span.start > previous_end and std.mem.indexOfScalar(u8, self.source.text[previous_end..field.span.start], '\n') != null) multiline = true;
+                if (field.span.end > previous_end) previous_end = field.span.end;
+                const schema_index = findSchemaIndex(schema, field.name) orelse {
+                    safe = false;
+                    continue;
+                };
+                const schema_field = schema[schema_index];
+                if (seen[schema_index]) safe = false;
+                seen[schema_index] = true;
+                if (field.path_tail.len != 0) {
+                    safe = false;
+                    continue;
+                }
+                if (schema_field.default) |default| {
+                    if (literalConstantEqual(default, field.value)) continue;
+                }
+                if (field.value.kind == .run_capture or field.value.kind == .run_stream or field.value.kind == .spawn) safe = false;
+                if (field.value.kind == .record and field.value.kind.record.len == 0 and self.resolveRecordSchema(schema_field.ty, 0) == null) safe = false;
+                const value_text = self.source.slice(field.value.span);
+                if (std.mem.indexOfScalar(u8, value_text, '#') != null) safe = false;
+                const argument = if (field.value.kind == .name and std.mem.eql(u8, field.value.kind.name, field.name))
+                    try std.fmt.allocPrint(self.arena, "{s}:", .{field.name})
+                else
+                    try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ field.name, value_text });
+                const field_line_start: usize = if (std.mem.lastIndexOfScalar(u8, self.source.text[0..field.span.start], '\n')) |newline| newline + 1 else 0;
+                const line_prefix = self.source.text[field_line_start..field.span.start];
+                const argument_indent = if (line_prefix.len != 0 and indentOnly(line_prefix)) line_prefix else continuation_indent;
+                try args.append(self.arena, argument);
+                try indents.append(self.arena, argument_indent);
+            }
+            if (fields.len != 0 and std.mem.indexOfScalar(u8, self.source.text[previous_end..value.span.end], '\n') != null) multiline = true;
+        }
+        if (safe) {
+            var replacement: std.Io.Writer.Allocating = .init(self.arena);
+            if (multiline and args.items.len != 0) {
+                try replacement.writer.print("{s}(\n", .{ty.name});
+                for (args.items, indents.items) |argument, indent| {
+                    try replacement.writer.print("{s}{s},\n", .{ indent, argument });
+                }
+                try replacement.writer.print("{s})", .{base_indent});
+            } else {
+                try replacement.writer.print("{s}(", .{ty.name});
+                for (args.items, 0..) |argument, index| {
+                    if (index != 0) try replacement.writer.writeAll(", ");
+                    try replacement.writer.writeAll(argument);
+                }
+                try replacement.writer.writeByte(')');
+            }
+            edit = .{ .span = value.span, .replacement = try self.arena.dupe(u8, replacement.written()) };
         }
         try self.add("lint.prefer-record-constructor", "schema record can use its named constructor", "construct the declared schema", value.span, edit);
+        if (edit) |fix| self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "use the schema constructor -> {s}", .{fix.replacement});
     }
 };
+
+fn findSchemaIndex(schema: []const ast.SchemaField, name: []const u8) ?usize {
+    for (schema, 0..) |field, index| {
+        if (std.mem.eql(u8, field.name, name)) return index;
+    }
+    return null;
+}
+
+fn indentOnly(text: []const u8) bool {
+    for (text) |byte| {
+        if (byte != ' ' and byte != '\t') return false;
+    }
+    return true;
+}
+
+fn isMapKeyType(ty: Type) bool {
+    return ty.isSetItem();
+}
+
+fn preciseElementType(table: anytype, ty: Type) bool {
+    switch (ty) {
+        .bool, .int, .float, .duration, .str, .bytes, .path => return true,
+        else => return switch (table.desc(ty)) {
+            .list => |item| preciseElementType(table, item),
+            else => false,
+        },
+    }
+}
+
+fn literalConstantEqual(left: *const ast.Expr, right: *const ast.Expr) bool {
+    const a = unparenLocal(left);
+    const b = unparenLocal(right);
+    if (a.kind == .unary and a.kind.unary.op == .neg) {
+        if (b.kind != .unary or b.kind.unary.op != .neg) return false;
+        return literalConstantEqual(a.kind.unary.operand, b.kind.unary.operand);
+    }
+    return switch (a.kind) {
+        .null => b.kind == .null,
+        .boolean => |value| b.kind == .boolean and b.kind.boolean == value,
+        .int => |value| b.kind == .int and b.kind.int == value,
+        .uint => |value| b.kind == .uint and b.kind.uint == value,
+        .float => |value| b.kind == .float and @as(u64, @bitCast(value)) == @as(u64, @bitCast(b.kind.float)),
+        .duration => |value| b.kind == .duration and b.kind.duration == value,
+        .string => |value| b.kind == .string and std.mem.eql(u8, value, b.kind.string),
+        .path => |value| b.kind == .path and std.mem.eql(u8, value, b.kind.path),
+        .bytes => |value| b.kind == .bytes and std.mem.eql(u8, value, b.kind.bytes),
+        .regex => |value| b.kind == .regex and std.mem.eql(u8, value, b.kind.regex),
+        .list => |items| blk: {
+            if (b.kind != .list or b.kind.list.len != items.len) break :blk false;
+            for (items, b.kind.list) |item, other| {
+                if (item.kind == .spread or other.kind == .spread) break :blk false;
+                if (!literalConstantEqual(item, other)) break :blk false;
+            }
+            break :blk true;
+        },
+        else => false,
+    };
+}
+
+fn exprReferencesName(value: anytype, name: []const u8) bool {
+    const T = @TypeOf(value);
+    if (T == *ast.Expr or T == *const ast.Expr) {
+        if (value.kind == .name and std.mem.eql(u8, value.kind.name, name)) return true;
+    }
+    return switch (@typeInfo(T)) {
+        .pointer => |pointer| switch (pointer.size) {
+            .one => exprReferencesName(value.*, name),
+            .slice => if (pointer.child == u8) false else blk: {
+                for (value) |child| if (exprReferencesName(child, name)) break :blk true;
+                break :blk false;
+            },
+            else => false,
+        },
+        .optional => if (value) |child| exprReferencesName(child, name) else false,
+        .@"struct" => |structure| blk: {
+            inline for (structure.field_names) |field| {
+                if (exprReferencesName(@field(value, field), name)) break :blk true;
+            }
+            break :blk false;
+        },
+        .@"union" => |info| if (info.tag_type != null) switch (value) {
+            inline else => |child| exprReferencesName(child, name),
+        } else false,
+        else => false,
+    };
+}
+
+fn exprMayHaveEffects(expr: *const ast.Expr) bool {
+    return switch (expr.kind) {
+        .null, .boolean, .int, .uint, .float, .duration, .string, .path, .glob_literal, .bytes, .regex, .name, .env_string => false,
+        .paren => |inner| exprMayHaveEffects(inner),
+        .unary => |unary| exprMayHaveEffects(unary.operand),
+        .binary => |binary| exprMayHaveEffects(binary.lhs) or exprMayHaveEffects(binary.rhs),
+        .field => |field| field.access != .direct or exprMayHaveEffects(field.target),
+        .index => |index| index.access != .direct or exprMayHaveEffects(index.target) or exprMayHaveEffects(index.index),
+        .slice => |slice| slice.access != .direct or exprMayHaveEffects(slice.target) or
+            (if (slice.start) |start| exprMayHaveEffects(start) else false) or
+            (if (slice.end) |end| exprMayHaveEffects(end) else false),
+        .list => |items| blk: {
+            for (items) |item| {
+                if (item.kind == .spread or exprMayHaveEffects(item)) break :blk true;
+            }
+            break :blk false;
+        },
+        .record => |fields| blk: {
+            for (fields) |field| {
+                if (exprMayHaveEffects(field.value)) break :blk true;
+            }
+            break :blk false;
+        },
+        .map => |entries| blk: {
+            for (entries) |entry| switch (entry) {
+                .pair => |pair| if (exprMayHaveEffects(pair.key) or exprMayHaveEffects(pair.value)) break :blk true,
+                .field => |field| if (exprMayHaveEffects(field.value)) break :blk true,
+                .spread => |spread| if (exprMayHaveEffects(spread.value)) break :blk true,
+            };
+            break :blk false;
+        },
+        else => true,
+    };
+}
 
 fn astHasVariant(value: anytype) bool {
     const T = @TypeOf(value);

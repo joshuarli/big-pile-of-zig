@@ -5721,3 +5721,17 @@ local/bpoz302/lint-signature-cli-fix	local:cases/bpoz302/lint2-effects/signature
 local/bpoz302/fmt-env-string	local:cases/bpoz302/lint2-statements/env.xsh	["fmt","--check","{file}"]	{}	xsht-cli
 local/bpoz302/fmt-run-accept	local:cases/bpoz302/lint2-statements/accept.xsh	["fmt","{file}"]	{}	xsht-cli
 local/bpoz302/fmt-scalar-iteration	local:cases/bpoz302/lint2-statements/scalar-fixed.xsh	["fmt","{file}"]	{}	xsht-cli
+local/bpoz302/lint-prefer-const-empty	local:cases/bpoz302/lint2-values/prefer-const.xsh	["lint","--only","lint.prefer-const","{file}"]	{}	xsht-cli
+local/bpoz302/lint-prefer-const-empty-fix	local:cases/bpoz302/lint2-values/prefer-const.xsh	["lint","--fix","--only","lint.prefer-const","{file}"]	{}	xsht-cli
+local/bpoz302/lint-duration-arithmetic	local:cases/bpoz302/lint2-values/duration.xsh	["lint","--only","lint.duration-arithmetic","{file}"]	{}	xsht-cli
+local/bpoz302/lint-duration-arithmetic-fix	local:cases/bpoz302/lint2-values/duration.xsh	["lint","--fix","--only","lint.duration-arithmetic","{file}"]	{}	xsht-cli
+local/bpoz302/lint-lookup-absence	local:cases/bpoz302/lint2-values/lookup-absence.xsh	["lint","--only","lint.lookup-absence","{file}"]	{}	xsht-cli
+local/bpoz302/lint-lookup-absence-fix	local:cases/bpoz302/lint2-values/lookup-absence.xsh	["lint","--fix","--only","lint.lookup-absence","{file}"]	{}	xsht-cli
+local/bpoz302/lint-named-spread	local:cases/bpoz302/lint2-values/named-spread.xsh	["lint","--only","lint.prefer-named-argument-spread","{file}"]	{}	xsht-cli
+local/bpoz302/lint-named-spread-fix	local:cases/bpoz302/lint2-values/named-spread.xsh	["lint","--fix","--only","lint.prefer-named-argument-spread","{file}"]	{}	xsht-cli
+local/bpoz302/fmt-named-spread-comment	local:cases/bpoz302/lint2-values/named-spread.xsh	["fmt","{file}"]	{}	xsht-cli
+local/bpoz302/lint-map-literal	local:cases/bpoz302/lint2-values/map-literal.xsh	["lint","--only","lint.prefer-map-literal","{file}"]	{}	xsht-cli
+local/bpoz302/lint-map-literal-fix	local:cases/bpoz302/lint2-values/map-literal.xsh	["lint","--fix","--only","lint.prefer-map-literal","{file}"]	{}	xsht-cli
+local/bpoz302/fmt-map-literal	local:cases/bpoz302/lint2-values/map-literal-formatted.xsh	["fmt","--check","{file}"]	{}	xsht-cli
+local/bpoz302/lint-record-parametric	local:cases/bpoz302/lint2-values/record-parametric.xsh	["lint","--only","lint.prefer-record-constructor","{file}"]	{}	xsht-cli
+local/bpoz302/lint-record-parametric-fix	local:cases/bpoz302/lint2-values/record-parametric.xsh	["lint","--fix","--only","lint.prefer-record-constructor","{file}"]	{}	xsht-cli
