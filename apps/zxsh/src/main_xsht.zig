@@ -988,11 +988,13 @@ fn lintFixFiles(arena: std.mem.Allocator, io: std.Io, env: *const std.process.En
     for (files) |path| {
         const canonical = std.Io.Dir.cwd().realPathFileAlloc(io, path, arena) catch path;
         if ((try seen.getOrPut(arena, canonical)).found_existing) continue;
+        const original_before = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes)) catch null;
         switch (try handler_tools.runWithDiagnostics(arena, io, env, err, .lint_fix, path, &diagnostics)) {
             .status => |result| status = @max(status, @intFromEnum(result)),
             .unsupported => |reason| return refuse(io, env, err, reason),
         }
         const text = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(zxsh.max_source_bytes)) catch continue;
+        if (original_before) |before| if (!std.mem.eql(u8, before, text)) continue;
         var analysis: zxsh.Analysis = undefined;
         const preparation = zxsh.prepareScriptAnalyzed(arena, io, env, path, text, .lint, &analysis) catch continue;
         if (preparation != .prepared or preparation.prepared != .program) continue;

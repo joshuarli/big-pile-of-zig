@@ -357,6 +357,125 @@ pub const Findings = struct {
         }
     }
 
+    fn redundantSingleInterpolation(self: *Findings, expr: *const ast.Expr, parts: []const ast.FPart, path: bool) !void {
+        if (parts.len != 1 or parts[0] != .expr) return;
+        const inner = parts[0].expr;
+        const facts = &self.analysis.facts;
+        if (path) {
+            if (facts.types[expr.id] != .path or facts.types[inner.id] != .path) return;
+        } else {
+            if (facts.types[expr.id] != .str or facts.types[inner.id] != .str) return;
+        }
+        const replacement = self.source.slice(inner.span);
+        try self.diagnostics.append(self.arena, .{
+            .severity = .warn,
+            .code = if (path) "lint.redundant-path-interpolation" else "lint.redundant-string-interpolation",
+            .message = if (path) "redundant single-value path interpolation" else "redundant single-value string interpolation",
+            .label = "the interpolation already has the target type",
+            .span = inner.span,
+            .fix_edit = .{ .span = expr.span, .replacement = replacement },
+            .help = try std.fmt.allocPrint(self.arena, "use the interpolated expression directly -> {s}", .{replacement}),
+            .primary_marker = '-',
+        });
+    }
+
+    fn scalarDisplayParse(self: *Findings, expr: *const ast.Expr, inner: *const ast.Expr) !void {
+        const call = unparenLocal(inner);
+        if (call.kind != .method) return;
+        const method = call.kind.method;
+        if (method.args.len != 0 or method.named.len != 0) return;
+        const is_int = std.mem.eql(u8, method.name, "parse_int");
+        const is_float = std.mem.eql(u8, method.name, "parse_float");
+        if (!is_int and !is_float) return;
+        const expected: Type = if (is_int) .int else .float;
+        const call_ty = self.analysis.facts.types[call.id];
+        const desc = self.analysis.facts.table.desc(call_ty);
+        const expected_builtin: @TypeOf(self.analysis.facts.builtins[call.id]) = if (is_int) .str_parse_int else .str_parse_float;
+        const parsed_result = switch (desc) {
+            .result => |item| item == expected,
+            .typed_result => |pair| pair.item == expected,
+            else => call_ty == expected and self.analysis.facts.builtins[call.id] == expected_builtin,
+        };
+        if (!parsed_result) return;
+        const base = unparenLocal(method.receiver);
+        var label_span: Span = undefined;
+        var replacement: []const u8 = undefined;
+        if (base.kind == .method and base.kind.method.args.len == 0 and base.kind.method.named.len == 0 and
+            std.mem.eql(u8, base.kind.method.name, "display"))
+        {
+            const original = base.kind.method.receiver;
+            if (self.analysis.facts.types[original.id] != expected) return;
+            label_span = base.span;
+            replacement = self.source.slice(original.span);
+        } else if (base.kind == .fstring) {
+            const parts = base.kind.fstring;
+            if (parts.len != 1 or parts[0] != .expr) return;
+            const original = parts[0].expr;
+            if (self.analysis.facts.types[original.id] != expected) return;
+            label_span = base.span;
+            replacement = self.source.slice(original.span);
+        } else return;
+        try self.add("lint.redundant-display-parse", "redundant display/parse round trip", "this value already has the parsed type", label_span, .{ .span = expr.span, .replacement = replacement });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "use the original value -> {s}", .{replacement});
+    }
+
+    fn jsonEncodeDecodeRoundtrip(self: *Findings, inner: *const ast.Expr) !void {
+        const decode = unparenLocal(inner);
+        if (decode.kind != .method) return;
+        const decode_method = decode.kind.method;
+        if (decode_method.args.len != 1 or decode_method.named.len != 0 or
+            !std.mem.eql(u8, decode_method.name, "decode") or decode_method.receiver.kind != .name or
+            !std.mem.eql(u8, decode_method.receiver.kind.name, "json")) return;
+        const decode_arg = unparenLocal(decode_method.args[0]);
+        if (decode_arg.kind != .@"try") return;
+        const encode = unparenLocal(decode_arg.kind.@"try");
+        if (encode.kind != .method) return;
+        const encode_method = encode.kind.method;
+        if (encode_method.args.len + encode_method.named.len == 0 or
+            !std.mem.eql(u8, encode_method.name, "encode") or encode_method.receiver.kind != .name or
+            !std.mem.eql(u8, encode_method.receiver.kind.name, "json")) return;
+        try self.diagnostics.append(self.arena, .{
+            .severity = .warn,
+            .code = "lint.json-roundtrip",
+            .message = "JSON encode/decode round trip is usually redundant",
+            .label = "review whether JSON normalization is intentional",
+            .span = encode.span,
+            .primary_marker = '-',
+        });
+    }
+
+    fn redundantPipelineStage(self: *Findings, expr: *const ast.Expr) !void {
+        const pipeline = expr.kind.pipeline;
+        if (pipeline.named_callback != null) return;
+        if (pipeline.body.parameters.len != 0 or pipeline.body.stmts.len != 1) return;
+        const stmt = pipeline.body.stmts[0];
+        if (stmt.kind != .expr) return;
+        const body = unparenLocal(stmt.kind.expr);
+        const message = switch (pipeline.stage) {
+            .where => if (body.kind == .boolean and body.kind.boolean) "redundant `where true` pipeline stage" else return,
+            .map => if (body.kind == .name and std.mem.eql(u8, body.kind.name, pipeline.binding) and pipeline.binding.len > 0 and pipeline.binding[0] == 0) "redundant `map .` pipeline stage" else return,
+            else => return,
+        };
+        const bytes = self.source.text;
+        var start = pipeline.stage_span.start;
+        while (start > 0 and (bytes[start - 1] == ' ' or bytes[start - 1] == '\t')) start -= 1;
+        if (start >= 2 and bytes[start - 2] == '|' and bytes[start - 1] == '>') {
+            start -= 2;
+            while (start > 0 and (bytes[start - 1] == ' ' or bytes[start - 1] == '\t')) start -= 1;
+        }
+        const deletion: Span = .{ .start = start, .end = pipeline.stage_span.end };
+        try self.diagnostics.append(self.arena, .{
+            .severity = .warn,
+            .code = "lint.redundant-pipeline-stage",
+            .message = message,
+            .label = "this stage does not change items",
+            .span = pipeline.stage_span,
+            .fix_edit = .{ .span = deletion, .replacement = "" },
+            .help = "remove redundant pipeline stage",
+            .primary_marker = '-',
+        });
+    }
+
     fn splicedVector(self: *Findings, command: ast.Command) !void {
         if (command.kind != .run) return;
         for (command.words) |word| {
@@ -396,6 +515,7 @@ pub const Findings = struct {
         if (T == *ast.Expr or T == *const ast.Expr) {
             if (self.visited[value.id]) return;
             self.visited[value.id] = true;
+            if (!self.prefer_conversion) try self.redundantPathParse(value);
             switch (value.kind) {
                 .call => |call| {
                     if (!self.prefer_conversion and self.analysis.facts.builtins[value.id] == .path_construct) try self.pathConstructor(value.span, call.args[0]);
@@ -413,6 +533,9 @@ pub const Findings = struct {
                         try self.propagatedConversion(value, inner);
                     } else {
                         if (self.in_match_arm) try self.coreAssert(value, unparenLocal(inner));
+                        try self.redundantRequireTry(value, inner);
+                        try self.scalarDisplayParse(value, inner);
+                        try self.jsonEncodeDecodeRoundtrip(inner);
                         capture_saved = self.in_capture;
                         self.in_capture = true;
                     }
@@ -447,7 +570,6 @@ pub const Findings = struct {
                             break;
                         }
                     }
-                    try self.requireRedundant(value);
                     if (self.keyed.env_string) try self.envGetString(value);
                     switch (self.analysis.facts.builtins[value.id]) {
                         .typed_error => try self.implicitMessageCall(value, method.named),
@@ -462,6 +584,8 @@ pub const Findings = struct {
                 .string => |literal| if (!self.prefer_conversion) {
                     try self.stringLiteral(value, literal);
                 },
+                .fstring => |parts| if (!self.prefer_conversion) try self.redundantSingleInterpolation(value, parts, false),
+                .fpath => |parts| if (!self.prefer_conversion) try self.redundantSingleInterpolation(value, parts, true),
                 .field => |field| if (!self.prefer_conversion and self.keyed.env_string) {
                     const target = unparenLocal(field.target);
                     if (target.kind == .field and std.mem.eql(u8, target.kind.field.name, "Str")) {
@@ -524,6 +648,7 @@ pub const Findings = struct {
                 for (value.kind.func.params) |param| try self.names.append(self.arena, param.name);
                 self.tail_stmts.clearRetainingCapacity();
                 try self.collectTail(value.kind.func.body);
+                try self.tailResultHooks(value.kind.func.body);
             }
             if (value.kind == .result_match) {
                 const m = value.kind.result_match;
@@ -588,6 +713,9 @@ pub const Findings = struct {
                 }
             },
             else => {},
+        }
+        if (T == *ast.Expr or T == *const ast.Expr) {
+            if (!self.prefer_conversion and value.kind == .pipeline) try self.redundantPipelineStage(value);
         }
         if (flush_start) |start| {
             for (self.pending_locals.items[start..]) |pending| try self.unusedLocal(pending);
@@ -1594,43 +1722,176 @@ pub const Findings = struct {
         self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "rewrite assertion -> {s}", .{replacement});
     }
 
-    fn requireRedundant(self: *Findings, value: *const ast.Expr) !void {
-        if (value.kind != .method) return;
-        const method = value.kind.method;
-        if (!std.mem.eql(u8, method.name, "require") or method.args.len != 1 or method.named.len != 0) return;
-        const receiver = method.receiver;
-        if (receiver.kind != .@"try") return;
-        const get_expr = unparenLocal(receiver.kind.@"try");
-        if (get_expr.kind != .method) return;
-        const get = get_expr.kind.method;
-        if (!std.mem.eql(u8, get.name, "get") or get.args.len != 1 or get.named.len != 0) return;
-        const key = unparenLocal(get.args[0]);
-        if (key.kind != .string) return;
-        const base_ty = self.analysis.facts.types[get.receiver.id];
-        const desc = self.analysis.facts.table.desc(base_ty);
-        var fields: []const @import("types.zig").Field = &.{};
-        switch (desc) {
-            .record => |rec| fields = rec,
-            .nominal_record => |nominal| {
-                const inner = self.analysis.facts.table.desc(nominal.base);
-                if (inner == .record) fields = inner.record else return;
-            },
-            else => return,
+    const Replacement = struct { label_span: Span, replacement: []const u8, ok: Type = .poison };
+
+    fn redundantRequireTry(self: *Findings, outer: *const ast.Expr, inner: *const ast.Expr) !void {
+        const core = unparenLocal(inner);
+        if (core.kind != .method or !std.mem.eql(u8, core.kind.method.name, "require")) return;
+        const replacement = try self.requireReplacement(core, true) orelse return;
+        try self.pushRedundantRequire(outer.span, replacement.label_span, replacement.replacement);
+    }
+
+    fn resultReturnOk(self: *Findings) ?Type {
+        const index = self.function orelse return null;
+        const facts = &self.analysis.facts;
+        const ret = facts.funcs[index].decl.ret orelse return null;
+        if (ret.module != null or ret.optional or ret.args.len == 0 or !std.mem.eql(u8, ret.name, "Result")) return null;
+        if (!builtinTypeExpr(ret.args[0])) return null;
+        const desc = facts.table.desc(facts.funcs[index].ret);
+        const ok = switch (desc) {
+            .result => |item| item,
+            .typed_result => |pair| pair.item,
+            else => return null,
+        };
+        if (ok == .any or ok == .poison or facts.table.isOpen(ok)) return null;
+        return ok;
+    }
+
+    fn resultReturnIsPath(self: *Findings) bool {
+        const index = self.function orelse return false;
+        const ret = self.analysis.facts.funcs[index].decl.ret orelse return false;
+        if (ret.module != null or ret.optional or ret.args.len == 0 or !std.mem.eql(u8, ret.name, "Result")) return false;
+        const ok = ret.args[0];
+        return ok.module == null and !ok.optional and ok.args.len == 0 and std.mem.eql(u8, ok.name, "Path");
+    }
+
+    fn matchesReturnOk(self: *Findings, actual: Type, expected: Type) bool {
+        if (actual == expected) return true;
+        if ((actual == .int and expected == .uint) or (actual == .uint and expected == .int)) return true;
+        return self.analysis.facts.table.assignable(actual, expected);
+    }
+
+    fn resultRedundantRequire(self: *Findings, expr: *const ast.Expr) !void {
+        const expected = self.resultReturnOk() orelse return;
+        const replacement = try self.requireReplacement(expr, false) orelse return;
+        if (!self.matchesReturnOk(replacement.ok, expected)) return;
+        try self.pushRedundantRequire(expr.span, replacement.label_span, replacement.replacement);
+    }
+
+    fn requireReplacement(self: *Findings, expr: *const ast.Expr, from_try: bool) !?Replacement {
+        const core = unparenLocal(expr);
+        if (core.kind != .method) return null;
+        const method = core.kind.method;
+        if (!std.mem.eql(u8, method.name, "require") or method.named.len != 0) return null;
+        const facts = &self.analysis.facts;
+        const expr_ty = facts.types[core.id];
+        if (expr_ty == .poison or facts.table.isOpen(expr_ty)) return null;
+        const ok: Type = if (from_try) blk: {
+            if (facts.builtins[core.id] != .any_require) return null;
+            break :blk expr_ty;
+        } else switch (facts.table.desc(expr_ty)) {
+            .result => |item| item,
+            .typed_result => |pair| pair.item,
+            else => return null,
+        };
+        if (ok == .poison or facts.table.isOpen(ok)) return null;
+        const value = method.receiver;
+        const value_ty = facts.types[value.id];
+        if (value_ty == .poison or facts.table.isOpen(value_ty)) return null;
+        if (typeContainsAny(facts.table, value_ty, 0)) return null;
+        switch (facts.table.desc(value_ty)) {
+            .record => |fields| if (fields.len == 0) return null,
+            else => {},
         }
-        const field = for (fields) |candidate| {
-            if (std.mem.eql(u8, candidate.name, key.kind.string)) break candidate;
-        } else return;
-        const field_ty = field.ty;
-        if (field_ty != .str and field_ty != .int and field_ty != .bool) return;
-        const want_ty = self.analysis.facts.types[value.id];
-        const want_desc = self.analysis.facts.table.desc(want_ty);
-        const wanted = if (want_desc == .result) want_desc.result else want_ty;
-        if (wanted != field_ty) return;
-        const receiver_text = self.source.slice(receiver.span);
-        var edit_span = value.span;
-        if (want_desc != .result and edit_span.end < self.source.text.len and self.source.text[edit_span.end] == '?') edit_span.end += 1;
-        try self.add("lint.redundant-require", "redundant schema require", "this expression already has the required type", receiver.span, .{ .span = edit_span, .replacement = receiver_text });
-        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "use the already-typed value -> {s}", .{receiver_text});
+        if (dynamicRequireBoundary(value)) return null;
+        if (value_ty != ok or typeHasUnsignedConstraint(facts.table, ok, 0)) return null;
+        if (value.span.end > core.span.end or std.mem.indexOfScalar(u8, self.source.text[value.span.end..core.span.end], '#') != null) return null;
+        return .{ .label_span = value.span, .replacement = self.source.slice(value.span), .ok = ok };
+    }
+
+    fn pushRedundantRequire(self: *Findings, span: Span, label_span: Span, replacement: []const u8) !void {
+        try self.add("lint.redundant-require", "redundant schema require", "this expression already has the required type", label_span, .{ .span = span, .replacement = replacement });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "use the already-typed value -> {s}", .{replacement});
+    }
+
+    fn pathExpressionHasUtf8Bytes(self: *Findings, expr: *const ast.Expr) bool {
+        return switch (expr.kind) {
+            .path => true,
+            .fpath => |parts| self.textPathInterpolationPreservesBytes(parts),
+            else => false,
+        };
+    }
+
+    fn textPathInterpolationPreservesBytes(self: *Findings, parts: []const ast.FPart) bool {
+        for (parts) |part| switch (part) {
+            .text, .pad => {},
+            .expr => |inner| {
+                const ty = self.analysis.facts.types[inner.id];
+                const safe = ty == .str or ty == .bool or ty == .int or ty == .float or ty == .duration or ty == .bytes or
+                    (ty == .path and self.pathExpressionHasUtf8Bytes(inner));
+                if (!safe) return false;
+            },
+            .dollar_name => return false,
+        };
+        return true;
+    }
+
+    fn pathDisplayArgReplacement(self: *Findings, arg: *const ast.Expr) !?Replacement {
+        if (arg.kind != .method) return null;
+        const method = arg.kind.method;
+        if (!std.mem.eql(u8, method.name, "display") or method.args.len != 0 or method.named.len != 0) return null;
+        const base = method.receiver;
+        if (self.analysis.facts.types[base.id] != .path or !self.pathExpressionHasUtf8Bytes(base)) return null;
+        return .{ .label_span = arg.span, .replacement = self.source.slice(base.span) };
+    }
+
+    fn pathLiteralArgReplacement(self: *Findings, arg: *const ast.Expr) !?Replacement {
+        switch (arg.kind) {
+            .string => return .{ .label_span = arg.span, .replacement = try std.fmt.allocPrint(self.arena, "p{s}", .{self.source.slice(arg.span)}) },
+            .fstring => |parts| {
+                if (!self.textPathInterpolationPreservesBytes(parts)) return null;
+                const text = self.source.slice(arg.span);
+                if (!std.mem.startsWith(u8, text, "f\"")) return null;
+                return .{ .label_span = arg.span, .replacement = try std.fmt.allocPrint(self.arena, "fp\"{s}", .{text[2..]}) };
+            },
+            else => return null,
+        }
+    }
+
+    fn pathParseResultReplacement(self: *Findings, expr: *const ast.Expr) !?Replacement {
+        const core = unparenLocal(expr);
+        if (core.kind != .method) return null;
+        const method = core.kind.method;
+        if (!std.mem.eql(u8, method.name, "parse") or method.args.len != 1 or method.named.len != 0) return null;
+        if (method.receiver.kind != .name or !std.mem.eql(u8, method.receiver.kind.name, "Path")) return null;
+        if (try self.pathDisplayArgReplacement(method.args[0])) |replacement| return replacement;
+        return self.pathLiteralArgReplacement(method.args[0]);
+    }
+
+    fn pushRedundantPathParse(self: *Findings, span: Span, label_span: Span, replacement: []const u8) !void {
+        try self.add("lint.redundant-path-parse", "redundant path display/parse round trip", "this value is already a Path before `.display()`", label_span, .{ .span = span, .replacement = replacement });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "use the original Path value -> {s}", .{replacement});
+    }
+
+    fn redundantPathParse(self: *Findings, expr: *const ast.Expr) !void {
+        if (self.analysis.facts.types[expr.id] != .path) return;
+        const replacement = switch (expr.kind) {
+            .@"try" => |inner| try self.pathParseResultReplacement(inner),
+            .binary => |binary| if (binary.op == .fallback) try self.pathParseResultReplacement(binary.lhs) else null,
+            else => null,
+        } orelse return;
+        try self.pushRedundantPathParse(expr.span, replacement.label_span, replacement.replacement);
+    }
+
+    fn resultPathParseRoundtrip(self: *Findings, expr: *const ast.Expr) !void {
+        const desc = self.analysis.facts.table.desc(self.analysis.facts.types[expr.id]);
+        const ok = switch (desc) {
+            .result => |item| item,
+            .typed_result => |pair| pair.item,
+            else => return,
+        };
+        if (ok != .path) return;
+        const replacement = try self.pathParseResultReplacement(expr) orelse return;
+        try self.pushRedundantPathParse(expr.span, replacement.label_span, replacement.replacement);
+    }
+
+    fn tailResultHooks(self: *Findings, body: *const ast.Block) !void {
+        if (body.stmts.len == 0) return;
+        const last = body.stmts[body.stmts.len - 1];
+        if (last.kind != .expr) return;
+        const expr = last.kind.expr;
+        if (self.resultReturnIsPath()) try self.resultPathParseRoundtrip(expr);
+        if (self.resultReturnOk() != null) try self.resultRedundantRequire(expr);
     }
 
     fn scalarIteration(self: *Findings, stmt: *const ast.Stmt, binding: ast.ForBinding, iterable: *const ast.Expr, body: *const ast.Block) !void {
@@ -2402,6 +2663,12 @@ pub const Findings = struct {
                 }
             },
             .@"for" => |loop| if (!self.prefer_conversion) try self.scalarIteration(stmt, loop.binding, loop.iterable, loop.body),
+            .@"return" => |value| if (!self.prefer_conversion) if (value) |expr| {
+                if (self.function != null) {
+                    if (self.resultReturnIsPath()) try self.resultPathParseRoundtrip(expr);
+                    try self.resultRedundantRequire(expr);
+                }
+            },
             .@"if" => |branch| {
                 if (!self.prefer_conversion) try self.preferGuard(stmt, branch);
                 if (branch.otherwise != null or branch.comprehension_filter != null or branch.cond.kind != .boolean or !branch.cond.kind.boolean) return;
@@ -2554,4 +2821,88 @@ fn unparenLocal(expr: *const ast.Expr) *const ast.Expr {
     var current = expr;
     while (current.kind == .paren) current = current.kind.paren;
     return current;
+}
+
+fn builtinTypeExpr(ty: *const ast.TypeExpr) bool {
+    if (ty.module != null or ty.optional) return false;
+    if (ty.args.len == 0) {
+        return for ([_][]const u8{ "Unit", "Int", "UInt", "Bool", "Float", "Str", "Bytes", "Digest", "Regex", "Path", "Null", "Any", "Record" }) |name| {
+            if (std.mem.eql(u8, ty.name, name)) break true;
+        } else false;
+    }
+    if (ty.args.len == 1 and (std.mem.eql(u8, ty.name, "List") or std.mem.eql(u8, ty.name, "Set") or std.mem.eql(u8, ty.name, "Stream") or std.mem.eql(u8, ty.name, "NonEmpty"))) {
+        return builtinTypeExpr(ty.args[0]);
+    }
+    if (ty.args.len == 1 or ty.args.len == 2) {
+        if (std.mem.eql(u8, ty.name, "Map")) {
+            return builtinTypeExpr(ty.args[0]) and builtinTypeExpr(ty.args[1]);
+        }
+        if (std.mem.eql(u8, ty.name, "Result")) {
+            if (!builtinTypeExpr(ty.args[0])) return false;
+            return ty.args.len == 1 or builtinTypeExpr(ty.args[1]);
+        }
+    }
+    return false;
+}
+
+fn dynamicRequireBoundary(expr: *const ast.Expr) bool {
+    var core = unparenLocal(expr);
+    if (core.kind == .@"try") core = unparenLocal(core.kind.@"try");
+    if (core.kind != .method) return false;
+    const method = core.kind.method;
+    if (method.receiver.kind != .name) return false;
+    const module = method.receiver.kind.name;
+    return (std.mem.eql(u8, module, "module") and std.mem.eql(u8, method.name, "load")) or
+        (std.mem.eql(u8, module, "json") and (std.mem.eql(u8, method.name, "decode") or std.mem.eql(u8, method.name, "read")));
+}
+
+fn typeContainsAny(table: @import("types.zig").Table, ty: Type, depth: usize) bool {
+    if (ty == .any) return true;
+    if (depth >= @import("types.zig").max_type_depth) return true;
+    return switch (table.desc(ty)) {
+        .list, .nonempty, .set, .stream, .optional, .result => |inner| typeContainsAny(table, inner, depth + 1),
+        .typed_result => |pair| typeContainsAny(table, pair.item, depth + 1) or typeContainsAny(table, pair.failure, depth + 1),
+        .map => |map| typeContainsAny(table, map.key, depth + 1) or typeContainsAny(table, map.value, depth + 1),
+        .record => |fields| for (fields) |field| {
+            if (typeContainsAny(table, field.ty, depth + 1)) break true;
+        } else false,
+        .nominal_record => |nominal| typeContainsAny(table, nominal.base, depth + 1),
+        .@"union" => |members| for (members) |member| {
+            if (typeContainsAny(table, member, depth + 1)) break true;
+        } else false,
+        .enumeration => |enum_type| payloads: {
+            if (enum_type.payloads) |variants| for (variants) |fields| for (fields) |payload| {
+                if (typeContainsAny(table, payload, depth + 1)) break :payloads true;
+            };
+            break :payloads false;
+        },
+        .cli_reset_list => |option| typeContainsAny(table, option.list(), depth + 1),
+        else => false,
+    };
+}
+
+fn typeHasUnsignedConstraint(table: @import("types.zig").Table, ty: Type, depth: usize) bool {
+    if (ty == .uint) return true;
+    if (depth >= @import("types.zig").max_type_depth) return false;
+    return switch (table.desc(ty)) {
+        .list, .nonempty, .set, .stream, .optional => |inner| typeHasUnsignedConstraint(table, inner, depth + 1),
+        .map => |map| typeHasUnsignedConstraint(table, map.key, depth + 1) or typeHasUnsignedConstraint(table, map.value, depth + 1),
+        .result => |inner| typeHasUnsignedConstraint(table, inner, depth + 1),
+        .typed_result => |pair| typeHasUnsignedConstraint(table, pair.item, depth + 1) or typeHasUnsignedConstraint(table, pair.failure, depth + 1),
+        .record => |fields| for (fields) |field| {
+            if (typeHasUnsignedConstraint(table, field.ty, depth + 1)) break true;
+        } else false,
+        .nominal_record => |nominal| typeHasUnsignedConstraint(table, nominal.base, depth + 1),
+        .@"union" => |members| for (members) |member| {
+            if (typeHasUnsignedConstraint(table, member, depth + 1)) break true;
+        } else false,
+        .enumeration => |enum_type| payloads: {
+            if (enum_type.payloads) |variants| for (variants) |fields| for (fields) |payload| {
+                if (typeHasUnsignedConstraint(table, payload, depth + 1)) break :payloads true;
+            };
+            break :payloads false;
+        },
+        .cli_reset_list => |option| typeHasUnsignedConstraint(table, option.list(), depth + 1),
+        else => false,
+    };
 }
