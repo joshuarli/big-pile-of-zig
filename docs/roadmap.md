@@ -2,41 +2,34 @@
 
 ## Status
 
-**Winding down 2026-12-16.** No new slices start; in-flight work finishes or parks, then this block is rewritten in its paused form.
+Paused 2026-12-16. No lanes running, one checkout (`main`), nothing
+scheduled. Resume by reading this block, then "Working the campaign".
 
-**Active, owner clarification 2026-12-16.** ZXSH parity remains active; the December 15 winddown was a lane checkpoint, not an ongoing project pause. Continue Z5–Z7 on native Linux x86-64 musl first. Zig-build ownership research and the separate BPOZ ownership consumer lane are paused indefinitely; neither gates ZXSH.
+`main` at `bad03647`: ZXSH parity continues Z5–Z7 on native Linux
+x86-64 musl first (owner clarification 2026-12-16); the Zig ownership
+consumer lane stays paused indefinitely and does not gate ZXSH.
+Landed since the last pause: wait-until + platform signal hooks,
+retry backoff, retry selector patterns, retry cleanup failures as
+attempt errors, exit in attempts, builtin error-family construction.
+Oracle: `wait-until.xsh` 15/15, `retry.xsh` 22/26, lint suites and
+unit/check/lint green. Linux ratchet baseline at pin `065c8f98` is
+committed under `apps/zxsh/compat/`; the exact reference-hash recipe
+is still unidentified, and no macOS inventory exists at the pin.
 
-`main` at `adaa5cb4` (`feat(zxsh): lint2-expressions rules and
-fs.symlink`) on the `928f5e13` winddown handoff; zxsh unit suite,
-`check`, `lint`, and `gate-z0` green. Corpus `lint2-expressions`
-6/15 (2/15 at `928f5e13`): the remaining 9 fail at `fmt` steps (8)
-and the `xsht trace` step (1), on the deferred formatter and trace
-lanes, after their lint assertions pass. Adjacent lint files match
-their `928f5e13` counts (lint2-statements 6/10, lint2-guards 5/7).
-`zxsh-progress` was not run: no macOS inventory is recorded at pin
-`065c8f98`, and the Linux ratchet gate runs in the pinned fixture
-container. Linux ratchet and inventory records stay under
-`apps/zxsh/compat/inventory/`; the superseded status narrative is in
-git history.
-
-Parked lanes (pushed to origin, worktrees removed):
-- `lane/base-decoders` @ `34c9a667` — string base decoding; unmerged,
-  rebase onto `main` and re-verify before merging.
+Parked branches (on origin, unmerged, worktrees removed):
+- `lane/base-decoders` @ `34c9a667` — string base decoding; rebase
+  onto `main` and re-verify before merging.
 - `lane/builtin-registration-metadata` @ `7230eaf1` — worker host-call
-  admission refactor; unmerged, same retry condition.
-- `recovery/devin-925c6b1f-z5core` @ `4832b0da` — recovered timeout-lane
-  fragments; salvage only, do not merge wholesale.
-- `lane/zxsh-type-corpus` @ `ac65cbbb` — WIP type-corpus harness experiment;
+  admission refactor; rebase and re-verify before merging.
+- `lane/zxsh-type-corpus` @ `ac65cbbb` — WIP type-corpus harness;
   retry only if the harness is wanted again.
+- `recovery/devin-925c6b1f-z5core` @ `4832b0da` — recovered timeout-lane
+  fragments; salvage only, never merge wholesale.
 
-Next slice: formatter parity (the 8 fmt-blocked `lint2-expressions`
-tests, explicit `test_fmt_*` tests first). The trace-blocked
-core-assert test (`test_core_assert_fix_preserves_complex_conditions_and_source_order`)
-passes its lint fix, check, and convergence assertions by direct
-probe; only its `xsht trace` steps wait on trace events (BPOZ-291).
-Deferred lanes unchanged: dynamic module contracts, match subject
-typing, `xsht api` port, inferred unification, trace events.
-Resume by reading this block, then "Working the campaign" below.
+Next slices: `retry.xsh` remainders (loop/return transfers in
+attempts, delay-free narrowed-binding overwrite, stream try/yield
+frames), `desugar.xsh` expansions, then the BPOZ-287/288/289
+corpus-refusal sweep toward the Linux ratchet.
 
 
 ## Zig ownership consumer lane
