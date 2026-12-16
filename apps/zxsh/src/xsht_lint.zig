@@ -3564,18 +3564,11 @@ fn initializesLocalRoot(facts: *const zxsh.check.Facts, initializer: *const ast.
     const call = initializer.kind.@"try";
     if (call.kind != .method) return false;
     const method = call.kind.method;
-    if (method.receiver.kind == .name and std.mem.eql(u8, method.receiver.kind.name, "fs")) {
-        if (facts.builtins[call.id] == .fs_open_root) return true;
-        if (facts.host_calls.get(call.id)) |host_call| {
-            const signature = host_call.signature();
-            if (std.mem.eql(u8, signature.module, "fs") and
-                (std.mem.eql(u8, signature.name, "open_root") or
-                    std.mem.eql(u8, signature.name, "tempdir") or
-                    std.mem.eql(u8, signature.name, "tempdir_in") or
-                    std.mem.eql(u8, signature.name, "project_root") or
-                    std.mem.eql(u8, signature.name, "user_root"))) return true;
-        }
-    }
+    if (method.receiver.kind == .name and std.mem.eql(u8, method.receiver.kind.name, "fs") and facts.builtins[call.id] == .fs_open_root) return true;
+    if (facts.host_calls.get(call.id)) |host_call| switch (host_call) {
+        .fs_tempdir, .fs_tempdir_in, .root_open_root => return true,
+        else => {},
+    };
     return std.mem.eql(u8, method.name, "open_root") and facts.types[method.receiver.id] == .fs_root;
 }
 
