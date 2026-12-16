@@ -251,7 +251,7 @@ fn deferRanges(code: []const ir.Inst) ?u32 {
                     if (inside != (inst.c >= registration.a and inst.c <= registration.b)) return @intCast(j);
                 },
                 .within_begin => if (inside != (inst.b >= registration.a and inst.b <= registration.b)) return @intCast(j),
-                .result_unwrap, .result_propagate, .assert_capture => if (inside and inst.d == ir.retry_propagation) return @intCast(j),
+                .result_unwrap, .result_propagate, .assert_capture => {},
                 else => {},
             }
         }
@@ -358,7 +358,6 @@ fn recoveryRanges(p: ir.Program, f: ir.Function) ?u32 {
                         if (inside != action_starts_inside or inside != action_ends_inside) return @intCast(j);
                     },
                     .ret, .halt, .stream_yield => if (inside) return @intCast(j),
-                    .exit => if (inside and inst.c == ir.retry_recovery) return @intCast(j),
                     else => {},
                 }
             }
@@ -734,6 +733,12 @@ fn operands(p: ir.Program, index: u32) ?[]const u32 {
     const count = p.extra[index];
     if (count > p.extra.len - index - 1) return null;
     return p.extra[index + 1 ..][0..count];
+}
+
+fn insideDeferRange(p: ir.Program, f: ir.Function, offset: usize) bool {
+    const code = p.code[f.code.start..f.code.end()];
+    for (code) |inst| if (inst.op == .defer_register and offset >= inst.a and offset <= inst.b) return true;
+    return false;
 }
 
 fn checkRetryFailure(slots: Slots, source: ir.Type, destination: u32) ?[]const u8 {
@@ -1128,7 +1133,12 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const item = switch (s.table().desc(t)) { .result => |v| v, .typed_result => |v| v.item, else => return "bad result operand" };
             const enclosing_return = f.worker_return orelse f.ret;
             if (item == .unit or !s.is(inst.a, item) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad result unwrapping";
-            if (inst.op == .result_unwrap and inst.d == ir.retry_propagation) return checkRetryFailure(s, t, inst.c);
+            if (inst.op == .result_unwrap and inst.d == ir.retry_propagation) {
+                if (checkRetryFailure(s, t, inst.c)) |reason| {
+                    if (!insideDeferRange(p, f, offset)) return reason;
+                }
+                return null;
+            }
             if (inst.op == .result_unwrap and inst.d == ir.fatal_propagation) return if (pure) null else "fatal propagation outside a pure function";
             if (inst.op == .result_unwrap and s.table().desc(t) == .typed_result) {
                 const ret = s.table().desc(enclosing_return);
@@ -1184,7 +1194,10 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (inst.d == ir.retry_propagation) {
                 const item = switch (source) { .result => |value| value, .typed_result => |value| value.item, else => return "bad retry operand" };
                 if (item != .unit) return "bad retry operand";
-                return checkRetryFailure(s, t, inst.c);
+                if (checkRetryFailure(s, t, inst.c)) |reason| {
+                    if (!insideDeferRange(p, f, offset)) return reason;
+                }
+                return null;
             }
             if (source == .typed_result) {
                 const target = s.table().desc(enclosing_return);

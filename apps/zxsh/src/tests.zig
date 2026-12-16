@@ -15142,6 +15142,56 @@ test "retry selectors match variants, alternations and facets" {
     try expectFirstCode(arena, "error FetchError = Busy(message: Str)\nproc attempt() -> Result[Str, FetchError] { Err(FetchError.Busy(message: \"busy\")) }\nlet result = retry [] on (NotFound) { attempt()? }\n", "check.pattern-type");
 }
 
+test "retry attempt defer failures become attempt errors without masking the primary" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\error FetchError = Busy(message: Str) : NotFound | Fatal(message: Str)
+        \\var attempts = 0
+        \\var cleaned = 0
+        \\proc cleanup() -> Result[Unit, FetchError] {
+        \\  cleaned += 1
+        \\  Err(FetchError.Fatal(message: "secondary"))
+        \\}
+        \\proc attempt() -> Result[Str, FetchError] {
+        \\  attempts += 1
+        \\  Err(FetchError.Busy(message: "primary"))
+        \\}
+        \\let result = retry [0ms] on (NotFound) {
+        \\  defer cleanup()?
+        \\  attempt()?
+        \\}
+        \\match result { Err(FetchError.Busy {message}) => assert message == "primary"; else => assert false }
+        \\assert attempts == 2 and cleaned == 2
+        \\let cleaned_only = retry [0ms] on (FetchError.Busy) {
+        \\  defer cleanup()?
+        \\  "success"
+        \\}
+        \\match cleaned_only { Err(FetchError.Fatal {message}) => assert message == "secondary"; else => assert false }
+        \\print "done"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "secondary") != null);
+    try testing.expectEqualStrings("done\n", ran.stdout);
+}
+
+test "exit inside a retry attempt aborts instead of retrying" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let result = retry [0ms] on (_) {
+        \\  print "attempt"
+        \\  exit 7
+        \\}
+        \\print "after"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 7), ran.status);
+    try testing.expectEqualStrings("attempt\n", ran.stdout);
+}
+
 test "Linux path write to a full device preserves errno" {
     if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
     std.Io.Dir.cwd().access(testing.io, "/dev/full", .{}) catch return error.SkipZigTest;

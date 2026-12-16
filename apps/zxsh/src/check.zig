@@ -7952,7 +7952,7 @@ const Checker = struct {
                     self.ctx.retry_attempt.?.returning = .{ .record = record, .optional = try self.facts.table.optional(self.arena, record) };
                 }
             },
-            .@"fail", .exit => return self.unsupported(stmt.span, "this control transfer in a retry attempt"),
+            .@"fail" => return self.unsupported(stmt.span, "this control transfer in a retry attempt"),
             .@"break", .break_value, .@"continue" => if (self.ctx.loops == self.ctx.retry_attempt.?.loop_depth) return self.unsupported(stmt.span, "this control transfer in a retry attempt"),
             else => {},
         };
@@ -21042,10 +21042,6 @@ const Checker = struct {
         if (ty == .poison) return .poison;
         const descriptor = self.facts.table.desc(ty);
         if (self.ctx.retry_attempt) |attempt| {
-            if (self.ctx.in_defer) {
-                try self.unsupported(at, "Result propagation during retry cleanup");
-                return .poison;
-            }
             const item = switch (descriptor) {
                 .result => |value| value,
                 .typed_result => |value| value.item,
@@ -21137,6 +21133,11 @@ const Checker = struct {
             return true;
         };
         if (prior == failure) return true;
+        if (prior == .any and self.facts.table.desc(failure) == .error_family) {
+            attempt.failure = failure;
+            return true;
+        }
+        if (failure == .any and self.facts.table.desc(prior) == .error_family) return true;
         if (!self.convertsToError(prior) or !self.convertsToError(failure)) {
             try self.unsupported(at, "mixed retry failure types");
             return false;

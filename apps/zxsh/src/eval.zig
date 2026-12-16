@@ -15543,6 +15543,7 @@ const Machine = struct {
 
     fn catchesImplicitFailure(self: *const Machine, frame: Frame, recovery: Recovery, failure: Failure) bool {
         if (!recovery.retry) return true;
+        if (failure == .result_failure or failure == .rendered) return true;
         const function = self.p.functions[frame.func];
         const ty = self.p.slot_types[function.slots.start + recovery.slot];
         const view: ir.types.View = .{ .descs = self.p.types };
@@ -20475,7 +20476,7 @@ const Machine = struct {
                             failure.kind_label = "propagated";
                             failure.typed_string = false;
                         }
-                        if (inst.d == ir.retry_propagation and inst.op != .result_value) {
+                        if (inst.d == ir.retry_propagation and inst.op != .result_value and self.activeAction() == null) {
                             const recovery = frame.recovery.?;
                             {
                                 errdefer self.release(.{ .result_fail = failure });
