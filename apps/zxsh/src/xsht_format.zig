@@ -1164,7 +1164,7 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             if (!try writeExpr(arena, out, source, binary.rhs, width, indent)) return false;
         },
         .unary => |unary| {
-            try out.writeAll(if (unary.op == .neg) "-" else "!");
+            try out.writeAll(if (unary.op == .neg) "-" else "! ");
             if (!try writeExpr(arena, out, source, unary.operand, width, indent)) return false;
         },
         .call => |call| {
@@ -1666,26 +1666,59 @@ fn comprehensionYield(block: *const ast.Block) ?*const ast.Stmt {
     }
 }
 
-fn writeComprehensionQualifiers(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, block: *const ast.Block, width: usize, indent: usize) std.Io.Writer.Error!bool {
+const ComprehensionCounts = struct { total: usize, fors: usize };
+
+fn comprehensionQualifierCounts(block: *const ast.Block, comprehension: ast.Comprehension) ?ComprehensionCounts {
+    var current = block;
+    var total: usize = 0;
+    var fors: usize = 0;
+    while (true) {
+        if (current.stmts.len != 1) return null;
+        const statement = current.stmts[0];
+        switch (statement.kind) {
+            .yield => return .{ .total = total, .fors = fors },
+            .@"for" => |loop| {
+                if (loop.comprehension != comprehension) return null;
+                total += 1;
+                fors += 1;
+                current = loop.body;
+            },
+            .@"if" => |branch| {
+                if (branch.comprehension_filter != comprehension or branch.otherwise != null) return null;
+                total += 1;
+                current = branch.then;
+            },
+            else => return null,
+        }
+    }
+}
+
+fn writeComprehensionQualifiers(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, block: *const ast.Block, width: usize, indent: usize, comprehension: ast.Comprehension, multiline: bool) std.Io.Writer.Error!bool {
     if (block.stmts.len != 1) return false;
     const statement = block.stmts[0];
     switch (statement.kind) {
         .yield => return true,
         .@"for" => |loop| {
-            if (loop.comprehension != .list) return false;
-            const name = switch (loop.binding) {
-                .name => |bound| bound,
-                .record => return false,
-            };
-            try out.print(" for {s} in ", .{name});
+            if (loop.comprehension != comprehension) return false;
+            if (multiline) {
+                try out.writeByte('\n');
+                try out.splatByteAll(' ', indent);
+            } else try out.writeByte(' ');
+            try out.writeAll("for ");
+            if (!try writeForBinding(out, loop.binding)) return false;
+            try out.writeAll(" in ");
             if (!try writeExpr(arena, out, source, loop.iterable, width, indent)) return false;
-            return writeComprehensionQualifiers(arena, out, source, loop.body, width, indent);
+            return writeComprehensionQualifiers(arena, out, source, loop.body, width, indent, comprehension, multiline);
         },
         .@"if" => |branch| {
-            if (branch.comprehension_filter != .list or branch.otherwise != null) return false;
-            try out.writeAll(" if ");
+            if (branch.comprehension_filter != comprehension or branch.otherwise != null) return false;
+            if (multiline) {
+                try out.writeByte('\n');
+                try out.splatByteAll(' ', indent);
+            } else try out.writeByte(' ');
+            try out.writeAll("if ");
             if (!try writeExpr(arena, out, source, branch.cond, width, indent)) return false;
-            return writeComprehensionQualifiers(arena, out, source, branch.then, width, indent);
+            return writeComprehensionQualifiers(arena, out, source, branch.then, width, indent, comprehension, multiline);
         },
         else => return false,
     }
@@ -1696,9 +1729,24 @@ fn writeListComprehension(arena: std.mem.Allocator, out: *std.Io.Writer, source:
     const statement = comprehensionYield(block) orelse return false;
     const item = statement.kind.yield;
     if (item.splice or statement == block.stmts[0]) return false;
-    try out.writeByte('[');
-    if (!try writeExpr(arena, out, source, item.value, width, indent)) return false;
-    if (!try writeComprehensionQualifiers(arena, out, source, block, width, indent)) return false;
+    const counts = comprehensionQualifierCounts(block, .list) orelse return false;
+    var flat: std.Io.Writer.Allocating = .init(arena);
+    try flat.writer.writeByte('[');
+    if (!try writeExpr(arena, &flat.writer, source, item.value, width, indent)) return false;
+    if (!try writeComprehensionQualifiers(arena, &flat.writer, source, block, width, indent, .list, false)) return false;
+    try flat.writer.writeByte(']');
+    const multiline = std.mem.indexOfScalar(u8, source.slice(expr.span), '\n') != null or
+        counts.fors != 1 or counts.total > 2 or indent + flat.written().len > width;
+    if (!multiline) {
+        try out.writeAll(flat.written());
+        return true;
+    }
+    try out.writeAll("[\n");
+    try out.splatByteAll(' ', indent + 2);
+    if (!try writeExpr(arena, out, source, item.value, width, indent + 2)) return false;
+    if (!try writeComprehensionQualifiers(arena, out, source, block, width, indent + 2, .list, true)) return false;
+    try out.writeByte('\n');
+    try out.splatByteAll(' ', indent);
     try out.writeByte(']');
     return true;
 }
@@ -1781,27 +1829,20 @@ fn writeForBinding(out: *std.Io.Writer, binding: ast.ForBinding) std.Io.Writer.E
     return true;
 }
 
-fn writeMapComprehensionQualifiers(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, block: *const ast.Block, width: usize, indent: usize) std.Io.Writer.Error!bool {
-    if (block.stmts.len != 1) return false;
-    const statement = block.stmts[0];
-    switch (statement.kind) {
-        .yield => return true,
-        .@"for" => |loop| {
-            if (loop.comprehension != .map) return false;
-            try out.writeAll(" for ");
-            if (!try writeForBinding(out, loop.binding)) return false;
-            try out.writeAll(" in ");
-            if (!try writeExpr(arena, out, source, loop.iterable, width, indent)) return false;
-            return writeMapComprehensionQualifiers(arena, out, source, loop.body, width, indent);
-        },
-        .@"if" => |branch| {
-            if (branch.comprehension_filter != .map or branch.otherwise != null) return false;
-            try out.writeAll(" if ");
-            if (!try writeExpr(arena, out, source, branch.cond, width, indent)) return false;
-            return writeMapComprehensionQualifiers(arena, out, source, branch.then, width, indent);
-        },
-        else => return false,
-    }
+fn mapCompKeyBareSource(expr: *const ast.Expr) bool {
+    return switch (expr.kind) {
+        .name => true,
+        .field => |field| mapCompKeyBareSource(field.target),
+        else => false,
+    };
+}
+
+fn writeMapCompKey(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, key: *const ast.Expr, width: usize, indent: usize) std.Io.Writer.Error!bool {
+    const bare = mapCompKeyBareSource(key);
+    if (!bare) try out.writeByte('[');
+    if (!try writeExpr(arena, out, source, key, width, indent)) return false;
+    if (!bare) try out.writeByte(']');
+    return true;
 }
 
 fn writeMapComprehension(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, expr: *const ast.Expr, rows_expr: *const ast.Expr, width: usize, indent: usize) std.Io.Writer.Error!bool {
@@ -1813,11 +1854,28 @@ fn writeMapComprehension(arena: std.mem.Allocator, out: *std.Io.Writer, source: 
     if (item.kind != .record or item.kind.record.len != 2) return false;
     const key = item.kind.record[0].value;
     const value = item.kind.record[1].value;
-    try out.writeAll("{[");
-    if (!try writeExpr(arena, out, source, key, width, indent)) return false;
-    try out.writeAll("]: ");
-    if (!try writeExpr(arena, out, source, value, width, indent)) return false;
-    if (!try writeMapComprehensionQualifiers(arena, out, source, rows, width, indent)) return false;
+    const counts = comprehensionQualifierCounts(rows, .map) orelse return false;
+    var flat: std.Io.Writer.Allocating = .init(arena);
+    try flat.writer.writeByte('{');
+    if (!try writeMapCompKey(arena, &flat.writer, source, key, width, indent)) return false;
+    try flat.writer.writeAll(": ");
+    if (!try writeExpr(arena, &flat.writer, source, value, width, indent)) return false;
+    if (!try writeComprehensionQualifiers(arena, &flat.writer, source, rows, width, indent, .map, false)) return false;
+    try flat.writer.writeByte('}');
+    const multiline = std.mem.indexOfScalar(u8, source.slice(expr.span), '\n') != null or
+        counts.fors != 1 or counts.total > 2 or indent + flat.written().len > width;
+    if (!multiline) {
+        try out.writeAll(flat.written());
+        return true;
+    }
+    try out.writeAll("{\n");
+    try out.splatByteAll(' ', indent + 2);
+    if (!try writeMapCompKey(arena, out, source, key, width, indent + 2)) return false;
+    try out.writeAll(": ");
+    if (!try writeExpr(arena, out, source, value, width, indent + 2)) return false;
+    if (!try writeComprehensionQualifiers(arena, out, source, rows, width, indent + 2, .map, true)) return false;
+    try out.writeByte('\n');
+    try out.splatByteAll(' ', indent);
     try out.writeByte('}');
     return true;
 }

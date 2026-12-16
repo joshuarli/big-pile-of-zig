@@ -129,6 +129,8 @@ pub const Findings = struct {
         if (!prefer_conversion) try self.preferListElementAssignment(analysis.entry.stmts);
         if (!prefer_conversion) try self.preferRecordDestructuring(analysis.entry.stmts);
         if (!prefer_conversion) try self.preferSignatureCli(analysis.entry.stmts);
+        if (!prefer_conversion) try self.streamProducerSuggestions(analysis.entry.stmts);
+        if (!prefer_conversion) try self.comprehensionSuggestions(analysis.entry.stmts);
         try self.visit(analysis.entry.stmts);
         if (!prefer_conversion) try self.redundantClosesInSequence(analysis.entry.stmts);
         if (!prefer_conversion) {
@@ -776,6 +778,7 @@ pub const Findings = struct {
                         try self.fsRootReceiver(value, method);
                         try self.preferSlice(value);
                         try self.durationArithmetic(value, method);
+                        try self.preferStringConcat(value, method);
                     }
                     if (std.mem.eql(u8, method.name, "is_empty") and method.receiver.kind == .name) {
                         const tested = method.receiver.kind.name;
@@ -3869,6 +3872,7 @@ pub const Findings = struct {
                 if (!self.prefer_conversion and stmt.spelling != .postfix_guard) try self.redundantCaptureTry(assignment.value);
             },
             .let => |b| {
+                if (!self.prefer_conversion) try self.preferEmptyMapLiteral(b);
                 if (!self.prefer_conversion) try self.redundantDiscard(stmt, b);
                 if (!self.prefer_conversion and stmt.spelling != .postfix_guard) try self.redundantCaptureTry(b.value);
                 if (b.name) |name| {
@@ -4074,6 +4078,413 @@ pub const Findings = struct {
             }
             start = @max(end, start + 1);
         }
+    }
+
+    fn preferEmptyMapLiteral(self: *Findings, binding: anytype) !void {
+        const ty = binding.ty orelse return;
+        if (!typeExprIsMap(ty) or !isMapEmptyCall(binding.value)) return;
+        const span = binding.value.span;
+        try self.add("lint.prefer-empty-map-literal", "use `{}` for an empty map", "`{}` is the empty-map literal in map-typed contexts", span, .{ .span = span, .replacement = "{}" });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = "replace `map.empty()` with `{}` -> {}";
+    }
+
+    fn preferStringConcat(self: *Findings, value: *const ast.Expr, method: @FieldType(ast.Expr.Kind, "method")) !void {
+        if (method.conversion or method.named.len != 0 or !std.mem.eql(u8, method.name, "join")) return;
+        if (method.receiver.kind != .list) return;
+        const items = method.receiver.kind.list;
+        if (items.len == 0) return;
+        for (items) |item| if (item.kind == .spread) return;
+        const separator_empty = if (method.args.len == 0)
+            true
+        else if (method.args.len == 1)
+            method.args[0].kind == .string and method.args[0].kind.string.len == 0
+        else
+            false;
+        if (!separator_empty) return;
+        var out: std.Io.Writer.Allocating = .init(self.arena);
+        for (items, 0..) |item, index| {
+            if (index != 0) try out.writer.writeAll(" + ");
+            try out.writer.writeAll(self.source.slice(item.span));
+        }
+        const replacement = try self.arena.dupe(u8, out.written());
+        try self.add("lint.prefer-string-concat", "prefer `+` over `[a, b].join(\"\")` for string concatenation", "use `+` instead", value.span, .{ .span = value.span, .replacement = replacement });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "rewrite with `+` -> {s}", .{replacement});
+    }
+
+    fn streamProducerSuggestions(self: *Findings, statements: []const *const ast.Stmt) !void {
+        var candidates: std.ArrayList(StreamProducerCandidate) = .empty;
+        for (statements) |stmt| {
+            if (stmt.kind != .func) continue;
+            const function = stmt.kind.func;
+            if (function.kind != .proc or function.cli) continue;
+            const ret = function.ret orelse continue;
+            if (!returnListTypeExpr(ret)) continue;
+            const body = function.body;
+            if (body.stmts.len == 0) continue;
+            const final_statement = body.stmts[body.stmts.len - 1];
+            for (body.stmts) |inner| {
+                const empty = emptyListVar(inner) orelse continue;
+                if (!stmtReturnsValueFrom(final_statement, empty.name)) continue;
+                try candidates.append(self.arena, .{
+                    .function = function,
+                    .function_name = function.name,
+                    .accumulator_name = empty.name,
+                    .span = inner.span,
+                });
+            }
+        }
+        if (candidates.items.len == 0) return;
+        for (candidates.items) |*candidate| try self.streamProducerScanAssignments(candidate.function.body, candidate);
+        var consumed: std.StringHashMapUnmanaged(void) = .empty;
+        for (statements) |stmt| try self.streamProducerCollectConsumers(stmt, &consumed);
+        var selected: std.AutoHashMapUnmanaged(*const ast.Func, void) = .empty;
+        for (candidates.items) |candidate| {
+            if (!candidate.saw_push or candidate.assigned_another_way) continue;
+            if (selected.contains(candidate.function) or !consumed.contains(candidate.function_name)) continue;
+            try selected.put(self.arena, candidate.function, {});
+            try self.diagnostics.append(self.arena, .{
+                .severity = .warn,
+                .code = "lint.prefer-stream-producer",
+                .message = try std.fmt.allocPrint(self.arena, "proc `{s}` builds list `{s}` item-by-item and is consumed lazily; consider a `stream` producer", .{ candidate.function_name, candidate.accumulator_name }),
+                .span = candidate.span,
+                .label = "`yield` can avoid materializing this list for direct stream consumers",
+                .primary_marker = '-',
+            });
+        }
+    }
+
+    fn streamProducerScanAssignments(self: *Findings, value: anytype, candidate: *StreamProducerCandidate) error{OutOfMemory}!void {
+        const T = @TypeOf(value);
+        if (T == *ast.Stmt or T == *const ast.Stmt) {
+            if (value.kind == .func) return;
+            if (value.kind == .assign) {
+                const assign = value.kind.assign;
+                if (std.mem.eql(u8, assign.name, candidate.accumulator_name) and value.span.start > candidate.span.end) {
+                    if (stmtIsPushAssignment(value, candidate.accumulator_name)) {
+                        candidate.saw_push = true;
+                    } else {
+                        candidate.assigned_another_way = true;
+                    }
+                }
+            }
+        }
+        switch (@typeInfo(T)) {
+            .pointer => |pointer| switch (pointer.size) {
+                .one => try self.streamProducerScanAssignments(value.*, candidate),
+                .slice => if (pointer.child != u8) {
+                    for (value) |child| try self.streamProducerScanAssignments(child, candidate);
+                },
+                else => {},
+            },
+            .optional => if (value) |child| try self.streamProducerScanAssignments(child, candidate),
+            .@"struct" => |structure| inline for (structure.field_names) |field| {
+                try self.streamProducerScanAssignments(@field(value, field), candidate);
+            },
+            .@"union" => |info| if (info.tag_type != null) {
+                switch (value) {
+                    inline else => |child| try self.streamProducerScanAssignments(child, candidate),
+                }
+            },
+            else => {},
+        }
+    }
+
+    fn streamProducerCollectConsumers(self: *Findings, value: anytype, consumed: *std.StringHashMapUnmanaged(void)) error{OutOfMemory}!void {
+        const T = @TypeOf(value);
+        if (T == *ast.Stmt or T == *const ast.Stmt) {
+            if (value.kind == .@"for") if (directCallName(value.kind.@"for".iterable)) |name| try consumed.put(self.arena, name, {});
+        }
+        if (T == *ast.Expr or T == *const ast.Expr) {
+            if (structuredPipelineInput(value)) |input| if (directCallName(input)) |name| try consumed.put(self.arena, name, {});
+        }
+        switch (@typeInfo(T)) {
+            .pointer => |pointer| switch (pointer.size) {
+                .one => try self.streamProducerCollectConsumers(value.*, consumed),
+                .slice => if (pointer.child != u8) {
+                    for (value) |child| try self.streamProducerCollectConsumers(child, consumed);
+                },
+                else => {},
+            },
+            .optional => if (value) |child| try self.streamProducerCollectConsumers(child, consumed),
+            .@"struct" => |structure| inline for (structure.field_names) |field| {
+                try self.streamProducerCollectConsumers(@field(value, field), consumed);
+            },
+            .@"union" => |info| if (info.tag_type != null) {
+                switch (value) {
+                    inline else => |child| try self.streamProducerCollectConsumers(child, consumed),
+                }
+            },
+            else => {},
+        }
+    }
+
+    fn comprehensionSuggestions(self: *Findings, statements: []const *const ast.Stmt) !void {
+        try self.comprehensionSequence(statements);
+        for (statements) |stmt| try self.comprehensionNested(stmt);
+    }
+
+    fn comprehensionNested(self: *Findings, value: anytype) error{ OutOfMemory, WriteFailed }!void {
+        const T = @TypeOf(value);
+        if (T == ast.Block and value.comprehension) return;
+        if (T == ast.Block) try self.comprehensionSequence(value.stmts);
+        switch (@typeInfo(T)) {
+            .pointer => |pointer| switch (pointer.size) {
+                .one => try self.comprehensionNested(value.*),
+                .slice => if (pointer.child != u8) {
+                    for (value) |child| try self.comprehensionNested(child);
+                },
+                else => {},
+            },
+            .optional => if (value) |child| try self.comprehensionNested(child),
+            .@"struct" => |structure| inline for (structure.field_names) |field| {
+                try self.comprehensionNested(@field(value, field));
+            },
+            .@"union" => |info| if (info.tag_type != null) {
+                switch (value) {
+                    inline else => |child| try self.comprehensionNested(child),
+                }
+            },
+            else => {},
+        }
+    }
+
+    fn comprehensionSequence(self: *Findings, statements: []const *const ast.Stmt) !void {
+        if (statements.len < 2) return;
+        for (statements[0 .. statements.len - 1], 0..) |var_stmt, index| {
+            const loop_stmt = statements[index + 1];
+            if (loop_stmt.kind != .@"for") continue;
+            const loop = loop_stmt.kind.@"for";
+            if (loop.pipeline or loop.comprehension != null) continue;
+            try self.lintSuggestListComp(var_stmt, loop_stmt);
+            try self.lintSuggestMapComp(var_stmt, loop_stmt);
+        }
+    }
+
+    fn accumulatorQualifiers(self: *Findings, initial: *const ast.Stmt, accumulator: []const u8) !?AccumulatorQualifiers {
+        var qualifiers: std.ArrayList([]const u8) = .empty;
+        var stmt = initial;
+        while (true) {
+            var block: *const ast.Block = undefined;
+            var loop_body = false;
+            switch (stmt.kind) {
+                .@"for" => |loop| {
+                    if (loop.pipeline or loop.comprehension != null) return null;
+                    if (bindingTargetContainsName(loop.binding, accumulator) or exprReferencesName(loop.iterable, accumulator)) return null;
+                    const iter_src = self.source.slice(loop.iterable.span);
+                    const target = try formatBindingTarget(self.arena, loop.binding);
+                    try qualifiers.append(self.arena, try std.fmt.allocPrint(self.arena, "for {s} in {s}", .{ target, iter_src }));
+                    block = loop.body;
+                    loop_body = true;
+                },
+                .@"if" => |branch| {
+                    if (branch.otherwise != null or branch.comprehension_filter != null) return null;
+                    if (branch.cond.kind == .scalar_match and branch.cond.kind.scalar_match.pattern_condition) return null;
+                    if (exprReferencesName(branch.cond, accumulator)) return null;
+                    const condition = self.source.slice(branch.cond.span);
+                    try qualifiers.append(self.arena, try std.fmt.allocPrint(self.arena, "if {s}", .{condition}));
+                    block = branch.then;
+                },
+                else => break,
+            }
+            if (block.parameters.len != 0) return null;
+            var position: usize = 0;
+            while (loop_body and position < block.stmts.len) {
+                const kept = (try self.keptItemCondition(block.stmts[position], accumulator)) orelse break;
+                try qualifiers.append(self.arena, try std.fmt.allocPrint(self.arena, "if {s}", .{kept}));
+                position += 1;
+            }
+            if (position >= block.stmts.len) return null;
+            stmt = block.stmts[position];
+            position += 1;
+            if (position != block.stmts.len) return null;
+        }
+        if (qualifiers.items.len == 0 or !std.mem.startsWith(u8, qualifiers.items[0], "for ")) return null;
+        return .{ .qualifiers = qualifiers, .stmt = stmt };
+    }
+
+    fn keptItemCondition(self: *Findings, guard: *const ast.Stmt, accumulator: []const u8) !?[]const u8 {
+        if (guard.kind != .@"if") return null;
+        const branch = guard.kind.@"if";
+        if (branch.comprehension_filter != null) return null;
+        var unless = false;
+        var action: *const ast.Stmt = undefined;
+        if (branch.otherwise) |fallback| {
+            if (branch.then.stmts.len != 0) return null;
+            switch (fallback) {
+                .block => |block| {
+                    if (block.stmts.len != 1 or block.stmts[0].spelling != .postfix_guard) return null;
+                    action = block.stmts[0];
+                    unless = true;
+                },
+                .@"if" => return null,
+            }
+        } else {
+            if (branch.then.stmts.len != 1 or branch.then.stmts[0].spelling != .postfix_guard) return null;
+            action = branch.then.stmts[0];
+        }
+        if (action.kind != .@"continue" or exprReferencesName(branch.cond, accumulator)) return null;
+        const text = std.mem.trimEnd(u8, self.source.slice(guard.span), " \t\r\n");
+        if (!std.mem.startsWith(u8, text, "continue")) return null;
+        var rest = std.mem.trimStart(u8, text["continue".len..], " \t\r\n");
+        const keyword = if (unless) "unless" else "when";
+        if (!std.mem.startsWith(u8, rest, keyword)) return null;
+        rest = rest[keyword.len..];
+        if (rest.len == 0 or (rest[0] != ' ' and rest[0] != '\t' and rest[0] != '\r' and rest[0] != '\n')) return null;
+        const written = std.mem.trimStart(u8, rest, " \t\r\n");
+        if (unless) {
+            const value = try self.arena.dupe(u8, written);
+            return value;
+        }
+        const end = guard.span.start + @as(u32, @intCast(text.len));
+        const written_span = Span{ .start = end - @as(u32, @intCast(written.len)), .end = end };
+        const value = try self.negatedCondition(branch.cond, written_span);
+        return value;
+    }
+
+    fn negatedCondition(self: *Findings, condition: *const ast.Expr, written_span: Span) !?[]const u8 {
+        const text = self.source.slice(written_span);
+        switch (condition.kind) {
+            .unary => |unary| {
+                if (unary.op != .not) return null;
+                if (!std.mem.startsWith(u8, text, "!")) return null;
+                const operand = std.mem.trimStart(u8, text[1..], " \t\r\n");
+                if (std.mem.startsWith(u8, operand, "(")) return null;
+                const value = try self.arena.dupe(u8, operand);
+                return value;
+            },
+            .name, .field, .call, .method, .index => {
+                if (std.mem.startsWith(u8, text, "(")) return null;
+                const value = try std.fmt.allocPrint(self.arena, "! {s}", .{text});
+                return value;
+            },
+            .binary => |binary| {
+                const original, const negated = switch (binary.op) {
+                    .eq => .{ "==", "!=" },
+                    .ne => .{ "!=", "==" },
+                    else => return null,
+                };
+                const between_start: usize = binary.lhs.span.end;
+                const between_end: usize = binary.rhs.span.start;
+                if (between_start > between_end or between_end > self.source.text.len) return null;
+                const between = self.source.text[between_start..between_end];
+                const offset = std.mem.indexOf(u8, between, original) orelse return null;
+                const operator = between_start + offset;
+                const prefix = self.source.text[written_span.start..@intCast(operator)];
+                const suffix = self.source.text[@intCast(operator + original.len)..written_span.end];
+                const value = try std.fmt.allocPrint(self.arena, "{s}{s}{s}", .{ prefix, negated, suffix });
+                return value;
+            },
+            else => return null,
+        }
+    }
+
+    fn appendedListElement(self: *Findings, stmt: *const ast.Stmt, name: []const u8) ?*const ast.Expr {
+        _ = self;
+        if (stmt.kind != .assign) return null;
+        const assign = stmt.kind.assign;
+        if (assign.target != null or !std.mem.eql(u8, assign.name, name)) return null;
+        if (assign.op == .set) {
+            const value = assign.value;
+            if (value.kind != .method) return null;
+            const method = value.kind.method;
+            if (method.conversion or method.named.len != 0 or method.args.len != 1 or !std.mem.eql(u8, method.name, "push")) return null;
+            if (method.receiver.kind != .name or !std.mem.eql(u8, method.receiver.kind.name, name)) return null;
+            const argument = method.args[0];
+            if (argument.kind == .spread or argument.kind == .named_spread) return null;
+            return argument;
+        }
+        if (assign.op == .add) {
+            if (assign.value.kind != .list or assign.value.kind.list.len != 1) return null;
+            const item = assign.value.kind.list[0];
+            if (item.kind == .spread) return null;
+            return item;
+        }
+        return null;
+    }
+
+    fn accumulatorAnnotation(self: *Findings, ty: ?*const ast.TypeExpr) ![]const u8 {
+        const annotation_type = ty orelse return "";
+        const value = try std.fmt.allocPrint(self.arena, ": {s}", .{self.source.slice(annotation_type.span)});
+        return value;
+    }
+
+    fn accumulatorReplacement(self: *Findings, span: Span, name: []const u8, annotation: []const u8, open: []const u8, projection: []const u8, close: []const u8, qualifiers: []const []const u8) ![]const u8 {
+        var for_count: usize = 0;
+        for (qualifiers) |qualifier| if (std.mem.startsWith(u8, qualifier, "for ")) {
+            for_count += 1;
+        };
+        if (for_count == 1 and qualifiers.len <= 2) {
+            var one: std.Io.Writer.Allocating = .init(self.arena);
+            try one.writer.print("var {s}{s} = {s}{s}", .{ name, annotation, open, projection });
+            for (qualifiers) |qualifier| try one.writer.print(" {s}", .{qualifier});
+            try one.writer.print("{s}\n", .{close});
+            const one_line = try self.arena.dupe(u8, one.written());
+            const trimmed = std.mem.trimEnd(u8, one_line, " \t\r\n");
+            const line_start = if (std.mem.lastIndexOfScalar(u8, self.source.text[0..span.start], '\n')) |last| last + 1 else 0;
+            const width = scalarCount(self.source.text[line_start..span.start]) + scalarCount(trimmed);
+            if (width <= self.line_width and std.mem.indexOfScalar(u8, trimmed, '\n') == null) return one_line;
+        }
+        const line_start = if (std.mem.lastIndexOfScalar(u8, self.source.text[0..span.start], '\n')) |last| last + 1 else 0;
+        const indent = self.source.text[line_start..span.start];
+        var text: std.Io.Writer.Allocating = .init(self.arena);
+        try text.writer.print("var {s}{s} = {s}\n{s}  {s}\n", .{ name, annotation, open, indent, projection });
+        for (qualifiers) |qualifier| try text.writer.print("{s}  {s}\n", .{ indent, qualifier });
+        try text.writer.print("{s}{s}\n", .{ indent, close });
+        const value = try self.arena.dupe(u8, text.written());
+        return value;
+    }
+
+    fn lintSuggestListComp(self: *Findings, var_stmt: *const ast.Stmt, for_stmt: *const ast.Stmt) !void {
+        if (var_stmt.kind != .let) return;
+        const binding = var_stmt.kind.let;
+        if (!binding.mutable or binding.fields != null) return;
+        const var_name = binding.name orelse return;
+        if (binding.value.kind != .list or binding.value.kind.list.len != 0) return;
+        const found = (try self.accumulatorQualifiers(for_stmt, var_name)) orelse return;
+        const push_expr = self.appendedListElement(found.stmt, var_name) orelse return;
+        if (exprReferencesName(push_expr, var_name)) return;
+        if (binding.ty) |ty| if (!typeExprIsList(ty)) return;
+        const push_src = self.source.slice(push_expr.span);
+        const annotation = try self.accumulatorAnnotation(binding.ty);
+        const replacement = try self.accumulatorReplacement(var_stmt.span, var_name, annotation, "[", push_src, "]", found.qualifiers.items);
+        const combined_end = spanEndAfterFollowingNewlines(self.source.text, for_stmt.span.end);
+        const combined = Span{ .start = var_stmt.span.start, .end = combined_end };
+        if (std.mem.indexOfScalar(u8, self.source.text[combined.start..combined.end], '#') != null) return;
+        try self.add("lint.prefer-list-comp", try std.fmt.allocPrint(self.arena, "use a list comprehension instead of building `{s}` with a for loop", .{var_name}), "this for loop only builds a list", for_stmt.span, .{ .span = combined, .replacement = replacement });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "convert to list comprehension -> {s}", .{replacement});
+    }
+
+    fn lintSuggestMapComp(self: *Findings, var_stmt: *const ast.Stmt, for_stmt: *const ast.Stmt) !void {
+        if (var_stmt.kind != .let) return;
+        const binding = var_stmt.kind.let;
+        if (!binding.mutable or binding.fields != null) return;
+        const var_name = binding.name orelse return;
+        const initializer = binding.value;
+        const empty_literal = initializer.kind == .record and initializer.kind.record.len == 0;
+        const map_context = (if (binding.ty) |ty| typeExprIsMap(ty) else false) or self.analysis.facts.table.desc(self.analysis.facts.types[initializer.id]) == .map;
+        if (!isMapEmptyCall(initializer) and !(empty_literal and map_context)) return;
+        const found = (try self.accumulatorQualifiers(for_stmt, var_name)) orelse return;
+        if (found.stmt.kind != .assign) return;
+        const assign = found.stmt.kind.assign;
+        if (assign.op != .set or assign.target == null or !std.mem.eql(u8, assign.name, var_name)) return;
+        const target = assign.target.?;
+        if (target.kind != .index or target.kind.index.access != .direct) return;
+        const index = target.kind.index;
+        if (index.target.kind != .name or !std.mem.eql(u8, index.target.kind.name, var_name)) return;
+        if (exprReferencesName(index.index, var_name) or exprReferencesName(assign.value, var_name)) return;
+        const key_src = self.source.slice(index.index.span);
+        const value_src = self.source.slice(assign.value.span);
+        const projection = if (mapCompKeyCanBeBare(index.index))
+            try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ key_src, value_src })
+        else
+            try std.fmt.allocPrint(self.arena, "[{s}]: {s}", .{ key_src, value_src });
+        const annotation = try self.accumulatorAnnotation(binding.ty);
+        const replacement = try self.accumulatorReplacement(var_stmt.span, var_name, annotation, "{", projection, "}", found.qualifiers.items);
+        const combined_end = spanEndAfterFollowingNewlines(self.source.text, for_stmt.span.end);
+        const combined = Span{ .start = var_stmt.span.start, .end = combined_end };
+        if (std.mem.indexOfScalar(u8, self.source.text[combined.start..combined.end], '#') != null) return;
+        try self.add("lint.prefer-map-comp", try std.fmt.allocPrint(self.arena, "use a map comprehension instead of building `{s}` with a for loop", .{var_name}), "this for loop only builds a map", for_stmt.span, .{ .span = combined, .replacement = replacement });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "convert to map comprehension -> {s}", .{replacement});
     }
 
     fn receiverStable(self: *const Findings, name: []const u8) bool {
@@ -4780,6 +5191,180 @@ fn bareFieldLabel(text: []const u8) bool {
         } else if (!(byte == '_' or std.ascii.isAlphanumeric(byte))) return false;
     }
     return true;
+}
+
+const StreamProducerCandidate = struct {
+    function: *const ast.Func,
+    function_name: []const u8,
+    accumulator_name: []const u8,
+    span: Span,
+    saw_push: bool = false,
+    assigned_another_way: bool = false,
+};
+
+const AccumulatorQualifiers = struct {
+    qualifiers: std.ArrayList([]const u8),
+    stmt: *const ast.Stmt,
+};
+
+fn typeExprIsMap(ty: *const ast.TypeExpr) bool {
+    return ty.module == null and !ty.optional and (ty.args.len == 1 or ty.args.len == 2) and std.mem.eql(u8, ty.name, "Map");
+}
+
+fn typeExprIsList(ty: *const ast.TypeExpr) bool {
+    return ty.module == null and !ty.optional and ty.args.len == 1 and std.mem.eql(u8, ty.name, "List");
+}
+
+fn isMapEmptyCall(expr: *const ast.Expr) bool {
+    if (expr.kind != .method) return false;
+    const method = expr.kind.method;
+    return method.args.len == 0 and method.named.len == 0 and
+        std.mem.eql(u8, method.name, "empty") and method.receiver.kind == .name and
+        std.mem.eql(u8, method.receiver.kind.name, "map");
+}
+
+fn returnListTypeExpr(ty: *const ast.TypeExpr) bool {
+    if (ty.module != null or ty.optional) return false;
+    if (std.mem.eql(u8, ty.name, "List")) return true;
+    return std.mem.eql(u8, ty.name, "Result") and ty.args.len >= 1 and returnListTypeExpr(ty.args[0]);
+}
+
+const EmptyListVar = struct { name: []const u8, span: Span };
+
+fn emptyListVar(stmt: *const ast.Stmt) ?EmptyListVar {
+    if (stmt.kind != .let) return null;
+    const binding = stmt.kind.let;
+    if (!binding.mutable or binding.fields != null) return null;
+    const name = binding.name orelse return null;
+    if (binding.value.kind != .list or binding.value.kind.list.len != 0) return null;
+    return .{ .name = name, .span = stmt.span };
+}
+
+fn exprIsDirectName(expr: *const ast.Expr, name: []const u8) bool {
+    return expr.kind == .name and std.mem.eql(u8, expr.kind.name, name);
+}
+
+fn exprIsIdentOrPipelineFrom(expr: *const ast.Expr, name: []const u8) bool {
+    return switch (expr.kind) {
+        .name => |found| std.mem.eql(u8, found, name),
+        .pipeline => |pipeline| exprIsDirectName(pipeline.iterable, name),
+        .aggregate_pipeline => |pipeline| exprIsDirectName(pipeline.source, name),
+        .sort_pipeline => |pipeline| exprIsDirectName(pipeline.source, name),
+        .count_pipeline => |pipeline| exprIsDirectName(pipeline.source, name),
+        .key_pipeline => |pipeline| exprIsDirectName(pipeline.source, name),
+        .shape_pipeline => |pipeline| exprIsDirectName(pipeline.source, name),
+        .parallel_pipeline => |pipeline| exprIsDirectName(pipeline.source, name),
+        .fold_pipeline => |pipeline| exprIsDirectName(pipeline.source, name),
+        .reduce_by => |pipeline| exprIsDirectName(pipeline.source, name),
+        .table_print => |pipeline| exprIsDirectName(pipeline.source, name),
+        .buffer_adapter => |pipeline| exprIsDirectName(pipeline.source, name),
+        .collect_stream => |source| exprIsDirectName(source, name),
+        .take_stream => |pipeline| exprIsDirectName(pipeline.source, name),
+        .method => |method| method.pipeline_count and exprIsDirectName(method.receiver, name),
+        else => false,
+    };
+}
+
+fn stmtReturnsValueFrom(stmt: *const ast.Stmt, name: []const u8) bool {
+    return switch (stmt.kind) {
+        .@"return" => |maybe| if (maybe) |expr| exprIsIdentOrPipelineFrom(expr, name) else false,
+        .expr => |expr| exprIsIdentOrPipelineFrom(expr, name),
+        else => false,
+    };
+}
+
+fn stmtIsPushAssignment(stmt: *const ast.Stmt, name: []const u8) bool {
+    if (stmt.kind != .assign) return false;
+    const assign = stmt.kind.assign;
+    if (assign.target != null or assign.op != .set or !std.mem.eql(u8, assign.name, name)) return false;
+    const value = assign.value;
+    if (value.kind != .method) return false;
+    const method = value.kind.method;
+    if (method.conversion or method.named.len != 0 or method.args.len != 1 or !std.mem.eql(u8, method.name, "push")) return false;
+    return method.receiver.kind == .name and std.mem.eql(u8, method.receiver.kind.name, name);
+}
+
+fn directCallName(expr: *const ast.Expr) ?[]const u8 {
+    const core = if (expr.kind == .@"try") expr.kind.@"try" else expr;
+    if (core.kind != .call) return null;
+    return core.kind.call.callee;
+}
+
+fn structuredPipelineInput(expr: *const ast.Expr) ?*const ast.Expr {
+    return switch (expr.kind) {
+        .aggregate_pipeline => |pipeline| pipeline.source,
+        .sort_pipeline => |pipeline| pipeline.source,
+        .count_pipeline => |pipeline| pipeline.source,
+        .key_pipeline => |pipeline| pipeline.source,
+        .shape_pipeline => |pipeline| pipeline.source,
+        .parallel_pipeline => |pipeline| pipeline.source,
+        .fold_pipeline => |pipeline| pipeline.source,
+        .reduce_by => |pipeline| pipeline.source,
+        .table_print => |pipeline| pipeline.source,
+        .buffer_adapter => |pipeline| pipeline.source,
+        .collect_stream => |source| source,
+        .take_stream => |pipeline| pipeline.source,
+        .method => |method| if (method.pipeline_count) method.receiver else null,
+        else => null,
+    };
+}
+
+fn bindingFieldsContainName(fields: []const ast.BindingField, name: []const u8) bool {
+    for (fields) |field| switch (field.target) {
+        .name => |binding| if (binding) |found| if (std.mem.eql(u8, found, name)) return true,
+        .record => |nested| if (bindingFieldsContainName(nested, name)) return true,
+    };
+    return false;
+}
+
+fn bindingTargetContainsName(binding: ast.ForBinding, name: []const u8) bool {
+    return switch (binding) {
+        .name => |found| std.mem.eql(u8, found, name),
+        .record => |fields| bindingFieldsContainName(fields, name),
+    };
+}
+
+fn writeBindingFieldsText(writer: anytype, fields: []const ast.BindingField) !void {
+    try writer.writeByte('{');
+    for (fields, 0..) |field, index| {
+        if (index != 0) try writer.writeAll(", ");
+        try writer.writeAll(field.name);
+        switch (field.target) {
+            .name => |binding| if (binding) |found| {
+                if (!std.mem.eql(u8, field.name, found)) try writer.print(": {s}", .{found});
+            } else try writer.writeAll(": _"),
+            .record => |nested| {
+                try writer.writeAll(": ");
+                try writeBindingFieldsText(writer, nested);
+            },
+        }
+    }
+    try writer.writeByte('}');
+}
+
+fn formatBindingTarget(arena: std.mem.Allocator, binding: ast.ForBinding) ![]const u8 {
+    switch (binding) {
+        .name => |name| return name,
+        .record => |fields| {
+            var output: std.Io.Writer.Allocating = .init(arena);
+            try writeBindingFieldsText(&output.writer, fields);
+            return try arena.dupe(u8, output.written());
+        },
+    }
+}
+
+fn mapCompKeyCanBeBare(expr: *const ast.Expr) bool {
+    return switch (expr.kind) {
+        .name => true,
+        .field => |field| mapCompKeyCanBeBare(field.target),
+        else => false,
+    };
+}
+
+fn spanEndAfterFollowingNewlines(text: []const u8, initial: u32) u32 {
+    var end = initial;
+    while (end < text.len and (text[end] == '\r' or text[end] == '\n')) end += 1;
+    return end;
 }
 
 fn findFieldIndex(fields: []const @import("types.zig").Field, name: []const u8) ?usize {
