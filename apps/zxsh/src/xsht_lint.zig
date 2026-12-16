@@ -4,6 +4,7 @@ const host = @import("host.zig");
 const Type = @import("types.zig").Type;
 const zxsh = @import("zxsh.zig");
 const fmt = @import("xsht_format.zig");
+const lexer = @import("lexer.zig");
 const KeyedRules = @import("xsht_discovery.zig").KeyedRules;
 const Span = @import("source.zig").Span;
 const Edit = zxsh.diag.SourceEdit;
@@ -2937,6 +2938,42 @@ pub const Findings = struct {
         self.diagnostics.items[self.diagnostics.items.len - 1].help = capture.help;
     }
 
+    fn missingEffects(self: *Findings, stmt: *const ast.Stmt, function: *const ast.Func, index: u32) !void {
+        const declared_list = function.effects orelse return;
+        if (function.cli or function.kind == .@"test" or function.signal != null) return;
+        if (!function.exported and self.function == null and std.mem.eql(u8, function.name, "main")) return;
+        const info = self.analysis.facts.funcs[index];
+        if (info.unknown_effect_chain.len != 0) return;
+        const required = info.effects;
+        var declared: zxsh.check.EffectSet = .empty;
+        for (declared_list) |effect| declared.insert(effect);
+        var missing: zxsh.check.EffectSet = .empty;
+        var has_missing = false;
+        for (std.meta.tags(ast.Effect)) |effect| {
+            if (!required.contains(effect)) continue;
+            if (declared.contains(effect)) continue;
+            if (declared.contains(.io) and (effect == .fs or effect == .net or effect == .process or effect == .env)) continue;
+            missing.insert(effect);
+            has_missing = true;
+        }
+        if (!has_missing) return;
+        var combined = declared;
+        combined.setUnion(missing);
+        const annotation = try effectsAnnotation(self.arena, combined);
+        const clause = effectClauseSpan(self.source.text, stmt.span, function.body.span) orelse return;
+        if (fmt.containsComment(self.source.slice(clause))) return;
+        const replacement = try std.fmt.allocPrint(self.arena, "[{s}]", .{annotation});
+        try self.diagnostics.append(self.arena, .{
+            .severity = .warn,
+            .code = "lint.missing-effects",
+            .message = try std.fmt.allocPrint(self.arena, "proc `{s}` is missing declared effects", .{function.name}),
+            .label = try std.fmt.allocPrint(self.arena, "suggest [{s}]", .{annotation}),
+            .span = clause,
+            .fix_edit = .{ .span = clause, .replacement = replacement },
+            .help = try std.fmt.allocPrint(self.arena, "replace effect annotation with `[{s}]`", .{annotation}),
+        });
+    }
+
     fn redundantClosesInSequence(self: *Findings, statements: []const *const ast.Stmt) !void {
         if (self.check_failed) return;
         const facts = &self.analysis.facts;
@@ -3330,6 +3367,7 @@ pub const Findings = struct {
                 if (self.prefer_conversion) return;
                 try self.legacyTestProc(stmt, f);
                 const index = self.analysis.facts.func_index.get(f) orelse return;
+                try self.missingEffects(stmt, f, index);
                 if (self.keyed.private_effects and !self.check_failed and !f.exported) {
                     if (f.effects) |effects| if (effects.len != 0) {
                         const info = self.analysis.facts.funcs[index];
@@ -3557,6 +3595,46 @@ fn preferFailDeclarationLines(source: []const u8, declaration: Span) FailDeclara
     const blank_before = std.mem.trim(u8, before[prior_line_start..], " \t\r\n").len == 0;
     const end = if (line_end < source.len and source[line_end] == '\n' and blank_before) line_end + 1 else line_end;
     return .{ .start = @intCast(line_start), .end = @intCast(end) };
+}
+
+fn effectsAnnotation(arena: std.mem.Allocator, effects: zxsh.check.EffectSet) ![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    for ([_]ast.Effect{ .fs, .net, .process, .env, .time, .@"error", .io }) |effect| {
+        if (!effects.contains(effect)) continue;
+        if (out.items.len != 0) try out.appendSlice(arena, ", ");
+        try out.appendSlice(arena, @tagName(effect));
+    }
+    return out.items;
+}
+
+fn effectClauseSpan(source: []const u8, statement: Span, body: Span) ?Span {
+    var scan = lexer.Lexer.init(source, statement.start, body.start);
+    var depth: usize = 0;
+    var parameters_closed = false;
+    var open: ?u32 = null;
+    while (true) {
+        const token = scan.next();
+        if (open) |start| {
+            if (token.tag == .rbracket) return .{ .start = start, .end = token.span.end };
+            continue;
+        }
+        if (token.tag == .eof) return null;
+        if (token.tag == .newline) continue;
+        if (parameters_closed) {
+            if (token.tag != .lbracket) return null;
+            open = token.span.start;
+            continue;
+        }
+        switch (token.tag) {
+            .lparen => depth += 1,
+            .rparen => {
+                if (depth == 0) return null;
+                depth -= 1;
+                if (depth == 0) parameters_closed = true;
+            },
+            else => {},
+        }
+    }
 }
 
 fn initializesLocalRoot(facts: *const zxsh.check.Facts, initializer: *const ast.Expr) bool {

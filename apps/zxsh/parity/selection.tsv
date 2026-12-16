@@ -5706,3 +5706,5 @@ local/bpoz302/lint-redundant-close-fix	local:cases/bpoz302/lint-redundant-close/
 local/bpoz302/fmt-lint2-guards-pick	local:cases/bpoz302/lint2-guards/pick.xsh	["fmt","--check","{file}"]	{}	xsht-cli
 local/bpoz302/lint-lint2-guards-arm-fix	local:cases/bpoz302/lint2-guards/prefer-guard-arm.xsh	["lint","--fix","--only","lint.prefer-guard","{file}"]	{}	xsht-cli
 local/bpoz302/fmt-lint2-guards-nested	local:cases/bpoz302/lint2-guards/nested-guard.xsh	["fmt","--check","{file}"]	{}	xsht-cli
+local/bpoz302/lint-missing-effects-load-fix	local:cases/bpoz302/lint-missing-effects/load.xsh	["lint","--fix","--only","lint.missing-effects","{file}"]	{}	xsht-cli
+local/bpoz302/lint-missing-effects-stamp-fix	local:cases/bpoz302/lint-missing-effects/stamp.xsh	["lint","--fix","--only","lint.missing-effects","{file}"]	{}	xsht-cli
