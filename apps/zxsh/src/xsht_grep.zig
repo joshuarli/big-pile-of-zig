@@ -60,16 +60,33 @@ fn supportedPatternArms(arms: []const ast.ScalarMatchArm) bool {
         if (arm.pattern) |pattern| {
             if (!supported(pattern) or arm.error_fields != null or arm.error_literals.len != 0 or arm.alternatives.len != 0) return false;
         } else if (arm.structural_pattern) |pattern| switch (pattern) {
-            .list => |list| {
-                if (list.tail != null) return false;
-                for (list.elements) |element| switch (element) {
-                    .literal => |literal| if (!supported(literal)) return false,
-                    .discard => {},
-                    else => return false,
-                };
-            },
+            .list => |list| if (!supportedListPattern(list)) return false,
             else => return false,
         } else return false;
+    }
+    return true;
+}
+
+fn supportedListPattern(list: ast.ListPattern) bool {
+    if (list.tail != null) return false;
+    for (list.elements) |element| switch (element) {
+        .literal => |literal| if (!supported(literal)) return false,
+        .discard => {},
+        .list => |nested| if (!supportedListPattern(nested)) return false,
+        else => return false,
+    };
+    return true;
+}
+
+fn matchListPattern(arena: std.mem.Allocator, bindings: ?*Bindings, left: ast.ListPattern, right: ast.ListPattern) std.mem.Allocator.Error!bool {
+    if (left.rest != right.rest or left.elements.len != right.elements.len) return false;
+    for (left.elements, right.elements) |a, b| {
+        if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
+        switch (a) {
+            .literal => |literal| if (!try matchNode(arena, bindings, literal, b.literal)) return false,
+            .list => |nested| if (!try matchListPattern(arena, bindings, nested, b.list)) return false,
+            else => {},
+        }
     }
     return true;
 }
@@ -250,12 +267,7 @@ fn matchPatternArms(arena: std.mem.Allocator, bindings: ?*Bindings, left: []cons
             const a_shape = a.structural_pattern orelse return false;
             const other = b.structural_pattern orelse return false;
             if (a_shape != .list or other != .list) return false;
-            const list = a_shape.list;
-            if (list.rest != other.list.rest or list.elements.len != other.list.elements.len) return false;
-            for (list.elements, other.list.elements) |x, y| {
-                if (std.meta.activeTag(x) != std.meta.activeTag(y)) return false;
-                if (x == .literal and !try matchNode(arena, bindings, x.literal, y.literal)) return false;
-            }
+            if (!try matchListPattern(arena, bindings, a_shape.list, other.list)) return false;
         }
     }
     return true;

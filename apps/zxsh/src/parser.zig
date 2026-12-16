@@ -4435,7 +4435,7 @@ const Parser = struct {
             pos.* = end;
             break :blk try self.newExpr(.{ .start = start, .end = end }, .{ .name = t[after..end] });
         };
-        if (pos.* < t.len and !commandWordEnd(t[pos.*], mode)) return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "text after a splice");
+        if (pos.* < t.len and !commandWordEnd(t[pos.*], mode) and !(self.parenthesized_expr_depth > 0 and t[pos.*] == ')')) return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "text after a splice");
         const parts = try self.arena.alloc(ast.WordPart, 1);
         parts[0] = .{ .value = value };
         return .{ .span = .{ .start = start, .end = pos.* }, .parts = parts, .bare = .other, .splice = true };
@@ -5738,6 +5738,7 @@ const Parser = struct {
                         .pattern = .{ .list = pattern }, .name = null, .name_span = pattern.span, .value = lhs,
                         .then = try self.singleStatementBlock(try self.newStmt(pattern.span, .{ .expr = yes })),
                         .otherwise = try self.singleStatementBlock(try self.newStmt(pattern.span, .{ .expr = no })),
+                        .pattern_test = true,
                     } });
                     lhs = try self.newExpr(span, .{ .if_let_expr = branch });
                     continue;
@@ -6738,11 +6739,13 @@ const Parser = struct {
         var elements: std.ArrayList(ast.ListPattern.Element) = .empty;
         var rest = false;
         var tail: @FieldType(ast.ListPattern, "tail") = null;
+        self.skipNewlines();
         while (self.tok.tag != .rbracket) {
             if (self.tok.tag == .dotdot) {
                 rest = true;
                 const dots = self.tok.span;
                 self.advance();
+                self.skipNewlines();
                 if (self.hyphenatedName()) |span| {
                     return self.fail("parse.expected-ident", "expected rest binding", span, "expected rest binding");
                 }
@@ -6753,8 +6756,10 @@ const Parser = struct {
                     }
                     self.advance();
                 }
+                self.skipNewlines();
                 if (self.tok.tag == .comma) {
                     self.advance();
+                    self.skipNewlines();
                     if (self.tok.tag != .rbracket) {
                         const message = "list rest must occur once, at the end";
                         return self.fail("parse.list-pattern-rest", message, self.tok.span, message);
@@ -6762,7 +6767,9 @@ const Parser = struct {
                 }
                 break;
             }
-            const element: ast.ListPattern.Element = if (self.isIdent("Ok") or self.isIdent("Err")) blk: {
+            const element: ast.ListPattern.Element = if (self.tok.tag == .lbracket)
+                .{ .list = try self.parseListPattern(context) }
+            else if (self.isIdent("Ok") or self.isIdent("Err")) blk: {
                 const side: @FieldType(ast.ResultConstructor, "side") = if (self.isIdent("Ok")) .ok else .err;
                 const start = self.tok.span;
                 self.advance();
@@ -6786,9 +6793,12 @@ const Parser = struct {
                 break :blk if (discard) .discard else .{ .binding = name };
             } else return self.unsupported(self.tok.span, "this list pattern element");
             try elements.append(self.arena, element);
+            self.skipNewlines();
             if (self.tok.tag != .comma) break;
             self.advance();
+            self.skipNewlines();
         }
+        self.skipNewlines();
         const close = (try self.expect(.rbracket, "`]`")).span;
         return .{ .conditional = if (context == .conditional) context.conditional else null, .elements = try elements.toOwnedSlice(self.arena), .rest = rest, .tail = tail, .span = open.join(close) };
     }

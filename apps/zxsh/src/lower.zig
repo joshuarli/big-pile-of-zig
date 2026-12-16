@@ -7000,6 +7000,7 @@ const Lowerer = struct {
             const at = switch (entry) {
                 .literal => |literal| literal.span,
                 .result => |nested| nested.constructor.span,
+                .list => |nested| nested.span,
                 .binding, .discard => continue,
             };
             const branch = self.here();
@@ -7013,6 +7014,11 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .is_result_fail, .a = condition, .b = element });
                     if (nested.constructor.side == .ok) try self.emit(.{ .op = .not, .a = condition, .b = condition });
                 },
+                .list => |nested| {
+                    const nested_condition = try self.temp(.bool);
+                    try self.listPatternCondition(element, nested, nested_condition);
+                    try self.copyInto(condition, nested_condition);
+                },
                 .binding, .discard => unreachable,
             }
         }
@@ -7020,36 +7026,48 @@ const Lowerer = struct {
     }
 
     fn bindListPattern(self: *Lowerer, value: u32, items: ast.ListPattern, bindings: []const check.Ref) Error!void {
-        const subject_type = self.slots.items[value];
         var next: usize = 0;
-        for (items.elements, 0..) |entry, index| {
-            const name = switch (entry) {
-                .binding => |binding| binding,
-                .result => |nested| nested.binding orelse continue,
-                .literal, .discard => continue,
-            };
-            const ref = bindings[next];
-            const item = try self.temp(self.facts.table.item(subject_type));
-            try self.emit(.{ .op = .list_index, .a = item, .b = value, .c = try self.constInt(@intCast(index)), .span = try self.span(name) });
-            const captured = if (entry == .result) blk: {
-                const ty = switch (ref) {
-                    .local => |slot| self.slots.items[slot],
-                    .global => |global| self.facts.globals.items[global],
+        try self.bindListPatternFrom(value, items, bindings, &next);
+    }
+
+    fn bindListPatternFrom(self: *Lowerer, value: u32, items: ast.ListPattern, bindings: []const check.Ref, next: *usize) Error!void {
+        const subject_type = self.slots.items[value];
+        for (items.elements, 0..) |entry, index| switch (entry) {
+            .literal, .discard => {},
+            .list => |nested| {
+                const item = try self.temp(self.facts.table.item(subject_type));
+                try self.emit(.{ .op = .list_index, .a = item, .b = value, .c = try self.constInt(@intCast(index)), .span = try self.span(nested.span) });
+                try self.bindListPatternFrom(item, nested, bindings, next);
+            },
+            .binding, .result => {
+                const name = switch (entry) {
+                    .binding => |binding| binding,
+                    .result => |nested| nested.binding orelse continue,
                     else => unreachable,
                 };
-                const payload = try self.temp(ty);
-                if (ty == .unit) {
-                    try self.emit(.{ .op = .const_unit, .a = payload });
-                } else {
-                    const success = entry.result.constructor.side == .ok;
-                    const location = entry.result.constructor.span;
-                    try self.emit(.{ .op = if (success) .result_value else .result_error_value, .a = payload, .b = item, .span = try self.spanPair(location, location) });
-                }
-                break :blk payload;
-            } else item;
-            try self.write(ref, captured);
-            next += 1;
-        }
+                const ref = bindings[next.*];
+                const item = try self.temp(self.facts.table.item(subject_type));
+                try self.emit(.{ .op = .list_index, .a = item, .b = value, .c = try self.constInt(@intCast(index)), .span = try self.span(name) });
+                const captured = if (entry == .result) blk: {
+                    const ty = switch (ref) {
+                        .local => |slot| self.slots.items[slot],
+                        .global => |global| self.facts.globals.items[global],
+                        else => unreachable,
+                    };
+                    const payload = try self.temp(ty);
+                    if (ty == .unit) {
+                        try self.emit(.{ .op = .const_unit, .a = payload });
+                    } else {
+                        const success = entry.result.constructor.side == .ok;
+                        const location = entry.result.constructor.span;
+                        try self.emit(.{ .op = if (success) .result_value else .result_error_value, .a = payload, .b = item, .span = try self.spanPair(location, location) });
+                    }
+                    break :blk payload;
+                } else item;
+                try self.write(ref, captured);
+                next.* += 1;
+            },
+        };
         if (items.tail != null) {
             const source = if (self.facts.table.desc(subject_type) == .nonempty) blk: {
                 const plain = try self.temp(self.shapeListType(self.facts.table.item(subject_type)));
@@ -7058,7 +7076,8 @@ const Lowerer = struct {
             } else value;
             const tail = try self.temp(self.slots.items[source]);
             try self.emit(.{ .op = .list_tail, .a = tail, .b = source, .c = @intCast(items.elements.len) });
-            try self.write(bindings[next], tail);
+            try self.write(bindings[next.*], tail);
+            next.* += 1;
         }
     }
 

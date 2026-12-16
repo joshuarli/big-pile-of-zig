@@ -735,6 +735,7 @@ pub const Findings = struct {
             self.visited[value.id] = true;
             if (!self.prefer_conversion and !self.suppress_expression_rules) {
                 try self.redundantPathParse(value);
+                try self.preferListSplicing(value);
                 try self.mapLiteralChain(value);
                 try self.nestedRecordUpdate(value);
                 try self.knownFieldAccess(value);
@@ -3844,7 +3845,10 @@ pub const Findings = struct {
                 }
                 }
             },
-            .@"for" => |loop| if (!self.prefer_conversion) try self.scalarIteration(stmt, loop.binding, loop.iterable, loop.body),
+            .@"for" => |loop| if (!self.prefer_conversion) {
+                try self.scalarIteration(stmt, loop.binding, loop.iterable, loop.body);
+                try self.preferMapEntryIteration(stmt, loop.binding, loop.iterable, loop.body);
+            },
             .@"return" => |value| if (!self.prefer_conversion) if (value) |expr| {
                 if (self.function != null) {
                     if (self.resultReturnIsPath()) try self.resultPathParseRoundtrip(expr);
@@ -3852,7 +3856,10 @@ pub const Findings = struct {
                 }
             },
             .@"if" => |branch| {
-                if (!self.prefer_conversion) try self.preferGuard(stmt, branch);
+                if (!self.prefer_conversion) {
+                    try self.preferListPattern(stmt, branch);
+                    try self.preferGuard(stmt, branch);
+                }
                 if (branch.otherwise != null or branch.comprehension_filter != null or branch.cond.kind != .boolean or !branch.cond.kind.boolean) return;
                 if (!std.mem.startsWith(u8, self.source.slice(stmt.span), "if ") or stmt.span.start >= branch.then.span.start) return;
                 const head: Span = .{ .start = stmt.span.start, .end = branch.then.span.start };
@@ -4078,6 +4085,224 @@ pub const Findings = struct {
             }
             start = @max(end, start + 1);
         }
+    }
+
+    fn preferMapEntryIteration(self: *Findings, stmt: *const ast.Stmt, binding: ast.ForBinding, iterable: *const ast.Expr, body: *const ast.Block) !void {
+        if (binding != .name) return;
+        const key = binding.name;
+        if (iterable.kind != .method) return;
+        const iterable_method = iterable.kind.method;
+        if (iterable_method.conversion or iterable_method.args.len != 0 or iterable_method.named.len != 0 or
+            !std.mem.eql(u8, iterable_method.name, "keys")) return;
+        const base = unparenLocal(iterable_method.receiver);
+        if (base.kind != .name) return;
+        const map_name = base.kind.name;
+        if (std.mem.eql(u8, key, map_name)) return;
+        if (self.analysis.facts.table.desc(self.analysis.facts.types[base.id]) != .map) return;
+        if (!self.receiverStable(map_name)) return;
+        if (body.stmts.len < 2) return;
+        const first = body.stmts[0];
+        if (first.kind != .let) return;
+        const first_let = first.kind.let;
+        if (first_let.ty != null or first_let.fields != null) return;
+        const value_name = first_let.name orelse return;
+        if (std.mem.eql(u8, value_name, map_name) or std.mem.eql(u8, value_name, key) or std.mem.eql(u8, value_name, "_")) return;
+        if (first_let.value.kind != .@"try") return;
+        const lookup = unparenLocal(first_let.value.kind.@"try");
+        if (lookup.kind != .method) return;
+        const get = lookup.kind.method;
+        if (get.conversion or get.named.len != 0 or get.args.len != 1 or !std.mem.eql(u8, get.name, "get")) return;
+        const receiver = unparenLocal(get.receiver);
+        if (receiver.kind != .name or !std.mem.eql(u8, receiver.kind.name, map_name)) return;
+        const lookup_key = unparenLocal(get.args[0]);
+        if (lookup_key.kind != .name or !std.mem.eql(u8, lookup_key.kind.name, key)) return;
+        const header: Span = .{ .start = stmt.span.start, .end = iterable.span.end };
+        const line_start = if (std.mem.lastIndexOfScalar(u8, self.source.text[0..first.span.start], '\n')) |last| last + 1 else 0;
+        if (!indentOnly(self.source.text[line_start..first.span.start])) return;
+        const deletion: Span = .{ .start = @intCast(line_start), .end = spanEndAfterFollowingNewlines(self.source.text, first.span.end) };
+        if (std.mem.indexOfScalar(u8, self.source.slice(header), '#') != null or
+            std.mem.indexOfScalar(u8, self.source.slice(deletion), '#') != null) return;
+        const line_end = std.mem.indexOfScalarPos(u8, self.source.text, first.span.start, '\n') orelse self.source.text.len;
+        if (std.mem.indexOfScalar(u8, self.source.text[first.span.start..line_end], '#') != null) return;
+        const key_field = if (std.mem.eql(u8, key, "key")) "key" else try std.fmt.allocPrint(self.arena, "key: {s}", .{key});
+        const value_field = if (std.mem.eql(u8, value_name, "value")) "value" else try std.fmt.allocPrint(self.arena, "value: {s}", .{value_name});
+        const trailing = self.source.text[header.end..@intCast(line_start)];
+        const replacement = try std.fmt.allocPrint(self.arena, "for {{{s}, {s}}} in {s}{s}", .{ key_field, value_field, map_name, trailing });
+        const edit: Edit = .{ .span = .{ .start = header.start, .end = deletion.end }, .replacement = replacement };
+        try self.add("lint.prefer-map-entry-iteration", "iterate over map entries instead of keys followed by a lookup", "this checked map stays stable across the loop", header, edit);
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "bind the map entry and remove its redundant lookup -> {s}", .{replacement});
+    }
+
+    const ListSplicePart = struct { splice: bool, value: *const ast.Expr };
+
+    fn preferListSplicing(self: *Findings, expr: *const ast.Expr) !void {
+        if (expr.kind != .binary and expr.kind != .method) return;
+        if (expr.kind == .binary and expr.kind.binary.op != .add) return;
+        const expected = self.analysis.facts.types[expr.id];
+        const element = switch (self.analysis.facts.table.desc(expected)) {
+            .list => |item| item,
+            else => return,
+        };
+        if (!preciseElementType(self.analysis.facts.table, element)) return;
+        var parts: std.ArrayList(ListSplicePart) = .empty;
+        var links: usize = 0;
+        var literal = false;
+        if (!try self.collectListSpliceParts(expr, expected, &parts, &links, &literal)) return;
+        if (links == 0 or (links == 1 and !literal)) return;
+        if (links == 1 and expr.kind == .method) return;
+        if (std.mem.indexOfScalar(u8, self.source.slice(expr.span), '#') != null) {
+            try self.diagnostics.append(self.arena, .{
+                .severity = .warn,
+                .code = "lint.prefer-list-splicing",
+                .message = "prefer one list literal with explicit splices for list construction",
+                .label = "build the elements in one literal",
+                .span = expr.span,
+                .note = "comments in the construction require a manual rewrite",
+                .primary_marker = '-',
+            });
+            return;
+        }
+        var out: std.Io.Writer.Allocating = .init(self.arena);
+        try out.writer.writeByte('[');
+        for (parts.items, 0..) |part, index| {
+            if (index != 0) try out.writer.writeAll(", ");
+            if (part.splice) try out.writer.writeByte('@');
+            try out.writer.writeAll(self.source.slice(part.value.span));
+        }
+        try out.writer.writeByte(']');
+        const replacement = try self.arena.dupe(u8, out.written());
+        try self.add("lint.prefer-list-splicing", "prefer one list literal with explicit splices for list construction", "build the elements in one literal", expr.span, .{ .span = expr.span, .replacement = replacement });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "build one spliced list literal -> {s}", .{replacement});
+    }
+
+    fn collectListSpliceParts(self: *Findings, expr: *const ast.Expr, expected: Type, parts: *std.ArrayList(ListSplicePart), links: *usize, literal: *bool) !bool {
+        if (self.analysis.facts.types[expr.id] != expected) return false;
+        switch (expr.kind) {
+            .binary => |binary| {
+                if (binary.op != .add) {
+                    try parts.append(self.arena, .{ .splice = true, .value = expr });
+                    return true;
+                }
+                links.* += 1;
+                if (!try self.collectListSpliceParts(binary.lhs, expected, parts, links, literal)) return false;
+                if (!try self.collectListSpliceParts(binary.rhs, expected, parts, links, literal)) return false;
+            },
+            .method => |method| {
+                if (!method.conversion and method.args.len == 1 and method.named.len == 0 and std.mem.eql(u8, method.name, "extend")) {
+                    links.* += 1;
+                    if (!try self.collectListSpliceParts(method.receiver, expected, parts, links, literal)) return false;
+                    if (!try self.collectListSpliceParts(method.args[0], expected, parts, links, literal)) return false;
+                } else try parts.append(self.arena, .{ .splice = true, .value = expr });
+            },
+            .list => |items| {
+                literal.* = true;
+                const element = switch (self.analysis.facts.table.desc(expected)) {
+                    .list => |item| item,
+                    else => return false,
+                };
+                for (items) |item| {
+                    const spread = item.kind == .spread;
+                    const value = if (spread) item.kind.spread else item;
+                    const item_expected = if (spread) expected else element;
+                    if (self.analysis.facts.types[value.id] != item_expected) return false;
+                    try parts.append(self.arena, .{ .splice = spread, .value = value });
+                }
+            },
+            else => try parts.append(self.arena, .{ .splice = true, .value = expr }),
+        }
+        return true;
+    }
+
+    fn collectAndConjuncts(self: *Findings, expr: *const ast.Expr, out: *std.ArrayList(*const ast.Expr)) !void {
+        if (expr.kind == .binary and expr.kind.binary.op == .@"and") {
+            try self.collectAndConjuncts(expr.kind.binary.lhs, out);
+            try self.collectAndConjuncts(expr.kind.binary.rhs, out);
+        } else try out.append(self.arena, expr);
+    }
+
+    fn listPatternIndex(expr: *const ast.Expr, subject: []const u8) ?usize {
+        if (expr.kind != .index) return null;
+        const index = expr.kind.index;
+        if (index.access != .direct) return null;
+        if (index.target.kind != .name or !std.mem.eql(u8, index.target.kind.name, subject)) return null;
+        if (index.index.kind != .int or index.index.kind.int < 0) return null;
+        return std.math.cast(usize, index.index.kind.int);
+    }
+
+    fn listPatternLiteral(expr: *const ast.Expr) bool {
+        return switch (expr.kind) {
+            .int, .float, .boolean, .string, .bytes, .duration, .null => true,
+            else => false,
+        };
+    }
+
+    fn preferListPattern(self: *Findings, stmt: *const ast.Stmt, branch: @FieldType(ast.Stmt.Kind, "if")) !void {
+        if (branch.otherwise) |fallback| if (fallback == .@"if") return;
+        if (branch.comprehension_filter != null) return;
+        var conditions: std.ArrayList(*const ast.Expr) = .empty;
+        try self.collectAndConjuncts(branch.cond, &conditions);
+        if (conditions.items.len == 0) return;
+        const bound = conditions.items[0];
+        if (bound.kind != .binary) return;
+        const bound_binary = bound.kind.binary;
+        if (bound_binary.op != .eq and bound_binary.op != .ge) return;
+        if (bound_binary.rhs.kind != .int or bound_binary.rhs.kind.int < 0 or bound_binary.rhs.kind.int > 16) return;
+        const count: usize = @intCast(bound_binary.rhs.kind.int);
+        if (bound_binary.lhs.kind != .method) return;
+        const len_method = bound_binary.lhs.kind.method;
+        if (len_method.conversion or len_method.args.len != 0 or len_method.named.len != 0 or !std.mem.eql(u8, len_method.name, "len")) return;
+        const base = unparenLocal(len_method.receiver);
+        if (base.kind != .name) return;
+        const subject = base.kind.name;
+        if (self.analysis.facts.table.desc(self.analysis.facts.types[base.id]) != .list) return;
+        if (!self.receiverStable(subject)) return;
+        if (std.mem.indexOfScalar(u8, self.source.slice(stmt.span), '#') != null) return;
+        var elements: std.ArrayList([]const u8) = .empty;
+        for (0..count) |_| try elements.append(self.arena, "_");
+        for (conditions.items[1..]) |condition| {
+            if (condition.kind != .binary) return;
+            const binary = condition.kind.binary;
+            if (binary.op != .eq) return;
+            const index = listPatternIndex(binary.lhs, subject) orelse return;
+            if (index >= count) return;
+            if (!listPatternLiteral(binary.rhs)) return;
+            if (!std.mem.eql(u8, elements.items[index], "_")) return;
+            elements.items[index] = self.source.slice(binary.rhs.span);
+        }
+        var names: std.StringHashMapUnmanaged(void) = .empty;
+        var extracted: usize = 0;
+        var body_start: usize = branch.then.span.start + 1;
+        for (branch.then.stmts) |let_stmt| {
+            if (let_stmt.kind != .let) break;
+            const binding = let_stmt.kind.let;
+            if (binding.ty != null) break;
+            if (binding.fields != null) return;
+            const name = binding.name orelse return;
+            const index = listPatternIndex(binding.value, subject) orelse break;
+            if (index >= count) break;
+            if (!std.mem.eql(u8, elements.items[index], "_")) return;
+            if (std.mem.eql(u8, name, subject)) return;
+            const entry = try names.getOrPut(self.arena, name);
+            if (entry.found_existing) return;
+            elements.items[index] = name;
+            body_start = let_stmt.span.end;
+            if (body_start < self.source.text.len and self.source.text[body_start] == '\r') body_start += 1;
+            if (body_start < self.source.text.len and self.source.text[body_start] == '\n') body_start += 1;
+            extracted += 1;
+        }
+        if (extracted == 0) return;
+        if (bound_binary.op == .ge) try elements.append(self.arena, "..");
+        if (body_start > branch.then.span.end or branch.then.span.end > stmt.span.end) return;
+        var element_list: std.Io.Writer.Allocating = .init(self.arena);
+        for (elements.items, 0..) |element, index| {
+            if (index != 0) try element_list.writer.writeAll(", ");
+            try element_list.writer.writeAll(element);
+        }
+        const body = self.source.text[body_start..branch.then.span.end];
+        const suffix = self.source.text[branch.then.span.end..stmt.span.end];
+        const replacement = try std.fmt.allocPrint(self.arena, "if let [{s}] = {s} {{\n{s}{s}", .{ element_list.written(), subject, body, suffix });
+        try self.add("lint.prefer-list-pattern", "prefer a list pattern for bounded element extraction", "length establishes every element bound before extraction", stmt.span, .{ .span = stmt.span, .replacement = replacement });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "bind the list elements after structural matching -> {s}", .{replacement});
     }
 
     fn preferEmptyMapLiteral(self: *Findings, binding: anytype) !void {

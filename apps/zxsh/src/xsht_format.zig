@@ -154,11 +154,9 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
         },
         .@"for" => |iteration| {
             if (iteration.pipeline or iteration.comprehension != null) return false;
-            const name = switch (iteration.binding) {
-                .name => |bound| bound,
-                .record => return false,
-            };
-            try out.print("for {s} in ", .{name});
+            try out.writeAll("for ");
+            if (!try writeForBinding(out, iteration.binding)) return false;
+            try out.writeAll(" in ");
             if (!try writeExpr(arena, out, source, iteration.iterable, width, indent)) return false;
             try out.writeByte(' ');
             if (!try writeBranch(arena, out, source, iteration.body, width, indent)) return false;
@@ -173,11 +171,19 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             if (!try writeTypeDecl(arena, out, source, statement, declaration, width, indent)) return false;
         },
         .if_let => |branch| {
-            if (branch.continuation or branch.pattern != .ok or branch.name == null or branch.otherwise == null or
-                branch.fields != null or branch.ty != null) return false;
+            if (branch.continuation or branch.otherwise == null or branch.fields != null or branch.ty != null) return false;
             if (containsComment(source.text[statement.span.start..branch.then.span.start]) or
                 containsComment(source.text[branch.then.span.end..branch.otherwise.?.span.start])) return false;
-            try out.print("if let Ok({s}) = ", .{branch.name.?});
+            try out.writeAll("if let ");
+            switch (branch.pattern) {
+                .ok => {
+                    if (branch.name == null) return false;
+                    try out.print("Ok({s})", .{branch.name.?});
+                },
+                .list => |pattern| if (!try writeListPattern(arena, out, source, pattern, width, indent)) return false,
+                else => return false,
+            }
+            try out.writeAll(" = ");
             if (!try writeExpr(arena, out, source, branch.value, width, indent)) return false;
             try out.writeByte(' ');
             if (!try writeBranch(arena, out, source, branch.then, width, indent)) return false;
@@ -880,7 +886,8 @@ fn writeScalarMatch(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.
             if (!try writeArmComments(out, gap, indent + 2)) return false;
             try out.splatByteAll(' ', indent + 2);
         } else try out.writeAll(if (i == 0) " " else ", ");
-        if (containsComment(source.text[span.start..arm.value.span.start])) return false;
+        const pattern_end: u32 = if (arm.structural_pattern) |pattern| pattern.spanValue().end else if (arm.pattern) |pattern| pattern.span.end else if (arm.constructor) |constructor| constructor.span.end else span.start;
+        if (pattern_end > arm.value.span.start or containsComment(source.text[pattern_end..arm.value.span.start])) return false;
         if (!try writeArmHead(arena, out, source, arm, width, indent + 2)) return false;
         try out.writeAll(" => ");
         const arm_indent = if (multiline) indent + 2 else indent;
@@ -945,7 +952,14 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             if (!try writeExpr(arena, out, source, source_expr, width, indent)) return false;
             try out.writeAll(" |> collect()");
         },
-        .if_let_expr => |branch| if (!try writeStmt(arena, out, source, branch, width, indent)) return false,
+        .if_let_expr => |branch| {
+            if (branch.kind == .if_let and branch.kind.if_let.pattern_test and branch.kind.if_let.pattern == .list) {
+                if (containsComment(source.slice(expr.span))) return false;
+                if (!try writeExpr(arena, out, source, branch.kind.if_let.value, width, indent)) return false;
+                try out.writeAll(" is ");
+                if (!try writeListPattern(arena, out, source, branch.kind.if_let.pattern.list, width, indent)) return false;
+            } else if (!try writeStmt(arena, out, source, branch, width, indent)) return false;
+        },
         .scalar_match => |m| if (!try writeScalarMatch(arena, out, source, expr, m, width, indent, false)) return false,
         .is_result => |pattern| {
             if (containsComment(source.slice(expr.span))) return false;
@@ -1157,6 +1171,10 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             try out.writeByte('[');
             if (!try writeItems(arena, out, source, items, width, indent)) return false;
             try out.writeByte(']');
+        },
+        .spread => |spread| {
+            try out.writeByte('@');
+            if (!try writeExpr(arena, out, source, spread, width, indent)) return false;
         },
         .binary => |binary| {
             if (!try writeExpr(arena, out, source, binary.lhs, width, indent)) return false;
@@ -1458,30 +1476,43 @@ fn writeArmHead(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Sour
     return true;
 }
 
+fn writeListPattern(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, list: ast.ListPattern, width: usize, indent: usize) std.Io.Writer.Error!bool {
+    if (containsComment(source.slice(list.span))) {
+        try out.writeAll(source.slice(list.span));
+        return true;
+    }
+    try out.writeByte('[');
+    for (list.elements, 0..) |element, index| {
+        if (index != 0) try out.writeAll(", ");
+        switch (element) {
+            .literal => |literal| if (!try writeExpr(arena, out, source, literal, width, indent)) return false,
+            .binding => |span| try out.writeAll(source.slice(span)),
+            .discard => try out.writeByte('_'),
+            .result => |nested| {
+                try out.writeAll(if (nested.constructor.side == .ok) "Ok(" else "Err(");
+                if (nested.binding) |span| try out.writeAll(source.slice(span)) else try out.writeByte('_');
+                try out.writeByte(')');
+            },
+            .list => |nested| if (!try writeListPattern(arena, out, source, nested, width, indent)) return false,
+        }
+    }
+    if (list.rest) {
+        if (list.elements.len != 0) try out.writeAll(", ");
+        try out.writeAll("..");
+        if (list.tail) |tail| try out.writeAll(source.slice(tail.name));
+    }
+    try out.writeByte(']');
+    return true;
+}
+
 fn writeStructuralPattern(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, pattern: ast.StructuralPattern, width: usize, indent: usize) std.Io.Writer.Error!bool {
+    const pattern_span = pattern.spanValue();
+    if (containsComment(source.slice(pattern_span))) {
+        try out.writeAll(source.slice(pattern_span));
+        return true;
+    }
     switch (pattern) {
-        .list => |list| {
-            try out.writeByte('[');
-            for (list.elements, 0..) |element, index| {
-                if (index != 0) try out.writeAll(", ");
-                switch (element) {
-                    .literal => |literal| if (!try writeExpr(arena, out, source, literal, width, indent)) return false,
-                    .binding => |span| try out.writeAll(source.slice(span)),
-                    .discard => try out.writeByte('_'),
-                    .result => |nested| {
-                        try out.writeAll(if (nested.constructor.side == .ok) "Ok(" else "Err(");
-                        if (nested.binding) |span| try out.writeAll(source.slice(span)) else try out.writeByte('_');
-                        try out.writeByte(')');
-                    },
-                }
-            }
-            if (list.rest) {
-                if (list.elements.len != 0) try out.writeAll(", ");
-                try out.writeAll("..");
-                if (list.tail) |tail| try out.writeAll(source.slice(tail.name));
-            }
-            try out.writeByte(']');
-        },
+        .list => |list| if (!try writeListPattern(arena, out, source, list, width, indent)) return false,
         .record => |record| {
             try out.writeByte('{');
             for (record.fields, 0..) |field, index| {

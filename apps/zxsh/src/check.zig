@@ -10088,7 +10088,7 @@ const Checker = struct {
                         if (pattern.rest) self.nonempty = true;
                     } else if (pattern.rest and pattern.elements.len == 1) switch (pattern.elements[0]) {
                         .binding, .discard => self.nonempty = true,
-                        .literal, .result => {},
+                        .literal, .result, .list => {},
                     };
                 },
             }
@@ -10115,6 +10115,11 @@ const Checker = struct {
                         if (!std.mem.eql(u8, self.source.slice(name), self.source.slice(other))) return false;
                     };
                     if (nested.constructor.side != expected.result.constructor.side) return false;
+                },
+                .list => |nested| {
+                    if (expected != .list) return false;
+                    if (self.facts.table.desc(item) != .list) return false;
+                    if (!try self.checkListPatternAlternative(nested, expected.list, self.itemOf(item))) return false;
                 },
             }
         }
@@ -21537,9 +21542,9 @@ const Checker = struct {
         });
     }
 
-    fn bindListPattern(self: *Checker, pattern: ast.ListPattern, subject: Type, item: Type) error{OutOfMemory}![]const Ref {
-        var bindings: std.ArrayList(Ref) = .empty;
-        var captures: std.ArrayList(struct { name: Span, pattern: Span, ty: Type }) = .empty;
+    const ListPatternCapture = struct { name: Span, pattern: Span, ty: Type };
+
+    fn collectListPatternCaptures(self: *Checker, pattern: ast.ListPattern, subject: Type, item: Type, captures: *std.ArrayList(ListPatternCapture)) error{OutOfMemory}!void {
         for (pattern.elements) |entry| switch (entry) {
             .literal => |value| try self.checkArgAs(value, item),
             .binding => |name| try captures.append(self.arena, .{ .name = name, .pattern = name, .ty = item }),
@@ -21557,11 +21562,25 @@ const Checker = struct {
                 if (nested.binding) |name| try captures.append(self.arena, .{ .name = name, .pattern = name, .ty = payload });
             },
             .discard => {},
+            .list => |nested| {
+                if (self.facts.table.desc(item) != .list) {
+                    const message = "list pattern requires a List value";
+                    try self.err("check.pattern-type", message, nested.span, message);
+                    continue;
+                }
+                try self.collectListPatternCaptures(nested, item, self.itemOf(item), captures);
+            },
         };
         if (pattern.tail) |tail| {
             const tail_type = if (self.facts.table.desc(subject) == .nonempty) try self.facts.table.list(self.arena, item) else subject;
             try captures.append(self.arena, .{ .name = tail.name, .pattern = tail.pattern, .ty = tail_type });
         }
+    }
+
+    fn bindListPattern(self: *Checker, pattern: ast.ListPattern, subject: Type, item: Type) error{OutOfMemory}![]const Ref {
+        var bindings: std.ArrayList(Ref) = .empty;
+        var captures: std.ArrayList(ListPatternCapture) = .empty;
+        try self.collectListPatternCaptures(pattern, subject, item, &captures);
         var names: std.StringHashMapUnmanaged(void) = .empty;
         var valid = true;
         for (captures.items) |binding| {

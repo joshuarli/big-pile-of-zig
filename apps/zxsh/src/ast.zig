@@ -682,6 +682,7 @@ pub const ListPattern = struct {
         binding: Span,
         result: struct { constructor: ResultConstructor, binding: ?Span },
         discard,
+        list: ListPattern,
     };
 };
 
@@ -750,6 +751,7 @@ pub const Stmt = struct {
             continuation: bool = false,
             list_match: bool = false,
             record_match: bool = false,
+            pattern_test: bool = false,
             ty: ?*TypeExpr = null,
         },
         @"while": While,
