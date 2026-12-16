@@ -5708,3 +5708,8 @@ local/bpoz302/lint-lint2-guards-arm-fix	local:cases/bpoz302/lint2-guards/prefer-
 local/bpoz302/fmt-lint2-guards-nested	local:cases/bpoz302/lint2-guards/nested-guard.xsh	["fmt","--check","{file}"]	{}	xsht-cli
 local/bpoz302/lint-missing-effects-load-fix	local:cases/bpoz302/lint-missing-effects/load.xsh	["lint","--fix","--only","lint.missing-effects","{file}"]	{}	xsht-cli
 local/bpoz302/lint-missing-effects-stamp-fix	local:cases/bpoz302/lint-missing-effects/stamp.xsh	["lint","--fix","--only","lint.missing-effects","{file}"]	{}	xsht-cli
+local/bpoz302/lint-prefer-slice	local:cases/bpoz302/lint-prefer-slice/slice.xsh	["lint","--only","lint.prefer-slice","{file}"]	{}	xsht-cli
+local/bpoz302/lint-prefer-slice-fix	local:cases/bpoz302/lint-prefer-slice/slice.xsh	["lint","--fix","--only","lint.prefer-slice","{file}"]	{}	xsht-cli
+local/bpoz302/lint-prefer-record-destructuring	local:cases/bpoz302/lint-prefer-record-destructuring/destructure.xsh	["lint","--only","lint.prefer-record-destructuring","{file}"]	{}	xsht-cli
+local/bpoz302/lint-prefer-record-destructuring-fix	local:cases/bpoz302/lint-prefer-record-destructuring/destructure.xsh	["lint","--fix","--only","lint.prefer-record-destructuring","{file}"]	{}	xsht-cli
+local/bpoz302/fmt-record-binding	local:cases/bpoz302/fmt-record-binding/binding.xsh	["fmt","--check","{file}"]	{}	xsht-cli

@@ -2,6 +2,7 @@ const std = @import("std");
 const ast = @import("ast.zig");
 const lexer = @import("lexer.zig");
 const zxsh = @import("zxsh.zig");
+const Span = @import("source.zig").Span;
 
 pub fn format(arena: std.mem.Allocator, source: zxsh.Source, width: usize) !?[]const u8 {
     var diagnostics: zxsh.diag.List = .{ .arena = arena };
@@ -43,9 +44,22 @@ pub fn format(arena: std.mem.Allocator, source: zxsh.Source, width: usize) !?[]c
 fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, statement: *const ast.Stmt, width: usize, indent: usize) std.Io.Writer.Error!bool {
     switch (statement.kind) {
         .let => |binding| {
-            const name = binding.name orelse if (std.mem.eql(u8, source.slice(binding.name_span), "_")) "_" else return false;
-            if (binding.fields != null or binding.pipeline_input) return false;
+            if (binding.pipeline_input) return false;
             const verb: []const u8 = if (binding.constant) "const" else if (binding.mutable) "var" else "let";
+            if (binding.fields) |fields| {
+                if (binding.name != null) return false;
+                if (binding.exported) try out.writeAll("export ");
+                try out.print("{s} ", .{verb});
+                const target = bindingTargetSpan(source, statement, binding.value.span.start) orelse return false;
+                if (containsComment(source.slice(target))) {
+                    try out.writeAll(source.slice(target));
+                } else if (!try writeBindingFields(arena, out, source, fields, target)) return false;
+                if (binding.ty) |ty| try out.print(": {s}", .{source.slice(ty.span)});
+                try out.writeAll(" = ");
+                if (!try writeExpr(arena, out, source, binding.value, width, indent)) return false;
+                return true;
+            }
+            const name = binding.name orelse if (std.mem.eql(u8, source.slice(binding.name_span), "_")) "_" else return false;
             if (binding.exported) try out.writeAll("export ");
             try out.print("{s} {s}", .{ verb, name });
             if (binding.ty) |ty| try out.print(": {s}", .{source.slice(ty.span)});
@@ -1055,6 +1069,15 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             if (!try writeExpr(arena, out, source, index.index, width, indent)) return false;
             try out.writeByte(']');
         },
+        .slice => |slice| {
+            if (slice.access != .direct) return false;
+            if (!try writeExpr(arena, out, source, slice.target, width, indent)) return false;
+            try out.writeByte('[');
+            if (slice.start) |start| if (!try writeExpr(arena, out, source, start, width, indent)) return false;
+            try out.writeAll("..");
+            if (slice.end) |end| if (!try writeExpr(arena, out, source, end, width, indent)) return false;
+            try out.writeByte(']');
+        },
         .method => |call| {
             if (containsComment(source.slice(expr.span))) return false;
             var flat: std.Io.Writer.Allocating = .init(arena);
@@ -1360,6 +1383,73 @@ test "format keeps conversion operands and postfix grouping" {
     ;
     const source = try zxsh.Source.init(arena.allocator(), "format.xsh", text);
     try std.testing.expectEqualStrings(expected, (try format(arena.allocator(), source, 80)).?);
+}
+
+fn bindingTargetSpan(source: zxsh.Source, statement: *const ast.Stmt, value_start: u32) ?Span {
+    var scan = lexer.Lexer.init(source.text, statement.span.start, value_start);
+    var open: ?u32 = null;
+    var depth: usize = 0;
+    while (true) {
+        const token = scan.next();
+        if (token.tag == .eof) return null;
+        if (open == null) {
+            if (token.tag == .lbrace) {
+                open = token.span.start;
+                depth = 1;
+            }
+            continue;
+        }
+        switch (token.tag) {
+            .lbrace => depth += 1,
+            .rbrace => {
+                depth -= 1;
+                if (depth == 0) return .{ .start = open.?, .end = token.span.end };
+            },
+            else => {},
+        }
+    }
+}
+
+fn hasBindingRest(source: zxsh.Source, span: Span) bool {
+    var scan = lexer.Lexer.init(source.text, span.start, span.end);
+    var depth: usize = 0;
+    while (true) {
+        const token = scan.next();
+        if (token.tag == .eof) return false;
+        switch (token.tag) {
+            .lbrace => depth += 1,
+            .rbrace => if (depth != 0) {
+                depth -= 1;
+            },
+            .dotdot => if (depth == 1) return true,
+            else => {},
+        }
+    }
+}
+
+fn writeBindingFields(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, fields: []const ast.BindingField, span: Span) std.Io.Writer.Error!bool {
+    try out.writeByte('{');
+    for (fields, 0..) |field, index| {
+        if (index != 0) try out.writeAll(", ");
+        try out.writeAll(field.name);
+        switch (field.target) {
+            .name => |binding| {
+                if (binding) |name| {
+                    if (!std.mem.eql(u8, field.name, name)) try out.print(": {s}", .{name});
+                } else try out.writeAll(": _");
+            },
+            .record => |nested| {
+                try out.writeAll(": ");
+                if (!try writeBindingFields(arena, out, source, nested, field.span)) return false;
+            },
+        }
+    }
+    if (hasBindingRest(source, span)) {
+        if (fields.len != 0) try out.writeAll(", ");
+        try out.writeAll("..");
+    }
+    try out.writeByte('}');
+    return true;
 }
 
 fn writeRecord(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, expr: *const ast.Expr, fields: []const ast.RecordField, width: usize, indent: usize, expanded: bool) std.Io.Writer.Error!bool {

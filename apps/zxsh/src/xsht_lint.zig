@@ -39,6 +39,7 @@ pub const Findings = struct {
     set_annotations: std.ArrayList(struct { span: Span, element: []const u8 }) = .empty,
     type_decls: std.ArrayList(struct { name: []const u8, span: Span }) = .empty,
     names: std.ArrayList([]const u8) = .empty,
+    bytes_bindings: std.ArrayList(struct { name: []const u8, len: ?usize }) = .empty,
     initializing: std.ArrayList([]const u8) = .empty,
     scope_starts: std.ArrayList(usize) = .empty,
     guards: std.ArrayList(struct { end: u32, name: []const u8 }) = .empty,
@@ -119,6 +120,7 @@ pub const Findings = struct {
         var self: Findings = .{ .arena = arena, .source = source, .analysis = analysis, .infer_returns = infer_returns, .prefer_conversion = prefer_conversion, .check_failed = check_failed, .keyed = keyed, .visited = visited, .line_width = keyed.line_width };
         if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.preferConst(stmt);
         if (!prefer_conversion) try self.booleanGuards(analysis.entry.stmts);
+        if (!prefer_conversion) try self.preferRecordDestructuring(analysis.entry.stmts);
         try self.visit(analysis.entry.stmts);
         if (!prefer_conversion) try self.redundantClosesInSequence(analysis.entry.stmts);
         if (!prefer_conversion) {
@@ -711,7 +713,9 @@ pub const Findings = struct {
         }
         var flush_start: ?usize = null;
         var saved_names: ?usize = null;
+        var saved_bytes: ?usize = null;
         var block_mark: ?usize = null;
+        var byte_block_mark: ?usize = null;
         var arm_saved: ?bool = null;
         var capture_saved: ?bool = null;
         if (T == *ast.Expr or T == *const ast.Expr) {
@@ -753,6 +757,7 @@ pub const Findings = struct {
                         try self.nestedPipeline(value);
                         try self.argumentLabel(value);
                         try self.fsRootReceiver(value, method);
+                        try self.preferSlice(value);
                     }
                     if (std.mem.eql(u8, method.name, "is_empty") and method.receiver.kind == .name) {
                         const tested = method.receiver.kind.name;
@@ -855,7 +860,11 @@ pub const Findings = struct {
                 self.locals_read = if (self.function) |index| try self.readLocals(index) else &.{};
                 flush_start = self.pending_locals.items.len;
                 saved_names = self.names.items.len;
-                for (value.kind.func.params) |param| try self.names.append(self.arena, param.name);
+                saved_bytes = self.bytes_bindings.items.len;
+                for (value.kind.func.params) |param| {
+                    try self.names.append(self.arena, param.name);
+                    try self.bytes_bindings.append(self.arena, .{ .name = param.name, .len = null });
+                }
                 self.tail_stmts.clearRetainingCapacity();
                 try self.collectTail(value.kind.func.body);
                 try self.tailResultHooks(value.kind.func.body);
@@ -881,8 +890,10 @@ pub const Findings = struct {
             }
         } else if (T == ast.Block) {
             block_mark = self.names.items.len;
+            byte_block_mark = self.bytes_bindings.items.len;
             try self.scope_starts.append(self.arena, block_mark.?);
             if (!self.prefer_conversion and self.in_match_arm and value.stmts.len == 1) try self.armGuard(value);
+            if (!self.prefer_conversion) try self.preferRecordDestructuring(value.stmts);
             if (!self.prefer_conversion and self.keyed.text_pattern) try self.textPattern(value);
             if (!self.prefer_conversion and self.keyed.tempdir_scope) try self.tempdirScope(value.stmts);
             if (!self.prefer_conversion) try self.redundantClosesInSequence(value.stmts);
@@ -946,10 +957,12 @@ pub const Findings = struct {
         if (capture_saved) |saved| self.in_capture = saved;
         if (arm_saved) |saved| self.in_match_arm = saved;
         if (saved_names) |len| self.names.items.len = len;
+        if (saved_bytes) |len| self.bytes_bindings.items.len = len;
         if (block_mark) |mark| {
             self.names.items.len = mark;
             _ = self.scope_starts.pop();
         }
+        if (byte_block_mark) |mark| self.bytes_bindings.items.len = mark;
     }
 
     fn scanPathReads(self: *Findings, value: anytype, root: []const u8, spans: *std.ArrayList(Span)) error{OutOfMemory}!void {
@@ -2974,6 +2987,224 @@ pub const Findings = struct {
         });
     }
 
+    fn provenByteLength(self: *const Findings, expr: *const ast.Expr) ?usize {
+        return switch (expr.kind) {
+            .bytes => |bytes| bytes.len,
+            .name => |name| blk: {
+                if (astHasAssign(self.analysis.entry.stmts, name)) break :blk null;
+                var index = self.bytes_bindings.items.len;
+                while (index > 0) {
+                    index -= 1;
+                    const binding = self.bytes_bindings.items[index];
+                    if (std.mem.eql(u8, binding.name, name)) break :blk binding.len;
+                }
+                break :blk null;
+            },
+            else => null,
+        };
+    }
+
+    fn preferSlice(self: *Findings, value: *const ast.Expr) !void {
+        const method = switch (value.kind) {
+            .method => |method| method,
+            else => return,
+        };
+        if (!std.mem.eql(u8, method.name, "slice")) return;
+        if (self.analysis.facts.types[method.receiver.id] != .bytes) return;
+        const replacement = (try self.byteSliceReplacement(value)) orelse return;
+        try self.diagnostics.append(self.arena, .{
+            .severity = .warn,
+            .code = "lint.prefer-slice",
+            .message = "prefer half-open slicing where bounds are equivalent",
+            .label = "offset/count methods have distinct bounds and error behavior",
+            .span = value.span,
+            .fix_edit = .{ .span = value.span, .replacement = replacement },
+            .help = try std.fmt.allocPrint(self.arena, "rewrite equivalent byte slice -> {s}", .{replacement}),
+            .primary_marker = '-',
+        });
+    }
+
+    fn byteSliceReplacement(self: *Findings, expr: *const ast.Expr) !?[]const u8 {
+        const method = switch (expr.kind) {
+            .method => |method| method,
+            else => return null,
+        };
+        if (!std.mem.eql(u8, method.name, "slice")) return null;
+        const receiver = method.receiver;
+        if (self.analysis.facts.types[receiver.id] != .bytes) return null;
+        if (method.args.len > 2) return null;
+        var offset: ?*const ast.Expr = null;
+        var length: ?*const ast.Expr = null;
+        for (method.args, 0..) |arg, index| {
+            if (arg.kind == .spread or arg.kind == .named_spread) return null;
+            if (index == 0 and offset == null) {
+                offset = arg;
+            } else if (index == 1 and length == null) {
+                length = arg;
+            } else return null;
+        }
+        for (method.named) |arg| {
+            if (arg.value.kind == .spread or arg.value.kind == .named_spread) return null;
+            if (std.mem.eql(u8, arg.name, "offset") and offset == null) {
+                offset = arg.value;
+            } else if (std.mem.eql(u8, arg.name, "length") and length == null) {
+                length = arg.value;
+            } else return null;
+        }
+        const offset_expr = offset orelse return null;
+        const constant_offset: ?i64 = switch (offset_expr.kind) {
+            .int => |value| if (value >= 0) value else null,
+            else => null,
+        };
+        const postfix_receiver = switch (receiver.kind) {
+            .name, .bytes, .call, .method, .field, .index, .slice => true,
+            else => false,
+        };
+        const bounds: ?[]const u8 = if (constant_offset) |offset_value| switch (offset_value) {
+            0 => if (length) |length_expr| blk: {
+                switch (length_expr.kind) {
+                    .int => |count| {
+                        if (count < 0) break :blk null;
+                        break :blk try std.fmt.allocPrint(self.arena, "..{d}", .{count});
+                    },
+                    .method => |len_method| {
+                        if (len_method.args.len == 0 and len_method.named.len == 0 and
+                            std.mem.eql(u8, len_method.name, "len") and receiver.kind == .name and
+                            len_method.receiver.kind == .name and
+                            std.mem.eql(u8, receiver.kind.name, len_method.receiver.kind.name))
+                        {
+                            break :blk "..";
+                        }
+                        break :blk try self.literalByteSliceBounds(receiver, 0, length);
+                    },
+                    else => break :blk try self.literalByteSliceBounds(receiver, 0, length),
+                }
+            } else "..",
+            else => try self.literalByteSliceBounds(receiver, offset_value, length),
+        } else null;
+        const valid = if (bounds) |bound| blk: {
+            if (!postfix_receiver) break :blk null;
+            if (fmt.containsComment(self.source.slice(expr.span))) break :blk null;
+            break :blk bound;
+        } else null;
+        const selected = valid orelse return null;
+        const receiver_text = if (receiver.kind == .method)
+            (try self.byteSliceReplacement(receiver)) orelse self.source.slice(receiver.span)
+        else
+            self.source.slice(receiver.span);
+        const value = try std.fmt.allocPrint(self.arena, "{s}[{s}]", .{ receiver_text, selected });
+        return value;
+    }
+
+    fn literalByteSliceBounds(self: *Findings, base: *const ast.Expr, offset: i64, length: ?*const ast.Expr) !?[]const u8 {
+        const size_usize = self.provenByteLength(base) orelse return null;
+        const size = std.math.cast(i64, size_usize) orelse return null;
+        if (offset < 0 or offset > size) return null;
+        const length_expr = length orelse {
+            const value = try std.fmt.allocPrint(self.arena, "{d}..", .{offset});
+            return value;
+        };
+        switch (length_expr.kind) {
+            .int => |count| {
+                if (count < 0) return null;
+                const sum = if (count > std.math.maxInt(i64) - offset) std.math.maxInt(i64) else offset + count;
+                const value = try std.fmt.allocPrint(self.arena, "{d}..{d}", .{ offset, @min(sum, size) });
+                return value;
+            },
+            .binary => |binary| {
+                if (binary.op != .sub or binary.rhs.kind != .int or binary.rhs.kind.int != offset) return null;
+                const len_receiver = switch (binary.lhs.kind) {
+                    .method => |len_method| if (len_method.args.len == 0 and len_method.named.len == 0 and
+                        std.mem.eql(u8, len_method.name, "len")) len_method.receiver else return null,
+                    else => return null,
+                };
+                if (base.kind != .name or len_receiver.kind != .name or
+                    !std.mem.eql(u8, base.kind.name, len_receiver.kind.name)) return null;
+                const value = try std.fmt.allocPrint(self.arena, "{d}..", .{offset});
+                return value;
+            },
+            else => return null,
+        }
+    }
+
+    fn recordExtraction(self: *Findings, stmt: *const ast.Stmt) !?RecordExtraction {
+        if (stmt.kind != .let) return null;
+        const binding = stmt.kind.let;
+        if (binding.ty != null or binding.fields != null) return null;
+        const binding_name = binding.name orelse return null;
+        if (std.mem.eql(u8, binding_name, "_")) return null;
+        var value = binding.value;
+        var reversed: std.ArrayList([]const u8) = .empty;
+        const view = self.analysis.facts.table.view();
+        while (value.kind == .field) {
+            const field = value.kind.field;
+            if (field.access != .direct) return null;
+            const base_ty = self.analysis.facts.types[field.target.id];
+            if (!view.isRecord(base_ty)) return null;
+            if (view.field(base_ty, field.name) == null) return null;
+            try reversed.append(self.arena, field.name);
+            value = field.target;
+        }
+        if (reversed.items.len == 0) return null;
+        const root = switch (value.kind) {
+            .name => |name| name,
+            else => return null,
+        };
+        if (std.mem.eql(u8, root, binding_name)) return null;
+        const path = try self.arena.alloc([]const u8, reversed.items.len);
+        for (reversed.items, 0..) |name, idx| path[reversed.items.len - 1 - idx] = name;
+        return .{ .root = root, .path = path, .binding = binding_name };
+    }
+
+    fn preferRecordDestructuring(self: *Findings, statements: []const *const ast.Stmt) !void {
+        var index: usize = 0;
+        while (index < statements.len) {
+            const first = (try self.recordExtraction(statements[index])) orelse {
+                index += 1;
+                continue;
+            };
+            const start = index;
+            var entries: std.ArrayList(RecordExtraction) = .empty;
+            try entries.append(self.arena, first);
+            index += 1;
+            while (index < statements.len) {
+                const next = (try self.recordExtraction(statements[index])) orelse break;
+                if (!std.mem.eql(u8, next.root, first.root)) break;
+                var conflict = false;
+                for (entries.items) |entry| {
+                    if (std.mem.eql(u8, entry.binding, next.root) or std.mem.eql(u8, entry.binding, next.binding)) {
+                        conflict = true;
+                        break;
+                    }
+                }
+                if (conflict) break;
+                try entries.append(self.arena, next);
+                index += 1;
+            }
+            if (entries.items.len < 2) continue;
+            var span = Span{ .start = statements[start].span.start, .end = statements[index - 1].span.end };
+            var suffix: []const u8 = "";
+            if (span.end < self.source.text.len and self.source.text[span.end] == '\n') {
+                span.end += 1;
+                suffix = "\n";
+            }
+            const raw = self.source.slice(span);
+            if (fmt.containsComment(raw)) continue;
+            const pattern = (try recordDestructuringTarget(self.arena, entries.items, 0)) orelse continue;
+            const replacement = try std.fmt.allocPrint(self.arena, "let {s} = {s}{s}", .{ pattern, first.root, suffix });
+            try self.diagnostics.append(self.arena, .{
+                .severity = .warn,
+                .code = "lint.prefer-record-destructuring",
+                .message = "adjacent record field bindings can destructure their source",
+                .label = "these fields come from the same checked record binding",
+                .span = span,
+                .fix_edit = .{ .span = span, .replacement = replacement },
+                .help = try std.fmt.allocPrint(self.arena, "bind the selected record fields together -> {s}", .{replacement}),
+                .primary_marker = '-',
+            });
+        }
+    }
+
     fn redundantClosesInSequence(self: *Findings, statements: []const *const ast.Stmt) !void {
         if (self.check_failed) return;
         const facts = &self.analysis.facts;
@@ -3338,12 +3569,14 @@ pub const Findings = struct {
                 if (!self.prefer_conversion) try self.redundantDiscard(stmt, b);
                 if (!self.prefer_conversion and stmt.spelling != .postfix_guard) try self.redundantCaptureTry(b.value);
                 if (b.name) |name| {
+                    const byte_len: ?usize = if (b.mutable) null else self.provenByteLength(b.value);
                     const outer_end = if (self.scope_starts.items.len != 0) self.scope_starts.items[self.scope_starts.items.len - 1] else 0;
                     const shadowed = for (self.names.items[0..outer_end]) |outer| {
                         if (std.mem.eql(u8, outer, name)) break true;
                     } else false;
                     if (shadowed) try self.diagnostics.append(self.arena, .{ .severity = .err, .code = "lint.shadowing", .message = "binding shadows an outer name", .label = "shadowed binding starts here", .span = stmt.span, .primary_marker = '-' });
                     try self.names.append(self.arena, name);
+                    try self.bytes_bindings.append(self.arena, .{ .name = name, .len = byte_len });
                 }
                 if (self.function != null) try self.pending_locals.append(self.arena, stmt);
                 if (!self.prefer_conversion and b.name != null and b.value.kind == .binary and b.value.kind.binary.op == .fallback) {
@@ -3597,6 +3830,64 @@ fn preferFailDeclarationLines(source: []const u8, declaration: Span) FailDeclara
     return .{ .start = @intCast(line_start), .end = @intCast(end) };
 }
 
+const RecordExtraction = struct {
+    root: []const u8,
+    path: []const []const u8,
+    binding: []const u8,
+};
+
+fn recordDestructuringTarget(arena: std.mem.Allocator, entries: []const RecordExtraction, depth: usize) !?[]const u8 {
+    const Group = struct { field: []const u8, entries: std.ArrayList(RecordExtraction) };
+    var groups: std.ArrayList(Group) = .empty;
+    for (entries) |entry| {
+        if (depth >= entry.path.len) return null;
+        const field = entry.path[depth];
+        var found: ?usize = null;
+        for (groups.items, 0..) |group, index| {
+            if (std.mem.eql(u8, group.field, field)) {
+                found = index;
+                break;
+            }
+        }
+        if (found) |index| {
+            const group = &groups.items[index];
+            var existing_direct = false;
+            for (group.entries.items) |child| {
+                if (child.path.len == depth + 1) {
+                    existing_direct = true;
+                    break;
+                }
+            }
+            if (entry.path.len == depth + 1 or existing_direct) return null;
+            try group.entries.append(arena, entry);
+        } else {
+            var list: std.ArrayList(RecordExtraction) = .empty;
+            try list.append(arena, entry);
+            try groups.append(arena, .{ .field = field, .entries = list });
+        }
+    }
+    var output: std.ArrayList(u8) = .empty;
+    for (groups.items, 0..) |group, index| {
+        if (index == 0) try output.append(arena, '{') else try output.appendSlice(arena, ", ");
+        if (group.entries.items[0].path.len == depth + 1) {
+            const binding = group.entries.items[0].binding;
+            try output.appendSlice(arena, group.field);
+            if (!std.mem.eql(u8, group.field, binding)) {
+                try output.appendSlice(arena, ": ");
+                try output.appendSlice(arena, binding);
+            }
+        } else {
+            const nested = (try recordDestructuringTarget(arena, group.entries.items, depth + 1)) orelse return null;
+            try output.appendSlice(arena, group.field);
+            try output.appendSlice(arena, ": ");
+            try output.appendSlice(arena, nested);
+        }
+    }
+    if (groups.items.len != 0) try output.appendSlice(arena, ", ");
+    try output.appendSlice(arena, "..}");
+    return output.items;
+}
+
 fn effectsAnnotation(arena: std.mem.Allocator, effects: zxsh.check.EffectSet) ![]const u8 {
     var out: std.ArrayList(u8) = .empty;
     for ([_]ast.Effect{ .fs, .net, .process, .env, .time, .@"error", .io }) |effect| {
@@ -3614,11 +3905,11 @@ fn effectClauseSpan(source: []const u8, statement: Span, body: Span) ?Span {
     var open: ?u32 = null;
     while (true) {
         const token = scan.next();
+        if (token.tag == .eof) return null;
         if (open) |start| {
             if (token.tag == .rbracket) return .{ .start = start, .end = token.span.end };
             continue;
         }
-        if (token.tag == .eof) return null;
         if (token.tag == .newline) continue;
         if (parameters_closed) {
             if (token.tag != .lbracket) return null;
