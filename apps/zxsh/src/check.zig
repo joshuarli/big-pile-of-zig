@@ -1007,7 +1007,7 @@ pub const Facts = struct {
     collected_streams: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
     noncompleting_retries: std.AutoHashMapUnmanaged(u32, void) = .empty,
     retry_returns: std.AutoHashMapUnmanaged(u32, RetryReturn) = .empty,
-    retry_facets: std.AutoHashMapUnmanaged(u32, types.ErrorFacet) = .empty,
+    retry_selections: std.AutoHashMapUnmanaged(u32, RetrySelection) = .empty,
     string_recoveries: std.AutoHashMapUnmanaged(u32, *const ast.Expr) = .empty,
     guarded_recoveries: std.AutoHashMapUnmanaged(u32, *const ast.Expr) = .empty,
     table_sources: std.AutoHashMapUnmanaged(u32, void) = .empty,
@@ -1476,6 +1476,10 @@ const InferredReturnCandidate = struct {
 
 const RetryReturn = struct { record: ?Type, optional: ?Type };
 const implicit_retry_error = "a call with an implicit error in a retry attempt";
+
+pub const RetryVariant = struct { family: Type, variant: u32 };
+
+pub const RetrySelection = struct { variants: []const RetryVariant = &.{}, facets: []const types.ErrorFacet = &.{} };
 
 const RetryAttempt = struct { failure: ?Type = null, assertion_span: ?Span = null, returning: ?RetryReturn = null, implicit_stream_failure: bool = false, collect: ?*CollectScope = null, loop_depth: u32 = 0, expected_item: ?Type = null, expected_result: ?Type = null };
 const ValueLoop = struct { ty: ?Type = null };
@@ -13410,17 +13414,16 @@ const Checker = struct {
             },
             .retry_delays => |retry| {
                 const result = try self.checkRetryDelays(e, retry.delays, retry.body, result_expected);
-                return self.checkRetrySelection(e, result, retry.selector, retry.selector_facet);
+                return self.checkRetrySelection(e, result, retry.selector, retry.selector_facet, retry.selector_facet_span, retry.selector_reject);
             },
             .retry_backoff => |retry| {
                 try self.checkArgAs(retry.first, .duration);
                 try self.checkArgAs(retry.cap, .duration);
                 try self.checkArgAs(retry.limit, .duration);
                 const result = try self.checkRetryDelays(e, null, retry.body, result_expected);
-                return self.checkRetrySelection(e, result, retry.selector, retry.selector_facet);
+                return self.checkRetrySelection(e, result, retry.selector, retry.selector_facet, retry.selector_facet_span, retry.selector_reject);
             },
             .recovery => |body| {
-                if (self.ctx.retry_attempt != null) return self.unsupportedTypeExpr(e, "try blocks inside retry attempts");
                 const expected = result_expected orelse self.list_expected;
                 self.list_expected = null;
                 if (try self.inferGuardedRecovery(e, body)) |result| return result;
@@ -20784,19 +20787,120 @@ const Checker = struct {
         if (!self.facts.table.view().isArgvWordList(actual)) try self.mismatch(span, want, actual);
     }
 
-    fn checkRetrySelection(self: *Checker, expr: *const ast.Expr, result: Type, selector: ?*const ast.Expr, facet_name: ?[]const u8) error{OutOfMemory}!Type {
+    fn retryFacetPossible(self: *Checker, result: Type, facet_name: []const u8) bool {
+        const descriptor = self.facts.table.desc(result);
+        if (descriptor == .typed_result and self.facts.table.desc(descriptor.typed_result.failure) == .error_family) {
+            const family = self.facts.table.desc(descriptor.typed_result.failure).error_family;
+            for (family.variants) |variant| for (variant.facets) |facet| if (std.mem.eql(u8, facet, facet_name)) return true;
+            return false;
+        }
+        return true;
+    }
+
+    fn collectRetrySelection(self: *Checker, result: Type, selector: *const ast.Expr, variants: *std.ArrayList(RetryVariant), facets: *std.ArrayList(types.ErrorFacet)) error{OutOfMemory}!bool {
+        switch (selector.kind) {
+            .binary => |binary| {
+                if (binary.op != .set_union) {
+                    try self.err("check.retry-pattern", "retry selection requires a nominal error, facet, type or wildcard pattern", selector.span, "retry selection requires a nominal error, facet, type or wildcard pattern");
+                    return false;
+                }
+                return try self.collectRetrySelection(result, binary.lhs, variants, facets) and try self.collectRetrySelection(result, binary.rhs, variants, facets);
+            },
+            .name => |name| {
+                if (std.mem.eql(u8, name, "_") or (std.mem.eql(u8, name, "Error") and !self.module_types[self.module].contains(name))) return true;
+                if (self.module_types[self.module].contains(name) or std.mem.eql(u8, name, "AssertionError")) {
+                    const checked = try self.checkRetrySelector(result, selector.span);
+                    return checked != .poison;
+                }
+                if (types.ErrorFacet.fromDeclaredName(name)) |facet| {
+                    if (!self.retryFacetPossible(result, name)) {
+                        try self.err("check.pattern-type", "error facet pattern does not match value type", selector.span, "error facet pattern does not match value type");
+                        return false;
+                    }
+                    try facets.append(self.arena, facet);
+                    return true;
+                }
+                try self.err("check.unknown-type", "unknown type", selector.span, "unknown type");
+                return false;
+            },
+            .field => {
+                var depth: usize = 0;
+                var cursor = selector;
+                while (cursor.kind == .field) : (cursor = unparen(cursor.kind.field.target)) depth += 1;
+                const root = unparen(cursor);
+                if (depth != 1 or root.kind != .name) {
+                    try self.err("check.unknown-type", "unknown type namespace", selector.span, "unknown type namespace");
+                    return false;
+                }
+                const family_name = root.kind.name;
+                const variant_name = selector.kind.field.name;
+                const declaration = self.module_types[self.module].get(family_name) orelse {
+                    try self.err("check.unknown-type", "unknown type namespace", selector.span, "unknown type namespace");
+                    return false;
+                };
+                const family = try self.resolveDecl(declaration, selector.span);
+                if (family == .poison) return false;
+                const descriptor = self.facts.table.desc(result);
+                if (descriptor != .typed_result or descriptor.typed_result.failure != family) {
+                    try self.err("check.pattern-type", "error variant pattern does not match value type", selector.span, "error variant pattern does not match value type");
+                    return false;
+                }
+                const family_desc = self.facts.table.desc(family);
+                if (family_desc != .error_family) {
+                    try self.err("check.unknown-type", "unknown type namespace", selector.span, "unknown type namespace");
+                    return false;
+                }
+                for (family_desc.error_family.variants, 0..) |variant, index| {
+                    if (std.mem.eql(u8, variant.name, variant_name)) {
+                        try variants.append(self.arena, .{ .family = family, .variant = @intCast(index) });
+                        return true;
+                    }
+                }
+                try self.err("check.unknown-type", "unknown type namespace", selector.span, "unknown type namespace");
+                return false;
+            },
+            else => {
+                try self.err("check.retry-pattern", "retry selection requires a nominal error, facet, type or wildcard pattern", selector.span, "retry selection requires a nominal error, facet, type or wildcard pattern");
+                return false;
+            },
+        }
+    }
+
+    fn checkRetrySelection(self: *Checker, expr: *const ast.Expr, result: Type, selector: ?*const ast.Expr, facet_name: ?[]const u8, facet_span: ?Span, reject: ?ast.RetrySelectorReject) error{OutOfMemory}!Type {
+        if (reject) |rejected| {
+            if (result == .poison) return .poison;
+            switch (rejected.kind) {
+                .capture => try self.err("check.pattern-test-binding", "pattern tests cannot bind names; use `_` or a non-binding pattern", rejected.span, "pattern tests cannot bind names; use `_` or a non-binding pattern"),
+                .alias => try self.err("check.pattern-test-binding", "pattern tests cannot contain aliases", rejected.span, "pattern tests cannot contain aliases"),
+            }
+            return .poison;
+        }
         if (facet_name) |name| {
             if (result == .poison) return .poison;
             const facet = types.ErrorFacet.fromDeclaredName(name) orelse {
-                try self.unsupported(expr.span, "retry selection patterns");
+                try self.err("check.retry-pattern", "retry selection requires a nominal error, facet, type or wildcard pattern", facet_span orelse expr.span, "retry selection requires a nominal error, facet, type or wildcard pattern");
                 return .poison;
             };
-            try self.facts.retry_facets.put(self.arena, expr.id, facet);
+            if (!self.retryFacetPossible(result, name)) {
+                try self.err("check.pattern-type", "error facet pattern does not match value type", facet_span orelse expr.span, "error facet pattern does not match value type");
+                return .poison;
+            }
+            const owned = try self.arena.alloc(types.ErrorFacet, 1);
+            owned[0] = facet;
+            try self.facts.retry_selections.put(self.arena, expr.id, .{ .facets = owned });
             return result;
         }
         const selected = selector orelse return result;
-        if (selected.kind != .name) return self.unsupportedTypeExpr(selected, "retry selection patterns");
-        return self.checkRetrySelector(result, selected.span);
+        if (result == .poison) return .poison;
+        var variants: std.ArrayList(RetryVariant) = .empty;
+        var facets: std.ArrayList(types.ErrorFacet) = .empty;
+        if (!try self.collectRetrySelection(result, selected, &variants, &facets)) return .poison;
+        if (variants.items.len == 0 and facets.items.len == 0) return result;
+        try self.facts.retry_selections.put(self.arena, expr.id, .{
+            .variants = try variants.toOwnedSlice(self.arena),
+            .facets = try facets.toOwnedSlice(self.arena),
+        });
+        return result;
     }
 
     fn checkRetrySelector(self: *Checker, result: Type, selector: Span) error{OutOfMemory}!Type {
@@ -20823,9 +20927,7 @@ const Checker = struct {
     }
 
     fn checkRetryDelays(self: *Checker, expr: *const ast.Expr, delays: ?*const ast.Expr, body: *const ast.Block, expected: ?Type) error{OutOfMemory}!Type {
-        if (self.ctx.retry_attempt != null or self.ctx.in_defer or self.ctx.in_default or
-            self.ctx.parallel_worker or (self.ctx.func != null and self.facts.funcs[self.ctx.func.?].decl.kind == .stream))
-        {
+        if (self.ctx.in_defer or self.ctx.in_default or self.ctx.parallel_worker) {
             return self.unsupportedTypeExpr(expr, "retry in this context");
         }
         self.list_expected = null;
@@ -20844,8 +20946,9 @@ const Checker = struct {
         const proofs = if (!has_delays) try self.saveProofState() else null;
         const before = self.diags.items.items.len;
         var attempt: RetryAttempt = .{ .collect = self.ctx.collect, .loop_depth = self.ctx.loops };
+        const prior_attempt = self.ctx.retry_attempt;
         self.ctx.retry_attempt = &attempt;
-        defer self.ctx.retry_attempt = null;
+        defer self.ctx.retry_attempt = prior_attempt;
         const prior_in_recovery = self.ctx.in_recovery;
         const prior_direct_recovery = self.ctx.direct_recovery;
         const prior_recovery_failure = self.ctx.recovery_failure;

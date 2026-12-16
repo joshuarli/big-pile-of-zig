@@ -5829,7 +5829,7 @@ test "retry selectors name the whole failure family and allow inferred error-fre
     try testing.expectEqualStrings("done\n2\n", ran.stdout);
     try expectFirstCode(state.allocator(), "error Other = Failed(message: Str)\nlet r: Result[Unit, AssertionError] = retry [] on (Other) { assert false }\n", "check.pattern-type");
     try expectFirstCode(state.allocator(), "error Other = Failed(message: Str)\nlet r: Result[Unit, AssertionError] = retry [] on (\n  Other\n) { assert false }\n", "check.pattern-type");
-    try expectRefusedSource(state.allocator(), "error F = Busy | Gone\nlet r = retry [] on (\n  F.Busy {..} |\n  F.Gone {..}\n) { 5 }\n");
+    try expectFirstCode(state.allocator(), "error F = Busy | Gone\nlet r = retry [] on (\n  F.Busy {..} |\n  F.Gone {..}\n) { 5 }\n", "check.pattern-test-binding");
     try expectRefusedSource(state.allocator(), "proc fails() -> Int { let value = \"x\".parse_int()?; value }\nlet r = retry [] { fails() }\n");
 }
 
@@ -15100,6 +15100,46 @@ test "retry backoff reports its schedule diagnostics" {
     try expectFirstCode(arena, "let r = retry { 1 }\n", "parse.expected-token");
     try expectFirstCode(arena, "let first = 1\nlet r = retry backoff first..5s within 5s { 1 }\n", "check.type-mismatch");
     try expectFirstCode(arena, "proc again() [error] -> Result[Int] {\n  retry backoff 1s..5s within 5s { 1 }\n}\n", "check.effect-violation");
+}
+
+test "retry selectors match variants, alternations and facets" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const ran = try runCounted(arena,
+        \\error FetchError = Busy(message: Str) : NotFound | Fatal(message: Str)
+        \\var attempts = 0
+        \\proc fail(error_value: FetchError) -> Result[Str, FetchError] {
+        \\  attempts += 1
+        \\  Err(error_value)
+        \\}
+        \\let stopped = retry [0ms, 0ms] on (FetchError.Busy) { fail(FetchError.Fatal(message: "original"))? }
+        \\match stopped { Err(FetchError.Fatal {message}) => assert message == "original"; else => assert false }
+        \\assert attempts == 1
+        \\attempts = 0
+        \\let exhausted = retry [0ms, 0ms] on (FetchError.Busy | FetchError.Fatal) { fail(FetchError.Busy(message: "again"))? }
+        \\assert attempts == 3
+        \\match exhausted { Err(FetchError.Busy {message}) => assert message == "again"; else => assert false }
+        \\attempts = 0
+        \\let faceted = retry [0ms] on (NotFound) { fail(FetchError.Busy(message: "facet"))? }
+        \\assert attempts == 2
+        \\attempts = 0
+        \\let nested = retry [0ms] on (FetchError.Busy) {
+        \\  retry [] on (FetchError.Busy) { fail(FetchError.Busy(message: "inner"))? }?
+        \\}
+        \\assert attempts == 2
+        \\match nested { Err(FetchError.Busy {message}) => assert message == "inner"; else => assert false }
+        \\print "done"
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("done\n", ran.stdout);
+    try expectFirstCode(arena, "error FetchError = Busy(message: Str)\nproc attempt() -> Result[Str, FetchError] { Err(FetchError.Busy(message: \"busy\")) }\nlet result = retry [] on (FetchError.Busy {message}) { attempt()? }\n", "check.pattern-test-binding");
+    try expectFirstCode(arena, "error FetchError = Busy(message: Str)\nproc attempt() -> Result[Str, FetchError] { Err(FetchError.Busy(message: \"busy\")) }\nlet result = retry [] on (FetchError.Busy as failure) { attempt()? }\n", "check.pattern-test-binding");
+    try expectFirstCode(arena, "proc attempt() -> Result[Str, Str] { Err(\"busy\") }\nlet result = retry [] on (\"busy\") { attempt()? }\n", "check.retry-pattern");
+    try expectFirstCode(arena, "error FetchError = Busy(message: Str)\nerror OtherError = Busy(message: Str)\nproc attempt() -> Result[Str, FetchError] { Err(FetchError.Busy(message: \"busy\")) }\nlet result = retry [] on (OtherError.Busy) { attempt()? }\n", "check.pattern-type");
+    try expectFirstCode(arena, "error FetchError = Busy(message: Str)\nproc attempt() -> Result[Str, FetchError] { Err(FetchError.Busy(message: \"busy\")) }\nlet result = retry [] on (NotFound) { attempt()? }\n", "check.pattern-type");
 }
 
 test "Linux path write to a full device preserves errno" {

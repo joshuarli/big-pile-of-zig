@@ -6690,9 +6690,30 @@ const Lowerer = struct {
         try self.emit(.{ .op = .branch, .a = failed, .b = failure_branch + 1 });
         var facet_branch: u32 = ir.none;
         var matched: u32 = ir.none;
-        if (self.facts.retry_facets.get(e.id)) |facet| {
+        var selection_false_jump: u32 = ir.none;
+        if (self.facts.retry_selections.get(e.id)) |selection| {
             matched = try self.temp(.bool);
-            try self.emit(.{ .op = .is_result_error_facet, .a = matched, .b = result, .c = @intFromEnum(facet) });
+            try self.emit(.{ .op = .const_bool, .a = matched, .b = 0 });
+            var true_jumps: std.ArrayList(u32) = .empty;
+            for (selection.variants) |variant| {
+                const hit = try self.temp(.bool);
+                try self.emit(.{ .op = .is_result_error_variant, .a = hit, .b = result, .c = @intFromEnum(variant.family), .d = variant.variant });
+                const br = self.here();
+                try self.emit(.{ .op = .branch, .a = hit, .b = br + 1, .c = br + 1 });
+                try true_jumps.append(self.arena, br);
+            }
+            for (selection.facets) |facet| {
+                const hit = try self.temp(.bool);
+                try self.emit(.{ .op = .is_result_error_facet, .a = hit, .b = result, .c = @intFromEnum(facet) });
+                const br = self.here();
+                try self.emit(.{ .op = .branch, .a = hit, .b = br + 1, .c = br + 1 });
+                try true_jumps.append(self.arena, br);
+            }
+            selection_false_jump = self.here();
+            try self.emit(.{ .op = .jump, .a = selection_false_jump + 1 });
+            const true_start = self.here();
+            for (true_jumps.items) |br| self.body.items[br].b = true_start;
+            try self.emit(.{ .op = .const_bool, .a = matched, .b = 1 });
             facet_branch = self.here();
             try self.emit(.{ .op = .branch, .a = matched, .b = facet_branch + 1 });
         }
@@ -6759,6 +6780,7 @@ const Lowerer = struct {
         var nonmatching_done: u32 = ir.none;
         if (facet_branch != ir.none) {
             self.body.items[facet_branch].c = self.here();
+            if (selection_false_jump != ir.none) self.body.items[selection_false_jump].a = self.here();
             try self.retryAttemptTrace(result, attempt_no, basis, cap_slot, limit_slot, ir.none, matched, 3, schedule, where);
             nonmatching_done = self.here();
             try self.emit(.{ .op = .jump, .a = nonmatching_done + 1 });

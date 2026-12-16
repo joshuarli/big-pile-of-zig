@@ -2226,7 +2226,27 @@ const Parser = struct {
         return self.newExpr(span, .{ .if_let_expr = matched });
     }
 
-    const RetrySelector = struct { expr: ?*ast.Expr = null, facet: ?[]const u8 = null };
+    const RetrySelector = struct { expr: ?*ast.Expr = null, facet: ?[]const u8 = null, facet_span: ?Span = null, reject: ?ast.RetrySelectorReject = null };
+
+    fn parseRetrySelectorAtom(self: *Parser) Error!*ast.Expr {
+        if (self.tok.tag == .string) return self.parsePrimary();
+        if (self.tok.tag != .ident) return self.parseExpr();
+        const start = self.tok.span;
+        const name = self.text(start);
+        self.advance();
+        var value = try self.newExpr(start, .{ .name = name });
+        var end = start;
+        while (self.tok.tag == .dot and self.tok.span.start == end.end) {
+            var probe = self.lex;
+            if (probe.next().tag != .ident) break;
+            self.advance();
+            const field = self.tok.span;
+            self.advance();
+            value = try self.newExpr(start.join(field), .{ .field = .{ .target = value, .name = self.text(field), .name_span = field } });
+            end = field;
+        }
+        return value;
+    }
 
     fn parseRetrySelector(self: *Parser) Error!RetrySelector {
         const on = self.tok.span;
@@ -2238,22 +2258,60 @@ const Parser = struct {
         defer self.bracket_depth = depth;
         self.skipNewlines();
         if (self.isIdent("is")) {
+            const is_span = self.tok.span;
             self.advance();
             if (self.tok.tag != .ident) return self.unsupported(on, "retry selection patterns");
             const facet = self.text(self.tok.span);
+            const facet_end = self.tok.span;
             self.advance();
             self.skipNewlines();
             if (self.tok.tag != .rparen) return self.unsupported(on, "retry selection patterns");
             self.bracket_depth = depth;
             self.advance();
-            return .{ .facet = facet };
+            return .{ .facet = facet, .facet_span = is_span.join(facet_end) };
         }
-        const selected = try self.parseExpr();
+        var reject: ?ast.RetrySelectorReject = null;
+        var selected: ?*ast.Expr = null;
+        while (true) {
+            self.skipNewlines();
+            const atom = try self.parseRetrySelectorAtom();
+            if (self.tok.tag == .lbrace) {
+                const cap_start = self.tok.span;
+                var brace_depth: usize = 0;
+                while (true) {
+                    if (self.tok.tag == .lbrace) brace_depth += 1;
+                    if (self.tok.tag == .rbrace) {
+                        brace_depth -= 1;
+                        const cap_end = self.tok.span;
+                        self.advance();
+                        if (brace_depth == 0) {
+                            if (reject == null) reject = .{ .kind = .capture, .span = cap_start.join(cap_end) };
+                            break;
+                        }
+                        continue;
+                    }
+                    if (self.tok.tag == .eof) break;
+                    self.advance();
+                }
+            }
+            if (self.isIdent("as")) {
+                self.advance();
+                if (self.tok.tag == .ident) {
+                    const alias_end = self.tok.span;
+                    self.advance();
+                    if (reject == null) reject = .{ .kind = .alias, .span = atom.span.join(alias_end) };
+                }
+            }
+            selected = if (selected) |prior| try self.newExpr(prior.span.join(atom.span), .{ .binary = .{ .op = .set_union, .op_span = atom.span, .lhs = prior, .rhs = atom } }) else atom;
+            self.skipNewlines();
+            if (self.tok.tag != .pipe) break;
+            self.advance();
+        }
         self.skipNewlines();
         if (self.tok.tag != .rparen) return self.unsupported(on, "retry selection patterns");
         self.bracket_depth = depth;
         self.advance();
-        return .{ .expr = selected };
+        return .{ .expr = selected, .reject = reject };
     }
 
     fn parseBoundedResultValue(self: *Parser) Error!*ast.Expr {
@@ -7615,7 +7673,7 @@ const Parser = struct {
                         const limit = try self.parseHeadDuration("within");
                         const selection = if (self.isIdent("on")) try self.parseRetrySelector() else RetrySelector{};
                         const body = try self.parseBlock();
-                        return self.newExpr(t.span.join(body.span), .{ .retry_backoff = .{ .first = first, .cap = cap, .limit = limit, .selector = selection.expr, .selector_facet = selection.facet, .body = body } });
+                        return self.newExpr(t.span.join(body.span), .{ .retry_backoff = .{ .first = first, .cap = cap, .limit = limit, .selector = selection.expr, .selector_facet = selection.facet, .selector_facet_span = selection.facet_span, .selector_reject = selection.reject, .body = body } });
                     }
                     if (self.tok.tag != .lbracket) {
                         const message = "expected `[` or `backoff` after `retry`";
@@ -7625,7 +7683,7 @@ const Parser = struct {
                     if (delays.kind != .list) return self.unsupported(delays.span, "this retry delay list");
                     const selection = if (self.isIdent("on")) try self.parseRetrySelector() else RetrySelector{};
                     const body = try self.parseBlock();
-                    return self.newExpr(t.span.join(body.span), .{ .retry_delays = .{ .delays = delays, .selector = selection.expr, .selector_facet = selection.facet, .body = body } });
+                    return self.newExpr(t.span.join(body.span), .{ .retry_delays = .{ .delays = delays, .selector = selection.expr, .selector_facet = selection.facet, .selector_facet_span = selection.facet_span, .selector_reject = selection.reject, .body = body } });
                 }
                 if (std.mem.eql(u8, word, "collect")) {
                     var probe = self.lex;

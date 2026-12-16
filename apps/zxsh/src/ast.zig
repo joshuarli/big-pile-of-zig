@@ -307,6 +307,11 @@ pub const WaitUntilPace = union(enum) {
     backoff: struct { first: *Expr, cap: *Expr },
 };
 
+pub const RetrySelectorReject = struct {
+    kind: enum { capture, alias },
+    span: Span,
+};
+
 pub const WaitUntilSugar = struct {
     span: Span,
     condition: *Expr,
@@ -409,8 +414,8 @@ pub const Expr = struct {
         },
         recovery: *Block,
         within_scope: struct { limit: *Expr, body: *Block },
-        retry_delays: struct { delays: *Expr, selector: ?*Expr = null, selector_facet: ?[]const u8 = null, body: *Block },
-        retry_backoff: struct { first: *Expr, cap: *Expr, limit: *Expr, selector: ?*Expr = null, selector_facet: ?[]const u8 = null, body: *Block },
+        retry_delays: struct { delays: *Expr, selector: ?*Expr = null, selector_facet: ?[]const u8 = null, selector_facet_span: ?Span = null, selector_reject: ?RetrySelectorReject = null, body: *Block },
+        retry_backoff: struct { first: *Expr, cap: *Expr, limit: *Expr, selector: ?*Expr = null, selector_facet: ?[]const u8 = null, selector_facet_span: ?Span = null, selector_reject: ?RetrySelectorReject = null, body: *Block },
         pipeline: struct {
             stage: PipelineStage,
             stage_span: Span,
