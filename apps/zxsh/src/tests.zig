@@ -14851,7 +14851,40 @@ test "lint migrates membership and assertion helpers into formatted checked sour
     try testing.expect(std.mem.indexOf(u8, migrated, "(.) not in mapping") != null);
 }
 
-test "trace runs proc calls and keeps script output on stdout" {
+test "check accepts inferred require results, nested empty splices, and retry assertions" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{
+        .sub_path = "inference.xsh",
+        .data =
+        \\let empty: List[Str] = [@[@[]], @[]]
+        \\pure consume(values: List[Str]) {}
+        \\consume(empty)
+        \\let raw: Any = Ok(3)
+        \\let inner: Result[Int] = raw.require()?
+        \\let captured: Result[Int] = try { raw.require()? }
+        \\let _ = inner
+        \\let _ = captured
+        \\proc assertions() [io, error] {
+        \\  let retried: Result[Unit] = retry [] { test.eq(1, 1, "retried")? }
+        \\  let _ = retried
+        \\}
+        \\assertions()?
+        \\
+        ,
+    });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "check", "inference.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+}
+
+test "trace runs proc and module calls and keeps script output on stdout" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
@@ -14860,10 +14893,11 @@ test "trace runs proc calls and keeps script output on stdout" {
     try tmp.dir.writeFile(testing.io, .{
         .sub_path = "trace.xsh",
         .data =
-        \\proc emit() [io] {
+        \\proc emit() [io, error] {
         \\  print 1
+        \\  print json.encode("ok")?
         \\}
-        \\emit()
+        \\emit()?
         \\
         ,
     });
@@ -14873,7 +14907,7 @@ test "trace runs proc calls and keeps script output on stdout" {
         .cwd = .{ .dir = tmp.dir },
     });
     try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    try testing.expectEqualStrings("1\n", result.stdout);
+    try testing.expectEqualStrings("1\n\"ok\"\n", result.stdout);
     try testing.expect(std.mem.indexOf(u8, result.stderr, "trace summary") != null);
 }
 

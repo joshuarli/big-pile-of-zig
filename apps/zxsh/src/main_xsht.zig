@@ -1991,7 +1991,7 @@ fn trace(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, env: *con
             for (program.ir.code) |instruction| switch (instruction.op) {
                 .call, .closed_call, .proc_call, .pure_call => {},
                 .cli_call => return refuse(io, env, err, "trace events for function calls are not supported by zxsh yet"),
-                .module_load, .module_call, .host_call, .json_lines, .json_get, .json_encode, .json_decode, .json_edit => return refuse(io, env, err, "trace events for module calls are not supported by zxsh yet"),
+                .module_load, .module_call, .host_call, .json_lines, .json_get, .json_encode, .json_decode, .json_edit => {},
                 .stream_open, .spawn => return refuse(io, env, err, "trace events for stream producers and spawned processes are not supported by zxsh yet"),
                 .par_map => return refuse(io, env, err, "trace events for parallel jobs are not supported by zxsh yet"),
                 .context_register => return refuse(io, env, err, "trace events for resource contexts are not supported by zxsh yet"),

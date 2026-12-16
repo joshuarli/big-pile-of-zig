@@ -13404,7 +13404,7 @@ const Checker = struct {
             },
             .recovery => |body| {
                 if (self.ctx.retry_attempt != null) return self.unsupportedTypeExpr(e, "try blocks inside retry attempts");
-                const expected = self.list_expected;
+                const expected = result_expected orelse self.list_expected;
                 self.list_expected = null;
                 if (try self.inferGuardedRecovery(e, body)) |result| return result;
                 const always_fails = for (body.stmts) |stmt| {
@@ -13458,7 +13458,12 @@ const Checker = struct {
                         (isErrorConstructor(expression) and self.resultItem(self.resultItem(expected)) != null)
                 else
                     false;
-                const block_value = try self.blockValueExpected(body, .expression, if (tail_error) self.resultItem(expected) else null);
+                const success_expected = if (expected) |ty| switch (self.facts.table.desc(ty)) {
+                    .result => |item| item,
+                    .typed_result => |result| result.item,
+                    else => null,
+                } else null;
+                const block_value = try self.blockValueExpected(body, .expression, if (tail_error) self.resultItem(expected) else if (tail != null) success_expected else null);
                 const value = if (!has_expected_result and block_value == .unit and body.stmts.len != 0 and body.stmts[body.stmts.len - 1].kind == .expr)
                     (try self.liftImplicitUnitResult(body.stmts[body.stmts.len - 1].kind.expr)) orelse block_value
                 else
@@ -16378,7 +16383,7 @@ const Checker = struct {
     fn listItemType(self: *Checker, item: *const ast.Expr, expected: ?Type, context: ?*LiteralInference) error{OutOfMemory}!Type {
         if (item.kind != .spread) return self.checkLiteralPart(item, context);
         const operand = item.kind.spread;
-        if (operand.kind == .list and operand.kind.list.len == 0) {
+        if (operand.kind == .list) {
             if (expected) |ty| self.list_expected = try self.listOf(ty);
         }
         const actual = try self.checkExpr(operand);
@@ -17832,7 +17837,7 @@ const Checker = struct {
             }
             if (self.facts.table.view().isOpaqueReference(wanted)) return self.unsupportedTypeExpr(e, "a schema containing callable values");
             const present = self.facts.table.view().present(wanted);
-            if (present != .null and present != .any and present != .erased_record and present != .env_path_list and present != .pure_handle and !present.isOwnedHandle() and !self.facts.table.view().isRecord(present) and self.facts.table.desc(present) != .list and self.facts.table.desc(present) != .enumeration and !present.isScalar() and !self.genericSchema(m.args, present)) {
+            if (present != .null and present != .any and present != .erased_record and present != .env_path_list and present != .pure_handle and !present.isOwnedHandle() and !self.facts.table.view().isRecord(present) and self.facts.table.desc(present) != .list and self.facts.table.desc(present) != .enumeration and self.facts.table.desc(present) != .result and self.facts.table.desc(present) != .typed_result and !present.isScalar() and !self.genericSchema(m.args, present)) {
                 try self.unsupported(if (m.args.len == 0) e.span else m.args[0].span, "a non-scalar schema argument");
                 return .poison;
             }
@@ -20999,8 +21004,8 @@ const Checker = struct {
         return failure == .any or self.facts.table.desc(failure) == .error_family;
     }
 
-    fn recoveryMethodOperand(self: *Checker, inner: *const ast.Expr, at: Span) error{OutOfMemory}!Type {
-        const ty = try self.methodType(inner, inner.kind.method, true, null);
+    fn recoveryMethodOperand(self: *Checker, inner: *const ast.Expr, at: Span, expected: ?Type) error{OutOfMemory}!Type {
+        const ty = try self.methodType(inner, inner.kind.method, true, expected);
         self.facts.types[inner.id] = ty;
         if (ty == .any and self.facts.builtins[inner.id] == .json_get) {
             const label = "unchecked Any used as a propagated value must be validated";
@@ -21083,7 +21088,7 @@ const Checker = struct {
                     self.noteRecoveryFailure(self.facts.table.desc(ty).typed_result.failure);
                     return .unit;
                 }
-                if (self.facts.table.desc(self.ctx.ret) == .result or self.ctx.in_test) {
+                if (self.ctx.retry_attempt == null and (self.facts.table.desc(self.ctx.ret) == .result or self.ctx.in_test)) {
                     try self.requirePropagation(e.span);
                     return .unit;
                 }
@@ -21098,7 +21103,7 @@ const Checker = struct {
                 } else null else null;
                 const ty = switch (inner.kind) {
                     .spawn, .wait, .call, .name => try self.checkExprExpected(inner, constructor_context),
-                    .method => try self.recoveryMethodOperand(inner, e.span),
+                    .method => try self.recoveryMethodOperand(inner, e.span, expected),
                     .retry_delays => try self.checkExpr(inner),
                     else => try self.groupedPropagationOperand(inner),
                 };
