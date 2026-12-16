@@ -2226,7 +2226,9 @@ const Parser = struct {
         return self.newExpr(span, .{ .if_let_expr = matched });
     }
 
-    fn parseRetrySelector(self: *Parser) Error!*ast.Expr {
+    const RetrySelector = struct { expr: ?*ast.Expr = null, facet: ?[]const u8 = null };
+
+    fn parseRetrySelector(self: *Parser) Error!RetrySelector {
         const on = self.tok.span;
         self.advance();
         if (self.tok.tag != .lparen) return self.unsupported(on, "retry selection patterns");
@@ -2235,12 +2237,23 @@ const Parser = struct {
         self.bracket_depth += 1;
         defer self.bracket_depth = depth;
         self.skipNewlines();
+        if (self.isIdent("is")) {
+            self.advance();
+            if (self.tok.tag != .ident) return self.unsupported(on, "retry selection patterns");
+            const facet = self.text(self.tok.span);
+            self.advance();
+            self.skipNewlines();
+            if (self.tok.tag != .rparen) return self.unsupported(on, "retry selection patterns");
+            self.bracket_depth = depth;
+            self.advance();
+            return .{ .facet = facet };
+        }
         const selected = try self.parseExpr();
         self.skipNewlines();
         if (self.tok.tag != .rparen) return self.unsupported(on, "retry selection patterns");
         self.bracket_depth = depth;
         self.advance();
-        return selected;
+        return .{ .expr = selected };
     }
 
     fn parseBoundedResultValue(self: *Parser) Error!*ast.Expr {
@@ -7585,12 +7598,34 @@ const Parser = struct {
                 }
                 if (std.mem.eql(u8, word, "retry")) {
                     self.advance();
-                    if (self.tok.tag != .lbracket) return self.unsupported(t.span, "this retry schedule");
+                    if (self.isIdent("backoff")) {
+                        self.advance();
+                        const first = try self.parseHeadDuration("backoff");
+                        if (self.tok.tag != .dotdot) {
+                            const message = "expected `..` between the first and the largest interval of `backoff`";
+                            return self.fail("parse.expected-token", message, self.tok.span, message);
+                        }
+                        self.advance();
+                        const cap = try self.parseHeadDuration("..");
+                        if (!self.isIdent("within")) {
+                            const message = "expected `within LIMIT` after the intervals of `retry backoff`";
+                            return self.fail("parse.expected-keyword", message, self.tok.span, message);
+                        }
+                        self.advance();
+                        const limit = try self.parseHeadDuration("within");
+                        const selection = if (self.isIdent("on")) try self.parseRetrySelector() else RetrySelector{};
+                        const body = try self.parseBlock();
+                        return self.newExpr(t.span.join(body.span), .{ .retry_backoff = .{ .first = first, .cap = cap, .limit = limit, .selector = selection.expr, .selector_facet = selection.facet, .body = body } });
+                    }
+                    if (self.tok.tag != .lbracket) {
+                        const message = "expected `[` or `backoff` after `retry`";
+                        return self.fail("parse.expected-token", message, self.tok.span, message);
+                    }
                     const delays = try self.parseList();
                     if (delays.kind != .list) return self.unsupported(delays.span, "this retry delay list");
-                    const selector = if (self.isIdent("on")) try self.parseRetrySelector() else null;
+                    const selection = if (self.isIdent("on")) try self.parseRetrySelector() else RetrySelector{};
                     const body = try self.parseBlock();
-                    return self.newExpr(t.span.join(body.span), .{ .retry_delays = .{ .delays = delays, .selector = selector, .body = body } });
+                    return self.newExpr(t.span.join(body.span), .{ .retry_delays = .{ .delays = delays, .selector = selection.expr, .selector_facet = selection.facet, .body = body } });
                 }
                 if (std.mem.eql(u8, word, "collect")) {
                     var probe = self.lex;

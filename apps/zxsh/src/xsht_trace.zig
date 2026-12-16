@@ -51,6 +51,7 @@ pub const Trace = struct {
         run_start: struct { target: []const u8, args: []const []const u8, cwd: []const u8, env: []const Environment },
         run_end: struct { pid: ?i32 = null, status: ?Status = null },
         result_propagate: struct { kind: []const u8, chain: ?ErrorChain },
+        retry_attempt: struct { attempt: u64, max_attempts: u64, next_delay_ms: ?u64, @"error": ?ErrorDetail, selected: ?bool, stop_reason: ?[]const u8 },
     };
 
     const Location = struct {
@@ -229,6 +230,21 @@ pub const Trace = struct {
                 try json.write(result.kind);
                 try json.objectField("type");
             },
+            .retry_attempt => |attempt| {
+                try json.objectField("attempt");
+                try json.write(attempt.attempt);
+                try json.objectField("error");
+                if (attempt.@"error") |detail| try json.write(detail) else try json.write(null);
+                try json.objectField("max_attempts");
+                try json.write(attempt.max_attempts);
+                try json.objectField("next_delay_ms");
+                try json.write(attempt.next_delay_ms);
+                try json.objectField("selected");
+                try json.write(attempt.selected);
+                try json.objectField("stop_reason");
+                try json.write(attempt.stop_reason);
+                try json.objectField("type");
+            },
         }
         try json.write(switch (payload) {
             .none => "none",
@@ -236,6 +252,7 @@ pub const Trace = struct {
             .run_start => "run.start",
             .run_end => "run.end",
             .result_propagate => "result.propagate",
+            .retry_attempt => "retry.attempt",
         });
         try json.endObject();
     }
@@ -264,6 +281,12 @@ pub const Trace = struct {
             .result_propagate => |result| {
                 try out.writeAll(" error_kind=");
                 try std.json.Stringify.value(result.kind, .{}, out);
+            },
+            .retry_attempt => |attempt| {
+                try out.print(" attempt={d} max_attempts={d}", .{ attempt.attempt, attempt.max_attempts });
+                if (attempt.next_delay_ms) |ms| try out.print(" next_delay_ms={d}", .{ms});
+                if (attempt.selected) |selected| try out.print(" selected={}", .{selected});
+                if (attempt.stop_reason) |reason| try out.print(" stop_reason={s}", .{reason});
             },
             .core => |args| try textArgs(out, args),
             .run_start => |run| {

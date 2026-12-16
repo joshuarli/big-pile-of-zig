@@ -15010,6 +15010,98 @@ test "check accepts platform signal hook names and rejects exported hooks" {
     try testing.expect(std.mem.indexOf(u8, rejected.stderr, "check.signal-hook") != null);
 }
 
+test "retry backoff doubles delays, stops at its limit and selects by facet" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\var attempts = 0
+        \\let value = retry backoff 1ms..2ms within 30s {
+        \\  attempts += 1
+        \\  assert attempts >= 3
+        \\  attempts
+        \\}
+        \\assert value == Ok(3)
+        \\var limited_attempts = 0
+        \\let limited: Result[Int] = retry backoff 10ms..10ms within 45ms {
+        \\  limited_attempts += 1
+        \\  Err(error.failure("x"))?
+        \\}
+        \\assert limited is Err(_)
+        \\assert limited_attempts >= 2 and limited_attempts <= 5
+        \\var selected_attempts = 0
+        \\let selected: Result[Int] = retry backoff 1ms..2ms within 30s on (is Timeout) {
+        \\  selected_attempts += 1
+        \\  Err(error.failure("not a timeout"))?
+        \\}
+        \\assert selected is Err(_)
+        \\assert selected_attempts == 1
+        \\print "done"
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("done\n", ran.stdout);
+}
+
+test "retry backoff formats canonically and traces its attempt bound" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{
+        .sub_path = "retry.xsh",
+        .data =
+        \\let cap = 5ms
+        \\let value = retry   backoff  1ms .. cap   within 5s   on (is Timeout){
+        \\  1
+        \\}
+        \\
+        ,
+    });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const formatted = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "fmt", "retry.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, formatted.term);
+    const text = try tmp.dir.readFileAlloc(testing.io, "retry.xsh", arena, .limited(zxsh.max_source_bytes));
+    try testing.expectEqualStrings(
+        \\let cap = 5ms
+        \\let value = retry backoff 1ms..cap within 5s on (is Timeout) {
+        \\  1
+        \\}
+        \\
+    , text);
+    try tmp.dir.writeFile(testing.io, .{
+        .sub_path = "traced.xsh",
+        .data =
+        \\let value = retry backoff 10ms..20ms within 100ms {
+        \\  1
+        \\}
+        \\
+        ,
+    });
+    const traced = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "trace", "--raw", "--trace-format", "jsonl", "traced.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, traced.term);
+    try testing.expect(std.mem.indexOf(u8, traced.stderr, "\"kind\":\"retry.attempt\"") != null);
+    try testing.expect(std.mem.indexOf(u8, traced.stderr, "\"max_attempts\":6") != null);
+}
+
+test "retry backoff reports its schedule diagnostics" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    try expectFirstCode(arena, "let r = retry backoff 1s..5s { 1 }\n", "parse.expected-keyword");
+    try expectFirstCode(arena, "let r = retry backoff 1s within 5s { 1 }\n", "parse.expected-token");
+    try expectFirstCode(arena, "let r = retry { 1 }\n", "parse.expected-token");
+    try expectFirstCode(arena, "let first = 1\nlet r = retry backoff first..5s within 5s { 1 }\n", "check.type-mismatch");
+    try expectFirstCode(arena, "proc again() [error] -> Result[Int] {\n  retry backoff 1s..5s within 5s { 1 }\n}\n", "check.effect-violation");
+}
+
 test "Linux path write to a full device preserves errno" {
     if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
     std.Io.Dir.cwd().access(testing.io, "/dev/full", .{}) catch return error.SkipZigTest;

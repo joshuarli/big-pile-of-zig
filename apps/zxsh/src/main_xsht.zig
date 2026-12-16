@@ -759,7 +759,7 @@ fn desugar(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
         error.DiscoveryFailed => return 2,
         else => return failure,
     };
-    const formatted = (try @import("xsht_format.zig").format(arena, source, width)) orelse
+    const formatted = (try @import("xsht_format.zig").formatDesugared(arena, source, width)) orelse
         return refuse(io, env, err, "desugaring this syntax is not supported by zxsh yet");
     try out.writeAll(formatted);
     return 0;

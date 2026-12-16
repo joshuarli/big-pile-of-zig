@@ -1007,6 +1007,7 @@ pub const Facts = struct {
     collected_streams: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
     noncompleting_retries: std.AutoHashMapUnmanaged(u32, void) = .empty,
     retry_returns: std.AutoHashMapUnmanaged(u32, RetryReturn) = .empty,
+    retry_facets: std.AutoHashMapUnmanaged(u32, types.ErrorFacet) = .empty,
     string_recoveries: std.AutoHashMapUnmanaged(u32, *const ast.Expr) = .empty,
     guarded_recoveries: std.AutoHashMapUnmanaged(u32, *const ast.Expr) = .empty,
     table_sources: std.AutoHashMapUnmanaged(u32, void) = .empty,
@@ -1476,7 +1477,7 @@ const InferredReturnCandidate = struct {
 const RetryReturn = struct { record: ?Type, optional: ?Type };
 const implicit_retry_error = "a call with an implicit error in a retry attempt";
 
-const RetryAttempt = struct { failure: ?Type = null, assertion_span: ?Span = null, returning: ?RetryReturn = null, implicit_stream_failure: bool = false, collect: ?*CollectScope = null, loop_depth: u32 = 0 };
+const RetryAttempt = struct { failure: ?Type = null, assertion_span: ?Span = null, returning: ?RetryReturn = null, implicit_stream_failure: bool = false, collect: ?*CollectScope = null, loop_depth: u32 = 0, expected_item: ?Type = null, expected_result: ?Type = null };
 const ValueLoop = struct { ty: ?Type = null };
 
 const ExcludedEffect = struct { effect: ast.Effect, head: Span };
@@ -4431,7 +4432,7 @@ const Checker = struct {
                 .@"with" => |resource| self.mentionsProcCall(scope) or self.recoveryBlockCallsProc(resource.body),
                 else => unreachable,
             },
-            .if_let_expr, .error_context, .recovery, .retry_delays, .within_scope => true,
+            .if_let_expr, .error_context, .recovery, .retry_delays, .retry_backoff, .within_scope => true,
             .int, .float, .uint, .duration, .regex, .string, .env_string, .path, .glob_literal, .bytes, .boolean, .null, .name, .variant, .schema_type => false,
         };
     }
@@ -8564,7 +8565,7 @@ const Checker = struct {
                 (self.facts.table.view().isRecord(wanted) or self.facts.table.desc(wanted) == .map));
         } else false;
         const context_value = pure_context or context_call or result_context or arithmetic_context or record_literal_context or l.value.kind == .if_expr or l.value.kind == .block or unparen(l.value).kind == .if_let_expr or
-            unparen(l.value).kind == .scope or unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .scalar_match or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays or setExpression(l.value) or freshListPush(l.value) or freshMapSet(l.value) or emptyMapValue(l.value);
+            unparen(l.value).kind == .scope or unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .scalar_match or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays or unparen(l.value).kind == .retry_backoff or setExpression(l.value) or freshListPush(l.value) or freshMapSet(l.value) or emptyMapValue(l.value);
         var empty_set = false;
         const collection = switch (unparen(l.value).kind) {
             .collect, .map_collect => true,
@@ -11046,7 +11047,7 @@ const Checker = struct {
             try self.err("check.try-context", message, cond.span, message);
             return true;
         }
-        if (self.ctx.kind == .pure or self.ctx.retry_attempt != null or self.ctx.parallel_worker or self.ctx.in_recovery or self.ctx.in_defer) {
+        if (self.ctx.kind == .pure or self.ctx.retry_attempt != null or self.ctx.parallel_worker or self.ctx.in_defer) {
             try self.unsupported(cond.span, "a `Result` condition");
             return true;
         }
@@ -11947,7 +11948,7 @@ const Checker = struct {
                 if (setConstructor(e) == null or self.lookup("set") != null) return outside;
                 return self.constSet(e, null, depth);
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .scope, .result_match, .result_match_values, .scalar_match, .error_context, .block, .value_loop, .collect, .map_collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .within_scope, .@"try", .index, .slice, .spread, .named_spread, .run_capture, .run_stream, .spawn, .wait => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .scope, .result_match, .result_match_values, .scalar_match, .error_context, .block, .value_loop, .collect, .map_collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .retry_backoff, .within_scope, .@"try", .index, .slice, .spread, .named_spread, .run_capture, .run_stream, .spawn, .wait => return outside,
             .record_spread => |entries| return self.constRecordSpread(entries, depth),
             .record_update, .is_type, .is_result, .path_conversion, .text_conversion, .variant, .variant_payload, .schema_type => return unsupported_form,
             .call => |call| {
@@ -13057,7 +13058,7 @@ const Checker = struct {
         if (self.ctx.func) |function| {
             const info = &self.facts.funcs[function];
             if (info.signature == .active) switch (e.kind) {
-                .if_let_expr, .result_match, .result_match_values, .scalar_match, .recovery, .retry_delays,
+                .if_let_expr, .result_match, .result_match_values, .scalar_match, .recovery, .retry_delays, .retry_backoff,
                 .pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .collect, .collect_stream, .take_stream => info.guard_evidence_complete = false,
                 .binary => |binary| if (binary.op == .@"and" or binary.op == .@"or" or binary.op == .fallback) {
                     info.guard_evidence_complete = false;
@@ -13409,9 +13410,14 @@ const Checker = struct {
             },
             .retry_delays => |retry| {
                 const result = try self.checkRetryDelays(e, retry.delays, retry.body, result_expected);
-                const selector = retry.selector orelse return result;
-                if (selector.kind != .name) return self.unsupportedTypeExpr(selector, "retry selection patterns");
-                return self.checkRetrySelector(result, selector.span);
+                return self.checkRetrySelection(e, result, retry.selector, retry.selector_facet);
+            },
+            .retry_backoff => |retry| {
+                try self.checkArgAs(retry.first, .duration);
+                try self.checkArgAs(retry.cap, .duration);
+                try self.checkArgAs(retry.limit, .duration);
+                const result = try self.checkRetryDelays(e, null, retry.body, result_expected);
+                return self.checkRetrySelection(e, result, retry.selector, retry.selector_facet);
             },
             .recovery => |body| {
                 if (self.ctx.retry_attempt != null) return self.unsupportedTypeExpr(e, "try blocks inside retry attempts");
@@ -20778,6 +20784,21 @@ const Checker = struct {
         if (!self.facts.table.view().isArgvWordList(actual)) try self.mismatch(span, want, actual);
     }
 
+    fn checkRetrySelection(self: *Checker, expr: *const ast.Expr, result: Type, selector: ?*const ast.Expr, facet_name: ?[]const u8) error{OutOfMemory}!Type {
+        if (facet_name) |name| {
+            if (result == .poison) return .poison;
+            const facet = types.ErrorFacet.fromDeclaredName(name) orelse {
+                try self.unsupported(expr.span, "retry selection patterns");
+                return .poison;
+            };
+            try self.facts.retry_facets.put(self.arena, expr.id, facet);
+            return result;
+        }
+        const selected = selector orelse return result;
+        if (selected.kind != .name) return self.unsupportedTypeExpr(selected, "retry selection patterns");
+        return self.checkRetrySelector(result, selected.span);
+    }
+
     fn checkRetrySelector(self: *Checker, result: Type, selector: Span) error{OutOfMemory}!Type {
         if (result == .poison) return .poison;
         const name = self.source.slice(selector);
@@ -20801,23 +20822,26 @@ const Checker = struct {
         return result;
     }
 
-    fn checkRetryDelays(self: *Checker, expr: *const ast.Expr, delays: *const ast.Expr, body: *const ast.Block, expected: ?Type) error{OutOfMemory}!Type {
+    fn checkRetryDelays(self: *Checker, expr: *const ast.Expr, delays: ?*const ast.Expr, body: *const ast.Block, expected: ?Type) error{OutOfMemory}!Type {
         if (self.ctx.retry_attempt != null or self.ctx.in_defer or self.ctx.in_default or
             self.ctx.parallel_worker or (self.ctx.func != null and self.facts.funcs[self.ctx.func.?].decl.kind == .stream))
         {
             return self.unsupportedTypeExpr(expr, "retry in this context");
         }
         self.list_expected = null;
-        for (delays.kind.list) |delay| try self.checkArgAs(delay, .duration);
-        if (delays.kind.list.len != 0) {
-            self.facts.types[delays.id] = try self.facts.table.list(self.arena, .duration);
+        const has_delays = if (delays) |list| list.kind.list.len != 0 else true;
+        if (delays) |list| {
+            for (list.kind.list) |delay| try self.checkArgAs(delay, .duration);
+            if (list.kind.list.len != 0) self.facts.types[list.id] = try self.facts.table.list(self.arena, .duration);
+        }
+        if (has_delays) {
             if (self.ctx.kind == .pure) {
                 const message = "retry delays are not allowed in pure functions";
                 try self.err("check.pure-effect", message, expr.span, message);
             } else try self.requireEffect(.time, expr.span, "`retry` with delays requires the `time` effect");
             try self.invalidateForLoop(body);
         }
-        const proofs = if (delays.kind.list.len == 0) try self.saveProofState() else null;
+        const proofs = if (!has_delays) try self.saveProofState() else null;
         const before = self.diags.items.items.len;
         var attempt: RetryAttempt = .{ .collect = self.ctx.collect, .loop_depth = self.ctx.loops };
         self.ctx.retry_attempt = &attempt;
@@ -20854,6 +20878,8 @@ const Checker = struct {
             .typed_result => desc.typed_result.item,
             else => null,
         } else null;
+        attempt.expected_item = item_expected;
+        attempt.expected_result = expected;
         if (item_expected) |ty| try self.expectEmptyMapTail(body, ty);
         const list_context = if (item_expected) |ty| self.isList(ty) and isEmptyListBlock(body) else false;
         const item = try self.blockValueExpected(body, .expression, if (list_context) item_expected else null);
@@ -20888,12 +20914,17 @@ const Checker = struct {
             if (stmt.kind == .assert and ast.literalBool(stmt.kind.assert.cond) == false) break true;
         } else false;
         if (noncompleting) try self.facts.noncompleting_retries.put(self.arena, expr.id, {});
-        if (!noncompleting) if (item_expected) |ty| try self.mismatch(body.span, ty, item);
-        const returning_payload = if (noncompleting and attempt.returning != null) switch (self.facts.table.desc(self.ctx.ret)) {
+        const tail_error = body.stmts.len != 0 and body.stmts[body.stmts.len - 1].kind == .expr and blk: {
+            const tail = unparen(body.stmts[body.stmts.len - 1].kind.expr);
+            break :blk tail.kind == .@"try" and isErrorConstructor(unparen(tail.kind.@"try"));
+        };
+        const never_completes = noncompleting or tail_error;
+        if (!never_completes) if (item_expected) |ty| try self.mismatch(body.span, ty, item);
+        const returning_payload = if (never_completes and attempt.returning != null) switch (self.facts.table.desc(self.ctx.ret)) {
             .result => |payload| payload,
             else => null,
         } else null;
-        const success = if (noncompleting) item_expected orelse returning_payload orelse item else item;
+        const success = if (never_completes) item_expected orelse returning_payload orelse item else item;
         if (expected) |context| if (attempt.assertion_span) |assertion_span| {
             const failure = attempt.failure.?;
             const desc = self.facts.table.desc(context);
@@ -21107,7 +21138,7 @@ const Checker = struct {
             }
         }
         if (self.ctx.in_recovery) {
-            if (inner.kind == .spawn or inner.kind == .wait or inner.kind == .call or inner.kind == .name or inner.kind == .method or inner.kind == .retry_delays or inner.kind == .within_scope or operand.kind == .@"try" or operand.kind == .recovery) {
+            if (inner.kind == .spawn or inner.kind == .wait or inner.kind == .call or inner.kind == .name or inner.kind == .method or inner.kind == .retry_delays or inner.kind == .retry_backoff or inner.kind == .within_scope or operand.kind == .@"try" or operand.kind == .recovery) {
                 const constructor_context = if (expected) |item| if (isErrorConstructor(inner)) construct: {
                     if (self.ctx.recovery_expected_failure) |failure| break :construct try self.facts.table.typedResult(self.arena, item, failure);
                     break :construct try self.facts.table.result(self.arena, item);
@@ -21115,7 +21146,7 @@ const Checker = struct {
                 const ty = switch (inner.kind) {
                     .spawn, .wait, .call, .name => try self.checkExprExpected(inner, constructor_context),
                     .method => try self.recoveryMethodOperand(inner, e.span, expected),
-                    .retry_delays => try self.checkExpr(inner),
+                    .retry_delays, .retry_backoff => try self.checkExpr(inner),
                     .within_scope => try self.checkExpr(inner),
                     else => try self.groupedPropagationOperand(inner),
                 };
@@ -21182,7 +21213,7 @@ const Checker = struct {
             return self.checkPropagationType(result, e.span);
         }
         if (operand.kind == .env_string or self.envTypedNamespace(operand) != null) return self.checkPropagationType(try self.checkExpr(operand), e.span);
-        if (operand.kind == .retry_delays or operand.kind == .within_scope) return self.checkPropagationType(try self.checkExpr(inner), e.span);
+        if (operand.kind == .retry_delays or operand.kind == .retry_backoff or operand.kind == .within_scope) return self.checkPropagationType(try self.checkExpr(inner), e.span);
         if (self.ctx.retry_attempt != null and operand.kind != .call and operand.kind != .name and operand.kind != .spawn) {
             return self.unsupportedTypeExpr(e, "this Result propagation in a retry attempt");
         }
@@ -21209,10 +21240,11 @@ const Checker = struct {
                 if (!rethrows_error and (descriptor != .typed_result or descriptor.typed_result.failure != .str)) break :result null;
                 break :result try self.facts.table.result(self.arena, payload);
             } else null;
+            const retry_error_context = if (self.ctx.retry_attempt) |attempt| if (attempt.expected_result) |want_result| if (isErrorConstructor(operand)) want_result else null else null else null;
             const saved_stream_iterator = self.stream_result_iterator;
             defer self.stream_result_iterator = saved_stream_iterator;
             if (inner.kind == .call) self.stream_result_iterator = inner.id;
-            const ty = try self.checkExprExpected(inner, operand_expected);
+            const ty = try self.checkExprExpected(inner, operand_expected orelse retry_error_context);
             if (self.optional_record_receiver == e.id) {
                 const view = self.facts.table.view();
                 if (view.isOptional(ty)) {
@@ -21236,6 +21268,13 @@ const Checker = struct {
                         }
                     }
                 }
+            }
+            if (self.ctx.retry_attempt) |attempt| {
+                if (attempt.expected_item) |want| if (isErrorConstructor(operand)) {
+                    const joined = try self.checkPropagationType(ty, e.span);
+                    if (joined == .poison) return .poison;
+                    return want;
+                };
             }
             return self.checkPropagationType(ty, e.span);
         }
@@ -25271,7 +25310,7 @@ const Checker = struct {
         const opaque_record = (child.kind == .record or child.kind == .record_spread) and opaqueRecordLiteralMessage(want) != null;
         const context = opaque_record or contextualResultConstructor(arg) or arg.kind == .if_expr or (child.kind == .record_spread and (view.isRecord(want) or view.desc(want) == .map)) or
             (child.kind == .error_context and (self.isList(view.present(want)) or view.desc(want) == .map)) or child.kind == .if_let_expr or child.kind == .block or
-            child.kind == .result_match_values or child.kind == .scalar_match or child.kind == .scope or child.kind == .@"try" or child.kind == .retry_delays or setExpression(child) or freshListPush(child) or freshMapSet(child) or emptyMapValue(child);
+            child.kind == .result_match_values or child.kind == .scalar_match or child.kind == .scope or child.kind == .@"try" or child.kind == .retry_delays or child.kind == .retry_backoff or setExpression(child) or freshListPush(child) or freshMapSet(child) or emptyMapValue(child);
         const wanted = view.desc(want);
         const call_result = child.kind == .call and wanted == .result and wanted.result == .unit;
         const checked_handle = site == .parameter and (wanted == .module_handle or wanted == .stream);

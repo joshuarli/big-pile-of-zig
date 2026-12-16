@@ -5889,6 +5889,50 @@ const Machine = struct {
         });
     }
 
+    fn backoffMaxAttempts(first: u64, cap: u64, limit: u64) u64 {
+        var delay = first;
+        var waited: u64 = 0;
+        var attempts: u64 = 1;
+        while (true) {
+            const total = waited +| delay;
+            if (total > limit) return attempts;
+            const following: u64 = if (delay > cap / 2) cap else delay *| 2;
+            if (following == delay) {
+                const more: u64 = if (delay == 0) std.math.maxInt(u64) else (limit - total) / delay;
+                return @min(attempts +| 1 +| more, std.math.maxInt(u64));
+            }
+            waited = total;
+            attempts += 1;
+            delay = following;
+        }
+    }
+
+    fn traceRetryAttempt(self: *Machine, s: []Slot, inst: ir.Inst) Error!void {
+        const trace = self.host.trace orelse return;
+        if (!trace.raw or trace.format == .flamegraph) return;
+        const ops = self.operands(inst.b);
+        const max_attempts: u64 = if (inst.d == 1)
+            backoffMaxAttempts(s[ops[1]].duration, s[ops[2]].duration, s[ops[3]].duration)
+        else
+            @intCast(@max(0, s[ops[1]].int));
+        const detail = if (inst.c != 0 and s[inst.a] == .result_fail) try self.traceErrorDetail(trace, s[inst.a]) else null;
+        _ = try trace.begin("retry.attempt", "retry", "retry.attempt", self.host.source, self.p.spans[inst.span], trace.script.id, .{
+            .retry_attempt = .{
+                .attempt = @intCast(@max(0, s[ops[0]].int)),
+                .max_attempts = max_attempts,
+                .next_delay_ms = if (ops[4] == ir.none) null else s[ops[4]].duration,
+                .@"error" = detail,
+                .selected = if (ops[5] == ir.none) null else s[ops[5]].boolean,
+                .stop_reason = switch (inst.c) {
+                    0 => "success",
+                    2 => "exhausted",
+                    3 => "nonmatching",
+                    else => null,
+                },
+            },
+        });
+    }
+
     fn contextualizeRetryNominal(self: *Machine, failure: *ResultFailure) Error!void {
         const value = failure.typed orelse return;
         if (failure.detail != .text) return;
@@ -21570,6 +21614,7 @@ const Machine = struct {
                 .time_now => s[inst.a] = .{ .int = epochMillis(std.Io.Timestamp.now(self.host.io, .real).toNanoseconds()) },
                 .time_millis => s[inst.a] = .{ .duration = @intCast(@max(0, s[inst.b].int)) },
                 .retry_sleep => try self.sleepDuration(s[inst.a].duration, inst.span),
+                .retry_attempt => try self.traceRetryAttempt(s, inst),
                 .main_arity => {
                     const count = s[inst.a].list.items.items.len;
                     if (inst.c & ir.main_call_arity != 0) {

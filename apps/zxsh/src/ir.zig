@@ -501,6 +501,10 @@ pub const Op = enum(u16) {
     test_eq,
     test_ne,
     test_ok,
+    /// a = retry result slot, b = operands list [attempt, basis, cap, limit,
+    /// next delay, selected], c = stop reason (0 success, 1 retrying,
+    /// 2 exhausted, 3 nonmatching), d = schedule (0 listed, 1 backoff).
+    retry_attempt,
 };
 
 /// A reduce-by fold. The `dynamic_` operations fold values whose type the

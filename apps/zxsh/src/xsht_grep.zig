@@ -42,7 +42,10 @@ fn supported(node: *const ast.Expr) bool {
         .paren, .@"try" => |inner| supported(inner),
         .unary => |unary| supported(unary.operand),
         .scalar_match => |m| m.pattern_test and supported(m.subject) and supportedPatternArms(m.arms),
-        .retry_delays => |r| supported(r.delays) and
+        .retry_delays => |r| supported(r.delays) and r.selector_facet == null and
+            (if (r.selector) |s| supported(s) else true) and
+            (if (singleExpression(r.body)) |e| supported(e) else false),
+        .retry_backoff => |r| supported(r.first) and supported(r.cap) and supported(r.limit) and r.selector_facet == null and
             (if (r.selector) |s| supported(s) else true) and
             (if (singleExpression(r.body)) |e| supported(e) else false),
         else => false,
@@ -247,9 +250,20 @@ fn matchNode(arena: std.mem.Allocator, bindings: ?*Bindings, pattern: *const ast
             try matchPatternArms(arena, bindings, m.arms, target.kind.scalar_match.arms),
         .retry_delays => |r| blk: {
             const other = target.kind.retry_delays;
+            if (!std.mem.eql(u8, r.selector_facet orelse "", other.selector_facet orelse "")) break :blk false;
             if ((r.selector == null) != (other.selector == null)) break :blk false;
             if (r.selector) |s| if (!try matchNode(arena, bindings, s, other.selector.?)) break :blk false;
             break :blk try matchNode(arena, bindings, r.delays, other.delays) and
+                try matchNode(arena, bindings, singleExpression(r.body) orelse return false, singleExpression(other.body) orelse return false);
+        },
+        .retry_backoff => |r| blk: {
+            const other = target.kind.retry_backoff;
+            if (!std.mem.eql(u8, r.selector_facet orelse "", other.selector_facet orelse "")) break :blk false;
+            if ((r.selector == null) != (other.selector == null)) break :blk false;
+            if (r.selector) |s| if (!try matchNode(arena, bindings, s, other.selector.?)) break :blk false;
+            break :blk try matchNode(arena, bindings, r.first, other.first) and
+                try matchNode(arena, bindings, r.cap, other.cap) and
+                try matchNode(arena, bindings, r.limit, other.limit) and
                 try matchNode(arena, bindings, singleExpression(r.body) orelse return false, singleExpression(other.body) orelse return false);
         },
         else => false,

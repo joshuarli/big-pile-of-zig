@@ -4,6 +4,14 @@ const lexer = @import("lexer.zig");
 const zxsh = @import("zxsh.zig");
 const Span = @import("source.zig").Span;
 
+var desugar_expansion = false;
+
+pub fn formatDesugared(arena: std.mem.Allocator, source: zxsh.Source, width: usize) !?[]const u8 {
+    desugar_expansion = true;
+    defer desugar_expansion = false;
+    return format(arena, source, width);
+}
+
 pub fn format(arena: std.mem.Allocator, source: zxsh.Source, width: usize) !?[]const u8 {
     var diagnostics: zxsh.diag.List = .{ .arena = arena };
     const program = try zxsh.parser.parseFile(arena, source, source.files[0], 0, &diagnostics);
@@ -956,6 +964,51 @@ fn writeScalarMatch(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.
 
 fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, expr: *const ast.Expr, width: usize, indent: usize) std.Io.Writer.Error!bool {
     if (expr.wait_until) |sugar| {
+        if (desugar_expansion) {
+            const inner = indent + 2;
+            const body_indent = indent + 4;
+            try out.writeAll("{\n");
+            try out.splatByteAll(' ', inner);
+            switch (sugar.pace) {
+                .none => try out.writeAll("let delay_1: Duration = 100ms"),
+                .every => |interval| {
+                    try out.writeAll("let delay_1: Duration = ");
+                    if (!try writeExpr(arena, out, source, interval, width, indent)) return false;
+                },
+                .backoff => |range| {
+                    try out.writeAll("var delay_1: Duration = ");
+                    if (!try writeExpr(arena, out, source, range.first, width, indent)) return false;
+                    try out.writeByte('\n');
+                    try out.splatByteAll(' ', inner);
+                    try out.writeAll("let cap_1: Duration = ");
+                    if (!try writeExpr(arena, out, source, range.cap, width, indent)) return false;
+                },
+            }
+            try out.writeByte('\n');
+            try out.splatByteAll(' ', inner);
+            try out.writeAll("(within ");
+            if (!try writeExpr(arena, out, source, sugar.limit, width, indent)) return false;
+            try out.writeAll(" {\n");
+            try out.splatByteAll(' ', body_indent);
+            try out.writeAll("while true {\n");
+            try out.splatByteAll(' ', body_indent + 2);
+            try out.writeAll("if ");
+            if (!try writeExpr(arena, out, source, sugar.condition, width, indent)) return false;
+            try out.writeAll(" { break }\n");
+            try out.splatByteAll(' ', body_indent + 2);
+            try out.writeAll("time.sleep(delay_1)\n");
+            if (sugar.pace == .backoff) {
+                try out.splatByteAll(' ', body_indent + 2);
+                try out.writeAll("delay_1 = if delay_1 > cap_1 / 2 { cap_1 } else { delay_1 * 2 }\n");
+            }
+            try out.splatByteAll(' ', body_indent);
+            try out.writeAll("}\n");
+            try out.splatByteAll(' ', inner);
+            try out.writeAll("})?\n");
+            try out.splatByteAll(' ', indent);
+            try out.writeByte('}');
+            return true;
+        }
         if (containsComment(source.slice(sugar.span))) return false;
         try out.writeAll("wait until ");
         if (!try writeExpr(arena, out, source, sugar.condition, width, indent)) return false;
@@ -1071,11 +1124,45 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             }
             try out.writeByte('}');
         },
+        .retry_backoff => |retry| {
+            if (containsComment(source.slice(expr.span))) return false;
+            try out.writeAll("retry backoff ");
+            if (!try writeExpr(arena, out, source, retry.first, width, indent)) return false;
+            try out.writeAll("..");
+            if (!try writeExpr(arena, out, source, retry.cap, width, indent)) return false;
+            try out.writeAll(" within ");
+            if (!try writeExpr(arena, out, source, retry.limit, width, indent)) return false;
+            if (retry.selector_facet) |facet| {
+                try out.print(" on (is {s})", .{facet});
+            } else if (retry.selector) |selector| {
+                try out.writeAll(" on (");
+                if (!try writeExpr(arena, out, source, selector, width, indent)) return false;
+                try out.writeByte(')');
+            }
+            try out.writeAll(" {");
+            const multiline = retry.body.stmts.len > 1 or std.mem.indexOfScalar(u8, source.slice(retry.body.span), '\n') != null;
+            for (retry.body.stmts) |statement| {
+                if (multiline) {
+                    try out.writeByte('\n');
+                    try out.splatByteAll(' ', indent + 2);
+                } else try out.writeByte(' ');
+                if (!try writeStmt(arena, out, source, statement, width, if (multiline) indent + 2 else indent)) return false;
+            }
+            if (retry.body.stmts.len != 0) {
+                if (multiline) {
+                    try out.writeByte('\n');
+                    try out.splatByteAll(' ', indent);
+                } else try out.writeByte(' ');
+            }
+            try out.writeByte('}');
+        },
         .retry_delays => |retry| {
             if (containsComment(source.slice(expr.span))) return false;
             try out.writeAll("retry ");
             if (!try writeExpr(arena, out, source, retry.delays, width, indent)) return false;
-            if (retry.selector) |selector| {
+            if (retry.selector_facet) |facet| {
+                try out.print(" on (is {s})", .{facet});
+            } else if (retry.selector) |selector| {
                 try out.writeAll(" on (");
                 if (!try writeExpr(arena, out, source, selector, width, indent)) return false;
                 try out.writeByte(')');

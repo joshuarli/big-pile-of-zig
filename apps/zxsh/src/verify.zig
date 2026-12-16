@@ -2434,6 +2434,22 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         .retry_sleep => {
             if (pure or !s.is(inst.a, .duration) or inst.span >= p.spans.len) return "bad retry sleep";
         },
+        .retry_attempt => {
+            const result = s.typeOf(inst.a) orelse return "bad retry attempt";
+            const result_desc = s.table().desc(result);
+            if (result_desc != .result and result_desc != .typed_result) return "bad retry attempt result";
+            if (inst.span >= p.spans.len or inst.c > 3 or inst.d > 1) return "bad retry attempt";
+            const ops = operands(p, inst.b) orelse return "bad retry attempt operands";
+            if (ops.len != 6) return "bad retry attempt operands";
+            if (!s.is(ops[0], .int)) return "bad retry attempt number";
+            if (inst.d == 1) {
+                if (!s.is(ops[1], .duration) or !s.is(ops[2], .duration) or !s.is(ops[3], .duration)) return "bad retry backoff operands";
+            } else {
+                if (!s.is(ops[1], .int) or ops[2] != ir.none or ops[3] != ir.none) return "bad retry listed operands";
+            }
+            if (ops[4] != ir.none and !s.is(ops[4], .duration)) return "bad retry next delay";
+            if (ops[5] != ir.none and !s.is(ops[5], .bool)) return "bad retry selection";
+        },
         .time_now => {
             if (pure) return "a pure function reads the clock";
             if (!s.is(inst.a, .int)) return "bad time_now";
@@ -2560,6 +2576,15 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
             break :blk buffer[0..1];
         },
         .pure_call, .proc_call, .closed_call => operands(p, inst.b).?,
+        .retry_attempt => blk: {
+            buffer[0] = inst.a;
+            var len: usize = 1;
+            for (operands(p, inst.b).?) |slot| if (slot != ir.none) {
+                buffer[len] = slot;
+                len += 1;
+            };
+            break :blk buffer[0..len];
+        },
         .match_no_arm, .const_pure_handle, .const_proc_handle, .const_closed_callable, .recovery_begin, .recovery_end, .empty_stream, .set_empty, .const_int, .const_float, .const_unsigned, .const_unit, .const_function_ref, .const_str, .const_bool, .load_global, .jump, .stream_default, .const_null, .cli_value, .cli_present, .cli_selected, .defer_register, .defer_end, .io_stdin_bytes, .env_path_value, .fs_cwd, .process_script_path, .time_now => &.{},
         .env_enter, .env_set => blk: {
             buffer[0] = inst.a;

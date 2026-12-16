@@ -5744,11 +5744,11 @@ const Lowerer = struct {
                     try self.emit(.{ .op = if (self.facts.builtins[inner.id] == .str_parse_int) .str_parse_int else .str_parse_uint, .a = dst, .b = source, .c = self.integerParseMode(inner), .span = try self.spanPair(inner.span, propagation_span) });
                     return dst;
                 }
-                if (inner.kind == .env_string or inner.kind == .paren or inner.kind == .recovery or inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .aggregate_pipeline or inner.kind == .retry_delays or inner.kind == .within_scope or inner.kind == .spawn or inner.kind == .wait or inner.kind == .scope or (self.facts.builtins[inner.id] == .env_typed_read or self.facts.builtins[inner.id] == .json_get or self.facts.builtins[inner.id] == .json_encode or self.facts.builtins[inner.id] == .json_decode or self.facts.builtins[inner.id] == .json_edit or self.facts.builtins[inner.id] == .fs_open_root or self.facts.builtins[inner.id] == .fs_root_read or self.facts.builtins[inner.id] == .fs_root_metadata or self.facts.builtins[inner.id] == .fs_root_readlink) or
+                if (inner.kind == .env_string or inner.kind == .paren or inner.kind == .recovery or inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .aggregate_pipeline or inner.kind == .retry_delays or inner.kind == .retry_backoff or inner.kind == .within_scope or inner.kind == .spawn or inner.kind == .wait or inner.kind == .scope or (self.facts.builtins[inner.id] == .env_typed_read or self.facts.builtins[inner.id] == .json_get or self.facts.builtins[inner.id] == .json_encode or self.facts.builtins[inner.id] == .json_decode or self.facts.builtins[inner.id] == .json_edit or self.facts.builtins[inner.id] == .fs_open_root or self.facts.builtins[inner.id] == .fs_root_read or self.facts.builtins[inner.id] == .fs_root_metadata or self.facts.builtins[inner.id] == .fs_root_readlink) or
                     self.facts.builtins[inner.id] == .module_call or self.facts.generic_module_calls.contains(inner.id))
                 {
                     const saved_retry = self.immediate_retry;
-                    self.immediate_retry = if (inner.kind == .retry_delays) inner.id else null;
+                    self.immediate_retry = if (inner.kind == .retry_delays or inner.kind == .retry_backoff) inner.id else null;
                     defer self.immediate_retry = saved_retry;
                     const value = try self.expr(inner);
                     const at = if (self.deferred_try == e.id) inner.span else propagation_span;
@@ -5867,7 +5867,8 @@ const Lowerer = struct {
                 try self.leaveWithValue(dst, where);
                 return dst;
             },
-            .retry_delays => |retry| return self.retryDelays(e, retry.delays, retry.body),
+            .retry_delays => |retry| return self.retryDelays(e, retry.delays, null, null, null, retry.body),
+            .retry_backoff => |retry| return self.retryDelays(e, null, retry.first, retry.cap, retry.limit, retry.body),
             .recovery => |b| {
                 if (self.facts.string_recoveries.get(e.id)) |call| {
                     const source = try self.expr(call);
@@ -6602,11 +6603,40 @@ const Lowerer = struct {
         return self.resultOrEmptyStream(result_type, first.item, first.end_branch);
     }
 
-    fn retryDelays(self: *Lowerer, e: *const ast.Expr, delay_list: *const ast.Expr, body: *const ast.Block) Error!u32 {
-        const has_delays = delay_list.kind.list.len != 0;
-        const delays = if (has_delays) try self.expr(delay_list) else ir.none;
-        const cursor = if (has_delays) try self.constInt(0) else ir.none;
-        const count = if (has_delays) try self.constInt(@intCast(delay_list.kind.list.len)) else ir.none;
+    fn retryAttemptTrace(self: *Lowerer, result: u32, attempt_no: u32, basis: u32, cap: u32, limit: u32, next_delay: u32, selected: u32, stop: u32, schedule: u32, at: u32) Error!void {
+        try self.emit(.{ .op = .retry_attempt, .a = result, .b = try self.list(&.{ attempt_no, basis, cap, limit, next_delay, selected }), .c = stop, .d = schedule, .span = at });
+    }
+
+    fn retryDelays(self: *Lowerer, e: *const ast.Expr, delay_list: ?*const ast.Expr, first_expr: ?*const ast.Expr, cap_expr: ?*const ast.Expr, limit_expr: ?*const ast.Expr, body: *const ast.Block) Error!u32 {
+        const backoff = first_expr != null;
+        const has_delays = backoff or delay_list.?.kind.list.len != 0;
+        const delays = if (!backoff and has_delays) try self.expr(delay_list.?) else ir.none;
+        const cursor = if (!backoff and has_delays) try self.constInt(0) else ir.none;
+        const count = if (!backoff and has_delays) try self.constInt(@intCast(delay_list.?.kind.list.len)) else ir.none;
+        var first_slot: u32 = ir.none;
+        var cap_slot: u32 = ir.none;
+        var limit_slot: u32 = ir.none;
+        var next_delay: u32 = ir.none;
+        var started: u32 = ir.none;
+        var two: u32 = ir.none;
+        if (backoff) {
+            const first_value = try self.expr(first_expr.?);
+            first_slot = try self.temp(.duration);
+            try self.copyInto(first_slot, first_value);
+            const cap_value = try self.expr(cap_expr.?);
+            cap_slot = try self.temp(.duration);
+            try self.copyInto(cap_slot, cap_value);
+            const limit_value = try self.expr(limit_expr.?);
+            limit_slot = try self.temp(.duration);
+            try self.copyInto(limit_slot, limit_value);
+            next_delay = try self.temp(.duration);
+            try self.copyInto(next_delay, first_slot);
+            started = try self.temp(.int);
+            try self.emit(.{ .op = .time_now, .a = started });
+            two = try self.constInt(2);
+        }
+        const attempt_no = try self.constInt(1);
+        const basis = if (backoff) first_slot else try self.constInt(if (has_delays) @as(i64, @intCast(delay_list.?.kind.list.len)) + 1 else 1);
         const result = try self.temp(self.typeOf(e));
         const returning = self.facts.retry_returns.get(e.id);
         if (returning != null) {
@@ -6616,8 +6646,6 @@ const Lowerer = struct {
             }
             const empty = try self.temp(.str);
             try self.emit(.{ .op = .const_str, .a = empty, .b = try self.string("") });
-            // A return reaches recovery_end without producing an attempt result.
-            // Initialize that slot for the verifier; the return flag bypasses it.
             try self.emit(.{ .op = .result_fail, .a = result, .b = empty });
         }
         const return_flag = if (returning != null) try self.temp(.bool) else ir.none;
@@ -6654,24 +6682,92 @@ const Lowerer = struct {
             try self.emit(.{ .op = .ret, .a = value });
             self.body.items[branch].c = self.here();
         }
-        if (has_delays) {
-            const failed = try self.temp(.bool);
-            try self.emit(.{ .op = .is_result_fail, .a = failed, .b = result });
-            const failure_branch = self.here();
-            try self.emit(.{ .op = .branch, .a = failed, .b = failure_branch + 1 });
+        const where = try self.span(e.span);
+        const schedule: u32 = if (backoff) 1 else 0;
+        const failed = try self.temp(.bool);
+        try self.emit(.{ .op = .is_result_fail, .a = failed, .b = result });
+        const failure_branch = self.here();
+        try self.emit(.{ .op = .branch, .a = failed, .b = failure_branch + 1 });
+        var facet_branch: u32 = ir.none;
+        var matched: u32 = ir.none;
+        if (self.facts.retry_facets.get(e.id)) |facet| {
+            matched = try self.temp(.bool);
+            try self.emit(.{ .op = .is_result_error_facet, .a = matched, .b = result, .c = @intFromEnum(facet) });
+            facet_branch = self.here();
+            try self.emit(.{ .op = .branch, .a = matched, .b = facet_branch + 1 });
+        }
+        var continues_branch: u32 = ir.none;
+        var continues_is_jump = false;
+        var empty_delay: u32 = ir.none;
+        if (backoff) {
+            const now = try self.temp(.int);
+            try self.emit(.{ .op = .time_now, .a = now });
+            const elapsed_millis = try self.temp(.int);
+            try self.emit(.{ .op = .sub, .a = elapsed_millis, .b = now, .c = started, .span = where });
+            const elapsed = try self.temp(.duration);
+            try self.emit(.{ .op = .time_millis, .a = elapsed, .b = elapsed_millis });
+            const ends = try self.temp(.duration);
+            try self.emit(.{ .op = .add, .a = ends, .b = elapsed, .c = next_delay, .span = where });
+            const fits = try self.temp(.bool);
+            try self.emit(.{ .op = .le, .a = fits, .b = ends, .c = limit_slot });
+            continues_branch = self.here();
+            try self.emit(.{ .op = .branch, .a = fits, .b = continues_branch + 1 });
+        } else if (has_delays) {
             const remains = try self.temp(.bool);
             try self.emit(.{ .op = .lt, .a = remains, .b = cursor, .c = count });
-            const delay_branch = self.here();
-            try self.emit(.{ .op = .branch, .a = remains, .b = delay_branch + 1 });
-            const delay = try self.temp(.duration);
-            const where = try self.span(e.span);
-            try self.emit(.{ .op = .list_get, .a = delay, .b = delays, .c = cursor, .span = where });
-            try self.emit(.{ .op = .retry_sleep, .a = delay, .span = where });
-            try self.emit(.{ .op = .inc, .a = cursor, .b = cursor, .span = where });
-            try self.emit(.{ .op = .jump, .a = attempt });
-            self.body.items[failure_branch].c = self.here();
-            self.body.items[delay_branch].c = self.here();
+            continues_branch = self.here();
+            try self.emit(.{ .op = .branch, .a = remains, .b = continues_branch + 1 });
+        } else {
+            empty_delay = try self.temp(.duration);
+            const zero_millis = try self.constInt(0);
+            try self.emit(.{ .op = .time_millis, .a = empty_delay, .b = zero_millis });
+            continues_branch = self.here();
+            try self.emit(.{ .op = .jump, .a = continues_branch + 1 });
+            continues_is_jump = true;
         }
+        const delay_value = if (backoff) next_delay else if (!has_delays) empty_delay else blk: {
+            const delay = try self.temp(.duration);
+            try self.emit(.{ .op = .list_get, .a = delay, .b = delays, .c = cursor, .span = where });
+            break :blk delay;
+        };
+        try self.retryAttemptTrace(result, attempt_no, basis, cap_slot, limit_slot, delay_value, matched, 1, schedule, where);
+        try self.emit(.{ .op = .retry_sleep, .a = delay_value, .span = where });
+        if (backoff) {
+            const half = try self.temp(.duration);
+            try self.emit(.{ .op = .div, .a = half, .b = cap_slot, .c = two, .span = where });
+            const above = try self.temp(.bool);
+            try self.emit(.{ .op = .gt, .a = above, .b = next_delay, .c = half });
+            const cap_branch = self.here();
+            try self.emit(.{ .op = .branch, .a = above, .b = cap_branch + 1 });
+            try self.copyInto(next_delay, cap_slot);
+            const step_done = self.here();
+            try self.emit(.{ .op = .jump, .a = step_done + 1 });
+            self.body.items[cap_branch].c = self.here();
+            const doubled = try self.temp(.duration);
+            try self.emit(.{ .op = .mul, .a = doubled, .b = next_delay, .c = two, .span = where });
+            try self.copyInto(next_delay, doubled);
+            self.body.items[step_done].a = self.here();
+        } else if (has_delays) {
+            try self.emit(.{ .op = .inc, .a = cursor, .b = cursor, .span = where });
+        }
+        try self.emit(.{ .op = .inc, .a = attempt_no, .b = attempt_no, .span = where });
+        try self.emit(.{ .op = .jump, .a = attempt });
+        if (continues_is_jump) self.body.items[continues_branch].a = self.here() else self.body.items[continues_branch].c = self.here();
+        try self.retryAttemptTrace(result, attempt_no, basis, cap_slot, limit_slot, ir.none, matched, 2, schedule, where);
+        const exhausted_done = self.here();
+        try self.emit(.{ .op = .jump, .a = exhausted_done + 1 });
+        var nonmatching_done: u32 = ir.none;
+        if (facet_branch != ir.none) {
+            self.body.items[facet_branch].c = self.here();
+            try self.retryAttemptTrace(result, attempt_no, basis, cap_slot, limit_slot, ir.none, matched, 3, schedule, where);
+            nonmatching_done = self.here();
+            try self.emit(.{ .op = .jump, .a = nonmatching_done + 1 });
+        }
+        self.body.items[failure_branch].c = self.here();
+        try self.retryAttemptTrace(result, attempt_no, basis, cap_slot, limit_slot, ir.none, ir.none, 0, schedule, where);
+        const done = self.here();
+        self.body.items[exhausted_done].a = done;
+        if (nonmatching_done != ir.none) self.body.items[nonmatching_done].a = done;
         return result;
     }
 

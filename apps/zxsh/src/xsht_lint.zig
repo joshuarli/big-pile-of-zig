@@ -804,7 +804,7 @@ pub const Findings = struct {
                         if (inner.kind == .method or inner.kind == .call) try self.negated_calls.put(self.arena, inner.id, value.span);
                     }
                 },
-                .retry_delays, .recovery => {
+                .retry_delays, .retry_backoff, .recovery => {
                     capture_saved = self.in_capture;
                     self.in_capture = true;
                     regex_saved = self.regex_recovery_context;
