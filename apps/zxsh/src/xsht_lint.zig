@@ -54,6 +54,7 @@ pub const Findings = struct {
     line_width: usize = 120,
     guard_skip_span: ?Span = null,
     tail_stmts: std.AutoHashMapUnmanaged(*const ast.Stmt, void) = .empty,
+    record_type_names: std.StringHashMapUnmanaged(void) = .empty,
 
     pub fn collect(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool) ![]zxsh.diag.Diagnostic {
         return collectWithOptions(arena, source, analysis, infer_returns, false, .{});
@@ -88,7 +89,38 @@ pub const Findings = struct {
             if (used or decl.signal != null or decl.kind == .@"test") continue;
             try self.add("lint.unused-callable", try std.fmt.allocPrint(arena, "unused callable `{s}`", .{decl.name}), "this unexported callable is not reachable from a bundle entry point", decl.span, null);
         }
+        for (facts.funcs, 0..) |info, raw_index| {
+            const decl = info.decl;
+            if (info.module != 0 or !decl.exported or std.mem.eql(u8, decl.name, "main")) continue;
+            const index: u32 = @intCast(raw_index);
+            if (callableReferenced(facts, index)) continue;
+            try self.add("lint.unused-export", try std.fmt.allocPrint(arena, "unused export `{s}`", .{decl.name}), "no module references this export", decl.span, null);
+        }
         return self.diagnostics.items;
+    }
+
+    fn callableReferenced(facts: *const @import("check.zig").Facts, index: u32) bool {
+        for (facts.calls) |callee| if (callee == index) return true;
+        for (facts.refs) |reference| switch (reference) {
+            .callable => |callee| if (callee == index) return true,
+            else => {},
+        };
+        var closed = facts.closed_calls.valueIterator();
+        while (closed.next()) |reference| switch (reference.*) {
+            .callable => |callee| if (callee == index) return true,
+            else => {},
+        };
+        var closed_values = facts.closed_values.valueIterator();
+        while (closed_values.next()) |callee| if (callee.* == index) return true;
+        var proc_values = facts.proc_values.valueIterator();
+        while (proc_values.next()) |callee| if (callee.* == index) return true;
+        var handles = facts.function_handles.valueIterator();
+        while (handles.next()) |callee| if (callee.* == index) return true;
+        var pure = facts.pure_values.valueIterator();
+        while (pure.next()) |value| if (value.target == index) return true;
+        var poly = facts.poly_calls.valueIterator();
+        while (poly.next()) |call| for (call.alternatives) |alternative| if (alternative.callee == index) return true;
+        return false;
     }
 
     fn markCallable(arena: std.mem.Allocator, pending: *std.ArrayList(u32), reachable: []bool, index: u32) !void {
@@ -123,6 +155,7 @@ pub const Findings = struct {
         const visited = try arena.alloc(bool, analysis.facts.types.len);
         @memset(visited, false);
         var self: Findings = .{ .arena = arena, .source = source, .analysis = analysis, .infer_returns = infer_returns, .prefer_conversion = prefer_conversion, .check_failed = check_failed, .keyed = keyed, .visited = visited, .line_width = keyed.line_width };
+        if (!prefer_conversion) try self.collectRecordTypeNames(analysis.entry.stmts);
         if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.preferConst(stmt);
         if (!prefer_conversion) try self.booleanGuards(analysis.entry.stmts);
         if (!prefer_conversion) try self.freshMapInitializations(analysis.entry.stmts);
@@ -896,6 +929,7 @@ pub const Findings = struct {
                 self.tail_stmts.clearRetainingCapacity();
                 try self.collectTail(value.kind.func.body);
                 try self.tailResultHooks(value.kind.func.body);
+                if (self.function) |index| try self.lintFunctionTailRules(value, value.kind.func, index);
             }
             if (value.kind == .result_match) {
                 const m = value.kind.result_match;
@@ -2630,6 +2664,297 @@ pub const Findings = struct {
         };
     }
 
+    fn collectRecordTypeNames(self: *Findings, stmts: []const *const ast.Stmt) !void {
+        for (stmts) |stmt| if (stmt.kind == .type_decl) {
+            const decl = stmt.kind.type_decl;
+            if (decl.value.record != null) try self.record_type_names.put(self.arena, decl.name, {});
+        };
+    }
+
+    fn isResultUnitType(self: *Findings, ty: Type) bool {
+        const desc = self.analysis.facts.table.desc(ty);
+        return switch (desc) {
+            .result => |item| item == .unit,
+            .typed_result => |pair| pair.item == .unit,
+            else => false,
+        };
+    }
+
+    fn functionReturnsResultUnit(self: *Findings) bool {
+        const index = self.function orelse return false;
+        const facts = &self.analysis.facts;
+        return self.isResultUnitType(facts.funcs[index].ret);
+    }
+
+    fn functionTailBranching(self: *Findings, f: *const ast.Func) bool {
+        _ = self;
+        if (f.body.stmts.len == 0) return false;
+        const last = f.body.stmts[f.body.stmts.len - 1];
+        return switch (last.kind) {
+            .@"if" => |branch| branch.otherwise != null,
+            .expr => |expr| switch (expr.kind) {
+                .scalar_match, .result_match, .result_match_values => true,
+                else => false,
+            },
+            else => false,
+        };
+    }
+
+    fn lintFunctionTailRules(self: *Findings, stmt: *const ast.Stmt, f: *const ast.Func, index: u32) !void {
+        const facts = &self.analysis.facts;
+        const expected = facts.funcs[index].ret;
+        if (f.kind == .proc and !f.exported) if (f.ret) |ret| {
+            if (ret.module == null and !ret.optional and ret.args.len == 1 and std.mem.eql(u8, ret.name, "Result") and
+                ret.args[0].module == null and !ret.args[0].optional and ret.args[0].args.len == 0 and
+                std.mem.eql(u8, ret.args[0].name, "Unit") and !self.functionTailBranching(f))
+            {
+                const before = self.source.text[stmt.span.start..ret.span.start];
+                if (std.mem.lastIndexOf(u8, before, "->")) |arrow| {
+                    const start = stmt.span.start + std.mem.trimEnd(u8, before[0..arrow], " \t").len;
+                    const deletion: Span = .{ .start = @intCast(start), .end = ret.span.end };
+                    if (!fmt.containsComment(self.source.slice(deletion))) {
+                        try self.add("lint.redundant-result-unit", "redundant `Result[Unit]` return annotation", "a proc without a value tail infers `Result[Unit]`", ret.span, .{ .span = deletion, .replacement = "" });
+                        self.diagnostics.items[self.diagnostics.items.len - 1].help = "remove return type annotation";
+                    }
+                }
+            }
+        };
+        try self.redundantOkTail(f);
+        try self.redundantTailReturnBinding(f, expected);
+        try self.redundantTailReturn(f, expected);
+    }
+
+    fn redundantOkTail(self: *Findings, f: *const ast.Func) !void {
+        if (f.body.stmts.len == 0) return;
+        const last = f.body.stmts[f.body.stmts.len - 1];
+        if (last.kind != .@"return") return;
+        const value = last.kind.@"return" orelse return;
+        const core = unparenLocal(value);
+        if (core.kind != .call) return;
+        const call = core.kind.call;
+        if (!std.mem.eql(u8, call.callee, "Ok") or call.args.len != 1 or call.named.len != 0) return;
+        const ok_expr = call.args[0];
+        const ok_core = unparenLocal(ok_expr);
+        switch (ok_core.kind) {
+            .if_expr, .if_let_expr, .scalar_match, .result_match, .result_match_values => return,
+            .binary => |binary| if (binary.op == .fallback) return,
+            else => {},
+        }
+        const stmt_source = self.source.slice(last.span);
+        const prefix = "return Ok(";
+        if (!std.mem.startsWith(u8, stmt_source, prefix) or !std.mem.endsWith(u8, stmt_source, ")")) return;
+        const inner = stmt_source[prefix.len .. stmt_source.len - 1];
+        const replacement = try std.fmt.allocPrint(self.arena, "{s}\n", .{inner});
+        const expected_ok = self.resultReturnOk();
+        const expr_span = core.span;
+        const auto_safe = if (expected_ok) |expected| blk: {
+            const actual = self.analysis.facts.types[ok_expr.id];
+            if (actual == .poison) break :blk false;
+            break :blk self.matchesReturnOk(actual, expected) and self.matchesReturnOk(expected, actual);
+        } else false;
+        const edit: ?Edit = if (auto_safe) .{ .span = .{ .start = last.span.start, .end = spanEndAfterFollowingNewlines(self.source.text, last.span.end) }, .replacement = replacement } else null;
+        try self.add("lint.redundant-ok-tail", "redundant `return Ok(...)` at function tail", "plain tail values are wrapped in `Ok(...)` automatically", expr_span, edit);
+        if (edit != null) self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "use the plain tail value -> {s}", .{replacement});
+    }
+
+    fn annotationIsRecordType(self: *Findings, ty: ?*const ast.TypeExpr) bool {
+        const annotation = ty orelse return false;
+        if (annotation.module != null or annotation.optional or annotation.args.len != 0) return false;
+        return self.record_type_names.contains(annotation.name);
+    }
+
+    fn typeExprMatches(facts: anytype, ty: *const ast.TypeExpr, actual: Type) bool {
+        if (ty.module != null) return false;
+        var current = actual;
+        if (ty.optional) {
+            switch (facts.table.desc(current)) {
+                .optional => |inner| current = inner,
+                else => return false,
+            }
+        } else if (facts.table.desc(current) == .optional) return false;
+        if (ty.args.len == 0) {
+            if (std.mem.eql(u8, ty.name, "Unit")) return current == .unit;
+            if (std.mem.eql(u8, ty.name, "Int")) return current == .int;
+            if (std.mem.eql(u8, ty.name, "Bool")) return current == .bool;
+            if (std.mem.eql(u8, ty.name, "Str")) return current == .str;
+            if (std.mem.eql(u8, ty.name, "Bytes")) return current == .bytes;
+            if (std.mem.eql(u8, ty.name, "Path")) return current == .path;
+            if (std.mem.eql(u8, ty.name, "Float")) return current == .float;
+            if (std.mem.eql(u8, ty.name, "UInt")) return current == .uint;
+            if (std.mem.eql(u8, ty.name, "Duration")) return current == .duration;
+            if (std.mem.eql(u8, ty.name, "Regex")) return current == .regex;
+            if (std.mem.eql(u8, ty.name, "Digest")) return current == .digest;
+            return false;
+        }
+        const desc = facts.table.desc(current);
+        if (std.mem.eql(u8, ty.name, "List") and ty.args.len == 1) {
+            return switch (desc) {
+                .list => |item| typeExprMatches(facts, ty.args[0], item),
+                else => false,
+            };
+        }
+        if (std.mem.eql(u8, ty.name, "Map") and ty.args.len == 2) {
+            return switch (desc) {
+                .map => |entry| typeExprMatches(facts, ty.args[0], entry.key) and typeExprMatches(facts, ty.args[1], entry.value),
+                else => false,
+            };
+        }
+        if (std.mem.eql(u8, ty.name, "Result") and (ty.args.len == 1 or ty.args.len == 2)) {
+            return switch (desc) {
+                .result => |item| typeExprMatches(facts, ty.args[0], item) and (ty.args.len == 1),
+                .typed_result => |pair| typeExprMatches(facts, ty.args[0], pair.item) and (ty.args.len == 1 or typeExprMatches(facts, ty.args[1], pair.failure)),
+                else => false,
+            };
+        }
+        return false;
+    }
+
+    fn tailBindingAutofixSafe(self: *Findings, ty: ?*const ast.TypeExpr, initializer: *const ast.Expr, function_ret: Type) bool {
+        const annotation = ty orelse return true;
+        if (annotation.module != null or annotation.optional) return false;
+        const facts = &self.analysis.facts;
+        const init = unparenLocal(initializer);
+        if (init.kind == .list and init.kind.list.len == 0 and annotation.args.len == 1 and std.mem.eql(u8, annotation.name, "List")) {
+            return switch (facts.table.desc(function_ret)) {
+                .list => |item| typeExprMatches(facts, annotation.args[0], item),
+                else => false,
+            };
+        }
+        const actual = facts.types[initializer.id];
+        if (actual == .poison or facts.table.isOpen(actual)) return false;
+        if (!typeExprMatches(facts, annotation, actual)) return false;
+        return true;
+    }
+
+    fn redundantTailReturnBinding(self: *Findings, f: *const ast.Func, expected_ret: Type) !void {
+        const stmts = f.body.stmts;
+        if (stmts.len < 2) return;
+        const binding_stmt = stmts[stmts.len - 2];
+        const return_stmt = stmts[stmts.len - 1];
+        if (binding_stmt.kind != .let or return_stmt.kind != .@"return") return;
+        const binding = binding_stmt.kind.let;
+        if (binding.pipeline_input or binding.fields != null) return;
+        const binding_name = binding.name orelse return;
+        if (std.mem.eql(u8, binding_name, "_")) return;
+        const returned = return_stmt.kind.@"return" orelse return;
+        const returned_core = unparenLocal(returned);
+        if (returned_core.kind != .name or !std.mem.eql(u8, returned_core.kind.name, binding_name)) return;
+        if (self.annotationIsRecordType(binding.ty)) return;
+        const initializer_core = unparenLocal(binding.value);
+        switch (initializer_core.kind) {
+            .if_expr, .if_let_expr, .scalar_match, .result_match, .result_match_values => return,
+            .binary => |binary| if (binary.op == .fallback) return,
+            else => {},
+        }
+        const initializer_text = self.source.slice(binding.value.span);
+        const replacement = try std.fmt.allocPrint(self.arena, "{s}\n", .{initializer_text});
+        const edit_span: Span = .{ .start = binding_stmt.span.start, .end = spanEndAfterFollowingNewlines(self.source.text, return_stmt.span.end) };
+        const between = self.source.text[binding_stmt.span.end..return_stmt.span.start];
+        const safe = std.mem.indexOfScalar(u8, between, '#') == null and self.tailBindingAutofixSafe(binding.ty, binding.value, expected_ret);
+        const edit: ?Edit = if (safe) .{ .span = edit_span, .replacement = replacement } else null;
+        try self.add("lint.redundant-tail-return-binding", try std.fmt.allocPrint(self.arena, "tail binding `{s}` can be returned implicitly", .{binding_name}), "make the initializer the final expression", return_stmt.span, edit);
+        if (edit != null) self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "replace binding and return with tail expression -> {s}", .{replacement});
+    }
+
+    fn finalFixOverlaps(self: *Findings, span: Span) bool {
+        for (self.diagnostics.items) |diagnostic| {
+            const edit_span = if (diagnostic.fix_edit) |edit| edit.span else continue;
+            if (edit_span.start < span.end and span.start < edit_span.end) return true;
+        }
+        return false;
+    }
+
+    fn tailTypeMatches(self: *Findings, expected: Type, actual: Type) bool {
+        const facts = &self.analysis.facts;
+        if (self.matchesReturnOk(actual, expected)) return true;
+        return switch (facts.table.desc(expected)) {
+            .result => |ok| self.matchesReturnOk(actual, ok),
+            .typed_result => |pair| self.matchesReturnOk(actual, pair.item),
+            else => false,
+        };
+    }
+
+    fn redundantTailReturn(self: *Findings, f: *const ast.Func, expected: Type) !void {
+        if (expected == .unit or self.isResultUnitType(expected)) return;
+        try self.lintTailBlock(f.body, expected, 0);
+    }
+
+    fn lintTailBlock(self: *Findings, block: *const ast.Block, expected: Type, depth: usize) error{OutOfMemory}!void {
+        if (depth > zxsh.parser.max_depth or block.stmts.len == 0) return;
+        try self.lintTailStatement(block.stmts[block.stmts.len - 1], expected, depth + 1);
+    }
+
+    fn lintTailStatement(self: *Findings, stmt: *const ast.Stmt, expected: Type, depth: usize) error{OutOfMemory}!void {
+        if (depth > zxsh.parser.max_depth) return;
+        switch (stmt.kind) {
+            .@"return" => if (stmt.kind.@"return") |value| try self.lintTailReturn(stmt, value, expected),
+            .@"if" => |branch| if (branch.otherwise) |other| {
+                try self.lintTailBlock(branch.then, expected, depth + 1);
+                switch (other) {
+                    .block => |body| try self.lintTailBlock(body, expected, depth + 1),
+                    .@"if" => |nested| try self.lintTailStatement(nested, expected, depth + 1),
+                }
+            },
+            .expr => |expr| try self.lintTailExpr(expr, expected, depth + 1),
+            else => {},
+        }
+    }
+
+    fn lintTailExpr(self: *Findings, expr: *const ast.Expr, expected: Type, depth: usize) error{OutOfMemory}!void {
+        if (depth > zxsh.parser.max_depth) return;
+        const core = unparenLocal(expr);
+        switch (core.kind) {
+            .scalar_match => |m| for (m.arms) |arm| try self.lintTailExpr(arm.value, expected, depth + 1),
+            .result_match_values => |m| for (m.arms) |arm| try self.lintTailExpr(arm.value, expected, depth + 1),
+            .block => |body| try self.lintTailBlock(body, expected, depth + 1),
+            .if_expr => |branch| {
+                try self.lintTailBlock(branch.then, expected, depth + 1);
+                try self.lintTailBlock(branch.otherwise, expected, depth + 1);
+            },
+            else => {},
+        }
+    }
+
+    fn lintTailReturn(self: *Findings, stmt: *const ast.Stmt, value: *const ast.Expr, expected: Type) error{OutOfMemory}!void {
+        const facts = &self.analysis.facts;
+        const value_ty = facts.types[value.id];
+        if (value_ty == .poison or facts.table.isOpen(value_ty)) return;
+        if (!self.tailTypeMatches(expected, value_ty)) return;
+        const value_span = value.span;
+        if (stmt.span.start >= value_span.start) return;
+        const text = self.source.text[stmt.span.start..value_span.start];
+        if (!std.mem.startsWith(u8, text, "return")) return;
+        const after_return = text["return".len..];
+        const trimmed = std.mem.trimStart(u8, after_return, " \t");
+        const whitespace = after_return.len - trimmed.len;
+        const prefix: Span = .{ .start = stmt.span.start, .end = stmt.span.start + @as(u32, @intCast("return".len)) + @as(u32, @intCast(whitespace)) };
+        if (self.finalFixOverlaps(prefix)) return;
+        if (std.mem.indexOfScalar(u8, self.source.slice(prefix), '#') != null) return;
+        const value_core = unparenLocal(value);
+        const edit: Edit = .{ .span = prefix, .replacement = "" };
+        try self.add("lint.redundant-tail-return", "tail return can supply its value implicitly", "remove the tail return", prefix, edit);
+        self.diagnostics.items[self.diagnostics.items.len - 1].primary_marker = '^';
+        if (value_core.kind == .record) {
+            self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "use the tail value -> {s}", .{self.source.slice(value_span)});
+        } else {
+            self.diagnostics.items[self.diagnostics.items.len - 1].help = "use the tail value";
+        }
+    }
+
+    fn redundantOkReturn(self: *Findings, expr: *const ast.Expr) !void {
+        if (!self.functionReturnsResultUnit()) return;
+        const core = unparenLocal(expr);
+        if (core.kind != .call) return;
+        const call = core.kind.call;
+        if (!std.mem.eql(u8, call.callee, "Ok") or call.args.len != 0 or call.named.len != 0) return;
+        const value_span = core.span;
+        var deletion_start = value_span.start;
+        while (deletion_start > 0 and self.source.text[deletion_start - 1] == ' ') deletion_start -= 1;
+        const deletion: Span = .{ .start = deletion_start, .end = value_span.end };
+        try self.add("lint.redundant-ok-return", "redundant `return Ok()` in `Result[Unit]` function", "use bare `return`, or omit the final return", value_span, .{ .span = deletion, .replacement = "" });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = "remove `Ok()`";
+    }
+
     fn collectTail(self: *Findings, block: *const ast.Block) !void {
         if (block.stmts.len == 0) return;
         const last = block.stmts[block.stmts.len - 1];
@@ -3851,6 +4176,7 @@ pub const Findings = struct {
             },
             .@"return" => |value| if (!self.prefer_conversion) if (value) |expr| {
                 if (self.function != null) {
+                    try self.redundantOkReturn(expr);
                     if (self.resultReturnIsPath()) try self.resultPathParseRoundtrip(expr);
                     try self.resultRedundantRequire(expr);
                 }

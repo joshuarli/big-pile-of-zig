@@ -5786,3 +5786,17 @@ local/bpoz302/lint-list-pattern-fix	local:cases/bpoz302/lint-accumulators/list-p
 local/bpoz302/lint-list-pattern-unsafe	local:cases/bpoz302/lint-accumulators/list-pattern-unsafe.xsh	["lint","--only","lint.prefer-list-pattern","{file}"]	{}	xsht-cli
 local/bpoz302/fmt-list-pattern	local:cases/bpoz302/lint-accumulators/fmt-list-pattern.xsh	["fmt","--check","{file}"]	{}	xsht-cli
 local/bpoz302/lint-run-splice-condition	local:cases/bpoz302/lint-accumulators/run-splice-condition.xsh	["lint","--only","lint.prefer-list-comp","{file}"]	{}	xsht-cli
+local/bpoz302/lint-tail-return-branches	local:cases/bpoz302/lint-returns/tail-return-branches.xsh	["lint","--only","lint.redundant-tail-return","{file}"]	{}	xsht-cli
+local/bpoz302/lint-tail-return-branches-fix	local:cases/bpoz302/lint-returns/tail-return-branches.xsh	["lint","--fix","--only","lint.redundant-tail-return","{file}"]	{}	xsht-cli
+local/bpoz302/lint-tail-return-record	local:cases/bpoz302/lint-returns/tail-return-record.xsh	["lint","--only","lint.redundant-tail-return","{file}"]	{}	xsht-cli
+local/bpoz302/lint-tail-return-record-fix	local:cases/bpoz302/lint-returns/tail-return-record.xsh	["lint","--fix","--only","lint.redundant-tail-return","{file}"]	{}	xsht-cli
+local/bpoz302/lint-tail-return-binding	local:cases/bpoz302/lint-returns/tail-return-binding.xsh	["lint","--only","lint.redundant-tail-return-binding","{file}"]	{}	xsht-cli
+local/bpoz302/lint-tail-return-binding-fix	local:cases/bpoz302/lint-returns/tail-return-binding.xsh	["lint","--fix","--only","lint.redundant-tail-return-binding","{file}"]	{}	xsht-cli
+local/bpoz302/lint-tail-return-binding-comment	local:cases/bpoz302/lint-returns/tail-return-binding-comment.xsh	["lint","--only","lint.redundant-tail-return-binding","{file}"]	{}	xsht-cli
+local/bpoz302/lint-tail-return-binding-comment-fix	local:cases/bpoz302/lint-returns/tail-return-binding-comment.xsh	["lint","--fix","--only","lint.redundant-tail-return-binding","{file}"]	{}	xsht-cli
+local/bpoz302/lint-tail-return-binding-empty-list-fix	local:cases/bpoz302/lint-returns/tail-return-binding-empty-list.xsh	["lint","--fix","--only","lint.redundant-tail-return-binding","{file}"]	{}	xsht-cli
+local/bpoz302/lint-tail-ok	local:cases/bpoz302/lint-returns/tail-ok.xsh	["lint","--only","lint.redundant-ok-tail","{file}"]	{}	xsht-cli
+local/bpoz302/lint-tail-ok-fix	local:cases/bpoz302/lint-returns/tail-ok.xsh	["lint","--fix","--only","lint.redundant-ok-tail","{file}"]	{}	xsht-cli
+local/bpoz302/lint-tail-return-grouping-fix	local:cases/bpoz302/lint-returns/tail-return-grouping.xsh	["lint","--fix","--only","lint.redundant-tail-return","{file}"]	{}	xsht-cli
+local/bpoz302/lint-tail-return-lexical	local:cases/bpoz302/lint-returns/tail-return-lexical.xsh	["lint","--only","lint.redundant-tail-return","{file}"]	{}	xsht-cli
+local/bpoz302/lint-result-ceremony	local:cases/bpoz302/lint-returns/ceremony.xsh	["lint","{file}"]	{}	xsht-cli
