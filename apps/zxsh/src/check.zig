@@ -2387,7 +2387,7 @@ const Checker = struct {
                 info.stream_item = if (info.decl.ret) |r| try self.resolveStreamItem(r) else null;
                 info.ret = .unit;
             } else {
-                info.ret = if (info.decl.ret) |r| try self.resolveType(r) else if ((if (info.decl.kind == .@"test") containsStatement(info.decl.body, scopesEnv) else containsFail(info.decl.body)) or (info.decl.kind == .proc and info.signature != .pending and returnsErrorValueIn(info.decl.body))) try self.facts.table.result(self.arena, .unit) else .unit;
+                info.ret = if (info.decl.ret) |r| try self.resolveType(r) else if ((if (info.decl.kind == .@"test") containsStatement(info.decl.body, scopesEnv) else containsFail(info.decl.body)) or (info.decl.kind == .proc and info.signature != .pending and (returnsErrorValueIn(info.decl.body) or propagatesFailure(info.decl.body)))) try self.facts.table.result(self.arena, .unit) else .unit;
             }
             info.stream_signature = self.signature_stream_span;
             self.resolving_stream_signature = false;
@@ -29634,6 +29634,42 @@ fn contextScopeMessage(kind: ast.ContextScope, comptime rest: []const u8) []cons
 
 fn containsFail(block: *const ast.Block) bool {
     return containsStatement(block, failsOrScopesEnv);
+}
+
+fn propagatesFailure(block: *const ast.Block) bool {
+    const Walker = struct {
+        fn walks(value: anytype, depth: u32) bool {
+            std.debug.assert(depth <= 4096);
+            const T = @TypeOf(value);
+            if (T == *ast.Expr or T == *const ast.Expr) {
+                if (value.kind == .@"try") return true;
+            }
+            switch (@typeInfo(T)) {
+                .pointer => |pointer| switch (pointer.size) {
+                    .one => return walks(value.*, depth + 1),
+                    .slice => {
+                        if (pointer.child == u8) return false;
+                        for (value) |child| if (walks(child, depth + 1)) return true;
+                        return false;
+                    },
+                    else => return false,
+                },
+                .optional => return if (value) |child| walks(child, depth + 1) else false,
+                .@"struct" => |structure| {
+                    inline for (structure.field_names) |field| if (walks(@field(value, field), depth + 1)) return true;
+                    return false;
+                },
+                .@"union" => |info| {
+                    if (info.tag_type == null) return false;
+                    switch (value) {
+                        inline else => |child| return walks(child, depth + 1),
+                    }
+                },
+                else => return false,
+            }
+        }
+    };
+    return Walker.walks(block, 0);
 }
 
 fn returnsErrorValueIn(block: *const ast.Block) bool {

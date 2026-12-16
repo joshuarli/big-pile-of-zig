@@ -5841,3 +5841,4 @@ local/bpoz302/lint-recovery-fmt-fallback	local:cases/bpoz302/lint-recovery/fmt-f
 local/bpoz255/unused-callable-alias-shadow	local:cases/bpoz255/unused-callable-alias-shadow.xsh	["--only", "lint.unused-callable"]	{}	xsht-lint
 local/bpoz255/unused-callable-alias-inner	local:cases/bpoz255/unused-callable-alias-inner.xsh	["--only", "lint.unused-callable"]	{}	xsht-lint
 local/bpoz255/fmt-exit	local:cases/bpoz255/fmt-exit.xsh	["fmt", "{file}"]	{}	xsht-cli
+local/bpoz289/inferred-proc-unit-result	local:cases/bpoz289/inferred-proc-unit-result.xsh	[]	{}	xsht-check

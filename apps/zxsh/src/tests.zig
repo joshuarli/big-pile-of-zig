@@ -14163,6 +14163,40 @@ test "an inferred proc completes through an if whose branches end in fallible ca
     try testing.expectEqualStrings("hi\nyo\n", ran.stderr);
 }
 
+test "an inferred proc with propagated errors returns a unit Result" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const result = try zxsh.prepare(arena, "inferred-proc.xsh",
+        \\proc create(base: Path) [fs, error] {
+        \\  let root = fs.open_root(base)?
+        \\  root.mkdir(p"x")?
+        \\}
+        \\let wrong: Int = create(p"/tmp")
+        \\
+    , .run);
+    switch (result) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |rejected| {
+            try testing.expectEqual(@as(usize, 1), rejected.diagnostics.len);
+            try testing.expectEqualStrings("check.type-mismatch", rejected.diagnostics[0].code);
+            try testing.expectEqualStrings("expected Int, found Result[Unit, Error]", rejected.diagnostics[0].label);
+        },
+    }
+    const ran = try runCounted(arena,
+        \\proc guarded() [error] {
+        \\  let _ = error.fail("boom")?
+        \\}
+        \\match guarded() {
+        \\  Ok(_) => print "ok"
+        \\  Err(problem) => print $problem.message
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("boom\n", ran.stdout);
+}
+
 test "a Path write result survives an if-expression branch tail" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
