@@ -5499,22 +5499,19 @@ const Lowerer = struct {
                     else => null,
                 };
                 if (string_op) |op| {
-                    if (guarded_receiver != null and op == .str_byte_len) {
-                        const selection = try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span);
-                        const length = try self.temp(.int);
-                        try self.emit(.{ .op = op, .a = length, .b = selection.present });
-                        return self.finishGuardedSelection(selection, length);
-                    }
-                    const dst = try self.temp(self.typeOf(e));
-                    const receiver_ty = self.slots.items[receiver];
+                    const guard = if (guarded_receiver != null) try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span) else null;
+                    const source = if (guard) |selection| selection.present else receiver;
+                    const returned = self.typeOf(e);
+                    const dst = try self.temp(if (guard != null) self.facts.table.view().present(returned) else returned);
+                    const receiver_ty = self.slots.items[source];
                     const present = if (self.facts.guarded_inferred_methods.contains(e.id)) self.facts.table.view().present(receiver_ty) else receiver_ty;
                     const snapshot = try self.temp(present);
                     if (present != receiver_ty) {
-                        try self.emit(.{ .op = .unwrap, .a = snapshot, .b = receiver, .span = try self.span(m.receiver.span) });
-                    } else try self.copyInto(snapshot, receiver);
+                        try self.emit(.{ .op = .unwrap, .a = snapshot, .b = source, .span = try self.span(m.receiver.span) });
+                    } else try self.copyInto(snapshot, source);
                     const arg = if (m.args.len != 0) try self.expr(m.args[0]) else if (m.named.len != 0) try self.expr(m.named[0].value) else ir.none;
                     try self.emit(.{ .op = op, .a = dst, .b = snapshot, .c = arg });
-                    return dst;
+                    return if (guard) |selection| self.finishGuardedSelection(selection, dst) else dst;
                 }
                 if (self.facts.builtins[e.id] == .regex_matches or self.facts.builtins[e.id] == .regex_captures) {
                     const snapshot = try self.temp(.regex);

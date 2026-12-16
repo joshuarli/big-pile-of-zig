@@ -106,9 +106,8 @@ pub fn runWithDiagnostics(arena: std.mem.Allocator, io: std.Io, env: *const std.
                 }
                 var checker_edits: std.ArrayList(diag.SourceEdit) = .empty;
                 for (r.diagnostics) |finding| {
-                    const edit = finding.fix_edit orelse break;
-                    if (edit.span.end > r.source.files[0].end) break;
-                    try checker_edits.append(arena, edit);
+                    if (!finding.hasFix()) break;
+                    if (!try appendFixEdits(arena, &checker_edits, finding, r.source.files[0].end)) break;
                 } else if (checker_edits.items.len != 0) {
                     const changed = (try applyEdits(arena, original, checker_edits.items)) orelse
                         return .{ .unsupported = "overlapping checker fixes are not supported by zxsh yet" };
@@ -210,26 +209,24 @@ fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
     }));
     var edits: std.ArrayList(diag.SourceEdit) = .empty;
     for (findings) |finding| {
-        const edit = finding.fix_edit orelse continue;
-        if (edit.span.end > text.len) continue;
+        if (!finding.hasFix()) continue;
         if (std.mem.eql(u8, finding.code, "lint.prefer-inferred-pure-return")) {
+            const edit = finding.fix_edit orelse continue;
             var single = [_]diag.SourceEdit{edit};
             const candidate = (try applyEdits(arena, text, &single)) orelse continue;
             var after: zxsh.Analysis = undefined;
             const checked = try zxsh.prepareScriptAnalyzed(arena, io, env, path, candidate, .lint, &after);
             if (checked != .prepared or checked.prepared != .program or !try preservesTypes(arena, analysis, &after)) continue;
         }
-        for (edits.items) |other| {
-            if (other.span.start < edit.span.end and edit.span.start < other.span.end) break;
-        } else try edits.append(arena, edit);
+        _ = try appendFixEdits(arena, &edits, finding, @intCast(text.len));
     }
     if (edits.items.len == 0) {
         if (rejected_diagnostics.len != 0) {
             try renderNew(arena, err, source, rejected_diagnostics, printed);
             return .{ .status = .rejected };
         }
-        for (findings) |finding| if (finding.fix_edit == null) try renderNew(arena, err, source, &.{finding}, printed);
-        for (findings) |finding| if (finding.fix_edit == null and xsht_lint.blocksLint(finding)) return .{ .status = .findings };
+        for (findings) |finding| if (!finding.hasFix()) try renderNew(arena, err, source, &.{finding}, printed);
+        for (findings) |finding| if (!finding.hasFix() and xsht_lint.blocksLint(finding)) return .{ .status = .findings };
         return install(arena, io, .cwd(), err, path, original, text);
     }
     const rewritten = (try applyEdits(arena, text, edits.items)) orelse return .{ .status = .rejected };
@@ -316,6 +313,24 @@ fn prepareAnalyzed(arena: std.mem.Allocator, io: std.Io, env: *const std.process
             return null;
         },
     };
+}
+
+pub fn appendFixEdits(arena: std.mem.Allocator, edits: *std.ArrayList(diag.SourceEdit), finding: diag.Diagnostic, limit: u32) !bool {
+    if (!finding.hasFix()) return false;
+    var pending: std.ArrayList(diag.SourceEdit) = .empty;
+    if (finding.fix_edit) |edit| try pending.append(arena, edit);
+    try pending.appendSlice(arena, finding.fix_edits);
+    for (pending.items, 0..) |edit, index| {
+        if (edit.span.start > edit.span.end or edit.span.end > limit) return false;
+        for (pending.items[0..index]) |prior| {
+            if (edit.span.start < prior.span.end and prior.span.start < edit.span.end) return false;
+        }
+        for (edits.items) |other| {
+            if (edit.span.start < other.span.end and other.span.start < edit.span.end) return false;
+        }
+    }
+    try edits.appendSlice(arena, pending.items);
+    return true;
 }
 
 pub fn applyEdits(arena: std.mem.Allocator, original: []const u8, edits: []diag.SourceEdit) !?[]const u8 {

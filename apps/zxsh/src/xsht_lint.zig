@@ -51,6 +51,7 @@ pub const Findings = struct {
     in_match_arm: bool = false,
     in_capture: bool = false,
     suppress_expression_rules: bool = false,
+    regex_recovery_context: bool = false,
     line_width: usize = 120,
     guard_skip_span: ?Span = null,
     tail_stmts: std.AutoHashMapUnmanaged(*const ast.Stmt, void) = .empty,
@@ -172,6 +173,7 @@ pub const Findings = struct {
         if (!prefer_conversion) try self.streamProducerSuggestions(analysis.entry.stmts);
         if (!prefer_conversion) try self.comprehensionSuggestions(analysis.entry.stmts);
         try self.visit(analysis.entry.stmts);
+        if (!prefer_conversion) try self.deferBlockHelpers(analysis.entry.stmts);
         if (!prefer_conversion) try self.redundantClosesInSequence(analysis.entry.stmts);
         if (!prefer_conversion) {
             try self.importBlocks(analysis.entry.stmts);
@@ -770,6 +772,7 @@ pub const Findings = struct {
         var byte_block_mark: ?usize = null;
         var arm_saved: ?bool = null;
         var capture_saved: ?bool = null;
+        var regex_saved: ?bool = null;
         if (T == *ast.Expr or T == *const ast.Expr) {
             if (self.visited[value.id]) return;
             self.visited[value.id] = true;
@@ -779,6 +782,9 @@ pub const Findings = struct {
                 try self.mapLiteralChain(value);
                 try self.nestedRecordUpdate(value);
                 try self.knownFieldAccess(value);
+                try self.preferOptionalPostfix(value);
+                try self.preferRegexLiteral(value);
+                try self.errorFallbackBlock(value);
             }
             switch (value.kind) {
                 .call => |call| {
@@ -810,6 +816,8 @@ pub const Findings = struct {
                 .retry_delays, .recovery => {
                     capture_saved = self.in_capture;
                     self.in_capture = true;
+                    regex_saved = self.regex_recovery_context;
+                    self.regex_recovery_context = true;
                 },
                 .method => |method| if (!self.prefer_conversion) {
                     if (!self.suppress_expression_rules) {
@@ -876,6 +884,10 @@ pub const Findings = struct {
                 .key_pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.key.body, p.key.binding, p.key.binding_span, p.stage.start),
                 .parallel_pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.callback.body, p.callback.binding, p.callback.binding_span, p.stage.start),
                 .binary => |binary| if (!self.prefer_conversion) {
+                    if (binary.op == .fallback) {
+                        regex_saved = self.regex_recovery_context;
+                        self.regex_recovery_context = true;
+                    }
                     if (!self.suppress_expression_rules and (binary.op == .eq or binary.op == .ne)) try self.lookupAbsence(value, binary);
                     if (binary.op == .add) try self.blockString(value);
                     if (binary.op == .fallback) {
@@ -894,14 +906,20 @@ pub const Findings = struct {
                     }
                     }
                 },
-                .result_match_values => |m| if (m.arms.len == 2 and m.arms[0].pattern != m.arms[1].pattern and m.arms[1].binding == null) {
-                    arm_saved = self.in_match_arm;
-                    self.in_match_arm = true;
-                    const a = m.arms[0];
-                    const b = m.arms[1];
-                    try self.match(value.span, m.value, a.span, a.binding != null, a.value, b.value);
+                .result_match_values => |m| {
+                    regex_saved = self.regex_recovery_context;
+                    self.regex_recovery_context = true;
+                    if (m.arms.len == 2 and m.arms[0].pattern != m.arms[1].pattern and m.arms[1].binding == null) {
+                        arm_saved = self.in_match_arm;
+                        self.in_match_arm = true;
+                        const a = m.arms[0];
+                        const b = m.arms[1];
+                        try self.match(value.span, m.value, a.span, a.binding != null, a.value, b.value);
+                    }
                 },
                 .scalar_match => |m| if (!m.pattern_condition and !m.pattern_test) arm: {
+                    regex_saved = self.regex_recovery_context;
+                    self.regex_recovery_context = true;
                     arm_saved = self.in_match_arm;
                     self.in_match_arm = true;
                     if (!self.prefer_conversion) try self.identicalScalarArms(m.subject, m.arms);
@@ -940,6 +958,9 @@ pub const Findings = struct {
             }
             if (value.kind == .result_match) {
                 const m = value.kind.result_match;
+                const saved_regex = self.regex_recovery_context;
+                self.regex_recovery_context = true;
+                defer self.regex_recovery_context = saved_regex;
                 try self.visit(m.value);
                 const saved_arm = self.in_match_arm;
                 self.in_match_arm = true;
@@ -1029,6 +1050,7 @@ pub const Findings = struct {
         }
         if (capture_saved) |saved| self.in_capture = saved;
         if (arm_saved) |saved| self.in_match_arm = saved;
+        if (regex_saved) |saved| self.regex_recovery_context = saved;
         if (saved_names) |len| {
             self.names.items.len = len;
             self.name_mutability.items.len = len;
@@ -2867,8 +2889,10 @@ pub const Findings = struct {
 
     fn finalFixOverlaps(self: *Findings, span: Span) bool {
         for (self.diagnostics.items) |diagnostic| {
-            const edit_span = if (diagnostic.fix_edit) |edit| edit.span else continue;
-            if (edit_span.start < span.end and span.start < edit_span.end) return true;
+            if (diagnostic.fix_edit) |edit| if (edit.span.start < span.end and span.start < edit.span.end) return true;
+            for (diagnostic.fix_edits) |edit| {
+                if (edit.span.start < span.end and span.start < edit.span.end) return true;
+            }
         }
         return false;
     }
@@ -4147,6 +4171,310 @@ pub const Findings = struct {
         try self.add("lint.pattern-conditional", "two-arm match can use a pattern conditional", "bind the selected pattern with `if let`", at, edit);
     }
 
+    fn preferOptionalPostfix(self: *Findings, expr: *const ast.Expr) !void {
+        if (expr.kind != .if_expr) return;
+        const branch = expr.kind.if_expr;
+        const cond = unparenLocal(branch.cond);
+        if (cond.kind != .binary) return;
+        const comparison = cond.kind.binary;
+        if (comparison.op != .eq and comparison.op != .ne) return;
+        const left = unparenLocal(comparison.lhs);
+        const right = unparenLocal(comparison.rhs);
+        const receiver = if (right.kind == .null) left else if (left.kind == .null) right else return;
+        if (receiver.kind != .name) return;
+        const name = receiver.kind.name;
+        if (astHasAssign(self.analysis.entry.stmts, name)) return;
+        const facts = &self.analysis.facts;
+        if (!facts.table.view().isOptional(facts.types[receiver.id])) return;
+        const present_block = if (comparison.op == .eq) branch.otherwise else branch.then;
+        const absent_block = if (comparison.op == .eq) branch.then else branch.otherwise;
+        const present = singleBranchExpr(present_block) orelse return;
+        const absent = singleBranchExpr(absent_block) orelse return;
+        const present_core = unparenLocal(present);
+        const present_ty = facts.types[present_core.id];
+        if (present_ty == .poison or present_ty == .null or present_ty == .any or facts.table.isOpen(present_ty)) return;
+        const absent_core = unparenLocal(absent);
+        const absent_is_null = absent_core.kind == .null;
+        if (!absent_is_null) {
+            if (facts.table.view().isOptional(present_ty)) return;
+            if (facts.types[absent_core.id] != present_ty) return;
+        }
+        const insertion: u32 = switch (present_core.kind) {
+            .field => |field| blk: {
+                if (field.access != .direct) return;
+                break :blk field.target.span.end;
+            },
+            .method => |method| method.receiver.span.end,
+            .index => |index| blk: {
+                if (index.access != .direct) return;
+                break :blk index.target.span.end;
+            },
+            .slice => |slice| blk: {
+                if (slice.access != .direct) return;
+                break :blk slice.target.span.end;
+            },
+            else => return,
+        };
+        if (present_core.span.start > insertion or insertion > present_core.span.end) return;
+        const base = self.source.text[present_core.span.start..insertion];
+        if (!std.mem.eql(u8, base, name)) return;
+        if (fmt.containsComment(self.source.slice(expr.span))) return;
+        const after = self.source.text[insertion..present_core.span.end];
+        const fallback = self.source.slice(absent_core.span);
+        const atomic_fallback = switch (absent_core.kind) {
+            .int, .float, .string, .boolean, .null, .name, .regex, .path, .call, .method, .field, .index, .slice, .@"try", .paren => true,
+            else => false,
+        };
+        const replacement = if (absent_is_null)
+            try std.fmt.allocPrint(self.arena, "{s}?{s}", .{ base, after })
+        else if (atomic_fallback)
+            try std.fmt.allocPrint(self.arena, "{s}?{s} ?? {s}", .{ base, after, fallback })
+        else
+            try std.fmt.allocPrint(self.arena, "{s}?{s} ?? ({s})", .{ base, after, fallback });
+        try self.add("lint.prefer-optional-postfix", "explicit null branch can use a guarded postfix", "guard the receiver and retain the lazy fallback", expr.span, .{ .span = expr.span, .replacement = replacement });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "use guarded postfix and fallback -> {s}", .{replacement});
+    }
+
+    fn probeRegexLiteral(self: *Findings, pattern: []const u8, replacement: []const u8) !bool {
+        const candidate_text = try std.fmt.allocPrint(self.arena, "let prepared = {s}\n", .{replacement});
+        var state: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+        defer state.deinit();
+        var candidate: zxsh.Analysis = undefined;
+        const prepared = zxsh.prepareStandaloneAnalyzed(state.allocator(), "regex-probe.xsh", candidate_text, .lint, &candidate) catch return false;
+        if (prepared != .program) return false;
+        if (candidate.entry.stmts.len != 1 or candidate.entry.stmts[0].kind != .let) return false;
+        const value = unparenLocal(candidate.entry.stmts[0].kind.let.value);
+        if (value.kind != .regex) return false;
+        return std.mem.eql(u8, value.kind.regex, pattern);
+    }
+
+    fn preferRegexLiteral(self: *Findings, expr: *const ast.Expr) !void {
+        if (self.regex_recovery_context) return;
+        if (expr.kind != .@"try") return;
+        const inner = expr.kind.@"try";
+        if (inner.kind != .method) return;
+        const method = inner.kind.method;
+        if (method.receiver.kind != .name or !std.mem.eql(u8, method.receiver.kind.name, "regex") or !std.mem.eql(u8, method.name, "compile")) return;
+        if (self.analysis.facts.host_calls.get(inner.id) != @as(?host.Call, .regex_compile)) return;
+        if (self.analysis.facts.types[expr.id] != .regex) return;
+        const argument = if (method.args.len == 1 and method.named.len == 0)
+            method.args[0]
+        else if (method.args.len == 0 and method.named.len == 1 and std.mem.eql(u8, method.named[0].name, "pattern"))
+            method.named[0].value
+        else
+            return;
+        const value = unparenLocal(argument);
+        if (value.kind != .string) return;
+        const pattern = value.kind.string;
+        const replacement = if (std.mem.indexOfScalar(u8, pattern, '"') == null and std.mem.indexOfAny(u8, pattern, "\r\n") == null)
+            try std.fmt.allocPrint(self.arena, "rx\"{s}\"", .{pattern})
+        else
+            try std.fmt.allocPrint(self.arena, "rx\"\"\"{s}\"\"\"", .{pattern});
+        if (!try self.probeRegexLiteral(pattern, replacement)) return;
+        const comments = fmt.containsComment(self.source.text[expr.span.start..value.span.start]) or
+            fmt.containsComment(self.source.text[value.span.end..expr.span.end]);
+        if (comments) {
+            try self.add("lint.prefer-regex-literal", "prepare static regex patterns with a literal", "this validated pattern is directly propagated", expr.span, null);
+            self.diagnostics.items[self.diagnostics.items.len - 1].note = "no automatic fix: the call contains comments";
+        } else {
+            try self.add("lint.prefer-regex-literal", "prepare static regex patterns with a literal", "this validated pattern is directly propagated", expr.span, .{ .span = expr.span, .replacement = replacement });
+            self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "use a prepared regex literal -> {s}", .{replacement});
+        }
+    }
+
+    fn preferYieldDelegation(self: *Findings, stmt: *const ast.Stmt, loop: @FieldType(ast.Stmt.Kind, "for")) !void {
+        const function = self.function orelse return;
+        const info = self.analysis.facts.funcs[function];
+        if (info.decl.kind != .stream) return;
+        const expected = info.stream_item orelse return;
+        if (loop.pipeline or loop.comprehension != null) return;
+        const binding = switch (loop.binding) {
+            .name => |name| name,
+            .record => return,
+        };
+        if (loop.body.stmts.len != 1) return;
+        const only = loop.body.stmts[0];
+        if (only.kind != .yield) return;
+        const yielded = only.kind.yield;
+        if (yielded.splice) return;
+        const value = unparenLocal(yielded.value);
+        if (value.kind != .name or !std.mem.eql(u8, value.kind.name, binding)) return;
+        const iterable = unparenLocal(loop.iterable);
+        switch (iterable.kind) {
+            .pipeline, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .collect_stream, .take_stream => return,
+            else => {},
+        }
+        const facts = &self.analysis.facts;
+        const iterable_ty = facts.types[loop.iterable.id];
+        const item = switch (facts.table.desc(iterable_ty)) {
+            .list => |element| element,
+            .stream => |element| element,
+            else => return,
+        };
+        if (item == .any or facts.table.desc(item) == .variable) return;
+        if (facts.table.desc(expected) == .variable or item != expected) return;
+        if (fmt.containsComment(self.source.slice(stmt.span))) return;
+        const source_text = self.source.slice(iterable.span);
+        const wrapped = if (std.mem.indexOfScalar(u8, source_text, '\n') != null)
+            try std.fmt.allocPrint(self.arena, "({s})", .{source_text})
+        else
+            source_text;
+        const replacement = try std.fmt.allocPrint(self.arena, "yield @{s}", .{wrapped});
+        try self.add("lint.prefer-yield-delegation", "delegate a transparent forwarding loop with `yield @`", "this loop only yields its current item", stmt.span, .{ .span = stmt.span, .replacement = replacement });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "delegate the iterable -> {s}", .{replacement});
+    }
+
+    fn errorFallbackBlock(self: *Findings, expr: *const ast.Expr) !void {
+        if (expr.kind != .result_match_values) return;
+        const result_match = expr.kind.result_match_values;
+        if (result_match.arms.len != 2) return;
+        const first = result_match.arms[0];
+        const second = result_match.arms[1];
+        const ok_arm, const err_arm = if (first.pattern == .ok and second.pattern == .err)
+            .{ first, second }
+        else if (first.pattern == .err and second.pattern == .ok)
+            .{ second, first }
+        else
+            return;
+        const success_binding = ok_arm.binding orelse return;
+        var identity = false;
+        const success_core = unparenLocal(ok_arm.value);
+        if (success_core.kind == .name and std.mem.eql(u8, success_core.kind.name, success_binding.name)) {
+            identity = true;
+        } else if (success_core.kind == .block and success_core.kind.block.stmts.len == 1) {
+            const only = success_core.kind.block.stmts[0];
+            if (only.kind == .expr) {
+                const tail = unparenLocal(only.kind.expr);
+                if (tail.kind == .name and std.mem.eql(u8, tail.kind.name, success_binding.name)) identity = true;
+            }
+        }
+        if (!identity) return;
+        const error_name = if (err_arm.binding) |binding| binding.name else "_";
+        if (error_name.len != 0 and std.ascii.isUpper(error_name[0])) return;
+        const facts = &self.analysis.facts;
+        const subject_ty = facts.types[result_match.value.id];
+        const success_ty: Type = switch (facts.table.desc(subject_ty)) {
+            .result => |item| item,
+            .typed_result => |typed| typed.item,
+            else => return,
+        };
+        if (success_ty == .any or facts.table.isOpen(success_ty) or typeContainsAny(facts.table, success_ty, 0)) return;
+        if (facts.types[expr.id] != success_ty) return;
+        if (fmt.containsComment(self.source.slice(expr.span))) return;
+        const subject_text = self.source.slice(result_match.value.span);
+        const subject = switch (result_match.value.kind) {
+            .name, .call, .method, .field, .index, .@"try" => subject_text,
+            else => try std.fmt.allocPrint(self.arena, "({s})", .{subject_text}),
+        };
+        const handler = err_arm.value;
+        const indent = lineIndentSpaces(self.source.text, expr.span.start);
+        var handler_text: []const u8 = undefined;
+        if (handler.kind == .block) {
+            const block = handler.kind.block;
+            const raw = self.source.slice(block.span);
+            if (!std.mem.startsWith(u8, raw, "{")) return;
+            const removed = lineIndentSpaces(self.source.text, handler.span.start) -| indent;
+            var body: std.ArrayList(u8) = .empty;
+            var lines = std.mem.splitScalar(u8, raw[1..], '\n');
+            var first_line = true;
+            while (lines.next()) |line| {
+                if (!first_line) try body.append(self.arena, '\n');
+                first_line = false;
+                var trim: usize = 0;
+                while (trim < line.len and trim < removed and line[trim] == ' ') trim += 1;
+                try body.appendSlice(self.arena, line[trim..]);
+            }
+            handler_text = try std.fmt.allocPrint(self.arena, "{{ |{s}|{s}", .{ error_name, body.items });
+        } else {
+            const handler_source = self.source.slice(handler.span);
+            const inner_indent = try self.arena.alloc(u8, indent + 2);
+            @memset(inner_indent, ' ');
+            const base_indent = try self.arena.alloc(u8, indent);
+            @memset(base_indent, ' ');
+            handler_text = try std.fmt.allocPrint(self.arena, "{{ |{s}|\n{s}{s}\n{s}}}", .{ error_name, inner_indent, handler_source, base_indent });
+        }
+        const replacement = try std.fmt.allocPrint(self.arena, "{s} ?? {s}", .{ subject, handler_text });
+        try self.add("lint.error-fallback-block", "identity success match can use an error fallback block", "retain the lazy error handler with `??`", expr.span, .{ .span = expr.span, .replacement = replacement });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "use an error fallback block -> {s}", .{replacement});
+    }
+
+    fn deferBlockHelpers(self: *Findings, statements: []const *const ast.Stmt) !void {
+        for (statements) |helper_stmt| {
+            if (helper_stmt.kind != .func) continue;
+            const definition = helper_stmt.kind.func;
+            if (definition.kind != .proc or definition.params.len != 0) continue;
+            if (definition.effects == null or definition.effects.?.len != 0) continue;
+            const ret = definition.ret orelse continue;
+            if (ret.module != null or ret.optional or ret.args.len != 0 or !std.mem.eql(u8, ret.name, "Unit")) continue;
+            const body = definition.body;
+            if (body.stmts.len == 0) continue;
+            var body_is_literal_output = true;
+            for (body.stmts) |item| {
+                if (item.kind != .command) {
+                    body_is_literal_output = false;
+                    break;
+                }
+                const command = item.kind.command;
+                if (command.kind != .print and command.kind != .eprint) {
+                    body_is_literal_output = false;
+                    break;
+                }
+                if (command.try_operand != null or command.overlays.len != 0 or command.redirects.len != 0 or
+                    command.timeout != null or command.accept != null or command.cpumax != null or
+                    command.grouped or command.flush or command.stream_bytes)
+                {
+                    body_is_literal_output = false;
+                    break;
+                }
+                for (command.words) |word| {
+                    if (word.splice) {
+                        body_is_literal_output = false;
+                        break;
+                    }
+                    for (word.parts) |part| if (part != .text) {
+                        body_is_literal_output = false;
+                        break;
+                    };
+                    if (!body_is_literal_output) break;
+                }
+                if (!body_is_literal_output) break;
+            }
+            if (!body_is_literal_output) continue;
+            if (identifierReferenceCount(self.source.text, definition.name, definition.name_span) != 1) continue;
+            var deferred: ?*const ast.Stmt = null;
+            for (statements) |candidate| {
+                if (candidate.kind != .deferred or candidate.kind.deferred.on_error) continue;
+                const action = candidate.kind.deferred.body;
+                if (action.stmts.len != 1 or action.stmts[0].kind != .expr) continue;
+                const call = action.stmts[0].kind.expr;
+                if (call.kind != .call) continue;
+                if (!std.mem.eql(u8, call.kind.call.callee, definition.name) or call.kind.call.args.len != 0 or call.kind.call.named.len != 0) continue;
+                if (self.analysis.facts.types[call.id] != .unit) continue;
+                deferred = candidate;
+                break;
+            }
+            const deferred_stmt = deferred orelse continue;
+            if (fmt.containsComment(self.source.slice(helper_stmt.span))) continue;
+            const prefix = std.mem.trimEnd(u8, self.source.text[0..helper_stmt.span.start], " \t\r\n");
+            const last_line = if (std.mem.lastIndexOfScalar(u8, prefix, '\n')) |at| prefix[at + 1 ..] else prefix;
+            if (std.mem.startsWith(u8, std.mem.trimStart(u8, last_line, " \t\r"), "#")) continue;
+            const body_text = self.source.slice(body.span);
+            const defer_text = try std.fmt.allocPrint(self.arena, "defer {s}\n", .{body_text});
+            const edits = try self.arena.alloc(zxsh.diag.SourceEdit, 2);
+            edits[0] = .{ .span = deferred_stmt.span, .replacement = defer_text };
+            edits[1] = .{ .span = helper_stmt.span, .replacement = "" };
+            try self.diagnostics.append(self.arena, .{
+                .severity = .warn,
+                .code = "lint.prefer-defer-block",
+                .message = "use a deferred block for this single-use literal cleanup helper",
+                .label = "register the cleanup body directly",
+                .span = deferred_stmt.span,
+                .fix_edits = edits,
+                .primary_marker = '-',
+            });
+        }
+    }
+
     fn statement(self: *Findings, stmt: *const ast.Stmt) !void {
         switch (stmt.kind) {
             .command => |command| if (!self.prefer_conversion) {
@@ -4182,6 +4510,7 @@ pub const Findings = struct {
             .@"for" => |loop| if (!self.prefer_conversion) {
                 try self.scalarIteration(stmt, loop.binding, loop.iterable, loop.body);
                 try self.preferMapEntryIteration(stmt, loop.binding, loop.iterable, loop.body);
+                try self.preferYieldDelegation(stmt, loop);
             },
             .@"return" => |value| if (!self.prefer_conversion) if (value) |expr| {
                 if (self.function != null) {
@@ -6126,6 +6455,34 @@ pub const Findings = struct {
         if (edit) |fix| self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "use the schema constructor -> {s}", .{fix.replacement});
     }
 };
+
+fn singleBranchExpr(block: *const ast.Block) ?*const ast.Expr {
+    if (block.stmts.len != 1) return null;
+    const statement = block.stmts[0];
+    if (statement.kind != .expr) return null;
+    return statement.kind.expr;
+}
+
+fn lineIndentSpaces(source: []const u8, at: u32) usize {
+    var line_start: usize = at;
+    while (line_start > 0 and source[line_start - 1] != '\n') line_start -= 1;
+    var count: usize = 0;
+    while (line_start + count < source.len and source[line_start + count] == ' ') count += 1;
+    return count;
+}
+
+fn identifierReferenceCount(source: []const u8, name: []const u8, declaration: Span) usize {
+    var scan = lexer.Lexer.init(source, 0, @intCast(source.len));
+    var count: usize = 0;
+    while (true) {
+        const token = scan.next();
+        if (token.tag == .eof) break;
+        if (token.tag != .ident) continue;
+        if (token.span.start == declaration.start and token.span.end == declaration.end) continue;
+        if (std.mem.eql(u8, source[token.span.start..token.span.end], name)) count += 1;
+    }
+    return count;
+}
 
 fn bareFieldLabel(text: []const u8) bool {
     if (text.len == 0) return false;

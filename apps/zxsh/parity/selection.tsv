@@ -5814,3 +5814,27 @@ local/bpoz302/lint-solved-local	local:cases/bpoz302/lint-annotations/solved-loca
 local/bpoz302/lint-solved-local-fix	local:cases/bpoz302/lint-annotations/solved-local.xsh	["lint","--fix","--only","lint.needless-annotation","{file}"]	{}	xsht-cli
 local/bpoz302/lint-check-failed-fix	local:cases/bpoz302/lint-annotations/check-failed-fix.xsh	["lint","--fix","--only","lint.needless-annotation","{file}"]	{}	xsht-cli
 local/bpoz302/lint-run-splice-nested	local:cases/bpoz302/lint-accumulators/run-splice-nested.xsh	["lint","--only","lint.prefer-list-comp","{file}"]	{}	xsht-cli
+local/bpoz302/lint-recovery-defer-fix-lint	local:cases/bpoz302/lint-recovery/defer-fix.xsh	["lint", "--only", "lint.prefer-defer-block", "{file}"]	{}	xsht-cli
+local/bpoz302/lint-recovery-defer-fix	local:cases/bpoz302/lint-recovery/defer-fix.xsh	["lint", "--fix", "--only", "lint.prefer-defer-block", "{file}"]	{}	xsht-cli
+local/bpoz302/lint-recovery-defer-refusal	local:cases/bpoz302/lint-recovery/defer-refusal.xsh	["lint", "--only", "lint.prefer-defer-block", "{file}"]	{}	xsht-cli
+local/bpoz302/lint-recovery-optional-fix-lint	local:cases/bpoz302/lint-recovery/optional-fix.xsh	["lint", "--only", "lint.prefer-optional-postfix", "{file}"]	{}	xsht-cli
+local/bpoz302/lint-recovery-optional-fix	local:cases/bpoz302/lint-recovery/optional-fix.xsh	["lint", "--fix", "--only", "lint.prefer-optional-postfix", "{file}"]	{}	xsht-cli
+local/bpoz302/lint-recovery-optional-refusal	local:cases/bpoz302/lint-recovery/optional-refusal.xsh	["lint", "--only", "lint.prefer-optional-postfix", "{file}"]	{}	xsht-cli
+local/bpoz302/lint-recovery-regex-fix-lint	local:cases/bpoz302/lint-recovery/regex-fix.xsh	["lint", "--only", "lint.prefer-regex-literal", "{file}"]	{}	xsht-cli
+local/bpoz302/lint-recovery-regex-fix	local:cases/bpoz302/lint-recovery/regex-fix.xsh	["lint", "--fix", "--only", "lint.prefer-regex-literal", "{file}"]	{}	xsht-cli
+local/bpoz302/lint-recovery-regex-refusal	local:cases/bpoz302/lint-recovery/regex-refusal.xsh	["lint", "--only", "lint.prefer-regex-literal", "{file}"]	{}	xsht-cli
+local/bpoz302/lint-recovery-regex-recovery	local:cases/bpoz302/lint-recovery/regex-recovery.xsh	["lint", "--only", "lint.prefer-regex-literal", "{file}"]	{}	xsht-cli
+local/bpoz302/lint-recovery-yield-fix-lint	local:cases/bpoz302/lint-recovery/yield-fix.xsh	["lint", "--only", "lint.prefer-yield-delegation", "{file}"]	{}	xsht-cli
+local/bpoz302/lint-recovery-yield-fix	local:cases/bpoz302/lint-recovery/yield-fix.xsh	["lint", "--fix", "--only", "lint.prefer-yield-delegation", "{file}"]	{}	xsht-cli
+local/bpoz302/lint-recovery-yield-result-lint	local:cases/bpoz302/lint-recovery/yield-result.xsh	["lint", "--only", "lint.prefer-yield-delegation", "{file}"]	{}	xsht-cli
+local/bpoz302/lint-recovery-yield-result-fix	local:cases/bpoz302/lint-recovery/yield-result.xsh	["lint", "--fix", "--only", "lint.prefer-yield-delegation", "{file}"]	{}	xsht-cli
+local/bpoz302/lint-recovery-yield-refusal	local:cases/bpoz302/lint-recovery/yield-refusal.xsh	["lint", "--only", "lint.prefer-yield-delegation", "{file}"]	{}	xsht-cli
+local/bpoz302/lint-recovery-fallback-fix-lint	local:cases/bpoz302/lint-recovery/fallback-fix.xsh	["lint", "--only", "lint.error-fallback-block", "{file}"]	{}	xsht-cli
+local/bpoz302/lint-recovery-fallback-fix	local:cases/bpoz302/lint-recovery/fallback-fix.xsh	["lint", "--fix", "--only", "lint.error-fallback-block", "{file}"]	{}	xsht-cli
+local/bpoz302/lint-recovery-fallback-multiline-lint	local:cases/bpoz302/lint-recovery/fallback-multiline.xsh	["lint", "--only", "lint.error-fallback-block", "{file}"]	{}	xsht-cli
+local/bpoz302/lint-recovery-fallback-multiline-fix	local:cases/bpoz302/lint-recovery/fallback-multiline.xsh	["lint", "--fix", "--only", "lint.error-fallback-block", "{file}"]	{}	xsht-cli
+local/bpoz302/lint-recovery-fallback-refusal	local:cases/bpoz302/lint-recovery/fallback-refusal.xsh	["lint", "--only", "lint.error-fallback-block", "{file}"]	{}	xsht-cli
+local/bpoz302/lint-recovery-fallback-return	local:cases/bpoz302/lint-recovery/fallback-return.xsh	["lint", "--only", "lint.error-fallback-block", "{file}"]	{}	xsht-cli
+local/bpoz302/lint-recovery-fmt-guards	local:cases/bpoz302/lint-recovery/fmt-guards.xsh	["fmt", "--check", "{file}"]	{}	xsht-cli
+local/bpoz302/lint-recovery-fmt-yield	local:cases/bpoz302/lint-recovery/fmt-yield.xsh	["fmt", "{file}"]	{}	xsht-cli
+local/bpoz302/lint-recovery-fmt-fallback	local:cases/bpoz302/lint-recovery/fmt-fallback.xsh	["fmt", "--check", "{file}"]	{}	xsht-cli

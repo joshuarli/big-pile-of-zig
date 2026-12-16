@@ -31,12 +31,17 @@ pub const Diagnostic = struct {
     additional_help: []const []const u8 = &.{},
     migration_edit: ?SourceEdit = null,
     fix_edit: ?SourceEdit = null,
+    fix_edits: []const SourceEdit = &.{},
     primary_marker: ?u8 = null,
     /// XSH reports a stage's diagnostics grouped by pass: lexing before
     /// parsing; module docs and cycles, constant preparation, grouping,
     /// purity, then everything else when checking. Within a phase they keep
     /// report order.
     phase: u8 = 4,
+
+    pub fn hasFix(self: Diagnostic) bool {
+        return self.fix_edit != null or self.fix_edits.len != 0;
+    }
 };
 
 pub const List = struct {
@@ -115,19 +120,22 @@ pub fn renderJson(w: *std.Io.Writer, source: Source, d: Diagnostic) std.Io.Write
     try json.endArray();
     try json.objectField("fixes");
     try json.beginArray();
-    if (d.fix_edit orelse d.migration_edit) |edit| {
-        const file = source.fileAt(edit.span.start);
-        try json.beginObject();
-        try jsonField(&json, "message", d.help orelse d.message);
-        try jsonSpan(&json, source, edit.span);
-        try jsonField(&json, "start_offset", edit.span.start - file.start);
-        try jsonField(&json, "end_offset", edit.span.end - file.start);
-        try jsonField(&json, "replacement", edit.replacement);
-        try json.endObject();
-    }
+    if (d.fix_edit orelse if (d.fix_edits.len == 0) d.migration_edit else null) |edit| try jsonFixEdit(&json, source, d, edit);
+    for (d.fix_edits) |edit| try jsonFixEdit(&json, source, d, edit);
     try json.endArray();
     try json.endObject();
     try w.writeByte('\n');
+}
+
+fn jsonFixEdit(json: *std.json.Stringify, source: Source, d: Diagnostic, edit: SourceEdit) std.Io.Writer.Error!void {
+    const file = source.fileAt(edit.span.start);
+    try json.beginObject();
+    try jsonField(json, "message", d.help orelse d.message);
+    try jsonSpan(json, source, edit.span);
+    try jsonField(json, "start_offset", edit.span.start - file.start);
+    try jsonField(json, "end_offset", edit.span.end - file.start);
+    try jsonField(json, "replacement", edit.replacement);
+    try json.endObject();
 }
 
 fn jsonField(json: *std.json.Stringify, key: []const u8, value: anytype) std.Io.Writer.Error!void {

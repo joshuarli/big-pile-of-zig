@@ -1092,12 +1092,10 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
                 const findings = try discovery.filterLintFindings(source, try xsht_lint.Findings.collectConversions(arena, source, &analysis));
                 for (findings) |finding| {
                     if (!std.mem.eql(u8, finding.code, "lint.prefer-as-conversion")) continue;
-                    if (fix) if (finding.fix_edit) |edit| {
-                        for (edits.items) |other| {
-                            if (edit.span.start < other.span.end and other.span.start < edit.span.end) break;
-                        } else try edits.append(arena, edit);
+                    if (fix and finding.hasFix()) {
+                        _ = try handler_tools.appendFixEdits(arena, &edits, finding, source.files[0].end);
                         continue;
-                    };
+                    }
                     try zxsh.diag.render(err, source, finding);
                     if (finding.severity == .note) lint_notes += 1 else lint_findings += 1;
                     status = @max(status, 1);
@@ -1139,7 +1137,7 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
                     const selected = for (only) |rule| {
                         if (std.mem.eql(u8, rule, diagnostic.code)) break true;
                     } else false;
-                    if (selected and (diagnostic.fix_edit != null or std.mem.eql(u8, diagnostic.code, "check.redundant-parens"))) {
+                    if (selected and (diagnostic.hasFix() or std.mem.eql(u8, diagnostic.code, "check.redundant-parens"))) {
                         deferred_check_errors = false;
                         break;
                     }
@@ -1161,11 +1159,13 @@ fn lintCheckerFixes(arena: std.mem.Allocator, io: std.Io, env: *const std.proces
                         try removeParens(arena, &edits, span);
                         continue;
                     }
-                    if (diagnostic.migration_edit orelse diagnostic.fix_edit) |edit| {
+                    if (diagnostic.migration_edit) |edit| {
                         if (edit.span.end <= rejected.source.files[0].end) {
                             try edits.append(arena, edit);
                             continue;
                         }
+                    } else if (diagnostic.hasFix()) {
+                        if (try handler_tools.appendFixEdits(arena, &edits, diagnostic, rejected.source.files[0].end)) continue;
                     }
                 }
                 try zxsh.diag.render(err, rejected.source, diagnostic);
@@ -1261,11 +1261,8 @@ fn convergeSelectedLints(arena: std.mem.Allocator, io: std.Io, env: *const std.p
                 if (std.mem.eql(u8, rule, finding.code)) break true;
             } else false;
             if (!selected) continue;
-            if (finding.fix_edit) |edit| {
-                if (edit.span.end > source.files[0].end) continue;
-                for (edits.items) |other| {
-                    if (edit.span.start < other.span.end and other.span.start < edit.span.end) break;
-                } else try edits.append(arena, edit);
+            if (finding.hasFix()) {
+                _ = try handler_tools.appendFixEdits(arena, &edits, finding, source.files[0].end);
             } else try retained.append(arena, finding);
         }
         if (edits.items.len == 0) {

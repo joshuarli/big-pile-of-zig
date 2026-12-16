@@ -158,6 +158,12 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
                 if (!try writeExpr(arena, out, source, returned, width, indent)) return false;
             }
         },
+        .yield => |item| {
+            if (containsComment(source.slice(statement.span))) return false;
+            try out.writeAll("yield ");
+            if (item.splice) try out.writeByte('@');
+            if (!try writeExpr(arena, out, source, item.value, width, indent)) return false;
+        },
         .guard => |guard| {
             try out.writeAll("guard ");
             if (!try writeExpr(arena, out, source, guard.cond, width, indent)) return false;
@@ -1186,6 +1192,14 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
         .binary => |binary| {
             if (!try writeExpr(arena, out, source, binary.lhs, width, indent)) return false;
             try out.print(" {s} ", .{binary.op.text()});
+            if (binary.op == .fallback and binary.rhs.kind == .block) {
+                const block = binary.rhs.kind.block;
+                if (block.fallback_binding) |binding| if (binding.span.start > block.span.start and binding.span.end <= block.span.end) {
+                    const params = [_]ast.Param{.{ .name = binding.name, .span = binding.span, .ty = null }};
+                    if (!try writeBlock(arena, out, source, block, width, indent, &params)) return false;
+                    return true;
+                };
+            }
             if (!try writeExpr(arena, out, source, binary.rhs, width, indent)) return false;
         },
         .unary => |unary| {
@@ -1233,22 +1247,22 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             if (!try writeArguments(arena, out, source, call.args, width, indent, expanded, expanded)) return false;
         },
         .field => |field| {
-            if (field.access != .direct) return false;
             if (!isImplicitItem(source, field.target)) {
                 if (!try writeExpr(arena, out, source, field.target, width, indent)) return false;
             }
+            if (field.access == .guarded) try out.writeByte('?');
             try out.print(".{s}", .{field.name});
         },
         .index => |index| {
-            if (index.access != .direct) return false;
             if (!try writeExpr(arena, out, source, index.target, width, indent)) return false;
+            if (index.access == .guarded) try out.writeByte('?');
             try out.writeByte('[');
             if (!try writeExpr(arena, out, source, index.index, width, indent)) return false;
             try out.writeByte(']');
         },
         .slice => |slice| {
-            if (slice.access != .direct) return false;
             if (!try writeExpr(arena, out, source, slice.target, width, indent)) return false;
+            if (slice.access == .guarded) try out.writeByte('?');
             try out.writeByte('[');
             if (slice.start) |start| if (!try writeExpr(arena, out, source, start, width, indent)) return false;
             try out.writeAll("..");

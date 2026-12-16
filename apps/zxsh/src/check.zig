@@ -1707,6 +1707,7 @@ const Checker = struct {
     ctx: Context = .{ .kind = .entry, .func = null, .ret = .unit },
     optional_record_receiver: ?u32 = null,
     guarded_optional_receiver: ?u32 = null,
+    pipeline_stream_input: bool = false,
     path_line_method: ?u32 = null,
 
     fn moduleFuncs(self: *Checker) *std.StringHashMapUnmanaged(u32) {
@@ -8039,7 +8040,8 @@ const Checker = struct {
                         break :blk info.decl.ret != null and info.ret == .unit;
                     } else false else false;
                     const unit_retry_call = if (self.ctx.retry_attempt != null) if (self.callableTarget(call.callee)) |target| self.nonFailingUnitProc(target) else false else false;
-                    if (!unit_default_call and !unit_retry_call) try self.requireEffect(.@"error", stmt.span, "statement failure propagation requires the `error` effect");
+                    const unit_explicit_call = if (self.callableTarget(call.callee)) |target| self.facts.funcs[target].decl.ret != null and self.nonFailingUnitProc(target) else false;
+                    if (!unit_default_call and !unit_retry_call and !unit_explicit_call) try self.requireEffect(.@"error", stmt.span, "statement failure propagation requires the `error` effect");
                 }
                 const saved_proofs = try self.saveProofState();
                 self.invalidateMutableProofs();
@@ -13256,7 +13258,7 @@ const Checker = struct {
                 if (binding.unproduced_pipeline_list) return self.unsupportedTypeExpr(e, "reading an unannotated result of a completing pipeline");
                 if (self.facts.table.desc(binding.ty) == .stream) {
                     const expected_stream = if (result_expected) |ty| self.facts.table.desc(ty) == .stream else false;
-                    if (binding.ref != .local or !expected_stream) return self.unsupportedTypeExpr(e, "using a stream as a value");
+                    if (binding.ref != .local or !(expected_stream or self.pipeline_stream_input)) return self.unsupportedTypeExpr(e, "using a stream as a value");
                 }
                 self.facts.refs[e.id] = binding.ref;
                 if (binding.unknown) try self.unknown_expressions.put(self.arena, e.id, {});
@@ -15178,7 +15180,14 @@ const Checker = struct {
                 if (leading) |take| try self.checkArgAs(take.limit, .int);
                 break :blk .int;
             }
-            const iterable = try self.checkExpr(if (leading) |take| take.source else input);
+            const iterable = iterable_blk: {
+                const saved_stream_input = self.pipeline_stream_input;
+                defer self.pipeline_stream_input = saved_stream_input;
+                if (leading == null and unparen(input).kind == .name) if (self.lookup(unparen(input).kind.name)) |binding| {
+                    if (self.facts.table.desc(binding.ty) == .stream and binding.ref == .local and !binding.entry_stream) self.pipeline_stream_input = true;
+                };
+                break :iterable_blk try self.checkExpr(if (leading) |take| take.source else input);
+            };
             if (iterable == .poison) return .poison;
             if (leading == null and self.hostStreamCall(unparen(input)) != null) {
                 const cursor = self.facts.table.desc(iterable).result;
@@ -16492,11 +16501,15 @@ const Checker = struct {
             const view = self.facts.table.view();
             const inner = m.receiver.kind.@"try";
             if (view.isOptional(self.facts.types[inner.id])) {
-                if (!self.facts.host_calls.contains(e.id)) {
-                    try self.unsupported(e.span, "`?.` on this method");
-                    return .poison;
+                if (self.facts.host_calls.contains(e.id)) {
+                    try self.facts.guarded_optional_calls.put(self.arena, e.id, inner);
+                } else switch (self.facts.builtins[e.id]) {
+                    .str_trim, .str_upper, .str_lower => try self.facts.guarded_method_receivers.put(self.arena, e.id, inner),
+                    else => {
+                        try self.unsupported(e.span, "`?.` on this method");
+                        return .poison;
+                    },
                 }
-                try self.facts.guarded_optional_calls.put(self.arena, e.id, inner);
                 const wrapped = try self.facts.table.optional(self.arena, ty);
                 self.facts.types[e.id] = wrapped;
                 try self.noteFsResult(e, wrapped);
