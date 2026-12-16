@@ -1227,12 +1227,14 @@ fn convergeSelectedLints(arena: std.mem.Allocator, io: std.Io, env: *const std.p
     for (0..64) |_| {
         if ((try seen.getOrPut(arena, candidate)).found_existing) return null;
         var analysis: zxsh.Analysis = undefined;
-        const checked = zxsh.prepareScriptAnalyzed(arena, io, env, path, candidate, .lint, &analysis) catch return null;
+        const checked = zxsh.prepareScriptAnalyzed(arena, io, env, path, candidate, .lint, &analysis) catch |failure| switch (failure) {
+            error.OutOfMemory => return failure,
+            else => return null,
+        };
         if (checked == .project_error) return null;
         var source: zxsh.Source = undefined;
         var resolved: *const zxsh.Analysis = &analysis;
         var dead_code_notes: []const zxsh.diag.Diagnostic = &.{};
-        var check_failed = false;
         switch (checked.prepared) {
             .program => |p| {
                 source = p.source;
@@ -1242,7 +1244,6 @@ fn convergeSelectedLints(arena: std.mem.Allocator, io: std.Io, env: *const std.p
                 analysis = r.analysis orelse return null;
                 source = r.source;
                 resolved = &analysis;
-                check_failed = true;
             },
         }
         var dead_code: std.ArrayList(zxsh.diag.Diagnostic) = .empty;
@@ -1252,7 +1253,7 @@ fn convergeSelectedLints(arena: std.mem.Allocator, io: std.Io, env: *const std.p
         } else false) and !(try discovery.annotateIncludesReturns(path)));
         const keyed = try discovery.keyedRules(path, only);
         const findings = try discovery.filterLintFindings(source, try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{
-            try xsht_lint.Findings.collectGatedState(arena, source, resolved, infer_returns, keyed, check_failed),
+            try xsht_lint.Findings.collectGatedState(arena, source, resolved, infer_returns, keyed, checked.prepared == .rejected),
             try xsht_lint.Findings.collectReachability(arena, source, resolved),
             dead_code.items,
         }));
@@ -1272,7 +1273,7 @@ fn convergeSelectedLints(arena: std.mem.Allocator, io: std.Io, env: *const std.p
         }
         if (edits.items.len == 0) {
             if (changed) return .{ .text = candidate, .status = 0, .notes = 0, .findings = 0 };
-            if (check_failed) return null;
+            if (checked.prepared == .rejected) return null;
             var notes: usize = 0;
             var findings_count: usize = 0;
             for (retained.items) |finding| {
