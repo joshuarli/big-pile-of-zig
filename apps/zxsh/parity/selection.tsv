@@ -4783,6 +4783,14 @@ local/bpoz302/lint-json-pipeline-roundtrips	local:cases/bpoz302/lint-json-pipeli
 local/bpoz302/lint-json-pipeline-roundtrips-fix	local:cases/bpoz302/lint-json-pipeline-roundtrips.xsh	["lint","--fix","--only","lint.redundant-pipeline-stage","{file}"]	{}	xsht-cli
 local/bpoz302/lint-redundant-require	local:cases/bpoz302/lint-redundant-require.xsh	["--only","lint.redundant-require"]	{}	xsht-lint
 local/bpoz302/lint-redundant-require-fix	local:cases/bpoz302/lint-redundant-require.xsh	["lint","--fix","--only","lint.redundant-require","{file}"]	{}	xsht-cli
+local/bpoz302/lint-callable-alias	local:cases/bpoz302/lint-callable-alias.xsh	["--only","lint.prefer-callable-alias"]	{}	xsht-lint
+local/bpoz302/lint-callable-alias-fix	local:cases/bpoz302/lint-callable-alias.xsh	["lint","--fix","--only","lint.prefer-callable-alias","{file}"]	{}	xsht-cli
+local/bpoz302/lint-stage-callable	local:cases/bpoz302/lint-stage-callable.xsh	["--only","lint.stage-callable"]	{}	xsht-lint
+local/bpoz302/lint-stage-callable-fix	local:cases/bpoz302/lint-stage-callable.xsh	["lint","--fix","--only","lint.stage-callable","{file}"]	{}	xsht-cli
+local/bpoz302/lint-fs-root-receiver	local:cases/bpoz302/lint-fs-root-receiver.xsh	["--only","lint.fs-root-receiver"]	{}	xsht-lint
+local/bpoz302/lint-fs-root-receiver-fix	local:cases/bpoz302/lint-fs-root-receiver.xsh	["lint","--fix","--only","lint.fs-root-receiver","{file}"]	{}	xsht-cli
+local/bpoz302/lint-fs-root-receiver-converge	local:cases/bpoz302/lint-fs-root-receiver.xsh	["lint","--fix","{file}"]	{}	xsht-cli
+local/bpoz302/lint-call-target-shadow	local:cases/bpoz302/lint-call-target-shadow.xsh	[]	{}	xsht-check
 local/bpoz302/lint-invalid-config	local:cases/bpoz302/lint-invalid-config/entry.xsh	["lint","{file}"]	{}	xsht-cli
 local/bpoz302/lint-imported-errors-once	local:cases/bpoz302/imported-errors-once/main.xsh	["cases/bpoz302/imported-errors-once/other.xsh"]	{}	xsht-lint
 local/bpoz302/regex-large-count	local:cases/bpoz302/regex-large-count.xsh	[]

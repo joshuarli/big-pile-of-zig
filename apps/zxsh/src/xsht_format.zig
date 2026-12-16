@@ -809,7 +809,7 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             try out.writeByte('}');
         },
         .pipeline => |pipeline| {
-            if (pipeline.suffix != .none or pipeline.named_callback != null or containsComment(source.slice(expr.span))) return false;
+            if (pipeline.suffix != .none or containsComment(source.slice(expr.span))) return false;
             if (!try writeExpr(arena, out, source, pipeline.iterable, width, indent)) return false;
             try out.writeAll(" |> ");
             const stage_name = switch (pipeline.stage) {
@@ -822,6 +822,12 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
                 .all => "all",
             };
             try out.writeAll(stage_name);
+            if (pipeline.named_callback) |callback| {
+                try out.writeByte('(');
+                if (!try writeExpr(arena, out, source, callback, width, indent)) return false;
+                try out.writeByte(')');
+                return true;
+            }
             try out.writeByte(' ');
             const body = pipeline.body;
             if (body.stmts.len == 1 and body.stmts[0].kind == .expr and body.parameters.len == 0 and

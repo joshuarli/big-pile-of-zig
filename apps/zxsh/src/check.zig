@@ -19683,6 +19683,7 @@ const Checker = struct {
 
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, result_expected: ?Type) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
+        if (std.mem.eql(u8, module, "fs")) if (try self.removedFsRootCall(e, m, propagated, result_expected)) |ty| return ty;
         if (std.mem.eql(u8, module, "fs") and std.mem.eql(u8, m.name, "symlink") and m.args.len == 2 and m.named.len == 0) {
             for (m.args) |arg| try self.checkArgAs(arg, .path);
             if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
@@ -20319,6 +20320,38 @@ const Checker = struct {
         else
             try self.diags.fmt("call the `Path` method `{s}` -> {s}.{s}{s}{s}", .{ function, shown, function, open, labeled });
         return help;
+    }
+
+    fn removedFsRootCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!?Type {
+        const mapped = host.legacyFsRootMethod(m.name) orelse return null;
+        var root: ?*ast.Expr = null;
+        var rest_args: []const *ast.Expr = m.args;
+        var rest_named: []const ast.NamedArg = m.named;
+        if (m.args.len != 0 and m.args[0].kind != .spread and m.args[0].kind != .named_spread) {
+            root = m.args[0];
+            rest_args = m.args[1..];
+        } else {
+            var found: ?usize = null;
+            for (m.named, 0..) |arg, index| if (std.mem.eql(u8, arg.name, "root")) { found = index; break; };
+            if (found) |index| {
+                root = m.named[index].value;
+                var named: std.ArrayList(ast.NamedArg) = .empty;
+                for (m.named, 0..) |arg, position| if (position != index) try named.append(self.arena, arg);
+                rest_named = named.items;
+            }
+        }
+        const message = try self.diags.fmt("`fs.{s}` was removed; use an FsRoot receiver's `{s}` method", .{ m.name, mapped });
+        try self.err("check.unsupported-api", message, e.span, message);
+        const receiver = root orelse {
+            for (rest_args) |arg| _ = try self.checkExpr(arg);
+            for (rest_named) |arg| _ = try self.checkExpr(arg.value);
+            try self.err("check.arity", "missing required parameter `root`", e.span, "missing required parameter `root`");
+            return .poison;
+        };
+        const method = try self.arena.create(ast.Expr);
+        method.* = .{ .id = e.id, .span = e.span, .kind = .{ .method = .{ .receiver = receiver, .name = mapped, .name_span = m.name_span, .args = rest_args, .named = rest_named } } };
+        const fallible = try self.methodType(method, method.kind.method, propagated, expected);
+        return fallible;
     }
 
     fn removedFsCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!?Type {
@@ -24220,6 +24253,13 @@ const Checker = struct {
                 try self.capture(binding.ref);
                 try self.facts.closed_calls.put(self.arena, e.id, binding.ref);
                 return descriptor.callable.ret;
+            }
+            if (binding.ref != .callable and self.moduleFuncs().get(call.callee) != null) {
+                for (call.args) |argument| _ = try self.checkExpr(argument);
+                for (call.named) |argument| _ = try self.checkExpr(argument.value);
+                const message = try self.diags.fmt("local `{s}` of type {s} shadows the function `{s}` and cannot be called", .{ call.callee, try self.typeName(binding_type), call.callee });
+                try self.err("check.call-target", message, e.span, message);
+                return .poison;
             }
             if (binding_type == .pure_handle and binding.ref != .callable) {
                 for (call.args) |argument| _ = try self.checkExpr(argument);

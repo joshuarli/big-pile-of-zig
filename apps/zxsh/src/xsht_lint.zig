@@ -18,6 +18,7 @@ pub const Findings = struct {
     analysis: *const zxsh.Analysis,
     infer_returns: bool,
     prefer_conversion: bool = false,
+    check_failed: bool = false,
     visited: []bool,
     diagnostics: std.ArrayList(zxsh.diag.Diagnostic) = .empty,
     named_messages: std.ArrayList(struct { family: []const u8, variant: []const u8 }) = .empty,
@@ -44,7 +45,11 @@ pub const Findings = struct {
     }
 
     pub fn collectGated(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool, keyed: KeyedRules) ![]zxsh.diag.Diagnostic {
-        return collectWithOptions(arena, source, analysis, infer_returns, false, keyed);
+        return collectWithOptions(arena, source, analysis, infer_returns, false, keyed, false);
+    }
+
+    pub fn collectGatedState(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool, keyed: KeyedRules, check_failed: bool) ![]zxsh.diag.Diagnostic {
+        return collectWithOptions(arena, source, analysis, infer_returns, false, keyed, check_failed);
     }
 
     pub fn collectReachability(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis) ![]zxsh.diag.Diagnostic {
@@ -96,18 +101,19 @@ pub const Findings = struct {
     }
 
     pub fn collectConversions(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis) ![]zxsh.diag.Diagnostic {
-        return collectWithOptions(arena, source, analysis, false, true, .{});
+        return collectWithOptions(arena, source, analysis, false, true, .{}, false);
     }
 
-    fn collectWithOptions(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool, prefer_conversion: bool, keyed: KeyedRules) ![]zxsh.diag.Diagnostic {
+    fn collectWithOptions(arena: std.mem.Allocator, source: zxsh.Source, analysis: *const zxsh.Analysis, infer_returns: bool, prefer_conversion: bool, keyed: KeyedRules, check_failed: bool) ![]zxsh.diag.Diagnostic {
         const visited = try arena.alloc(bool, analysis.facts.types.len);
         @memset(visited, false);
-        var self: Findings = .{ .arena = arena, .source = source, .analysis = analysis, .infer_returns = infer_returns, .prefer_conversion = prefer_conversion, .keyed = keyed, .visited = visited, .line_width = keyed.line_width };
+        var self: Findings = .{ .arena = arena, .source = source, .analysis = analysis, .infer_returns = infer_returns, .prefer_conversion = prefer_conversion, .check_failed = check_failed, .keyed = keyed, .visited = visited, .line_width = keyed.line_width };
         if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.preferConst(stmt);
         try self.visit(analysis.entry.stmts);
         if (!prefer_conversion) {
             try self.importBlocks(analysis.entry.stmts);
             try self.topLevelConstOrder(analysis.entry.stmts);
+            try self.preferCallableAliases(analysis.entry.stmts);
             try self.blockPipelines(analysis.entry.stmts);
             try self.testExpectRun(analysis.entry.stmts);
         }
@@ -301,6 +307,190 @@ pub const Findings = struct {
             if (std.mem.eql(u8, candidate, name)) initializing += 1;
         }
         return matches > initializing;
+    }
+
+    const FirstArgument = struct {
+        expr: ?*const ast.Expr,
+        span: Span,
+        positional: bool,
+        named: bool,
+        name: []const u8,
+    };
+
+    fn fsRootReceiver(self: *Findings, value: *const ast.Expr, method: anytype) !void {
+        if (method.receiver.kind != .name or !std.mem.eql(u8, method.receiver.kind.name, "fs")) return;
+        const mapped = host.legacyFsRootMethod(method.name) orelse return;
+        if (self.nameInScope("fs")) return;
+        var count: usize = 0;
+        var first: ?FirstArgument = null;
+        var safe_args = true;
+        for (method.args) |argument| {
+            count += 1;
+            const spread = argument.kind == .spread or argument.kind == .named_spread;
+            if (spread) safe_args = false;
+            if (first == null or argument.span.start < first.?.span.start) {
+                if (spread)
+                    first = .{ .expr = null, .span = argument.span, .positional = false, .named = false, .name = "" }
+                else
+                    first = .{ .expr = argument, .span = argument.span, .positional = true, .named = false, .name = "" };
+            }
+        }
+        for (method.named) |argument| {
+            count += 1;
+            if (first == null or argument.span.start < first.?.span.start) {
+                first = .{ .expr = argument.value, .span = argument.span, .positional = false, .named = true, .name = argument.name };
+            }
+        }
+        const entry = first orelse return;
+        const receiver = entry.expr orelse return;
+        if (self.analysis.facts.types[receiver.id] != .fs_root) return;
+        var edit: ?Edit = null;
+        var replacement: ?[]const u8 = null;
+        const safe_receiver = entry.positional or (entry.named and std.mem.eql(u8, entry.name, "root"));
+        if (safe_receiver and safe_args and !fmt.containsComment(self.source.slice(value.span))) {
+            const receiver_text = self.source.slice(receiver.span);
+            const shown = switch (receiver.kind) {
+                .name, .field, .call => receiver_text,
+                else => try std.fmt.allocPrint(self.arena, "({s})", .{receiver_text}),
+            };
+            const suffix_all = self.source.text[entry.span.end..value.span.end];
+            var suffix: ?[]const u8 = ")";
+            if (count > 1) {
+                if (std.mem.indexOfScalar(u8, suffix_all, ',')) |comma| {
+                    const tail = suffix_all[comma + 1 ..];
+                    suffix = if (std.mem.startsWith(u8, tail, "\n")) tail else std.mem.trimStart(u8, tail, " \t\r\n");
+                } else suffix = null;
+            }
+            if (suffix) |rest_suffix| {
+                const text = try std.fmt.allocPrint(self.arena, "{s}.{s}({s}", .{ shown, mapped, rest_suffix });
+                replacement = text;
+                edit = .{ .span = value.span, .replacement = text };
+            }
+        }
+        try self.add("lint.fs-root-receiver", try std.fmt.allocPrint(self.arena, "use FsRoot.{s} for this removed filesystem operation", .{mapped}), "preserve receiver and argument evaluation order", value.span, edit);
+        if (replacement) |text| {
+            self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "promote the first evaluated capability to its receiver -> {s}", .{text});
+        }
+    }
+
+    fn stageCallable(self: *Findings, value: *const ast.Expr, pipeline: anytype) !void {
+        _ = value;
+        if (pipeline.named_callback != null) return;
+        const accepted = switch (pipeline.stage) {
+            .map, .where, .flat_map, .each, .tee, .any, .all => true,
+        };
+        if (!accepted) return;
+        if (pipeline.binding.len == 0 or pipeline.binding[0] == 0) return;
+        const block = pipeline.body;
+        if (block.excess_parameter != null or block.stmts.len != 1) return;
+        const stmt = block.stmts[0];
+        if (stmt.kind != .expr) return;
+        const call_expr = stmt.kind.expr;
+        if (call_expr.kind != .call) return;
+        if (self.analysis.facts.calls[call_expr.id] == std.math.maxInt(u32)) return;
+        const call = call_expr.kind.call;
+        if (call.args.len != 1 or call.named.len != 0) return;
+        if (call.args[0].kind != .name or !std.mem.eql(u8, call.args[0].kind.name, pipeline.binding)) return;
+        const stage_span = pipeline.stage_span;
+        if (std.mem.indexOfScalar(u8, self.source.slice(stage_span), '#') != null) return;
+        const prefix = std.mem.trimEnd(u8, self.source.text[stage_span.start..block.span.start], " \t\r\n");
+        const callee = self.source.slice(call.callee_span);
+        const replacement = if (prefix.len != 0 and prefix[prefix.len - 1] == ')' and std.mem.indexOfScalar(u8, prefix, '(') != null)
+            try std.fmt.allocPrint(self.arena, "{s}, block: {s})", .{ prefix[0 .. prefix.len - 1], callee })
+        else
+            try std.fmt.allocPrint(self.arena, "{s}({s})", .{ if (pipeline.stage == .flat_map) "flat-map" else @tagName(pipeline.stage), callee });
+        try self.add("lint.stage-callable", "transparent stream block can name its callable directly", "use the same checked one-item call", stage_span, .{ .span = stage_span, .replacement = replacement });
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "use named stage callable -> {s}", .{replacement});
+    }
+
+    fn findForwardTarget(statements: []const *const ast.Stmt, name: []const u8, kind: ast.FuncKind) ?*const ast.Func {
+        for (statements) |candidate_stmt| {
+            if (candidate_stmt.kind != .func) continue;
+            const function = candidate_stmt.kind.func;
+            if (function.kind != kind or !std.mem.eql(u8, function.name, name)) continue;
+            return function;
+        }
+        return null;
+    }
+
+    fn forwardsExactly(wrapper: *const ast.Func, call: anytype) bool {
+        if (wrapper.params.len != call.args.len + call.named.len) return false;
+        var ai: usize = 0;
+        var ni: usize = 0;
+        for (wrapper.params) |param| {
+            const use_named = ni < call.named.len and (ai == call.args.len or call.named[ni].span.start < call.args[ai].span.start);
+            if (use_named) {
+                const argument = call.named[ni];
+                ni += 1;
+                if (param.rest or !std.mem.eql(u8, argument.name, param.name)) return false;
+                if (argument.value.kind != .name or !std.mem.eql(u8, argument.value.kind.name, param.name)) return false;
+            } else {
+                const argument = call.args[ai];
+                ai += 1;
+                if (param.rest) {
+                    if (argument.kind != .spread) return false;
+                    const value = argument.kind.spread;
+                    if (value.kind != .name or !std.mem.eql(u8, value.kind.name, param.name)) return false;
+                } else {
+                    if (argument.kind != .name or !std.mem.eql(u8, argument.kind.name, param.name)) return false;
+                }
+            }
+        }
+        return ai == call.args.len and ni == call.named.len;
+    }
+
+    fn defaultsEquivalent(self: *Findings, left: ?*const ast.Expr, right: ?*const ast.Expr) bool {
+        if (left == null or right == null) return left == null and right == null;
+        const a = self.source.slice(left.?.span);
+        const b = self.source.slice(right.?.span);
+        return std.mem.eql(u8, a, b);
+    }
+
+    fn preferCallableAliases(self: *Findings, statements: []const *const ast.Stmt) !void {
+        if (self.check_failed) return;
+        const facts = &self.analysis.facts;
+        for (statements) |candidate_stmt| {
+            if (candidate_stmt.kind != .func) continue;
+            const wrapper = candidate_stmt.kind.func;
+            if (wrapper.kind != .pure and wrapper.kind != .proc) continue;
+            if (std.mem.eql(u8, wrapper.name, "main") or wrapper.ret == null) continue;
+            if (wrapper.body.stmts.len != 1) continue;
+            const inner = wrapper.body.stmts[0];
+            const call_expr: *const ast.Expr = switch (inner.kind) {
+                .expr => |expr| expr,
+                .@"return" => |maybe| maybe orelse continue,
+                else => continue,
+            };
+            if (call_expr.kind != .call) continue;
+            const call = call_expr.kind.call;
+            if (std.mem.eql(u8, call.callee, wrapper.name)) continue;
+            const target = findForwardTarget(statements, call.callee, wrapper.kind) orelse continue;
+            if (!forwardsExactly(wrapper, call)) continue;
+            const wrapper_index = facts.func_index.get(wrapper) orelse continue;
+            const target_index = facts.func_index.get(target) orelse continue;
+            const wrapper_info = facts.funcs[wrapper_index];
+            const target_info = facts.funcs[target_index];
+            if (wrapper_info.params.len != target_info.params.len or wrapper_info.ret != target_info.ret) continue;
+            var same = true;
+            for (wrapper_info.params, target_info.params) |left, right| if (left != right) {
+                same = false;
+                break;
+            };
+            if (!same) continue;
+            for (wrapper.params, target.params) |left, right| if (!self.defaultsEquivalent(left.default, right.default)) {
+                same = false;
+                break;
+            };
+            if (!same) continue;
+            const replacement = if (wrapper.exported)
+                try std.fmt.allocPrint(self.arena, "export let {s} = {s}", .{ wrapper.name, target.name })
+            else
+                try std.fmt.allocPrint(self.arena, "let {s} = {s}", .{ wrapper.name, target.name });
+            const editable = std.mem.indexOfScalar(u8, self.source.slice(candidate_stmt.span), '#') == null;
+            const message = "an exact forwarding callable can preserve its signature through an immutable alias";
+            try self.add("lint.prefer-callable-alias", message, "the alias executes the original callable without a wrapper traceback frame", candidate_stmt.span, if (editable) .{ .span = candidate_stmt.span, .replacement = replacement } else null);
+            if (editable) self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "preserve the original callable signature -> {s}", .{replacement});
+        }
     }
 
     fn stringLiteral(self: *Findings, expr: *const ast.Expr, literal: []const u8) !void {
@@ -547,6 +737,7 @@ pub const Findings = struct {
                 .method => |method| if (!self.prefer_conversion) {
                     try self.nestedPipeline(value);
                     try self.argumentLabel(value);
+                    try self.fsRootReceiver(value, method);
                     if (std.mem.eql(u8, method.name, "is_empty") and method.receiver.kind == .name) {
                         const tested = method.receiver.kind.name;
                         for (self.sentinels.items, 0..) |candidate, index| {
@@ -593,7 +784,10 @@ pub const Findings = struct {
                         if (root.kind == .name and std.mem.eql(u8, root.kind.name, "env") and envIdent(field.name)) try self.envString(value, field.name);
                     }
                 },
-                .pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.body, p.binding, p.binding_span, true),
+                .pipeline => |p| if (!self.prefer_conversion) {
+                    try self.stageCallable(value, p);
+                    if (self.keyed.item_shorthand) try self.itemShorthand(p.body, p.binding, p.binding_span, true);
+                },
                 .count_pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.key.body, p.key.binding, p.key.binding_span, true),
                 .sort_pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) if (p.key) |key| try self.itemShorthand(key.body, key.binding, key.binding_span, true),
                 .key_pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.key.body, p.key.binding, p.key.binding_span, true),
@@ -2722,7 +2916,7 @@ pub const Findings = struct {
                 if (self.prefer_conversion) return;
                 try self.legacyTestProc(stmt, f);
                 const index = self.analysis.facts.func_index.get(f) orelse return;
-                if (self.keyed.private_effects and !f.exported) {
+                if (self.keyed.private_effects and !self.check_failed and !f.exported) {
                     if (f.effects) |effects| if (effects.len != 0) {
                         const info = self.analysis.facts.funcs[index];
                         var declared: zxsh.check.EffectSet = .empty;

@@ -3818,3 +3818,29 @@ pub fn removedFsFunction(name: []const u8) bool {
     }
     return false;
 }
+
+pub fn legacyFsRootMethod(name: []const u8) ?[]const u8 {
+    return std.StaticStringMap([]const u8).initComptime(.{
+        .{ "close_root", "close" },
+        .{ "root_path", "host_path" },
+        .{ "root", "open_root" },
+        .{ "root_read", "read_bytes" },
+        .{ "root_read_text", "read_text" },
+        .{ "root_read_result", "read_result" },
+        .{ "root_filesystem_stats", "filesystem_stats" },
+        .{ "root_children", "children" },
+        .{ "root_write", "write" },
+        .{ "root_write_atomic", "write_atomic" },
+        .{ "root_metadata", "metadata" },
+        .{ "root_stat", "stat" },
+        .{ "root_exists", "exists" },
+        .{ "root_mkdir", "mkdir" },
+        .{ "root_remove", "remove" },
+        .{ "root_readlink", "readlink" },
+        .{ "root_readlink_result", "readlink_result" },
+        .{ "root_symlink", "symlink" },
+        .{ "root_chmod", "chmod" },
+        .{ "root_rename", "rename" },
+        .{ "root_fsync", "fsync" },
+    }).get(name);
+}

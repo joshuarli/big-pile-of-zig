@@ -95,7 +95,7 @@ pub fn runWithDiagnostics(arena: std.mem.Allocator, io: std.Io, env: *const std.
                         if (finding.severity == .err) break false;
                     } else true;
                     if (warning_only) {
-                        return lintChecked(arena, io, env, err, path, original, r.source, rejected_analysis, &discovery, printed);
+                        return lintChecked(arena, io, env, err, path, original, r.source, rejected_analysis, &discovery, printed, &.{});
                     }
                 }
                 var checker_edits: std.ArrayList(diag.SourceEdit) = .empty;
@@ -112,7 +112,17 @@ pub fn runWithDiagnostics(arena: std.mem.Allocator, io: std.Io, env: *const std.
                     var after: zxsh.Analysis = undefined;
                     const checked = (try prepareAnalyzed(arena, io, env, err, path, formatted, &after)) orelse return .{ .status = .rejected };
                     if (checked == .rejected) return unsupported_format;
-                    return lintChecked(arena, io, env, err, path, original, checked.program.source, &after, &discovery, printed);
+                    return lintChecked(arena, io, env, err, path, original, checked.program.source, &after, &discovery, printed, &.{});
+                }
+                if (r.analysis) |*rejected_analysis| {
+                    var only_check_diagnostics = true;
+                    for (r.diagnostics) |finding| {
+                        if (!std.mem.startsWith(u8, finding.code, "check.")) {
+                            only_check_diagnostics = false;
+                            break;
+                        }
+                    }
+                    if (only_check_diagnostics) return lintChecked(arena, io, env, err, path, original, r.source, rejected_analysis, &discovery, printed, r.diagnostics);
                 }
                 for (r.diagnostics) |finding| {
                     if (std.mem.eql(u8, finding.code, "check.unsupported-api") and
@@ -140,7 +150,7 @@ pub fn runWithDiagnostics(arena: std.mem.Allocator, io: std.Io, env: *const std.
             }
             break :legacy legacy_edits.items;
         },
-        .program => |p| return lintChecked(arena, io, env, err, path, original, p.source, &analysis, &discovery, printed),
+        .program => |p| return lintChecked(arena, io, env, err, path, original, p.source, &analysis, &discovery, printed, &.{}),
     };
     var rewritten = (try applyEdits(arena, original, edits)) orelse {
         return .{ .unsupported = "overlapping block-header edits are not supported by zxsh yet" };
@@ -178,7 +188,7 @@ fn renderNew(arena: std.mem.Allocator, err: *std.Io.Writer, source: zxsh.Source,
     }
 }
 
-fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, original: []const u8, source: zxsh.Source, analysis: *const zxsh.Analysis, discovery: *Discovery, printed: *std.StringHashMapUnmanaged(void)) !Result {
+fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, original: []const u8, source: zxsh.Source, analysis: *const zxsh.Analysis, discovery: *Discovery, printed: *std.StringHashMapUnmanaged(void), rejected_diagnostics: []const diag.Diagnostic) !Result {
     const text = source.text[0..source.files[0].end];
     const infer_returns = discovery.inferPureReturns(path) catch |failure| switch (failure) {
         error.DiscoveryFailed => return .{ .status = .rejected },
@@ -189,7 +199,7 @@ fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
         else => return failure,
     };
     const findings = try discovery.filterLintFindings(source, try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{
-        try xsht_lint.Findings.collectGated(arena, source, analysis, infer_returns, keyed),
+        try xsht_lint.Findings.collectGatedState(arena, source, analysis, infer_returns, keyed, rejected_diagnostics.len != 0),
         try xsht_lint.Findings.collectReachability(arena, source, analysis),
     }));
     var edits: std.ArrayList(diag.SourceEdit) = .empty;
@@ -208,6 +218,10 @@ fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
         } else try edits.append(arena, edit);
     }
     if (edits.items.len == 0) {
+        if (rejected_diagnostics.len != 0) {
+            try renderNew(arena, err, source, rejected_diagnostics, printed);
+            return .{ .status = .rejected };
+        }
         for (findings) |finding| if (finding.fix_edit == null) try renderNew(arena, err, source, &.{finding}, printed);
         for (findings) |finding| if (finding.fix_edit == null and xsht_lint.blocksLint(finding)) return .{ .status = .findings };
         return install(arena, io, .cwd(), err, path, original, text);
