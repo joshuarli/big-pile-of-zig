@@ -5701,3 +5701,5 @@ local/bpoz302/lint-prefer-fail-unused	local:cases/bpoz302/lint-prefer-fail/unuse
 local/bpoz302/lint-prefer-fail-unused-fix	local:cases/bpoz302/lint-prefer-fail/unused.xsh	["lint","--fix","--only","lint.prefer-fail","{file}"]	{}	xsht-cli
 local/bpoz302/lint-redundant-propagation-initializers	local:cases/bpoz302/lint-redundant-propagation-initializers.xsh	["lint","--only","lint.redundant-propagation","{file}"]	{}	xsht-cli
 local/bpoz302/lint-redundant-propagation-initializers-fix	local:cases/bpoz302/lint-redundant-propagation-initializers.xsh	["lint","--fix","--only","lint.redundant-propagation","{file}"]	{}	xsht-cli
+local/bpoz302/lint-redundant-close	local:cases/bpoz302/lint-redundant-close/root-close.xsh	["lint","--only","lint.redundant-close","{file}"]	{}	xsht-cli
+local/bpoz302/lint-redundant-close-fix	local:cases/bpoz302/lint-redundant-close/root-close.xsh	["lint","--fix","--only","lint.redundant-close","{file}"]	{}	xsht-cli

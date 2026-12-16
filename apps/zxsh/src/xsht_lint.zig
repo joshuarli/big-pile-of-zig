@@ -119,6 +119,7 @@ pub const Findings = struct {
         if (!prefer_conversion) for (analysis.entry.stmts) |stmt| try self.preferConst(stmt);
         if (!prefer_conversion) try self.booleanGuards(analysis.entry.stmts);
         try self.visit(analysis.entry.stmts);
+        if (!prefer_conversion) try self.redundantClosesInSequence(analysis.entry.stmts);
         if (!prefer_conversion) {
             try self.importBlocks(analysis.entry.stmts);
             try self.topLevelConstOrder(analysis.entry.stmts);
@@ -883,6 +884,7 @@ pub const Findings = struct {
             if (!self.prefer_conversion and self.in_match_arm and value.stmts.len == 1) try self.armGuard(value);
             if (!self.prefer_conversion and self.keyed.text_pattern) try self.textPattern(value);
             if (!self.prefer_conversion and self.keyed.tempdir_scope) try self.tempdirScope(value.stmts);
+            if (!self.prefer_conversion) try self.redundantClosesInSequence(value.stmts);
             if (!self.prefer_conversion) try self.scanGuards(value.stmts);
             if (!self.prefer_conversion) try self.booleanGuards(value.stmts);
             if (!self.prefer_conversion) try self.blockPipelines(value.stmts);
@@ -2935,6 +2937,111 @@ pub const Findings = struct {
         self.diagnostics.items[self.diagnostics.items.len - 1].help = capture.help;
     }
 
+    fn redundantClosesInSequence(self: *Findings, statements: []const *const ast.Stmt) !void {
+        if (self.check_failed) return;
+        const facts = &self.analysis.facts;
+        for (statements, 0..) |defer_stmt, defer_index| {
+            if (defer_stmt.kind != .deferred or defer_stmt.kind.deferred.on_error) continue;
+            const action = defer_stmt.kind.deferred.body;
+            if (action.stmts.len != 1 or action.stmts[0].kind != .expr) continue;
+            var close_expr = action.stmts[0].kind.expr;
+            if (close_expr.kind == .@"try") close_expr = close_expr.kind.@"try";
+            if (close_expr.kind != .method) continue;
+            const close_method = close_expr.kind.method;
+            if (!std.mem.eql(u8, close_method.name, "close") or close_method.args.len != 0 or close_method.named.len != 0) continue;
+            if (close_method.receiver.kind != .name) continue;
+            const root_name = close_method.receiver.kind.name;
+            const deferred_receiver = close_method.receiver;
+            var earlier_defer = false;
+            for (statements[0..defer_index]) |prior| {
+                if (prior.kind == .deferred) {
+                    earlier_defer = true;
+                    break;
+                }
+            }
+            if (earlier_defer) continue;
+            var binding_stmt: ?*const ast.Stmt = null;
+            var binding_ref: ?zxsh.check.Ref = null;
+            var search = defer_index;
+            while (search > 0) {
+                search -= 1;
+                const candidate = statements[search];
+                if (candidate.kind != .let) continue;
+                const binding = candidate.kind.let;
+                if (binding.fields != null or binding.name == null) continue;
+                if (!std.mem.eql(u8, binding.name.?, root_name)) continue;
+                const ref = facts.bindings.get(candidate) orelse break;
+                if (ref != .local or binding.constant or binding.exported) break;
+                if (facts.types[binding.value.id] != .fs_root) break;
+                if (!initializesLocalRoot(facts, binding.value)) break;
+                binding_stmt = candidate;
+                binding_ref = ref;
+                break;
+            }
+            const declaration = binding_stmt orelse continue;
+            const ref = binding_ref orelse continue;
+            var bad = false;
+            scanRootUses(self, statements, ref, deferred_receiver.id, &bad);
+            if (bad) continue;
+            const span = redundantCloseLineSpan(self.source.text, defer_stmt.span);
+            const secondary = try self.arena.alloc(zxsh.diag.Secondary, 1);
+            secondary[0] = .{ .span = declaration.span, .label = "this root is registered for scope cleanup" };
+            try self.diagnostics.append(self.arena, .{
+                .severity = .warn,
+                .code = "lint.redundant-close",
+                .message = try std.fmt.allocPrint(self.arena, "`{s}.close()` is redundant at scope exit", .{root_name}),
+                .span = span,
+                .label = "scope cleanup closes this local root after its deferred actions",
+                .secondary = secondary,
+                .note = "Scope cleanup skips a root that was already explicitly closed.",
+                .help = "remove the explicit close and let scope cleanup release the root",
+                .fix_edit = .{ .span = span, .replacement = "" },
+            });
+        }
+    }
+
+    fn scanRootUses(self: *Findings, value: anytype, binding: zxsh.check.Ref, deferred_id: u32, bad: *bool) void {
+        if (bad.*) return;
+        const T = @TypeOf(value);
+        if (T == *ast.Expr or T == *const ast.Expr) {
+            if (value.kind == .method) {
+                const method = value.kind.method;
+                if (method.receiver.kind == .name and std.meta.eql(self.analysis.facts.refs[method.receiver.id], binding)) {
+                    if (method.receiver.id != deferred_id and !isBorrowedRootMethod(method.name)) {
+                        bad.* = true;
+                        return;
+                    }
+                    for (method.args) |arg| self.scanRootUses(arg, binding, deferred_id, bad);
+                    for (method.named) |arg| self.scanRootUses(arg.value, binding, deferred_id, bad);
+                    return;
+                }
+            }
+            if (value.kind == .name and value.id != deferred_id and std.meta.eql(self.analysis.facts.refs[value.id], binding)) {
+                bad.* = true;
+                return;
+            }
+        }
+        switch (@typeInfo(T)) {
+            .pointer => |pointer| switch (pointer.size) {
+                .one => self.scanRootUses(value.*, binding, deferred_id, bad),
+                .slice => if (pointer.child != u8) {
+                    for (value) |child| self.scanRootUses(child, binding, deferred_id, bad);
+                },
+                else => {},
+            },
+            .optional => if (value) |child| self.scanRootUses(child, binding, deferred_id, bad),
+            .@"struct" => |structure| inline for (structure.field_names) |field| {
+                self.scanRootUses(@field(value, field), binding, deferred_id, bad);
+            },
+            .@"union" => |info| if (info.tag_type != null) {
+                switch (value) {
+                    inline else => |child| self.scanRootUses(child, binding, deferred_id, bad),
+                }
+            },
+            else => {},
+        }
+    }
+
     fn guardReplacement(self: *Findings, branch: anytype) !?[]const u8 {
         if (branch.otherwise != null or branch.comprehension_filter != null) return null;
         if (branch.then.stmts.len != 1) return null;
@@ -3449,6 +3556,52 @@ fn preferFailDeclarationLines(source: []const u8, declaration: Span) FailDeclara
     const prior_line_start = if (std.mem.lastIndexOfScalar(u8, before, '\n')) |at| at + 1 else 0;
     const blank_before = std.mem.trim(u8, before[prior_line_start..], " \t\r\n").len == 0;
     const end = if (line_end < source.len and source[line_end] == '\n' and blank_before) line_end + 1 else line_end;
+    return .{ .start = @intCast(line_start), .end = @intCast(end) };
+}
+
+fn initializesLocalRoot(facts: *const zxsh.check.Facts, initializer: *const ast.Expr) bool {
+    if (initializer.kind != .@"try") return false;
+    const call = initializer.kind.@"try";
+    if (call.kind != .method) return false;
+    const method = call.kind.method;
+    if (method.receiver.kind == .name and std.mem.eql(u8, method.receiver.kind.name, "fs")) {
+        if (facts.builtins[call.id] == .fs_open_root) return true;
+        if (facts.host_calls.get(call.id)) |host_call| {
+            const signature = host_call.signature();
+            if (std.mem.eql(u8, signature.module, "fs") and
+                (std.mem.eql(u8, signature.name, "open_root") or
+                    std.mem.eql(u8, signature.name, "tempdir") or
+                    std.mem.eql(u8, signature.name, "tempdir_in") or
+                    std.mem.eql(u8, signature.name, "project_root") or
+                    std.mem.eql(u8, signature.name, "user_root"))) return true;
+        }
+    }
+    return std.mem.eql(u8, method.name, "open_root") and facts.types[method.receiver.id] == .fs_root;
+}
+
+fn isBorrowedRootMethod(name: []const u8) bool {
+    return for ([_][]const u8{
+        "host_path", "read_bytes", "read_result", "filesystem_stats", "children",
+        "read_text", "write", "write_atomic", "metadata", "stat", "exists", "mkdir",
+        "remove", "readlink", "readlink_result", "symlink", "chmod",
+    }) |candidate| {
+        if (std.mem.eql(u8, name, candidate)) break true;
+    } else false;
+}
+
+fn redundantCloseLineSpan(source: []const u8, statement: Span) Span {
+    const line_start = if (std.mem.lastIndexOfScalar(u8, source[0..statement.start], '\n')) |at| at + 1 else 0;
+    for (source[line_start..statement.start]) |byte| if (byte != ' ' and byte != '\t') return statement;
+    var end = statement.end;
+    while (end < source.len and (source[end] == ' ' or source[end] == '\t')) end += 1;
+    if (end < source.len) switch (source[end]) {
+        '#' => {},
+        '\r' => end += 1,
+        '\n' => if (!std.mem.endsWith(u8, source[statement.start..statement.end], ";")) {
+            end += 1;
+        },
+        else => {},
+    };
     return .{ .start = @intCast(line_start), .end = @intCast(end) };
 }
 
