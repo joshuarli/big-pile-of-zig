@@ -30,6 +30,7 @@ pub const Findings = struct {
     set_annotations: std.ArrayList(struct { span: Span, element: []const u8 }) = .empty,
     type_decls: std.ArrayList(struct { name: []const u8, span: Span }) = .empty,
     names: std.ArrayList([]const u8) = .empty,
+    initializing: std.ArrayList([]const u8) = .empty,
     scope_starts: std.ArrayList(usize) = .empty,
     guards: std.ArrayList(struct { end: u32, name: []const u8 }) = .empty,
     in_match_arm: bool = false,
@@ -149,6 +150,73 @@ pub const Findings = struct {
         try self.diagnostics.append(self.arena, .{ .severity = .warn, .code = code, .message = message, .label = label, .span = at, .fix_edit = edit, .primary_marker = '-' });
     }
 
+    fn nameInScope(self: *const Findings, name: []const u8) bool {
+        var matches: usize = 0;
+        for (self.names.items) |candidate| {
+            if (std.mem.eql(u8, candidate, name)) matches += 1;
+        }
+        if (matches == 0) return false;
+        var initializing: usize = 0;
+        for (self.initializing.items) |candidate| {
+            if (std.mem.eql(u8, candidate, name)) initializing += 1;
+        }
+        return matches > initializing;
+    }
+
+    fn stringLiteral(self: *Findings, expr: *const ast.Expr, literal: []const u8) !void {
+        const raw = self.source.slice(expr.span);
+        if (std.mem.eql(u8, literal, "\n") and std.mem.eql(u8, raw, "\"\"\"\n\n\n\"\"\"")) {
+            try self.diagnostics.append(self.arena, .{
+                .severity = .warn,
+                .code = "lint.redundant-newline-triple-string",
+                .message = "single-newline triple string can be written as `\"\\n\"`",
+                .label = "use the escaped newline literal",
+                .span = expr.span,
+                .fix_edit = .{ .span = expr.span, .replacement = "\"\\n\"" },
+                .help = "replace with `\"\\n\"` -> \"\\n\"",
+                .primary_marker = '-',
+            });
+        }
+        try self.dollarInExpressionString(expr, raw);
+    }
+
+    fn dollarInExpressionString(self: *Findings, expr: *const ast.Expr, raw: []const u8) !void {
+        if (raw.len == 0 or raw[0] == 'r') return;
+        const bytes = raw;
+        var index: usize = 0;
+        while (index < bytes.len and bytes[index] == '"') index += 1;
+        var end = bytes.len;
+        while (end > index and bytes[end - 1] == '"') end -= 1;
+        while (index < end) {
+            switch (bytes[index]) {
+                '\\' => index += 2,
+                '$' => {
+                    const name_start = index + 1;
+                    if (name_start < end and (std.ascii.isAlphabetic(bytes[name_start]) or bytes[name_start] == '_')) {
+                        var name_end = name_start;
+                        while (name_end < end and (std.ascii.isAlphanumeric(bytes[name_end]) or bytes[name_end] == '_')) name_end += 1;
+                        const name = bytes[name_start..name_end];
+                        if (self.nameInScope(name)) {
+                            try self.diagnostics.append(self.arena, .{
+                                .severity = .warn,
+                                .code = "lint.dollar-in-expression-string",
+                                .message = try std.fmt.allocPrint(self.arena, "expression string literals never interpolate; `${s}` is literal text here", .{name}),
+                                .label = try std.fmt.allocPrint(self.arena, "use `f\"...{{{s}}}...\"` or `+` concatenation to interpolate `{s}`", .{ name, name }),
+                                .span = .{ .start = expr.span.start + @as(u32, @intCast(index)), .end = expr.span.start + @as(u32, @intCast(name_end)) },
+                                .note = "write `r\"...\"` or `\\$` when a literal dollar sign is intended",
+                                .primary_marker = '^',
+                            });
+                        }
+                        index = name_end;
+                        continue;
+                    }
+                    index += 1;
+                },
+                else => index += 1,
+            }
+        }
+    }
+
     fn splicedVector(self: *Findings, command: ast.Command) !void {
         if (command.kind != .run) return;
         for (command.words) |word| {
@@ -174,9 +242,11 @@ pub const Findings = struct {
         const T = @TypeOf(value);
         const previous_function = self.function;
         const previous_reads = self.locals_read;
+        const initializing_mark = self.initializing.items.len;
         defer {
             self.function = previous_function;
             self.locals_read = previous_reads;
+            self.initializing.items.len = initializing_mark;
         }
         var flush_start: ?usize = null;
         var saved_names: ?usize = null;
@@ -249,6 +319,9 @@ pub const Findings = struct {
                         else => {},
                     }
                 },
+                .string => |literal| if (!self.prefer_conversion) {
+                    try self.stringLiteral(value, literal);
+                },
                 .field => |field| if (!self.prefer_conversion and self.keyed.env_string) {
                     const target = unparenLocal(field.target);
                     if (target.kind == .field and std.mem.eql(u8, target.kind.field.name, "Str")) {
@@ -301,6 +374,7 @@ pub const Findings = struct {
                 else => {},
             }
         } else if (T == *ast.Stmt or T == *const ast.Stmt) {
+            if (value.kind == .let) if (value.kind.let.name) |name| try self.initializing.append(self.arena, name);
             try self.statement(value);
             if (value.kind == .func and !self.prefer_conversion) {
                 self.function = self.analysis.facts.func_index.get(value.kind.func);

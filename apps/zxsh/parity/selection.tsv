@@ -4764,6 +4764,9 @@ local/bpoz302/lint-command-value	local:cases/bpoz302/lint-command-value.xsh	[]	{
 local/bpoz302/lint-mkdir-default	local:cases/bpoz302/lint-mkdir-default.xsh	[]	{}	xsht-lint
 local/bpoz302/lint-only-all	local:cases/bpoz302/lint-only.xsh	[]	{}	xsht-lint
 local/bpoz302/lint-only-filter	local:cases/bpoz302/lint-only.xsh	["--only","lint.needless-annotation,lint.redundant-command-interpolation"]	{}	xsht-lint
+local/bpoz302/lint-dollar-in-expression-string	local:cases/bpoz302/lint-dollar-in-expression-string.xsh	["--only","lint.dollar-in-expression-string"]	{}	xsht-lint
+local/bpoz302/lint-redundant-newline-triple-string	local:cases/bpoz302/lint-redundant-newline-triple-string.xsh	["--only","lint.redundant-newline-triple-string"]	{}	xsht-lint
+local/bpoz302/lint-redundant-newline-triple-string-fix	local:cases/bpoz302/lint-redundant-newline-triple-string.xsh	["lint","--fix","--only","lint.redundant-newline-triple-string","{file}"]	{}	xsht-cli
 local/bpoz302/lint-callable	local:cases/bpoz302/lint-callable/entry.xsh	["lint","{file}"]	{}	xsht-cli
 local/bpoz302/lint-match-assert	local:cases/bpoz302/lint-match-assert.xsh	["lint","--fix","{file}"]	{}	xsht-cli
 local/bpoz302/lint-fix-discovery	local:cases/bpoz302-fix-discovery/main.xsh	["lint","--fix","."]	{}	xsht-cli

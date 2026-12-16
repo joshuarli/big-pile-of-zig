@@ -621,7 +621,20 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             if (!try writeExpr(arena, out, source, inner, width, indent)) return false;
             try out.writeByte(')');
         },
-        .string, .path, .bytes, .regex, .int, .uint, .float, .duration, .boolean, .null, .name, .fstring, .fpath, .variant => {
+        .string => |literal| {
+            const text = source.slice(expr.span);
+            const trimmed = std.mem.trimStart(u8, text, " \t\r\n");
+            if (trimmed.len != 0 and trimmed[0] == 'r' or std.mem.indexOf(u8, text, "\"\"\"") != null) {
+                try out.writeAll(text);
+                return true;
+            }
+            if (isOneQuotedString(text) and countEscapedDollarMarkers(text) == std.mem.count(u8, literal, "$")) {
+                try writeQuotedString(out, literal, text);
+                return true;
+            }
+            try writeQuotedString(out, literal, null);
+        },
+        .path, .bytes, .regex, .int, .uint, .float, .duration, .boolean, .null, .name, .fstring, .fpath, .variant => {
             const text = source.slice(expr.span);
             if (std.mem.indexOfScalar(u8, text, '\n') != null) return false;
             try out.writeAll(text);
@@ -777,6 +790,122 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
         else => return false,
     }
     return true;
+}
+
+fn isOneQuotedString(text: []const u8) bool {
+    const inner = if (text.len >= 2 and text[0] == '"' and text[text.len - 1] == '"') text[1 .. text.len - 1] else return false;
+    var escaped = false;
+    for (inner) |byte| {
+        if (byte == '\\') {
+            escaped = !escaped;
+        } else if (byte == '"' and !escaped) {
+            return false;
+        } else escaped = false;
+    }
+    return !escaped;
+}
+
+fn utf8LengthAt(text: []const u8, index: usize) usize {
+    if (index >= text.len) return 0;
+    return std.unicode.utf8ByteSequenceLength(text[index]) catch 1;
+}
+
+const DollarEscapes = struct {
+    raw: []const u8,
+    index: usize = 0,
+
+    fn next(self: *DollarEscapes) ?bool {
+        while (self.index < self.raw.len) {
+            const byte = self.raw[self.index];
+            if (byte == '$') {
+                self.index += 1;
+                return false;
+            }
+            if (byte == '\\' and self.index + 1 < self.raw.len) {
+                const escape = self.raw[self.index + 1 ..];
+                var dollar_code = false;
+                if (escape[0] == '$') {
+                    dollar_code = true;
+                } else if (escape[0] == 'x' and escape.len >= 3) {
+                    dollar_code = (std.fmt.parseInt(u32, escape[1..3], 16) catch 0) == '$';
+                } else if (std.mem.startsWith(u8, escape, "u{")) {
+                    if (std.mem.indexOfScalar(u8, escape, '}')) |close| {
+                        dollar_code = (std.fmt.parseInt(u32, escape[2..close], 16) catch 0) == '$';
+                    }
+                }
+                self.index += 1 + utf8LengthAt(self.raw, self.index + 1);
+                if (dollar_code) return true;
+                continue;
+            }
+            self.index += utf8LengthAt(self.raw, self.index);
+        }
+        return null;
+    }
+};
+
+fn countEscapedDollarMarkers(raw: []const u8) usize {
+    var escapes: DollarEscapes = .{ .raw = raw };
+    var count: usize = 0;
+    while (escapes.next() != null) count += 1;
+    return count;
+}
+
+fn isIdentifierStart(codepoint: u21) bool {
+    return codepoint == '_' or (codepoint >= 'a' and codepoint <= 'z') or (codepoint >= 'A' and codepoint <= 'Z');
+}
+
+fn isInvisibleFormat(codepoint: u21) bool {
+    return (codepoint >= 0x200b and codepoint <= 0x200f) or
+        (codepoint >= 0x202a and codepoint <= 0x202e) or
+        (codepoint >= 0x2060 and codepoint <= 0x2064) or
+        (codepoint >= 0x2066 and codepoint <= 0x2069) or
+        codepoint == 0xfeff;
+}
+
+fn isUnicodeWhitespace(codepoint: u21) bool {
+    return (codepoint >= 0x09 and codepoint <= 0x0d) or codepoint == 0x20 or codepoint == 0x85 or
+        codepoint == 0xa0 or codepoint == 0x1680 or (codepoint >= 0x2000 and codepoint <= 0x200a) or
+        codepoint == 0x2028 or codepoint == 0x2029 or codepoint == 0x202f or codepoint == 0x205f or codepoint == 0x3000;
+}
+
+fn shouldEscapeDollar(next: ?u21) bool {
+    const scalar = next orelse return false;
+    return scalar == '{';
+}
+
+fn writeQuotedString(out: *std.Io.Writer, value: []const u8, original: ?[]const u8) std.Io.Writer.Error!void {
+    try out.writeByte('"');
+    var escapes: DollarEscapes = .{ .raw = original orelse "" };
+    var index: usize = 0;
+    while (index < value.len) {
+        const length = utf8LengthAt(value, index);
+        const slice = value[index .. index + length];
+        const codepoint = std.unicode.utf8Decode(slice) catch 0xfffd;
+        const next: ?u21 = if (index + length < value.len) blk: {
+            const next_length = utf8LengthAt(value, index + length);
+            break :blk std.unicode.utf8Decode(value[index + length .. index + length + next_length]) catch 0xfffd;
+        } else null;
+        var written_escape = false;
+        if (codepoint == '$') {
+            const marked = if (original != null) escapes.next() orelse false else false;
+            written_escape = marked and next != null and isIdentifierStart(next.?);
+        }
+        switch (codepoint) {
+            '\\' => try out.writeAll("\\\\"),
+            '"' => try out.writeAll("\\\""),
+            '$' => if (written_escape or shouldEscapeDollar(next)) try out.writeAll("\\$") else try out.writeByte('$'),
+            '\n' => try out.writeAll("\\n"),
+            '\r' => try out.writeAll("\\r"),
+            '\t' => try out.writeAll("\\t"),
+            0 => try out.writeAll("\\0"),
+            else => if (codepoint == ' ' or !(codepoint < 0x20 or (codepoint >= 0x7f and codepoint <= 0x9f) or isUnicodeWhitespace(codepoint) or isInvisibleFormat(codepoint)))
+                try out.writeAll(slice)
+            else
+                try out.print("\\u{{{x}}}", .{codepoint}),
+        }
+        index += length;
+    }
+    try out.writeByte('"');
 }
 
 fn writeInlineArgs(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, args: []const *ast.Expr, named: []const ast.NamedArg, width: usize, indent: usize) std.Io.Writer.Error!bool {
