@@ -798,12 +798,12 @@ pub const Findings = struct {
                 },
                 .pipeline => |p| if (!self.prefer_conversion) {
                     try self.stageCallable(value, p);
-                    if (self.keyed.item_shorthand) try self.itemShorthand(p.body, p.binding, p.binding_span, true);
+                    if (self.keyed.item_shorthand) try self.itemShorthand(p.body, p.binding, p.binding_span, p.stage_span.start);
                 },
-                .count_pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.key.body, p.key.binding, p.key.binding_span, true),
-                .sort_pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) if (p.key) |key| try self.itemShorthand(key.body, key.binding, key.binding_span, true),
-                .key_pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.key.body, p.key.binding, p.key.binding_span, true),
-                .parallel_pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.callback.body, p.callback.binding, p.callback.binding_span, true),
+                .count_pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.key.body, p.key.binding, p.key.binding_span, p.stage.start),
+                .sort_pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) if (p.key) |key| try self.itemShorthand(key.body, key.binding, key.binding_span, p.stage.start),
+                .key_pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.key.body, p.key.binding, p.key.binding_span, p.stage.start),
+                .parallel_pipeline => |p| if (self.keyed.item_shorthand and !self.prefer_conversion) try self.itemShorthand(p.callback.body, p.callback.binding, p.callback.binding_span, p.stage.start),
                 .binary => |binary| if (!self.prefer_conversion) {
                     if (binary.op == .add) try self.blockString(value);
                     if (binary.op == .fallback) {
@@ -812,11 +812,11 @@ pub const Findings = struct {
                         const rhs = unparenLocal(binary.rhs);
                         if (rhs.kind == .block) {
                             if (rhs.kind.block.fallback_binding) |binding| {
-                                try self.itemShorthand(rhs.kind.block, binding.name, binding.span, false);
+                                try self.itemShorthand(rhs.kind.block, binding.name, binding.span, null);
                             } else if (rhs.kind.block.parameters.len == 1) {
                                 const param_span = rhs.kind.block.parameters[0];
                                 const raw_name = std.mem.trim(u8, self.source.slice(param_span), " \t|");
-                                try self.itemShorthand(rhs.kind.block, raw_name, param_span, false);
+                                try self.itemShorthand(rhs.kind.block, raw_name, param_span, null);
                             }
                         }
                     }
@@ -1272,8 +1272,24 @@ pub const Findings = struct {
         return .{ .start = start, .end = close };
     }
 
-    fn itemShorthand(self: *Findings, block: *const ast.Block, name: []const u8, param_span: Span, stage: bool) !void {
+    fn printedStageCallback(self: *Findings, stage_start: u32, block: Span, block_text: []const u8) ?[]const u8 {
+        const head = self.source.text[stage_start..block.start];
+        if (block_text.len == 0 or std.mem.indexOfScalar(u8, block_text, '\n') != null or
+            std.mem.indexOfAny(u8, head, "\n#") != null) return null;
+        const synthetic_text = std.fmt.allocPrint(self.arena, "let _ = [] |> {s}{s}\n", .{ head, block_text }) catch return null;
+        const synthetic = zxsh.Source.init(self.arena, "item-shorthand.xsh", synthetic_text) catch return null;
+        const formatted = (fmt.format(self.arena, synthetic, self.line_width) catch return null) orelse return null;
+        const prefix = std.fmt.allocPrint(self.arena, "let _ = [] |> {s}", .{head}) catch return null;
+        if (!std.mem.startsWith(u8, formatted, prefix)) return null;
+        var printed = formatted[prefix.len..];
+        if (printed.len == 0) return null;
+        if (printed[printed.len - 1] == '\n') printed = printed[0 .. printed.len - 1];
+        return printed;
+    }
+
+    fn itemShorthand(self: *Findings, block: *const ast.Block, name: []const u8, param_span: Span, stage_start: ?u32) !void {
         if (name.len == 0 or std.mem.eql(u8, name, "_")) return;
+        if (stage_start == null and astHasVariant(block)) return;
         const text = self.source.slice(block.span);
         if (wordCount(text, name) < 2) return;
         var uses: std.ArrayList(*const ast.Expr) = .empty;
@@ -1313,17 +1329,11 @@ pub const Findings = struct {
             const end = edit.span.end - block.span.start;
             try replacement_bytes.replaceRange(self.arena, start, end - start, edit.replacement);
         }
-        const replacement = replacement_bytes.items;
-        var help_replacement = replacement;
-        if (stage and block.stmts.len == 1 and block.stmts[0].kind == .expr) {
-            const expr_span = block.stmts[0].kind.expr.span;
-            var expr_bytes: std.ArrayList(u8) = .empty;
-            try expr_bytes.appendSlice(self.arena, self.source.slice(expr_span));
-            for (edits.items) |edit| {
-                if (edit.span.start < expr_span.start or edit.span.end > expr_span.end) continue;
-                try expr_bytes.replaceRange(self.arena, edit.span.start - expr_span.start, edit.span.end - edit.span.start, edit.replacement);
+        var replacement: []const u8 = replacement_bytes.items;
+        if (stage_start) |stage_at| {
+            if (self.printedStageCallback(stage_at, block.span, replacement)) |printed| {
+                if (!std.mem.eql(u8, printed, replacement)) replacement = printed;
             }
-            help_replacement = expr_bytes.items;
         }
         try self.diagnostics.append(self.arena, .{
             .severity = .warn,
@@ -1332,9 +1342,9 @@ pub const Findings = struct {
             .label = "this parameter can be the item `.`",
             .span = param_span,
             .fix_edit = .{ .span = block.span, .replacement = replacement },
-            .primary_marker = '-',
+            .primary_marker = '^',
         });
-        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "rewrite this callback with an implicit item -> {s}", .{help_replacement});
+        self.diagnostics.items[self.diagnostics.items.len - 1].help = try std.fmt.allocPrint(self.arena, "rewrite this callback with an implicit item -> {s}", .{replacement});
     }
 
     fn armPatternSpan(arm: ast.ScalarMatchArm) ?Span {
@@ -3074,6 +3084,34 @@ pub const Findings = struct {
         try self.add("lint.prefer-record-constructor", "schema record can use its named constructor", "construct the declared schema", value.span, edit);
     }
 };
+
+fn astHasVariant(value: anytype) bool {
+    const T = @TypeOf(value);
+    if (T == *ast.Expr or T == *const ast.Expr) {
+        if (value.kind == .variant or value.kind == .variant_payload) return true;
+    }
+    return switch (@typeInfo(T)) {
+        .pointer => |pointer| switch (pointer.size) {
+            .one => astHasVariant(value.*),
+            .slice => if (pointer.child == u8) false else blk: {
+                for (value) |child| if (astHasVariant(child)) break :blk true;
+                break :blk false;
+            },
+            else => false,
+        },
+        .optional => if (value) |child| astHasVariant(child) else false,
+        .@"struct" => |structure| blk: {
+            inline for (structure.field_names) |field| {
+                if (astHasVariant(@field(value, field))) break :blk true;
+            }
+            break :blk false;
+        },
+        .@"union" => |info| if (info.tag_type != null) switch (value) {
+            inline else => |child| astHasVariant(child),
+        } else false,
+        else => false,
+    };
+}
 
 fn astHasAssign(value: anytype, name: []const u8) bool {
     const T = @TypeOf(value);

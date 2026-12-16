@@ -5686,3 +5686,7 @@ local/z5core-bytes-dump-format	local:cases/z5core/bytes-dump-format.xsh	[]
 local/z5core-str-base64-decode	local:cases/z5core/str-base64-decode.xsh	[]
 local/z5core-str-base64-decode-errors	local:cases/z5core/str-base64-decode-errors.xsh	[]
 local/z5core-str-base32-decode	local:cases/z5core/str-base32-decode.xsh	[]
+local/bpoz302/lint-item-shorthand-width	local:cases/bpoz302/lint-item-shorthand-width/main.xsh	["lint","--only","lint.prefer-item-shorthand","{file}"]	{}	xsht-cli
+local/bpoz302/lint-item-shorthand-width-fix	local:cases/bpoz302/lint-item-shorthand-width/main.xsh	["lint","--fix","--only","lint.prefer-item-shorthand","{file}"]	{}	xsht-cli
+local/bpoz302/lint-item-shorthand-handler	local:cases/bpoz302/lint-item-shorthand-handler/main.xsh	["lint","--only","lint.prefer-item-shorthand","{file}"]	{}	xsht-cli
+local/bpoz302/lint-item-shorthand-handler-fix	local:cases/bpoz302/lint-item-shorthand-handler/main.xsh	["lint","--fix","--only","lint.prefer-item-shorthand","{file}"]	{}	xsht-cli

@@ -966,7 +966,9 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
         },
         .field => |field| {
             if (field.access != .direct) return false;
-            if (!try writeExpr(arena, out, source, field.target, width, indent)) return false;
+            if (!isImplicitItem(source, field.target)) {
+                if (!try writeExpr(arena, out, source, field.target, width, indent)) return false;
+            }
             try out.print(".{s}", .{field.name});
         },
         .index => |index| {
@@ -979,7 +981,9 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
         .method => |call| {
             if (containsComment(source.slice(expr.span))) return false;
             var flat: std.Io.Writer.Allocating = .init(arena);
-            if (!try writeExpr(arena, &flat.writer, source, call.receiver, width, indent)) return false;
+            if (!isImplicitItem(source, call.receiver)) {
+                if (!try writeExpr(arena, &flat.writer, source, call.receiver, width, indent)) return false;
+            }
             try flat.writer.print(".{s}(", .{call.name});
             if (!try writeInlineArgs(arena, &flat.writer, source, call.args, call.named, width, indent)) return false;
             try flat.writer.writeByte(')');
@@ -988,7 +992,16 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
                 try out.writeAll(flat.written());
                 return true;
             }
-            if (!try writeExpr(arena, out, source, call.receiver, width, indent)) return false;
+            if (call.receiver.kind == .method) {
+                var chain: std.Io.Writer.Allocating = .init(arena);
+                if (try writeCallChain(arena, &chain.writer, source, expr, width, indent)) {
+                    try out.writeAll(chain.written());
+                    return true;
+                }
+            }
+            if (!isImplicitItem(source, call.receiver)) {
+                if (!try writeExpr(arena, out, source, call.receiver, width, indent)) return false;
+            }
             try out.print(".{s}(\n", .{call.name});
             const arg_indent = indent + 2;
             for (call.args) |arg| {
@@ -1310,18 +1323,55 @@ fn writeArguments(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.So
 }
 
 fn writeCallChain(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, expr: *const ast.Expr, width: usize, indent: usize) std.Io.Writer.Error!bool {
+    if (expr.kind != .method) return false;
     const call = expr.kind.method;
-    if (call.named.len != 0 or containsComment(source.slice(expr.span))) return false;
+    if (call.conversion or containsComment(source.slice(expr.span))) return false;
     const continuation = call.receiver.kind == .method;
     if (continuation) {
         if (!try writeCallChain(arena, out, source, call.receiver, width, indent)) return false;
         try out.writeByte('\n');
         try out.splatByteAll(' ', indent + 2);
-    } else {
+        return writeChainSegment(arena, out, source, call, width, indent + 2);
+    }
+    if (!isImplicitItem(source, call.receiver)) {
         if (!try writeExpr(arena, out, source, call.receiver, width, indent)) return false;
     }
-    try out.print(".{s}(", .{call.name});
-    return writeArguments(arena, out, source, call.args, width, indent, !continuation and call.args.len != 0, false);
+    return writeChainSegment(arena, out, source, call, width, indent);
+}
+
+fn writeChainSegment(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, call: anytype, width: usize, indent: usize) std.Io.Writer.Error!bool {
+    var rendered: std.Io.Writer.Allocating = .init(arena);
+    try rendered.writer.writeByte('(');
+    if (!try writeInlineArgs(arena, &rendered.writer, source, call.args, call.named, width, indent)) return false;
+    try rendered.writer.writeByte(')');
+    if (indent + 1 + call.name.len + rendered.written().len <= width and std.mem.indexOfScalar(u8, rendered.written(), '\n') == null) {
+        try out.print(".{s}", .{call.name});
+        try out.writeAll(rendered.written());
+        return true;
+    }
+    try out.print(".{s}(\n", .{call.name});
+    const arg_indent = indent + 2;
+    for (call.args) |arg| {
+        try out.splatByteAll(' ', arg_indent);
+        if (!try writeExpr(arena, out, source, arg, width, arg_indent)) return false;
+        try out.writeAll(",\n");
+    }
+    for (call.named) |arg| {
+        try out.splatByteAll(' ', arg_indent);
+        try out.print("{s}:", .{arg.name});
+        if (arg.value.shorthand_span == null) {
+            try out.writeByte(' ');
+            if (!try writeExpr(arena, out, source, arg.value, width, arg_indent)) return false;
+        }
+        try out.writeAll(",\n");
+    }
+    try out.splatByteAll(' ', indent);
+    try out.writeByte(')');
+    return true;
+}
+
+fn isImplicitItem(source: zxsh.Source, expr: *const ast.Expr) bool {
+    return expr.kind == .name and expr.span.end - expr.span.start == 1 and source.text[expr.span.start] == '.';
 }
 
 fn writeItems(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, items: []const *ast.Expr, width: usize, indent: usize) std.Io.Writer.Error!bool {
