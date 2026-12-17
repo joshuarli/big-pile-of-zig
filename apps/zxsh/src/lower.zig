@@ -5135,7 +5135,7 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .set_from) {
-                    const source = try self.expr(m.args[0]);
+                    const source = try self.expr(if (m.args.len != 0) m.args[0] else m.receiver);
                     const dst = try self.temp(self.typeOf(e));
                     try self.emit(.{ .op = .set_from_list, .a = dst, .b = source });
                     return dst;

@@ -5844,3 +5844,6 @@ local/bpoz255/fmt-exit	local:cases/bpoz255/fmt-exit.xsh	["fmt", "{file}"]	{}	xsh
 local/bpoz289/inferred-proc-unit-result	local:cases/bpoz289/inferred-proc-unit-result.xsh	[]	{}	xsht-check
 local/bpoz287/field-postfix	local:cases/bpoz287-field-postfix.xsh	[]
 local/bpoz287/check-field-postfix	local:cases/bpoz287-field-postfix.xsh	[]	{}	xsht-check
+local/bpoz288/list-to-set	local:cases/bpoz288-list-to-set.xsh	[]
+local/bpoz288/check-list-to-set	local:cases/bpoz288-list-to-set.xsh	[]	{}	xsht-check
+local/bpoz288/check-list-to-set-invalid	local:cases/bpoz288-list-to-set-invalid.xsh	[]	{}	xsht-check

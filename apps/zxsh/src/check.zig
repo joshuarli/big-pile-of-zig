@@ -8556,7 +8556,7 @@ const Checker = struct {
         } else false;
         const result_context = switch (initializer.kind) {
             .method => |method| std.mem.eql(u8, method.name, "context") or std.mem.eql(u8, method.name, "get") or
-                (method.args.len == 0 and method.named.len == 0 and ast.SchemaPolicy.fromMethod(method.name) != null),
+                (method.args.len == 0 and method.named.len == 0 and (ast.SchemaPolicy.fromMethod(method.name) != null or std.mem.eql(u8, method.name, "to_set"))),
             else => false,
         };
         const arithmetic_context = l.ty != null and initializer.kind == .binary and isArithmeticOperator(initializer.kind.binary.op);
@@ -17451,13 +17451,38 @@ const Checker = struct {
                 self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "write")) .path_write else .path_write_atomic;
                 return .unit;
             }
+            if (self.isList(receiver) and std.mem.eql(u8, m.name, "to_set") and !propagated) {
+                var positional: usize = 0;
+                var named: usize = 0;
+                while (positional < m.args.len or named < m.named.len) {
+                    const by_position = named == m.named.len or (positional < m.args.len and m.args[positional].span.start < m.named[named].span.start);
+                    const arg = if (by_position) m.args[positional] else m.named[named].value;
+                    const span = if (by_position) arg.span else m.named[named].span;
+                    _ = try self.checkExpr(arg);
+                    const message = if (by_position) "too many positional arguments" else try self.diags.fmt("unknown named parameter `{s}`", .{m.named[named].name});
+                    try self.err("check.arity", message, span, message);
+                    if (by_position) positional += 1 else named += 1;
+                }
+                return .poison;
+            }
             for (m.args) |arg| _ = try self.checkExpr(arg);
             for (m.named) |arg| _ = try self.checkExpr(arg.value);
             try self.unsupported(e.span, if ((self.isList(receiver) and std.mem.eql(u8, m.name, "get")) or (receiver == .path and (std.mem.eql(u8, m.name, "write") or std.mem.eql(u8, m.name, "write_atomic")))) "named arguments to this method" else "this method");
             return .poison;
         }
         try self.redundantParens(m.receiver, .postfix);
-        const receiver_type = try self.checkOperandExpected(m.receiver, if (freshMapSet(e)) expected else null);
+        const receiver_expr = unparen(m.receiver);
+        const expected_list_receiver = if (!propagated and std.mem.eql(u8, m.name, "to_set") and receiver_expr.kind == .list and receiver_expr.kind.list.len == 0) blk: {
+            const want = expected orelse break :blk null;
+            if (self.facts.table.desc(want) != .set) break :blk null;
+            break :blk try self.facts.table.list(self.arena, self.facts.table.desc(want).set);
+        } else null;
+        const receiver_type = if (expected_list_receiver) |list_ty| blk: {
+            const saved_list_expected = self.list_expected;
+            defer self.list_expected = saved_list_expected;
+            self.list_expected = list_ty;
+            break :blk try self.checkOperandExpected(m.receiver, if (freshMapSet(e)) expected else null);
+        } else try self.checkOperandExpected(m.receiver, if (freshMapSet(e)) expected else null);
         var receiver = self.facts.table.view().methodReceiver(receiver_type);
         if (try self.byteLengthMigration(m, receiver)) |ret| return ret;
         if (!propagated and m.args.len == 0 and std.mem.eql(u8, m.name, "byte_len")) {
@@ -18044,6 +18069,31 @@ const Checker = struct {
                 try self.checkConvertedArgument(m.args[0], receiver, .expression);
                 self.facts.builtins[e.id] = .list_extend;
                 return receiver;
+            }
+            if (std.mem.eql(u8, m.name, "to_set") and !propagated) {
+                if (m.args.len != 0) {
+                    for (m.args) |arg| _ = try self.checkExpr(arg);
+                    try self.err("check.arity", "too many positional arguments", m.args[0].span, "too many positional arguments");
+                    return .poison;
+                }
+                const item = self.itemOf(receiver);
+                if (!item.isSetItem()) {
+                    try self.rejectSetElement(item, e.span);
+                    return .poison;
+                }
+                if (expected) |want| {
+                    if (self.facts.table.desc(want) == .set) {
+                        const want_item = self.facts.table.desc(want).set;
+                        if (self.facts.table.isOpen(want_item)) {
+                            try self.unifyTypes(want_item, item, e.span);
+                        } else if (want_item != item) {
+                            try self.mismatch(e.span, want_item, item);
+                            return .poison;
+                        }
+                    }
+                }
+                self.facts.builtins[e.id] = .set_from;
+                return self.facts.table.set(self.arena, item);
             }
             // The reference requests producer proof for direct indexed and
             // collected receivers, but not for every binding derived from one.
