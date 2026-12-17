@@ -18725,7 +18725,8 @@ const Machine = struct {
                             const function = self.p.functions[frame.func];
                             const expired = if (self.host.scripts) |scripts| if (scripts.clock) |clock| clock.expired.load(.acquire) else false else false;
                             const recovered = if (frame.recovery) |recovery| failure.recoverable != null and self.catchesImplicitFailure(frame, recovery, failure.failure) else false;
-                            if (!expired and !inside_action and !recovered and function.worker_slots == null and function.kind == .proc and (frame.completes_as_result or self.p.types[@intFromEnum(function.ret)] == .result)) {
+                            const ret = self.p.types[@intFromEnum(function.ret)];
+                            if (!expired and !inside_action and !recovered and function.worker_slots == null and function.kind == .proc and (frame.completes_as_result or ret == .result or ret == .typed_result)) {
                                 try self.beginUnwind(.{ .convert = .{ .failure = failure } }, frame.cleanup_base);
                             } else try self.beginFailure(failure);
                         }
@@ -20638,7 +20639,8 @@ const Machine = struct {
                     if (result == .result_fail) {
                         const prior = result.result_fail;
                         const worker_transfer = f.worker_slots != null and inst.d == ir.none;
-                        const returns_result = worker_transfer or (inst.d == ir.none and
+                        const retry_cleanup = inst.d == ir.retry_propagation and inst.op != .result_value and self.activeAction() != null;
+                        const returns_result = worker_transfer or ((inst.d == ir.none or retry_cleanup) and
                             self.returnsResult(frame.*));
                         const returns_text = returns_result and prior.typed_string and self.p.types[@intFromEnum(f.ret)] == .typed_result;
                         const call: ?ResultCall = if (returns_result and !returns_text and !worker_transfer and (f.kind == .proc or f.kind == .pure)) .{ .func = frame.func, .span = frame.call_span } else null;

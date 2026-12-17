@@ -15490,6 +15490,39 @@ test "a typed Result proc returns a successful body's deferred cleanup failure" 
     try testing.expectEqualStrings("bad: cleanup\n", ran.stdout);
 }
 
+test "top-level typed defers propagate cleanup failures" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error E = Bad(message: Str)
+        \\proc cleanup() -> Result[Unit, E] { Err(E.Bad(message: "cleanup-fail")) }
+        \\defer cleanup()?
+        \\print "body"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expectEqualStrings("body\n", ran.stdout);
+    try testing.expect(std.mem.startsWith(u8, ran.stderr, "err[runtime.error]: cleanup-fail\n"));
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "err: E.Bad: cleanup-fail\n") != null);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "at t.xsh:3:1-4:1\n") != null);
+    var primary_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer primary_state.deinit();
+    const primary = try runCounted(primary_state.allocator(),
+        \\error E = Bad(message: Str)
+        \\proc cleanup() -> Result[Unit, E] { Err(E.Bad(message: "cleanup-fail")) }
+        \\proc bad() -> Result[Unit, E] { Err(E.Bad(message: "primary")) }
+        \\defer cleanup()?
+        \\let x = bad()?
+        \\print "body"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), primary.status);
+    try testing.expectEqualStrings("", primary.stdout);
+    try testing.expect(std.mem.startsWith(u8, primary.stderr, "cleanup error [E.Bad] at t.xsh:4:1: cleanup-fail\n"));
+    try testing.expect(std.mem.indexOf(u8, primary.stderr, "err: E.Bad: primary\n") != null);
+    try testing.expect(std.mem.indexOf(u8, primary.stderr, "at t.xsh:5:9-5:15\n") != null);
+}
+
 test "retry attempt cleanup errors report the enclosing call span" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -15519,6 +15552,29 @@ test "retry attempt cleanup errors report the enclosing call span" {
     try testing.expectEqual(@as(u8, 0), ran.status);
     try testing.expectEqualStrings("done\n", ran.stdout);
     try testing.expectEqualStrings("cleanup error [E.Fatal] at t.xsh:18:14: first-cleanup\n", ran.stderr);
+}
+
+test "retry body cleanup failure preserves the deferred propagation span" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error E = Fatal(message: Str)
+        \\proc cleanup() -> Result[Unit, E] { Err(E.Fatal(message: "cleanup")) }
+        \\proc work() [time] -> Result[Str, E] {
+        \\  retry [] on (E.Fatal) {
+        \\    defer cleanup()?
+        \\    "ok"
+        \\  }
+        \\}
+        \\let value = work()?
+        \\print $value
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expectEqualStrings("", ran.stdout);
+    try testing.expect(std.mem.startsWith(u8, ran.stderr, "err: E.Fatal: cleanup\n"));
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "at t.xsh:5:11-5:20\n") != null);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "  1. proc work at t.xsh:9:13-9:19\n") != null);
 }
 
 test "an implicit main returning a typed Result reports its failure" {

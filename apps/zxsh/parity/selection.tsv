@@ -5954,3 +5954,9 @@ local/bpoz329/retry-defer-cleanup	local:cases/bpoz329/retry-defer-cleanup.xsh	[]
 local/bpoz329/check-retry-defer-cleanup	local:cases/bpoz329/retry-defer-cleanup.xsh	[]	{}	xsht-check
 local/bpoz329/main-typed-result	local:cases/bpoz329/main-typed-result.xsh	[]
 local/bpoz329/check-main-typed-result	local:cases/bpoz329/main-typed-result.xsh	[]	{}	xsht-check
+local/bpoz330/top-defer-result	local:cases/bpoz330/top-defer-result.xsh	[]
+local/bpoz330/check-top-defer-result	local:cases/bpoz330/top-defer-result.xsh	[]	{}	xsht-check
+local/bpoz330/top-defer-primary	local:cases/bpoz330/top-defer-primary.xsh	[]
+local/bpoz330/check-top-defer-primary	local:cases/bpoz330/top-defer-primary.xsh	[]	{}	xsht-check
+local/bpoz329/retry-defer-origin	local:cases/bpoz329/retry-defer-origin.xsh	[]
+local/bpoz329/check-retry-defer-origin	local:cases/bpoz329/retry-defer-origin.xsh	[]	{}	xsht-check

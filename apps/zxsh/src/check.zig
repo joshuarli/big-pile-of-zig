@@ -21321,8 +21321,9 @@ const Checker = struct {
                     return result.item;
                 }
                 const stream_failure = in_stream and nominal;
-                const entry_failure = !self.ctx.in_defer and !self.ctx.in_default and
-                    ((nominal and self.ctx.kind == .entry) or (text and !self.ctx.in_recovery and (self.ctx.kind == .entry or self.ctx.in_test)));
+                const entry_failure = !self.ctx.in_default and
+                    ((nominal and self.ctx.kind == .entry) or
+                        (text and !self.ctx.in_recovery and (self.ctx.kind == .entry or (self.ctx.in_test and !self.ctx.in_defer))));
                 const outward_failure = nominal and !in_stream and !self.ctx.in_recovery and !self.ctx.in_defer and !self.ctx.in_default;
                 const plain_text = text and !in_stream and !self.ctx.in_recovery and !self.ctx.in_defer and !self.ctx.in_default;
                 const plain_proc_failure = (outward_failure or plain_text) and self.ctx.kind == .proc and context != .result and context != .typed_result and
