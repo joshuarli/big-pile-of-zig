@@ -21464,7 +21464,14 @@ const Checker = struct {
             try self.unsupported(e.span, "Result propagation in a try block");
             return .poison;
         }
-        if (operand.kind == .@"try" or operand.kind == .recovery) return self.checkPropagationType(try self.groupedPropagationOperand(inner), e.span);
+        if (operand.kind == .@"try" or operand.kind == .recovery) {
+            const ty = try self.groupedPropagationOperand(inner);
+            if (self.guarded_optional_receiver == e.id) {
+                const view = self.facts.table.view();
+                if (view.isOptional(ty)) return view.present(ty);
+            }
+            return self.checkPropagationType(ty, e.span);
+        }
         if (inner.kind == .paren and operand.kind == .binary) {
             if (operand.kind.binary.op != .fallback) {
                 const result = try self.checkOperand(operand);
