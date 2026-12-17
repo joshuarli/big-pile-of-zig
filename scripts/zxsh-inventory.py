@@ -8,7 +8,8 @@ writes, sorted and tab-separated:
   core.tsv      core commands: name, path, alias target or "-"
   snippets.tsv  documentation snippets: path, kind, expected diagnostic codes
   PLATFORM/REVISION/tests.tsv and reference.json
-                native test ids, recorded outcomes and reference identity
+                native test ids, recorded outcomes and reference identity,
+                including the helper hash and build provenance when supplied
   api.jsonl     canonical API metadata, one item per line by id: every
                 module, module function, receiver method, standard record
                 and language item from `xsht api --details full`
@@ -35,14 +36,17 @@ writes, sorted and tab-separated:
 api.jsonl, api.tsv and xsht.tsv need an xsht built at the target: pass it
 with --xsht. The target-scoped native inventory also needs the events of
 the whole suite (`xsht test --events-jsonl EVENTS`), passed with
---linux-events or --macos-events on the corresponding native host. delta.tsv
+--linux-events or --macos-events on the corresponding native host. Linux
+native receipts also require --reference-provenance, a JSON object naming
+the target revision and recording the build and toolchain environment. delta.tsv
 needs the output of `XSH_ORACLE_REVISION=TARGET scripts/xsh-oracle.sh check`
 passed with --replay.
 
-usage: zxsh-inventory.py [--xsht XSHT [--linux-events EVENTS.jsonl | --macos-events EVENTS.jsonl]] [--replay LOG]
+usage: zxsh-inventory.py [--xsht XSHT [--linux-events EVENTS.jsonl | --macos-events EVENTS.jsonl]
+                          [--reference-provenance JSON]] [--replay LOG]
 example: python3 -I scripts/zxsh-inventory.py \\
              --xsht .work/tmp/xsh-oracle/rev-REV/target/x86_64-unknown-linux-musl/verification/xsht \\
-             --linux-events EVENTS.jsonl --replay ORACLE.log
+             --linux-events EVENTS.jsonl --reference-provenance PROVENANCE.json --replay ORACLE.log
 
 Exit status: 0 on success, 1 when XSH output could not be read, 2 for usage.
 """
@@ -158,7 +162,7 @@ def names_inventory(target: str, summary: dict) -> None:
     print(f'zxsh-inventory: xsh_names.txt: {len(identifiers)} names')
 
 
-def native_inventory(xsht: Path, worktree: Path, events: Path, scope: NativeScope) -> Path:
+def native_inventory(xsht: Path, worktree: Path, events: Path, scope: NativeScope, provenance: dict | None = None) -> Path:
     listed = subprocess.run([str(xsht), 'test', '--list-json'], cwd=worktree, capture_output=True, text=True, check=True)
     ids = set(json.loads(listed.stdout))
     outcomes: dict[str, str] = {}
@@ -194,6 +198,11 @@ def native_inventory(xsht: Path, worktree: Path, events: Path, scope: NativeScop
         'selected': finished['selected'],
         'counts': finished['counts'],
     }
+    helper = xsht.with_name('xsh-test-helper')
+    if helper.is_file():
+        record['xsh_test_helper_sha256'] = sha256(helper)
+    if provenance is not None:
+        record['provenance'] = provenance
     tests = scope.path('inventory', 'tests.tsv')
     tests.parent.mkdir(parents=True, exist_ok=True)
     tests.write_text('id\toutcome\n' + ''.join(f'{i}\t{outcomes[i]}\n' for i in sorted(ids)), encoding='utf-8')
@@ -400,12 +409,26 @@ def main() -> int:
     events.add_argument('--macos-events', type=Path, help='events of a complete native Darwin run at the target')
     events.add_argument('--linux-events', type=Path, help='events of a complete native Linux musl run at the target')
     parser.add_argument('--replay', type=Path, help='xsh-oracle.sh check output at the target')
+    parser.add_argument('--reference-provenance', type=Path,
+                        help='JSON provenance of the native reference build; required with --linux-events')
     options = parser.parse_args()
     native_events = options.linux_events or options.macos_events
     if native_events is not None and options.xsht is None:
         parser.error('native events need --xsht')
+    if options.linux_events is not None and options.reference_provenance is None:
+        parser.error('--linux-events needs --reference-provenance')
     target = json.loads((COMPAT / 'pins.json').read_text(encoding='utf-8'))['target']
     try:
+        provenance = None
+        if options.reference_provenance is not None:
+            provenance = json.loads(options.reference_provenance.read_text(encoding='utf-8'))
+            if not isinstance(provenance, dict):
+                raise ValueError(f'{options.reference_provenance} must contain a JSON object')
+            for field in ('revision', 'build', 'toolchain', 'environment'):
+                if not provenance.get(field):
+                    raise ValueError(f'{options.reference_provenance} provenance is missing {field}')
+            if provenance['revision'] != target:
+                raise ValueError(f'{options.reference_provenance} names {provenance["revision"]}, not target {target}')
         scope = None
         ids_path = None
         if options.xsht is not None:
@@ -415,7 +438,7 @@ def main() -> int:
                 if scope.historical:
                     raise ValueError('the historical Darwin inventory is read-only')
                 worktree = reference_worktree(xsht, scope)
-                ids_path = native_inventory(xsht, worktree, native_events, scope)
+                ids_path = native_inventory(xsht, worktree, native_events, scope, provenance)
             else:
                 worktree = Path(subprocess.check_output(
                     ['git', '-C', str(xsht.parent), 'rev-parse', '--show-toplevel'], text=True).strip())

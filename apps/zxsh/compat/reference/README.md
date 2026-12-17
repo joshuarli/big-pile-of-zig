@@ -1,7 +1,30 @@
-# Rust XSH on macOS
+# Rust XSH reference runs
 
-The reference runs use XSH's `verification` profile on macOS arm64
-(10 cores).
+The macOS runs use XSH's `verification` profile on macOS arm64 (10 cores).
+The Linux x86-64 musl runs use the same profile in the pinned
+`Dockerfile.test` image.
+
+## Linux x86-64 musl
+
+The native qualification target is recorded under
+`../inventory/linux-x86-64-musl/<revision>/reference.json` and `tests.tsv`.
+Its `reference.json` embeds the build and run provenance: source revision,
+`Cargo.lock` and `Dockerfile.test` SHA-256, container image name and digest,
+Rust and LLVM versions, C compiler, linker and environment, plus the
+`xsh`, `xsht` and `xsh-test-helper` hashes. Build inside the container with
+
+```sh
+cargo build --locked --profile verification --target x86_64-unknown-linux-musl \
+  -p xsh -p xsht --bin xsh --bin xsht --bin xsh-test-helper
+```
+
+from a clean worktree at the pin, then run
+`TMPDIR=/tmp ./target/x86_64-unknown-linux-musl/verification/xsht test --events-jsonl EVENTS`
+from the repository root. The `065c8f98` record was requalified on 2026-12-17
+from a fresh build at the pin because the earlier recorded Linux hashes could
+not be reproduced by rebuilding the exact revision in the pinned image;
+reference hash checks still reject any binary that differs from the recorded
+`xsh`, `xsht` or helper digest.
 
 ## Runs
 
@@ -66,6 +89,7 @@ outside the XSH checkout, `/bin/sh`, Python 3.15 and Homebrew OpenSSL 3.
 The historical `macos-arm64.json` and `../inventory/tests.tsv` are retained
 at their recorded pin. For a new pin, run
 `scripts/zxsh-inventory.py --xsht XSHT --macos-events EVENTS` on native
-Darwin arm64. On native Linux x86-64 use the owned static musl reference
-and `--linux-events EVENTS`. Each writes separate outcomes and a reference
-receipt under `../inventory/PLATFORM/REVISION/`.
+Darwin arm64. On native Linux x86-64 use the owned static musl reference,
+`--linux-events EVENTS`, and `--reference-provenance PROVENANCE.json`; the
+Linux receipt requires provenance. Each writes separate outcomes and a
+reference receipt under `../inventory/PLATFORM/REVISION/`.
