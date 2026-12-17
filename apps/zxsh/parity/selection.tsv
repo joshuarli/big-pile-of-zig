@@ -5920,3 +5920,5 @@ local/bpoz313/map-list-callback	local:cases/bpoz313/map-list-callback.xsh	[]
 local/bpoz313/check-map-list-callback	local:cases/bpoz313/map-list-callback.xsh	[]	{}	xsht-check
 local/bpoz314/error-constructor-mixed-args	local:cases/bpoz314/error-constructor-mixed-args.xsh	[]
 local/bpoz314/check-error-constructor-mixed-args	local:cases/bpoz314/error-constructor-mixed-args.xsh	[]	{}	xsht-check
+local/bpoz316/narrowed-optional-fallback	local:cases/bpoz316/narrowed-optional-fallback.xsh	[]
+local/bpoz316/check-narrowed-optional-fallback	local:cases/bpoz316/narrowed-optional-fallback.xsh	[]	{}	xsht-check

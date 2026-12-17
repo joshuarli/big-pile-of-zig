@@ -23229,7 +23229,7 @@ const Checker = struct {
             (try self.reportResultOperand(lhs, rhs, lhs_span) or try self.reportResultOperand(rhs, lhs, rhs_span))) return .bool;
         const fallback_payload = view.fallbackPayload(lhs);
         if (b.op == .fallback) rhs = try self.pathLiteralAs(b.rhs, rhs, if (proven_fallback) lhs else fallback_payload orelse .poison);
-        const typed_fallback = b.op == .fallback and (fallback_payload == rhs or (fallback_payload == .uint and rhs == .int));
+        const typed_fallback = b.op == .fallback and (proven_fallback or fallback_payload == rhs or (fallback_payload == .uint and rhs == .int));
         const typed_map_membership = b.op.isMembership() and view.desc(rhs) == .map and !view.containsTypedError(lhs);
         const optional_typed_result_null_test = b.op.isEquality() and
             ((lhs == .null and view.isOptional(rhs)) or
@@ -24632,7 +24632,7 @@ const Checker = struct {
                 const argument_expr = unparen(call.args[0]);
                 const branch = if (self.ctx.result_branch) |site| if (site.expression == e.id) site.span else null else null;
                 if (branch != null or argument_expr.kind == .method or argument_expr.kind == .call or argument_expr.kind == .field or
-                    argument_expr.kind == .string or argument_expr.kind == .int or argument_expr.kind == .name)
+                    argument_expr.kind == .binary or argument_expr.kind == .string or argument_expr.kind == .int or argument_expr.kind == .name)
                 {
                     const failure = try self.checkExpr(call.args[0]);
                     if (failure == .poison) return .poison;
