@@ -5918,3 +5918,5 @@ local/bpoz311/pipeline-stage-postfix	local:cases/bpoz311/pipeline-stage-postfix.
 local/bpoz311/check-pipeline-stage-postfix	local:cases/bpoz311/pipeline-stage-postfix.xsh	[]	{}	xsht-check
 local/bpoz313/map-list-callback	local:cases/bpoz313/map-list-callback.xsh	[]
 local/bpoz313/check-map-list-callback	local:cases/bpoz313/map-list-callback.xsh	[]	{}	xsht-check
+local/bpoz314/error-constructor-mixed-args	local:cases/bpoz314/error-constructor-mixed-args.xsh	[]
+local/bpoz314/check-error-constructor-mixed-args	local:cases/bpoz314/error-constructor-mixed-args.xsh	[]	{}	xsht-check

@@ -13199,10 +13199,6 @@ const Checker = struct {
                     try self.unsupported(e.span, "this target-typed error variant");
                     return .poison;
                 }
-                if (!implicit_message and payload.args.len != 0 and payload.named.len != 0) {
-                    try self.unsupported(e.span, "this target-typed error variant");
-                    return .poison;
-                }
                 const provided = payload.args.len + payload.named.len;
                 if (!implicit_message and provided < variant.fields.len) {
                     try self.err("check.error-constructor", "missing error payload field", e.span, "missing error payload field");
@@ -13214,20 +13210,16 @@ const Checker = struct {
                 }
                 if (variant.implicit_message) {
                     if (payload.args.len == 1) try self.checkArgAs(payload.args[0], .str);
-                } else if (payload.named.len == 0) {
-                    for (payload.args, variant.fields) |arg, field| try self.checkUintArgAs(arg, field.ty);
                 } else {
-                    const plan = try self.arena.alloc(ArgSource, variant.fields.len);
-                    for (variant.fields, plan) |field, *source| {
-                        const argument = for (payload.named, 0..) |arg, i| {
-                            if (std.mem.eql(u8, field.name, arg.name)) break i;
-                        } else {
-                            try self.unsupported(e.span, "this target-typed error variant");
-                            return .poison;
-                        };
-                        if (field.ty == .uint) try self.checkUintArgAs(payload.named[argument].value, field.ty) else try self.checkArgAsAt(payload.named[argument].value, field.ty, payload.named[argument].span);
-                        source.* = .{ .named = @intCast(argument) };
-                    }
+                    const plan = (try self.errorFieldPlan(payload.args, payload.named, variant)) orelse {
+                        try self.unsupported(e.span, "this target-typed error variant");
+                        return .poison;
+                    };
+                    for (variant.fields, plan) |field, source| switch (source) {
+                        .positional => |i| try self.checkUintArgAs(payload.args[i], field.ty),
+                        .named => |i| if (field.ty == .uint) try self.checkUintArgAs(payload.named[i].value, field.ty) else try self.checkArgAsAt(payload.named[i].value, field.ty, payload.named[i].span),
+                        else => unreachable,
+                    };
                     try self.facts.call_plans.put(self.arena, e.id, plan);
                 }
                 self.facts.builtins[e.id] = .typed_error;
@@ -16543,6 +16535,27 @@ const Checker = struct {
         try self.err("compact.indexed-build", "indexed IR could not encode full_ir_verification", .{ .start = 0, .end = 1 }, "indexed IR could not encode full_ir_verification");
     }
 
+    fn errorFieldPlan(self: *Checker, args: []const *ast.Expr, named: []const ast.NamedArg, variant: types.ErrorVariant) error{OutOfMemory}!?[]const ArgSource {
+        const fields = variant.fields;
+        if (args.len > fields.len or args.len + named.len != fields.len) return null;
+        const plan = try self.arena.alloc(ArgSource, fields.len);
+        const filled = try self.arena.alloc(bool, fields.len);
+        @memset(filled, false);
+        for (0..args.len) |i| {
+            plan[i] = .{ .positional = @intCast(i) };
+            filled[i] = true;
+        }
+        for (named, 0..) |argument, i| {
+            const field_index = for (fields, 0..) |field, index| {
+                if (std.mem.eql(u8, field.name, argument.name)) break index;
+            } else return null;
+            if (filled[field_index]) return null;
+            filled[field_index] = true;
+            plan[field_index] = .{ .named = @intCast(i) };
+        }
+        return plan;
+    }
+
     fn typedErrorConstructor(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, ty: Type) error{OutOfMemory}!Type {
         const family = self.facts.table.desc(ty).error_family;
         const variant_index = errorVariantIndex(family, m.name) orelse {
@@ -16562,26 +16575,20 @@ const Checker = struct {
             self.facts.error_variants[e.id] = @intCast(variant_index);
             return ty;
         }
-        if (propagated or (m.args.len != 0 and m.named.len != 0) or m.args.len + m.named.len != variant.fields.len) {
+        if (propagated) {
             try self.unsupported(e.span, "this error constructor");
             return .poison;
         }
-        if (m.named.len == 0) {
-            for (m.args, variant.fields) |arg, field| try self.checkUintArgAs(arg, field.ty);
-        } else {
-            const plan = try self.arena.alloc(ArgSource, variant.fields.len);
-            for (variant.fields, plan) |field, *source| {
-                const argument = for (m.named, 0..) |arg, i| {
-                    if (std.mem.eql(u8, field.name, arg.name)) break i;
-                } else {
-                    try self.unsupported(e.span, "this error constructor");
-                    return .poison;
-                };
-                try self.checkUintArgAs(m.named[argument].value, field.ty);
-                source.* = .{ .named = @intCast(argument) };
-            }
-            try self.facts.call_plans.put(self.arena, e.id, plan);
-        }
+        const plan = (try self.errorFieldPlan(m.args, m.named, variant)) orelse {
+            try self.unsupported(e.span, "this error constructor");
+            return .poison;
+        };
+        for (variant.fields, plan) |field, source| switch (source) {
+            .positional => |i| try self.checkUintArgAs(m.args[i], field.ty),
+            .named => |i| try self.checkUintArgAs(m.named[i].value, field.ty),
+            else => unreachable,
+        };
+        try self.facts.call_plans.put(self.arena, e.id, plan);
         self.facts.builtins[e.id] = .typed_error;
         self.facts.error_variants[e.id] = @intCast(variant_index);
         return ty;
