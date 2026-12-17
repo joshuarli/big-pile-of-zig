@@ -5893,3 +5893,5 @@ local/bpoz299/fs-filesystem-stats	local:cases/bpoz299/fs-filesystem-stats.xsh	[]
 local/bpoz299/check-fs-filesystem-stats	local:cases/bpoz299/fs-filesystem-stats.xsh	[]	{}	xsht-check
 local/bpoz300/error-failure-require	local:cases/bpoz300/error-failure-require.xsh	[]
 local/bpoz300/check-error-failure-require	local:cases/bpoz300/error-failure-require.xsh	[]	{}	xsht-check
+local/bpoz301/open-files-stream-if-let	local:cases/bpoz301/open-files-stream-if-let.xsh	[]
+local/bpoz301/check-open-files-stream-if-let	local:cases/bpoz301/open-files-stream-if-let.xsh	[]	{}	xsht-check

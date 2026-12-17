@@ -23954,7 +23954,7 @@ const Checker = struct {
     fn hostStreamCall(self: *Checker, expression: *const ast.Expr) ?host.Call {
         const call = self.facts.host_calls.get(expression.id) orelse return null;
         return switch (call) {
-            .fs_files, .fs_children, .fs_walk => call,
+            .fs_files, .fs_children, .fs_walk, .linux_open_files => call,
             else => null,
         };
     }
