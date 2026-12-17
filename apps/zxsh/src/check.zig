@@ -7589,7 +7589,7 @@ const Checker = struct {
                     (view.isRecord(ret) and (stmt.kind == .if_let or recordConditionalMatches(stmt, view, ret)));
                 const ty = try self.ifValueExpected(stmt, position, if (contextual) ret else null);
                 const expected = if (desc == .result and (self.facts.table.isOpen(ty) or self.facts.table.assignable(ty, desc.result))) desc.result else ret;
-                if (self.facts.table.isOpen(ty)) try self.unifyTypes(expected, ty, stmt.span) else try self.mismatch(stmt.span, expected, ty);
+                if (self.facts.table.isOpen(ty)) try self.unifyTypes(expected, ty, stmt.span) else if (!(expected == .uint and ty == .int) and !self.facts.table.view().recordUintConvertible(ty, expected)) try self.mismatch(stmt.span, expected, ty);
                 continue;
             }
             if (last and ret != .unit and stmt.kind == .@"if" and !isValueIf(stmt)) {
@@ -14571,7 +14571,10 @@ const Checker = struct {
                 };
                 if (self.ctx.in_pipeline and self.hasLoopControlDiagnostic(diagnostics_start)) return .poison;
                 try self.recordGuardValue(i.cond, then, otherwise);
-                if (want) |ty| return ty;
+                if (want) |ty| {
+                    if (ty == .uint and (then == .int or otherwise == .int)) return .int;
+                    return ty;
+                }
                 if (then == .poison and otherwise == .poison) {
                     if (diverges(i.then) and diverges(i.otherwise)) return .unit;
                     return self.unsupportedTypeExpr(e, "a value conditional with no completing branch");
@@ -21811,6 +21814,7 @@ const Checker = struct {
                 if (item) |success| return self.checkResultCompletionArm(expression, want, success, site);
             }
             const found = try self.checkArgType(expression, want, site);
+            if (!scope_body and want == .uint and found == .int) return .int;
             return if (scope_body) found else want;
         }
         if (grouped_name) return self.checkOperand(expression);
@@ -25693,7 +25697,8 @@ const Checker = struct {
             }
         }
         const nominal_view = site == .parameter and current.nominal(found) != null and current.recordWidthFits(found, current.present(want));
-        if (site != .result_constructor and site != .inferred_record_store and !current.recordUintConvertible(found, want) and !nominal_view) try self.mismatch(diagnostic_span, want, found);
+        const branch_uint_from_int = (site == .branch_value or site == .grouped_block_tail) and want == .uint and found == .int;
+        if (site != .result_constructor and site != .inferred_record_store and !current.recordUintConvertible(found, want) and !nominal_view and !branch_uint_from_int) try self.mismatch(diagnostic_span, want, found);
         return found;
     }
 

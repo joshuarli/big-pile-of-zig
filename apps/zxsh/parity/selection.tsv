@@ -5883,3 +5883,6 @@ local/bpoz295/error-family-is-patterns	local:cases/bpoz295/error-family-is-patte
 local/bpoz295/check-error-family-is-patterns	local:cases/bpoz295/error-family-is-patterns.xsh	[]	{}	xsht-check
 local/bpoz296/direct-error-fallback	local:cases/bpoz296/direct-error-fallback.xsh	[]
 local/bpoz296/check-direct-error-fallback	local:cases/bpoz296/direct-error-fallback.xsh	[]	{}	xsht-check
+local/bpoz297/branch-uint-conversion	local:cases/bpoz297/branch-uint-conversion.xsh	[]
+local/bpoz297/check-branch-uint-conversion	local:cases/bpoz297/branch-uint-conversion.xsh	[]	{}	xsht-check
+local/bpoz297/branch-uint-negative	local:cases/bpoz297/branch-uint-negative.xsh	[]

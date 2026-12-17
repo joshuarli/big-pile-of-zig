@@ -910,6 +910,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .result_ok, .a = result, .b = slot });
                     slot = result;
                 }
+                slot = try self.returnUint(try self.unitData(slot), s.span);
                 try self.emit(.{ .op = .ret, .a = slot });
                 break;
             }
