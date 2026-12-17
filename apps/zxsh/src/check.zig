@@ -12502,6 +12502,8 @@ const Checker = struct {
                         if (self.facts.table.isOpen(descriptor.map.key)) {
                             if (!mapKeyType(actual_key)) return self.unsupportedTypeExpr(index.index, "this inferred map key");
                             try self.unifyTypes(descriptor.map.key, actual_key, index.index.span);
+                        } else if (self.facts.table.desc(actual_key) == .variable) {
+                            try self.unifyTypes(descriptor.map.key, actual_key, index.index.span);
                         } else try self.mismatch(index.index.span, descriptor.map.key, actual_key);
                         break :blk descriptor.map.value;
                     }
@@ -12514,7 +12516,10 @@ const Checker = struct {
                         }
                         return .poison;
                     }
-                    try self.mismatch(index.index.span, .int, try self.checkExpr(index.index));
+                    const actual_index = try self.checkExpr(index.index);
+                    if (self.facts.table.desc(actual_index) == .variable) {
+                        try self.unifyTypes(.int, actual_index, index.index.span);
+                    } else try self.mismatch(index.index.span, .int, actual_index);
                     break :blk self.itemOf(current);
                 },
                 else => unreachable,
@@ -23007,6 +23012,25 @@ const Checker = struct {
             }
         }
         if ((self.facts.table.isOpen(lhs) or self.facts.table.isOpen(rhs)) and b.op != .@"and" and b.op != .@"or") {
+            if (b.op == .add and self.isList(lhs) and self.isList(rhs)) {
+                try self.unifyTypes(self.itemOf(lhs), self.itemOf(rhs), b.rhs.span);
+                lhs = try self.solver.substitute(lhs, &.{}, &.{});
+                rhs = try self.solver.substitute(rhs, &.{}, &.{});
+                if (self.facts.table.desc(lhs) == .nonempty) return lhs;
+                if (self.facts.table.desc(rhs) == .nonempty) return rhs;
+                return lhs;
+            }
+            if (b.op == .add) if (self.ctx.func) |function| if (self.facts.funcs[function].signature == .declared) {
+                if (self.facts.table.desc(lhs) == .variable and rhs == .int) {
+                    try self.unifyTypes(.int, lhs, b.lhs.span);
+                    self.facts.types[b.lhs.id] = .int;
+                    return .int;
+                } else if (self.facts.table.desc(rhs) == .variable and lhs == .int) {
+                    try self.unifyTypes(.int, rhs, b.rhs.span);
+                    self.facts.types[b.rhs.id] = .int;
+                    return .int;
+                }
+            };
             if (b.op.isMembership() and !self.facts.table.isOpen(lhs) and lhs != .poison and lhs != .null and !self.facts.table.view().isOptional(lhs) and self.declaredSignature()) {
                 const container = self.facts.table.desc(rhs);
                 const element: ?Type = if (self.isList(rhs)) self.itemOf(rhs) else if (container == .map) container.map.key else null;

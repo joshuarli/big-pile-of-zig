@@ -5927,3 +5927,5 @@ local/bpoz317/check-command-list-expansion	local:cases/bpoz317/command-list-expa
 local/bpoz317/check-command-list-reject	local:cases/bpoz317/command-list-reject.xsh	[]	{}	xsht-check
 local/bpoz318/set-pipelines	local:cases/bpoz318/set-pipelines.xsh	[]
 local/bpoz318/check-set-pipelines	local:cases/bpoz318/set-pipelines.xsh	[]	{}	xsht-check
+local/bpoz319/local-list-inference	local:cases/bpoz319/local-list-inference.xsh	[]
+local/bpoz319/check-local-list-inference	local:cases/bpoz319/local-list-inference.xsh	[]	{}	xsht-check
