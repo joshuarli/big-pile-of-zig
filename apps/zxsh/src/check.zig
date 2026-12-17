@@ -11673,7 +11673,7 @@ const Checker = struct {
                     if (values[index] != null) return self.constExpr(e, depth);
                     const item = try self.constExprAs(field.value, fields[index].ty, depth + 1);
                     if (item == .failed) return item;
-                    if ((!item.value.typeOf().isScalar() and item.value != .list and item.value != .record and item.value != .optional) or item.value.typeOf() != fields[index].ty) return self.constExpr(e, depth);
+                    if (item.value.typeOf() != fields[index].ty) return self.constExpr(e, depth);
                     values[index] = item.value;
                 }
                 const result = try self.arena.alloc(ConstValue, fields.len);
@@ -11878,7 +11878,6 @@ const Checker = struct {
                 for (fields, field_types, values) |field, *field_type, *slot| {
                     const item = try self.constExpr(field.value, depth + 1);
                     if (item == .failed) return item;
-                    if (!item.value.typeOf().isScalar() and item.value != .list and item.value != .record) return unsupported_form;
                     field_type.* = .{ .name = field.name, .ty = item.value.typeOf() };
                     slot.* = item.value;
                 }
@@ -11894,7 +11893,6 @@ const Checker = struct {
                 for (items, values) |item, *slot| {
                     const result = try self.constExpr(item, depth + 1);
                     if (result == .failed) return result;
-                    if (!result.value.typeOf().isScalar() and result.value != .record and result.value != .list) return unsupported_form;
                     slot.* = result.value;
                 }
                 const item_type = values[0].typeOf();
