@@ -5870,3 +5870,5 @@ local/bpoz289/uint-map-values	local:cases/bpoz289/uint-map-values.xsh	[]
 local/bpoz289/check-uint-map-values	local:cases/bpoz289/uint-map-values.xsh	[]	{}	xsht-check
 local/bpoz290/if-let-structural-patterns	local:cases/bpoz290/if-let-structural-patterns.xsh	[]
 local/bpoz290/check-if-let-structural-patterns	local:cases/bpoz290/if-let-structural-patterns.xsh	[]	{}	xsht-check
+local/bpoz291/tempdir-name	local:cases/bpoz291/tempdir-name.xsh	[]
+local/bpoz291/check-tempdir-name	local:cases/bpoz291/tempdir-name.xsh	[]	{}	xsht-check

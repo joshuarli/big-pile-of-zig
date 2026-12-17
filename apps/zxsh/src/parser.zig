@@ -8317,7 +8317,7 @@ fn formatSpec(text: []const u8) error{Overflow}!?ast.Pad {
 const unsupported_heads = [_][]const u8{
     "enum",  "match",   "loop",  "defer",  "errdefer", "try",
     "within", "cli",   "spawn",   "yield",
-    "until",  "every", "backoff", "atomically", "cd", "env", "tempdir",
+    "until",  "every", "backoff", "atomically", "cd", "env",
     "without", "on", "nominal",
 };
 
