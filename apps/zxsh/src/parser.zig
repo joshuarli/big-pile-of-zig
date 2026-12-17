@@ -6034,7 +6034,6 @@ const Parser = struct {
                     }
                     break :blk try self.parseBlock();
                 };
-                if (stage != .each and self.tok.tag == .dot) return self.unsupported(operator, "the `|>` operator");
                 const binding = if (binding_span) |span| self.text(span) else "\x00stage-item";
                 const span = lhs.span.join(body.span);
                 lhs = try self.newExpr(span, .{ .pipeline = .{
@@ -6045,6 +6044,9 @@ const Parser = struct {
                     .binding_span = binding_span orelse operator,
                     .body = body,
                 } });
+                if ((self.tok.tag == .question and self.tok.span.start == body.span.end) or self.tok.tag == .lbracket or self.memberFollows()) {
+                    lhs = try self.parsePostfixOn(lhs, .all);
+                }
                 continue;
             }
             if (self.isIdent("is") and min_level <= ast.BinaryOp.eq.level()) {

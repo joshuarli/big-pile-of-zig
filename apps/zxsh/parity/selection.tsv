@@ -5914,3 +5914,5 @@ local/bpoz309/process-handle-fields	local:cases/bpoz309/process-handle-fields.xs
 local/bpoz309/check-process-handle-fields	local:cases/bpoz309/process-handle-fields.xsh	[]	{}	xsht-check
 local/bpoz310/optional-error-fields	local:cases/bpoz310/optional-error-fields.xsh	[]
 local/bpoz310/check-optional-error-fields	local:cases/bpoz310/optional-error-fields.xsh	[]	{}	xsht-check
+local/bpoz311/pipeline-stage-postfix	local:cases/bpoz311/pipeline-stage-postfix.xsh	[]
+local/bpoz311/check-pipeline-stage-postfix	local:cases/bpoz311/pipeline-stage-postfix.xsh	[]	{}	xsht-check
