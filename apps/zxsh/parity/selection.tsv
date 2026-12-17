@@ -5916,3 +5916,5 @@ local/bpoz310/optional-error-fields	local:cases/bpoz310/optional-error-fields.xs
 local/bpoz310/check-optional-error-fields	local:cases/bpoz310/optional-error-fields.xsh	[]	{}	xsht-check
 local/bpoz311/pipeline-stage-postfix	local:cases/bpoz311/pipeline-stage-postfix.xsh	[]
 local/bpoz311/check-pipeline-stage-postfix	local:cases/bpoz311/pipeline-stage-postfix.xsh	[]	{}	xsht-check
+local/bpoz313/map-list-callback	local:cases/bpoz313/map-list-callback.xsh	[]
+local/bpoz313/check-map-list-callback	local:cases/bpoz313/map-list-callback.xsh	[]	{}	xsht-check

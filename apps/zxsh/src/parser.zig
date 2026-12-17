@@ -5121,6 +5121,7 @@ const Parser = struct {
         const next = probe.next();
         const operand = switch (next.tag) {
             .dot, .bang, .minus, .string, .fstring, .int => true,
+            .lbracket => operation == .map,
             .ident => operation == .where or probe.next().tag == .lparen,
             else => false,
         };
@@ -5147,7 +5148,7 @@ const Parser = struct {
                 self.fold_item = saved_fold;
                 self.shorthand_pipeline_depth = saved_depth;
             }
-            const value = try self.parseBinary(0);
+            const value = if (next.tag == .lbracket) try self.parseList() else try self.parseBinary(0);
             end = value.span;
             break :blk ast.KeyCallback{
                 .binding = binding, .binding_span = start,
