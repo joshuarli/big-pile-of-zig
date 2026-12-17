@@ -13606,7 +13606,11 @@ const Checker = struct {
                     }
                 }
                 const descriptor = self.facts.table.desc(value);
-                if (value != .unit and value != .any and value != .process_status and !value.isScalar() and descriptor != .list and descriptor != .set and descriptor != .result and descriptor != .typed_result and !self.facts.table.view().isOptional(value)) {
+                const supported = switch (descriptor) {
+                    .scalar, .list, .nonempty, .set, .result, .typed_result, .optional, .record, .nominal_record, .map, .callable, .function_ref, .enumeration => true,
+                    else => false,
+                };
+                if (!supported) {
                     try self.unsupported(e.span, "this try success type");
                     return .poison;
                 }

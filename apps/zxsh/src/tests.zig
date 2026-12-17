@@ -1643,6 +1643,28 @@ test "annotated empty collections reach a generic length" {
     try expectFirstCode(state.allocator(), "pure measure(items) { items.len() }\nlet v = measure(1)\n", "check.callable-mismatch");
 }
 
+test "try blocks carry structured success values" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\type Entry = {name: Str, values: Map[Str, Int]}
+        \\type Scale = pure(n: Int) -> Int
+        \\type Holder = {callback: Scale}
+        \\pure double(n: Int) -> Int { n * 2 }
+        \\let entry = try { Entry(name: "a", values: {a: 1}) }
+        \\let name = match entry { Ok(value) => value.name, Err(_) => "bad" }
+        \\let holder = Holder(callback: double)
+        \\let scaled = try { holder.callback }
+        \\let amount = match scaled { Ok(scale) => scale(3), Err(_) => 0 }
+        \\let empty = try { null }
+        \\let absent = match empty { Ok(value) => value == null, Err(_) => false }
+        \\print ${name} ${amount} ${absent}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("a 6 true\n", ran.stdout);
+}
+
 test "block expressions in a try block assign in source order" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

@@ -5938,3 +5938,5 @@ local/bpoz322/check-run-stream-take	local:cases/bpoz322/run-stream-take.xsh	[]	{
 local/bpoz323/spread-field-inference	local:cases/bpoz323/spread-field-inference.xsh	[]
 local/bpoz323/check-spread-field-inference	local:cases/bpoz323/spread-field-inference.xsh	[]	{}	xsht-check
 local/bpoz323/check-spread-field-reject	local:cases/bpoz323/spread-field-reject.xsh	[]	{}	xsht-check
+local/bpoz324/try-success-values	local:cases/bpoz324/try-success-values.xsh	[]
+local/bpoz324/check-try-success-values	local:cases/bpoz324/try-success-values.xsh	[]	{}	xsht-check
