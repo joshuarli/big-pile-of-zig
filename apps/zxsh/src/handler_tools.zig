@@ -194,7 +194,6 @@ fn renderNew(arena: std.mem.Allocator, err: *std.Io.Writer, source: zxsh.Source,
 }
 
 fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, err: *std.Io.Writer, path: []const u8, original: []const u8, source: zxsh.Source, analysis: *const zxsh.Analysis, discovery: *Discovery, printed: *std.StringHashMapUnmanaged(void), rejected_diagnostics: []const diag.Diagnostic) !Result {
-    const text = source.text[0..source.files[0].end];
     const infer_returns = discovery.inferPureReturns(path) catch |failure| switch (failure) {
         error.DiscoveryFailed => return .{ .status = .rejected },
         else => return failure,
@@ -203,45 +202,67 @@ fn lintChecked(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Env
         error.DiscoveryFailed => return .{ .status = .rejected },
         else => return failure,
     };
-    const findings = try discovery.filterLintFindings(source, try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{
-        try xsht_lint.Findings.collectGatedState(arena, source, analysis, infer_returns, keyed, rejected_diagnostics.len != 0),
-        try xsht_lint.Findings.collectReachability(arena, source, analysis),
-    }));
-    var edits: std.ArrayList(diag.SourceEdit) = .empty;
-    for (findings) |finding| {
-        if (!finding.hasFix()) continue;
-        if (std.mem.eql(u8, finding.code, "lint.prefer-inferred-pure-return")) {
-            const edit = finding.fix_edit orelse continue;
-            var single = [_]diag.SourceEdit{edit};
-            const candidate = (try applyEdits(arena, text, &single)) orelse continue;
-            var after: zxsh.Analysis = undefined;
-            const checked = try zxsh.prepareScriptAnalyzed(arena, io, env, path, candidate, .lint, &after);
-            if (checked != .prepared or checked.prepared != .program or !try preservesTypes(arena, analysis, &after)) continue;
-        }
-        _ = try appendFixEdits(arena, &edits, finding, @intCast(text.len));
-    }
-    if (edits.items.len == 0) {
-        if (rejected_diagnostics.len != 0) {
-            try renderNew(arena, err, source, rejected_diagnostics, printed);
-            return .{ .status = .rejected };
-        }
-        for (findings) |finding| if (!finding.hasFix()) try renderNew(arena, err, source, &.{finding}, printed);
-        for (findings) |finding| if (!finding.hasFix() and xsht_lint.blocksLint(finding)) return .{ .status = .findings };
-        return install(arena, io, .cwd(), err, path, original, text);
-    }
-    const rewritten = (try applyEdits(arena, text, edits.items)) orelse return .{ .status = .rejected };
     const width = discovery.lineWidth(path) catch |failure| switch (failure) {
         error.DiscoveryFailed => return .{ .status = .rejected },
         else => return failure,
     };
-    const candidate_source = try zxsh.Source.init(arena, path, rewritten);
-    const formatted = (try xsht_format.format(arena, candidate_source, width)) orelse rewritten;
-    const checked = (try prepare(arena, io, env, err, path, formatted)) orelse return .{ .status = .rejected };
-    if (checked == .rejected) {
-        try renderNew(arena, err, checked.rejected.source, checked.rejected.diagnostics, printed);
-        return .{ .status = .rejected };
+    var candidate = source.text[0..source.files[0].end];
+    var current_source = source;
+    var current_analysis = analysis;
+    var first_round = true;
+    var changed = false;
+    var seen: std.StringHashMapUnmanaged(void) = .empty;
+    try seen.put(arena, candidate, {});
+    for (0..64) |_| {
+        const findings = try discovery.filterLintFindings(current_source, try std.mem.concat(arena, zxsh.diag.Diagnostic, &.{
+            try xsht_lint.Findings.collectGatedState(arena, current_source, current_analysis, infer_returns, keyed, first_round and rejected_diagnostics.len != 0),
+            try xsht_lint.Findings.collectReachability(arena, current_source, current_analysis),
+        }));
+        var edits: std.ArrayList(diag.SourceEdit) = .empty;
+        for (findings) |finding| {
+            if (!finding.hasFix()) continue;
+            if (std.mem.eql(u8, finding.code, "lint.prefer-inferred-pure-return")) {
+                const edit = finding.fix_edit orelse continue;
+                var single = [_]diag.SourceEdit{edit};
+                const rewritten = (try applyEdits(arena, candidate, &single)) orelse continue;
+                const proof_analysis = try arena.create(zxsh.Analysis);
+                const proof = try zxsh.prepareScriptAnalyzed(arena, io, env, path, rewritten, .lint, proof_analysis);
+                if (proof != .prepared or proof.prepared != .program or !try preservesTypes(arena, current_analysis, proof_analysis)) continue;
+            }
+            _ = try appendFixEdits(arena, &edits, finding, @intCast(candidate.len));
+        }
+        if (edits.items.len == 0) {
+            if (first_round and rejected_diagnostics.len != 0) {
+                try renderNew(arena, err, current_source, rejected_diagnostics, printed);
+                return .{ .status = .rejected };
+            }
+            if (!changed) {
+                for (findings) |finding| if (!finding.hasFix()) try renderNew(arena, err, current_source, &.{finding}, printed);
+                for (findings) |finding| if (!finding.hasFix() and xsht_lint.blocksLint(finding)) return .{ .status = .findings };
+            }
+            return install(arena, io, .cwd(), err, path, original, candidate);
+        }
+        const rewritten = (try applyEdits(arena, candidate, edits.items)) orelse return .{ .status = .rejected };
+        const rewritten_source = try zxsh.Source.init(arena, path, rewritten);
+        const formatted = (try xsht_format.format(arena, rewritten_source, width)) orelse rewritten;
+        const next_analysis = try arena.create(zxsh.Analysis);
+        const checked = (try prepareAnalyzed(arena, io, env, err, path, formatted, next_analysis)) orelse return .{ .status = .rejected };
+        if (checked == .rejected) {
+            try renderNew(arena, err, checked.rejected.source, checked.rejected.diagnostics, printed);
+            return .{ .status = .rejected };
+        }
+        candidate = formatted;
+        changed = true;
+        if ((try seen.getOrPut(arena, candidate)).found_existing) {
+            try err.print("xsht: safe fixes for {s} do not converge\n", .{path});
+            return .{ .status = .rejected };
+        }
+        current_source = checked.program.source;
+        current_analysis = next_analysis;
+        first_round = false;
     }
-    return install(arena, io, .cwd(), err, path, original, formatted);
+    try err.print("xsht: safe fixes for {s} exceeded the convergence limit\n", .{path});
+    return .{ .status = .rejected };
 }
 
 fn preservesTypes(arena: std.mem.Allocator, before: *const zxsh.Analysis, after: *const zxsh.Analysis) !bool {
