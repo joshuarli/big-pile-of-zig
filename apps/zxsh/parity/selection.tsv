@@ -5842,3 +5842,5 @@ local/bpoz255/unused-callable-alias-shadow	local:cases/bpoz255/unused-callable-a
 local/bpoz255/unused-callable-alias-inner	local:cases/bpoz255/unused-callable-alias-inner.xsh	["--only", "lint.unused-callable"]	{}	xsht-lint
 local/bpoz255/fmt-exit	local:cases/bpoz255/fmt-exit.xsh	["fmt", "{file}"]	{}	xsht-cli
 local/bpoz289/inferred-proc-unit-result	local:cases/bpoz289/inferred-proc-unit-result.xsh	[]	{}	xsht-check
+local/bpoz287/field-postfix	local:cases/bpoz287-field-postfix.xsh	[]
+local/bpoz287/check-field-postfix	local:cases/bpoz287-field-postfix.xsh	[]	{}	xsht-check

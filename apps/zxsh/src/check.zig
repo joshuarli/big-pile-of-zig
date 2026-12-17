@@ -21330,7 +21330,7 @@ const Checker = struct {
         const static_module = if (inner.kind == .method and inner.kind.method.receiver.kind == .name)
             self.lookup(inner.kind.method.receiver.kind.name)
         else null;
-        if (inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .spawn or inner.kind == .wait or (static_module != null and static_module.?.ref == .module)) {
+        if (inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .field or inner.kind == .spawn or inner.kind == .wait or (static_module != null and static_module.?.ref == .module)) {
             const saved_callback_try = self.ctx.callback_try;
             self.ctx.callback_try = if (inner.kind == .call) inner.id else null;
             defer self.ctx.callback_try = saved_callback_try;
