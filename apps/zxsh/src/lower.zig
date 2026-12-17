@@ -4987,11 +4987,14 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (pathQueryOp(self.facts.builtins[e.id])) |operation| {
-                    const receiver = try self.expr(m.receiver);
-                    const dst = try self.temp(self.typeOf(e));
+                    const guarded_receiver = self.facts.guarded_method_receivers.get(e.id);
+                    const checked_receiver = if (guarded_receiver) |value| value else m.receiver;
+                    const receiver = try self.expr(checked_receiver);
+                    const guard = if (guarded_receiver != null) try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span) else null;
+                    const dst = try self.temp(if (guard != null) self.facts.table.view().present(self.typeOf(e)) else self.typeOf(e));
                     const follow = if (operation == .path_exists and m.named.len == 1) try self.expr(m.named[0].value) else ir.none;
-                    try self.emit(.{ .op = operation, .a = dst, .b = receiver, .c = follow, .span = try self.spanPair(e.span, e.span) });
-                    return dst;
+                    try self.emit(.{ .op = operation, .a = dst, .b = if (guard) |selection| selection.present else receiver, .c = follow, .span = try self.spanPair(e.span, e.span) });
+                    return if (guard) |selection| self.finishGuardedSelection(selection, dst) else dst;
                 }
                 if (self.facts.builtins[e.id] == .error_fail) {
                     const message = try self.expr(if (m.args.len == 1) m.args[0] else m.named[0].value);
@@ -5423,10 +5426,11 @@ const Lowerer = struct {
                 }
                 const method_builtin = self.facts.inferred_methods.get(e.id) orelse self.facts.builtins[e.id];
                 if (pathQueryOp(method_builtin)) |op| {
-                    const dst = try self.temp(self.typeOf(e));
+                    const guard = if (guarded_receiver != null) try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span) else null;
+                    const dst = try self.temp(if (guard != null) self.facts.table.view().present(self.typeOf(e)) else self.typeOf(e));
                     const follow = if (op == .path_exists and m.named.len == 1) try self.expr(m.named[0].value) else ir.none;
-                    try self.emit(.{ .op = op, .a = dst, .b = receiver, .c = follow, .span = try self.spanPair(e.span, e.span) });
-                    return dst;
+                    try self.emit(.{ .op = op, .a = dst, .b = if (guard) |selection| selection.present else receiver, .c = follow, .span = try self.spanPair(e.span, e.span) });
+                    return if (guard) |selection| self.finishGuardedSelection(selection, dst) else dst;
                 }
                 if (method_builtin == .str_byte_slice or method_builtin == .bytes_slice) {
                     const args = try self.arguments(m.args, m.named, self.facts.call_plans.get(e.id).?);
@@ -5660,9 +5664,10 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .path_name or self.facts.builtins[e.id] == .path_basename) {
+                    const guard = if (guarded_receiver != null) try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span) else null;
                     const dst = try self.temp(.str);
-                    try self.emit(.{ .op = if (self.facts.builtins[e.id] == .path_name) .path_name else .path_basename, .a = dst, .b = receiver });
-                    return dst;
+                    try self.emit(.{ .op = if (self.facts.builtins[e.id] == .path_name) .path_name else .path_basename, .a = dst, .b = if (guard) |selection| selection.present else receiver });
+                    return if (guard) |selection| self.finishGuardedSelection(selection, dst) else dst;
                 }
                 const dst = try self.temp(.int);
                 const receiver_type = self.typeOf(m.receiver);

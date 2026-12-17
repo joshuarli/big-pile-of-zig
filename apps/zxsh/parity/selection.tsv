@@ -5864,3 +5864,5 @@ local/bpoz288/constant-enum-constructors	local:cases/bpoz288/constant-enum-const
 local/bpoz288/check-constant-enum-constructors	local:cases/bpoz288/constant-enum-constructors.xsh	[]	{}	xsht-check
 local/bpoz288/if-let-type-patterns	local:cases/bpoz288/if-let-type-patterns.xsh	[]
 local/bpoz288/check-if-let-type-patterns	local:cases/bpoz288/if-let-type-patterns.xsh	[]	{}	xsht-check
+local/bpoz289/optional-path-methods	local:cases/bpoz289/optional-path-methods.xsh	[]
+local/bpoz289/check-optional-path-methods	local:cases/bpoz289/optional-path-methods.xsh	[]	{}	xsht-check
