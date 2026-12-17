@@ -2,17 +2,66 @@
   "command": "xsht test --events-jsonl EVENTS (verification profile, from the repository root)",
   "counts": {
     "cancelled": 0,
-    "failed": 10,
+    "failed": 8,
     "not_executed": 0,
-    "passed": 16814,
-    "skipped": 342,
+    "passed": 16821,
+    "skipped": 337,
     "timed_out": 0
   },
-  "events_sha256": "7638f97e06d629b9c1276047ec910dedc76ba2db3ccfa2e32d419bec81208423",
+  "events_sha256": "da307ded59c39709767b6234ad4b1295f2f1151ee960b8b2b1f7197ba10fdd83",
   "platform": "linux-x86-64-musl",
+  "provenance": {
+    "build": {
+      "cargo_lock_sha256": "9a478728cfbd4cbe8caba706692d44624f14395c04ed88d893cb8929d59ea232",
+      "command": "cargo build --locked --profile verification --target x86_64-unknown-linux-musl -p xsh -p xsht --bin xsh --bin xsht --bin xsh-test-helper",
+      "container_image": "bpoz-xsh-test:065c8f98",
+      "container_image_digest": "sha256:73aedaa90b43c1bba1030124fa940bc0da043c8ad6d768b7ad3456866cc153cc",
+      "container_platform": "linux/amd64",
+      "date": "2026-12-17",
+      "dockerfile": "Dockerfile.test",
+      "dockerfile_sha256": "75fa99cfa52516740402b84dc4bcfeb93a80ccb8498779468e4326fada4ec436",
+      "profile": "verification",
+      "source": "clean detached git worktree at 065c8f9889fd66af89a88f73cb46bd0fcc00a312",
+      "target": "x86_64-unknown-linux-musl"
+    },
+    "environment": {
+      "container_start_command": "sh -ec 'apk add --no-cache openssl=3.5.10-r0; exec tail -f /dev/null'",
+      "container_user": "compat (uid 1000, gid 1000)",
+      "libc": "musl 1.2.6-r3",
+      "native_run": {
+        "command": "TMPDIR=/tmp ./target/x86_64-unknown-linux-musl/verification/xsht test --events-jsonl EVENTS",
+        "cwd": "repository root",
+        "home": "/home/compat",
+        "tmpdir": "/tmp",
+        "umask": "0022",
+        "user": "compat (uid 1000, gid 1000)"
+      },
+      "os": "Alpine Linux 3.24.2",
+      "umask": "0022"
+    },
+    "requalification": {
+      "date": "2026-12-17",
+      "reason": "The earlier local Linux reference hashes could not be reproduced by rebuilding the exact pinned revision in the pinned Dockerfile.test image. This record is a fresh build and full native suite run at the same pin; reference hash verification remains strict against the recorded digests."
+    },
+    "revision": "065c8f9889fd66af89a88f73cb46bd0fcc00a312",
+    "toolchain": {
+      "ar": "/usr/local/bin/llvm-ar",
+      "cargo": "cargo 1.102.0-nightly (c07ac2c4d 2026-11-06)",
+      "cc": "/usr/bin/clang-23",
+      "host": "x86_64-unknown-linux-musl",
+      "libclang_path": "/opt/llvm/lib",
+      "library_path": "/opt/llvm/lib",
+      "linker": "rust-lld",
+      "llvm": "23.1.5",
+      "ranlib": "/usr/bin/ranlib",
+      "rustc": "rustc 1.102.0-nightly (5b7b37aef 2026-11-08)",
+      "rustc_commit": "5b7b37aefcb5b2fba3c2392bc9065b9e4602d494"
+    }
+  },
   "revision": "065c8f9889fd66af89a88f73cb46bd0fcc00a312",
   "selected": 17166,
-  "tests_sha256": "dac421e545dc8c4b8dc907590029faa4a22cbb65a631f751605965179f5e09c9",
-  "xsh_sha256": "94b6e460079fa16d7e422d7f72cfe119a1e3f03174fdf5903794e1b54fbbc1eb",
-  "xsht_sha256": "ee133b1bf3525a64c74b3e7c9f10b98e5829504840c1f8d05a13adf02492f925"
+  "tests_sha256": "0fb9e075a501756c5f55e7d71dd4ba0262deb4b81be5b68f6d0f649e01f89dd5",
+  "xsh_sha256": "030b91de1128b8acf5dd9eff4560a556642e2714d677d68598673759e52db0c4",
+  "xsh_test_helper_sha256": "a8c82c6f636094a887bc982d34608d9cfcacd8597afd37af986def7c33a95b05",
+  "xsht_sha256": "c9fd3fdd4229cc6e0bc79dce20053559e255e2f55f32393a1064b325e3c53b94"
 }

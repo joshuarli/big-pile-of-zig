@@ -20,17 +20,20 @@ cargo build --locked --profile verification --target x86_64-unknown-linux-musl \
 
 from a clean worktree at the pin, then run
 `TMPDIR=/tmp ./target/x86_64-unknown-linux-musl/verification/xsht test --events-jsonl EVENTS`
-from the repository root. The `065c8f98` record was requalified on 2026-12-17
-from a fresh build at the pin because the earlier recorded Linux hashes could
-not be reproduced by rebuilding the exact revision in the pinned image;
-reference hash checks still reject any binary that differs from the recorded
-`xsh`, `xsht` or helper digest.
+from the repository root as the non-root container user `compat` (uid 1000).
+The `065c8f98` record was requalified on 2026-12-17 from a fresh build at the
+pin because the earlier recorded Linux hashes could not be reproduced by
+rebuilding the exact revision in the pinned image; the fresh non-root run
+selected 17,166 tests: 16,821 passed, 8 failed and 337 skipped. Reference hash
+checks still reject any binary that differs from the recorded `xsh`, `xsht` or
+helper digest.
 
 ## Runs
 
 | Run | Revision | Result |
 | --- | --- | --- |
-| Native suite, `xsht test --events-jsonl` | `2c92eebef38921a7177569b86d12e3c5a4bd7936` (new target, macOS 27.2.1) | 15,877 selected: 14,542 passed, 1,321 skipped, 14 failed, none timed out. All 867 Z2 closing-set IDs passed. See `macos-arm64.json` and `../inventory/tests.tsv`. |
+| Native suite, `xsht test --events-jsonl` | `065c8f9889fd66af89a88f73cb46bd0fcc00a312` (current target, Linux x86-64 musl) | 17,166 selected: 16,821 passed, 8 failed, 337 skipped, none timed out. Requalified at the pin as `compat` uid 1000. See `inventory/linux-x86-64-musl/<revision>/reference.json` and `tests.tsv`. |
+| Native suite, `xsht test --events-jsonl` | `2c92eebef38921a7177569b86d12e3c5a4bd7936` (previous target, macOS 27.2.1) | 15,877 selected: 14,542 passed, 1,321 skipped, 14 failed, none timed out. All 867 Z2 closing-set IDs passed. See `macos-arm64.json` and `../inventory/tests.tsv`. |
 | Native suite, `xsht test --events-jsonl` | `389b6ab570f1ac8dd39645d4c909af0413895908` (previous target, macOS 27.2.1) | 15,804 selected, 14,475 passed, 1,320 skipped with named limitations, 9 failed, none timed out. All nine failures are in `dev/tests/test-gates.xsh`. See `macos-arm64.json` and `../inventory/tests.tsv`. |
 | Native suite, `xsht test --events-jsonl` | `3b22d0a44423248a379129e6dd55a6f8dd705cf5` (previous target) | 15,717 selected, 14,387 passed, 1,321 skipped, 9 failed, none timed out. |
 | Native suite, `xsht test --events-jsonl` | `4f9f956912af3c1b9d6b2a5851a6aae4d88196a2` (previous target) | 15,687 selected, 14,359 passed, 1,321 skipped, 7 failed, none timed out. The seven system-report tests had mismatched module contract defaults and pass at `3b22d0a44` and later. |

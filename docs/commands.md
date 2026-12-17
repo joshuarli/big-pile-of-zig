@@ -324,7 +324,8 @@ docker exec "$ZXSH_PARITY_FIXTURE_CONTAINER" sh -ec \
   "cd '$oracle' && cargo build --locked --profile verification --target x86_64-unknown-linux-musl -p xsh -p xsht --bin xsh --bin xsht --bin xsh-test-helper"
 ```
 
-From the clean checkout root, run
+From the clean checkout root, run the suite as the non-root container user
+`compat` (uid 1000), so fixture outcomes match the parity gate environment:
 `TMPDIR=/tmp ./target/x86_64-unknown-linux-musl/verification/xsht test --events-jsonl EVENTS`,
 then pass the events and a provenance JSON recording the pinned revision, lockfile and
 `Dockerfile.test` hashes, container image digest, toolchain and environment to

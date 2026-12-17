@@ -1320,7 +1320,7 @@ core/tests/test-chrt.xsh::test_chrt_real_time_policies_need_privilege	passed
 core/tests/test-chrt.xsh::test_chrt_reports_the_policy_of_a_process	passed
 core/tests/test-chrt.xsh::test_chrt_runs_a_command_under_the_policy	passed
 core/tests/test-chrt.xsh::test_chrt_stops_reading_options_at_the_first_operand	passed
-core/tests/test-chrt.xsh::test_chrt_time_slice_reaches_the_fair_policies	skipped: the kernel has no per-task time slice
+core/tests/test-chrt.xsh::test_chrt_time_slice_reaches_the_fair_policies	passed
 core/tests/test-cksum.xsh::test_cksum_algorithm_equals_and_repeated_options	passed
 core/tests/test-cksum.xsh::test_cksum_base64_tagged_and_untagged_verification	passed
 core/tests/test-cksum.xsh::test_cksum_check_algorithm_tag_aliases	passed
@@ -2308,7 +2308,7 @@ core/tests/test-gnu-du.xsh::test_gnu_du_inacc_dest_log	passed
 core/tests/test-gnu-du.xsh::test_gnu_du_inacc_dir_log	passed
 core/tests/test-gnu-du.xsh::test_gnu_du_inaccessible_cwd_log	passed
 core/tests/test-gnu-du.xsh::test_gnu_du_inodes_log	passed
-core/tests/test-gnu-du.xsh::test_gnu_du_long_from_unreadable_log	failed: fs-root-mkdir: Filename too long (os error 36)
+core/tests/test-gnu-du.xsh::test_gnu_du_long_from_unreadable_log	passed
 core/tests/test-gnu-du.xsh::test_gnu_du_max_depth_log	passed
 core/tests/test-gnu-du.xsh::test_gnu_du_no_deref_log	passed
 core/tests/test-gnu-du.xsh::test_gnu_du_no_x_log	passed
@@ -2524,14 +2524,14 @@ core/tests/test-gnu-rm.xsh::test_gnu_rm_d_3_log	passed
 core/tests/test-gnu-rm.xsh::test_gnu_rm_dangling_symlink_log	passed
 core/tests/test-gnu-rm.xsh::test_gnu_rm_dash_hint_log	passed
 core/tests/test-gnu-rm.xsh::test_gnu_rm_deep_1_log	passed
-core/tests/test-gnu-rm.xsh::test_gnu_rm_deep_2_log	failed: AssertionError.Failed: assertion failed: r.status == 0: rm ---presume-input-tty -r x: expected success, status 36, stderr Filename too long at -e line 1. left: 36 right: 0
+core/tests/test-gnu-rm.xsh::test_gnu_rm_deep_2_log	passed
 core/tests/test-gnu-rm.xsh::test_gnu_rm_dir_no_w_log	passed
 core/tests/test-gnu-rm.xsh::test_gnu_rm_dir_nonrecur_log	passed
 core/tests/test-gnu-rm.xsh::test_gnu_rm_dot_rel_log	passed
 core/tests/test-gnu-rm.xsh::test_gnu_rm_empty_inacc_log	passed
 core/tests/test-gnu-rm.xsh::test_gnu_rm_empty_inaccessible_prompt	passed
 core/tests/test-gnu-rm.xsh::test_gnu_rm_empty_name_log	passed
-core/tests/test-gnu-rm.xsh::test_gnu_rm_ext3_perf_log	passed
+core/tests/test-gnu-rm.xsh::test_gnu_rm_ext3_perf_log	skipped: requires ext3 or ext4
 core/tests/test-gnu-rm.xsh::test_gnu_rm_f_1_log	passed
 core/tests/test-gnu-rm.xsh::test_gnu_rm_fail_eacces_log	passed
 core/tests/test-gnu-rm.xsh::test_gnu_rm_hash_log	passed
@@ -3382,15 +3382,15 @@ core/tests/test-mountpoint.xsh::test_mountpoint_invalid_utf8_long_option	passed
 core/tests/test-mountpoint.xsh::test_mountpoint_loop_errno_text	passed
 core/tests/test-mountpoint.xsh::test_mountpoint_multibyte_short_option_c_locale	passed
 core/tests/test-mountpoint.xsh::test_mountpoint_non_utf8_mountinfo_does_not_break_other_queries	skipped: requires private util-linux IPC, mount and PID namespaces
-core/tests/test-mountpoint.xsh::test_mountpoint_option_prefixes_clusters_and_argument_errors	failed: AssertionError.Failed: assertion failed: reference.status == candidate.status: left: 1 right: 0
+core/tests/test-mountpoint.xsh::test_mountpoint_option_prefixes_clusters_and_argument_errors	passed
 core/tests/test-mountpoint.xsh::test_mountpoint_path_arguments_preserve_non_utf8_names	passed
 core/tests/test-mountpoint.xsh::test_mountpoint_pipe_descriptor_resolution	passed
 core/tests/test-mountpoint.xsh::test_mountpoint_private_same_device_bind_mount	skipped: requires private util-linux IPC, mount and PID namespaces
 core/tests/test-mountpoint.xsh::test_mountpoint_quiet_for_files_directories_and_dangling_symlinks	passed
 core/tests/test-mountpoint.xsh::test_mountpoint_rejects_bad_operand_counts_and_options	passed
-core/tests/test-mountpoint.xsh::test_mountpoint_show_deleted_working_directory	failed: AssertionError.Failed: assertion failed: result.exit_code()? == 0 left: 1 right: 0
+core/tests/test-mountpoint.xsh::test_mountpoint_show_deleted_working_directory	passed
 core/tests/test-mountpoint.xsh::test_mountpoint_show_memfd	passed
-core/tests/test-mountpoint.xsh::test_mountpoint_show_on_a_real_mount_and_non_mount_path	failed: AssertionError.Failed: assertion failed: reference.status == candidate.status: left: 1 right: 0
+core/tests/test-mountpoint.xsh::test_mountpoint_show_on_a_real_mount_and_non_mount_path	passed
 core/tests/test-mountpoint.xsh::test_mountpoint_show_pipe_descriptor	passed
 core/tests/test-mountpoint.xsh::test_mountpoint_upstream_default_follows_mountpoint_symlink	passed
 core/tests/test-mountpoint.xsh::test_mountpoint_upstream_mutually_exclusive_devno_nofollow	passed
@@ -3469,7 +3469,7 @@ core/tests/test-nc.xsh::test_nc_talks_to_itself_and_half_closes	passed
 core/tests/test-nc.xsh::test_nc_udp_client_sends_a_datagram	passed
 core/tests/test-nc.xsh::test_nc_udp_listener_pairs_with_its_first_sender	passed
 core/tests/test-nc.xsh::test_nc_udp_scan_sends_four_probes_and_detects_closed_ports	passed
-core/tests/test-nc.xsh::test_nc_unix_datagram_listener_answers_a_client	failed: AssertionError.Failed: assertion failed: client.stdout == b"back\n" left: [] right: [98, 97, 99, 107, 10]
+core/tests/test-nc.xsh::test_nc_unix_datagram_listener_answers_a_client	passed
 core/tests/test-nc.xsh::test_nc_unix_stream_client_and_listener	passed
 core/tests/test-nc.xsh::test_nc_without_n_to_a_name_prints_the_address_it_used	passed
 core/tests/test-net-state.xsh::test_a_complete_dump_projects_links_addresses_and_routes_into_typed_records	passed
@@ -3866,7 +3866,7 @@ core/tests/test-rm.xsh::test_rm_nested_names_in_verbose_and_interactive_output	p
 core/tests/test-rm.xsh::test_rm_posix_operands_do_not_override_interactive_mode	passed
 core/tests/test-rm.xsh::test_rm_progress_options	passed
 core/tests/test-rm.xsh::test_rm_recursive_includes_hidden_files	passed
-core/tests/test-rm.xsh::test_rm_recursive_removes_hierarchy_deeper_than_path_max	failed: fs-root-mkdir: Filename too long (os error 36)
+core/tests/test-rm.xsh::test_rm_recursive_removes_hierarchy_deeper_than_path_max	passed
 core/tests/test-rm.xsh::test_rm_relative_names_and_stdout_failure	passed
 core/tests/test-rm.xsh::test_rm_symlinks_do_not_remove_referents	passed
 core/tests/test-rm.xsh::test_rm_unreadable_empty_directory_and_first_failure	passed
@@ -4638,7 +4638,7 @@ core/tests/test-tracepath.xsh::test_tracepath_stops_at_the_hop_limit	passed
 core/tests/test-traceroute.xsh::test_traceroute_address_family_flags_follow_the_literal	passed
 core/tests/test-traceroute.xsh::test_traceroute_applies_source_tos_ttl_and_port	passed
 core/tests/test-traceroute.xsh::test_traceroute_default_udp_reaches_loopback_in_one_hop	passed
-core/tests/test-traceroute.xsh::test_traceroute_gateway_adds_a_source_route	passed
+core/tests/test-traceroute.xsh::test_traceroute_gateway_adds_a_source_route	skipped: IPv4 source-route IP_OPTIONS requires CAP_NET_RAW
 core/tests/test-traceroute.xsh::test_traceroute_gateway_option_validation	passed
 core/tests/test-traceroute.xsh::test_traceroute_help_and_version	passed
 core/tests/test-traceroute.xsh::test_traceroute_hop_range_and_probe_count	passed
@@ -8680,7 +8680,7 @@ core/tests/test-uu-rm.xsh::test_uu_rm_remove_inaccessible_dir	passed
 core/tests/test-uu-rm.xsh::test_uu_rm_rm_directory_not_executable	passed
 core/tests/test-uu-rm.xsh::test_uu_rm_rm_directory_not_writable	passed
 core/tests/test-uu-rm.xsh::test_uu_rm_rm_recursive_long_path_safe_traversal	passed
-core/tests/test-uu-rm.xsh::test_uu_rm_rm_recursive_very_deep_hierarchy	skipped: filesystem stops nesting at 4006 levels
+core/tests/test-uu-rm.xsh::test_uu_rm_rm_recursive_very_deep_hierarchy	passed
 core/tests/test-uu-rm.xsh::test_uu_rm_silently_accepts_presume_input_tty2	passed
 core/tests/test-uu-rm.xsh::test_uu_rm_symlink_dir	passed
 core/tests/test-uu-rm.xsh::test_uu_rm_symlink_to_dot_protection	passed
@@ -10537,7 +10537,7 @@ dev/tests/test-gates.xsh::test_awk_edit_selects_record_and_program_contracts	pas
 dev/tests/test-gates.xsh::test_batch_automatic_checks_use_retained_repository_gates	passed
 dev/tests/test-gates.xsh::test_batch_preserves_rust_plan_and_bounds_native_case_admission	passed
 dev/tests/test-gates.xsh::test_bounded_gate_execution_preserves_finished_failed_and_cancelled_statuses	passed
-dev/tests/test-gates.xsh::test_bounded_gate_timeout_consumes_leader_and_descendant_cleanup	skipped: requires a supervisor to reap orphaned descendants
+dev/tests/test-gates.xsh::test_bounded_gate_timeout_consumes_leader_and_descendant_cleanup	passed
 dev/tests/test-gates.xsh::test_cargo_callers_select_their_exact_native_tests_and_products	passed
 dev/tests/test-gates.xsh::test_cargo_harness_reports_required_results	passed
 dev/tests/test-gates.xsh::test_cat_change_selects_its_module_and_exact_external_consumers	passed
@@ -10682,12 +10682,12 @@ dev/tests/test-inference-workloads.xsh::test_record_shapes_retain_wide_and_depth
 dev/tests/test-lifecycle.xsh::test_a_cancelled_gate_gives_its_adapters_the_time_their_cleanup_needs	passed
 dev/tests/test-lifecycle.xsh::test_a_cancelled_gate_removes_a_container_only_after_its_children_had_their_grace	passed
 dev/tests/test-lifecycle.xsh::test_a_cancelled_gate_removes_its_containers_before_the_runtime_kills_the_client	passed
-dev/tests/test-lifecycle.xsh::test_a_gate_build_resolves_the_image_from_the_build_not_the_tag	passed
+dev/tests/test-lifecycle.xsh::test_a_gate_build_resolves_the_image_from_the_build_not_the_tag	skipped: requires writable gate scratch
 dev/tests/test-lifecycle.xsh::test_a_gate_that_fails_before_launching_leaves_no_container_registry	passed
-dev/tests/test-lifecycle.xsh::test_a_hung_daemon_cannot_hold_the_cleanup_past_its_query_timeout	passed
+dev/tests/test-lifecycle.xsh::test_a_hung_daemon_cannot_hold_the_cleanup_past_its_query_timeout	skipped: requires writable gate scratch
 dev/tests/test-lifecycle.xsh::test_a_registry_of_a_dead_run_is_swept_and_a_live_one_is_kept	passed
 dev/tests/test-lifecycle.xsh::test_an_empty_cidfile_means_no_container_was_created_yet	passed
-dev/tests/test-lifecycle.xsh::test_an_owned_container_that_outlives_its_client_is_removed_by_id_and_verified	passed
+dev/tests/test-lifecycle.xsh::test_an_owned_container_that_outlives_its_client_is_removed_by_id_and_verified	skipped: requires writable gate scratch
 dev/tests/test-lifecycle.xsh::test_an_unverifiable_removal_is_reported_with_the_id_and_the_manual_command	passed
 dev/tests/test-lifecycle.xsh::test_build_failure_stops_at_the_cargo_boundary	passed
 dev/tests/test-lifecycle.xsh::test_check_core_contracts_propagates_native_runner_failure	passed
@@ -10696,7 +10696,7 @@ dev/tests/test-lifecycle.xsh::test_check_lint_keeps_the_test_error_when_the_post
 dev/tests/test-lifecycle.xsh::test_check_lint_rejects_a_successful_test_when_the_postcheck_fails	passed
 dev/tests/test-lifecycle.xsh::test_check_lint_skips_the_test_when_the_host_is_busy	passed
 dev/tests/test-lifecycle.xsh::test_codesign_failure_stops_darwin_installation	passed
-dev/tests/test-lifecycle.xsh::test_container_removal_is_verified_against_the_daemon_not_assumed	passed
+dev/tests/test-lifecycle.xsh::test_container_removal_is_verified_against_the_daemon_not_assumed	skipped: requires writable gate scratch
 dev/tests/test-lifecycle.xsh::test_darwin_install_rejects_linux_target_before_building	passed
 dev/tests/test-lifecycle.xsh::test_docker_container_failure_runs_target_ownership_cleanup	passed
 dev/tests/test-lifecycle.xsh::test_docker_dist_creates_host_scratch_before_pulling_the_image	passed
@@ -10770,7 +10770,7 @@ dev/tests/test-performance-closure-rows.xsh::test_disappearing_entries_and_lefto
 dev/tests/test-performance-closure-rows.xsh::test_dynamic_records_cover_every_plugin_and_the_aggregate	passed
 dev/tests/test-performance-closure-rows.xsh::test_each_row_accepts_its_own_observation	passed
 dev/tests/test-performance-closure-rows.xsh::test_edited_leaf_is_in_the_selected_command_closure	passed
-dev/tests/test-performance-closure-rows.xsh::test_every_row_passes_on_a_small_closure	passed
+dev/tests/test-performance-closure-rows.xsh::test_every_row_passes_on_a_small_closure	failed: AssertionError.Failed: assertion failed: done.status.shell_code()? == 0: err: fs-mkdir: /home/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-065c8f9889fd66af89a88f73cb46bd0fcc00a312/.work/tmp/clo
 dev/tests/test-performance-closure-rows.xsh::test_exact_output_passes	passed
 dev/tests/test-performance-closure-rows.xsh::test_frozen_draws_keep_the_python_generator_ranges	passed
 dev/tests/test-performance-closure-rows.xsh::test_generation_matches_the_python_fixture	passed
@@ -10792,7 +10792,7 @@ dev/tests/test-performance-fingerprint.xsh::test_children_sort_by_name_bytes_not
 dev/tests/test-performance-fingerprint.xsh::test_command_line_matches_the_argparse_entry	passed
 dev/tests/test-performance-fingerprint.xsh::test_each_condition_is_reported	passed
 dev/tests/test-performance-fingerprint.xsh::test_generated_blocks_rotate_the_byte_ramp	passed
-dev/tests/test-performance-fingerprint.xsh::test_harness_runs_end_to_end_through_a_perf_seam	passed
+dev/tests/test-performance-fingerprint.xsh::test_harness_runs_end_to_end_through_a_perf_seam	failed: fs-temp-dir: Permission denied (os error 13) at path "/home/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-065c8f9889fd66af89a88f73cb46bd0fcc00a312/./.work/tmp/.tmpXpXR5X"
 dev/tests/test-performance-fingerprint.xsh::test_medians_rows_and_separators_follow_python	passed
 dev/tests/test-performance-fingerprint.xsh::test_metadata_fixture_covers_the_required_entries	passed
 dev/tests/test-performance-fingerprint.xsh::test_no_condition_holds_for_a_bounded_streaming_consumer	passed
@@ -10880,7 +10880,7 @@ dev/tests/test-performance-owned-containers.xsh::test_signal_during_cleanup_is_d
 dev/tests/test-performance-owned-containers.xsh::test_signal_while_waiting_cleans_up_and_interrupts	passed
 dev/tests/test-performance-owned-containers.xsh::test_unreadable_or_invalid_cidfile_is_unresolved	passed
 dev/tests/test-performance-par-map.xsh::test_artifact_case_checks_status_output_stderr_and_effects	passed
-dev/tests/test-performance-par-map.xsh::test_artifact_hashes_runs_the_fixture_against_sha256sum	passed
+dev/tests/test-performance-par-map.xsh::test_artifact_hashes_runs_the_fixture_against_sha256sum	failed: fs-mkdir: /home/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-065c8f9889fd66af89a88f73cb46bd0fcc00a312/.work/tmp/artifact-hashes: Permission denied (os error 13)
 dev/tests/test-performance-par-map.xsh::test_artifact_shapes_match_the_recorded_payloads	passed
 dev/tests/test-performance-par-map.xsh::test_capture_attribution_is_inconclusive	passed
 dev/tests/test-performance-par-map.xsh::test_children_get_fresh_source_whatever_the_caller_sets	passed
@@ -10899,14 +10899,14 @@ dev/tests/test-performance-pinned-launch.xsh::test_execs_only_a_runtime_with_the
 dev/tests/test-performance-profile-bench.xsh::test_complete_report_with_sites_is_present	passed
 dev/tests/test-performance-profile-bench.xsh::test_describe_matches_statistics_median	passed
 dev/tests/test-performance-profile-bench.xsh::test_empty_attribution_requires_explicit_permission	passed
-dev/tests/test-performance-profile-bench.xsh::test_failed_case_exits_one_with_the_oracle_difference	passed
+dev/tests/test-performance-profile-bench.xsh::test_failed_case_exits_one_with_the_oracle_difference	failed: AssertionError.Failed: assertion failed: outcome.stderr == "measurement failed: startup-trivial: observation differs from the oracle: stdout differs\n": measurement failed: /home/josh/repos/big-pile-o
 dev/tests/test-performance-profile-bench.xsh::test_fixtures_match_the_python_generators	passed
 dev/tests/test-performance-profile-bench.xsh::test_frozen_matrix_has_no_duplicate_names	passed
 dev/tests/test-performance-profile-bench.xsh::test_help_list_and_usage_errors	passed
 dev/tests/test-performance-profile-bench.xsh::test_lock_covers_execution_and_is_released	passed
 dev/tests/test-performance-profile-bench.xsh::test_observe_enforces_the_oracle	passed
 dev/tests/test-performance-profile-bench.xsh::test_profile_case_reports_pairs_and_ratios	passed
-dev/tests/test-performance-profile-bench.xsh::test_signal_after_spawn_cleans_child	passed
+dev/tests/test-performance-profile-bench.xsh::test_signal_after_spawn_cleans_child	failed: AssertionError.Failed: measurement failed: /home/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-065c8f9889fd66af89a88f73cb46bd0fcc00a312/.work/tmp/profile-bench-293948: Permission denied (os erro
 dev/tests/test-performance-profile-bench.xsh::test_user_instructions_and_counted_command	passed
 dev/tests/test-performance-rank.xsh::test_cargo_duration_and_missing_duration	passed
 dev/tests/test-performance-rank.xsh::test_cargo_runner_records_report_time_output_and_preserves_exit_status	passed
@@ -15513,13 +15513,13 @@ tests/xsh/stdlib/linux_capabilities.xsh::test_set_no_new_privs_is_visible_and_in
 tests/xsh/stdlib/linux_capabilities.xsh::test_set_resuid_and_resgid_validate_and_accept_current_identity	passed
 tests/xsh/stdlib/linux_capabilities.xsh::test_set_resuid_reports_the_kernel_refusal_without_privilege	passed
 tests/xsh/stdlib/linux_capabilities.xsh::test_unknown_capability_number_is_refused_by_the_kernel	passed
-tests/xsh/stdlib/linux_confined.xsh::test_linux_run_confined_allows_declared_paths_and_denies_the_rest	skipped: confinement requires Landlock ABI 6, the kernel provides ABI 4
-tests/xsh/stdlib/linux_confined.xsh::test_linux_run_confined_closes_inherited_descriptors	skipped: confinement requires Landlock ABI 6, the kernel provides ABI 4
-tests/xsh/stdlib/linux_confined.xsh::test_linux_run_confined_denies_tcp_unless_allowed	skipped: confinement requires Landlock ABI 6, the kernel provides ABI 4
-tests/xsh/stdlib/linux_confined.xsh::test_linux_run_confined_fails_before_exec_for_a_missing_declared_path	skipped: confinement requires Landlock ABI 6, the kernel provides ABI 4
-tests/xsh/stdlib/linux_confined.xsh::test_linux_run_confined_held_roots_survive_ancestor_replacement_before_policy_setup	skipped: confinement requires Landlock ABI 6, the kernel provides ABI 4
-tests/xsh/stdlib/linux_confined.xsh::test_linux_run_confined_keeps_typed_path_lists_and_accepts_mixed_roots	skipped: confinement requires Landlock ABI 6, the kernel provides ABI 4
-tests/xsh/stdlib/linux_confined.xsh::test_linux_run_confined_returns_spawn_error_for_a_closed_root	skipped: confinement requires Landlock ABI 6, the kernel provides ABI 4
+tests/xsh/stdlib/linux_confined.xsh::test_linux_run_confined_allows_declared_paths_and_denies_the_rest	passed
+tests/xsh/stdlib/linux_confined.xsh::test_linux_run_confined_closes_inherited_descriptors	passed
+tests/xsh/stdlib/linux_confined.xsh::test_linux_run_confined_denies_tcp_unless_allowed	passed
+tests/xsh/stdlib/linux_confined.xsh::test_linux_run_confined_fails_before_exec_for_a_missing_declared_path	passed
+tests/xsh/stdlib/linux_confined.xsh::test_linux_run_confined_held_roots_survive_ancestor_replacement_before_policy_setup	passed
+tests/xsh/stdlib/linux_confined.xsh::test_linux_run_confined_keeps_typed_path_lists_and_accepts_mixed_roots	passed
+tests/xsh/stdlib/linux_confined.xsh::test_linux_run_confined_returns_spawn_error_for_a_closed_root	passed
 tests/xsh/stdlib/linux_fileattrs.xsh::test_linux_inode_ioctls_do_not_follow_symbolic_links	passed
 tests/xsh/stdlib/linux_fileattrs.xsh::test_linux_inode_open_errors_retain_errno	passed
 tests/xsh/stdlib/linux_fileattrs.xsh::test_linux_project_ids_preserve_flags_on_temporary_inodes	skipped: fixture project-ID update refused (errno 95): Not supported (os error 95)
@@ -15942,7 +15942,7 @@ tests/xsh/stdlib/process_sched.xsh::test_resource_limits_are_read_and_changed_fo
 tests/xsh/stdlib/process_sched.xsh::test_scheduler_failures_carry_the_kernels_answer	passed
 tests/xsh/stdlib/process_sched.xsh::test_scheduler_policy_is_read_and_changed_for_another_process	passed
 tests/xsh/stdlib/process_sched.xsh::test_scheduler_priorities_report_each_policys_range	passed
-tests/xsh/stdlib/process_sched.xsh::test_scheduler_time_slice_can_be_set_for_the_fair_policies	skipped: the kernel has no per-task time slice
+tests/xsh/stdlib/process_sched.xsh::test_scheduler_time_slice_can_be_set_for_the_fair_policies	passed
 tests/xsh/stdlib/process_sched.xsh::test_set_affinity_restricts_another_process_only	passed
 tests/xsh/stdlib/process_script_path.xsh::test_module_initializer_sees_the_invoking_script	passed
 tests/xsh/stdlib/process_script_path.xsh::test_observers_preserve_the_entry_script_alias	passed

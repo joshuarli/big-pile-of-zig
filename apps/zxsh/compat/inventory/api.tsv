@@ -4,6 +4,9 @@ constructor	constructor.FsRoot.module.fs.project_root	FsRoot <- module.fs.projec
 constructor	constructor.FsRoot.module.fs.tempdir	FsRoot <- module.fs.tempdir	-
 constructor	constructor.FsRoot.module.fs.user_root	FsRoot <- module.fs.user_root	-
 constructor	constructor.Map.module.map.empty	Map <- module.map.empty	-
+constructor	constructor.TcpConnection.module.net.connect	TcpConnection <- module.net.connect	-
+constructor	constructor.TcpListener.module.net.listen	TcpListener <- module.net.listen	-
+constructor	constructor.UdpSocket.module.net.udp_bind	UdpSocket <- module.net.udp_bind	-
 enum	enum.archive.Collision	Refuse | Replace	none
 enum	enum.archive.Compression	Auto | Plain | Gzip | Bzip2 | Xz | Lzma | Zstd	none
 enum	enum.archive.EntryKind	File | Directory | Symlink | Hardlink | Fifo | CharDevice | BlockDevice | Other	none
@@ -12,6 +15,8 @@ enum	enum.archive.Links	Refuse | Contained | Verbatim	none
 enum	enum.archive.Modes	Plain | Exact	none
 enum	enum.archive.Ownership	Ignore | Apply	none
 enum	enum.archive.Special	Refuse | Create	none
+enum	enum.fs.Durability	Barrier | Full	none
+enum	enum.net.Shutdown	Read | Write | Both	none
 enum	enum.sqlite.OpenMode	ReadOnly | ReadWrite | Create	none
 enum	enum.sqlite.TransactionMode	Deferred | Immediate | Exclusive	none
 enum	enum.ssh.Certainty	NotSubmitted | Submitted	none
@@ -108,6 +113,7 @@ language	language.facet.ProcessFailure	is ProcessFailure	none
 language	language.facet.Signal	is Signal	none
 language	language.facet.Timeout	is Timeout	none
 language	language.facet.UnexpectedExport	is UnexpectedExport	none
+language	language.facet.WouldBlock	is WouldBlock	none
 language	language.run.bytes	-	none
 language	language.run.capture---bytes	-	none
 language	language.run.capture---text	-	none
@@ -175,6 +181,9 @@ managed-resource	resource.ProcessHandle	ProcessHandle: Activity, consumed by Wai
 managed-resource	resource.SqliteDb	SqliteDb: Capability, consumed by Operation(RuntimeOp::SqliteClose); repeat Error; scope release CloseRoot; with release SqliteCloseIfOpen	-
 managed-resource	resource.SshSession	SshSession: Capability, consumed by Operation(RuntimeOp::SshClose); repeat Error; scope release CloseRoot; with release SshCloseIfOpen	-
 managed-resource	resource.Stream	Stream: Activity, consumed by Drain; repeat EmptyStream; scope release CancelStream; with release -	-
+managed-resource	resource.TcpConnection	TcpConnection: Capability, consumed by Operation(RuntimeOp::NetSocketClose); repeat Error; scope release CloseRoot; with release NetSocketCloseIfOpen	-
+managed-resource	resource.TcpListener	TcpListener: Capability, consumed by Operation(RuntimeOp::NetSocketClose); repeat Error; scope release CloseRoot; with release NetSocketCloseIfOpen	-
+managed-resource	resource.UdpSocket	UdpSocket: Capability, consumed by Operation(RuntimeOp::NetSocketClose); repeat Error; scope release CloseRoot; with release NetSocketCloseIfOpen	-
 method	method.Bytes.base32	Bytes.base32() -> Str	none
 method	method.Bytes.base64	Bytes.base64() -> Str	none
 method	method.Bytes.byte_at	Bytes.byte_at(index: Int) -> Int?	none
@@ -183,6 +192,7 @@ method	method.Bytes.compare	Bytes.compare(other: Bytes) -> {byte: Int, equal: Bo
 method	method.Bytes.count_lines	Bytes.count_lines() -> Int	none
 method	method.Bytes.dump	Bytes.dump(format: Str = default) -> Str	none
 method	method.Bytes.ends_with	Bytes.ends_with(suffix: Bytes) -> Bool	none
+method	method.Bytes.find	Bytes.find(needle: Bytes, start: Int = default) -> Int?	none
 method	method.Bytes.is_empty	Bytes.is_empty() -> Bool	none
 method	method.Bytes.len	Bytes.len() -> Int	none
 method	method.Bytes.lines	Bytes.lines() -> List[Bytes]	none
@@ -192,6 +202,7 @@ method	method.Bytes.sha1	Bytes.sha1() -> Digest	none
 method	method.Bytes.sha256	Bytes.sha256() -> Digest	none
 method	method.Bytes.sha512	Bytes.sha512() -> Digest	none
 method	method.Bytes.slice	Bytes.slice(offset: Int, length: Int = default) -> Bytes	none
+method	method.Bytes.split	Bytes.split(separator: Bytes) -> List[Bytes]	none
 method	method.Bytes.starts_with	Bytes.starts_with(prefix: Bytes) -> Bool	none
 method	method.Bytes.strings	Bytes.strings(min_len: Int = default) -> List[Str]	none
 method	method.Bytes.trim	Bytes.trim() -> Bytes	none
@@ -220,15 +231,16 @@ method	method.FsRoot.children	FsRoot.children(path: RelPath, max_entries: Int = 
 method	method.FsRoot.chmod	FsRoot.chmod(path: RelPath, mode: Int) -> Result[Unit, Error]	fs
 method	method.FsRoot.close	FsRoot.close() -> Result[Unit, Error]	fs
 method	method.FsRoot.command	FsRoot.command(path: RelPath, argv: List[Union[Str, Path]], cwd: Path = default, env: Union[Record, Map[Bytes]] = default, stdin: Union[Path, Bytes] = default, stdout: Path = default, stderr: Path = default, stdout_append: Bool = default, stderr_append: Bool = default, timeout: Duration = default, detach: Bool = default, new_session: Bool = default, ignore_hup: Bool = default, cpu_max: Int = default, accept: List[Int] = default, same_group: Bool = default) -> Result[Command, Error]	fs
-method	method.FsRoot.exists	FsRoot.exists(path: RelPath) -> Result[Bool, Error]	fs
+method	method.FsRoot.exists	FsRoot.exists(path: RelPath, follow_symlinks: Bool = default) -> Result[Bool, Error]	fs
 method	method.FsRoot.extract	FsRoot.extract(source: Union[Path, Bytes, Stream[Bytes]], dest: RelPath, format: archive.Format, compression: archive.Compression = default, members: List[Path] = default, strip_components: UInt = default, collision: archive.Collision = default, links: archive.Links = default, special: archive.Special = default, modes: archive.Modes = default, ownership: archive.Ownership = default, max_output: UInt? = default, max_entry: UInt? = default, max_entries: UInt? = default) -> Result[Unit, ArchiveError]	fs
 method	method.FsRoot.filesystem_stats	FsRoot.filesystem_stats(path: RelPath) -> Result[{available_bytes: Int?, block_size_bytes: Int?, errno: Int?, error_kind: Str?, state: Str, total_bytes: Int?, used_bytes: Int?}, Error]	fs
-method	method.FsRoot.fsync	FsRoot.fsync(path: RelPath) -> Result[Unit, Error]	fs
+method	method.FsRoot.fsync	FsRoot.fsync(path: RelPath, durability: fs.Durability = default) -> Result[Unit, Error]	fs
 method	method.FsRoot.host_path	FsRoot.host_path() -> Result[Path, Error]	fs
 method	method.FsRoot.metadata	FsRoot.metadata(path: RelPath) -> Result[{accessed: Int, blocks_512: Int, executable: Bool, ext: Str, gid: Int, group_executable: Bool, kind: Str, mode: Int, modified: Int, name: Str, other_executable: Bool, owner_executable: Bool, path: Path, setgid: Bool, setuid: Bool, size: Int, sticky: Bool, uid: Int, world_writable: Bool}, Error]	fs
 method	method.FsRoot.mkdir	FsRoot.mkdir(path: RelPath, mode: Int = default, parents: Bool = default) -> Result[Unit, Error]	fs
 method	method.FsRoot.open_root	FsRoot.open_root(path: RelPath) -> Result[FsRoot, Error]	fs
 method	method.FsRoot.read_bytes	FsRoot.read_bytes(path: RelPath) -> Result[Bytes, Error]	fs
+method	method.FsRoot.read_chunks	FsRoot.read_chunks(path: RelPath) -> Result[Stream[Bytes], Error]	fs
 method	method.FsRoot.read_regular	FsRoot.read_regular(path: RelPath, max_bytes: Int = default) -> Result[{data: Bytes, dev: Int, gid: Int, ino: Int, kind: Str, mode: Int, nlink: Int, size: Int, uid: Int}, Error]	fs
 method	method.FsRoot.read_result	FsRoot.read_result(path: RelPath, max_bytes: Int = default) -> Result[{data: Bytes?, errno: Int?, error_kind: Str?, state: Str, truncated: Bool}, Error]	fs
 method	method.FsRoot.read_text	FsRoot.read_text(path: RelPath) -> Result[Str, Error]	fs
@@ -242,8 +254,8 @@ method	method.FsRoot.syncfs	FsRoot.syncfs() -> Result[Unit, Error]	fs
 method	method.FsRoot.tempdir	FsRoot.tempdir(prefix: Str = default) -> Result[FsRoot, Error]	fs
 method	method.FsRoot.write	FsRoot.write(path: RelPath, data: Bytes) -> Result[Unit, Error]	fs
 method	method.FsRoot.write	FsRoot.write(path: RelPath, data: Str) -> Result[Unit, Error]	fs
-method	method.FsRoot.write_atomic	FsRoot.write_atomic(path: RelPath, data: Bytes, mode: Int = default, replace: Str = default) -> Result[Unit, Error]	fs
-method	method.FsRoot.write_atomic	FsRoot.write_atomic(path: RelPath, data: Str, mode: Int = default, replace: Str = default) -> Result[Unit, Error]	fs
+method	method.FsRoot.write_atomic	FsRoot.write_atomic(path: RelPath, data: Bytes, mode: Int = default, replace: Str = default, durability: fs.Durability = default) -> Result[Unit, Error]	fs
+method	method.FsRoot.write_atomic	FsRoot.write_atomic(path: RelPath, data: Str, mode: Int = default, replace: Str = default, durability: fs.Durability = default) -> Result[Unit, Error]	fs
 method	method.Int.bit_and	Int.bit_and(mask: Int) -> Int	none
 method	method.Int.bit_or	Int.bit_or(mask: Int) -> Int	none
 method	method.Int.clear_bits	Int.clear_bits(mask: Int) -> Int	none
@@ -266,7 +278,7 @@ method	method.Map.remove	Map[K, V].remove(key: K) -> Map[K, V]	none
 method	method.Map.set	Map[K, V].set(key: K, value: V) -> Map[K, V]	none
 method	method.Map.values	Map[K, V].values() -> List[V]	none
 method	method.NetJob.cancel	NetJob.cancel() -> Result[Unit, Error]	net
-method	method.NetJob.wait	NetJob.wait() -> Result[{body: Bytes, bytes: Int, effective_url: Str, headers: List[{name: Str, value: Str}], reason: Str, redirect_count: Int, status: Int, url: Str}, Error]	net
+method	method.NetJob.wait	NetJob.wait() -> Result[{body: Bytes, bytes: Int, effective_url: Str, headers: List[{name: Str, value: Str}], reason: Str, redirect_count: Int, status: Int, truncated: Bool, url: Str}, Error]	net
 method	method.NonEmpty.extend	NonEmpty[T].extend(other: List[T]) -> NonEmpty[T]	none
 method	method.NonEmpty.first	NonEmpty[T].first() -> T	none
 method	method.NonEmpty.last	NonEmpty[T].last() -> T	none
@@ -282,7 +294,7 @@ method	method.Path.display	Path.display() -> Str	none
 method	method.Path.du	Path.du() -> Result[Int, Error]	fs
 method	method.Path.ends_with	Path.ends_with(suffix: Path) -> Bool	none
 method	method.Path.executable	Path.executable() -> Result[Bool, Error]	fs
-method	method.Path.exists	Path.exists() -> Result[Bool, Error]	fs
+method	method.Path.exists	Path.exists(follow_symlinks: Bool = default) -> Result[Bool, Error]	fs
 method	method.Path.ext	Path.ext() -> Str	none
 method	method.Path.ext_or	Path.ext_or(fallback: Str) -> Str	none
 method	method.Path.glob	Path.glob(pattern: Str) -> Result[List[Path], Error]	fs
@@ -299,6 +311,7 @@ method	method.Path.parent	Path.parent() -> Path	none
 method	method.Path.parse_bytes	Path.parse_bytes(bytes: Bytes) -> Result[Path, Error]	none
 method	method.Path.read_bytes	Path.read_bytes() -> Result[Bytes, Error]	fs
 method	method.Path.read_lines	Path.read_lines() -> Result[List[Str], Error]	fs
+method	method.Path.read_prefix	Path.read_prefix(count: Int) -> Result[Bytes, Error]	fs
 method	method.Path.read_text	Path.read_text() -> Result[Str, Error]	fs
 method	method.Path.readlink	Path.readlink() -> Result[Path, Error]	fs
 method	method.Path.relative_to	Path.relative_to(base: Path) -> Path	none
@@ -319,8 +332,8 @@ method	method.Path.write	Path.write(data: Bytes) -> Result[Unit, Error]	fs
 method	method.Path.write	Path.write(data: Bytes, mode: Int) -> Result[Unit, Error]	fs
 method	method.Path.write	Path.write(data: Str) -> Result[Unit, Error]	fs
 method	method.Path.write	Path.write(data: Str, mode: Int) -> Result[Unit, Error]	fs
-method	method.Path.write_atomic	Path.write_atomic(data: Bytes) -> Result[Unit, Error]	fs
-method	method.Path.write_atomic	Path.write_atomic(data: Str) -> Result[Unit, Error]	fs
+method	method.Path.write_atomic	Path.write_atomic(data: Bytes, durability: fs.Durability = default) -> Result[Unit, Error]	fs
+method	method.Path.write_atomic	Path.write_atomic(data: Str, durability: fs.Durability = default) -> Result[Unit, Error]	fs
 method	method.Path.write_lines	Path.write_lines(lines: List[Str]) -> Result[Unit, Error]	fs
 method	method.ProcessHandle.cancel	ProcessHandle.cancel(signal: Str = default, kill_after: Duration = default) -> Result[Unit, ProcessError]	process
 method	method.Record.get	Record.get(field: Str) -> Result[Any, Error]	none
@@ -350,6 +363,7 @@ method	method.Status.exited_with	Status.exited_with(code: Int) -> Bool	none
 method	method.Status.shell_code	Status.shell_code() -> Result[Int, Error]	none
 method	method.Status.signal_number	Status.signal_number() -> Result[Int, Error]	none
 method	method.Status.signaled	Status.signaled() -> Bool	none
+method	method.Status.usage	Status.usage() -> Result[{max_rss_bytes: Int, system_ns: Int, user_ns: Int}, Error]	none
 method	method.Str.base32_decode	Str.base32_decode() -> Result[Bytes, Error]	none
 method	method.Str.base64_decode	Str.base64_decode() -> Result[Bytes, Error]	none
 method	method.Str.byte_at	Str.byte_at(index: Int) -> Int?	none
@@ -370,6 +384,7 @@ method	method.Str.parse_int	Str.parse_int() -> Result[Int, Error]	none
 method	method.Str.parse_int_decimal	Str.parse_int_decimal() -> Result[Int, Error]	none
 method	method.Str.parse_uint	Str.parse_uint() -> Result[Int, Error]	none
 method	method.Str.parse_uint_positive	Str.parse_uint_positive() -> Result[Int, Error]	none
+method	method.Str.percent_decode	Str.percent_decode(plus_as_space: Bool = default) -> Result[Str, Error]	none
 method	method.Str.replace	Str.replace(from: Str, with: Str) -> Str	none
 method	method.Str.reverse	Str.reverse() -> Str	none
 method	method.Str.split	Str.split(separator: Str, maxsplit: Int = default) -> List[Str]	none
@@ -382,6 +397,15 @@ method	method.Str.words	Str.words() -> List[Str]	none
 method	method.Str.wrap	Str.wrap(width: Int) -> List[Str]	none
 method	method.Stream.collect	Stream[T].collect() -> List[T]	none
 method	method.Stream.push	Stream[T].push(item: T) -> Unit	none
+method	method.TcpConnection.close	TcpConnection.close() -> Result[Unit, NetError]	net
+method	method.TcpConnection.recv	TcpConnection.recv(max_bytes: Int, timeout: Duration = default) -> Result[Bytes, NetError]	net
+method	method.TcpConnection.send	TcpConnection.send(data: Bytes, timeout: Duration = default) -> Result[Unit, NetError]	net
+method	method.TcpConnection.shutdown	TcpConnection.shutdown(how: net.Shutdown = default) -> Result[Unit, NetError]	net
+method	method.TcpListener.accept	TcpListener.accept(timeout: Duration = default) -> Result[TcpConnection, NetError]	net
+method	method.TcpListener.close	TcpListener.close() -> Result[Unit, NetError]	net
+method	method.UdpSocket.close	UdpSocket.close() -> Result[Unit, NetError]	net
+method	method.UdpSocket.recv_from	UdpSocket.recv_from(timeout: Duration = default) -> Result[{data: Bytes, host: Str, port: Int}, NetError]	net
+method	method.UdpSocket.send_to	UdpSocket.send_to(data: Bytes, host: Str, port: Int) -> Result[Int, NetError]	net
 module	module.applet	applet.current_euid() -> Int	none,process
 module	module.applet	applet.current_exe() -> Result[Path, Error]	none,process
 module	module.applet	applet.hash_password(password: Str, algorithm: Str) -> Result[Str, Error]	none,process
@@ -426,7 +450,7 @@ module	module.codec	codec.decode_all(format: Str, text: Str) -> Result[Stream[Re
 module	module.codec	codec.decode_all_bytes(format: Str, bytes: Bytes) -> Result[Stream[Result[Any, CodecError]], CodecError]	fs,none
 module	module.codec	codec.decode_as(format: Str, text: Str, T) -> Result[T, Error]	fs,none
 module	module.codec	codec.decode_bytes(format: Str, bytes: Bytes) -> Result[Any, CodecError]	fs,none
-module	module.codec	codec.encode(format: Str, value: Any) -> Result[Str, CodecError]	fs,none
+module	module.codec	codec.encode(format: Str, value: Any, source: Str? = default) -> Result[Str, CodecError]	fs,none
 module	module.codec	codec.encode_all(format: Str, values: List[Any]) -> Result[Str, CodecError]	fs,none
 module	module.codec	codec.encode_all_bytes(format: Str, values: List[Any]) -> Result[Bytes, CodecError]	fs,none
 module	module.codec	codec.encode_bytes(format: Str, value: Any) -> Result[Bytes, CodecError]	fs,none
@@ -474,13 +498,14 @@ module	module.fs	fs.dirs(path: Path, gitignore: Bool = true, stat: Bool = true, 
 module	module.fs	fs.executable(mode: Int) -> Bool	fs,none
 module	module.fs	fs.files(path: Path, gitignore: Bool = true, stat: Bool = true, exts: List[Str] = [], hidden: Bool = false) -> Result[Stream[{accessed: Int, blocks_512: Int, executable: Bool, ext: Str, gid: Int, group_executable: Bool, kind: Str, mode: Int, modified: Int, name: Str, other_executable: Bool, owner_executable: Bool, path: Path, setgid: Bool, setuid: Bool, size: Int, sticky: Bool, uid: Int, world_writable: Bool}], Error]	fs,none
 module	module.fs	fs.filesystem_stats(path: Path) -> Result[{available_1k: Int, blocks_1k: Int, capacity_percent: Int, used_1k: Int}, Error]	fs,none
-module	module.fs	fs.fsync(path: Path) -> Result[Unit, Error]	fs,none
+module	module.fs	fs.fsync(path: Path, durability: fs.Durability = default) -> Result[Unit, Error]	fs,none
 module	module.fs	fs.gitroot() -> Result[Path, Error]	fs,none
 module	module.fs	fs.group_executable(mode: Int) -> Bool	fs,none
 module	module.fs	fs.install(source: Path, dest: Path, mode: Int, parents: Bool = default, overwrite: Bool = default) -> Result[Unit, Error]	fs,none
 module	module.fs	fs.install_as(source: Path, dest: Path, mode: Int, owner: {gid: Int, home: Path, name: Str, shell: Str, uid: Int}, group: {gid: Int, members: List[Str], name: Str}, parents: Bool = default, overwrite: Bool = default) -> Result[Unit, Error]	fs,none
 module	module.fs	fs.link(source: Path, dest: Path, follow_symlinks: Bool = default) -> Result[Unit, Error]	fs,none
 module	module.fs	fs.lock(path: Path, shared: Bool = default, nonblocking: Bool = default) -> Result[FsLock, Error]	fs,none
+module	module.fs	fs.lock_identity(lock: FsLock) -> Result[{dev: Int, ino: Int}, Error]	fs,none
 module	module.fs	fs.makedev(major: Int, minor: Int) -> Int	fs,none
 module	module.fs	fs.mkfifo(path: Path, mode: Int) -> Result[Unit, Error]	fs,none
 module	module.fs	fs.mknod(path: Path, kind: Str, mode: Int, major: Int = default, minor: Int = default) -> Result[Unit, Error]	fs,none
@@ -531,6 +556,7 @@ module	module.hash	hash.crc32(data: Bytes) -> Int	fs,none
 module	module.hash	hash.crc32c(data: Bytes) -> Int	fs,none
 module	module.hash	hash.digest_file(path: Path, algorithm: Str, length: Int = default) -> Result[Digest, Error]	fs,none
 module	module.hash	hash.digest_stdin(algorithm: Str, length: Int = default) -> Result[Digest, Error]	fs,none
+module	module.hash	hash.digest_stream(chunks: Stream[Bytes], algorithm: Str, length: Int = default) -> Result[Digest, Error]	fs,none
 module	module.hash	hash.md5(data: Bytes) -> Digest	fs,none
 module	module.hash	hash.md5(path: Path) -> Result[Digest, Error]	fs,none
 module	module.hash	hash.parse_check_line(line: Str) -> Result[{binary: Bool, hex: Str, path: Str}, Error]	fs,none
@@ -555,6 +581,7 @@ module	module.io	io.write_stderr(text: Str) -> Result[Unit, Error]	io
 module	module.io	io.write_stderr_bytes(data: Bytes) -> Result[Unit, Error]	io
 module	module.io	io.write_stdout(text: Str) -> Result[Unit, Error]	io
 module	module.io	io.write_stdout_bytes(data: Bytes) -> Result[Unit, Error]	io
+module	module.json	json.declared_keys(text: Str, path: List[Str] = default) -> Result[List[Str], CodecError]	fs,none
 module	module.json	json.decode(s: Str) -> Result[Any, Error]	fs,none
 module	module.json	json.encode(value: Any, pretty: Bool = default) -> Result[Str, Error]	fs,none
 module	module.json	json.encode_lines(values: List[Any]) -> Result[Str, Error]	fs,none
@@ -701,12 +728,16 @@ module	module.mime	mime.parse(value: Str) -> Result[{params: Map[Str], type: Str
 module	module.module	module.load(path: Path) -> Result[Module, Error]	fs
 module	module.net	net.close_all_pools() -> Result[Unit, Error]	net,none
 module	module.net	net.close_pool(name: Str = default) -> Result[Unit, Error]	net,none
+module	module.net	net.connect(host: Str, port: Int, timeout: Duration = default) -> Result[TcpConnection, NetError]	net,none
 module	module.net	net.download(request: Record) -> Result[{bytes: Int, effective_url: Str, headers: List[{name: Str, value: Str}], reason: Str, redirect_count: Int, status: Int, url: Str}, Error]	net,none
+module	module.net	net.download_at(root: FsRoot, dest: RelPath, request: Record) -> Result[{bytes: Int, effective_url: Str, headers: List[{name: Str, value: Str}], reason: Str, redirect_count: Int, status: Int, url: Str}, Error]	net,none
 module	module.net	net.download_many(batch: Record) -> Result[List[Result[{bytes: Int, effective_url: Str, headers: List[{name: Str, value: Str}], reason: Str, redirect_count: Int, status: Int, url: Str}, Error]], Error]	net,none
+module	module.net	net.listen(host: Str, port: Int) -> Result[TcpListener, NetError]	net,none
 module	module.net	net.pool(name: Str = default, max_idle_per_host: Int = default, idle_timeout: Duration = default) -> Result[{idle_timeout_ms: Int, max_idle_per_host: Int, name: Str}, Error]	net,none
-module	module.net	net.request(request: Record) -> Result[{body: Bytes, bytes: Int, effective_url: Str, headers: List[{name: Str, value: Str}], reason: Str, redirect_count: Int, status: Int, url: Str}, Error]	net,none
-module	module.net	net.request_many(batch: Record) -> Result[List[Result[{body: Bytes, bytes: Int, effective_url: Str, headers: List[{name: Str, value: Str}], reason: Str, redirect_count: Int, status: Int, url: Str}, Error]], Error]	net,none
+module	module.net	net.request(request: Record) -> Result[{body: Bytes, bytes: Int, effective_url: Str, headers: List[{name: Str, value: Str}], reason: Str, redirect_count: Int, status: Int, truncated: Bool, url: Str}, Error]	net,none
+module	module.net	net.request_many(batch: Record) -> Result[List[Result[{body: Bytes, bytes: Int, effective_url: Str, headers: List[{name: Str, value: Str}], reason: Str, redirect_count: Int, status: Int, truncated: Bool, url: Str}, Error]], Error]	net,none
 module	module.net	net.start(request: Record) -> Result[NetJob, Error]	net,none
+module	module.net	net.udp_bind(host: Str, port: Int, interface: Str = default, broadcast: Bool = default) -> Result[UdpSocket, NetError]	net,none
 module	module.net	net.upload(request: Record) -> Result[{bytes: Int, effective_url: Str, headers: List[{name: Str, value: Str}], reason: Str, redirect_count: Int, status: Int, url: Str}, Error]	net,none
 module	module.net	net.validate_root_bundle(pem: Bytes) -> Result[Unit, Error]	net,none
 module	module.patch	patch.apply(root: Path, text: Str, strip_components: Int = default, overwrite: Bool = default) -> Result[{files: Int, hunks: Int}, Error]	fs
@@ -810,6 +841,7 @@ module	module.time	time.boottime() -> Result[Int, Error]	none,time
 module	module.time	time.clock_resolution() -> Result[Int, Error]	none,time
 module	module.time	time.duration_compact(seconds: Int) -> Str	none,time
 module	module.time	time.format(epoch_ns: Int, format: Str, utc: Bool = default) -> Result[Str, Error]	none,time
+module	module.time	time.format_ms(epoch_ms: Int, format: Str, utc: Bool = default) -> Result[Str, Error]	none,time
 module	module.time	time.from_calendar(year: Int, month: Int, day: Int, hour: Int = default, minute: Int = default, second: Int = default, utc: Bool = default, normalize: Bool = default) -> Result[Int, Error]	none,time
 module	module.time	time.measure(command: Command, quiet: Bool = default) -> Result[{duration_ms: Int, status: Status, system_ns: Int, user_ns: Int, wall_ns: Int}, Error]	none,time
 module	module.time	time.millis(ms: Int) -> Duration	none,time
@@ -818,9 +850,10 @@ module	module.time	time.now() -> Int	none,time
 module	module.time	time.seconds(seconds: Int) -> Duration	none,time
 module	module.time	time.sleep(duration: Duration) -> Result[Unit, Error]	none,time
 module	module.time	time.to_calendar(epoch_ns: Int, utc: Bool = default) -> Result[{day: Int, hour: Int, minute: Int, month: Int, nanosecond: Int, offset_seconds: Int, second: Int, weekday: Int, year: Int}, Error]	none,time
+module	module.time	time.to_calendar_ms(epoch_ms: Int, utc: Bool = default) -> Result[{day: Int, hour: Int, minute: Int, month: Int, nanosecond: Int, offset_seconds: Int, second: Int, weekday: Int, year: Int}, Error]	none,time
 module	module.toml	toml.declared_keys(text: Str, path: List[Str] = default) -> Result[List[Str], CodecError]	fs,none
 module	module.toml	toml.decode(text: Str) -> Result[Any, CodecError]	fs,none
-module	module.toml	toml.encode(value: Any) -> Result[Str, CodecError]	fs,none
+module	module.toml	toml.encode(value: Any, source: Str? = default) -> Result[Str, CodecError]	fs,none
 module	module.toml	toml.read(path: Path) -> Result[Any, Error]	fs,none
 module	module.toml	toml.write(path: Path, value: Any, overwrite: Bool = default) -> Result[Unit, Error]	fs,none
 module	module.tui	tui.blue() -> Str	io,none
@@ -848,64 +881,65 @@ module	module.tui	tui.safe_single_line(text: Str) -> Str	io,none
 module	module.tui	tui.show_cursor() -> Str	io,none
 module	module.tui	tui.white() -> Str	io,none
 module	module.tui	tui.yellow() -> Str	io,none
-module	module.unix	unix.close_fd(fd: Int) -> Result[Unit, Error]	net,none,process
-module	module.unix	unix.connect_stream(path: Path, timeout: Duration) -> Result[Int, Error]	net,none,process
-module	module.unix	unix.controlling_tty() -> Result[Str, Error]	net,none,process
-module	module.unix	unix.cpu_features() -> List[Str]	net,none,process
-module	module.unix	unix.daemon_start(command: Command, signals: List[Str]) -> Result[Status?, Error]	net,none,process
-module	module.unix	unix.dup_fd(source: Int, target: Int) -> Result[Unit, Error]	net,none,process
-module	module.unix	unix.duplicate_fd(source: Int, min_fd: Int = default) -> Result[Int, Error]	net,none,process
-module	module.unix	unix.exec(command: Command) -> Result[Unit, Error]	net,none,process
-module	module.unix	unix.exec_env(command: Command, environment: Map[Bytes], argv0: Str? = default, block_signals: List[Str] = default) -> Result[Unit, Error]	net,none,process
-module	module.unix	unix.exec_env(command: Command, environment: Map[Str], argv0: Str? = default, block_signals: List[Str] = default) -> Result[Unit, Error]	net,none,process
-module	module.unix	unix.fadvise(fd: Int, offset: Int, length: Int, advice: Str) -> Result[Unit, Error]	net,none,process
-module	module.unix	unix.fd_info(fd: Int) -> Result[{access: Str, dev: Int, flags: List[Str], ino: Int}, Error]	net,none,process
-module	module.unix	unix.foreground_group(fd: Int = default) -> Result[Int, Error]	net,none,process
-module	module.unix	unix.id() -> Result[{egid: Int, euid: Int, gid: Int, groups: List[{gid: Int, name: Str}], supplementary: List[Int], uid: Int}, Error]	net,none,process
-module	module.unix	unix.isatty(fd: Int = default) -> Bool	net,none,process
-module	module.unix	unix.kill_all(name: Str, signal: Str = default) -> Result[{matched: Int, signaled: Int}, Error]	net,none,process
-module	module.unix	unix.kill_process_group(pid: Int, signal: Str) -> Result[Unit, Error]	net,none,process
-module	module.unix	unix.load_average() -> Result[{fifteen: Float, five: Float, one: Float}, Error]	net,none,process
-module	module.unix	unix.notify_close(fd: Int) -> Result[Unit, Error]	net,none,process
-module	module.unix	unix.notify_ready(fd: Int) -> Result[Bool, Error]	net,none,process
-module	module.unix	unix.open_fd(path: Path, write: Bool = default, nonblock: Bool = default, flags: List[Str] = default) -> Result[Int, Error]	net,none,process
-module	module.unix	unix.open_pty() -> Result[{master: Int, name: Str, replica: Int}, Error]	net,none,process
-module	module.unix	unix.pid1_setup(signals: List[Str], subreaper: Bool = default, allow_non_pid1: Bool = default) -> Result[Unit, Error]	net,none,process
-module	module.unix	unix.poll_fd(fd: Int, events: List[Str], timeout_ms: Int = default) -> Result[List[Str], Error]	net,none,process
-module	module.unix	unix.poll_fds(entries: List[{events: List[Str], fd: Int}], timeout: Duration? = default) -> Result[List[{events: List[Str], fd: Int}], Error]	net,none,process
-module	module.unix	unix.read_fd(fd: Int, max_bytes: Int) -> Result[Bytes, Error]	net,none,process
-module	module.unix	unix.read_utmp(path: Path = default) -> Result[List[{addr: Str, exit_status: Int, host: Str, id: Str, kind: Str, line: Str, pid: Int, session: Int, termination: Int, time_sec: Int, time_usec: Int, type: Int, user: Str}], Error]	net,none,process
-module	module.unix	unix.reap_child_events() -> Result[Stream[{pid: Int, status: Status}], Error]	net,none,process
-module	module.unix	unix.redirect_fd(fd: Int, path: Path, write: Bool = default, append: Bool = default, mode: Int = default, exact_create_mode: Bool = default) -> Result[Unit, Error]	net,none,process
-module	module.unix	unix.seek_fd(fd: Int, offset: Int, whence: Str = default) -> Result[Int, Error]	net,none,process
-module	module.unix	unix.set_credentials(uid: Int, gid: Int, groups: List[Int]) -> Result[Unit, Error]	net,none,process
-module	module.unix	unix.set_fd_flags(fd: Int, flags: List[Str]) -> Result[Unit, Error]	net,none,process
-module	module.unix	unix.set_foreground_group(pgid: Int, fd: Int = default) -> Result[Unit, Error]	net,none,process
-module	module.unix	unix.set_gid(gid: Int) -> Result[Unit, Error]	net,none,process
-module	module.unix	unix.set_groups(groups: List[Int]) -> Result[Unit, Error]	net,none,process
-module	module.unix	unix.set_hostname(hostname: Str) -> Result[Unit, Error]	net,none,process
-module	module.unix	unix.set_resgid(real: Int?, effective: Int?, saved: Int?) -> Result[Unit, Error]	net,none,process
-module	module.unix	unix.set_resuid(real: Int?, effective: Int?, saved: Int?) -> Result[Unit, Error]	net,none,process
-module	module.unix	unix.set_tty_attrs(attrs: Record, fd: Int = default, when: Str = default) -> Result[Unit, Error]	net,none,process
-module	module.unix	unix.set_uid(uid: Int) -> Result[Unit, Error]	net,none,process
-module	module.unix	unix.set_window_size(rows: Int, cols: Int, xpixel: Int = default, ypixel: Int = default, fd: Int = default) -> Result[Unit, Error]	net,none,process
-module	module.unix	unix.shutdown_process_groups(groups: List[Int], term_timeout: Duration, kill_timeout: Duration = default) -> Result[{kill_sent: Int, reaped: List[{pid: Int, status: Status}], remaining: List[Int], term_sent: Int}, Error]	net,none,process
-module	module.unix	unix.signal_setup(signals: List[Str]) -> Result[Unit, Error]	net,none,process
-module	module.unix	unix.spawn_logged_process_group(command: Command, logger: Command) -> Result[{argv: List[Str], command: Str, detach: Bool, ignore_hup: Bool, log_pid: Int, new_session: Bool, pid: Int}, Error]	net,none,process
-module	module.unix	unix.spawn_process_group(command: Command, notify: Bool = default, new_session: Bool = default) -> Result[{argv: List[Str], command: Str, detach: Bool, ignore_hup: Bool, new_session: Bool, notify_fd: Int, pid: Int}, Error]	net,none,process
-module	module.unix	unix.spawn_process_group_log(command: Command, log: Path, notify: Bool = default) -> Result[{argv: List[Str], command: Str, detach: Bool, ignore_hup: Bool, new_session: Bool, notify_fd: Int, pid: Int}, Error]	net,none,process
-module	module.unix	unix.spawn_with_tty(command: Command, tty: Str) -> Result[{argv: List[Str], command: Str, detach: Bool, ignore_hup: Bool, new_session: Bool, notify_fd: Int, pid: Int}, Error]	net,none,process
-module	module.unix	unix.take_signals() -> Result[List[Str], Error]	net,none,process
-module	module.unix	unix.tty() -> Result[Str, Error]	net,none,process
-module	module.unix	unix.tty_attrs(fd: Int = default) -> Result[{cflag: Int, control_chars: List[Int], crnl: Bool, echo: Bool, iflag: Int, ispeed: Int, lflag: Int, line: Int, oflag: Int, ospeed: Int, raw: Bool}, Error]	net,none,process
-module	module.unix	unix.tty_mode(attrs: Record, mode: Str) -> Result[{cflag: Int, control_chars: List[Int], crnl: Bool, echo: Bool, iflag: Int, ispeed: Int, lflag: Int, line: Int, oflag: Int, ospeed: Int, raw: Bool}, Error]	net,none,process
-module	module.unix	unix.tty_session(fd: Int = default) -> Result[Int, Error]	net,none,process
-module	module.unix	unix.tty_table() -> {chars: List[{index: Int, name: Str, sane: Int}], flags: List[{field: Str, mask: Int, name: Str, sane: Bool, value: Int}], speeds: List[Int]}	net,none,process
-module	module.unix	unix.ttyname(fd: Int = default) -> Result[Str, Error]	net,none,process
-module	module.unix	unix.uptime_seconds() -> Result[Int, Error]	net,none,process
-module	module.unix	unix.wait_pid1_event(timeout: Duration = default, wake_fd: Int? = default) -> Result[{children: List[{pid: Int, status: Status}], kind: Str, signal: Str}, Error]	net,none,process
-module	module.unix	unix.window_size(fd: Int = default) -> Result[{cols: Int, rows: Int, xpixel: Int, ypixel: Int}, Error]	net,none,process
-module	module.unix	unix.write_fd(fd: Int, data: Bytes) -> Result[Int, Error]	net,none,process
+module	module.unix	unix.close_fd(fd: Int) -> Result[Unit, Error]	fs,net,none,process
+module	module.unix	unix.connect_stream(path: Path, timeout: Duration) -> Result[Int, Error]	fs,net,none,process
+module	module.unix	unix.controlling_tty() -> Result[Str, Error]	fs,net,none,process
+module	module.unix	unix.cpu_features() -> List[Str]	fs,net,none,process
+module	module.unix	unix.daemon_start(command: Command, signals: List[Str]) -> Result[Status?, Error]	fs,net,none,process
+module	module.unix	unix.dup_fd(source: Int, target: Int) -> Result[Unit, Error]	fs,net,none,process
+module	module.unix	unix.duplicate_fd(source: Int, min_fd: Int = default) -> Result[Int, Error]	fs,net,none,process
+module	module.unix	unix.exec(command: Command) -> Result[Unit, Error]	fs,net,none,process
+module	module.unix	unix.exec_env(command: Command, environment: Map[Bytes], argv0: Str? = default, block_signals: List[Str] = default) -> Result[Unit, Error]	fs,net,none,process
+module	module.unix	unix.exec_env(command: Command, environment: Map[Str], argv0: Str? = default, block_signals: List[Str] = default) -> Result[Unit, Error]	fs,net,none,process
+module	module.unix	unix.fadvise(fd: Int, offset: Int, length: Int, advice: Str) -> Result[Unit, Error]	fs,net,none,process
+module	module.unix	unix.fd_info(fd: Int) -> Result[{access: Str, dev: Int, flags: List[Str], ino: Int, kind: Str}, Error]	fs,net,none,process
+module	module.unix	unix.fd_stat(fd: Int) -> Result[{atime_ns: Int, birth_ns: Int?, blksize: Int, blocks_512: Int, ctime_ns: Int, dev: Int, gid: Int, ino: Int, kind: Str, mode: Int, mtime_ns: Int, nlink: Int, rdev: Int, size: Int, uid: Int}, Error]	fs,net,none,process
+module	module.unix	unix.foreground_group(fd: Int = default) -> Result[Int, Error]	fs,net,none,process
+module	module.unix	unix.id() -> Result[{egid: Int, euid: Int, gid: Int, groups: List[{gid: Int, name: Str}], supplementary: List[Int], uid: Int}, Error]	fs,net,none,process
+module	module.unix	unix.isatty(fd: Int = default) -> Bool	fs,net,none,process
+module	module.unix	unix.kill_all(name: Str, signal: Str = default) -> Result[{matched: Int, signaled: Int}, Error]	fs,net,none,process
+module	module.unix	unix.kill_process_group(pid: Int, signal: Str) -> Result[Unit, Error]	fs,net,none,process
+module	module.unix	unix.load_average() -> Result[{fifteen: Float, five: Float, one: Float}, Error]	fs,net,none,process
+module	module.unix	unix.notify_close(fd: Int) -> Result[Unit, Error]	fs,net,none,process
+module	module.unix	unix.notify_ready(fd: Int) -> Result[Bool, Error]	fs,net,none,process
+module	module.unix	unix.open_fd(path: Path, write: Bool = default, nonblock: Bool = default, flags: List[Str] = default) -> Result[Int, Error]	fs,net,none,process
+module	module.unix	unix.open_pty() -> Result[{master: Int, name: Str, replica: Int}, Error]	fs,net,none,process
+module	module.unix	unix.pid1_setup(signals: List[Str], subreaper: Bool = default, allow_non_pid1: Bool = default) -> Result[Unit, Error]	fs,net,none,process
+module	module.unix	unix.poll_fd(fd: Int, events: List[Str], timeout_ms: Int = default) -> Result[List[Str], Error]	fs,net,none,process
+module	module.unix	unix.poll_fds(entries: List[{events: List[Str], fd: Int}], timeout: Duration? = default) -> Result[List[{events: List[Str], fd: Int}], Error]	fs,net,none,process
+module	module.unix	unix.read_fd(fd: Int, max_bytes: Int) -> Result[Bytes, Error]	fs,net,none,process
+module	module.unix	unix.read_utmp(path: Path = default) -> Result[List[{addr: Str, exit_status: Int, host: Str, id: Str, kind: Str, line: Str, pid: Int, session: Int, termination: Int, time_sec: Int, time_usec: Int, type: Int, user: Str}], Error]	fs,net,none,process
+module	module.unix	unix.reap_child_events() -> Result[Stream[{pid: Int, status: Status}], Error]	fs,net,none,process
+module	module.unix	unix.redirect_fd(fd: Int, path: Path, write: Bool = default, append: Bool = default, mode: Int = default, exact_create_mode: Bool = default) -> Result[Unit, Error]	fs,net,none,process
+module	module.unix	unix.seek_fd(fd: Int, offset: Int, whence: Str = default) -> Result[Int, Error]	fs,net,none,process
+module	module.unix	unix.set_credentials(uid: Int, gid: Int, groups: List[Int]) -> Result[Unit, Error]	fs,net,none,process
+module	module.unix	unix.set_fd_flags(fd: Int, flags: List[Str]) -> Result[Unit, Error]	fs,net,none,process
+module	module.unix	unix.set_foreground_group(pgid: Int, fd: Int = default) -> Result[Unit, Error]	fs,net,none,process
+module	module.unix	unix.set_gid(gid: Int) -> Result[Unit, Error]	fs,net,none,process
+module	module.unix	unix.set_groups(groups: List[Int]) -> Result[Unit, Error]	fs,net,none,process
+module	module.unix	unix.set_hostname(hostname: Str) -> Result[Unit, Error]	fs,net,none,process
+module	module.unix	unix.set_resgid(real: Int?, effective: Int?, saved: Int?) -> Result[Unit, Error]	fs,net,none,process
+module	module.unix	unix.set_resuid(real: Int?, effective: Int?, saved: Int?) -> Result[Unit, Error]	fs,net,none,process
+module	module.unix	unix.set_tty_attrs(attrs: Record, fd: Int = default, when: Str = default) -> Result[Unit, Error]	fs,net,none,process
+module	module.unix	unix.set_uid(uid: Int) -> Result[Unit, Error]	fs,net,none,process
+module	module.unix	unix.set_window_size(rows: Int, cols: Int, xpixel: Int = default, ypixel: Int = default, fd: Int = default) -> Result[Unit, Error]	fs,net,none,process
+module	module.unix	unix.shutdown_process_groups(groups: List[Int], term_timeout: Duration, kill_timeout: Duration = default) -> Result[{kill_sent: Int, reaped: List[{pid: Int, status: Status}], remaining: List[Int], term_sent: Int}, Error]	fs,net,none,process
+module	module.unix	unix.signal_setup(signals: List[Str]) -> Result[Unit, Error]	fs,net,none,process
+module	module.unix	unix.spawn_logged_process_group(command: Command, logger: Command) -> Result[{argv: List[Str], command: Str, detach: Bool, ignore_hup: Bool, log_pid: Int, new_session: Bool, pid: Int}, Error]	fs,net,none,process
+module	module.unix	unix.spawn_process_group(command: Command, notify: Bool = default, new_session: Bool = default) -> Result[{argv: List[Str], command: Str, detach: Bool, ignore_hup: Bool, new_session: Bool, notify_fd: Int, pid: Int}, Error]	fs,net,none,process
+module	module.unix	unix.spawn_process_group_log(command: Command, log: Path, notify: Bool = default) -> Result[{argv: List[Str], command: Str, detach: Bool, ignore_hup: Bool, new_session: Bool, notify_fd: Int, pid: Int}, Error]	fs,net,none,process
+module	module.unix	unix.spawn_with_tty(command: Command, tty: Str) -> Result[{argv: List[Str], command: Str, detach: Bool, ignore_hup: Bool, new_session: Bool, notify_fd: Int, pid: Int}, Error]	fs,net,none,process
+module	module.unix	unix.take_signals() -> Result[List[Str], Error]	fs,net,none,process
+module	module.unix	unix.tty() -> Result[Str, Error]	fs,net,none,process
+module	module.unix	unix.tty_attrs(fd: Int = default) -> Result[{cflag: Int, control_chars: List[Int], crnl: Bool, echo: Bool, iflag: Int, ispeed: Int, lflag: Int, line: Int, oflag: Int, ospeed: Int, raw: Bool}, Error]	fs,net,none,process
+module	module.unix	unix.tty_mode(attrs: Record, mode: Str) -> Result[{cflag: Int, control_chars: List[Int], crnl: Bool, echo: Bool, iflag: Int, ispeed: Int, lflag: Int, line: Int, oflag: Int, ospeed: Int, raw: Bool}, Error]	fs,net,none,process
+module	module.unix	unix.tty_session(fd: Int = default) -> Result[Int, Error]	fs,net,none,process
+module	module.unix	unix.tty_table() -> {chars: List[{index: Int, name: Str, sane: Int}], flags: List[{field: Str, mask: Int, name: Str, sane: Bool, value: Int}], speeds: List[Int]}	fs,net,none,process
+module	module.unix	unix.ttyname(fd: Int = default) -> Result[Str, Error]	fs,net,none,process
+module	module.unix	unix.uptime_seconds() -> Result[Int, Error]	fs,net,none,process
+module	module.unix	unix.wait_pid1_event(timeout: Duration = default, wake_fd: Int? = default) -> Result[{children: List[{pid: Int, status: Status}], kind: Str, signal: Str}, Error]	fs,net,none,process
+module	module.unix	unix.window_size(fd: Int = default) -> Result[{cols: Int, rows: Int, xpixel: Int, ypixel: Int}, Error]	fs,net,none,process
+module	module.unix	unix.write_fd(fd: Int, data: Bytes) -> Result[Int, Error]	fs,net,none,process
 module	module.user	user.add(name: Str, uid: Int = default, gid: Int = default, home: Path = default, shell: Path = default, gecos: Str = default) -> Result[{gid: Int, home: Path, name: Str, shell: Str, uid: Int}, Error]	fs
 module	module.user	user.by_uid(uid: Int) -> Result[{gid: Int, home: Path, name: Str, shell: Str, uid: Int}, Error]	fs
 module	module.user	user.current() -> Result[{gid: Int, home: Path, name: Str, shell: Str, uid: Int}, Error]	fs
@@ -913,6 +947,7 @@ module	module.user	user.groups(name: Str, primary_gid: Int? = default) -> Result
 module	module.user	user.lookup(name: Str) -> Result[{gid: Int, home: Path, name: Str, shell: Str, uid: Int}, Error]	fs
 module	module.user	user.remove(name: Str, remove_home: Bool = default) -> Result[Unit, Error]	fs
 module	module.utils	utils.cache(fn: Any, args: List[Any] = default) -> Any	none
+module	module.yaml	yaml.compose(text: Str) -> Result[List[List[{column: Int, end_column: Int, end_line: Int, entries: List[{key: Int, value: Int}], items: List[Int], kind: Str, line: Int, style: Str, text: Str}]], CodecError]	fs,none
 module	module.yaml	yaml.decode(text: Str) -> Result[Any, CodecError]	fs,none
 module	module.yaml	yaml.encode(value: Any) -> Result[Str, CodecError]	fs,none
 module	module.yaml	yaml.read(path: Path) -> Result[Any, Error]	fs,none
@@ -961,7 +996,7 @@ module-function	module.codec.decode_all	codec.decode_all(format: Str, text: Str)
 module-function	module.codec.decode_all_bytes	codec.decode_all_bytes(format: Str, bytes: Bytes) -> Result[Stream[Result[Any, CodecError]], CodecError]	none
 module-function	module.codec.decode_as	codec.decode_as(format: Str, text: Str, T) -> Result[T, Error]	none
 module-function	module.codec.decode_bytes	codec.decode_bytes(format: Str, bytes: Bytes) -> Result[Any, CodecError]	none
-module-function	module.codec.encode	codec.encode(format: Str, value: Any) -> Result[Str, CodecError]	none
+module-function	module.codec.encode	codec.encode(format: Str, value: Any, source: Str? = default) -> Result[Str, CodecError]	none
 module-function	module.codec.encode_all	codec.encode_all(format: Str, values: List[Any]) -> Result[Str, CodecError]	none
 module-function	module.codec.encode_all_bytes	codec.encode_all_bytes(format: Str, values: List[Any]) -> Result[Bytes, CodecError]	none
 module-function	module.codec.encode_bytes	codec.encode_bytes(format: Str, value: Any) -> Result[Bytes, CodecError]	none
@@ -1009,13 +1044,14 @@ module-function	module.fs.dirs	fs.dirs(path: Path, gitignore: Bool = true, stat:
 module-function	module.fs.executable	fs.executable(mode: Int) -> Bool	none
 module-function	module.fs.files	fs.files(path: Path, gitignore: Bool = true, stat: Bool = true, exts: List[Str] = [], hidden: Bool = false) -> Result[Stream[{accessed: Int, blocks_512: Int, executable: Bool, ext: Str, gid: Int, group_executable: Bool, kind: Str, mode: Int, modified: Int, name: Str, other_executable: Bool, owner_executable: Bool, path: Path, setgid: Bool, setuid: Bool, size: Int, sticky: Bool, uid: Int, world_writable: Bool}], Error]	fs
 module-function	module.fs.filesystem_stats	fs.filesystem_stats(path: Path) -> Result[{available_1k: Int, blocks_1k: Int, capacity_percent: Int, used_1k: Int}, Error]	fs
-module-function	module.fs.fsync	fs.fsync(path: Path) -> Result[Unit, Error]	fs
+module-function	module.fs.fsync	fs.fsync(path: Path, durability: fs.Durability = default) -> Result[Unit, Error]	fs
 module-function	module.fs.gitroot	fs.gitroot() -> Result[Path, Error]	fs
 module-function	module.fs.group_executable	fs.group_executable(mode: Int) -> Bool	none
 module-function	module.fs.install	fs.install(source: Path, dest: Path, mode: Int, parents: Bool = default, overwrite: Bool = default) -> Result[Unit, Error]	fs
 module-function	module.fs.install_as	fs.install_as(source: Path, dest: Path, mode: Int, owner: {gid: Int, home: Path, name: Str, shell: Str, uid: Int}, group: {gid: Int, members: List[Str], name: Str}, parents: Bool = default, overwrite: Bool = default) -> Result[Unit, Error]	fs
 module-function	module.fs.link	fs.link(source: Path, dest: Path, follow_symlinks: Bool = default) -> Result[Unit, Error]	fs
 module-function	module.fs.lock	fs.lock(path: Path, shared: Bool = default, nonblocking: Bool = default) -> Result[FsLock, Error]	fs
+module-function	module.fs.lock_identity	fs.lock_identity(lock: FsLock) -> Result[{dev: Int, ino: Int}, Error]	fs
 module-function	module.fs.makedev	fs.makedev(major: Int, minor: Int) -> Int	none
 module-function	module.fs.mkfifo	fs.mkfifo(path: Path, mode: Int) -> Result[Unit, Error]	fs
 module-function	module.fs.mknod	fs.mknod(path: Path, kind: Str, mode: Int, major: Int = default, minor: Int = default) -> Result[Unit, Error]	fs
@@ -1066,6 +1102,7 @@ module-function	module.hash.crc32	hash.crc32(data: Bytes) -> Int	none
 module-function	module.hash.crc32c	hash.crc32c(data: Bytes) -> Int	none
 module-function	module.hash.digest_file	hash.digest_file(path: Path, algorithm: Str, length: Int = default) -> Result[Digest, Error]	none
 module-function	module.hash.digest_stdin	hash.digest_stdin(algorithm: Str, length: Int = default) -> Result[Digest, Error]	none
+module-function	module.hash.digest_stream	hash.digest_stream(chunks: Stream[Bytes], algorithm: Str, length: Int = default) -> Result[Digest, Error]	none
 module-function	module.hash.md5	hash.md5(data: Bytes) -> Digest	none
 module-function	module.hash.md5	hash.md5(path: Path) -> Result[Digest, Error]	none
 module-function	module.hash.parse_check_line	hash.parse_check_line(line: Str) -> Result[{binary: Bool, hex: Str, path: Str}, Error]	none
@@ -1090,6 +1127,7 @@ module-function	module.io.write_stderr	io.write_stderr(text: Str) -> Result[Unit
 module-function	module.io.write_stderr_bytes	io.write_stderr_bytes(data: Bytes) -> Result[Unit, Error]	io
 module-function	module.io.write_stdout	io.write_stdout(text: Str) -> Result[Unit, Error]	io
 module-function	module.io.write_stdout_bytes	io.write_stdout_bytes(data: Bytes) -> Result[Unit, Error]	io
+module-function	module.json.declared_keys	json.declared_keys(text: Str, path: List[Str] = default) -> Result[List[Str], CodecError]	none
 module-function	module.json.decode	json.decode(s: Str) -> Result[Any, Error]	none
 module-function	module.json.encode	json.encode(value: Any, pretty: Bool = default) -> Result[Str, Error]	none
 module-function	module.json.encode_lines	json.encode_lines(values: List[Any]) -> Result[Str, Error]	none
@@ -1236,12 +1274,16 @@ module-function	module.mime.parse	mime.parse(value: Str) -> Result[{params: Map[
 module-function	module.module.load	module.load(path: Path) -> Result[Module, Error]	fs
 module-function	module.net.close_all_pools	net.close_all_pools() -> Result[Unit, Error]	net
 module-function	module.net.close_pool	net.close_pool(name: Str = default) -> Result[Unit, Error]	net
+module-function	module.net.connect	net.connect(host: Str, port: Int, timeout: Duration = default) -> Result[TcpConnection, NetError]	net
 module-function	module.net.download	net.download(request: Record) -> Result[{bytes: Int, effective_url: Str, headers: List[{name: Str, value: Str}], reason: Str, redirect_count: Int, status: Int, url: Str}, Error]	net
+module-function	module.net.download_at	net.download_at(root: FsRoot, dest: RelPath, request: Record) -> Result[{bytes: Int, effective_url: Str, headers: List[{name: Str, value: Str}], reason: Str, redirect_count: Int, status: Int, url: Str}, Error]	net
 module-function	module.net.download_many	net.download_many(batch: Record) -> Result[List[Result[{bytes: Int, effective_url: Str, headers: List[{name: Str, value: Str}], reason: Str, redirect_count: Int, status: Int, url: Str}, Error]], Error]	net
+module-function	module.net.listen	net.listen(host: Str, port: Int) -> Result[TcpListener, NetError]	net
 module-function	module.net.pool	net.pool(name: Str = default, max_idle_per_host: Int = default, idle_timeout: Duration = default) -> Result[{idle_timeout_ms: Int, max_idle_per_host: Int, name: Str}, Error]	net
-module-function	module.net.request	net.request(request: Record) -> Result[{body: Bytes, bytes: Int, effective_url: Str, headers: List[{name: Str, value: Str}], reason: Str, redirect_count: Int, status: Int, url: Str}, Error]	net
-module-function	module.net.request_many	net.request_many(batch: Record) -> Result[List[Result[{body: Bytes, bytes: Int, effective_url: Str, headers: List[{name: Str, value: Str}], reason: Str, redirect_count: Int, status: Int, url: Str}, Error]], Error]	net
+module-function	module.net.request	net.request(request: Record) -> Result[{body: Bytes, bytes: Int, effective_url: Str, headers: List[{name: Str, value: Str}], reason: Str, redirect_count: Int, status: Int, truncated: Bool, url: Str}, Error]	net
+module-function	module.net.request_many	net.request_many(batch: Record) -> Result[List[Result[{body: Bytes, bytes: Int, effective_url: Str, headers: List[{name: Str, value: Str}], reason: Str, redirect_count: Int, status: Int, truncated: Bool, url: Str}, Error]], Error]	net
 module-function	module.net.start	net.start(request: Record) -> Result[NetJob, Error]	net
+module-function	module.net.udp_bind	net.udp_bind(host: Str, port: Int, interface: Str = default, broadcast: Bool = default) -> Result[UdpSocket, NetError]	net
 module-function	module.net.upload	net.upload(request: Record) -> Result[{bytes: Int, effective_url: Str, headers: List[{name: Str, value: Str}], reason: Str, redirect_count: Int, status: Int, url: Str}, Error]	net
 module-function	module.net.validate_root_bundle	net.validate_root_bundle(pem: Bytes) -> Result[Unit, Error]	none
 module-function	module.patch.apply	patch.apply(root: Path, text: Str, strip_components: Int = default, overwrite: Bool = default) -> Result[{files: Int, hunks: Int}, Error]	fs
@@ -1345,6 +1387,7 @@ module-function	module.time.boottime	time.boottime() -> Result[Int, Error]	time
 module-function	module.time.clock_resolution	time.clock_resolution() -> Result[Int, Error]	time
 module-function	module.time.duration_compact	time.duration_compact(seconds: Int) -> Str	none
 module-function	module.time.format	time.format(epoch_ns: Int, format: Str, utc: Bool = default) -> Result[Str, Error]	time
+module-function	module.time.format_ms	time.format_ms(epoch_ms: Int, format: Str, utc: Bool = default) -> Result[Str, Error]	time
 module-function	module.time.from_calendar	time.from_calendar(year: Int, month: Int, day: Int, hour: Int = default, minute: Int = default, second: Int = default, utc: Bool = default, normalize: Bool = default) -> Result[Int, Error]	time
 module-function	module.time.measure	time.measure(command: Command, quiet: Bool = default) -> Result[{duration_ms: Int, status: Status, system_ns: Int, user_ns: Int, wall_ns: Int}, Error]	time
 module-function	module.time.millis	time.millis(ms: Int) -> Duration	none
@@ -1353,9 +1396,10 @@ module-function	module.time.now	time.now() -> Int	time
 module-function	module.time.seconds	time.seconds(seconds: Int) -> Duration	none
 module-function	module.time.sleep	time.sleep(duration: Duration) -> Result[Unit, Error]	time
 module-function	module.time.to_calendar	time.to_calendar(epoch_ns: Int, utc: Bool = default) -> Result[{day: Int, hour: Int, minute: Int, month: Int, nanosecond: Int, offset_seconds: Int, second: Int, weekday: Int, year: Int}, Error]	time
+module-function	module.time.to_calendar_ms	time.to_calendar_ms(epoch_ms: Int, utc: Bool = default) -> Result[{day: Int, hour: Int, minute: Int, month: Int, nanosecond: Int, offset_seconds: Int, second: Int, weekday: Int, year: Int}, Error]	time
 module-function	module.toml.declared_keys	toml.declared_keys(text: Str, path: List[Str] = default) -> Result[List[Str], CodecError]	none
 module-function	module.toml.decode	toml.decode(text: Str) -> Result[Any, CodecError]	none
-module-function	module.toml.encode	toml.encode(value: Any) -> Result[Str, CodecError]	none
+module-function	module.toml.encode	toml.encode(value: Any, source: Str? = default) -> Result[Str, CodecError]	none
 module-function	module.toml.read	toml.read(path: Path) -> Result[Any, Error]	fs
 module-function	module.toml.write	toml.write(path: Path, value: Any, overwrite: Bool = default) -> Result[Unit, Error]	fs
 module-function	module.tui.blue	tui.blue() -> Str	none
@@ -1394,7 +1438,8 @@ module-function	module.unix.exec	unix.exec(command: Command) -> Result[Unit, Err
 module-function	module.unix.exec_env	unix.exec_env(command: Command, environment: Map[Bytes], argv0: Str? = default, block_signals: List[Str] = default) -> Result[Unit, Error]	process
 module-function	module.unix.exec_env	unix.exec_env(command: Command, environment: Map[Str], argv0: Str? = default, block_signals: List[Str] = default) -> Result[Unit, Error]	process
 module-function	module.unix.fadvise	unix.fadvise(fd: Int, offset: Int, length: Int, advice: Str) -> Result[Unit, Error]	process
-module-function	module.unix.fd_info	unix.fd_info(fd: Int) -> Result[{access: Str, dev: Int, flags: List[Str], ino: Int}, Error]	process
+module-function	module.unix.fd_info	unix.fd_info(fd: Int) -> Result[{access: Str, dev: Int, flags: List[Str], ino: Int, kind: Str}, Error]	process
+module-function	module.unix.fd_stat	unix.fd_stat(fd: Int) -> Result[{atime_ns: Int, birth_ns: Int?, blksize: Int, blocks_512: Int, ctime_ns: Int, dev: Int, gid: Int, ino: Int, kind: Str, mode: Int, mtime_ns: Int, nlink: Int, rdev: Int, size: Int, uid: Int}, Error]	process
 module-function	module.unix.foreground_group	unix.foreground_group(fd: Int = default) -> Result[Int, Error]	process
 module-function	module.unix.id	unix.id() -> Result[{egid: Int, euid: Int, gid: Int, groups: List[{gid: Int, name: Str}], supplementary: List[Int], uid: Int}, Error]	process
 module-function	module.unix.isatty	unix.isatty(fd: Int = default) -> Bool	process
@@ -1437,7 +1482,7 @@ module-function	module.unix.tty_mode	unix.tty_mode(attrs: Record, mode: Str) -> 
 module-function	module.unix.tty_session	unix.tty_session(fd: Int = default) -> Result[Int, Error]	process
 module-function	module.unix.tty_table	unix.tty_table() -> {chars: List[{index: Int, name: Str, sane: Int}], flags: List[{field: Str, mask: Int, name: Str, sane: Bool, value: Int}], speeds: List[Int]}	none
 module-function	module.unix.ttyname	unix.ttyname(fd: Int = default) -> Result[Str, Error]	process
-module-function	module.unix.uptime_seconds	unix.uptime_seconds() -> Result[Int, Error]	process
+module-function	module.unix.uptime_seconds	unix.uptime_seconds() -> Result[Int, Error]	fs
 module-function	module.unix.wait_pid1_event	unix.wait_pid1_event(timeout: Duration = default, wake_fd: Int? = default) -> Result[{children: List[{pid: Int, status: Status}], kind: Str, signal: Str}, Error]	process
 module-function	module.unix.window_size	unix.window_size(fd: Int = default) -> Result[{cols: Int, rows: Int, xpixel: Int, ypixel: Int}, Error]	process
 module-function	module.unix.write_fd	unix.write_fd(fd: Int, data: Bytes) -> Result[Int, Error]	net,process
@@ -1448,6 +1493,7 @@ module-function	module.user.groups	user.groups(name: Str, primary_gid: Int? = de
 module-function	module.user.lookup	user.lookup(name: Str) -> Result[{gid: Int, home: Path, name: Str, shell: Str, uid: Int}, Error]	fs
 module-function	module.user.remove	user.remove(name: Str, remove_home: Bool = default) -> Result[Unit, Error]	fs
 module-function	module.utils.cache	utils.cache(fn: Any, args: List[Any] = default) -> Any	none
+module-function	module.yaml.compose	yaml.compose(text: Str) -> Result[List[List[{column: Int, end_column: Int, end_line: Int, entries: List[{key: Int, value: Int}], items: List[Int], kind: Str, line: Int, style: Str, text: Str}]], CodecError]	none
 module-function	module.yaml.decode	yaml.decode(text: Str) -> Result[Any, CodecError]	none
 module-function	module.yaml.encode	yaml.encode(value: Any) -> Result[Str, CodecError]	none
 module-function	module.yaml.read	yaml.read(path: Path) -> Result[Any, Error]	fs
@@ -1525,7 +1571,7 @@ record	record.MimeInfo	MimeInfo {exts: List[Str], mime: Str}	none
 record	record.MimeParse	MimeParse {params: Map[Str], type: Str}	none
 record	record.NetHeader	NetHeader {name: Str, value: Str}	none
 record	record.NetPool	NetPool {idle_timeout_ms: Int, max_idle_per_host: Int, name: Str}	none
-record	record.NetResponse	NetResponse {body: Bytes, bytes: Int, effective_url: Str, headers: List[{name: Str, value: Str}], reason: Str, redirect_count: Int, status: Int, url: Str}	none
+record	record.NetResponse	NetResponse {body: Bytes, bytes: Int, effective_url: Str, headers: List[{name: Str, value: Str}], reason: Str, redirect_count: Int, status: Int, truncated: Bool, url: Str}	none
 record	record.PatchResult	PatchResult {files: Int, hunks: Int}	none
 record	record.ProcessEntry	ProcessEntry {argv: Str, argv0: Str, command: Str, cpu_ticks: Int?, nice: Int?, parent_pid: Int, pgrp: Int?, pid: Int, priority: Int?, processor: Int?, rss_bytes: Int?, runtime_seconds: Int, session: Int?, start_ticks: Int?, start_time: Str, start_time_ms: Int, status: Str, system_ticks: Int?, thread_count: Int?, ticks_per_second: Int?, tty: Str?, tty_number: Int?, uid: Int, user: Str, user_ticks: Int?, vsize_bytes: Int?}	none
 record	record.ProcessIoPriority	ProcessIoPriority {class: Str, level: Int}	none
@@ -1561,3 +1607,4 @@ record	record.UnixTtyTable	UnixTtyTable {chars: List[{index: Int, name: Str, san
 record	record.UnixUtmp	UnixUtmp {addr: Str, exit_status: Int, host: Str, id: Str, kind: Str, line: Str, pid: Int, session: Int, termination: Int, time_sec: Int, time_usec: Int, type: Int, user: Str}	none
 record	record.UnixWindowSize	UnixWindowSize {cols: Int, rows: Int, xpixel: Int, ypixel: Int}	none
 record	record.User	User {gid: Int, home: Path, name: Str, shell: Str, uid: Int}	none
+record	record.YamlNode	YamlNode {column: Int, end_column: Int, end_line: Int, entries: List[{key: Int, value: Int}], items: List[Int], kind: Str, line: Int, style: Str, text: Str}	none
