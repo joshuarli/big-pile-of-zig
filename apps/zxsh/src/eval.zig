@@ -13182,6 +13182,14 @@ const Machine = struct {
             .fs_makedev => return .{ .int = DeviceNumber.make(args.int(0), args.int(1)) },
             .fs_dev_major => return .{ .int = DeviceNumber.major(args.int(0)) },
             .fs_dev_minor => return .{ .int = DeviceNumber.minor(args.int(0)) },
+            .fs_executable => return .{ .boolean = args.int(0) & 0o111 != 0 },
+            .fs_group_executable => return .{ .boolean = args.int(0) & 0o010 != 0 },
+            .fs_other_executable => return .{ .boolean = args.int(0) & 0o001 != 0 },
+            .fs_owner_executable => return .{ .boolean = args.int(0) & 0o100 != 0 },
+            .fs_setgid => return .{ .boolean = args.int(0) & 0o2000 != 0 },
+            .fs_setuid => return .{ .boolean = args.int(0) & 0o4000 != 0 },
+            .fs_sticky => return .{ .boolean = args.int(0) & 0o1000 != 0 },
+            .fs_world_writable => return .{ .boolean = args.int(0) & 0o002 != 0 },
             .fs_data_ranges => return self.dataRanges(scratch, args, result_type, span),
             .fs_rename_exchange, .fs_rename_noreplace => {
                 const source = try self.hostPath(scratch, args.path(0));

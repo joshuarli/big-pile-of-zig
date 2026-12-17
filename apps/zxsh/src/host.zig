@@ -47,6 +47,14 @@ pub const Call = enum(u32) {
     fs_statvfs,
     fs_filesystem_stats,
     fs_fsync,
+    fs_executable,
+    fs_group_executable,
+    fs_other_executable,
+    fs_owner_executable,
+    fs_setgid,
+    fs_setuid,
+    fs_sticky,
+    fs_world_writable,
     fs_root_install_file,
     fs_root_install_file_sha256,
     fs_sync,
@@ -1008,6 +1016,30 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     } },
     .fs_filesystem_stats = .{ .owner = .module, .module = "fs", .name = "filesystem_stats", .output = .filesystem_stats, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
+    } },
+    .fs_executable = .{ .owner = .module, .module = "fs", .name = "executable", .output = .bool, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{
+        .{ .name = "mode", .arg = .int },
+    } },
+    .fs_group_executable = .{ .owner = .module, .module = "fs", .name = "group_executable", .output = .bool, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{
+        .{ .name = "mode", .arg = .int },
+    } },
+    .fs_other_executable = .{ .owner = .module, .module = "fs", .name = "other_executable", .output = .bool, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{
+        .{ .name = "mode", .arg = .int },
+    } },
+    .fs_owner_executable = .{ .owner = .module, .module = "fs", .name = "owner_executable", .output = .bool, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{
+        .{ .name = "mode", .arg = .int },
+    } },
+    .fs_setgid = .{ .owner = .module, .module = "fs", .name = "setgid", .output = .bool, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{
+        .{ .name = "mode", .arg = .int },
+    } },
+    .fs_setuid = .{ .owner = .module, .module = "fs", .name = "setuid", .output = .bool, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{
+        .{ .name = "mode", .arg = .int },
+    } },
+    .fs_sticky = .{ .owner = .module, .module = "fs", .name = "sticky", .output = .bool, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{
+        .{ .name = "mode", .arg = .int },
+    } },
+    .fs_world_writable = .{ .owner = .module, .module = "fs", .name = "world_writable", .output = .bool, .fallible = false, .effects = &.{}, .worker_supported = true, .params = &.{
+        .{ .name = "mode", .arg = .int },
     } },
     .fs_fsync = .{ .owner = .module, .module = "fs", .name = "fsync", .output = .unit, .effects = fs, .params = &.{
         .{ .name = "path", .arg = .path },
