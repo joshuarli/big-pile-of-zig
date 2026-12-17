@@ -4686,11 +4686,23 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .status_ok) {
+                    if (f.access == .guarded) {
+                        const guard = try self.beginGuardedSelection(try self.expr(f.target), self.typeOf(e), f.target.span);
+                        const selected = try self.temp(.bool);
+                        try self.emit(.{ .op = .status_test, .a = selected, .b = guard.present, .c = @intFromEnum(ir.StatusTest.ok), .span = try self.span(e.span) });
+                        return self.finishGuardedSelection(guard, selected);
+                    }
                     const dst = try self.temp(.bool);
                     try self.emit(.{ .op = .status_test, .a = dst, .b = try self.expr(f.target), .c = @intFromEnum(ir.StatusTest.ok), .span = try self.span(e.span) });
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .status_kind) {
+                    if (f.access == .guarded) {
+                        const guard = try self.beginGuardedSelection(try self.expr(f.target), self.typeOf(e), f.target.span);
+                        const selected = try self.temp(.str);
+                        try self.emit(.{ .op = .status_kind, .a = selected, .b = guard.present, .span = try self.span(e.span) });
+                        return self.finishGuardedSelection(guard, selected);
+                    }
                     const dst = try self.temp(.str);
                     try self.emit(.{ .op = .status_kind, .a = dst, .b = try self.expr(f.target), .span = try self.span(e.span) });
                     return dst;
@@ -6146,6 +6158,11 @@ const Lowerer = struct {
         const guard = try self.beginGuardedSelection(target, returned, at);
         const record = self.slots.items[guard.present];
         if (view.desc(record) == .failure) {
+            if (std.mem.eql(u8, name, "errno")) {
+                const errno = try self.temp(returned);
+                try self.emit(.{ .op = .failure_errno, .a = errno, .b = guard.present });
+                return self.finishGuardedSelection(guard, errno);
+            }
             const message = try self.temp(.str);
             try self.emit(.{ .op = .failure_message, .a = message, .b = guard.present });
             return self.finishGuardedSelection(guard, message);
