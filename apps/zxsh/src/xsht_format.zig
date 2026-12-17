@@ -5,11 +5,62 @@ const zxsh = @import("zxsh.zig");
 const Span = @import("source.zig").Span;
 
 var desugar_expansion = false;
+var desugar_names: []const HiddenName = &.{};
+
+const HiddenName = struct { hidden: []const u8, fresh: []const u8 };
 
 pub fn formatDesugared(arena: std.mem.Allocator, source: zxsh.Source, width: usize) !?[]const u8 {
+    const names = try hiddenNames(arena, source);
     desugar_expansion = true;
-    defer desugar_expansion = false;
+    desugar_names = names;
+    defer {
+        desugar_expansion = false;
+        desugar_names = &.{};
+    }
     return format(arena, source, width);
+}
+
+fn desugarName(name: []const u8) []const u8 {
+    if (!desugar_expansion) return name;
+    for (desugar_names) |entry| {
+        if (std.mem.eql(u8, entry.hidden, name)) return entry.fresh;
+    }
+    return name;
+}
+
+fn freshHiddenName(arena: std.mem.Allocator, hidden: []const u8, taken: *std.StringHashMapUnmanaged(void)) ![]const u8 {
+    var stem: std.ArrayList(u8) = .empty;
+    for (hidden) |byte| {
+        if (std.ascii.isAlphanumeric(byte) or byte == '_') try stem.append(arena, byte);
+    }
+    var start: usize = 0;
+    while (start < stem.items.len and (std.ascii.isDigit(stem.items[start]) or stem.items[start] == '_')) start += 1;
+    const base = if (start < stem.items.len) stem.items[start..] else "local";
+    var suffix: usize = 1;
+    while (true) : (suffix += 1) {
+        const candidate = try std.fmt.allocPrint(arena, "{s}_{d}", .{ base, suffix });
+        const entry = try taken.getOrPut(arena, candidate);
+        if (!entry.found_existing) return candidate;
+    }
+}
+
+fn hiddenNames(arena: std.mem.Allocator, source: zxsh.Source) ![]const HiddenName {
+    const text = source.text[0..source.files[0].end];
+    var taken: std.StringHashMapUnmanaged(void) = .empty;
+    var index: usize = 0;
+    while (index < text.len) {
+        if (std.ascii.isAlphanumeric(text[index]) or text[index] == '_') {
+            const start = index;
+            while (index < text.len and (std.ascii.isAlphanumeric(text[index]) or text[index] == '_')) index += 1;
+            try taken.put(arena, text[start..index], {});
+        } else index += 1;
+    }
+    const hidden = [_][]const u8{ "%dest", "%delay", "%cap" };
+    var names: std.ArrayList(HiddenName) = .empty;
+    for (hidden) |name| {
+        try names.append(arena, .{ .hidden = name, .fresh = try freshHiddenName(arena, name, &taken) });
+    }
+    return names.toOwnedSlice(arena);
 }
 
 pub fn format(arena: std.mem.Allocator, source: zxsh.Source, width: usize) !?[]const u8 {
@@ -60,7 +111,17 @@ fn isTopLevelSection(statement: *const ast.Stmt) bool {
 }
 
 fn writeEnvScope(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, scope: @FieldType(ast.Stmt.Kind, "env_scope"), width: usize, indent: usize) std.Io.Writer.Error!bool {
-    if (scope.kind == .tempdir) return false;
+    if (scope.kind == .tempdir) {
+        try out.print("tempdir {s}", .{scope.name});
+        if (scope.overlay) |at| {
+            try out.writeAll(" at ");
+            if (!try writeExpr(arena, out, source, at, width, indent)) return false;
+        }
+        try out.writeByte(' ');
+        if (!try writeBranch(arena, out, source, scope.body, width, indent)) return false;
+        if (scope.propagated) try out.writeByte('?');
+        return true;
+    }
     const overlay = scope.overlay orelse return false;
     const inner = if (overlay.kind == .paren) overlay.kind.paren else overlay;
     try out.writeAll(if (scope.kind == .cwd) "cd (" else "env (");
@@ -91,7 +152,7 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             }
             const name = binding.name orelse if (std.mem.eql(u8, source.slice(binding.name_span), "_")) "_" else return false;
             if (binding.exported) try out.writeAll("export ");
-            try out.print("{s} {s}", .{ verb, name });
+            try out.print("{s} {s}", .{ verb, desugarName(name) });
             if (binding.ty) |ty| try out.print(": {s}", .{source.slice(ty.span)});
             try out.writeAll(" = ");
             var flat: std.Io.Writer.Allocating = .init(arena);
@@ -119,7 +180,7 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             var prefix: std.Io.Writer.Allocating = .init(arena);
             if (assignment.target) |target| {
                 if (!try writeExpr(arena, &prefix.writer, source, target, width, indent)) return false;
-            } else try prefix.writer.writeAll(assignment.name);
+            } else try prefix.writer.writeAll(desugarName(assignment.name));
             try prefix.writer.print(" {s} ", .{assignOpText(assignment.op)});
             try out.writeAll(prefix.written());
             var flat: std.Io.Writer.Allocating = .init(arena);
@@ -138,6 +199,7 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
         .@"if" => |branch| {
             if (branch.comprehension_filter != null) return false;
             if (postfixGuard(branch)) |guard| {
+                if (desugar_expansion) return writeDesugaredPostfixGuard(arena, out, source, guard, branch.cond, width, indent);
                 if (containsComment(source.slice(statement.span))) return false;
                 if (!try writeStmt(arena, out, source, guard.statement, width, indent)) return false;
                 try out.writeAll(if (guard.inverted) " unless " else " when ");
@@ -196,11 +258,45 @@ fn writeStmt(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             if (!try writeExpr(arena, out, source, item.value, width, indent)) return false;
         },
         .guard => |guard| {
+            if (desugar_expansion) {
+                try out.writeAll("if ");
+                if (!try writeExpr(arena, out, source, guard.cond, width, indent)) return false;
+                try out.writeAll(" {} else ");
+                return writeBrokenBlock(arena, out, source, guard.otherwise, width, indent);
+            }
             try out.writeAll("guard ");
             if (!try writeExpr(arena, out, source, guard.cond, width, indent)) return false;
             try out.writeAll(" else ");
             if (!try writeBranch(arena, out, source, guard.otherwise, width, indent)) return false;
         },
+        .@"fail" => |failure| {
+            if (desugar_expansion) {
+                try out.writeAll("return Err(");
+                if (isFailVariant(source, failure)) {
+                    if (!try writeExpr(arena, out, source, failure, width, indent)) return false;
+                } else {
+                    try out.writeAll("error.failure(");
+                    if (!try writeExpr(arena, out, source, failure, width, indent)) return false;
+                    try out.writeByte(')');
+                }
+                try out.writeByte(')');
+                return true;
+            }
+            try out.writeAll("fail ");
+            if (!try writeExpr(arena, out, source, failure, width, indent)) return false;
+        },
+        .deferred => |deferred| {
+            try out.writeAll(if (deferred.on_error) "errdefer " else "defer ");
+            if (deferred.body.deferred_call != .none and deferred.body.stmts.len == 1 and deferred.body.stmts[0].kind == .expr) {
+                if (!try writeExpr(arena, out, source, deferred.body.stmts[0].kind.expr, width, indent)) return false;
+            } else if (!try writeBranch(arena, out, source, deferred.body, width, indent)) return false;
+        },
+        .@"break" => try out.writeAll("break"),
+        .break_value => |value| {
+            try out.writeAll("break ");
+            if (!try writeExpr(arena, out, source, value, width, indent)) return false;
+        },
+        .@"continue" => try out.writeAll("continue"),
         .@"for" => |iteration| {
             if (iteration.pipeline or iteration.comprehension != null) return false;
             try out.writeAll("for ");
@@ -392,6 +488,49 @@ fn postfixGuard(branch: @FieldType(ast.Stmt.Kind, "if")) ?PostfixGuard {
     return .{ .statement = branch.then.stmts[0], .inverted = false };
 }
 
+fn isFailVariant(source: zxsh.Source, failure: *const ast.Expr) bool {
+    return switch (failure.kind) {
+        .variant, .variant_payload => failure.span.start < source.text.len and source.text[failure.span.start] == '.',
+        else => false,
+    };
+}
+
+fn writeDesugaredPostfixGuard(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, guard: PostfixGuard, cond: *const ast.Expr, width: usize, indent: usize) std.Io.Writer.Error!bool {
+    if (!guard.inverted) {
+        var flat: std.Io.Writer.Allocating = .init(arena);
+        try flat.writer.writeAll("if ");
+        if (!try writeExpr(arena, &flat.writer, source, cond, width, indent)) return false;
+        try flat.writer.writeAll(" { ");
+        if (!try writeStmt(arena, &flat.writer, source, guard.statement, width, indent)) return false;
+        try flat.writer.writeAll(" }");
+        const written = flat.written();
+        if (std.mem.indexOfScalar(u8, written, '\n') == null and indent + written.len <= width and
+            !containsComment(source.slice(guard.statement.span)))
+        {
+            try out.writeAll(written);
+            return true;
+        }
+        try out.writeAll("if ");
+        if (!try writeExpr(arena, out, source, cond, width, indent)) return false;
+        try out.writeAll(" {\n");
+        try out.splatByteAll(' ', indent + 2);
+        if (!try writeStmt(arena, out, source, guard.statement, width, indent + 2)) return false;
+        try out.writeByte('\n');
+        try out.splatByteAll(' ', indent);
+        try out.writeByte('}');
+        return true;
+    }
+    try out.writeAll("if ");
+    if (!try writeExpr(arena, out, source, cond, width, indent)) return false;
+    try out.writeAll(" {} else {\n");
+    try out.splatByteAll(' ', indent + 2);
+    if (!try writeStmt(arena, out, source, guard.statement, width, indent + 2)) return false;
+    try out.writeByte('\n');
+    try out.splatByteAll(' ', indent);
+    try out.writeByte('}');
+    return true;
+}
+
 fn assignOpText(op: ast.AssignOp) []const u8 {
     return switch (op) {
         .set => "=",
@@ -404,8 +543,6 @@ fn assignOpText(op: ast.AssignOp) []const u8 {
 }
 
 fn writeIfStatement(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, statement: *const ast.Stmt, width: usize, indent: usize) std.Io.Writer.Error!bool {
-    const span_text = source.slice(statement.span);
-    if (containsComment(span_text)) return false;
     if (try ifFlat(arena, out, source, statement, width, indent)) return true;
     var current: ?*const ast.Stmt = statement;
     var first = true;
@@ -559,7 +696,7 @@ fn writeTrivia(out: *std.Io.Writer, text: []const u8) !bool {
             blank = true;
             continue;
         }
-        if (trimmed[0] != '#' or std.mem.endsWith(u8, trimmed, "fmt: skip")) return false;
+        if (trimmed[0] != '#' or (!desugar_expansion and std.mem.endsWith(u8, trimmed, "fmt: skip"))) return false;
         if (blank and line.ptr != text.ptr) try out.writeByte('\n');
         blank = false;
         try out.print("{s}\n", .{trimmed});
@@ -609,7 +746,7 @@ fn writeGapTrivia(out: *std.Io.Writer, gap: []const u8, indent: usize, first: bo
         const trimmed = std.mem.trim(u8, line, " \t\r");
         if (first_segment and first) {
             if (trimmed.len != 0) {
-                if (trimmed[0] != '#' or std.mem.endsWith(u8, trimmed, "fmt: skip")) return false;
+                if (trimmed[0] != '#' or (!desugar_expansion and std.mem.endsWith(u8, trimmed, "fmt: skip"))) return false;
                 try out.splatByteAll(' ', indent);
                 try out.print("{s}\n", .{trimmed});
                 emitted_comment = true;
@@ -620,7 +757,7 @@ fn writeGapTrivia(out: *std.Io.Writer, gap: []const u8, indent: usize, first: bo
             if (trimmed.len == 0) {
                 if (terminates) pending_blank = true;
             } else {
-                if (trimmed[0] != '#' or std.mem.endsWith(u8, trimmed, "fmt: skip")) return false;
+                if (trimmed[0] != '#' or (!desugar_expansion and std.mem.endsWith(u8, trimmed, "fmt: skip"))) return false;
                 if (pending_blank and (emitted_comment or !first)) try out.writeByte('\n');
                 try out.splatByteAll(' ', indent);
                 try out.print("{s}\n", .{trimmed});
@@ -646,10 +783,14 @@ fn writeBrokenBlock(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.
 fn writeBlockMode(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, block: *const ast.Block, width: usize, indent: usize, params: ?[]const ast.Param, force_broken: bool) std.Io.Writer.Error!bool {
     const raw = source.slice(block.span);
     const comment = containsComment(raw);
-    const multiline = force_broken or block.stmts.len > 1 or std.mem.indexOfScalar(u8, raw, '\n') != null or comment;
     const header_params = if (params) |items| items.len != 0 else false;
     const block_params: []const Span = if (params == null) block.parameters else &.{};
     const has_block_params = block_params.len != 0;
+    if (block.stmts.len == 0 and !header_params and !has_block_params and !comment) {
+        try out.writeAll("{}");
+        return true;
+    }
+    const multiline = force_broken or block.stmts.len > 1 or std.mem.indexOfScalar(u8, raw, '\n') != null or comment;
     if (!multiline) {
         try out.writeByte('{');
         if (header_params) try writeBlockParams(out, params.?);
@@ -698,7 +839,8 @@ fn writeBlockMode(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.So
         var statement_output: std.Io.Writer.Allocating = .init(arena);
         if (!try writeStmt(arena, &statement_output.writer, source, stmt, width, inner_indent)) return false;
         try out.writeAll(statement_output.written());
-        previous_multiline_if = stmt.kind == .@"if" and std.mem.indexOfScalar(u8, statement_output.written(), '\n') != null;
+        const previous_is_if = stmt.kind == .@"if" or (desugar_expansion and stmt.kind == .guard);
+        previous_multiline_if = previous_is_if and std.mem.indexOfScalar(u8, statement_output.written(), '\n') != null;
         const line_end = std.mem.indexOfScalarPos(u8, source.text, stmt.span.end, '\n') orelse source.text.len;
         const close_pos = block.span.end - 1;
         const next_boundary: u32 = if (index + 1 < block.stmts.len) block.stmts[index + 1].span.start else close_pos;
@@ -941,7 +1083,11 @@ fn writeScalarMatch(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.
         if (!try writeArmHead(arena, out, source, arm, width, indent + 2)) return false;
         try out.writeAll(" => ");
         const arm_indent = if (multiline) indent + 2 else indent;
-        if (arm.value.kind == .block) {
+        if (arm.value.wait_until != null) {
+            try out.writeByte('(');
+            if (!try writeExpr(arena, out, source, arm.value, width, arm_indent)) return false;
+            try out.writeByte(')');
+        } else if (arm.value.kind == .block) {
             const block = arm.value.kind.block;
             const explicit = std.mem.startsWith(u8, source.slice(block.span), "{");
             if (!explicit or (block.stmts.len == 1 and block.stmts[0].kind == .assert and
@@ -962,25 +1108,65 @@ fn writeScalarMatch(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.
     return true;
 }
 
+fn writeDesugaredAtomically(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, block: *const ast.Block, width: usize, indent: usize) std.Io.Writer.Error!bool {
+    if (!block.atomic_replacement or block.stmts.len != 5) return false;
+    const destination = switch (block.stmts[0].kind) {
+        .let => |binding| binding,
+        else => return false,
+    };
+    const temporary = switch (block.stmts[1].kind) {
+        .let => |binding| binding,
+        else => return false,
+    };
+    const body_expr = switch (block.stmts[3].kind) {
+        .expr => |expr| expr,
+        else => return false,
+    };
+    if (body_expr.kind != .block) return false;
+    const hidden = destination.name orelse return false;
+    const temporary_name = temporary.name orelse return false;
+    const destination_name = desugarName(hidden);
+    const inner = indent + 2;
+    try out.writeAll("{\n");
+    try out.splatByteAll(' ', inner);
+    try out.print("let {s}: Path = ", .{destination_name});
+    if (!try writeExpr(arena, out, source, destination.value, width, inner)) return false;
+    try out.writeByte('\n');
+    try out.splatByteAll(' ', inner);
+    try out.print("let {s}: Path = fs.temp_sibling({s})?\n", .{ temporary_name, destination_name });
+    try out.splatByteAll(' ', inner);
+    try out.print("defer {s}.remove(missing_ok: true)\n", .{temporary_name});
+    try out.splatByteAll(' ', inner);
+    if (!try writeBranch(arena, out, source, body_expr.kind.block, width, inner)) return false;
+    try out.writeByte('\n');
+    try out.splatByteAll(' ', inner);
+    try out.print("{s}.rename(to: {s}, overwrite: true)?\n", .{ temporary_name, destination_name });
+    try out.splatByteAll(' ', indent);
+    try out.writeByte('}');
+    return true;
+}
+
 fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source, expr: *const ast.Expr, width: usize, indent: usize) std.Io.Writer.Error!bool {
     if (expr.wait_until) |sugar| {
         if (desugar_expansion) {
             const inner = indent + 2;
             const body_indent = indent + 4;
+            const delay = desugarName("%delay");
+            const cap = desugarName("%cap");
             try out.writeAll("{\n");
             try out.splatByteAll(' ', inner);
             switch (sugar.pace) {
-                .none => try out.writeAll("let delay_1: Duration = 100ms"),
+                .none => try out.print("let {s}: Duration = 100ms", .{delay}),
                 .every => |interval| {
-                    try out.writeAll("let delay_1: Duration = ");
+                    try out.print("let {s}: Duration = ", .{delay});
                     if (!try writeExpr(arena, out, source, interval, width, indent)) return false;
                 },
                 .backoff => |range| {
-                    try out.writeAll("var delay_1: Duration = ");
+                    try out.print("var {s}: Duration = ", .{delay});
                     if (!try writeExpr(arena, out, source, range.first, width, indent)) return false;
                     try out.writeByte('\n');
                     try out.splatByteAll(' ', inner);
-                    try out.writeAll("let cap_1: Duration = ");
+                    try out.print("let {s}: Duration = ", .{cap});
                     if (!try writeExpr(arena, out, source, range.cap, width, indent)) return false;
                 },
             }
@@ -992,14 +1178,20 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             try out.splatByteAll(' ', body_indent);
             try out.writeAll("while true {\n");
             try out.splatByteAll(' ', body_indent + 2);
-            try out.writeAll("if ");
-            if (!try writeExpr(arena, out, source, sugar.condition, width, indent)) return false;
-            try out.writeAll(" { break }\n");
+            var condition: std.Io.Writer.Allocating = .init(arena);
+            if (!try writeExpr(arena, &condition.writer, source, sugar.condition, width, body_indent + 2)) return false;
+            if (std.mem.indexOfScalar(u8, condition.written(), '\n') != null) {
+                try out.print("if {s} {{\n", .{condition.written()});
+                try out.splatByteAll(' ', body_indent + 4);
+                try out.writeAll("break\n");
+                try out.splatByteAll(' ', body_indent + 2);
+                try out.writeAll("}\n");
+            } else try out.print("if {s} {{ break }}\n", .{condition.written()});
             try out.splatByteAll(' ', body_indent + 2);
-            try out.writeAll("time.sleep(delay_1)\n");
+            try out.print("time.sleep({s})\n", .{delay});
             if (sugar.pace == .backoff) {
                 try out.splatByteAll(' ', body_indent + 2);
-                try out.writeAll("delay_1 = if delay_1 > cap_1 / 2 { cap_1 } else { delay_1 * 2 }\n");
+                try out.print("{s} = if {s} > {s} / 2 {{ {s} }} else {{ {s} * 2 }}\n", .{ delay, delay, cap, cap, delay });
             }
             try out.splatByteAll(' ', body_indent);
             try out.writeAll("}\n");
@@ -1030,12 +1222,14 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
         return true;
     }
     if (containsComment(source.slice(expr.span))) {
-        switch (expr.kind) {
-            .block, .recovery, .collect, .scalar_match => {},
-            else => {
-                try out.writeAll(source.slice(expr.span));
-                return true;
-            },
+        const expandable = switch (expr.kind) {
+            .block, .recovery, .collect, .scalar_match => true,
+            .pipeline, .if_expr => desugar_expansion,
+            else => false,
+        };
+        if (!expandable) {
+            try out.writeAll(source.slice(expr.span));
+            return true;
         }
     }
     switch (expr.kind) {
@@ -1054,6 +1248,15 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             if (!try writeExpr(arena, out, source, pipeline.source, width, indent)) return false;
             try out.writeAll(" |> ");
             try out.writeAll(@tagName(pipeline.operator));
+        },
+        .shape_pipeline => |pipeline| {
+            const grouped = pipeline.source.kind == .pipeline or pipeline.source.kind == .shape_pipeline;
+            if (grouped) try out.writeByte('(');
+            if (!try writeExpr(arena, out, source, pipeline.source, width, indent)) return false;
+            if (grouped) try out.writeByte(')');
+            try out.writeAll(" |> ");
+            try out.writeAll(@tagName(pipeline.operator));
+            try out.writeAll("()");
         },
         .map => |entries| if (!try writeMapLiteral(arena, out, source, expr, entries, width, indent)) return false,
         .map_collect => |rows| if (!try writeMapComprehension(arena, out, source, expr, rows, width, indent)) return false,
@@ -1185,7 +1388,7 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             try out.writeByte('}');
         },
         .pipeline => |pipeline| {
-            if (pipeline.suffix != .none or containsComment(source.slice(expr.span))) return false;
+            if (pipeline.suffix != .none or (!desugar_expansion and containsComment(source.slice(expr.span)))) return false;
             if (!try writeExpr(arena, out, source, pipeline.iterable, width, indent)) return false;
             try out.writeAll(" |> ");
             const stage_name = switch (pipeline.stage) {
@@ -1256,7 +1459,16 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             }
             try out.writeByte('"');
         },
-        .path, .regex, .int, .uint, .float, .duration, .boolean, .null, .name, .fstring, .fpath, .variant => {
+        .name => |name| {
+            if (desugar_expansion and !std.mem.eql(u8, desugarName(name), name)) {
+                try out.writeAll(desugarName(name));
+            } else {
+                const text = source.slice(expr.span);
+                if (std.mem.indexOfScalar(u8, text, '\n') != null) return false;
+                try out.writeAll(text);
+            }
+        },
+        .path, .regex, .int, .uint, .float, .duration, .boolean, .null, .fstring, .fpath, .variant => {
             const text = source.slice(expr.span);
             if (std.mem.indexOfScalar(u8, text, '\n') != null) return false;
             try out.writeAll(text);
@@ -1281,6 +1493,7 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
         },
         .variant_payload => |payload| {
             if (containsComment(source.slice(expr.span))) return false;
+            if (expr.span.start < source.text.len and source.text[expr.span.start] == '.') try out.writeByte('.');
             try out.print("{s}(", .{payload.name});
             var first = true;
             for (payload.args) |arg| {
@@ -1300,6 +1513,7 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             try out.writeByte(')');
         },
         .block => |block| {
+            if (desugar_expansion and block.atomic_replacement) return writeDesugaredAtomically(arena, out, source, block, width, indent);
             if (block.stmts.len == 2 and block.stmts[0].kind == .let and block.stmts[0].kind.let.pipeline_input and
                 block.stmts[1].kind == .expr)
             {
@@ -1461,6 +1675,12 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             if (scope.kind != .env_scope) return false;
             if (!try writeEnvScope(arena, out, source, scope.kind.env_scope, width, indent)) return false;
         },
+        .within_scope => |scope| {
+            try out.writeAll("within ");
+            if (!try writeExpr(arena, out, source, scope.limit, width, indent)) return false;
+            try out.writeByte(' ');
+            if (!try writeBranch(arena, out, source, scope.body, width, indent)) return false;
+        },
         .schema_type => {
             const text = source.slice(expr.span);
             if (containsComment(text) or std.mem.indexOfScalar(u8, text, '\n') != null) return false;
@@ -1470,6 +1690,12 @@ fn writeExpr(arena: std.mem.Allocator, out: *std.Io.Writer, source: zxsh.Source,
             if (containsComment(source.slice(expr.span))) return false;
             if (!try writeExpr(arena, out, source, operand, width, indent)) return false;
             try out.writeAll(if (expr.kind == .path_conversion) " as Path" else " as Str");
+        },
+        .is_type => |is_type| {
+            if (is_type.error_variant != null or is_type.pattern_span != null) return false;
+            if (!try writeExpr(arena, out, source, is_type.value, width, indent)) return false;
+            try out.writeAll(" is ");
+            if (!try writeTypeExpr(arena, out, source, is_type.ty)) return false;
         },
         else => return false,
     }

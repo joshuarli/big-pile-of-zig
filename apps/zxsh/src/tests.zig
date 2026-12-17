@@ -14978,6 +14978,85 @@ test "wait until formats canonically and stays checkable" {
     try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, checked.term);
 }
 
+test "desugar expands sugar forms with comments, fresh hidden names, and stable output" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{
+        .sub_path = "source.xsh",
+        .data =
+        \\proc publish(dest_1: Path, verbose: Bool) -> Result[Int] {
+        \\  # stop early
+        \\  guard verbose else {
+        \\    # no output
+        \\    return -1
+        \\  }
+        \\  let label = "ok"
+        \\  print "ok" unless verbose
+        \\  atomically replace dest_1 as partial {
+        \\    # body
+        \\    print $partial
+        \\  }
+        \\  for i, row in [1] {
+        \\    wait until true within 5s
+        \\    print $i $row
+        \\  }
+        \\  let _ = delay_1
+        \\  let _ = label
+        \\  fail .Busy()
+        \\}
+        \\
+        ,
+    });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const desugared = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "desugar", "source.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, desugared.term);
+    try testing.expect(std.mem.indexOf(u8, desugared.stdout, "  guard " ) == null);
+    try testing.expect(std.mem.indexOf(u8, desugared.stdout, "  if verbose {} else {\n    # no output\n    return -1\n  }\n") != null);
+    try testing.expect(std.mem.indexOf(u8, desugared.stdout, "  if verbose {} else {\n    print \"ok\"\n  }\n") != null);
+    try testing.expect(std.mem.indexOf(u8, desugared.stdout, "    let dest_2: Path = dest_1\n") != null);
+    try testing.expect(std.mem.indexOf(u8, desugared.stdout, "    let partial: Path = fs.temp_sibling(dest_2)?\n") != null);
+    try testing.expect(std.mem.indexOf(u8, desugared.stdout, "    {\n      # body\n      print $partial\n    }\n") != null);
+    try testing.expect(std.mem.indexOf(u8, desugared.stdout, "for {index: i, value: row} in [1] |> enumerate() {\n") != null);
+    try testing.expect(std.mem.indexOf(u8, desugared.stdout, "let delay_2: Duration = 100ms") != null);
+    try testing.expect(std.mem.indexOf(u8, desugared.stdout, "  return Err(.Busy())\n") != null);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "desugared.xsh", .data = desugared.stdout });
+    const again = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "desugar", "desugared.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, again.term);
+    try testing.expectEqualStrings(desugared.stdout, again.stdout);
+    try tmp.dir.writeFile(testing.io, .{
+        .sub_path = "clean.xsh",
+        .data =
+        \\pure checked_port(raw: Int) -> Result[Int] {
+        \\  fail "bad" unless raw > 0
+        \\  guard raw < 65536 else { fail "large" }
+        \\  Ok(raw)
+        \\}
+        \\
+        \\
+        ,
+    });
+    const clean = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "desugar", "clean.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, clean.term);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "clean-out.xsh", .data = clean.stdout });
+    const formatted = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "fmt", "--check", "clean-out.xsh" },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, formatted.term);
+}
+
 test "check accepts platform signal hook names and rejects exported hooks" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

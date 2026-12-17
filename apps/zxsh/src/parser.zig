@@ -996,7 +996,7 @@ const Parser = struct {
         }
         self.advance();
         const body = try self.parseBlock();
-        const hidden = "%atomically-dest";
+        const hidden = "%dest";
 
         const destination_type = try self.arena.create(ast.TypeExpr);
         destination_type.* = .{ .name = "Path", .span = destination.span, .args = &.{} };
