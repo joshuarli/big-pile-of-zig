@@ -1219,7 +1219,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                     break :blk if (recovery_desc == .result) s.table().desc(source.typed_result.failure) == .error_family else recovery_desc.typed_result.failure == source.typed_result.failure;
                 } else false;
                 const broad_return = target == .result and (s.table().desc(source.typed_result.failure) == .error_family or source.typed_result.failure == .str);
-                if ((inst.d != ir.none and !recovered_failure) or source.typed_result.item != .unit or (!broad_return and !outward_failure and !recovered_failure and !worker_recovery and (target != .typed_result or target.typed_result.failure != source.typed_result.failure))) return "bad typed result propagation";
+                if ((inst.d != ir.none and !recovered_failure) or (source.typed_result.item != .unit and !(f.kind == .entry and enclosing_return == .unit)) or (!broad_return and !outward_failure and !recovered_failure and !worker_recovery and (target != .typed_result or target.typed_result.failure != source.typed_result.failure))) return "bad typed result propagation";
                 return null;
             }
             if (source != .result or (source.result != .unit and f.kind != .entry)) return "bad result propagation";

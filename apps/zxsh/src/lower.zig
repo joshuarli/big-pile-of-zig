@@ -331,6 +331,7 @@ const Lowerer = struct {
     current_return: ir.Type = .unit,
     fatal_propagation: bool = false,
     statement_span: ?Span = null,
+    entry_statement_span: ?Span = null,
     body: std.ArrayList(ir.Inst) = .empty,
     slots: std.ArrayList(ir.Type) = .empty,
     slot_depths: std.ArrayList(u32) = .empty,
@@ -413,6 +414,7 @@ const Lowerer = struct {
     /// `first` is the entry script's first statement, where XSH locates an
     /// out-of-range final status.
     fn lowerEntry(self: *Lowerer, stmts: []const *const ast.Stmt, first: ?*const ast.Stmt) Error!void {
+        defer self.entry_statement_span = null;
         try self.begin(self.facts.entry_locals.items);
         for (self.facts.entry_locals.items) |ty| if (self.holdsStream(ty)) {
             try self.emit(.{ .op = .scope_enter, .c = ir.frame_scope, .span = try self.span(if (first) |statement| statement.span else .{ .start = 0, .end = 0 }) });
@@ -445,6 +447,7 @@ const Lowerer = struct {
             }
         }
         for (stmts, 0..) |s, i| {
+            self.entry_statement_span = s.span;
             const last = i + 1 == stmts.len;
             if (last and self.facts.exit_value) {
                 const slot = try self.expr(s.kind.expr);
@@ -593,7 +596,7 @@ const Lowerer = struct {
         const ret = irType(instance.ret);
         const dst = if (ret == .unit) ir.none else try self.temp(ret);
         try self.emit(.{ .op = .call, .a = dst, .b = target + 1, .c = try self.list(operands), .span = try self.span(.{ .start = 0, .end = 0 }) });
-        if (self.facts.table.desc(ret) == .result) try self.emit(.{ .op = .result_propagate, .a = dst, .span = try self.spanPair(.{ .start = 0, .end = 0 }, .{ .start = 0, .end = 0 }) });
+        if (self.facts.table.desc(ret) == .result or self.facts.table.desc(ret) == .typed_result) try self.emit(.{ .op = .result_propagate, .a = dst, .span = try self.spanPair(.{ .start = 0, .end = 0 }, .{ .start = 0, .end = 0 }) });
         if (ret == .int) {
             try self.emit(.{ .op = .halt, .a = dst, .span = try self.span(main.status_span) });
         } else {
@@ -701,7 +704,7 @@ const Lowerer = struct {
         const ret = irType(info.ret);
         const dst = if (ret == .unit) ir.none else try self.temp(ret);
         try self.emit(.{ .op = .call, .a = dst, .b = self.facts.function_instances[main.func] + 1, .c = try self.list(values.items), .span = try self.span(.{ .start = 0, .end = 0 }) });
-        if (self.facts.table.desc(ret) == .result) try self.emit(.{ .op = .result_propagate, .a = dst, .span = try self.spanPair(.{ .start = 0, .end = 0 }, .{ .start = 0, .end = 0 }) });
+        if (self.facts.table.desc(ret) == .result or self.facts.table.desc(ret) == .typed_result) try self.emit(.{ .op = .result_propagate, .a = dst, .span = try self.spanPair(.{ .start = 0, .end = 0 }, .{ .start = 0, .end = 0 }) });
         try self.emit(.{ .op = .halt, .a = if (ret == .int) dst else ir.none, .span = try self.span(main.status_span) });
     }
 
@@ -3116,7 +3119,7 @@ const Lowerer = struct {
             .deferred => |cleanup| {
                 const body = cleanup.body;
                 const registration = self.here();
-                try self.emit(.{ .op = .defer_register, .c = if (cleanup.on_error) ir.defer_on_error else 0 });
+                try self.emit(.{ .op = .defer_register, .c = if (cleanup.on_error) ir.defer_on_error else 0, .span = if (self.entry_statement_span) |statement| try self.span(statement) else ir.none });
                 const skip = self.here();
                 try self.emit(.{ .op = .jump });
                 self.body.items[registration].a = self.here();

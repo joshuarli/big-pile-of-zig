@@ -1981,6 +1981,7 @@ const Unwind = struct {
     action_temps: ir.Range = .{ .start = 0, .len = 0 },
     action_base: usize = 0,
     entry_defer_span: ?u32 = null,
+    cleanup_span: ?u32 = null,
     hook_return: bool = false,
     failure: ?CleanupFailure = null,
 };
@@ -16551,17 +16552,24 @@ const Machine = struct {
         return buffer.written();
     }
 
+    fn cleanupLocationSpan(self: *Machine, job: Unwind) ?u32 {
+        if (job.cleanup_span) |span| return span;
+        const frame = self.frames.items[job.owner];
+        if (frame.call_span != ir.none) return frame.call_span;
+        return job.entry_defer_span;
+    }
+
     fn capturedActionSpan(self: *Machine) ?u32 {
         const index = self.activeAction() orelse return null;
         const job = self.unwinds.items[index];
         const scoped: ?u32 = switch (job.mode) {
-            .captured_result => |span| span,
+            .captured_result => |span| span orelse self.cleanupLocationSpan(job),
             .recovered => blk: {
                 const frame = self.frames.items[job.owner];
                 const scope = frame.recovery.?;
-                break :blk if (scope.retry) null else if (frame.call_span != ir.none) frame.call_span else if (scope.span != ir.none) scope.span else null;
+                break :blk if (scope.retry) self.cleanupLocationSpan(job) else if (frame.call_span != ir.none) frame.call_span else if (scope.span != ir.none) scope.span else self.cleanupLocationSpan(job);
             },
-            else => null,
+            else => self.cleanupLocationSpan(job),
         };
         return scoped orelse job.entry_defer_span;
     }
@@ -18663,7 +18671,10 @@ const Machine = struct {
                             const function = self.p.functions[self.frames.items[job.owner].func];
                             const code = function.code.start;
                             const registration = self.p.code[code + pc];
-                            if (function.kind == .entry and job.mode != .captured_result) self.unwinds.items[index].entry_defer_span = self.p.code[code + registration.b].span;
+                            if (function.kind == .entry) {
+                                if (registration.span != ir.none) self.unwinds.items[index].cleanup_span = registration.span;
+                                if (job.mode != .captured_result) self.unwinds.items[index].entry_defer_span = self.p.code[code + registration.b].span;
+                            }
                             if (registration.d != ir.none) self.unwinds.items[index].action_temps = .{ .start = registration.d, .len = self.p.code[code + registration.b].a - registration.d };
                             self.unwinds.items[index].active = true;
                             self.unwinds.items[index].cleanup = true;
@@ -18750,7 +18761,8 @@ const Machine = struct {
                             self.release(value);
                             owned = false;
                             const function = self.p.functions[frame.func];
-                            if (function.worker_slots == null and function.kind == .proc and self.p.types[@intFromEnum(function.ret)] == .result) {
+                            const ret = self.p.types[@intFromEnum(function.ret)];
+                            if (function.worker_slots == null and function.kind == .proc and (ret == .result or ret == .typed_result)) {
                                 try self.beginUnwind(.{ .convert = .{ .failure = failure } }, frame.cleanup_base);
                             } else try self.beginFailure(failure);
                         } else {

@@ -5948,3 +5948,9 @@ local/bpoz327/crypto-ed25519	local:cases/bpoz327/crypto-ed25519.xsh	[]
 local/bpoz327/check-crypto-ed25519	local:cases/bpoz327/crypto-ed25519.xsh	[]	{}	xsht-check
 local/bpoz328/unix-fd-stat	local:cases/bpoz328/unix-fd-stat.xsh	[]
 local/bpoz328/check-unix-fd-stat	local:cases/bpoz328/unix-fd-stat.xsh	[]	{}	xsht-check
+local/bpoz329/typed-defer-result	local:cases/bpoz329/typed-defer-result.xsh	[]
+local/bpoz329/check-typed-defer-result	local:cases/bpoz329/typed-defer-result.xsh	[]	{}	xsht-check
+local/bpoz329/retry-defer-cleanup	local:cases/bpoz329/retry-defer-cleanup.xsh	[]
+local/bpoz329/check-retry-defer-cleanup	local:cases/bpoz329/retry-defer-cleanup.xsh	[]	{}	xsht-check
+local/bpoz329/main-typed-result	local:cases/bpoz329/main-typed-result.xsh	[]
+local/bpoz329/check-main-typed-result	local:cases/bpoz329/main-typed-result.xsh	[]	{}	xsht-check

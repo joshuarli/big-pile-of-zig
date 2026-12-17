@@ -15471,6 +15471,70 @@ test "ProcessError variants can be constructed and selected as a family" {
     try testing.expectEqualStrings("done\n", ran.stdout);
 }
 
+test "a typed Result proc returns a successful body's deferred cleanup failure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error E = Bad(message: Str)
+        \\proc cleanup() -> Result[Unit, E] { Err(E.Bad(message: "cleanup")) }
+        \\proc work() -> Result[Int, E] { defer cleanup()?; 1 }
+        \\let result = work()
+        \\match result {
+        \\  Ok(value) => { print $value }
+        \\  Err(E.Bad {message}) => { print "bad:" $message }
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("bad: cleanup\n", ran.stdout);
+}
+
+test "retry attempt cleanup errors report the enclosing call span" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error E = Busy(message: Str) | Fatal(message: Str)
+        \\var attempts = 0
+        \\var cleaned = 0
+        \\proc attempt() -> Result[Str, E] {
+        \\  attempts += 1
+        \\  if attempts < 3 { Err(E.Busy(message: "busy")) } else { "done" }
+        \\}
+        \\proc cleanup() -> Result[Unit, E] {
+        \\  cleaned += 1
+        \\  if attempts == 1 { Err(E.Fatal(message: "first-cleanup")) } else { Ok() }
+        \\}
+        \\proc work() [time] -> Result[Str, E] {
+        \\  retry [0ms, 0ms] on (E.Busy) {
+        \\    defer cleanup()?
+        \\    attempt()?
+        \\  }
+        \\}
+        \\let result = work()
+        \\assert attempts == 3 and cleaned == 3
+        \\match result { Ok(value) => print $value; else => assert false }
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("done\n", ran.stdout);
+    try testing.expectEqualStrings("cleanup error [E.Fatal] at t.xsh:18:14: first-cleanup\n", ran.stderr);
+}
+
+test "an implicit main returning a typed Result reports its failure" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error E = Bad(message: Str)
+        \\proc main() -> Result[Str, E] { Err(E.Bad(message: "boom")) }
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expectEqualStrings("", ran.stdout);
+    try testing.expect(std.mem.startsWith(u8, ran.stderr, "err: E.Bad: boom\n"));
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "at t.xsh:1:1-1:1\n") != null);
+}
+
 test "Linux path write to a full device preserves errno" {
     if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
     std.Io.Dir.cwd().access(testing.io, "/dev/full", .{}) catch return error.SkipZigTest;
