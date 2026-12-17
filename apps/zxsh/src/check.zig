@@ -7714,6 +7714,7 @@ const Checker = struct {
                 const message = "deferred cleanup must produce Unit, Status, or Result[Unit]";
                 return self.err("check.defer-type", message, e.span, message);
             }
+            if (value.kind == .run_capture or (value.kind == .@"try" and unparen(value.kind.@"try").kind == .run_capture)) return;
         }
         const builtin = self.facts.builtins[value.id];
         if (ty != .poison and (builtin == .test_eq or builtin == .test_ne or builtin == .test_ok or builtin == .test_fail)) {

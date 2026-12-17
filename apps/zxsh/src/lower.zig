@@ -3619,12 +3619,19 @@ const Lowerer = struct {
 
     fn command(self: *Lowerer, s: *const ast.Stmt, cmd: ast.Command) Error!void {
         const at = try self.span(cmd.try_operand orelse s.span);
-        const operands = if (cmd.kind == .run) try self.runOperands(cmd, self.runFlags(cmd), at, false) else try self.commandOperands(cmd);
         switch (cmd.kind) {
-            .print => try self.emit(.{ .op = .print, .a = 0, .b = operands, .c = @intFromBool(cmd.flush), .span = at }),
-            .eprint => try self.emit(.{ .op = .print, .a = 1, .b = operands, .c = @intFromBool(cmd.flush), .span = at }),
-            .run => try self.emit(.{ .op = .run, .a = operands, .b = @bitCast(self.runFlags(cmd)), .span = at }),
+            .print, .eprint => {
+                const operands = try self.commandOperands(cmd);
+                try self.emit(.{ .op = .print, .a = @intFromBool(cmd.kind == .eprint), .b = operands, .c = @intFromBool(cmd.flush), .span = at });
+            },
+            .run => try self.emitRunCommand(cmd, at),
         }
+    }
+
+    fn emitRunCommand(self: *Lowerer, cmd: ast.Command, at: u32) Error!void {
+        const flags = self.runFlags(cmd);
+        const operands = try self.runOperands(cmd, flags, at, false);
+        try self.emit(.{ .op = .run, .a = operands, .b = @bitCast(flags), .span = at });
     }
 
     fn runCapture(self: *Lowerer, e: *const ast.Expr, capture: ast.RunCapture) Error!u32 {
@@ -7872,18 +7879,23 @@ const Lowerer = struct {
         return .{ .subject = payload, .side_branch = side_branch, .variant_branch = variant_branch };
     }
 
-    fn statusRunTry(e: *const ast.Expr) bool {
-        if (e.kind != .@"try") return false;
+    fn statusRunTry(e: *const ast.Expr) ?*const ast.Expr {
+        if (e.kind != .@"try") return null;
         var inner = e.kind.@"try";
         while (inner.kind == .paren) inner = inner.kind.paren;
-        return inner.kind == .run_capture and inner.kind.run_capture.form == .status;
+        if (inner.kind != .run_capture or inner.kind.run_capture.form != .status) return null;
+        return inner;
     }
 
     fn statementExpr(self: *Lowerer, e: *const ast.Expr) Error!void {
         if (e.kind == .block) return self.block(e.kind.block);
-        if (statusRunTry(e)) {
-            try self.diags.add(.{ .code = "zxsh.unsupported", .message = "`?` after a statement-position `run.status` is not supported by zxsh yet", .span = e.span, .label = "unsupported" });
-            return error.Reported;
+        if (statusRunTry(e)) |inner| {
+            if (self.deferred_try == e.id) {
+                _ = try self.expr(e.kind.@"try");
+                return;
+            }
+            try self.emitRunCommand(inner.kind.run_capture.command, try self.span(e.span));
+            return;
         }
         if (e.kind == .error_context) {
             const scope = e.kind.error_context;

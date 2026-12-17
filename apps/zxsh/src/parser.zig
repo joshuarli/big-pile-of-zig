@@ -508,10 +508,15 @@ const Parser = struct {
                 if (self.tok.tag != .lbrace) {
                     const value = try self.parseExpr();
                     const implicit_failure = value.kind == .call or value.kind == .method;
-                    if (!implicit_failure and (value.kind != .@"try" or (value.kind.@"try".kind != .call and value.kind.@"try".kind != .method))) return self.unsupported(start, "this defer expression");
+                    const run_failure = value.kind == .run_capture or (value.kind == .@"try" and blk: {
+                        var inner = value.kind.@"try";
+                        while (inner.kind == .paren) inner = inner.kind.paren;
+                        break :blk inner.kind == .run_capture;
+                    });
+                    if (!implicit_failure and !run_failure and (value.kind != .@"try" or (value.kind.@"try".kind != .call and value.kind.@"try".kind != .method))) return self.unsupported(start, "this defer expression");
                     const action = try self.newStmt(value.span, .{ .expr = value });
                     const block = try self.arena.create(ast.Block);
-                    block.* = .{ .span = value.span, .stmts = try self.arena.dupe(*ast.Stmt, &.{action}), .deferred_call = if (implicit_failure) .implicit else .propagated };
+                    block.* = .{ .span = value.span, .stmts = try self.arena.dupe(*ast.Stmt, &.{action}), .deferred_call = if (implicit_failure or run_failure) .implicit else .propagated };
                     const end = if (self.tok.tag == .semicolon) self.tok.span else value.span;
                     return self.newStmt(start.join(end), .{ .deferred = .{ .body = block, .on_error = on_error } });
                 }
