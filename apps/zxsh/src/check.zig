@@ -8627,7 +8627,7 @@ const Checker = struct {
         const inference_start = self.inference_conflicts.items.len;
         const record_expected = if (early) |expected| self.facts.table.view().present(expected) else Type.poison;
         const aggregate_initializer = self.aggregate_initializer;
-        if (l.ty == null and l.name != null and (l.value.kind == .record or l.value.kind == .list) and freshEmptyListWithin(l.value, null)) self.aggregate_initializer = l.value;
+        if (l.ty == null and l.name != null and (l.value.kind == .record or l.value.kind == .record_spread or l.value.kind == .list) and freshEmptyListWithin(l.value, null)) self.aggregate_initializer = l.value;
         var ty = if (l.value.kind == .record and early != null and (self.facts.table.view().isRecord(record_expected) or early.? == .erased_record or self.facts.table.desc(early.?) == .map)) blk: {
             self.list_expected = null;
             const found = try self.checkArgType(l.value, if (self.facts.table.view().isRecord(record_expected)) record_expected else early.?, .expression);
@@ -22834,6 +22834,8 @@ const Checker = struct {
             self.list_expected = if (b.op.isMembership()) try self.facts.table.list(self.arena, shape) else shape;
         } else if (b.op.isEquality() and lhs == .any and b.rhs.kind == .list and b.rhs.kind.list.len == 0) {
             self.list_expected = try self.facts.table.list(self.arena, .any);
+        } else if (b.rhs.kind == .list and b.rhs.kind.list.len == 0 and self.facts.table.view().isOptional(lhs) and self.isList(self.facts.table.view().present(lhs))) {
+            self.list_expected = self.facts.table.view().present(lhs);
         }
         if (equality and b.rhs.kind == .variant_payload and right_first == null) self.variant_expected = lhs;
         // The right operand of `and` runs only where the left held, and of
@@ -25781,6 +25783,11 @@ const Checker = struct {
                 }
                 if ((site == .parameter or site == .expression) and !self.facts.table.isOpen(want) and self.nullableLocalArgument(actual)) {
                     try self.unifyTypes(self.facts.table.view().present(want), self.facts.table.view().present(actual), arg.span);
+                    return actual;
+                }
+                if (site == .parameter and !self.facts.table.isOpen(want) and self.facts.table.view().isRecord(self.facts.table.view().present(want)) and self.facts.table.view().isRecord(actual)) {
+                    const result = try self.solver.unifyParameter(self.facts.table.view().present(want), actual, arg.span);
+                    if (result == .conflict) try self.reportInferenceConflict(result.conflict, arg.span);
                     return actual;
                 }
                 if (!try self.recordNullableArgument(arg, want, actual, site)) {
@@ -30584,6 +30591,9 @@ fn freshEmptyListWithin(root: *const ast.Expr, target: ?*const ast.Expr) bool {
         } else false,
         .record => |fields| for (fields) |field| {
             if (freshEmptyListWithin(field.value, target)) break true;
+        } else false,
+        .record_spread => |entries| for (entries) |entry| {
+            if (freshEmptyListWithin(entry.expression(), target)) break true;
         } else false,
         else => false,
     };

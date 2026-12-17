@@ -155,7 +155,9 @@ pub const Solver = struct {
         const bd = self.table.desc(b);
         if (ad == .variable) return self.bind(a, b, span);
         if (bd == .variable) return self.bind(b, a, span);
-        if (self.table.view().nominal(a) != null or self.table.view().nominal(b) != null) return self.conflict(left, right, span);
+        const view = self.table.view();
+        if (ad == .optional and bd != .optional and b != .null) return self.unifyAt(view.present(a), b, span, depth + 1);
+        if (view.nominal(a) != null or view.nominal(b) != null) return self.conflict(left, right, span);
         if (ad == .result and bd == .typed_result) {
             const failure = try self.unifyAt(try self.table.errorValue(self.arena), bd.typed_result.failure, span, depth + 1);
             if (failure != .ok) return failure;

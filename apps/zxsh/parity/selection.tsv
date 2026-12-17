@@ -5935,3 +5935,6 @@ local/bpoz321/fs-stream-pipelines	local:cases/bpoz321/fs-stream-pipelines.xsh	[]
 local/bpoz321/check-fs-stream-pipelines	local:cases/bpoz321/fs-stream-pipelines.xsh	[]	{}	xsht-check
 local/bpoz322/run-stream-take	local:cases/bpoz322/run-stream-take.xsh	[]
 local/bpoz322/check-run-stream-take	local:cases/bpoz322/run-stream-take.xsh	[]	{}	xsht-check
+local/bpoz323/spread-field-inference	local:cases/bpoz323/spread-field-inference.xsh	[]
+local/bpoz323/check-spread-field-inference	local:cases/bpoz323/spread-field-inference.xsh	[]	{}	xsht-check
+local/bpoz323/check-spread-field-reject	local:cases/bpoz323/spread-field-reject.xsh	[]	{}	xsht-check
