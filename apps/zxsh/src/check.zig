@@ -8291,6 +8291,7 @@ const Checker = struct {
                         const contextual_branch = (node.kind == .record_spread and self.facts.table.view().isRecord(self.ctx.ret)) or (node.kind == .if_expr and (self.isList(self.ctx.ret) or self.facts.table.view().isRecord(self.ctx.ret) or self.facts.table.view().isOptional(self.ctx.ret) or self.facts.table.view().isUnion(self.ctx.ret))) or
                             (node.kind == .if_expr and self.facts.table.desc(self.ctx.ret) == .enumeration) or
                             ((node.kind == .record or node.kind == .record_spread or node.kind == .block) and opaqueRecordLiteralMessage(self.ctx.ret) != null) or
+                            (node.kind == .@"try" and isErrorConstructor(unparen(node.kind.@"try"))) or
                             (contextualResultConstructor(v) and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result));
                         if (self.closedReturnItem(v, self.ctx.ret)) |item| break :blk try self.checkExprExpected(v, item);
                         break :blk try self.checkExprExpected(v, if (self.ctx.ret == .pure_handle or self.ctx.ret == .proc_handle or contextual_branch) self.ctx.ret else null);
@@ -21599,6 +21600,7 @@ const Checker = struct {
                     const binding = self.lookup(arg.kind.name) orelse break :rethrow false;
                     break :rethrow self.facts.table.desc(binding.ty) == .failure;
                 };
+                if (isErrorConstructor(inner) and descriptor != .result and descriptor != .typed_result) break :result try self.facts.table.result(self.arena, payload);
                 if (!rethrows_error and (descriptor != .typed_result or descriptor.typed_result.failure != .str)) break :result null;
                 break :result try self.facts.table.result(self.arena, payload);
             } else null;

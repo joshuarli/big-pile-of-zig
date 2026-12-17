@@ -1665,6 +1665,26 @@ test "try blocks carry structured success values" {
     try testing.expectEqualStrings("a 6 true\n", ran.stdout);
 }
 
+test "returning a propagated error constructor uses the declared return context" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error InvalidObservation = QueueStatus
+        \\type Obj = {a: Int}
+        \\proc f(flag: Bool) [error] -> Obj {
+        \\  if flag { return Err(InvalidObservation.QueueStatus("bad"))? }
+        \\  Obj(a: 1)
+        \\}
+        \\let ok = f(false)
+        \\let bad = try { f(true) }
+        \\let label = match bad { Ok(_) => "unexpected", Err(InvalidObservation.QueueStatus {message}) => message, else => "other" }
+        \\print ${ok.a} ${label}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("1 bad\n", ran.stdout);
+}
+
 test "block expressions in a try block assign in source order" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

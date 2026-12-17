@@ -5940,3 +5940,5 @@ local/bpoz323/check-spread-field-inference	local:cases/bpoz323/spread-field-infe
 local/bpoz323/check-spread-field-reject	local:cases/bpoz323/spread-field-reject.xsh	[]	{}	xsht-check
 local/bpoz324/try-success-values	local:cases/bpoz324/try-success-values.xsh	[]
 local/bpoz324/check-try-success-values	local:cases/bpoz324/try-success-values.xsh	[]	{}	xsht-check
+local/bpoz325/error-constructor-return	local:cases/bpoz325/error-constructor-return.xsh	[]
+local/bpoz325/check-error-constructor-return	local:cases/bpoz325/error-constructor-return.xsh	[]	{}	xsht-check
