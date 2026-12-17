@@ -20101,7 +20101,7 @@ const Checker = struct {
                 return .poison;
             }
             const value = if (m.args.len == 1) m.args[0] else m.named[0].value;
-            try self.mismatch(if (m.args.len == 1) value.span else m.named[0].span, .str, try self.checkExpr(value));
+            try self.checkArgAs(value, .str);
             self.facts.builtins[e.id] = .error_fail;
             if (failure_value) return self.facts.table.errorValue(self.arena);
             return self.facts.table.result(self.arena, .unit);
