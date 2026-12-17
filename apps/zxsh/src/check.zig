@@ -4075,6 +4075,19 @@ const Checker = struct {
         };
     }
 
+    fn narrowedTypeTest(self: *Checker, current: Type, tested: Type, outcome: bool) error{OutOfMemory}!?Type {
+        const view = self.facts.table.view();
+        if (current != .any and !view.within(tested, current)) return null;
+        if (outcome) return tested;
+        if (!view.isUnion(current)) return null;
+        var rest: std.ArrayList(Type) = .empty;
+        for (view.desc(current).@"union") |m| if (m != tested) try rest.append(self.arena, m);
+        if (rest.items.len == 0) return null;
+        if (rest.items.len == 1) return rest.items[0];
+        const combined = try self.facts.table.@"union"(self.arena, rest.items);
+        return combined;
+    }
+
     fn factsOf(self: *Checker, cond: *const ast.Expr, outcome: bool, out: *std.ArrayList(Narrowing)) error{OutOfMemory}!void {
         switch (cond.kind) {
             .paren => |inner| try self.factsOf(inner, outcome, out),
@@ -4129,16 +4142,15 @@ const Checker = struct {
                 const place = (try self.projection(x.value)) orelse return;
                 const current = self.facts.types[x.value.id];
                 const view = self.facts.table.view();
-                if (!view.isUnion(current) and current != .any) return;
-                const tested = scalarNamed(x.ty) orelse if (current == .any and outcome and !x.ty.optional and x.ty.module == null and std.mem.eql(u8, x.ty.name, "List")) try self.resolveType(x.ty) else return;
-                if (current != .any and !view.within(tested, current)) return;
-                const narrowed_to = if (outcome) tested else blk: {
-                    if (current == .any) return;
-                    var rest: std.ArrayList(Type) = .empty;
-                    for (view.desc(current).@"union") |m| if (m != tested) try rest.append(self.arena, m);
-                    if (rest.items.len == 1) break :blk rest.items[0];
-                    break :blk try self.facts.table.@"union"(self.arena, rest.items);
-                };
+                const validated = x.ty.module == null and !x.ty.optional and
+                    ((x.ty.args.len == 0 and std.mem.eql(u8, x.ty.name, "RelPath")) or
+                        (x.ty.args.len == 1 and std.mem.eql(u8, x.ty.name, "NonEmpty")));
+                const tested = scalarNamed(x.ty) orelse if (outcome and x.ty.module == null and !x.ty.optional and
+                    (((current == .any and std.mem.eql(u8, x.ty.name, "List")) or (validated and (current == .any or view.desc(current) == .list or view.desc(current) == .nonempty or current == .path or current == .rel_path)))))
+                    try self.resolveType(x.ty)
+                else
+                    return;
+                const narrowed_to = (try self.narrowedTypeTest(current, tested, outcome)) orelse return;
                 try self.addNarrowing(out, .{ .ref = place.ref, .path = place.path, .state = .{ .typed = narrowed_to }, .declared = self.projectionDeclared(x.value), .mutable = place.mutable });
             },
             .scalar_match => |match| {
@@ -9805,7 +9817,7 @@ const Checker = struct {
         @memset(covered, false);
         var joined: ?Type = null;
         var list_coverage: ListMatchCoverage = .{};
-        for (match.arms) |*arm| {
+        for (match.arms, 0..) |*arm, arm_index| {
             if (self.warn_unreachable_arms and !match.pattern_condition) if (arm.arm_span) |span| {
                 const exhaustive = has_else or (ok_covered and err_covered) or
                     (subject == .bool and bool_patterns[0] and bool_patterns[1]) or
@@ -9824,6 +9836,16 @@ const Checker = struct {
                 return self.unsupportedTypeExpr(expression, "an unreachable match arm");
             try self.pushScope();
             defer self.popScope();
+            if (arm_index > 0 and arm.wildcard and arm.pattern == null and arm.structural_pattern == null and arm.facet == null and arm.constructor == null) {
+                const previous = &match.arms[arm_index - 1];
+                if (previous.guard == null) if (self.facts.scalar_type_patterns.get(previous)) |tested| {
+                    if (try self.projection(match.subject)) |place| if (try self.narrowedTypeTest(subject, tested, false)) |narrowed_to| {
+                        var facts: std.ArrayList(Narrowing) = .empty;
+                        try self.addNarrowing(&facts, .{ .ref = place.ref, .path = place.path, .state = .{ .typed = narrowed_to }, .declared = self.projectionDeclared(match.subject), .mutable = place.mutable });
+                        try self.narrowings.appendSlice(self.arena, facts.items);
+                    };
+                };
+            }
             if (arm.type_pattern) |pattern| {
                 const ty = try self.resolveType(pattern);
                 if (ty == .poison) return .poison;
@@ -9834,12 +9856,19 @@ const Checker = struct {
                 } else {
                     const view = self.facts.table.view();
                     const desc = view.desc(ty);
-                    const schema = ty == .erased_record or desc == .list or desc == .map;
-                    if (constructed != null or subject != .any or (!ty.isScalar() and ty != .null and !schema)) {
+                    const schema = ty == .erased_record or ty == .rel_path or desc == .list or desc == .map or desc == .set or desc == .enumeration or desc == .@"union" or desc == .nonempty;
+                    const validated = desc == .nonempty or ty == .rel_path;
+                    const source_ok = subject == .any or (validated and (view.desc(subject) == .list or view.desc(subject) == .nonempty or subject == .path or subject == .rel_path));
+                    if (constructed != null or !source_ok or (!ty.isScalar() and ty != .null and !schema)) {
                         return self.unsupportedTypeExpr(expression, "this match type pattern");
                     }
                     if (schema) try self.facts.scalar_type_schema_tests.put(self.arena, arm, try self.facts.table.result(self.arena, ty));
                 }
+                if (try self.projection(match.subject)) |place| if (try self.narrowedTypeTest(subject, ty, true)) |narrowed_to| {
+                    var facts: std.ArrayList(Narrowing) = .empty;
+                    try self.addNarrowing(&facts, .{ .ref = place.ref, .path = place.path, .state = .{ .typed = narrowed_to }, .declared = self.projectionDeclared(match.subject), .mutable = place.mutable });
+                    try self.narrowings.appendSlice(self.arena, facts.items);
+                };
                 try self.facts.scalar_type_patterns.put(self.arena, arm, ty);
             }
             if (arm.constructor) |constructor| {
@@ -13965,7 +13994,6 @@ const Checker = struct {
                 }
                 const view = self.facts.table.view();
                 if (try self.rejectNominalPattern(value, tested, x.pattern_span orelse x.ty.span)) return .bool;
-                if (view.desc(tested) == .nonempty) return self.unsupportedTypeExpr(e, "a NonEmpty type pattern");
                 if (x.error_variant orelse bare_variant) |name| {
                     const result = view.desc(value);
                     const family = view.desc(tested);
@@ -13997,9 +14025,11 @@ const Checker = struct {
                     self.facts.tested[e.id] = tested;
                     return .bool;
                 }
-                if (value == .any and tested != .null and tested != .unit and !tested.isScalar()) {
+                const validated_test = view.desc(tested) == .nonempty or tested == .rel_path;
+                const validated_subject = validated_test and (value == .any or view.desc(value) == .list or view.desc(value) == .nonempty or value == .path or value == .rel_path);
+                if ((value == .any and tested != .null and tested != .unit and !tested.isScalar()) or validated_subject) {
                     const present = view.present(tested);
-                    const schema = present == .erased_record or present == .env_path_list or view.isRecord(present) or view.desc(present) == .list or view.desc(present) == .map or view.desc(present) == .set or view.desc(present) == .enumeration;
+                    const schema = present == .erased_record or present == .env_path_list or view.isRecord(present) or view.desc(present) == .list or view.desc(present) == .map or view.desc(present) == .set or view.desc(present) == .enumeration or view.desc(present) == .nonempty or view.desc(present) == .@"union" or present == .rel_path;
                     if (!schema or view.isOpaqueReference(tested)) {
                         try self.unsupported(x.ty.span, "a non-scalar type pattern");
                         return .bool;
@@ -29503,7 +29533,7 @@ fn mapKeyType(t: Type) bool {
 fn scalarNamed(t: *const ast.TypeExpr) ?Type {
     if (t.optional or t.args.len != 0) return null;
     if (t.module == null and std.mem.eql(u8, t.name, "Path")) return .path;
-    const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Bytes", .bytes }, .{ "Float", .float } };
+    const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Bytes", .bytes }, .{ "Float", .float }, .{ "RelPath", .rel_path } };
     for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
     return null;
 }

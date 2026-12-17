@@ -7514,7 +7514,16 @@ const Lowerer = struct {
             const needs_test = !arm.wildcard and (arm.pattern != null or variant != null or facets != null or failure_facet) and (arm.constructor != null or dynamic_enum != null or dst == ir.none or index + 1 < match.arms.len);
             const schema_match = if (self.facts.scalar_type_schema_tests.get(arm)) |result_type| try self.temp(result_type) else null;
             const branch: ?u32 = if (schema_match) |checked| test_schema: {
-                try self.emit(.{ .op = .any_require, .a = checked, .b = subject, .c = @intFromEnum(ir.SchemaCheck.type_pattern), .span = try self.spanPair(arm.type_pattern.?.span, match.subject.span) });
+                const subject_failure = switch (self.facts.table.desc(subject_type)) {
+                    .failure, .error_family => true,
+                    else => false,
+                };
+                const source = if (subject_type == .any or subject_type == .erased_record or subject_failure) subject else blk: {
+                    const erased = try self.temp(.any);
+                    try self.copyInto(erased, subject);
+                    break :blk erased;
+                };
+                try self.emit(.{ .op = .any_require, .a = checked, .b = source, .c = @intFromEnum(ir.SchemaCheck.type_pattern), .span = try self.spanPair(arm.type_pattern.?.span, match.subject.span) });
                 const failed = try self.temp(.bool);
                 try self.emit(.{ .op = .is_result_fail, .a = failed, .b = checked });
                 const test_at = self.here();

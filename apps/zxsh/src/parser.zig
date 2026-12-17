@@ -3236,7 +3236,7 @@ const Parser = struct {
         if (kind != .guard and (self.isIdent("is") or self.tok.tag == .lparen or (self.tok.tag == .ident and !self.isIdent("Ok") and !self.isIdent("Err") and blk: {
             var probe = self.lex;
             const after = probe.next();
-            break :blk after.tag == .lparen or (after.tag == .dot and probe.next().tag == .ident);
+            break :blk after.tag == .lparen or (after.tag == .dot and probe.next().tag == .ident) or (after.tag == .ident and std.mem.eql(u8, self.text(after.span), "is"));
         }) or (self.tok.tag == .dot and blk: {
             var probe = self.lex;
             const variant = probe.next();
@@ -3382,11 +3382,23 @@ const Parser = struct {
         var patterns: std.ArrayList(*ast.Expr) = .empty;
         var field_patterns: std.ArrayList(?[]const ast.BindingField) = .empty;
         var facet: ?Span = null;
+        var type_pattern: ?*ast.TypeExpr = null;
+        var type_binding: ?ast.ErrorBinding = null;
         if (self.isIdent("is")) {
             self.advance();
             if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this pattern condition");
             facet = self.tok.span;
             self.advance();
+        } else if (self.tok.tag == .ident and !isKeyword(self.text(self.tok.span)) and blk: {
+            var probe = self.lex;
+            const after = probe.next();
+            break :blk after.tag == .ident and std.mem.eql(u8, self.text(after.span), "is");
+        }) {
+            const binding_span = self.tok.span;
+            self.advance();
+            self.advance();
+            if (!std.mem.eql(u8, self.text(binding_span), "_")) type_binding = .{ .name = self.text(binding_span), .span = binding_span };
+            type_pattern = try self.parseType();
         } else {
             const grouped = self.tok.tag == .lparen;
             if (grouped) self.advance();
@@ -3453,7 +3465,7 @@ const Parser = struct {
             if (fields != null) return self.unsupported(start, "alternative error field patterns");
         };
         const arms = try self.arena.alloc(ast.ScalarMatchArm, 2);
-        arms[0] = .{ .pattern = if (values.len == 0) null else values[0], .alternatives = if (values.len == 0) &.{} else values[1..], .error_fields = if (values.len == 0) null else field_patterns.items[0], .facet = facet, .alias = alias, .value = try self.newExpr(matched.span, .{ .block = matched }) };
+        arms[0] = .{ .pattern = if (values.len == 0) null else values[0], .alternatives = if (values.len == 0) &.{} else values[1..], .error_fields = if (values.len == 0) null else field_patterns.items[0], .facet = facet, .alias = alias, .type_pattern = type_pattern, .binding = type_binding, .value = try self.newExpr(matched.span, .{ .block = matched }) };
         arms[1] = .{ .pattern = null, .wildcard = true, .value = try self.newExpr(fallback.span, .{ .block = fallback }) };
         const expression = try self.newExpr(start.join(fallback.span), .{ .scalar_match = .{ .subject = subject, .arms = arms, .pattern_condition = true } });
         return self.newStmt(expression.span, .{ .expr = expression });
