@@ -12659,6 +12659,9 @@ const Checker = struct {
         if (op == .set and target.kind == .index and self.facts.table.desc(root_type) == .map and self.facts.table.isOpen(target_ty)) {
             if (value_ty == .unit or value_ty == .null) return self.unsupported(value.span, "this inferred map value");
             try self.unifyTypes(target_ty, value_ty, value.span);
+        } else if (op == .set and target.kind == .index and self.isList(root_type) and self.facts.table.isOpen(target_ty)) {
+            if (value_ty == .unit or value_ty == .null) return self.unsupported(value.span, "this inferred list item");
+            try self.unifyTypes(target_ty, value_ty, value.span);
         } else if (op == .add and self.isList(target_ty) and self.isList(value_ty) and (self.facts.table.isOpen(target_ty) or self.facts.table.isOpen(value_ty))) {
             try self.unifyTypes(target_ty, value_ty, value.span);
         } else if (self.facts.table.isOpen(target_ty) or self.facts.table.isOpen(value_ty)) {

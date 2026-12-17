@@ -5897,3 +5897,5 @@ local/bpoz301/open-files-stream-if-let	local:cases/bpoz301/open-files-stream-if-
 local/bpoz301/check-open-files-stream-if-let	local:cases/bpoz301/open-files-stream-if-let.xsh	[]	{}	xsht-check
 local/bpoz302/fs-mode-bits	local:cases/bpoz302/fs-mode-bits.xsh	[]
 local/bpoz302/check-fs-mode-bits	local:cases/bpoz302/fs-mode-bits.xsh	[]	{}	xsht-check
+local/bpoz303/inferred-list-index-store	local:cases/bpoz303/inferred-list-index-store.xsh	[]
+local/bpoz303/check-inferred-list-index-store	local:cases/bpoz303/inferred-list-index-store.xsh	[]	{}	xsht-check
