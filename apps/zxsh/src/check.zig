@@ -16378,7 +16378,7 @@ const Checker = struct {
             };
             if (expected) |t| if (self.isList(t)) return t;
             if (expected == .poison) return .poison;
-            if (self.erased_record_literal_depth != 0) return (try self.listOf(.any)).?;
+            if (self.erased_record_literal_depth != 0 or (expected orelse .poison) == .any) return (try self.listOf(.any)).?;
             if (surrounding) |scope| {
                 try scope.noteEmpty(self.arena, e);
                 return self.facts.table.list(self.arena, try self.solver.fresh(e.span));
@@ -22823,6 +22823,8 @@ const Checker = struct {
         if (b.rhs.kind == .list and self.isList(lhs)) {
             const shape = if (self.facts.table.desc(lhs) == .nonempty) try self.facts.table.list(self.arena, self.itemOf(lhs)) else lhs;
             self.list_expected = if (b.op.isMembership()) try self.facts.table.list(self.arena, shape) else shape;
+        } else if (b.op.isEquality() and lhs == .any and b.rhs.kind == .list and b.rhs.kind.list.len == 0) {
+            self.list_expected = try self.facts.table.list(self.arena, .any);
         }
         if (equality and b.rhs.kind == .variant_payload and right_first == null) self.variant_expected = lhs;
         // The right operand of `and` runs only where the left held, and of
@@ -23208,8 +23210,7 @@ const Checker = struct {
                     return .bool;
                 }
             };
-            const left_variable = self.facts.table.desc(lhs) == .variable;
-            if (b.op.isEquality() and left_variable != (self.facts.table.desc(rhs) == .variable) and !self.facts.table.isOpen(if (left_variable) rhs else lhs)) {
+            if (b.op.isEquality()) {
                 try self.deferred_equalities.append(self.arena, .{ .left = lhs, .right = rhs, .span = e.span, .op = b.op.text() });
                 return .bool;
             }

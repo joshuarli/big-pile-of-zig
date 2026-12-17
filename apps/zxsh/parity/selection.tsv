@@ -5929,3 +5929,5 @@ local/bpoz318/set-pipelines	local:cases/bpoz318/set-pipelines.xsh	[]
 local/bpoz318/check-set-pipelines	local:cases/bpoz318/set-pipelines.xsh	[]	{}	xsht-check
 local/bpoz319/local-list-inference	local:cases/bpoz319/local-list-inference.xsh	[]
 local/bpoz319/check-local-list-inference	local:cases/bpoz319/local-list-inference.xsh	[]	{}	xsht-check
+local/bpoz320/open-equality	local:cases/bpoz320/open-equality.xsh	[]
+local/bpoz320/check-open-equality	local:cases/bpoz320/open-equality.xsh	[]	{}	xsht-check
