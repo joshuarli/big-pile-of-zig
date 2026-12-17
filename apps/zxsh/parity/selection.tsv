@@ -5866,3 +5866,5 @@ local/bpoz288/if-let-type-patterns	local:cases/bpoz288/if-let-type-patterns.xsh	
 local/bpoz288/check-if-let-type-patterns	local:cases/bpoz288/if-let-type-patterns.xsh	[]	{}	xsht-check
 local/bpoz289/optional-path-methods	local:cases/bpoz289/optional-path-methods.xsh	[]
 local/bpoz289/check-optional-path-methods	local:cases/bpoz289/optional-path-methods.xsh	[]	{}	xsht-check
+local/bpoz289/uint-map-values	local:cases/bpoz289/uint-map-values.xsh	[]
+local/bpoz289/check-uint-map-values	local:cases/bpoz289/uint-map-values.xsh	[]	{}	xsht-check

@@ -3866,12 +3866,24 @@ const Lowerer = struct {
                 }
                 const saved = try self.temp(self.slots.items[key]);
                 try self.copyInto(saved, key);
-                const value = try self.expr(pair.value);
+                var value = try self.expr(pair.value);
+                if (map.value == .uint and self.slots.items[value] == .int) {
+                    const converted = try self.temp(.uint);
+                    const message = try self.string("value violates UInt constraint in Map[UInt]");
+                    try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .c = message + 2, .span = try self.span(pair.value.span) });
+                    value = converted;
+                }
                 try self.emit(.{ .op = .map_set, .a = result, .b = try self.list(&.{ result, saved, value }) });
             },
             .field => |field| {
                 const key = if (map.key == .path) try self.constData(field.name, .path) else try self.constStr(field.name);
-                const value = try self.expr(field.value);
+                var value = try self.expr(field.value);
+                if (map.value == .uint and self.slots.items[value] == .int) {
+                    const converted = try self.temp(.uint);
+                    const message = try self.string("value violates UInt constraint in Map[UInt]");
+                    try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .c = message + 2, .span = try self.span(field.value.span) });
+                    value = converted;
+                }
                 try self.emit(.{ .op = .map_set, .a = result, .b = try self.list(&.{ result, key, value }) });
             },
             .spread => |spread| {
