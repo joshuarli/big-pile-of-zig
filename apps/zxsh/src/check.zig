@@ -23026,6 +23026,22 @@ const Checker = struct {
                     return if (integer_add) .int else subtraction_result orelse .bool;
                 }
             };
+            if (ordering) if (self.ctx.func) |function| {
+                const info = &self.facts.funcs[function];
+                if (info.signature != .active) {
+                    if (lhs == .poison or rhs == .poison) return .poison;
+                    const left_invalid = !self.facts.table.isOpen(lhs) and !orderingOperand(lhs);
+                    const right_invalid = !self.facts.table.isOpen(rhs) and !orderingOperand(rhs);
+                    if (left_invalid or right_invalid) {
+                        const message = "comparison requires Int, Float, Str, or Duration";
+                        try self.err("check.operator-type", message, b.lhs.span, message);
+                        return .poison;
+                    }
+                    try self.unifyTypes(lhs, rhs, b.rhs.span);
+                    try info.operator_requirements.append(self.arena, .{ .binary = .{ .kind = .ordering, .left = lhs, .right = rhs } });
+                    return .bool;
+                }
+            };
             const left_variable = self.facts.table.desc(lhs) == .variable;
             if (b.op.isEquality() and left_variable != (self.facts.table.desc(rhs) == .variable) and !self.facts.table.isOpen(if (left_variable) rhs else lhs)) {
                 try self.deferred_equalities.append(self.arena, .{ .left = lhs, .right = rhs, .span = e.span, .op = b.op.text() });

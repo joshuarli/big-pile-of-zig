@@ -5858,3 +5858,5 @@ local/bpoz288/check-facet-pattern-plain	local:cases/bpoz288/facet-pattern-plain.
 local/bpoz288/check-facet-pattern-unknown-plain	local:cases/bpoz288/facet-pattern-unknown-plain.xsh	[]	{}	xsht-check
 local/bpoz288/constant-aggregates	local:cases/bpoz288/constant-aggregates.xsh	[]
 local/bpoz288/check-constant-aggregates	local:cases/bpoz288/constant-aggregates.xsh	[]	{}	xsht-check
+local/bpoz288/inferred-ordering	local:cases/bpoz288/inferred-ordering.xsh	[]
+local/bpoz288/check-inferred-ordering	local:cases/bpoz288/inferred-ordering.xsh	[]	{}	xsht-check
