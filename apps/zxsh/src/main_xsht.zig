@@ -1504,7 +1504,10 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
     var stage_nanos: std.enums.EnumArray(CheckStage, u64) = .initFill(0);
     var lint_notes: usize = 0;
     var lint_findings: usize = 0;
-    const entry_files = files.items;
+    const entry_files = if (tool == .lint)
+        try discovery.lintRoots(env, paths.items, files.items)
+    else
+        files.items;
     stage_nanos.set(.discover, elapsedNanos(io, started));
     var reached: CheckStage = .discover;
     var status: u8 = 0;

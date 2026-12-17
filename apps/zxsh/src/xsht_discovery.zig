@@ -409,33 +409,96 @@ pub const Discovery = struct {
                 incoming[index] = true;
             }
         }
+        const reverse = try self.arena.alloc(std.ArrayList(usize), candidates.len);
+        @memset(reverse, .empty);
+        for (edges, 0..) |imports, index| {
+            for (imports.items) |imported| try reverse[imported].append(self.arena, index);
+        }
+
         const selected = try self.arena.alloc(bool, candidates.len);
         const covered = try self.arena.alloc(bool, candidates.len);
         @memset(covered, false);
-        for (keys, edges, incoming, selected, 0..) |key, imports, inbound, *root, index| {
+        var pending: std.ArrayList(usize) = .empty;
+        for (keys, incoming, selected, 0..) |key, inbound, *root, index| {
             root.* = !inbound or explicit.contains(key);
             if (!root.*) continue;
-            covered[index] = true;
-            for (imports.items) |imported| covered[imported] = true;
-        }
-        var pending: std.ArrayList(usize) = .empty;
-        for (covered, selected, 0..) |*handled, *root, index| {
-            if (handled.*) continue;
-            root.* = true;
-            handled.* = true;
             try pending.append(self.arena, index);
             while (pending.pop()) |member| {
-                for (edges[member].items) |other| {
-                    if (covered[other]) continue;
-                    covered[other] = true;
-                    try pending.append(self.arena, other);
-                }
-                for (edges, covered, 0..) |imports, *already, other| {
-                    if (already.* or std.mem.indexOfScalar(usize, imports.items, member) == null) continue;
-                    already.* = true;
-                    try pending.append(self.arena, other);
+                if (covered[member]) continue;
+                covered[member] = true;
+                for (edges[member].items) |imported| {
+                    if (!covered[imported]) try pending.append(self.arena, imported);
                 }
             }
+        }
+
+        var order: std.ArrayList(usize) = .empty;
+        const expanded = try self.arena.alloc(bool, candidates.len);
+        @memset(expanded, false);
+        const Frame = struct { node: usize, edge: usize };
+        var stack: std.ArrayList(Frame) = .empty;
+        for (0..candidates.len) |start| {
+            if (expanded[start]) continue;
+            expanded[start] = true;
+            try stack.append(self.arena, .{ .node = start, .edge = 0 });
+            while (stack.items.len != 0) {
+                const top = &stack.items[stack.items.len - 1];
+                if (top.edge < edges[top.node].items.len) {
+                    const next = edges[top.node].items[top.edge];
+                    top.edge += 1;
+                    if (!expanded[next]) {
+                        expanded[next] = true;
+                        try stack.append(self.arena, .{ .node = next, .edge = 0 });
+                    }
+                } else {
+                    try order.append(self.arena, top.node);
+                    _ = stack.pop();
+                }
+            }
+        }
+
+        const unlabeled = std.math.maxInt(usize);
+        const labels = try self.arena.alloc(usize, candidates.len);
+        @memset(labels, unlabeled);
+        var label_count: usize = 0;
+        var at_order = order.items.len;
+        pending.clearRetainingCapacity();
+        while (at_order != 0) {
+            at_order -= 1;
+            const start = order.items[at_order];
+            if (labels[start] != unlabeled) continue;
+            labels[start] = label_count;
+            try pending.append(self.arena, start);
+            while (pending.pop()) |member| {
+                for (reverse[member].items) |parent| {
+                    if (labels[parent] != unlabeled) continue;
+                    labels[parent] = label_count;
+                    try pending.append(self.arena, parent);
+                }
+            }
+            label_count += 1;
+        }
+
+        const representatives = try self.arena.alloc(usize, label_count);
+        @memset(representatives, unlabeled);
+        const label_covered = try self.arena.alloc(bool, label_count);
+        @memset(label_covered, false);
+        for (0..candidates.len) |index| {
+            const label = labels[index];
+            if (representatives[label] == unlabeled or std.mem.lessThan(u8, keys[index], keys[representatives[label]])) representatives[label] = index;
+            if (covered[index]) label_covered[label] = true;
+        }
+        const blocked = try self.arena.alloc(bool, label_count);
+        @memset(blocked, false);
+        for (edges, 0..) |imports, index| {
+            for (imports.items) |imported| {
+                const source = labels[index];
+                const target = labels[imported];
+                if (source != target and !label_covered[source]) blocked[target] = true;
+            }
+        }
+        for (0..label_count) |label| {
+            if (!label_covered[label] and !blocked[label]) selected[representatives[label]] = true;
         }
         var roots: std.ArrayList([]const u8) = .empty;
         for (candidates, selected) |path, root| if (root) try roots.append(self.arena, path);

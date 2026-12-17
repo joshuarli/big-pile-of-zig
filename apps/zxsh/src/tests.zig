@@ -12092,6 +12092,58 @@ test "test runner fail-fast stops across discovered files" {
     try testing.expect(std.mem.endsWith(u8, result.stdout, "test result: FAILED. 0 passed; 1 failed; 0 skipped\n"));
 }
 
+test "lint directory selects one root for an import cycle" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "a.xsh", .data = "use b\n##! A module.\n## This comment is not attached to an export.\nlet a = 1\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "b.xsh", .data = "use a\n##! B module.\n## This comment is not attached to an export.\nlet b = 1\n" });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "." },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    try testing.expectEqual(std.process.Child.Term{ .exited = 2 }, result.term);
+    var occurrences: usize = 0;
+    var rest = result.stderr;
+    while (std.mem.indexOf(u8, rest, "parse.module-cycle")) |found| {
+        occurrences += 1;
+        rest = rest[found + "parse.module-cycle".len ..];
+    }
+    if (occurrences != 1) std.debug.print("{s}", .{result.stderr});
+    try testing.expectEqual(@as(usize, 1), occurrences);
+    try testing.expect(std.mem.indexOf(u8, result.stderr, "xsht lint: 2 files") != null);
+}
+
+test "lint directory covers a cyclic component behind an unreachable member" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "a.xsh", .data = "" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "y.xsh", .data = "use z\nlet lint_y = 1\nprint $lint_y\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "z.xsh", .data = "use y\nuse a\nlet lint_z = 1\nprint $lint_z\n" });
+    const tool = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, @import("test_paths").zxsht, arena);
+    const result = try std.process.run(arena, testing.io, .{
+        .argv = &.{ tool, "lint", "." },
+        .cwd = .{ .dir = tmp.dir },
+    });
+    if (result.term != .exited or result.term.exited != 2) std.debug.print("{s}", .{result.stderr});
+    try testing.expectEqual(std.process.Child.Term{ .exited = 2 }, result.term);
+    var occurrences: usize = 0;
+    var rest = result.stderr;
+    while (std.mem.indexOf(u8, rest, "parse.module-cycle")) |found| {
+        occurrences += 1;
+        rest = rest[found + "parse.module-cycle".len ..];
+    }
+    if (occurrences != 1) std.debug.print("{s}", .{result.stderr});
+    try testing.expectEqual(@as(usize, 1), occurrences);
+    try testing.expect(std.mem.indexOf(u8, result.stderr, "xsht lint: 3 files") != null);
+}
+
 test "lint and fmt keep only required conversion parentheses" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
