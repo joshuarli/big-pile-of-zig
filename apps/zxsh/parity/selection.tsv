@@ -5860,3 +5860,5 @@ local/bpoz288/constant-aggregates	local:cases/bpoz288/constant-aggregates.xsh	[]
 local/bpoz288/check-constant-aggregates	local:cases/bpoz288/constant-aggregates.xsh	[]	{}	xsht-check
 local/bpoz288/inferred-ordering	local:cases/bpoz288/inferred-ordering.xsh	[]
 local/bpoz288/check-inferred-ordering	local:cases/bpoz288/inferred-ordering.xsh	[]	{}	xsht-check
+local/bpoz288/constant-enum-constructors	local:cases/bpoz288/constant-enum-constructors.xsh	[]
+local/bpoz288/check-constant-enum-constructors	local:cases/bpoz288/constant-enum-constructors.xsh	[]	{}	xsht-check

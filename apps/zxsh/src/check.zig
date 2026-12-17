@@ -11965,6 +11965,9 @@ const Checker = struct {
                         if (self.module_types[binding.ref.module].get(method.name)) |index| {
                             if (self.type_decls.items[index].exported) return self.constRecordConstructor(e, index, method.args, method.named, depth);
                         }
+                        if (binding.contract == null) if (try self.exportedEnumConstructor(binding.ref.module, method.name, e.span)) |constructor| {
+                            if (constructor.fields.len != 0) return self.constEnumConstructorCall(e, method.args, method.named, constructor, depth);
+                        };
                     }
                 };
                 if (setConstructor(e) == null or self.lookup("set") != null) return outside;
@@ -11999,6 +12002,19 @@ const Checker = struct {
                 } };
             },
         }
+    }
+
+    fn constEnumConstructorCall(self: *Checker, e: *const ast.Expr, args: []const *ast.Expr, named: []const ast.NamedArg, constructor: EnumConstructor, depth: u32) error{OutOfMemory}!ConstResult {
+        const unsupported_form: ConstResult = .{ .failed = .{ .span = e.span, .code = "zxsh.unsupported", .message = "this constant form is not supported by zxsh yet" } };
+        if (named.len != 0 or args.len != constructor.fields.len) return unsupported_form;
+        const payload = try self.arena.alloc(ConstValue, args.len);
+        for (args, constructor.fields, payload) |arg, ty, *slot| {
+            const item = try self.constExprAs(arg, ty, depth + 1);
+            if (item == .failed) return item;
+            if (item.value.typeOf() != ty) return .{ .failed = .{ .span = arg.span, .message = "constant value does not match its expected type", .typecheck_reports = true } };
+            slot.* = item.value;
+        }
+        return .{ .value = .{ .enum_value = .{ .ty = constructor.ty, .index = constructor.variant, .payload = payload } } };
     }
 
     fn constRecordConstructor(self: *Checker, e: *const ast.Expr, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg, depth: u32) error{OutOfMemory}!ConstResult {
