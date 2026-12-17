@@ -18726,7 +18726,7 @@ const Machine = struct {
                             const expired = if (self.host.scripts) |scripts| if (scripts.clock) |clock| clock.expired.load(.acquire) else false else false;
                             const recovered = if (frame.recovery) |recovery| failure.recoverable != null and self.catchesImplicitFailure(frame, recovery, failure.failure) else false;
                             const ret = self.p.types[@intFromEnum(function.ret)];
-                            if (!expired and !inside_action and !recovered and function.worker_slots == null and function.kind == .proc and (frame.completes_as_result or ret == .result or ret == .typed_result)) {
+                            if (!expired and !inside_action and !recovered and function.worker_slots == null and function.kind == .proc and (frame.completes_as_result or ret == .result or (ret == .typed_result and failure.result != null))) {
                                 try self.beginUnwind(.{ .convert = .{ .failure = failure } }, frame.cleanup_base);
                             } else try self.beginFailure(failure);
                         }
@@ -18763,7 +18763,7 @@ const Machine = struct {
                             owned = false;
                             const function = self.p.functions[frame.func];
                             const ret = self.p.types[@intFromEnum(function.ret)];
-                            if (function.worker_slots == null and function.kind == .proc and (ret == .result or ret == .typed_result)) {
+                            if (function.worker_slots == null and function.kind == .proc and (ret == .result or (ret == .typed_result and failure.result != null))) {
                                 try self.beginUnwind(.{ .convert = .{ .failure = failure } }, frame.cleanup_base);
                             } else try self.beginFailure(failure);
                         } else {

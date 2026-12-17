@@ -15490,6 +15490,24 @@ test "a typed Result proc returns a successful body's deferred cleanup failure" 
     try testing.expectEqualStrings("bad: cleanup\n", ran.stdout);
 }
 
+test "a runtime fault in a typed Result proc's defer stays fatal" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error Primary = Bad(message: Str)
+        \\proc operation() [error] -> Result[Int, Primary] {
+        \\  defer { let quotient = 1 / 0 }
+        \\  return Ok(7)
+        \\}
+        \\let _ = operation()
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expectEqualStrings("", ran.stdout);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "division by zero") != null);
+    try testing.expect(std.mem.indexOf(u8, ran.stderr, "match-no-arm") == null);
+}
+
 test "top-level typed defers propagate cleanup failures" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
