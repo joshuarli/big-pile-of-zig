@@ -15941,7 +15941,7 @@ const Checker = struct {
                         poisoned = true;
                         continue;
                     }
-                    if (self.facts.table.isOpen(ty)) {
+                    if (self.facts.table.isOpen(ty) and desc != .record) {
                         try self.unsupported(value.span, "a spread of an inferred record type");
                         poisoned = true;
                         continue;

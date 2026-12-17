@@ -5899,3 +5899,5 @@ local/bpoz302/fs-mode-bits	local:cases/bpoz302/fs-mode-bits.xsh	[]
 local/bpoz302/check-fs-mode-bits	local:cases/bpoz302/fs-mode-bits.xsh	[]	{}	xsht-check
 local/bpoz303/inferred-list-index-store	local:cases/bpoz303/inferred-list-index-store.xsh	[]
 local/bpoz303/check-inferred-list-index-store	local:cases/bpoz303/inferred-list-index-store.xsh	[]	{}	xsht-check
+local/bpoz304/spread-open-record	local:cases/bpoz304/spread-open-record.xsh	[]
+local/bpoz304/check-spread-open-record	local:cases/bpoz304/spread-open-record.xsh	[]	{}	xsht-check
