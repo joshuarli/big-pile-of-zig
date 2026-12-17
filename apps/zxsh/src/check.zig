@@ -13551,7 +13551,10 @@ const Checker = struct {
                     .typed_result => |result| result.item,
                     else => null,
                 } else null;
-                const block_value = try self.blockValueExpected(body, .expression, if (tail_error) self.resultItem(expected) else if (tail != null) success_expected else null);
+                const block_value = if (success_expected == .unit and !tail_error) blk: {
+                    try self.checkBlockWithTail(body, .unit_completion);
+                    break :blk Type.unit;
+                } else try self.blockValueExpected(body, .expression, if (tail_error) self.resultItem(expected) else if (tail != null) success_expected else null);
                 const value = if (!has_expected_result and block_value == .unit and body.stmts.len != 0 and body.stmts[body.stmts.len - 1].kind == .expr)
                     (try self.liftImplicitUnitResult(body.stmts[body.stmts.len - 1].kind.expr)) orelse block_value
                 else

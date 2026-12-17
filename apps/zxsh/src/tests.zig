@@ -113,6 +113,26 @@ test "a Result[Bool] condition propagates its failure from a proc" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
+test "try captures Unit results as statement propagation" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error LocalError = Failed(message: Str)
+        \\proc check() [error] -> Unit { assert false }
+        \\proc wrapped() [error] -> Result[Unit] { assert false }
+        \\proc unit_fail() [] -> Result[Unit, LocalError] { Err(LocalError.Failed(message: "unit")) }
+        \\let direct: Result[Unit] = try { check() }
+        \\let result: Result[Unit] = try { wrapped() }
+        \\let failure: Result[Unit, LocalError] = try { unit_fail() }
+        \\let success: Result[Unit] = try { assert true }
+        \\print ${direct is Err(_)} ${result is Err(_)} ${failure is Err(LocalError.Failed)} ${success is Ok(_)}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("true true true true\n", ran.stdout);
+    try expectFirstCode(state.allocator(), "let tail: Result[Unit] = try { false }\n", "check.bool-statement");
+}
+
 test "negated Result conditions are named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
