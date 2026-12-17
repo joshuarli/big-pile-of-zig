@@ -4837,6 +4837,7 @@ test "run.stream --text prepares, and a refused part of it names the run" {
         "let rows = run.stream --text --timeout=1s printf hi\n",
         "let rows = run.stream --text --cpumax=1 printf hi\n",
         "let rows = run.stream --text FOO=bar printenv FOO\n",
+        "let rows = run.stream --text printf hi |> take(1) |> collect()\n",
     }) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
         .program => {},
         .rejected => return error.TestUnexpectedResult,
@@ -4848,7 +4849,6 @@ test "run.stream --text prepares, and a refused part of it names the run" {
     }{
         .{ .source = "let rows = run.stream --text FOO=@vars printenv FOO\n" },
         .{ .source = "let rows = run.stream --text\n", .code = "parse.expected-command-arg", .message = "expected command argument" },
-        .{ .source = "let rows = run.stream --text printf hi |> take(1) |> collect()\n", .message = "the `|>` operator is not supported by zxsh yet" },
     };
     for (cases) |case| {
         switch (try zxsh.prepare(arena, "t.xsh", case.source, .run)) {

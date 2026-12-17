@@ -1037,7 +1037,7 @@ const Lowerer = struct {
         defer if (streaming) {
             self.cleanup_depth -= 1;
         };
-        const leading = if (input.kind == .take_stream) input.kind.take_stream else null;
+        const leading = if (input.kind == .take_stream and !self.facts.bound_stream_collections.contains(input.id)) input.kind.take_stream else null;
         const source = if (direct) |stream| try self.openStream(stream, where) else if (files) blk: {
             const cursor = self.facts.table.desc(self.typeOf(input_call)).result;
             const slot = try self.hostMethod(input_call, host_call.?, cursor);
@@ -1517,7 +1517,9 @@ const Lowerer = struct {
 
     fn collectHostStreamInput(self: *Lowerer, source: *const ast.Expr, list_type: ir.Type, where: u32) Error!?u32 {
         const ty = self.typeOf(source);
-        if (self.facts.table.desc(ty) != .stream or !self.facts.aggregate_stream_next.contains(ty)) return null;
+        if (!self.countsStream(ty)) return null;
+        const cursor_type = if (self.facts.table.desc(ty) == .result) self.facts.table.desc(ty).result else ty;
+        if (!self.facts.aggregate_stream_next.contains(cursor_type)) return null;
         try self.emit(.{ .op = .scope_enter, .span = where });
         self.cleanup_depth += 1;
         defer self.cleanup_depth -= 1;
@@ -6053,11 +6055,9 @@ const Lowerer = struct {
             .aggregate_pipeline => |aggregate| {
                 const direct = self.pipelineStream(e.id);
                 const bound = self.facts.bound_stream_collections.get(e.id);
-                var files_call = aggregate.source;
-                while (files_call.kind == .paren) files_call = files_call.kind.paren;
-                const files = direct == null and bound == null and aggregate.operator == .first and self.facts.host_calls.get(files_call.id) == .fs_files;
-                const source_type = if (direct) |stream| stream.cursor else if (bound) |stream| stream.cursor else if (files) self.facts.table.desc(self.typeOf(files_call)).result else self.typeOf(aggregate.source);
-                const next_type = if (direct) |stream| stream.next else if (bound) |stream| stream.next else self.facts.aggregate_stream_next.get(source_type);
+                const source_type = if (direct) |stream| stream.cursor else if (bound) |stream| stream.cursor else self.typeOf(aggregate.source);
+                const stream_cursor = if (self.facts.table.desc(source_type) == .result) self.facts.table.desc(source_type).result else source_type;
+                const next_type = if (direct) |stream| stream.next else if (bound) |stream| stream.next else self.facts.aggregate_stream_next.get(stream_cursor);
                 if (next_type) |next| {
                     const where = try self.span(aggregate.source.span);
                     try self.emit(.{ .op = .scope_enter, .span = where });
@@ -6066,11 +6066,10 @@ const Lowerer = struct {
                     const cursor = if (direct) |stream| try self.openStream(stream, where) else if (bound) |stream| bound: {
                         try self.emit(.{ .op = .stream_own, .a = stream.slot, .span = where });
                         break :bound stream.slot;
-                    } else if (files) files: {
-                        const slot = try self.hostMethod(files_call, .fs_files, source_type);
-                        try self.emit(.{ .op = .stream_own, .a = slot, .span = where });
-                        break :files slot;
-                    } else try self.expr(aggregate.source);
+                    } else if (try self.openHostStream(aggregate.source, where)) |host|
+                        host.cursor
+                    else
+                        try self.expr(aggregate.source);
                     const result = try switch (aggregate.operator) {
                         .sum => self.sumCursor(cursor, next, where, e.span),
                         .min, .max => self.extremaCursor(cursor, next, self.typeOf(e), where, aggregate.operator == .max),
@@ -6132,8 +6131,9 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .scope_enter, .span = where });
                     self.cleanup_depth += 1;
                     defer self.cleanup_depth -= 1;
-                    const slot = if (bound.slot == ir.none) try self.expr(take.source) else bound.slot;
-                    try self.emit(.{ .op = .stream_own, .a = slot, .span = where });
+                    const host_stream = if (bound.slot == ir.none) try self.openHostStream(take.source, where) else null;
+                    const slot = if (bound.slot != ir.none) bound.slot else if (host_stream) |host| host.cursor else try self.expr(take.source);
+                    if (host_stream == null) try self.emit(.{ .op = .stream_own, .a = slot, .span = where });
                     try self.emit(.{ .op = .stream_limit, .a = slot, .b = try self.expr(take.limit) });
                     const rows = try self.collectStream(slot, bound.next, self.typeOf(e), where);
                     try self.leaveWithValue(rows, where);

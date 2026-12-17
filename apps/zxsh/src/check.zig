@@ -14472,10 +14472,12 @@ const Checker = struct {
                 }
                 const source = try self.checkExpr(take.source);
                 if (source == .poison) return .poison;
-                if (input.kind == .@"try" and self.facts.table.desc(source) == .stream) {
+                if (try self.hostStreamItem(take.source, source)) |item| {
                     try self.checkArgAs(take.limit, .int);
-                    const item = self.facts.table.desc(source).stream;
-                    try self.facts.bound_stream_collections.put(self.arena, e.id, .{ .slot = ir.none, .cursor = source, .next = try self.facts.table.optional(self.arena, item) });
+                    const cursor = if (self.facts.table.desc(source) == .stream) source else self.facts.table.desc(source).result;
+                    try self.facts.bound_stream_collections.put(self.arena, e.id, .{
+                        .slot = ir.none, .cursor = cursor, .next = self.facts.aggregate_stream_next.get(cursor).?,
+                    });
                     return (try self.listOf(item)) orelse .poison;
                 }
                 if (!self.isList(source)) return self.unsupportedTypeExpr(e, "the `|>` operator");
@@ -14772,12 +14774,7 @@ const Checker = struct {
         };
         const ty = try self.checkExpr(source);
         if (ty == .poison) return .poison;
-        if (self.facts.host_calls.get(input.id) == .fs_files) {
-            const cursor = self.facts.table.desc(ty).result;
-            const item = self.facts.table.desc(cursor).stream;
-            try self.facts.aggregate_stream_next.put(self.arena, cursor, try self.facts.table.optional(self.arena, item));
-            return self.facts.table.result(self.arena, item);
-        }
+        if (try self.hostStreamItem(source, ty)) |item| return self.facts.table.result(self.arena, item);
         if (self.facts.table.desc(ty) == .set) {
             const item = self.facts.table.desc(ty).set;
             _ = try self.listOf(item);
@@ -15343,6 +15340,19 @@ const Checker = struct {
         } else blk: {
             const input = pipeline.iterable;
             const leading = if (input.kind == .take_stream) input.kind.take_stream else null;
+            if (leading) |take| if (self.isHostStreamCallSyntax(take.source)) {
+                const source = try self.checkExpr(take.source);
+                if (source == .poison) return .poison;
+                if (try self.hostStreamItem(take.source, source)) |item| {
+                    try self.checkArgAs(take.limit, .int);
+                    const cursor = if (self.facts.table.desc(source) == .stream) source else self.facts.table.desc(source).result;
+                    try self.facts.bound_stream_collections.put(self.arena, input.id, .{
+                        .slot = ir.none, .cursor = cursor, .next = self.facts.aggregate_stream_next.get(cursor).?,
+                    });
+                    self.facts.types[input.id] = (try self.listOf(item)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
+                    break :blk item;
+                }
+            };
             const range_input = if (leading) |take| take.source else input;
             if (unparen(range_input).kind == .call and self.builtinRange(unparen(range_input).kind.call.callee)) {
                 if (try self.checkRangeBounds(range_input, unparen(range_input).kind.call)) |bounds| try self.facts.range_collections.put(self.arena, range_input.id, bounds);
@@ -15522,8 +15532,7 @@ const Checker = struct {
         } else try self.checkExpr(sort.source);
         if (list == .poison) return .poison;
         var collected = list;
-        if (self.facts.table.desc(list) == .stream) {
-            const item = (try self.hostStreamItem(sort.source, list)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        if (try self.hostStreamItem(sort.source, list)) |item| {
             collected = (try self.listOf(item)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
         } else if (self.facts.table.desc(list) == .set) {
             collected = (try self.listOf(self.facts.table.desc(list).set)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
@@ -24038,6 +24047,18 @@ const Checker = struct {
         const item = self.facts.table.desc(cursor).stream;
         try self.facts.aggregate_stream_next.put(self.arena, cursor, try self.facts.table.optional(self.arena, item));
         return item;
+    }
+
+    fn isHostStreamCallSyntax(self: *Checker, expression: *const ast.Expr) bool {
+        var value = unparen(expression);
+        if (value.kind == .@"try") value = unparen(value.kind.@"try");
+        if (value.kind != .method) return false;
+        const method = value.kind.method;
+        const receiver = unparen(method.receiver);
+        if (receiver.kind != .name or self.bindingInScope(receiver.kind.name) != null) return false;
+        return (std.mem.eql(u8, receiver.kind.name, "fs") and
+            (std.mem.eql(u8, method.name, "files") or std.mem.eql(u8, method.name, "children") or std.mem.eql(u8, method.name, "walk"))) or
+            (std.mem.eql(u8, receiver.kind.name, "linux") and std.mem.eql(u8, method.name, "open_files"));
     }
 
     fn isHostStreamResult(self: *Checker, expression: *const ast.Expr) bool {
