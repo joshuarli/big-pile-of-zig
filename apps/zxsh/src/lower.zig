@@ -5233,16 +5233,26 @@ const Lowerer = struct {
                     if (call == .cancel) {
                         operands[0] = try self.expr(m.receiver);
                         count = 1;
-                        var signal: ?*const ast.Expr = null;
-                        var grace: ?*const ast.Expr = null;
-                        for (m.named) |arg| {
-                            if (std.mem.eql(u8, arg.name, "signal")) signal = arg.value else grace = arg.value;
-                            operands[count] = try self.expr(arg.value);
-                            count += 1;
+                        var signal: ?u32 = null;
+                        var grace: ?u32 = null;
+                        for (m.args, 0..) |arg, index| {
+                            const slot = try self.expr(arg);
+                            if (index == 1) grace = slot else signal = slot;
                         }
-                        if (signal != null) given |= ir.process_signal_given;
-                        if (grace != null) given |= ir.process_grace_given;
-                        if (signal != null and grace != null and m.named[0].value == grace.?) std.mem.swap(u32, &operands[1], &operands[2]);
+                        for (m.named) |arg| {
+                            const slot = try self.expr(arg.value);
+                            if (std.mem.eql(u8, arg.name, "signal")) signal = slot else grace = slot;
+                        }
+                        if (signal) |slot| {
+                            operands[count] = slot;
+                            count += 1;
+                            given |= ir.process_signal_given;
+                        }
+                        if (grace) |slot| {
+                            operands[count] = slot;
+                            count += 1;
+                            given |= ir.process_grace_given;
+                        }
                     } else {
                         for (m.args) |arg| {
                             operands[count] = try self.expr(arg);

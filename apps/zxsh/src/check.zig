@@ -19239,15 +19239,28 @@ const Checker = struct {
     }
 
     fn processHandleCancel(self: *Checker, e: *const ast.Expr, m: anytype) error{OutOfMemory}!Type {
-        if (m.args.len != 0) return self.unsupportedTypeExpr(e, "positional arguments to `cancel`");
+        if (m.args.len + m.named.len > 2) return self.unsupportedTypeExpr(e, "positional arguments to `cancel`");
+        var has_signal = false;
+        var has_grace = false;
+        if (m.args.len >= 1) {
+            try self.checkArgAs(m.args[0], .str);
+            has_signal = true;
+        }
+        if (m.args.len == 2) {
+            try self.checkArgAs(m.args[1], .duration);
+            has_grace = true;
+        }
         for (m.named) |arg| {
             if (std.mem.eql(u8, arg.name, "signal")) {
+                if (has_signal) return self.unsupportedTypeExpr(e, "this argument to `cancel`");
                 try self.checkArgAs(arg.value, .str);
+                has_signal = true;
             } else if (std.mem.eql(u8, arg.name, "kill_after")) {
+                if (has_grace) return self.unsupportedTypeExpr(e, "this argument to `cancel`");
                 try self.checkArgAs(arg.value, .duration);
+                has_grace = true;
             } else return self.unsupportedTypeExpr(e, "this argument to `cancel`");
         }
-        if (m.named.len > 2 or (m.named.len == 2 and std.mem.eql(u8, m.named[0].name, m.named[1].name))) return self.unsupportedTypeExpr(e, "this argument to `cancel`");
         try self.requireEffect(.process, e.span, "`cancel` requires the `process` effect");
         self.facts.builtins[e.id] = .process_handle_cancel;
         return self.facts.table.result(self.arena, .unit);
