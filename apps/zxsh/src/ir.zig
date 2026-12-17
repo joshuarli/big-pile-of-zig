@@ -486,6 +486,7 @@ pub const Op = enum(u16) {
     observer_propagate,
     is_result_error_variant,
     is_result_error_facet,
+    is_result_error_named_facet,
     batch_limits,
     batch_push,
     list_repeat,

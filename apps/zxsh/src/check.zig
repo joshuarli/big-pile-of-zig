@@ -963,6 +963,7 @@ pub const Facts = struct {
     tested_error_variants: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     schema_type_tests: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     tested_error_facets: std.AutoHashMapUnmanaged(u32, []const u32) = .empty,
+    tested_failure_facets: std.AutoHashMapUnmanaged(u32, []const u8) = .empty,
     /// How each call with named or defaulted arguments fills its
     /// parameters, by call expression id.
     call_plans: std.AutoHashMapUnmanaged(u32, []const ArgSource) = .empty,
@@ -1075,7 +1076,7 @@ pub const Facts = struct {
     module_keys: std.AutoHashMapUnmanaged(u32, []const []const u8) = .empty,
     constructor_arms: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, ConstructorPayload) = .empty,
     erased_result_matches: std.AutoHashMapUnmanaged(u32, struct { narrowed: Type, checked: Type }) = .empty,
-    scalar_nonerror_facets: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, void) = .empty,
+    scalar_failure_facets: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, void) = .empty,
     scalar_error_variants: std.AutoHashMapUnmanaged(*const ast.Expr, u32) = .empty,
     scalar_failure_variants: std.AutoHashMapUnmanaged(*const ast.Expr, struct { family: Type, variant: u32 }) = .empty,
     scalar_error_facets: std.AutoHashMapUnmanaged(*const ast.ScalarMatchArm, []const u32) = .empty,
@@ -9926,27 +9927,30 @@ const Checker = struct {
                 for (arm.alternatives) |pattern| try self.checkScalarPattern(&subject, arm, pattern, coverage, covered, arm.guard == null, match.pattern_condition);
             }
             if (arm.facet) |facet_span| if (arm.constructor == null) {
-                if (subject == .any and self.knownNonerrorScalar(match.subject)) {
-                    if (!self.isDeclaredErrorFacet(self.source.slice(facet_span))) return self.unsupportedTypeExpr(expression, "this dynamic error facet");
-                    try self.facts.scalar_nonerror_facets.put(self.arena, arm, {});
-                } else {
                 const name = self.source.slice(facet_span);
-                if (enum_desc != .error_family) {
-                    if (enum_desc == .failure and !try self.knownErrorFacetName(name)) {
+                if (enum_desc == .failure or subject == .any) {
+                    if (!try self.knownErrorFacetName(name)) {
                         try self.unknownErrorFacet(facet_span, name, null);
                         return .poison;
                     }
+                    try self.facts.scalar_failure_facets.put(self.arena, arm, {});
+                } else if (enum_desc != .error_family) {
                     return self.unsupportedTypeExpr(expression, "this match facet");
-                }
-                const variants = try self.errorFacetVariants(enum_desc.error_family, name);
-                if (variants.len == 0) {
-                    try self.unknownErrorFacet(facet_span, name, subject);
-                    return .poison;
-                }
-                if (arm.guard == null) {
-                    for (variants) |index| covered[index] = true;
-                }
-                try self.facts.scalar_error_facets.put(self.arena, arm, variants);
+                } else {
+                    if (!try self.knownErrorFacetName(name)) {
+                        try self.unknownErrorFacet(facet_span, name, subject);
+                        return .poison;
+                    }
+                    const variants = try self.errorFacetVariants(enum_desc.error_family, name);
+                    if (variants.len == 0) {
+                        const message = "error facet pattern does not match value type";
+                        try self.err("check.pattern-type", message, self.facetPatternSpan(facet_span), message);
+                        return .poison;
+                    }
+                    if (arm.guard == null) {
+                        for (variants) |index| covered[index] = true;
+                    }
+                    try self.facts.scalar_error_facets.put(self.arena, arm, variants);
                 }
             };
             var enum_variant: ?u32 = null;
@@ -10167,14 +10171,29 @@ const Checker = struct {
         try self.facts.constructor_arms.put(self.arena, arm, .{ .ty = payload.*, .tested_variant = false });
         if (arm.facet) |facet| {
             const facet_name = self.source.slice(facet);
-            if (side == .err and self.facts.table.desc(payload.*) == .failure and types.ErrorFacet.fromName(facet_name) != null) return true;
-            if (!try self.knownErrorFacetName(facet_name)) {
-                const payload_desc = self.facts.table.desc(payload.*);
-                try self.unknownErrorFacet(facet, facet_name, if (payload_desc == .typed_result) payload_desc.typed_result.failure else null);
+            if (side != .err) {
+                const message = "error facet patterns require an error value";
+                try self.err("check.pattern-type", message, self.facetPatternSpan(facet), message);
                 return false;
             }
-            try self.unsupported(arm.constructor.?.span, "an error facet inside this match pattern");
-            return false;
+            const payload_desc = self.facts.table.desc(payload.*);
+            const family_ty: ?Type = if (payload_desc == .error_family) payload.* else null;
+            if (!try self.knownErrorFacetName(facet_name)) {
+                try self.unknownErrorFacet(facet, facet_name, family_ty);
+                return false;
+            }
+            if (family_ty) |family_type| {
+                if ((try self.errorFacetVariants(self.facts.table.desc(family_type).error_family, facet_name)).len == 0) {
+                    const message = "error facet pattern does not match value type";
+                    try self.err("check.pattern-type", message, self.facetPatternSpan(facet), message);
+                    return false;
+                }
+            } else if (payload_desc != .failure) {
+                const message = "error facet pattern does not match value type";
+                try self.err("check.pattern-type", message, self.facetPatternSpan(facet), message);
+                return false;
+            }
+            return true;
         }
         const descriptor = self.facts.table.desc(payload.*);
         if (arm.binding) |binding| {
@@ -10396,34 +10415,33 @@ const Checker = struct {
         return false;
     }
 
+    fn facetPatternSpan(self: *Checker, span: Span) Span {
+        var display_span = span;
+        var start = span.start;
+        while (start > 0 and (self.source.text[start - 1] == ' ' or self.source.text[start - 1] == '\t')) start -= 1;
+        if (start >= 2 and std.mem.eql(u8, self.source.text[start - 2 .. start], "is") and (start == 2 or !(std.ascii.isAlphanumeric(self.source.text[start - 3]) or self.source.text[start - 3] == '_'))) {
+            display_span.start = start - 2;
+        }
+        return display_span;
+    }
+
     fn unknownErrorFacet(self: *Checker, span: Span, name: []const u8, family_ty: ?Type) error{OutOfMemory}!void {
         var nearest: NearestName = .{ .unknown = name };
         const fam = if (family_ty) |ty| blk: {
             const descriptor = self.facts.table.desc(ty);
             break :blk if (descriptor == .error_family) descriptor.error_family else null;
         } else null;
-        if (fam) |family| {
-            for (family.variants) |variant| for (variant.facets) |facet| try nearest.consider(self.arena, facet);
-        } else {
-            for (types.builtinErrorFacetNames()) |facet| try nearest.consider(self.arena, facet);
-            var declarations = self.module_types[self.module].iterator();
-            while (declarations.next()) |entry| {
-                const declaration = self.type_decls.items[entry.value_ptr.*].stmt.kind.type_decl.value;
-                for (declaration.error_variants) |variant| for (variant.facets) |facet| try nearest.consider(self.arena, facet);
-            }
-        }
-        var display_span = span;
-        {
-            var start = span.start;
-            while (start > 0 and (self.source.text[start - 1] == ' ' or self.source.text[start - 1] == '\t')) start -= 1;
-            if (start >= 2 and std.mem.eql(u8, self.source.text[start - 2 .. start], "is") and (start == 2 or !(std.ascii.isAlphanumeric(self.source.text[start - 3]) or self.source.text[start - 3] == '_'))) {
-                display_span.start = start - 2;
-            }
+        for (types.builtinErrorFacetNames()) |facet| try nearest.consider(self.arena, facet);
+        if (fam) |family| for (family.variants) |variant| for (variant.facets) |facet| try nearest.consider(self.arena, facet);
+        var declarations = self.module_types[self.module].iterator();
+        while (declarations.next()) |entry| {
+            const declaration = self.type_decls.items[entry.value_ptr.*].stmt.kind.type_decl.value;
+            for (declaration.error_variants) |variant| for (variant.facets) |facet| try nearest.consider(self.arena, facet);
         }
         try self.diags.add(.{
             .code = "check.pattern-constructor",
             .message = try self.diags.fmt("unknown error facet `{s}`", .{name}),
-            .span = display_span,
+            .span = self.facetPatternSpan(span),
             .label = "unknown error facet",
             .note = if (nearest.name) |near| try self.diags.fmt("did you mean `{s}`?", .{near}) else null,
         });
@@ -13818,10 +13836,21 @@ const Checker = struct {
                     }
                 } else if (x.payload == .err_facet) {
                     const facet = self.source.slice(x.payload.err_facet);
-                    const declared = ty == .typed_result and self.facts.table.desc(ty.typed_result.failure) == .error_family and
-                        types.ErrorFacet.fromDeclaredName(facet) != null and (try self.errorFacetVariants(self.facts.table.desc(ty.typed_result.failure).error_family, facet)).len != 0;
-                    if (!declared and (ty != .result or types.ErrorFacet.fromName(facet) == null)) {
-                        return self.unsupportedTypeExpr(e, "this Result error facet");
+                    const family_ty: ?Type = if (ty == .typed_result and self.facts.table.desc(ty.typed_result.failure) == .error_family) ty.typed_result.failure else null;
+                    if (!try self.knownErrorFacetName(facet)) {
+                        try self.unknownErrorFacet(x.payload.err_facet, facet, family_ty);
+                        return .bool;
+                    }
+                    if (family_ty) |family_type| {
+                        if ((try self.errorFacetVariants(self.facts.table.desc(family_type).error_family, facet)).len == 0) {
+                            const message = "error facet pattern does not match value type";
+                            try self.err("check.pattern-type", message, self.facetPatternSpan(x.payload.err_facet), message);
+                            return .bool;
+                        }
+                    } else if (ty != .result) {
+                        const message = "error facet pattern does not match value type";
+                        try self.err("check.pattern-type", message, self.facetPatternSpan(x.payload.err_facet), message);
+                        return .bool;
                     }
                 }
                 return .bool;
@@ -13830,7 +13859,10 @@ const Checker = struct {
                 const checked = try self.checkExpr(x.value);
                 const value = if (x.error_variant == null and x.ty.module != null and self.facts.table.desc(checked) == .variable) try self.inferErrorVariantSubject(checked, x.ty.module.?, x.value.span) else checked;
                 const value_desc = self.facts.table.desc(value);
-                if (value_desc == .failure and x.ty.module == null and x.error_variant == null and types.ErrorFacet.fromName(x.ty.name) != null) return .bool;
+                if (value_desc == .failure and x.ty.module == null and x.error_variant == null and x.ty.args.len == 0 and !x.ty.optional and (try self.knownErrorFacetName(x.ty.name))) {
+                    try self.facts.tested_failure_facets.put(self.arena, e.id, self.source.slice(x.ty.span));
+                    return .bool;
+                }
                 if (value == .any and x.ty.module == null and x.ty.args.len == 0 and !x.ty.optional and x.error_variant == null and types.ErrorFacet.fromName(x.ty.name) != null and self.module_types[self.module].contains(x.ty.name)) {
                     const message = "ambiguous pattern test name; use a qualified type, facet, or constructor";
                     try self.err("check.pattern-test-ambiguous", message, x.ty.span, message);
@@ -13840,6 +13872,15 @@ const Checker = struct {
                     const binding = self.lookup(alias) orelse break :blk null;
                     break :blk if (binding.ref == .module) binding.ref.module else null;
                 } else null;
+                if (value_desc != .failure and value_desc != .error_family and x.error_variant == null and x.ty.module == null and x.ty.args.len == 0 and !x.ty.optional and (try self.knownErrorFacetName(x.ty.name))) {
+                    if (value == .any) {
+                        try self.facts.tested_failure_facets.put(self.arena, e.id, self.source.slice(x.ty.span));
+                        return .bool;
+                    }
+                    const message = "error facet patterns require an error value";
+                    try self.err("check.pattern-type", message, x.ty.span, message);
+                    return .bool;
+                }
                 if (value_desc == .enumeration and x.error_variant == null and (x.ty.module == null or namespace == value_desc.enumeration.module)) {
                     for (value_desc.enumeration.variants, 0..) |name, index| {
                         if (!std.mem.eql(u8, name, x.ty.name)) continue;
@@ -13848,10 +13889,15 @@ const Checker = struct {
                         return .bool;
                     }
                 }
-                if (value_desc == .error_family and x.error_variant == null and (x.ty.module == null or (namespace != null and namespace == value_desc.error_family.module))) {
+                if (value_desc == .error_family and x.error_variant == null and (x.ty.module == null or (namespace != null and namespace == value_desc.error_family.module)) and x.ty.args.len == 0 and !x.ty.optional) {
                     const variants = try self.errorFacetVariants(value_desc.error_family, x.ty.name);
                     if (variants.len != 0) {
                         try self.facts.tested_error_facets.put(self.arena, e.id, variants);
+                        return .bool;
+                    }
+                    if (x.ty.module == null and (try self.knownErrorFacetName(x.ty.name))) {
+                        const message = "error facet pattern does not match value type";
+                        try self.err("check.pattern-type", message, x.ty.span, message);
                         return .bool;
                     }
                 }
@@ -13895,7 +13941,14 @@ const Checker = struct {
                 } else try self.resolveType(&family_type);
                 self.stream_annotation = saved_stream_annotation;
                 self.signature_stream_span = saved_stream_span;
-                if (value == .poison or tested == .poison) return .bool;
+                if (value == .poison) return .bool;
+                if (tested == .poison) {
+                    if (value != .any and !self.facts.table.view().isUnion(value)) {
+                        const message = "type patterns require a dynamic value";
+                        try self.err("check.pattern-type", message, x.pattern_span orelse x.ty.span, message);
+                    }
+                    return .bool;
+                }
                 const view = self.facts.table.view();
                 if (try self.rejectNominalPattern(value, tested, x.pattern_span orelse x.ty.span)) return .bool;
                 if (view.desc(tested) == .nonempty) return self.unsupportedTypeExpr(e, "a NonEmpty type pattern");
@@ -20876,7 +20929,7 @@ const Checker = struct {
                     const checked = try self.checkRetrySelector(result, selector.span);
                     return checked != .poison;
                 }
-                if (types.ErrorFacet.fromDeclaredName(name)) |facet| {
+                if (types.ErrorFacet.fromName(name)) |facet| {
                     if (!self.retryFacetPossible(result, name)) {
                         try self.err("check.pattern-type", "error facet pattern does not match value type", selector.span, "error facet pattern does not match value type");
                         return false;
@@ -20942,7 +20995,7 @@ const Checker = struct {
         }
         if (facet_name) |name| {
             if (result == .poison) return .poison;
-            const facet = types.ErrorFacet.fromDeclaredName(name) orelse {
+            const facet = types.ErrorFacet.fromName(name) orelse {
                 try self.err("check.retry-pattern", "retry selection requires a nominal error, facet, type or wildcard pattern", facet_span orelse expr.span, "retry selection requires a nominal error, facet, type or wildcard pattern");
                 return .poison;
             };

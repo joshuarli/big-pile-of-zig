@@ -2972,11 +2972,18 @@ const Machine = struct {
         const failure = try self.heap.create(ResultFailure);
         errdefer self.heap.destroy(failure);
         failure.* = .{ .detail = .{ .text = owned_message.str }, .kind_label = kind, .payload_span = payload_span, .refs = 1 };
-        if (kind) |name| {
-            if (std.mem.eql(u8, name, "not-found")) failure.facets.insert(.not_found);
-            if (std.mem.eql(u8, name, "timeout")) failure.facets.insert(.timeout);
-        }
+        if (kind) |name| if (@import("types.zig").processErrorFacet(name)) |facet| {
+            failure.facets.insert(facet);
+        };
         return .{ .result_fail = failure };
+    }
+
+    fn resultFailureHasNamedFacet(self: *const Machine, failure: *const ResultFailure, name: []const u8) bool {
+        if (ir.ErrorFacet.fromName(name)) |facet| return failure.facets.contains(facet);
+        const identity = failure.errorVariant() orelse return false;
+        const variant = self.p.types[@intFromEnum(identity.family)].error_family.variants[identity.variant];
+        for (variant.facets) |facet| if (std.mem.eql(u8, facet, name)) return true;
+        return false;
     }
 
     fn typedErrorErrno(self: *const Machine, value: *const TypedError) ?i64 {
@@ -2996,7 +3003,7 @@ const Machine = struct {
         else
             Str{ .bytes = label, .obj = null };
         var facets: std.EnumSet(ir.ErrorFacet) = .empty;
-        for (variant.facets) |name| if (ir.ErrorFacet.fromDeclaredName(name)) |facet| {
+        for (variant.facets) |name| if (ir.ErrorFacet.fromName(name)) |facet| {
             facets.insert(facet);
         };
         if (value.annotations) |annotations| annotations.refs += 1;
@@ -4464,7 +4471,7 @@ const Machine = struct {
         const message = try std.fmt.allocPrint(arena, "{s}: {s}", .{ path, detail.message });
         const failure = try self.failureValue(message, "fs-read", span);
         defer self.release(failure);
-        failure.result_fail.errno = detail.errno;
+        self.setHostFailureErrno(failure.result_fail, detail.errno);
         return self.fail(.{ .result_failure = try self.propagatedFailure(failure.result_fail, span, null) });
     }
 
@@ -5003,7 +5010,6 @@ const Machine = struct {
                     error.StreamTooLong => return self.jsonDecodeFailure("codec input exceeds 64 MiB", .limit, span),
                     else => {
                         const failure = try self.stdinFailureAs(err, "fs-read", span);
-                        if (err == error.FileNotFound) failure.result_fail.facets.insert(.not_found);
                         return failure;
                     },
                 };
@@ -6146,7 +6152,7 @@ const Machine = struct {
         const root = Root.open(absolute) catch |err| {
             const detail = try fileErrorDetail(allocator, err);
             const failure = try self.failureValue(detail.message, "fs-root", span);
-            failure.result_fail.errno = detail.errno;
+            self.setHostFailureErrno(failure.result_fail, detail.errno);
             return failure;
         };
         return self.ownFsRoot(root, null);
@@ -6303,7 +6309,7 @@ const Machine = struct {
         if (err == error.Canceled) return error.Canceled;
         const detail = try fileErrorDetail(self.arena, err);
         const failure = try self.failureValue(detail.message, operation, span);
-        failure.result_fail.errno = detail.errno;
+        self.setHostFailureErrno(failure.result_fail, detail.errno);
         return failure;
     }
 
@@ -6554,7 +6560,7 @@ const Machine = struct {
                 const reason = try osErrorMessage(self.arena, code);
                 const message = try std.fmt.allocPrint(self.arena, "destination is {s}, not a regular file: {s}", .{ description, reason });
                 const failure = try self.failureValue(message, kind, span);
-                failure.result_fail.errno = @intFromEnum(code);
+                self.setHostFailureErrno(failure.result_fail, @intFromEnum(code));
                 return failure;
             },
         };
@@ -6720,7 +6726,11 @@ const Machine = struct {
         const nonblocking: c_int = if (args.flag(2, false)) std.posix.LOCK.NB else 0;
         const flags = mode | nonblocking;
         const status = std.posix.errno(std.c.flock(fd, flags));
-        if (status != .SUCCESS) return self.hostFailure("fs-lock", null, status, span);
+        if (status != .SUCCESS) {
+            const failure = try self.hostFailure("fs-lock", null, status, span);
+            if (args.flag(2, false) and @intFromEnum(status) == @intFromEnum(std.posix.E.AGAIN)) failure.result_fail.facets.insert(.would_block);
+            return failure;
+        }
         if (self.lock_owner == 0) self.lock_owner = next_lock_owner.fetchAdd(1, .monotonic);
         self.next_lock += 1;
         const id = self.next_lock;
@@ -6903,7 +6913,7 @@ const Machine = struct {
         const message = try osErrorMessage(self.heap, code);
         defer self.heap.free(message);
         const failure = try self.failureValue(message, "fs-root-stat", span);
-        failure.result_fail.errno = @intFromEnum(code);
+        self.setHostFailureErrno(failure.result_fail, @intFromEnum(code));
         return failure;
     }
 
@@ -7169,8 +7179,7 @@ const Machine = struct {
             if (err == error.OutOfMemory) return error.OutOfMemory;
             const detail = try fileErrorDetail(scratch, err);
             const failure = try self.failureValue(detail.message, "fs-mount", span);
-            failure.result_fail.errno = detail.errno;
-            if (err == error.FileNotFound) failure.result_fail.facets.insert(.not_found);
+            self.setHostFailureErrno(failure.result_fail, detail.errno);
             return .{ .failure = failure };
         };
         var lines = std.mem.splitScalar(u8, data, '\n');
@@ -7419,7 +7428,7 @@ const Machine = struct {
         if (err == error.OutOfMemory) return error.OutOfMemory;
         const detail = try fileErrorDetail(self.arena, err);
         const failure = try self.failureValue(detail.message, kind, span);
-        failure.result_fail.errno = detail.errno;
+        self.setHostFailureErrno(failure.result_fail, detail.errno);
         return failure;
     }
 
@@ -8251,13 +8260,16 @@ const Machine = struct {
         return self.failureValue(text, kind, span);
     }
 
+    fn setHostFailureErrno(_: *Machine, failure: *ResultFailure, errno: ?i64) void {
+        failure.errno = errno;
+        if (errno) |code| failure.facets.insert(@import("types.zig").hostErrorFacetFromErrno(code));
+    }
+
     fn hostFailure(self: *Machine, kind: []const u8, shown: ?[]const u8, code: std.posix.E, span: u32) Error!Slot {
         const message = try osErrorMessage(self.heap, code);
         defer self.heap.free(message);
         const failure = try self.hostRefusal(kind, shown, message, span);
-        failure.result_fail.errno = @intFromEnum(code);
-        if (code == .NOENT) failure.result_fail.facets.insert(.not_found);
-        if (code == .TIMEDOUT) failure.result_fail.facets.insert(.timeout);
+        self.setHostFailureErrno(failure.result_fail, @intFromEnum(code));
         return failure;
     }
 
@@ -9217,7 +9229,7 @@ const Machine = struct {
             const cleanup = try osErrorMessage(self.arena, close);
             const message = try std.fmt.allocPrint(self.arena, "{s}; closing the IPC handle also failed: {s}", .{ primary, cleanup });
             const failure = try self.failureValue(message, kind, span);
-            failure.result_fail.errno = @intFromEnum(read);
+            self.setHostFailureErrno(failure.result_fail, @intFromEnum(read));
             return failure;
         }
         if (read != .SUCCESS) return self.hostFailure(kind, null, read, span);
@@ -9898,8 +9910,7 @@ const Machine = struct {
             else => {
                 const detail = try fileErrorDetail(scratch, err);
                 const failure = try self.hostRefusal("unix-read-utmp", try lossyUtf8(scratch, path), detail.message, span);
-                failure.result_fail.errno = detail.errno;
-                if (err == error.FileNotFound) failure.result_fail.facets.insert(.not_found);
+                self.setHostFailureErrno(failure.result_fail, detail.errno);
                 return failure;
             },
         };
@@ -11307,9 +11318,7 @@ const Machine = struct {
             .host_error => |host_error| blk: {
                 const message = try std.fmt.allocPrint(scratch, "{s} (os error {d})", .{ std.mem.span(strerror(host_error.number)), host_error.number });
                 const failure = try self.failureValue(message, host_error.kind, span);
-                failure.result_fail.errno = host_error.number;
-                if (host_error.number == @intFromEnum(std.posix.E.NOENT)) failure.result_fail.facets.insert(.not_found);
-                if (host_error.number == @intFromEnum(std.posix.E.TIMEDOUT)) failure.result_fail.facets.insert(.timeout);
+                self.setHostFailureErrno(failure.result_fail, host_error.number);
                 break :blk failure;
             },
             .nvme_namespace_id => |nsid| self.successValue(.{ .int = nsid }),
@@ -12866,11 +12875,13 @@ const Machine = struct {
         const result = try self.heap.create(ResultFailure);
         errdefer self.heap.destroy(result);
         result.* = try self.typedErrorFailure(typed);
-        result.facets = .empty;
-        if (detail) |host_error| {
-            result.errno = host_error.errno;
-            if (host_error.errno == @intFromEnum(std.posix.E.NOENT)) result.facets.insert(.not_found);
-        }
+        if (failure.kind == .Open or failure.kind == .Io) {
+            result.facets = .empty;
+            result.facets.insert(if (detail) |host_error| blk: {
+                result.errno = host_error.errno;
+                break :blk if (host_error.errno) |code| @import("types.zig").hostErrorFacetFromErrno(code) else .host_io;
+            } else .host_io);
+        } else if (detail) |host_error| result.errno = host_error.errno;
         result.plan_shutdown = failure.kind == .Canceled;
         return .{ .result_fail = result };
     }
@@ -15216,7 +15227,7 @@ const Machine = struct {
         const message = try osErrorMessage(self.heap, .NOMEM);
         defer self.heap.free(message);
         const failure = try self.failureValue(message, "random-bytes", span);
-        failure.result_fail.errno = @intFromEnum(std.posix.E.NOMEM);
+        self.setHostFailureErrno(failure.result_fail, @intFromEnum(std.posix.E.NOMEM));
         return failure;
     }
 
@@ -16230,8 +16241,7 @@ const Machine = struct {
         captured.detail = .fromText(try self.contextMessage(captured.detail.text.bytes, base));
         if (self.host.trace != null) captured.annotations = try self.contextAnnotations(null, base);
         const kind = captured.label.?;
-        if (std.mem.eql(u8, kind, "not-found")) captured.facets.insert(.not_found);
-        if (std.mem.eql(u8, kind, "timeout")) captured.facets.insert(.timeout);
+        if (types.processErrorFacet(kind)) |facet| captured.facets.insert(facet);
         for (self.p.types, 0..) |desc, family| {
             if (desc != .error_family or !types.isProcessErrorFamily(desc.error_family)) continue;
             captured.error_variant = .{ .family = @enumFromInt(family), .variant = types.processErrorVariant(kind) };
@@ -16722,7 +16732,7 @@ const Machine = struct {
         defer scratch.deinit();
         const detail = try fileErrorDetail(scratch.allocator(), err);
         const failure = try self.failureValue(detail.message, kind, span);
-        failure.result_fail.errno = detail.errno;
+        self.setHostFailureErrno(failure.result_fail, detail.errno);
         return failure;
     }
 
@@ -16942,7 +16952,7 @@ const Machine = struct {
                 const detail = try fileErrorDetail(self.arena, err);
                 const message = try std.fmt.allocPrint(self.arena, "{s} at path \"{s}\"", .{ detail.message, path });
                 const failure = try self.failureValue(message, "fs-temp-dir", span);
-                if (err == error.FileNotFound) failure.result_fail.facets.insert(.not_found);
+                self.setHostFailureErrno(failure.result_fail, detail.errno);
                 self.release(value);
                 return failure;
             };
@@ -17081,7 +17091,7 @@ const Machine = struct {
             const path = if (std.fs.path.isAbsolute(scoped.path)) scoped.path else try joinCwd(self.arena, self.process_cwd, scoped.path);
             const message = try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ path, detail.message });
             const failure = try self.failureValue(message, "fs-remove", null);
-            failure.result_fail.errno = detail.errno;
+            self.setHostFailureErrno(failure.result_fail, detail.errno);
             return failure;
         };
         return null;
@@ -17147,8 +17157,7 @@ const Machine = struct {
         const detail = try fileErrorDetail(scratch, err);
         const message = try std.fmt.allocPrint(scratch, "{s}: {s}", .{ try lossyUtf8(scratch, shown), detail.message });
         const failure = try self.failureValue(message, "fs-read", span);
-        failure.result_fail.errno = detail.errno;
-        if (err == error.FileNotFound) failure.result_fail.facets.insert(.not_found);
+        self.setHostFailureErrno(failure.result_fail, detail.errno);
         return failure;
     }
 
@@ -17269,7 +17278,7 @@ const Machine = struct {
         const scratch = buffer.allocator();
         const shown = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.resolve(scratch, &.{ self.cwd, path });
         const failure = try self.failureValue(try std.fmt.allocPrint(scratch, "{s}: {s}", .{ try lossyUtf8(scratch, shown), try osErrorMessage(scratch, code) }), kind, span);
-        failure.result_fail.errno = @intFromEnum(code);
+        self.setHostFailureErrno(failure.result_fail, @intFromEnum(code));
         return failure;
     }
 
@@ -17282,8 +17291,7 @@ const Machine = struct {
         const shown = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.resolve(scratch, &.{ self.cwd, path });
         const detail = try fileErrorDetail(scratch, err);
         const failure = try self.failureValue(try std.fmt.allocPrint(scratch, "{s}: {s}", .{ try lossyUtf8(scratch, shown), detail.message }), kind, span);
-        failure.result_fail.errno = detail.errno;
-        if (err == error.FileNotFound) failure.result_fail.facets.insert(.not_found);
+        self.setHostFailureErrno(failure.result_fail, detail.errno);
         return failure;
     }
 
@@ -17294,8 +17302,7 @@ const Machine = struct {
         const shown = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.resolve(scratch, &.{ self.cwd, path });
         const detail = try osErrorMessage(scratch, code);
         const failure = try self.failureValue(try std.fmt.allocPrint(scratch, "{s}: {s}", .{ try lossyUtf8(scratch, shown), detail }), "fs-write", span);
-        failure.result_fail.errno = @intFromEnum(code);
-        if (code == .NOENT) failure.result_fail.facets.insert(.not_found);
+        self.setHostFailureErrno(failure.result_fail, @intFromEnum(code));
         return failure;
     }
 
@@ -17437,7 +17444,7 @@ const Machine = struct {
         if (err == error.Canceled) return error.Canceled;
         const detail = try fileErrorDetail(self.arena, err);
         const failure = try self.failureValue(detail.message, "fs-touch", span);
-        failure.result_fail.errno = detail.errno;
+        self.setHostFailureErrno(failure.result_fail, detail.errno);
         return failure;
     }
 
@@ -17450,7 +17457,7 @@ const Machine = struct {
             const detail = try fileErrorDetail(self.arena, err);
             const message = try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ host_path, detail.message });
             const failure = try self.failureValue(message, "fs-read", span);
-            failure.result_fail.errno = detail.errno;
+            self.setHostFailureErrno(failure.result_fail, detail.errno);
             return failure;
         };
         const value: Slot = block: {
@@ -17990,7 +17997,7 @@ const Machine = struct {
         result.* = try self.typedErrorFailure(value);
         if (failure.kind == .Open or failure.kind == .Io) {
             result.facets = .empty;
-            if (failure.errno == .NOENT) result.facets.insert(.not_found);
+            result.facets.insert(if (failure.errno) |code| @import("types.zig").hostErrorFacet(code) else .host_io);
         }
         result.plan_shutdown = failure.kind == .Canceled;
         return .{ .result_fail = result };
@@ -19920,7 +19927,7 @@ const Machine = struct {
                         defer scratch.deinit();
                         const detail = try fileErrorDetail(scratch.allocator(), err);
                         const failure = try self.failureValue(detail.message, "path-resolve", inst.span);
-                        failure.result_fail.errno = detail.errno;
+                        self.setHostFailureErrno(failure.result_fail, detail.errno);
                         self.store(&s[inst.a], failure);
                         continue;
                     };
@@ -19969,7 +19976,7 @@ const Machine = struct {
                             if (!wraps) try self.propagatePath(kind, detail.message, path, inst.span);
                             const shown = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.resolve(allocator, &.{ self.cwd, path });
                             const failure = try self.failureValue(try std.fmt.allocPrint(allocator, "{s}: {s}", .{ try lossyUtf8(allocator, shown), detail.message }), kind, inst.span);
-                            failure.result_fail.errno = detail.errno;
+                            self.setHostFailureErrno(failure.result_fail, detail.errno);
                             self.store(&s[inst.a], failure);
                             continue;
                         };
@@ -20450,6 +20457,10 @@ const Machine = struct {
                     const facet: ir.ErrorFacet = @enumFromInt(inst.c);
                     s[inst.a] = .{ .boolean = value == .result_fail and value.result_fail.facets.contains(facet) };
                 },
+                .is_result_error_named_facet => {
+                    const value = s[inst.b];
+                    s[inst.a] = .{ .boolean = value == .result_fail and self.resultFailureHasNamedFacet(value.result_fail, self.p.strings[inst.c]) };
+                },
                 .observer_propagate => {
                     if (s[inst.a] != .result_fail) continue;
                     var observed = s[inst.a].result_fail.*;
@@ -20841,7 +20852,7 @@ const Machine = struct {
                             if (output.flushChecked()) |errno| {
                                 const message = try osErrorMessage(self.arena, errno);
                                 const failure = try self.failureValue(message, "io-flush-stdout", inst.span);
-                                failure.result_fail.errno = @intFromEnum(errno);
+                                self.setHostFailureErrno(failure.result_fail, @intFromEnum(errno));
                                 self.store(&s[inst.a], failure);
                                 continue;
                             }
@@ -22821,7 +22832,7 @@ const Machine = struct {
         const message = try osErrorMessage(self.heap, code);
         defer self.heap.free(message);
         const result = try self.failureValue(message, "io", span);
-        result.result_fail.errno = @intFromEnum(code);
+        self.setHostFailureErrno(result.result_fail, @intFromEnum(code));
         return result;
     }
 
@@ -22869,7 +22880,7 @@ const Machine = struct {
             .PERM => try self.failureValue("permission denied", "permission-denied", span),
             else => try self.failureValue(@tagName(errno), "process", span),
         };
-        failure.result_fail.errno = @intFromEnum(errno);
+        self.setHostFailureErrno(failure.result_fail, @intFromEnum(errno));
         return failure;
     }
 

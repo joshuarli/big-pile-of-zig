@@ -120,7 +120,11 @@ const process_error_variants = [_]struct { name: []const u8, facets: []const []c
     .{ .name = "Unknown", .facets = &.{}, .kinds = &.{} },
 };
 
-const builtin_error_facets = [_][]const u8{ "NotFound", "PermissionDenied", "NonzeroExit", "ProcessFailure", "Signal", "Timeout", "Canceled", "CaptureLimit", "InvalidData", "HostIo" };
+const builtin_error_facets = blk: {
+    var names: [@typeInfo(ErrorFacet).@"enum".field_names.len][]const u8 = undefined;
+    for (std.enums.values(ErrorFacet), 0..) |facet, index| names[index] = facet.name();
+    break :blk names;
+};
 
 pub fn builtinErrorFacetNames() []const []const u8 {
     return &builtin_error_facets;
@@ -135,6 +139,27 @@ pub fn processErrorVariant(kind: []const u8) u32 {
         for (variant.kinds) |name| if (std.mem.eql(u8, kind, name)) return @intCast(index);
     }
     return process_error_variants.len - 1;
+}
+
+pub fn processErrorFacet(kind: []const u8) ?ErrorFacet {
+    for (process_error_variants) |variant| {
+        for (variant.kinds) |name| if (std.mem.eql(u8, kind, name)) {
+            if (variant.facets.len == 0) return null;
+            return ErrorFacet.fromName(variant.facets[0]);
+        };
+    }
+    return null;
+}
+
+pub fn hostErrorFacet(code: std.posix.E) ErrorFacet {
+    return hostErrorFacetFromErrno(@intFromEnum(code));
+}
+
+pub fn hostErrorFacetFromErrno(errno: i64) ErrorFacet {
+    if (errno == @intFromEnum(std.posix.E.NOENT)) return .not_found;
+    if (errno == @intFromEnum(std.posix.E.ACCES) or errno == @intFromEnum(std.posix.E.PERM)) return .permission_denied;
+    if (errno == @intFromEnum(std.posix.E.TIMEDOUT)) return .timeout;
+    return .host_io;
 }
 
 pub fn isAssertionErrorFamily(family: ErrorFamily) bool {
@@ -156,24 +181,44 @@ pub const NominalRecord = struct { module: u32, name: []const u8, base: Type };
 pub const ModuleMethod = struct { contract: u32, index: u32 };
 pub const ErrorFacet = enum {
     not_found,
+    permission_denied,
+    nonzero_exit,
+    signal,
+    timeout,
+    canceled,
+    capture_limit,
+    invalid_data,
+    host_io,
+    process_failure,
     missing_export,
     mismatched_export,
     unexpected_export,
-    timeout,
-    invalid_data,
+    would_block,
 
-    pub fn fromName(name: []const u8) ?ErrorFacet {
-        if (std.mem.eql(u8, name, "NotFound")) return .not_found;
-        if (std.mem.eql(u8, name, "Timeout")) return .timeout;
-        if (std.mem.eql(u8, name, "MissingExport")) return .missing_export;
-        if (std.mem.eql(u8, name, "MismatchedExport")) return .mismatched_export;
-        if (std.mem.eql(u8, name, "UnexpectedExport")) return .unexpected_export;
-        return null;
+    pub fn name(self: ErrorFacet) []const u8 {
+        return switch (self) {
+            .not_found => "NotFound",
+            .permission_denied => "PermissionDenied",
+            .nonzero_exit => "NonzeroExit",
+            .signal => "Signal",
+            .timeout => "Timeout",
+            .canceled => "Canceled",
+            .capture_limit => "CaptureLimit",
+            .invalid_data => "InvalidData",
+            .host_io => "HostIo",
+            .process_failure => "ProcessFailure",
+            .missing_export => "MissingExport",
+            .mismatched_export => "MismatchedExport",
+            .unexpected_export => "UnexpectedExport",
+            .would_block => "WouldBlock",
+        };
     }
 
-    pub fn fromDeclaredName(name: []const u8) ?ErrorFacet {
-        if (std.mem.eql(u8, name, "InvalidData")) return .invalid_data;
-        return fromName(name);
+    pub fn fromName(facet_name: []const u8) ?ErrorFacet {
+        inline for (std.enums.values(ErrorFacet)) |facet| {
+            if (std.mem.eql(u8, facet_name, facet.name())) return facet;
+        }
+        return null;
     }
 };
 

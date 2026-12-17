@@ -2513,6 +2513,14 @@ const Lowerer = struct {
         return self.span(s);
     }
 
+    fn emitResultFacetTest(self: *Lowerer, value: u32, name: []const u8, dst: u32) Error!void {
+        if (ir.ErrorFacet.fromName(name)) |facet| {
+            try self.emit(.{ .op = .is_result_error_facet, .a = dst, .b = value, .c = @intFromEnum(facet) });
+        } else {
+            try self.emit(.{ .op = .is_result_error_named_facet, .a = dst, .b = value, .c = try self.string(name) });
+        }
+    }
+
     fn string(self: *Lowerer, bytes: []const u8) Error!u32 {
         const index: u32 = @intCast(self.strings.items.len);
         try self.strings.append(self.arena, bytes);
@@ -4575,8 +4583,7 @@ const Lowerer = struct {
                 const value = try self.expr(x.value);
                 const failed = try self.temp(.bool);
                 if (x.payload == .err_facet) {
-                    const facet = ir.ErrorFacet.fromDeclaredName(self.source.slice(x.payload.err_facet)).?;
-                    try self.emit(.{ .op = .is_result_error_facet, .a = failed, .b = value, .c = @intFromEnum(facet) });
+                    try self.emitResultFacetTest(value, self.source.slice(x.payload.err_facet), failed);
                     return failed;
                 }
                 try self.emit(.{ .op = .is_result_fail, .a = failed, .b = value });
@@ -4638,8 +4645,8 @@ const Lowerer = struct {
                     const failed = try self.temp(.bool);
                     try self.emit(.{ .op = .is_result_fail, .a = failed, .b = checked });
                     try self.emit(.{ .op = .not, .a = dst, .b = failed });
-                } else if (self.facts.table.desc(self.typeOf(x.value)) == .failure and x.ty.module == null and ir.ErrorFacet.fromName(x.ty.name) != null) {
-                    try self.emit(.{ .op = .is_result_error_facet, .a = dst, .b = value, .c = @intFromEnum(ir.ErrorFacet.fromName(x.ty.name).?) });
+                } else if (self.facts.tested_failure_facets.get(e.id)) |facet_name| {
+                    try self.emitResultFacetTest(value, facet_name, dst);
                 } else if (self.facts.scalar_pattern_variants.get(e)) |variant| {
                     try self.emit(.{ .op = .enum_is, .a = dst, .b = value, .c = variant });
                 } else if (self.facts.tested_error_facets.get(e.id)) |variants| {
@@ -7485,6 +7492,7 @@ const Lowerer = struct {
         for (match.arms, 0..) |*arm, index| {
             const variant = self.facts.scalar_match_variants.get(arm);
             const facets = self.facts.scalar_error_facets.get(arm);
+            const failure_facet = self.facts.scalar_failure_facets.contains(arm);
             const dynamic_enum = self.facts.scalar_dynamic_enums.get(arm);
             const dynamic_type = self.facts.scalar_type_patterns.get(arm);
             var erased_skip: ?u32 = null;
@@ -7503,13 +7511,9 @@ const Lowerer = struct {
             const subject = if (constructed) |value| value.subject else matched;
             const subject_type = self.slots.items[subject];
             const narrowed_subject = if (dynamic_enum) |ty| try self.temp(ty) else subject;
-            const needs_test = !arm.wildcard and (arm.pattern != null or variant != null or facets != null) and (arm.constructor != null or dynamic_enum != null or dst == ir.none or index + 1 < match.arms.len);
+            const needs_test = !arm.wildcard and (arm.pattern != null or variant != null or facets != null or failure_facet) and (arm.constructor != null or dynamic_enum != null or dst == ir.none or index + 1 < match.arms.len);
             const schema_match = if (self.facts.scalar_type_schema_tests.get(arm)) |result_type| try self.temp(result_type) else null;
-            const branch: ?u32 = if (self.facts.scalar_nonerror_facets.contains(arm)) blk: {
-                const skip = self.here();
-                try self.emit(.{ .op = .jump });
-                break :blk skip;
-            } else if (schema_match) |checked| test_schema: {
+            const branch: ?u32 = if (schema_match) |checked| test_schema: {
                 try self.emit(.{ .op = .any_require, .a = checked, .b = subject, .c = @intFromEnum(ir.SchemaCheck.type_pattern), .span = try self.spanPair(arm.type_pattern.?.span, match.subject.span) });
                 const failed = try self.temp(.bool);
                 try self.emit(.{ .op = .is_result_fail, .a = failed, .b = checked });
@@ -7536,8 +7540,15 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .jump });
                 break :structural skip;
             } else if (needs_test) test_patterns: {
-                const tests = try self.arena.alloc(u32, if (facets) |items| items.len else arm.alternatives.len + 1);
+                const tests = try self.arena.alloc(u32, if (failure_facet) 1 else if (facets) |items| items.len else arm.alternatives.len + 1);
                 for (tests, 0..) |*test_at, pattern_index| {
+                    if (failure_facet) {
+                        const matches = try self.temp(.bool);
+                        try self.emitResultFacetTest(subject, self.source.slice(arm.facet.?), matches);
+                        test_at.* = self.here();
+                        try self.emit(.{ .op = .branch, .a = matches, .c = test_at.* + 1 });
+                        continue;
+                    }
                     const pattern = if (variant != null or facets != null) null else if (pattern_index == 0) arm.pattern.? else arm.alternatives[pattern_index - 1];
                     const error_variant = if (facets) |items| items[pattern_index] else if (pattern) |value| self.facts.scalar_error_variants.get(value) else null;
                     const ordinal = variant orelse (if (pattern) |value| self.facts.scalar_pattern_variants.get(value) else null) orelse error_variant;
@@ -7809,8 +7820,7 @@ const Lowerer = struct {
         const variant_branch: ?u32 = if (arm.facet != null or plan.tested_variant) blk: {
             const selected = try self.temp(.bool);
             if (arm.facet) |name| {
-                const facet = ir.ErrorFacet.fromName(self.source.slice(name)).?;
-                try self.emit(.{ .op = .is_result_error_facet, .a = selected, .b = result, .c = @intFromEnum(facet) });
+                try self.emitResultFacetTest(result, self.source.slice(name), selected);
             } else try self.emit(.{ .op = .is_result_error_variant, .a = selected, .b = result, .c = @intFromEnum(payload_type), .d = self.facts.scalar_error_variants.get(arm.pattern.?).? });
             const at = self.here();
             try self.emit(.{ .op = .branch, .a = selected, .b = at + 1 });

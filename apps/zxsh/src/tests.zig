@@ -5624,12 +5624,15 @@ test "facet matches on proven scalar Any values fall through" {
     const sources = [_][]const u8{
         "error E = A : NotFound\npure error_value() -> Any { E.A() }\nlet x = error_value()\nlet _ = match x { is NotFound => 1, else => 0 }\n",
         "error E = A : NotFound\npure error_result() -> Any { Err(E.A()) }\nlet x = error_result()\nlet _ = match x { is NotFound => 1, else => 0 }\n",
-        "let x: Any = \"plain\"\nlet _ = match x { is ImaginaryFacet => 1, else => 0 }\n",
     };
     for (sources) |source| switch (try zxsh.prepare(state.allocator(), "t.xsh", source, .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |result| try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code),
     };
+    switch (try zxsh.prepare(state.allocator(), "t.xsh", "let x: Any = \"plain\"\nlet _ = match x { is ImaginaryFacet => 1, else => 0 }\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| try testing.expectEqualStrings("check.pattern-constructor", result.diagnostics[0].code),
+    }
 }
 
 test "capitalized patterns on Any are not treated as catch-all bindings" {
@@ -9111,19 +9114,21 @@ test "fold item shorthand reports its diagnostic once" {
 }
 
 test "unsupported match forms remain refusals" {
-    for ([_][]const u8{
-        "let value: Result[Int, Str] = Err(\"details\")\nmatch value { Ok(item) => { print $item } Err(\"details\") => { print \"failure\" } }\n",
-        "let value: Result[Int, Str] = Err(\"details\")\nlet result = match value { Err(\"details\") => true, Ok(is Timeout) => false, else => false }\n",
-    }) |source| {
-        var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
-        defer arena_state.deinit();
-        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
-            .program => return error.TestUnexpectedResult,
-            .rejected => |result| {
-                try testing.expect(result.diagnostics.len != 0);
-                for (result.diagnostics) |diagnostic| try testing.expectEqualStrings("zxsh.unsupported", diagnostic.code);
-            },
-        }
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "let value: Result[Int, Str] = Err(\"details\")\nmatch value { Ok(item) => { print $item } Err(\"details\") => { print \"failure\" } }\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expect(result.diagnostics.len != 0);
+            for (result.diagnostics) |diagnostic| try testing.expectEqualStrings("zxsh.unsupported", diagnostic.code);
+        },
+    }
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "let value: Result[Int, Str] = Err(\"details\")\nlet result = match value { Err(\"details\") => true, Ok(is Timeout) => false, else => false }\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expectEqual(@as(usize, 1), result.diagnostics.len);
+            try testing.expectEqualStrings("check.pattern-type", result.diagnostics[0].code);
+        },
     }
 }
 
