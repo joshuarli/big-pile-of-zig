@@ -2,13 +2,50 @@
 
 ## Status
 
-Paused 2026-12-16. No lanes running, one checkout (`main`), nothing scheduled. Resume by reading this block, then "Working the campaign".
+Updated 2026-12-17 after the owner's closure review. No lanes running, one checkout (`main`), nothing scheduled. Resume by reading this block, then [Closure-driven development](#closure-driven-development-2026-12-17) and "Working the campaign".
 
-`main` at `bad03647`: ZXSH parity continues Z5–Z7 on native Linux x86-64 musl first (owner clarification 2026-12-16); the Zig ownership consumer lane stays paused indefinitely and does not gate ZXSH. Landed since the last pause: wait-until + platform signal hooks, retry backoff, retry selector patterns, retry cleanup failures as attempt errors, exit in attempts, builtin error-family construction. Oracle: `wait-until.xsh` 15/15, `retry.xsh` 22/26, lint suites and unit/check/lint green. Linux ratchet baseline at pin `065c8f98` is committed under `apps/zxsh/compat/`; the exact reference-hash recipe is still unidentified, and no macOS inventory exists at the pin.
+ZXSH parity continues Z5–Z7 on native Linux x86-64 musl first (owner clarification 2026-12-16); the Zig ownership consumer lane stays paused indefinitely and does not gate ZXSH. The pinned Linux reference at `065c8f98` is requalified with recorded build/toolchain/environment provenance and strict hash verification (see [Linux x86-64 musl requalification](#linux-x86-64-musl-requalification-2026-12-17)).
+
+**Owner steering (2026-12-17): shift from feature-driven to closure-driven development.** Restore genuine lost native ratchet IDs, eliminate paired selection divergences, resolve the frontier timeouts, and commit a clean refreshed Linux ratchet before another large feature batch. Then work the high-fanout dogfooding gaps (Path join, non-scalar Object schemas, match patterns, buildlib process-group support) to get unchanged `buildlib` running end-to-end and then `repomod`; group remaining unsupported corpus by semantic cause; establish continuous differential qualification; stage material upstream XSH contract changes independently without moving the pin; and fix algorithmic performance blockers while keeping general micro-optimization deferred. The complete priorities and constraints are in [Closure-driven development](#closure-driven-development-2026-12-17).
+
+Latest qualification snapshot (2026-12-17, `dfef3d85`/`651ab80e`): 12,575 matching native outcomes of 17,166 (73.3%, up from 9,727 / 56.7%), with 4,309 unsupported, 233 differing, 46 in rejected files and 3 spurious. Paired selection matches 5,922 of 5,944 (99.63%); 330 of 388 core commands and libraries match reference checks. The latest frontier run measures 1,065 check-clean files and 1,094 gaps with 760 files passing all tests; the committed ratchets remain at 9,727 matching outcomes and 1,618 frontier gaps until closure work clears the lost IDs and two 60s test timeouts. Dogfooding: `buildlib` has 23/29 files check clean (79.3%); `repomod` has 27/149 (18.1%), with Path join and Object schema arguments accounting for 884 of 1,524 diagnostics (58%).
 
 Parked branches (on origin, unmerged, worktrees removed): `lane/base-decoders` @ `34c9a667` (string base decoding; rebase onto `main` and re-verify before merging), `lane/builtin-registration-metadata` @ `7230eaf1` (worker host-call admission refactor; rebase and re-verify), `lane/zxsh-type-corpus` @ `ac65cbbb` (WIP type-corpus harness; retry only if wanted again), `recovery/devin-925c6b1f-z5core` @ `4832b0da` (recovered timeout-lane fragments; salvage only, never merge wholesale).
 
-Next slices: `retry.xsh` remainders (loop/return transfers in attempts, delay-free narrowed-binding overwrite, stream try/yield frames), `desugar.xsh` expansions, then the BPOZ-287/288/289 corpus-refusal sweep toward the Linux ratchet.
+Next slices: follow the closure priorities above; do not start another large feature batch until the lost native ratchet IDs, paired selection divergences and frontier timeouts are closed and the refreshed Linux ratchet is committed.
+
+## Closure-driven development (2026-12-17)
+
+The owner reviewed the 2026-12-17 Linux requalification (`dfef3d85`) and directed the campaign to shift from predominantly feature-driven development to closure-driven engineering. This direction overrides the default first-ticket order in "Working the campaign" until the owner changes it.
+
+The next meaningful milestone is a usable, independently qualified Linux ZXSH that can execute real fleet workloads unchanged. ZXSH is in the high-fanout compatibility closure phase: foundational architecture is established, but correctness edge cases, platform behavior and performance still need closure before product qualification. The owner's engineering estimates (not measurements) are 90–95% for foundational interpreter implementation, 75–85% for compatibility at the frozen pin, 60–75% for production-ready Linux x86-64 replacement and 50–65% for fully qualified cross-platform replacement.
+
+Immediate priorities, in order:
+
+1. Restore all genuine lost native ratchet IDs, eliminate paired selection divergences, resolve the frontier timeouts, and commit a clean refreshed Linux ratchet. Preserving correctness is now as important as adding functionality; do not start another large feature batch before this closure advances.
+2. Prioritize the high-fanout gaps exposed by real dogfooding: `Path` join, non-scalar `Object` schema arguments, match patterns, and buildlib process-group support. Get unchanged `buildlib` running end-to-end, followed by unchanged `repomod`.
+3. Group the remaining unsupported corpus by underlying semantic cause, not individual test. Prefer fixes that unlock entire families of programs.
+4. Establish continuous differential qualification so regressions are discovered during integration rather than after dozens of commits.
+5. Stage material upstream XSH contract changes independently. Keep the current `065c8f98` pin stable while regressions close; retarget explicitly afterward.
+6. Begin addressing algorithmic performance defects that prevent tests or useful workloads from completing. Keep general micro-optimization deferred.
+
+Preserve the verified-IR architecture, strict provenance, native Linux-first delivery and executable contracts. No broad rewrite, cosmetic refactoring, new compiler backend or unnecessary campaign bureaucracy.
+
+Current progress snapshot (2026-12-17):
+
+| Measure | Previous | Current |
+| --- | --- | --- |
+| Native matching outcomes | 9,727 (56.7%) | 12,575 (73.3%) |
+| Unsupported tests | 7,433 | 4,309 |
+| Frontier gaps | 1,618 committed baseline | 1,094 latest run |
+| Check-clean files | 951 | 1,065 |
+| Paired selection parity | — | 5,922/5,944 (99.63%) |
+| Core commands/libraries matching reference checks | — | 330/388 (85.1%) |
+| Native files with all tests passing | — | 760/1,170 (65.0%) |
+
+The 12,575 matching native outcomes are 12,311 passed and 264 matching reference skips; net progress is 2,848 outcomes, with 2,862 gained and 14 lost. The committed ratchets are intentionally not advanced yet: the latest run exposed 14 lost native ratchet IDs (five reference-environment skip outcomes and nine genuine candidate regressions), 233 differing outcomes, 46 tests in rejected files, 21 differing paired selection cases, and two frontier timeouts. The frontier timeouts are `core/tests/test-gnu-sort.xsh` (136.67s isolated) and `tests/xsh/nested-machine-bounds.xsh` (64.03s isolated), both over the 60s frontier limit. Closing these is the first priority before resuming large feature work.
+
+Dogfooding evidence is likewise closure-shaped: `buildlib` is 23 of 29 files check clean (79.3%), while `repomod` is 27 of 149 (18.1%). Just two deficiencies—Path join (696 diagnostics) and non-scalar Object schema arguments (188)—account for 884 of `repomod`'s 1,524 diagnostics (58%), showing that high-leverage family fixes remain before the true long tail.
 
 ## Zig ownership consumer lane
 
@@ -77,7 +114,7 @@ Two XSH pins, moved only by the owner:
 | Pin | Revision | Governs |
 | --- | --- | --- |
 | Foundation oracle | `88c37ad65c5261e6b0ca11ace62347496119a425` | Provenance of the existing `tests/xsh-contract` cases and the M0–M4 library contracts |
-| `zxsh` compatibility target | `065c8f9889fd66af89a88f73cb46bd0fcc00a312` (Linux qualification pending) | The Rust implementation, standard library, commands and tests being ported |
+| `zxsh` compatibility target | `065c8f9889fd66af89a88f73cb46bd0fcc00a312` (Linux x86-64 musl qualified 2026-12-17) | The Rust implementation, standard library, commands and tests being ported |
 
 The initial target was XSH `95e01dd7`, 108 commits past the foundation oracle with a
 SQLite module, plus 11 commits that made its own suite pass on macOS (Z0, at
@@ -187,7 +224,7 @@ runs of `verify`; BPOZ-98 records the first one for the `zxsh` campaign.
 
 ## Working the campaign
 
-"Continue the campaign" means this loop:
+"Continue the campaign" means this loop, with the owner's [closure-driven priorities](#closure-driven-development-2026-12-17) overriding ticket order until the owner changes them:
 
 1. Run `todo list --json`. The current milestone is the first one in
    [Sequence](#sequence) with an open ticket that is not blocked or parked.
@@ -196,7 +233,9 @@ runs of `verify`; BPOZ-98 records the first one for the `zxsh` campaign.
    the integrator at the end of the previous gate (see
    [Milestone gates](#milestone-gates)).
 2. Pick the first open ticket in that milestone's sequence whose `after` tickets
-   are all closed and that is not blocked or parked. Independent tickets may run in parallel
+   are all closed and that is not blocked or parked. While the closure priorities
+   apply, choose a ticket that advances them before taking unrelated feature work.
+   Independent tickets may run in parallel
    lanes, each in its own `.work/wt/<ticket>` worktree, under the `orchestrate`
    skill. Only the integrator edits `TODO.md`. When a `zxsh` milestone has no
    such ticket but its closing set is not yet met, file the next slice by the
@@ -1226,7 +1265,7 @@ built through `./zig`):
   display-enum divergences visible in the paired selection.
 - Frontier: 1,065 of 1,170 files checked clean (baseline 951), with 1,094
   total gaps (baseline 1,618), 254 files fewer and 36 more, and 760 files
-  with all tests passed. `--update-baseline` did not write `frontier.tsv`
+  with all tests passed (65.0%). `--update-baseline` did not write `frontier.tsv`
   because `zxsht` timed out after 60s on `core/tests/test-gnu-sort.xsh` and
   `tests/xsh/nested-machine-bounds.xsh`; isolated runs of the same staged
   files took 136.67s and 64.03s.
@@ -1257,11 +1296,12 @@ workloads without modifying either checkout:
   methods, 23 unsupported type literals, 21 assignments with unchecked
   target types, 21 ignored Results and 17 module-load failures.
 
-Next slices from this evidence: path join operator support and the
-non-scalar object schema path (`require(Object)`), then the unsupported
-method/type-literal cluster and match-pattern coverage (`unix.kill_process_group`
-is the concrete buildlib blocker). These are prioritization evidence, not
-work completed in this qualification.
+Next closure slices from this evidence: path join operator support and the
+non-scalar object schema path (`require(Object)`), then match-pattern coverage
+and buildlib process-group support (`unix.kill_process_group`) to get unchanged
+`buildlib` running end-to-end before `repomod`'s unsupported method/type-literal
+cluster. These are prioritization evidence, not work completed in this
+qualification.
 
 ### Target drift review (2026-12-17)
 
@@ -1300,9 +1340,9 @@ records; `Bytes`/`Str` helpers (`hex`, `decode_lossy`, `repeat`, Unicode
 normalization, `ord`, `trim_end`, `close_matches`, `remove_combining`); and
 `TcpConnection.tls_accept`.
 
-Recommendation: keep `065c8f98` as the qualification pin through the Linux
-requalification and the buildlib/repomod dogfooding baseline above. If the
-owner later retargets, make it an explicit pin change (`pins.json`, a fresh
+Recommendation: keep `065c8f98` pinned while the current regressions and
+closure work stabilize, and stage material upstream deltas independently. If
+the owner later retargets, make it an explicit pin change (`pins.json`, a fresh
 inventory and ratchets) and stage in order: the checker value-block rule and
 JSON number semantics (they change existing program acceptance and values),
 regex engine and Unicode behavior, `net` server TLS and the error variant,
