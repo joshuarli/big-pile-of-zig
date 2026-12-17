@@ -5925,3 +5925,5 @@ local/bpoz316/check-narrowed-optional-fallback	local:cases/bpoz316/narrowed-opti
 local/bpoz317/command-list-expansion	local:cases/bpoz317/command-list-expansion.xsh	[]
 local/bpoz317/check-command-list-expansion	local:cases/bpoz317/command-list-expansion.xsh	[]	{}	xsht-check
 local/bpoz317/check-command-list-reject	local:cases/bpoz317/command-list-reject.xsh	[]	{}	xsht-check
+local/bpoz318/set-pipelines	local:cases/bpoz318/set-pipelines.xsh	[]
+local/bpoz318/check-set-pipelines	local:cases/bpoz318/set-pipelines.xsh	[]	{}	xsht-check

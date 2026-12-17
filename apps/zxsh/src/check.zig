@@ -14773,6 +14773,11 @@ const Checker = struct {
             try self.facts.aggregate_stream_next.put(self.arena, cursor, try self.facts.table.optional(self.arena, item));
             return self.facts.table.result(self.arena, item);
         }
+        if (self.facts.table.desc(ty) == .set) {
+            const item = self.facts.table.desc(ty).set;
+            _ = try self.listOf(item);
+            return self.facts.table.result(self.arena, item);
+        }
         if (!self.isList(ty)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
         return self.facts.table.result(self.arena, self.itemOf(ty));
     }
@@ -14789,7 +14794,11 @@ const Checker = struct {
         if (source == .poison) return .poison;
         const item = if (self.isList(source))
             self.itemOf(source)
-        else if (self.facts.table.desc(source) == .variable) blk: {
+        else if (self.facts.table.desc(source) == .set) blk: {
+            const item = self.facts.table.desc(source).set;
+            _ = try self.listOf(item);
+            break :blk item;
+        } else if (self.facts.table.desc(source) == .variable) blk: {
             const projected = (try self.inferProjection(source, aggregate.source.span, .extrema_source)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
             try self.facts.aggregate_sources.put(self.arena, unparen(aggregate.source).id, {});
             break :blk projected;
@@ -14840,6 +14849,7 @@ const Checker = struct {
         }
         const source = try self.checkExpr(sum.source);
         if (source == .poison) return .poison;
+        if (self.facts.table.desc(source) == .set) _ = try self.listOf(self.facts.table.desc(source).set);
         const list_item = self.facts.table.view().sumItem(source);
         const requirement: SumRequirement = .{
             .value = list_item orelse source,
@@ -15355,6 +15365,11 @@ const Checker = struct {
                 try self.facts.aggregate_stream_next.put(self.arena, iterable, try self.facts.table.optional(self.arena, item));
                 break :blk item;
             }
+            if (self.facts.table.desc(iterable) == .set) {
+                const item = self.facts.table.desc(iterable).set;
+                _ = try self.listOf(item);
+                break :blk item;
+            }
             if (!self.isList(iterable)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
             if (leading) |take| try self.checkArgAs(take.limit, .int);
             break :blk self.itemOf(iterable);
@@ -15505,6 +15520,8 @@ const Checker = struct {
         if (self.facts.table.desc(list) == .stream) {
             const item = (try self.hostStreamItem(sort.source, list)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
             collected = (try self.listOf(item)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        } else if (self.facts.table.desc(list) == .set) {
+            collected = (try self.listOf(self.facts.table.desc(list).set)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
         } else if (!self.isList(list)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
         const list_result = collected;
         if (sort.descending) |descending| try self.checkArgAs(descending, .bool);
@@ -15528,6 +15545,11 @@ const Checker = struct {
             const input = try self.checkExpr(count.source);
             if (input == .poison) return .poison;
             if (try self.hostStreamItem(count.source, input)) |streamed| break :item streamed;
+            if (self.facts.table.desc(input) == .set) {
+                const item = self.facts.table.desc(input).set;
+                _ = try self.listOf(item);
+                break :item item;
+            }
             if (!self.isList(input)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
             break :item self.itemOf(input);
         };

@@ -1049,9 +1049,7 @@ const Lowerer = struct {
             break :blk slot;
         } else blk: {
             const input_list = if (leading) |take| take.source else input;
-            const saved = try self.temp(self.typeOf(input_list));
-            try self.copyInto(saved, try self.expr(input_list));
-            break :blk saved;
+            break :blk try self.listSource(input_list, where);
         };
         const result_type = self.typeOf(expression);
         const result = if (pipeline.stage == .each or consumer != null) ir.none else try self.temp(result_type);
@@ -1232,16 +1230,29 @@ const Lowerer = struct {
         try self.emit(.{ .op = .list_extend, .a = destination, .b = single });
     }
 
+    fn listSource(self: *Lowerer, expression: *const ast.Expr, where: u32) Error!u32 {
+        const ty = self.typeOf(expression);
+        const value = try self.expr(expression);
+        if (self.facts.table.desc(ty) == .set) {
+            const list_type = self.shapeListType(self.facts.table.desc(ty).set);
+            const list_slot = try self.temp(list_type);
+            try self.emit(.{ .op = .set_to_list, .a = list_slot, .b = value, .span = where });
+            return list_slot;
+        }
+        const copy = try self.temp(ty);
+        try self.copyInto(copy, value);
+        return copy;
+    }
+
     fn sortPipeline(self: *Lowerer, expression: *const ast.Expr) Error!u32 {
         const sort = expression.kind.sort_pipeline;
         if (sort.key) |key| return self.sortBy(expression, key);
+        const where = try self.span(sort.source.span);
         const result = if (self.pipelineStream(expression.id)) |stream|
-            try self.collectPipelineInput(stream, try self.span(sort.source.span))
+            try self.collectPipelineInput(stream, where)
         else blk: {
-            if (try self.collectHostStreamInput(sort.source, self.typeOf(expression), try self.span(sort.source.span))) |rows| break :blk rows;
-            const source = try self.temp(self.typeOf(sort.source));
-            try self.copyInto(source, try self.expr(sort.source));
-            break :blk source;
+            if (try self.collectHostStreamInput(sort.source, self.typeOf(expression), where)) |rows| break :blk rows;
+            break :blk try self.listSource(sort.source, where);
         };
         try self.sortList(result, sort.descending, try self.span(sort.stage));
         return result;
@@ -1264,9 +1275,7 @@ const Lowerer = struct {
             if (live) try self.openStream(stream, where) else try self.collectPipelineInput(stream, where)
         else blk: {
             if (try self.collectHostStreamInput(sort.source, self.typeOf(expression), where)) |rows| break :blk rows;
-            const saved = try self.temp(self.typeOf(sort.source));
-            try self.copyInto(saved, try self.expr(sort.source));
-            break :blk saved;
+            break :blk try self.listSource(sort.source, where);
         };
         const descending = try self.sortDirection(sort.descending);
         const rows = if (live) try self.temp(self.typeOf(expression)) else source;
@@ -1589,6 +1598,12 @@ const Lowerer = struct {
         const ty = self.typeOf(expression);
         const value = try self.expr(expression);
         if (self.facts.aggregate_stream_next.get(ty)) |next| return .{ .slot = value, .next = next };
+        if (self.facts.table.desc(ty) == .set) {
+            const list_type = self.shapeListType(self.facts.table.desc(ty).set);
+            const list_slot = try self.temp(list_type);
+            try self.emit(.{ .op = .set_to_list, .a = list_slot, .b = value, .span = where });
+            return .{ .slot = list_slot, .next = null };
+        }
         const snapshot = try self.temp(ty);
         try self.copyInto(snapshot, value);
         return .{ .slot = snapshot, .next = null };
@@ -6069,7 +6084,11 @@ const Lowerer = struct {
                     try self.leaveWithValue(result, where);
                     return result;
                 }
-                const source = try self.expr(aggregate.source);
+                const aggregate_where = try self.span(aggregate.source.span);
+                const source = if (self.facts.table.desc(self.typeOf(aggregate.source)) == .set)
+                    try self.listSource(aggregate.source, aggregate_where)
+                else
+                    try self.expr(aggregate.source);
                 if (aggregate.operator == .first or aggregate.operator == .last) return self.listEndpoint(source, self.typeOf(e), try self.span(e.span), aggregate.operator == .last);
                 const result = try self.temp(self.typeOf(e));
                 const op: ir.Op = switch (aggregate.operator) { .sum => .list_sum, .min => .list_min, .max => .list_max, .first, .last => unreachable };
