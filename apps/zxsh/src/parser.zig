@@ -3255,17 +3255,23 @@ const Parser = struct {
                 var probe = self.lex;
                 const open = probe.next();
                 const first = probe.next();
-                if ((kind == .conditional or kind == .value) and open.tag == .lparen and first.tag == .dot and probe.next().tag == .ident and probe.next().tag == .lbrace) {
+                if ((kind == .conditional or kind == .value) and open.tag == .lparen and first.tag == .dot and probe.next().tag == .ident and (probe.next().tag == .lbrace or probe.next().tag == .rparen)) {
                     self.advance();
                     self.advance();
                     self.advance();
                     name_span = self.tok.span;
                     self.advance();
                     var literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
-                    const fields = try self.parseBindingFields(&literals);
+                    var fields: []const ast.BindingField = &.{};
+                    var close = self.tok.span;
+                    if (self.tok.tag == .lbrace) {
+                        const parsed = try self.parseBindingFields(&literals);
+                        fields = parsed.fields;
+                        close = parsed.close;
+                    }
                     if (literals.items.len != 0) return self.unsupported(name_span, "a literal error field in an `if let` pattern");
                     _ = try self.expect(.rparen, "`)`");
-                    break :blk .{ .error_variant = .{ .name = self.text(name_span), .fields = fields.fields } };
+                    break :blk .{ .error_variant = .{ .name = self.text(name_span), .fields = fields, .span = name_span.join(close) } };
                 }
                 if ((kind == .conditional or kind == .value) and open.tag == .lparen and first.tag == .ident and qualifiedVariantFollows(probe)) {
                     self.advance();
@@ -3283,10 +3289,16 @@ const Parser = struct {
                         self.advance();
                     }
                     var literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
-                    const fields = try self.parseBindingFields(&literals);
+                    var fields: []const ast.BindingField = &.{};
+                    var close = self.tok.span;
+                    if (self.tok.tag == .lbrace) {
+                        const parsed = try self.parseBindingFields(&literals);
+                        fields = parsed.fields;
+                        close = parsed.close;
+                    }
                     if (literals.items.len != 0) return self.unsupported(name_span, "a literal error field in an `if let` pattern");
                     _ = try self.expect(.rparen, "`)`");
-                    break :blk .{ .error_variant = .{ .name = self.text(name_span), .fields = fields.fields, .family = family, .span = family_start.join(fields.close) } };
+                    break :blk .{ .error_variant = .{ .name = self.text(name_span), .fields = fields, .family = family, .span = family_start.join(close) } };
                 }
                 if (open.tag != .lparen or first.tag != .ident or probe.next().tag != .rparen) {
                     return self.unsupported(self.tok.span, "this `if let` pattern");
@@ -3319,7 +3331,7 @@ const Parser = struct {
                 break :alias (try self.parsePatternAlias()).span;
             } else null;
             break :blk .{ .text = .{ .span = span, .alias = alias } };
-        } else if (kind == .guard and self.tok.tag == .lbrace) blk: {
+        } else if (self.tok.tag == .lbrace) blk: {
             name_span = self.tok.span;
             binding_fields = (try self.parseBindingFields(null)).fields;
             break :blk .{ .present = let_span };
@@ -3366,7 +3378,7 @@ const Parser = struct {
         if (kind == .guard and otherwise == null) return self.unsupported(self.tok.span, "this `guard` form");
         return self.newStmt(start.join(end), .{ .if_let = .{
             .pattern = pattern, .name = name, .name_span = name_span, .value = value, .then = then,
-            .otherwise = otherwise, .continuation = kind == .guard, .fields = binding_fields, .ty = annotation,
+            .otherwise = otherwise, .continuation = kind == .guard, .fields = binding_fields, .record_match = binding_fields != null and kind != .guard, .ty = annotation,
         } });
     }
 
@@ -3420,7 +3432,7 @@ const Parser = struct {
                     pattern.kind = .{ .call = .{ .callee = payload.name, .callee_span = pattern.span, .args = payload.args, .named = payload.named } };
                 }
                 try patterns.append(self.arena, pattern);
-                if (self.tok.tag == .lbrace and pattern.kind == .field) {
+                if (self.tok.tag == .lbrace and (pattern.kind == .field or pattern.kind == .variant)) {
                     try field_patterns.append(self.arena, (try self.parseBindingFields(null)).fields);
                 } else try field_patterns.append(self.arena, null);
                 if (self.tok.tag != .pipe) break;
@@ -8411,13 +8423,13 @@ fn runValueForm(t: []const u8, at: u32) ?RunValueForm {
     return null;
 }
 
-/// `Family.Variant {` or `module.Family.Variant {` after `Err(` and its first name.
+/// `Family.Variant {`, `Family.Variant)`, `module.Family.Variant {`, or `module.Family.Variant)` after `Err(` and its first name.
 fn qualifiedVariantFollows(start: lexer.Lexer) bool {
     var probe = start;
     var segments: usize = 0;
     while (true) {
         const next = probe.next();
-        if (next.tag == .lbrace) return segments != 0;
+        if (next.tag == .lbrace or next.tag == .rparen) return segments != 0;
         if (next.tag != .dot or probe.next().tag != .ident) return false;
         segments += 1;
     }
