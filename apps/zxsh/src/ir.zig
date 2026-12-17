@@ -599,7 +599,7 @@ pub const TestScriptKind = enum(u32) { run_script, expect, run_xsh, run_xsht_tra
 pub const RunForm = enum(u32) { status, text, bytes, capture_text, capture_bytes };
 
 
-pub const ProcessCall = enum(u32) { pid, cancel, kill, kill_group, current_pid, signal, wait_timeout, list, wait, wait_any, wait_ready };
+pub const ProcessCall = enum(u32) { pid, cancel, kill, kill_group, current_pid, signal, wait_timeout, list, wait, wait_any, wait_ready, command, argv, detached };
 
 pub const process_signal_given: u32 = 1;
 pub const process_grace_given: u32 = 2;

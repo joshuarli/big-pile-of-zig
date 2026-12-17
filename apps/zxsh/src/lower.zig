@@ -196,6 +196,16 @@ fn pathQueryOp(builtin: check.Builtin) ?ir.Op {
     };
 }
 
+fn processHandleFieldCall(builtin: check.Builtin) ?ir.ProcessCall {
+    return switch (builtin) {
+        .process_handle_pid => .pid,
+        .process_handle_command => .command,
+        .process_handle_argv => .argv,
+        .process_handle_detached => .detached,
+        else => null,
+    };
+}
+
 fn processCall(builtin: check.Builtin) ?ir.ProcessCall {
     return switch (builtin) {
         .process_handle_cancel => .cancel,
@@ -4701,12 +4711,6 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .path_name, .a = dst, .b = try self.expr(f.target) });
                     return dst;
                 }
-                if (self.facts.builtins[e.id] == .process_handle_pid) {
-                    const handle = try self.expr(f.target);
-                    const dst = try self.temp(.int);
-                    try self.emit(.{ .op = .process_call, .a = dst, .b = try self.list(&.{handle}), .c = @intFromEnum(ir.ProcessCall.pid) });
-                    return dst;
-                }
                 if (self.facts.builtins[e.id] == .path_parent) {
                     const dst = try self.temp(.path);
                     try self.emit(.{ .op = .path_parent, .a = dst, .b = try self.expr(f.target) });
@@ -4762,6 +4766,11 @@ const Lowerer = struct {
                 }
                 const target = try self.expr(f.target);
                 if (f.access == .guarded) return self.guardedField(target, f.name, self.typeOf(e), f.target.span, e.span);
+                if (processHandleFieldCall(self.facts.builtins[e.id])) |call| {
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .process_call, .a = dst, .b = try self.list(&.{target}), .c = @intFromEnum(call) });
+                    return dst;
+                }
                 if (self.facts.builtins[e.id] == .path_parent) {
                     const result = try self.temp(.path);
                     try self.emit(.{ .op = .path_parent, .a = result, .b = target });
@@ -5885,7 +5894,7 @@ const Lowerer = struct {
                     .test_timeout => unreachable,
                     .test_script => try self.testScript(inner, dst, spans),
                     .test_temp => try self.testTemp(inner, dst, spans),
-                    .none, .cli_call, .pure_call, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .env_path_value, .env_typed_read, .fs_symlink, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .test_error_kind, .test_eq, .test_ne, .test_ok, .test_fail, .str_replace, .str_split, .str_fields, .str_wrap, .str_reverse, .str_count_words, .str_translate, .str_delete, .str_squeeze, .float_atan2, .float_format_number, .str_find, .regex_matches, .regex_captures, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_ints, .bytes_unpack_be, .bytes_from_text, .bytes_utf8, .process_command, .process_run, .process_exit_code, .status_ok, .status_kind, .status_exited, .status_signaled, .status_exited_with, .bytes_concat, .set_from, .set_empty, .set_add, .set_remove, .set_to_list, .time_now, .time_millis, .time_sleep, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .map_get, .map_set, .map_remove, .map_push, .map_len, .map_keys, .map_values, .nonempty_first, .nonempty_last, .record_get, .json_get, .json_encode, .json_decode, .json_edit, .error_fail, .test_skip_result, .list_len, .list_join, .list_push, .list_extend, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_starts_with, .path_ends_with, .path_touch_from, .path_stream_lines, .path_stream_bytes, .path_parent, .path_normalize, .path_name, .path_basename, .path_write, .path_write_atomic, .path_mkdir, .host_call, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .result_context, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction, .int_float, .float_pow, .process_shell_code, .float_ceil, .str_parse_float, .process_handle_pid, .process_handle_cancel, .process_kill, .process_kill_group, .process_current_pid, .process_signal, .process_wait_timeout, .process_wait_any, .process_wait_ready, .process_list => unreachable,
+                    .none, .cli_call, .pure_call, .indexed_closed_call, .field_closed_call, .module_load, .module_check, .fs_cwd, .fs_open_root, .fs_root_read, .fs_root_metadata, .fs_root_readlink, .process_script_path, .env_path_value, .env_typed_read, .fs_symlink, .env_path_prepend, .env_path_append, .env_path_pop, .env_get, .env_get_or, .test_error_kind, .test_eq, .test_ne, .test_ok, .test_fail, .str_replace, .str_split, .str_fields, .str_wrap, .str_reverse, .str_count_words, .str_translate, .str_delete, .str_squeeze, .float_atan2, .float_format_number, .str_find, .regex_matches, .regex_captures, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_ints, .bytes_unpack_be, .bytes_from_text, .bytes_utf8, .process_command, .process_run, .process_exit_code, .status_ok, .status_kind, .status_exited, .status_signaled, .status_exited_with, .bytes_concat, .set_from, .set_empty, .set_add, .set_remove, .set_to_list, .time_now, .time_millis, .time_sleep, .io_stdin_bytes, .random_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .map_get, .map_set, .map_remove, .map_push, .map_len, .map_keys, .map_values, .nonempty_first, .nonempty_last, .record_get, .json_get, .json_encode, .json_decode, .json_edit, .error_fail, .test_skip_result, .list_len, .list_join, .list_push, .list_extend, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_starts_with, .path_ends_with, .path_touch_from, .path_stream_lines, .path_stream_bytes, .path_parent, .path_normalize, .path_name, .path_basename, .path_write, .path_write_atomic, .path_mkdir, .host_call, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .result_context, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .sqlite_in_transaction, .int_float, .float_pow, .process_shell_code, .float_ceil, .str_parse_float, .process_handle_pid, .process_handle_command, .process_handle_argv, .process_handle_detached, .process_handle_cancel, .process_kill, .process_kill_group, .process_current_pid, .process_signal, .process_wait_timeout, .process_wait_any, .process_wait_ready, .process_list => unreachable,
                 }
                 return dst;
             },
@@ -6208,6 +6217,21 @@ const Lowerer = struct {
             const message = try self.temp(.str);
             try self.emit(.{ .op = .failure_message, .a = message, .b = guard.present });
             return self.finishGuardedSelection(guard, message);
+        }
+        if (record == .process_handle) {
+            const call: ir.ProcessCall = if (std.mem.eql(u8, name, "pid"))
+                .pid
+            else if (std.mem.eql(u8, name, "command"))
+                .command
+            else if (std.mem.eql(u8, name, "argv"))
+                .argv
+            else if (std.mem.eql(u8, name, "detached"))
+                .detached
+            else
+                unreachable;
+            const selected = try self.temp(view.present(returned));
+            try self.emit(.{ .op = .process_call, .a = selected, .b = try self.list(&.{guard.present}), .c = @intFromEnum(call) });
+            return self.finishGuardedSelection(guard, selected);
         }
         if (record == .erased_record) {
             const key = try self.constStr(name);

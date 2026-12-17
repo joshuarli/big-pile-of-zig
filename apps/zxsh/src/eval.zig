@@ -752,6 +752,9 @@ const ProcessHandle = struct {
     owner: ?*Machine = null,
     hook_owned: bool = false,
     observation: ?SpawnObservation = null,
+    command: []const u8 = "",
+    argv: []const []const u8 = &.{},
+    detached: bool = false,
     /// A copy that crossed a multi-worker par-map stage: it names the child
     /// but cannot act on it.
     foreign: bool = false,
@@ -778,6 +781,9 @@ const SpawnPolicy = struct {
     accept: ?SpawnAccept = null,
     input: ?Str = null,
     observation: ?SpawnObservation = null,
+    command: []const u8,
+    argv: []const []const u8,
+    detached: bool,
 };
 
 const SpawnObservation = struct {
@@ -2798,6 +2804,7 @@ const Machine = struct {
                     const signal = shutdown.primary.load(.acquire);
                     self.stopHandle(handle, if (self.shutdown_handled and signal != 0) signal else @intFromEnum(std.posix.SIG.TERM), handle_release_grace_ms);
                     if (handle.accept) |accept| self.release(.{ .str = accept.target });
+                    self.freeHandleDescription(handle.command, handle.argv);
                     self.heap.destroy(handle);
                 }
             },
@@ -3456,11 +3463,14 @@ const Machine = struct {
             .process_handle => |handle| blk: {
                 if (self.shares_resources) break :blk share(value);
                 if (self.exporting) self.stopHandle(handle, @intFromEnum(std.posix.SIG.TERM), 150);
+                const description = try self.dupeHandleDescription(handle.command, handle.argv);
+                errdefer self.freeHandleDescription(description.command, description.argv);
                 const copy = try self.heap.create(ProcessHandle);
                 copy.* = .{
                     .id = handle.id, .pid = handle.pid, .child = null, .clock = null,
                     .group = .{ .pid = handle.pid, .group = false, .next = null },
                     .relay = .{ .io = self.host.io }, .deadline = null, .foreign = true,
+                    .command = description.command, .argv = description.argv, .detached = handle.detached,
                 };
                 break :blk .{ .process_handle = copy };
             },
@@ -22701,6 +22711,7 @@ const Machine = struct {
             self.store(&s[inst.a], try self.execResolutionFailure(allocator, resolution, target, inst.span));
             return;
         }
+        const handle_argv = try allocator.dupe([]const u8, argv.items);
         argv.items[0] = resolution.path;
         var scope = switch (try self.prepareCpuScope(if (cpu_max) |value| value.int else null, .spawn)) {
             .ready => |scope| scope,
@@ -22747,7 +22758,7 @@ const Machine = struct {
             .stdout = if (files.get(.stdout) orelse shared) |file| .{ .file = file } else .inherit,
             .stderr = if (files.get(.stderr) orelse shared) |file| .{ .file = file } else .inherit,
             .cpu_scope = if (scope) |*quota| quota else null,
-        }, .{ .timeout = timeout, .accept = accept, .input = input, .observation = observation });
+        }, .{ .timeout = timeout, .accept = accept, .input = input, .observation = observation, .command = target, .argv = handle_argv, .detached = false });
     }
 
     fn sameRedirectionPath(left: []const u8, right: []const u8) bool {
@@ -22767,6 +22778,28 @@ const Machine = struct {
         return null;
     }
 
+    fn dupeHandleDescription(self: *Machine, command: []const u8, argv: []const []const u8) error{OutOfMemory}!struct { command: []const u8, argv: []const []const u8 } {
+        const owned_command = try lossyUtf8(self.heap, command);
+        errdefer if (owned_command.len != 0) self.heap.free(owned_command);
+        const owned_argv = try self.heap.alloc([]const u8, argv.len);
+        var filled: usize = 0;
+        errdefer {
+            for (owned_argv[0..filled]) |entry| if (entry.len != 0) self.heap.free(entry);
+            if (owned_argv.len != 0) self.heap.free(owned_argv);
+        }
+        for (argv) |entry| {
+            owned_argv[filled] = try lossyUtf8(self.heap, entry);
+            filled += 1;
+        }
+        return .{ .command = owned_command, .argv = owned_argv };
+    }
+
+    fn freeHandleDescription(self: *Machine, command: []const u8, argv: []const []const u8) void {
+        if (command.len != 0) self.heap.free(command);
+        for (argv) |entry| if (entry.len != 0) self.heap.free(entry);
+        if (argv.len != 0) self.heap.free(argv);
+    }
+
     fn launchHandle(self: *Machine, s: []Slot, inst: ir.Inst, options: process.SpawnOptions, policy: SpawnPolicy) (Error || error{Failed, WithinExpired})!void {
         const io = self.host.io;
         const clock = if (self.host.scripts) |scripts| scripts.clock else null;
@@ -22774,6 +22807,13 @@ const Machine = struct {
             if (policy.observation) |observed| observed.file.close(io);
             return err;
         };
+        const description = self.dupeHandleDescription(policy.command, policy.argv) catch |err| {
+            if (policy.observation) |observed| observed.file.close(io);
+            self.heap.destroy(handle);
+            return err;
+        };
+        var keep_description = false;
+        errdefer if (!keep_description) self.freeHandleDescription(description.command, description.argv);
         if (clock) |active| if (!active.beginWorkerLaunch()) {
             if (policy.observation) |observed| observed.file.close(io);
             self.heap.destroy(handle);
@@ -22786,9 +22826,10 @@ const Machine = struct {
             if (err == error.CgroupJoinFailed) {
                 const message = try options.cpu_scope.?.joinMessage(self.arena);
                 self.store(&s[inst.a], try self.failureValue(message, "cgroup", inst.span));
-                return;
+            } else {
+                self.store(&s[inst.a], try self.spawnFailure(err, options.executable orelse options.argv[0], inst.span));
             }
-            self.store(&s[inst.a], try self.spawnFailure(err, options.executable orelse options.argv[0], inst.span));
+            self.freeHandleDescription(description.command, description.argv);
             return;
         };
         handle.* = .{
@@ -22796,7 +22837,9 @@ const Machine = struct {
             .group = .{ .pid = child.status.pid, .group = child.status.pgid != null, .next = null },
             .relay = .{ .io = io }, .deadline = timeoutDeadline(io, policy.timeout),
             .accept = policy.accept, .observation = policy.observation,
+            .command = description.command, .argv = description.argv, .detached = policy.detached,
         };
+        keep_description = true;
         if (policy.accept) |accept| _ = share(.{ .str = accept.target });
         self.next_process_handle_id += 1;
         handle.owner = self;
@@ -23130,6 +23173,15 @@ const Machine = struct {
         const view: ir.types.View = .{ .descs = self.p.types };
         switch (@as(ir.ProcessCall, @enumFromInt(inst.c))) {
             .pid => self.store(&s[inst.a], .{ .int = s[args[0]].process_handle.pid }),
+            .command => self.store(&s[inst.a], try self.ownStr(try lossyUtf8(self.heap, s[args[0]].process_handle.command))),
+            .argv => {
+                const handle = s[args[0]].process_handle;
+                const list = try self.newList(&.{}, handle.argv.len);
+                errdefer self.release(.{ .list = list });
+                for (handle.argv) |entry| list.items.appendAssumeCapacity(try self.ownStr(try lossyUtf8(self.heap, entry)));
+                self.store(&s[inst.a], .{ .list = list });
+            },
+            .detached => self.store(&s[inst.a], .{ .boolean = s[args[0]].process_handle.detached }),
             .cancel => {
                 const handle = s[args[0]].process_handle;
                 if (handle.foreign) {
@@ -23455,6 +23507,7 @@ const Machine = struct {
                 .accept = accept,
                 .input = if (values[4] == .bytes) values[4].bytes else null,
                 .observation = observed,
+                .command = target, .argv = argv.items, .detached = detach,
             });
         }
         const clock = if (self.host.scripts) |host| host.clock else null;

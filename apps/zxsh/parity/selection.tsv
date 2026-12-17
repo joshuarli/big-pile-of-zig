@@ -5910,3 +5910,5 @@ local/bpoz307/grouped-optional-guard	local:cases/bpoz307/grouped-optional-guard.
 local/bpoz307/check-grouped-optional-guard	local:cases/bpoz307/grouped-optional-guard.xsh	[]	{}	xsht-check
 local/bpoz308/guarded-optional-queries	local:cases/bpoz308/guarded-optional-queries.xsh	[]
 local/bpoz308/check-guarded-optional-queries	local:cases/bpoz308/guarded-optional-queries.xsh	[]	{}	xsht-check
+local/bpoz309/process-handle-fields	local:cases/bpoz309/process-handle-fields.xsh	[]
+local/bpoz309/check-process-handle-fields	local:cases/bpoz309/process-handle-fields.xsh	[]	{}	xsht-check

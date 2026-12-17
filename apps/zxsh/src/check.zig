@@ -260,6 +260,9 @@ pub const Builtin = enum {
     process_exit_code,
     process_shell_code,
     process_handle_pid,
+    process_handle_command,
+    process_handle_argv,
+    process_handle_detached,
     process_handle_cancel,
     process_kill,
     process_kill_group,
@@ -14236,14 +14239,8 @@ const Checker = struct {
                 }
                 if (target == .erased_record) return .any;
                 if (target == .process_handle) {
-                    if (!std.mem.eql(u8, f.name, "pid")) {
-                        for ([_][]const u8{ "command", "argv", "detached" }) |known| {
-                            if (std.mem.eql(u8, f.name, known)) return self.unsupportedTypeExpr(e, "this ProcessHandle field");
-                        }
-                        return self.unknownFixedField(e.span, "ProcessHandle", f.name);
-                    }
-                    self.facts.builtins[e.id] = .process_handle_pid;
-                    return .int;
+                    if (try self.processHandleField(e.id, f.name)) |ty| return ty;
+                    return self.unknownFixedField(e.span, "ProcessHandle", f.name);
                 }
                 if (target == .process_status) {
                     if (std.mem.eql(u8, f.name, "ok") or std.mem.eql(u8, f.name, "success")) {
@@ -14704,6 +14701,10 @@ const Checker = struct {
                         self.facts.builtins[expression.id] = .status_kind;
                         break :blk .str;
                     }
+                }
+                if (present == .process_handle) {
+                    if (try self.processHandleField(expression.id, field.name)) |ty| break :blk ty;
+                    return self.unknownFixedField(expression.span, "ProcessHandle", field.name);
                 }
                 if (!view.isRecord(present)) return self.unsupportedTypeExpr(expression, "guarded field access on this receiver");
                 const index = view.field(present, field.name) orelse {
@@ -19262,6 +19263,27 @@ const Checker = struct {
         try self.requireEffect(.process, e.span, "`cancel` requires the `process` effect");
         self.facts.builtins[e.id] = .process_handle_cancel;
         return self.facts.table.result(self.arena, .unit);
+    }
+
+    fn processHandleField(self: *Checker, id: u32, name: []const u8) error{OutOfMemory}!?Type {
+        if (std.mem.eql(u8, name, "pid")) {
+            self.facts.builtins[id] = .process_handle_pid;
+            return .int;
+        }
+        if (std.mem.eql(u8, name, "command")) {
+            self.facts.builtins[id] = .process_handle_command;
+            return .str;
+        }
+        if (std.mem.eql(u8, name, "argv")) {
+            self.facts.builtins[id] = .process_handle_argv;
+            const list = try self.listOf(.str);
+            return list;
+        }
+        if (std.mem.eql(u8, name, "detached")) {
+            self.facts.builtins[id] = .process_handle_detached;
+            return .bool;
+        }
+        return null;
     }
 
     /// Rust's check.unknown-field for a value whose field set is fixed.

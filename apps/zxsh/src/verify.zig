@@ -2157,8 +2157,16 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (pure) return "a pure function calls a process operation";
             const args = operands(p, inst.b) orelse return "process operands out of bounds";
             const call = std.enums.fromInt(ir.ProcessCall, inst.c) orelse return "bad process call";
-            if (call == .pid) {
-                if (args.len != 1 or !s.is(args[0], .process_handle) or !s.is(inst.a, .int)) return "bad process handle pid";
+            if (call == .pid or call == .command or call == .argv or call == .detached) {
+                if (args.len != 1 or !s.is(args[0], .process_handle)) return "bad process handle field";
+                const valid = switch (call) {
+                    .pid => s.is(inst.a, .int),
+                    .command => s.is(inst.a, .str),
+                    .argv => s.list(inst.a) and s.item(inst.a) == .str,
+                    .detached => s.is(inst.a, .bool),
+                    else => unreachable,
+                };
+                if (!valid) return "bad process handle field result";
                 return null;
             }
             const result = s.typeOf(inst.a) orelse return "bad process call result";
@@ -2173,7 +2181,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const signal_given = inst.d != ir.none and inst.d & ir.process_signal_given != 0;
             const grace_given = inst.d != ir.none and inst.d & ir.process_grace_given != 0;
             const valid = switch (call) {
-                .pid => unreachable,
+                .pid, .command, .argv, .detached => unreachable,
                 .cancel => args.len == 1 + @as(usize, @intFromBool(signal_given)) + @intFromBool(grace_given) and s.is(args[0], .process_handle) and
                     (!signal_given or s.is(args[1], .str)) and (!grace_given or s.is(args[args.len - 1], .duration)) and item == .unit,
                 .kill, .kill_group => args.len == 1 + @as(usize, @intFromBool(signal_given)) and s.is(args[0], .int) and (!signal_given or s.is(args[1], .str)) and item == .unit,
