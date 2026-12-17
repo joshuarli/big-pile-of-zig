@@ -16961,6 +16961,42 @@ const Machine = struct {
         return text;
     }
 
+    fn overlayEnvironmentList(self: *Machine, value: Slot, ty: ir.Type, joined: *std.ArrayList(u8), span: u32) (Error || error{Failed})![]const u8 {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const item_ty = switch (view.desc(ty)) {
+            .list => |item| item,
+            .nonempty => |item| item,
+            else => unreachable,
+        };
+        const items = value.list.items.items;
+        if (item_ty == .path or item_ty == .rel_path) {
+            if (items.len == 0) return self.fail(.{ .runtime_error = .{ .kind = "env-value", .message = "environment values must be one value", .span = span } });
+            for (items, 0..) |entry, i| {
+                if (std.mem.indexOfScalar(u8, entry.path.bytes, ':') != null) {
+                    const message = try std.fmt.allocPrint(self.arena, "environment path list entry {d} contains the separator `:`", .{i});
+                    return self.fail(.{ .runtime_error = .{ .kind = "env-value", .message = message, .span = span } });
+                }
+                if (i != 0) try joined.append(self.heap, ':');
+                try joined.appendSlice(self.heap, entry.path.bytes);
+            }
+        } else {
+            if (items.len != 1) return self.fail(.{ .runtime_error = .{ .kind = "env-value", .message = "environment values must be one value", .span = span } });
+            var formatted: std.ArrayList(u8) = .empty;
+            defer formatted.deinit(self.heap);
+            const text = switch (items[0]) {
+                .str => |v| v.bytes,
+                .path => |v| v.bytes,
+                .int, .boolean, .duration => try environmentScalarBytes(&formatted, self.heap, item_ty, items[0]),
+                else => return self.fail(.{ .runtime_error = .{ .kind = "env-value", .message = "environment values must be one value", .span = span } }),
+            };
+            try joined.appendSlice(self.heap, text);
+        }
+        if (std.mem.indexOfScalar(u8, joined.items, 0) != null) {
+            return self.fail(.{ .runtime_error = .{ .kind = "nul-argv", .message = "argv items cannot contain NUL bytes", .span = span } });
+        }
+        return joined.items;
+    }
+
     fn enterEnvironment(self: *Machine, value: Slot, ty: ir.Type, key: []const u8, span: u32) (Error || error{Failed})!void {
         const state = self.host.environment.?;
         var joined: std.ArrayList(u8) = .empty;
@@ -21393,10 +21429,10 @@ const Machine = struct {
                 },
                 .process_run => try self.commandPlan(s, inst, inst.b, null),
                 .spawn_operand_check => try self.checkSpawnOperand(s[inst.a], @enumFromInt(inst.b), inst.span),
-                .spawn_env_paths => {
+                .spawn_env_list => {
                     var joined: std.ArrayList(u8) = .empty;
                     defer joined.deinit(self.heap);
-                    _ = try self.environmentBytes(s[inst.b], self.p.slot_types[f.slots.start + inst.b], &joined, inst.span, .assignment);
+                    _ = try self.overlayEnvironmentList(s[inst.b], self.p.slot_types[f.slots.start + inst.b], &joined, inst.span);
                     self.store(&s[inst.a], try self.ownStr(try joined.toOwnedSlice(self.heap)));
                 },
                 .spawn, .process_call => {
@@ -22637,6 +22673,18 @@ const Machine = struct {
             .word, .argv_item => if (std.mem.indexOfScalar(u8, commandWordBytes(value), 0) != null) {
                 if (check == .word) return self.fail(.{ .nul_path = .{ .span = span } });
                 return self.fail(.{ .runtime_error = .{ .kind = "nul-argv", .message = "argv items cannot contain NUL bytes", .span = span } });
+            },
+            .argv_target => {
+                const items = value.list.items.items;
+                if (items.len != 1) {
+                    return self.fail(.{ .runtime_error = .{ .kind = "argv-conversion", .message = "run target must produce one argv item", .span = span } });
+                }
+                const bytes = switch (items[0]) {
+                    .str => |text| text.bytes,
+                    .path => |path| path.bytes,
+                    else => null,
+                };
+                if (bytes) |text| if (std.mem.indexOfScalar(u8, text, 0) != null) return self.fail(.{ .runtime_error = .{ .kind = "nul-argv", .message = "argv items cannot contain NUL bytes", .span = span } });
             },
             .argv_splice, .command_splice => {
                 const items = value.list.items.items;
@@ -24673,9 +24721,15 @@ const Machine = struct {
         const accept = if (flags.accept) try self.acceptedExitCodes(s[takeOperand(&trailing)], inst.span) else null;
         const cpu_max = if (flags.cpumax) s[takeOperand(&trailing)] else null;
         if (cpu_max) |value| try self.checkSpawnOperand(value, .cpumax, inst.span);
-        const argv = try self.heap.alloc([]const u8, args.len);
-        defer self.heap.free(argv);
-        for (args, argv) |slot, *arg| arg.* = commandWordBytes(s[slot]);
+        var spliced = std.heap.ArenaAllocator.init(self.heap);
+        defer spliced.deinit();
+        var argv_items: std.ArrayList([]const u8) = .empty;
+        defer argv_items.deinit(self.heap);
+        for (args) |slot| switch (s[slot]) {
+            .list => |list| for (list.items.items) |item| try argv_items.append(self.heap, try argvItemBytes(spliced.allocator(), item)),
+            else => try argv_items.append(self.heap, commandWordBytes(s[slot])),
+        };
+        const argv = argv_items.items;
         var environment: ?std.process.Environ.Map = null;
         defer if (environment) |*map| map.deinit();
         var trace_env: std.ArrayList(RuntimeTrace.Environment) = .empty;

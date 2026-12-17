@@ -1039,7 +1039,7 @@ fn ViewFor(comptime Descriptor: type) type {
 
     pub fn isArgvItem(self: Self, ty: Type) bool {
         return switch (ty) {
-            .str, .path, .int, .uint, .bool, .duration => true,
+            .str, .path, .rel_path, .int, .uint, .bool, .duration => true,
             else => switch (self.desc(ty)) {
                 .@"union" => |members| for (members) |member| {
                     if (!self.isArgvItem(member)) break false;

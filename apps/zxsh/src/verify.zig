@@ -1840,7 +1840,6 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             if (flags.unused != 0 or flags.redirect_order != 0 or flags.stdin != .none or flags.stdout != .none or flags.stderr != .none) return "bad run_stream flags";
             const args = operands(p, inst.b) orelse return "run operands out of bounds";
             if (args.len <= flags.trailing()) return "run has no argv";
-            for (args[0 .. args.len - flags.trailing()]) |arg| if (!isRunWord(s, arg)) return "run argument is not Str or Path";
             return verifyRunOperands(s, args, flags);
         },
         .assert, .assert_capture => {
@@ -2124,12 +2123,12 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
                 .cpumax => if (!s.is(inst.a, .int)) return "run cpumax is not Int",
                 .word => if (!s.is(inst.a, .str)) return "run word is not Str",
                 .argv_item => if (!isRunWord(s, inst.a)) return "run argument is not Str or Path",
-                .argv_splice, .command_splice => if (!isArgvSplice(s, inst.a)) return "run splice is not a List of argv items",
+                .argv_target, .argv_splice, .command_splice => if (!isArgvSplice(s, inst.a)) return "run splice is not a List of argv items",
             }
         },
-        .spawn_env_paths => {
-            const value = s.table().desc(s.typeOf(inst.b) orelse return "run environment is not List[Path]");
-            if (pure or inst.span == ir.none or !s.is(inst.a, .str) or value != .list or value.list != .path) return "bad spawn environment";
+        .spawn_env_list => {
+            const ty = s.typeOf(inst.b) orelse return "run environment is not a list";
+            if (pure or inst.span == ir.none or !s.is(inst.a, .str) or !s.table().isList(ty) or !s.table().isArgvItem(s.table().item(ty))) return "bad spawn environment";
         },
         .spawn => {
             if (pure) return "a pure function spawns a child";
@@ -2882,7 +2881,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
             buffer[0] = inst.a;
             break :blk buffer[0..1];
         },
-        .spawn_env_paths => blk: {
+        .spawn_env_list => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
@@ -2923,7 +2922,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[ir.process_command_operands]u32
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
         .const_proc_handle, .proc_call, .glob_literal => inst.a,
-        .path_mkdir, .path_write, .path_write_atomic, .run_capture, .run_pipeline_capture, .run_stream, .status_test, .status_kind, .spawn, .spawn_env_paths, .process_call => inst.a,
+        .path_mkdir, .path_write, .path_write_atomic, .run_capture, .run_pipeline_capture, .run_stream, .status_test, .status_kind, .spawn, .spawn_env_list, .process_call => inst.a,
         .assert_compare_detail, .assert_join_detail, .assert_skip_detail, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .test_eq, .test_ne, .test_ok, .test_error_kind, .cli_call, .par_map, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .json_encode, .json_decode, .json_edit, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet, .is_result_error_named_facet => inst.a,
         .stream_open, .stream_next, .path_lines_open, .path_resolve, .int_bitset, .tempdir_enter, .scope_entered => inst.a,
         .stream_propagate => if (inst.b == ir.none) null else inst.b,

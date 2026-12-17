@@ -11187,7 +11187,7 @@ const Checker = struct {
         }
     }
 
-    const RunWord = enum { text, input, spawn_env, spawn_input, spawn_output };
+    const RunWord = enum { text, env, input, spawn_input, spawn_output };
 
     fn checkRunWord(self: *Checker, word: ast.Word, kind: RunWord) error{OutOfMemory}!void {
         for (word.parts) |part| switch (part) {
@@ -11204,7 +11204,12 @@ const Checker = struct {
                         try self.mismatch(word.span, .path, ty);
                         continue;
                     },
-                    .spawn_env => if (self.isList(ty) and self.itemOf(ty) == .path) continue,
+                    .env => {
+                        if (ty == .poison or self.facts.table.view().isArgvItem(ty)) continue;
+                        if (e.kind != .glob_literal and self.isList(ty) and self.facts.table.view().isArgvItem(self.itemOf(ty))) continue;
+                        try self.argvConversion(e.span, ty, "cannot be a command argument");
+                        continue;
+                    },
                     .input => if (ty == .bytes) continue,
                     .text => {},
                 };
@@ -11294,7 +11299,7 @@ const Checker = struct {
                 try self.checkAcceptPolicy(accept);
             }
             if (cmd.cpumax) |limit| try self.checkCpumax(limit);
-            for (cmd.overlays) |overlay| try self.checkRunWord(overlay.value, if (self.command_spawned) .spawn_env else .text);
+            for (cmd.overlays) |overlay| try self.checkRunWord(overlay.value, .env);
             for (cmd.redirects) |redirect| {
                 if (propagation == .status) try self.checkRunFailure(redirect.span, "a status form's redirection requires the `error` effect", null, false);
                 const kind: RunWord = if (self.command_spawned)
@@ -11366,17 +11371,21 @@ const Checker = struct {
                         try self.unsupported(e.span, "display of an inferred type");
                         continue;
                     }
-                    if (ty == .poison or self.facts.table.view().isDisplayable(ty)) continue;
-                    if (cmd.kind == .run or word.parts.len != 1) {
+                    if (cmd.kind == .run and ty != .poison) {
+                        const view = self.facts.table.view();
+                        if (view.isArgvItem(ty) or (word.parts.len == 1 and e.kind != .glob_literal and self.isList(ty) and view.isArgvItem(self.itemOf(ty)))) continue;
                         if (self.dynamicDisplay(ty, "print")) |use| {
                             try self.dynamicDisplayBoundary(e.span, use);
                         } else if (cmd.try_operand != null and word.parts.len == 1) {
                             try self.argvConversion(word.span, ty, "cannot be a command argument");
-                        } else if (word.parts.len != 1 or e.kind == .glob_literal or
-                            (self.isList(ty) and self.facts.table.view().isRecord(self.itemOf(ty))))
-                        {
-                            try self.argvConversion(e.span, ty, if (cmd.kind == .run) "cannot be a command argument" else "cannot convert to one command word");
-                        } else try self.unsupported(e.span, "this command argument type");
+                        } else try self.argvConversion(e.span, ty, "cannot be a command argument");
+                        continue;
+                    }
+                    if (ty == .poison or self.facts.table.view().isDisplayable(ty)) continue;
+                    if (word.parts.len != 1) {
+                        if (self.dynamicDisplay(ty, "print")) |use| {
+                            try self.dynamicDisplayBoundary(e.span, use);
+                        } else try self.argvConversion(e.span, ty, "cannot convert to one command word");
                         continue;
                     }
                     try self.displayConversion(word.span, ty, "print");

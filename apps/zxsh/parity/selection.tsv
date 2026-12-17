@@ -5922,3 +5922,6 @@ local/bpoz314/error-constructor-mixed-args	local:cases/bpoz314/error-constructor
 local/bpoz314/check-error-constructor-mixed-args	local:cases/bpoz314/error-constructor-mixed-args.xsh	[]	{}	xsht-check
 local/bpoz316/narrowed-optional-fallback	local:cases/bpoz316/narrowed-optional-fallback.xsh	[]
 local/bpoz316/check-narrowed-optional-fallback	local:cases/bpoz316/narrowed-optional-fallback.xsh	[]	{}	xsht-check
+local/bpoz317/command-list-expansion	local:cases/bpoz317/command-list-expansion.xsh	[]
+local/bpoz317/check-command-list-expansion	local:cases/bpoz317/command-list-expansion.xsh	[]	{}	xsht-check
+local/bpoz317/check-command-list-reject	local:cases/bpoz317/command-list-reject.xsh	[]	{}	xsht-check

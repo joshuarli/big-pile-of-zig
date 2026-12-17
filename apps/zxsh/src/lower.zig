@@ -3717,7 +3717,7 @@ const Lowerer = struct {
                 const validation: ir.SpawnOperandCheck = if (index == 0) .command_splice else .argv_splice;
                 try self.emit(.{ .op = .spawn_operand_check, .a = items, .b = @intFromEnum(validation), .span = try self.span(word.span) });
                 try args.append(self.arena, items);
-            } else try args.append(self.arena, if (cmd.kind == .run) try self.argvWord(word) else try self.wordText(word));
+            } else try args.append(self.arena, if (cmd.kind == .run) try self.commandWordOperand(word, index == 0) else try self.wordText(word));
         }
         if (timeout) |slot| try args.append(self.arena, slot);
         if (accept) |slot| try args.append(self.arena, slot);
@@ -3792,7 +3792,7 @@ const Lowerer = struct {
                     const validation: ir.SpawnOperandCheck = if (args.items.len == 0) .command_splice else .argv_splice;
                     try self.emit(.{ .op = .spawn_operand_check, .a = slot, .b = @intFromEnum(validation), .span = try self.span(word.span) });
                     try args.append(self.arena, slot);
-                } else try args.append(self.arena, try self.checkedSpawnWord(word, try self.argvWord(word)));
+                } else try args.append(self.arena, try self.commandWordOperand(word, args.items.len == 0));
                 words = words[1..];
             }
         }
@@ -3805,20 +3805,17 @@ const Lowerer = struct {
     }
 
     fn overlayText(self: *Lowerer, word: ast.Word, spawned: bool) Error!u32 {
-        if (word.parts.len == 1 and word.parts[0] == .value and self.typeOf(word.parts[0].value) == .path) return self.expr(word.parts[0].value);
-        return if (spawned) self.spawnOverlayValue(word) else self.wordText(word);
-    }
-
-    fn spawnOverlayValue(self: *Lowerer, word: ast.Word) Error!u32 {
         if (word.parts.len == 1 and word.parts[0] == .value) {
             const value = word.parts[0].value;
-            if (self.facts.table.view().isList(self.typeOf(value))) {
+            const ty = self.typeOf(value);
+            if (ty == .path) return self.expr(value);
+            if (self.facts.table.view().isList(ty)) {
                 const dst = try self.temp(.str);
-                try self.emit(.{ .op = .spawn_env_paths, .a = dst, .b = try self.expr(value), .span = try self.span(word.span) });
+                try self.emit(.{ .op = .spawn_env_list, .a = dst, .b = try self.expr(value), .span = try self.span(word.span) });
                 return dst;
             }
         }
-        return self.checkedSpawnWord(word, try self.wordText(word));
+        return if (spawned) self.checkedSpawnWord(word, try self.wordText(word)) else self.wordText(word);
     }
 
     fn checkedSpawnWord(self: *Lowerer, word: ast.Word, value: u32) Error!u32 {
@@ -3827,10 +3824,24 @@ const Lowerer = struct {
         return value;
     }
 
+    fn commandWordOperand(self: *Lowerer, word: ast.Word, target: bool) Error!u32 {
+        const value = try self.argvWord(word);
+        if (word.parts.len == 1 and word.parts[0] == .value) {
+            const operand = word.parts[0].value;
+            if (self.facts.table.view().isList(self.typeOf(operand))) {
+                const validation: ir.SpawnOperandCheck = if (target) .argv_target else .argv_splice;
+                try self.emit(.{ .op = .spawn_operand_check, .a = value, .b = @intFromEnum(validation), .span = try self.span(word.span) });
+                return value;
+            }
+        }
+        return self.checkedSpawnWord(word, value);
+    }
+
     fn argvWord(self: *Lowerer, word: ast.Word) Error!u32 {
         if (word.parts.len == 1 and word.parts[0] == .value) {
             const value = word.parts[0].value;
-            if (self.typeOf(value) == .path) return self.expr(value);
+            const ty = self.typeOf(value);
+            if (ty == .path or self.facts.table.view().isList(ty)) return self.expr(value);
         }
         return self.wordText(word);
     }

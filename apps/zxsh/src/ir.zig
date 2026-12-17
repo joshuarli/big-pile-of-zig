@@ -193,8 +193,8 @@ pub const Op = enum(u16) {
     spawn,
     /// a = operand value, b = SpawnOperandCheck
     spawn_operand_check,
-    /// a = Str destination, b = List[Path]
-    spawn_env_paths,
+    /// a = Str destination, b = List of argv items for an environment word
+    spawn_env_list,
     /// A ProcessHandle or `process` module operation: a = result, b =
     /// operands, c = ProcessCall, d = which optional operands are present.
     process_call,
@@ -590,7 +590,7 @@ pub const StatusTest = enum(u32) { condition, ok, exited, signaled, exited_with 
 /// `env_get` operand `d`: `none` reads `Str`; these read `env.Path.NAME` and `env.PathList.NAME`.
 pub const EnvRead = enum(u32) { path, path_list };
 
-pub const SpawnOperandCheck = enum(u32) { accept, cpumax, word, argv_item, argv_splice, command_splice };
+pub const SpawnOperandCheck = enum(u32) { accept, cpumax, word, argv_item, argv_target, argv_splice, command_splice };
 
 /// What `run_capture` produces: a Status, stdout as Str or Bytes, or a
 /// record of the status and both streams.
