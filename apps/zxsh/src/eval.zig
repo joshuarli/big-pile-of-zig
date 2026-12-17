@@ -1232,6 +1232,7 @@ const StreamCursor = struct {
             pc: u32 = 0,
             delegated: bool = false,
             cleanups: std.ArrayList(Cleanup) = .empty,
+            recovery: ?Recovery = null,
         },
         file_lines: *FileLines,
         process_lines: *ProcessLines,
@@ -18359,6 +18360,12 @@ const Machine = struct {
         producer.machine_depth = machine_depth;
         producer.stream_close_action = close_action;
         producer.pc = state.pc;
+        if (state.recovery) |saved| {
+            var active = saved;
+            active.cleanup_base += producer.cleanup_base;
+            producer.recovery = active;
+            state.recovery = null;
+        }
         @memcpy(self.slotsOf(producer.*), state.slots);
         @memset(state.slots, .none);
         self.swapSuspendedEnvironments(state.cleanups.items, .resuming);
@@ -18855,6 +18862,11 @@ const Machine = struct {
                     const frame = self.frames.items[self.frames.items.len - 1];
                     const stream = frame.stream.?;
                     if (self.owned_hosts != 0) if (self.scopeBefore(frame.cleanup_base)) |caller| try self.transferHosts(value, caller);
+                    if (frame.recovery) |active| {
+                        var saved = active;
+                        saved.cleanup_base -= frame.cleanup_base;
+                        stream.source.producer.recovery = saved;
+                    }
                     try stream.source.producer.cleanups.appendSlice(self.heap, self.cleanups.items[frame.cleanup_base..]);
                     self.cleanups.shrinkRetainingCapacity(frame.cleanup_base);
                     self.swapSuspendedEnvironments(stream.source.producer.cleanups.items, .suspending);

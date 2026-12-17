@@ -357,7 +357,7 @@ fn recoveryRanges(p: ir.Program, f: ir.Function) ?u32 {
                         const action_ends_inside = member.b > i and member.b < inst.b;
                         if (inside != action_starts_inside or inside != action_ends_inside) return @intCast(j);
                     },
-                    .ret, .halt, .stream_yield => if (inside) return @intCast(j),
+                    .ret, .halt => if (inside) return @intCast(j),
                     else => {},
                 }
             }
@@ -819,7 +819,7 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
             const desc = s.table().desc(result);
             const typed_recovery = desc == .typed_result and
                 (desc.typed_result.failure == .str or s.table().desc(desc.typed_result.failure) == .error_family);
-            if (f.kind == .stream or (desc != .result and !(inst.c == ir.retry_recovery and desc == .typed_result) and !(inst.c != ir.retry_recovery and typed_recovery))) return "bad recovery result";
+            if ((desc != .result and !(inst.c == ir.retry_recovery and desc == .typed_result) and !(inst.c != ir.retry_recovery and typed_recovery))) return "bad recovery result";
             if (inst.c != ir.retry_recovery and inst.c != 0) return "bad recovery policy";
             if (inst.d != ir.none and (inst.c != ir.retry_recovery or inst.d != 1)) return "bad recovery policy";
         },

@@ -15192,6 +15192,103 @@ test "exit inside a retry attempt aborts instead of retrying" {
     try testing.expectEqualStrings("attempt\n", ran.stdout);
 }
 
+test "delay-free retry reads a narrowed binding before overwriting it" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\var cur: Int? = 1
+        \\if cur != null {
+        \\  let saved = retry [] {
+        \\    let old = cur
+        \\    cur = null
+        \\    old
+        \\  }?
+        \\  assert saved == 1
+        \\  assert cur == null
+        \\}
+        \\print "done"
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("done\n", ran.stdout);
+}
+
+test "retry loop transfers keep the enclosing loop target and run cleanup" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\var iterations = 0
+        \\var cleaned = 0
+        \\for number in [1, 2, 3] {
+        \\  iterations += 1
+        \\  let ignored = retry [] {
+        \\    defer { cleaned += 1 }
+        \\    if number == 1 { continue }
+        \\    if number == 2 { break }
+        \\    "unused"
+        \\  }
+        \\}
+        \\assert iterations == 2
+        \\assert cleaned == 2
+        \\print "done"
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("done\n", ran.stdout);
+}
+
+test "retry selection accepts a nominal variant over a broad error result" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error FetchError = Busy(message: Str) | Fatal(message: Str)
+        \\proc escaped() -> Result[Str, FetchError] {
+        \\  let result = retry [0ms] on (FetchError.Busy) {
+        \\    return Err(FetchError.Fatal(message: "escape"))
+        \\  }
+        \\  "wrong"
+        \\}
+        \\match escaped() {
+        \\  Err(FetchError.Fatal {message}) => assert message == "escape"
+        \\  else => assert false
+        \\}
+        \\print "done"
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("done\n", ran.stdout);
+}
+
+test "a try block in a stream producer keeps yielding across suspension" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\stream items() [] -> Stream[Int] {
+        \\  let attempt = try {
+        \\    yield 1
+        \\    2
+        \\  }
+        \\  yield attempt ?? 0
+        \\}
+        \\stream rows() -> Stream[Int] {
+        \\  let value: Result[Unit] = try {
+        \\    yield 3
+        \\    yield 4
+        \\  }
+        \\  value?
+        \\}
+        \\for item in items() { print $item }
+        \\for item in rows() { print $item }
+        \\
+    , &.{});
+    try testing.expectEqualStrings("", ran.stderr);
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("1\n2\n3\n4\n", ran.stdout);
+}
+
 test "ProcessError variants can be constructed and selected as a family" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

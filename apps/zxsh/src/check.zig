@@ -7953,7 +7953,6 @@ const Checker = struct {
                 }
             },
             .@"fail" => return self.unsupported(stmt.span, "this control transfer in a retry attempt"),
-            .@"break", .break_value, .@"continue" => if (self.ctx.loops == self.ctx.retry_attempt.?.loop_depth) return self.unsupported(stmt.span, "this control transfer in a retry attempt"),
             else => {},
         };
         if (self.ctx.in_recovery) switch (stmt.kind) {
@@ -20844,7 +20843,8 @@ const Checker = struct {
                 const family = try self.resolveDecl(declaration, selector.span);
                 if (family == .poison) return false;
                 const descriptor = self.facts.table.desc(result);
-                if (descriptor != .typed_result or descriptor.typed_result.failure != family) {
+                const broad = descriptor == .result;
+                if (!broad and (descriptor != .typed_result or descriptor.typed_result.failure != family)) {
                     try self.err("check.pattern-type", "error variant pattern does not match value type", selector.span, "error variant pattern does not match value type");
                     return false;
                 }
@@ -20929,10 +20929,13 @@ const Checker = struct {
         else
             .poison;
         const descriptor = self.facts.table.desc(result);
-        if (family == .poison or self.facts.table.desc(family) != .error_family or descriptor != .typed_result or self.facts.table.desc(descriptor.typed_result.failure) != .error_family) {
+        if (family == .poison or self.facts.table.desc(family) != .error_family or
+            (descriptor != .result and (descriptor != .typed_result or self.facts.table.desc(descriptor.typed_result.failure) != .error_family)))
+        {
             try self.unsupported(selector, "retry selection patterns");
             return .poison;
         }
+        if (descriptor == .result) return result;
         if (descriptor.typed_result.failure != family) {
             const message = "error type pattern does not match value type";
             try self.err("check.pattern-type", message, selector, message);
@@ -20958,7 +20961,6 @@ const Checker = struct {
             } else try self.requireEffect(.time, expr.span, "`retry` with delays requires the `time` effect");
             try self.invalidateForLoop(body);
         }
-        const proofs = if (!has_delays) try self.saveProofState() else null;
         const before = self.diags.items.items.len;
         var attempt: RetryAttempt = .{ .collect = self.ctx.collect, .loop_depth = self.ctx.loops };
         const prior_attempt = self.ctx.retry_attempt;
@@ -21003,20 +21005,6 @@ const Checker = struct {
         const item = try self.blockValueExpected(body, .expression, if (list_context) item_expected else null);
         if (item == .poison or self.diags.items.items.len != before) return .poison;
         if (attempt.returning) |returning| try self.facts.retry_returns.put(self.arena, expr.id, returning);
-        if (proofs) |entry| {
-            // The pinned verifier cannot carry an outer narrowing through a
-            // single attempt that overwrites that place.
-            for (entry.narrowings, self.narrowings.items[0..entry.narrowings.len]) |old, current| {
-                if ((old == .typed or old == .inferred_present) and (current.state == .invalidated or current.state == .place_overwritten)) {
-                    return self.unsupportedTypeExpr(expr, "overwriting a narrowed value in a delay-free retry");
-                }
-            }
-            for (entry.aliases) |alias| {
-                if ((alias.value == .typed or alias.value == .inferred_present) and (alias.slot.* == .invalidated or alias.slot.* == .place_overwritten)) {
-                    return self.unsupportedTypeExpr(expr, "overwriting a narrowed value in a delay-free retry");
-                }
-            }
-        }
         const result_kind = self.facts.table.desc(item);
         if (attempt.implicit_stream_failure and (result_kind == .typed_result or (want != null and want.? == .typed_result) or (attempt.failure != null and attempt.failure.? != .any))) {
             return self.unsupportedTypeExpr(expr, "implicit stream failure in a retry with a typed failure");
@@ -23511,7 +23499,8 @@ const Checker = struct {
                 const produced = value.kind == .@"try" and value.kind.@"try".kind == .call and self.facts.calls[value.kind.@"try".id] != no_call and
                     self.streamValueArgs(value.kind.@"try".kind.call.args, value.kind.@"try".kind.call.named, 0);
                 const spawned = value.kind == .@"try" and value.kind.@"try".kind == .spawn;
-                if (!parse and !clock and !fallible_read and !produced and !spawned and !self.streamSimpleExpr(binding.value, 0)) {
+                const captured = value.kind == .recovery and try self.runnableStreamBlock(value.kind.recovery, chain, stream_depth, block_depth + 1);
+                if (!parse and !clock and !fallible_read and !produced and !spawned and !captured and !self.streamSimpleExpr(binding.value, 0)) {
                     try self.unsupported(part.span, "this stream binding");
                     return false;
                 }
@@ -23563,14 +23552,15 @@ const Checker = struct {
                 if (expression.kind == .@"try") {
                     const operand = expression.kind.@"try";
                     const descriptor = self.facts.table.desc(self.facts.types[operand.id]);
-                    if (descriptor == .result and descriptor.result == .unit and (operand.kind == .call or self.facts.builtins[operand.id] == .error_fail)) continue;
+                    if (descriptor == .result and descriptor.result == .unit and (operand.kind == .call or operand.kind == .name or self.facts.builtins[operand.id] == .error_fail)) continue;
                 }
-                if (expression.kind == .@"try" and expression.kind.@"try".kind == .call) {
+                if (expression.kind == .@"try" and (expression.kind.@"try".kind == .call or expression.kind.@"try".kind == .name)) {
                     const descriptor = self.facts.table.desc(self.facts.types[expression.kind.@"try".id]);
                     if (descriptor == .typed_result and descriptor.typed_result.item == .unit and
                         self.facts.table.desc(descriptor.typed_result.failure) == .error_family) continue;
                 }
                 if (expression.kind == .method and self.facts.builtins[expression.id] == .path_write and self.streamValueArgs(expression.kind.method.args, expression.kind.method.named, 0) and self.streamSimpleExpr(expression.kind.method.receiver, 0)) continue;
+                if (self.streamSimpleExpr(expression, 0)) continue;
                 try self.unsupported(part.span, "this stream producer body");
                 return false;
             },

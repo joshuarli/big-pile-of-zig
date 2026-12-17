@@ -6349,7 +6349,7 @@ const Lowerer = struct {
             }
         }
         const boundary: u32 = if (self.recovery) |recovery| (if (recovery.retry) ir.retry_propagation else 1) else ir.none;
-        if (in_stream and typed) {
+        if (in_stream and typed and self.recovery == null) {
             try self.emit(.{ .op = .stream_propagate, .a = value, .b = dest, .span = try self.spanPair(at, at) });
         } else if (item == .unit) {
             try self.emit(.{ .op = .result_propagate, .a = value, .c = if (boundary == ir.retry_propagation) self.recovery.?.result else ir.none, .d = boundary, .span = origin });
@@ -6752,7 +6752,7 @@ const Lowerer = struct {
             break :blk delay;
         };
         try self.retryAttemptTrace(result, attempt_no, basis, cap_slot, limit_slot, delay_value, matched, 1, schedule, where);
-        try self.emit(.{ .op = .retry_sleep, .a = delay_value, .span = where });
+        if (has_delays) try self.emit(.{ .op = .retry_sleep, .a = delay_value, .span = where });
         if (backoff) {
             const half = try self.temp(.duration);
             try self.emit(.{ .op = .div, .a = half, .b = cap_slot, .c = two, .span = where });
