@@ -9992,6 +9992,19 @@ test "time.to_calendar_ms preserves negative fractions and dates outside the nan
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "crypto.ed25519_verify checks RFC 8032 vectors and malformed inputs" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\const public_key = b"\xd7\x5a\x98\x01\x82\xb1\x0a\xb7\xd5\x4b\xfe\xd3\xc9\x64\x07\x3a\x0e\xe1\x72\xf3\xda\xa6\x23\x25\xaf\x02\x1a\x68\xf7\x07\x51\x1a"
+        \\const signature = b"\xe5\x56\x43\x00\xc3\x60\xac\x72\x90\x86\xe2\xcc\x80\x6e\x82\x8a\x84\x87\x7f\x1e\xb8\xe5\xd9\x74\xd8\x73\xe0\x65\x22\x49\x01\x55\x5f\xb8\x82\x15\x90\xa3\x3b\xac\xc6\x1e\x39\x70\x1c\xf9\xb4\x6b\xd2\x5b\xf5\xf0\x59\x5b\xbe\x24\x65\x51\x41\x43\x8e\x7a\x10\x0b"
+        \\assert crypto.ed25519_verify(message: b"", public_key: public_key, signature: signature)?
+        \\assert !crypto.ed25519_verify(b"\x00", public_key, signature)?
+        \\test.error_kind(crypto.ed25519_verify(b"", public_key[0..31], signature), "crypto-ed25519-public-key-length")
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "unix.read_utmp decodes complete native records and ignores a partial tail" {
     if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
     var state: std.heap.ArenaAllocator = .init(testing.allocator);

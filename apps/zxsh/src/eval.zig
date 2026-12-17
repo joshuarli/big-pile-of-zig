@@ -13415,6 +13415,22 @@ const Machine = struct {
                 const view: ir.types.View = .{ .descs = self.p.types };
                 return .{ .record = try self.newRecord(view.desc(result_type).record, &values) };
             },
+            .crypto_ed25519_verify => {
+                const message = args.get(0).?.bytes.bytes;
+                const public_key = args.get(1).?.bytes.bytes;
+                const signature = args.get(2).?.bytes.bytes;
+                if (public_key.len != 32) return try self.failureValue("Ed25519 public key must be exactly 32 bytes", "crypto-ed25519-public-key-length", span);
+                if (signature.len != 64) return try self.failureValue("Ed25519 signature must be exactly 64 bytes", "crypto-ed25519-signature-length", span);
+                const Ed = std.crypto.sign.Ed25519;
+                const key = Ed.PublicKey.fromBytes(public_key[0..32].*) catch
+                    return try self.failureValue("invalid Ed25519 public key", "crypto-ed25519-public-key", span);
+                const sig = Ed.Signature.fromBytes(signature[0..64].*);
+                sig.verify(message, key) catch |err| switch (err) {
+                    error.SignatureVerificationFailed => return try self.successValue(.{ .boolean = false }),
+                    else => return try self.failureValue("Ed25519 verification provider failed", "crypto-ed25519-provider", span),
+                };
+                return try self.successValue(.{ .boolean = true });
+            },
             .bytes_strings => {
                 const min_len = args.optionalInt(1) orelse 4;
                 if (min_len <= 0) return self.fail(.{ .adapter_error = .{ .kind = "bytes-strings", .message = "min_len must be positive", .span = span } });

@@ -104,6 +104,7 @@ pub const Call = enum(u32) {
     path_glob,
     path_rglob,
     bytes_compare,
+    crypto_ed25519_verify,
     bytes_strings,
     float_sqrt,
     unix_open_fd,
@@ -1868,6 +1869,11 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     .time_to_calendar_ms = .{ .owner = .module, .module = "time", .name = "to_calendar_ms", .output = .calendar, .effects = &.{.time}, .worker_supported = true, .params = &.{
         .{ .name = "epoch_ms", .arg = .int },
         .{ .name = "utc", .arg = .bool, .optional = true },
+    } },
+    .crypto_ed25519_verify = .{ .owner = .module, .module = "crypto", .name = "ed25519_verify", .output = .bool, .effects = &.{}, .worker_supported = true, .params = &.{
+        .{ .name = "message", .arg = .bytes },
+        .{ .name = "public_key", .arg = .bytes },
+        .{ .name = "signature", .arg = .bytes },
     } },
     .env_bool = .{ .owner = .module, .module = "env", .name = "bool", .output = .bool, .effects = &.{.env}, .worker_supported = true, .params = &.{
         .{ .name = "name", .arg = .str },
