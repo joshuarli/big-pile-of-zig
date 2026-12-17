@@ -14549,7 +14549,7 @@ const Checker = struct {
                 const diagnostics_start = self.diags.items.items.len;
                 const view = self.facts.table.view();
                 const want = if (result_expected) |ty|
-                    if (ty == .any or ty.isScalar() or view.isUnion(ty) or self.isList(ty) or
+                    if (ty == .any or ty == .erased_record or ty.isScalar() or view.isUnion(ty) or self.isList(ty) or
                         (view.isRecord(ty) and (recordBlockMatches(i.then, view, ty) or recordBlockMatches(i.otherwise, view, ty) or
                             (spreadBlockTail(i.then) and spreadBlockTail(i.otherwise)))) or
                         view.nominal(view.present(ty)) != null or view.desc(ty) == .result or view.desc(ty) == .typed_result or view.desc(ty) == .callable or view.desc(ty) == .enumeration)

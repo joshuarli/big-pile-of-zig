@@ -5886,3 +5886,6 @@ local/bpoz296/check-direct-error-fallback	local:cases/bpoz296/direct-error-fallb
 local/bpoz297/branch-uint-conversion	local:cases/bpoz297/branch-uint-conversion.xsh	[]
 local/bpoz297/check-branch-uint-conversion	local:cases/bpoz297/branch-uint-conversion.xsh	[]	{}	xsht-check
 local/bpoz297/branch-uint-negative	local:cases/bpoz297/branch-uint-negative.xsh	[]
+local/bpoz298/record-branch-shapes	local:cases/bpoz298/record-branch-shapes.xsh	[]
+local/bpoz298/check-record-branch-shapes	local:cases/bpoz298/record-branch-shapes.xsh	[]	{}	xsht-check
+local/bpoz298/check-record-branch-shapes-reject	local:cases/bpoz298/record-branch-shapes-reject.xsh	[]	{}	xsht-check
