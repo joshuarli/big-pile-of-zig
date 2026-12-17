@@ -5711,14 +5711,14 @@ const Lowerer = struct {
                     .list_len;
                 const guard = if (guarded_receiver != null) try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span) else null;
                 try self.emit(.{ .op = length, .a = dst, .b = if (guard) |selection| selection.present else try self.listMethodReceiver(receiver, e.span) });
-                if (guard) |selection| return self.finishGuardedSelection(selection, dst);
-                if (method_builtin == .list_is_empty or method_builtin == .str_is_empty) {
-                    const result = try self.temp(.bool);
+                const result = if (method_builtin == .list_is_empty or method_builtin == .str_is_empty) blk: {
+                    const bool_slot = try self.temp(.bool);
                     const zero = try self.constInt(0);
-                    try self.emit(.{ .op = .eq, .a = result, .b = dst, .c = zero });
-                    return result;
-                }
-                return dst;
+                    try self.emit(.{ .op = .eq, .a = bool_slot, .b = dst, .c = zero });
+                    break :blk bool_slot;
+                } else dst;
+                if (guard) |selection| return self.finishGuardedSelection(selection, result);
+                return result;
             },
             .run_capture => |capture| return self.runCapture(e, capture),
             .run_stream => |cmd| {

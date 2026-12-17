@@ -16648,7 +16648,7 @@ const Checker = struct {
                 if (self.facts.host_calls.contains(e.id)) {
                     try self.facts.guarded_optional_calls.put(self.arena, e.id, inner);
                 } else switch (self.facts.builtins[e.id]) {
-                    .str_trim, .str_upper, .str_lower, .path_name, .path_basename, .path_is_dir, .path_exists => try self.facts.guarded_method_receivers.put(self.arena, e.id, inner),
+                    .str_trim, .str_upper, .str_lower, .str_is_empty, .list_is_empty, .str_starts_with, .str_ends_with, .path_name, .path_basename, .path_is_dir, .path_exists => try self.facts.guarded_method_receivers.put(self.arena, e.id, inner),
                     else => {
                         try self.unsupported(e.span, "`?.` on this method");
                         return .poison;

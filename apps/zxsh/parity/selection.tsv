@@ -5908,3 +5908,5 @@ local/bpoz306/try-run-forms	local:cases/bpoz306/try-run-forms.xsh	[]
 local/bpoz306/check-try-run-forms	local:cases/bpoz306/try-run-forms.xsh	[]	{}	xsht-check
 local/bpoz307/grouped-optional-guard	local:cases/bpoz307/grouped-optional-guard.xsh	[]
 local/bpoz307/check-grouped-optional-guard	local:cases/bpoz307/grouped-optional-guard.xsh	[]	{}	xsht-check
+local/bpoz308/guarded-optional-queries	local:cases/bpoz308/guarded-optional-queries.xsh	[]
+local/bpoz308/check-guarded-optional-queries	local:cases/bpoz308/guarded-optional-queries.xsh	[]	{}	xsht-check
