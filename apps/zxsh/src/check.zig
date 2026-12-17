@@ -10388,14 +10388,7 @@ const Checker = struct {
         const value = unparen(receiver);
         const index = switch (value.kind) {
             .name => |name| self.module_types[self.module].get(name) orelse {
-                if (std.mem.eql(u8, name, "ProcessError")) return try self.facts.table.processError(self.arena);
-                if (std.mem.eql(u8, name, "AssertionError")) return try self.facts.table.assertionError(self.arena);
-                if (std.mem.eql(u8, name, "CodecError")) return try @import("host_codec_sequence.zig").errorType(&self.facts.table, self.arena);
-                if (std.mem.eql(u8, name, host_net.family_name)) {
-            const family: Type = try host_net.family(&self.facts.table, self.arena);
-            return family;
-        }
-                if (std.mem.eql(u8, name, sqlite_adapter.family_name)) return try sqlite_adapter.family(&self.facts.table, self.arena);
+                if (try self.builtinErrorFamily(name)) |family| return family;
                 return null;
             },
             .field => |field| blk: {
@@ -10838,11 +10831,8 @@ const Checker = struct {
         } else self.module;
         const family_type = if (descriptor == .typed_result) descriptor.typed_result.failure else blk: {
             if (match.inferred) |pattern| return self.patternVariantMiss(match.variant, try self.facts.table.errorValue(self.arena), pattern);
-            if (match.module == null and std.mem.eql(u8, match.family, "AssertionError"))
-                break :blk try self.facts.table.assertionError(self.arena);
             const index = self.module_types[module].get(match.family) orelse {
-                if (match.module == null and std.mem.eql(u8, match.family, host_net.family_name)) break :blk try host_net.family(&self.facts.table, self.arena);
-                if (match.module == null and std.mem.eql(u8, match.family, sqlite_adapter.family_name)) break :blk try sqlite_adapter.family(&self.facts.table, self.arena);
+                if (match.module == null) if (try self.builtinErrorFamily(match.family)) |family| break :blk family;
                 return self.unsupportedTypeExpr(expression, "this error match pattern");
             };
             break :blk try self.resolveDecl(index, expression.span);
@@ -21075,8 +21065,16 @@ const Checker = struct {
             try self.facts.table.assertionError(self.arena)
         else if (std.mem.eql(u8, name, "ProcessError"))
             try self.facts.table.processError(self.arena)
+        else if (std.mem.eql(u8, name, "CodecError"))
+            try @import("host_codec_sequence.zig").errorType(&self.facts.table, self.arena)
+        else if (std.mem.eql(u8, name, "ArchiveError"))
+            try @import("archive_codec.zig").errorType(&self.facts.table, self.arena)
         else if (std.mem.eql(u8, name, host_net.family_name))
             try host_net.family(&self.facts.table, self.arena)
+        else if (std.mem.eql(u8, name, host_ssh.family_name))
+            try host_ssh.family(&self.facts.table, self.arena)
+        else if (std.mem.eql(u8, name, sqlite_adapter.family_name))
+            try sqlite_adapter.family(&self.facts.table, self.arena)
         else
             null;
         return family;
