@@ -3670,8 +3670,11 @@ def native_inputs(scope: NativeScope, reference: Path, tool: Path, update: bool)
             if record.get(f'{binary.name}_sha256') != digest(binary):
                 raise ValueError(f'{binary} does not match the recorded native reference')
         helper = reference.with_name('xsh-test-helper')
-        if record.get('xsh_test_helper_sha256') is not None:
-            if not helper.is_file() or record['xsh_test_helper_sha256'] != digest(helper):
+        helper_digest = record.get('xsh_test_helper_sha256')
+        if scope.platform == LINUX and not isinstance(helper_digest, str):
+            raise ValueError(f'{scope.path("inventory", "reference.json")} lacks xsh_test_helper_sha256')
+        if helper_digest is not None:
+            if not helper.is_file() or helper_digest != digest(helper):
                 raise ValueError(f'{helper} does not match the recorded native reference')
     if scope.platform == LINUX:
         require_musl(tool)

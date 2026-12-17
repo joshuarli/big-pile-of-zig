@@ -9,7 +9,8 @@ writes, sorted and tab-separated:
   snippets.tsv  documentation snippets: path, kind, expected diagnostic codes
   PLATFORM/REVISION/tests.tsv and reference.json
                 native test ids, recorded outcomes and reference identity,
-                including the helper hash and build provenance when supplied
+                including the helper hash (required for Linux) and build
+                provenance (required for Linux)
   api.jsonl     canonical API metadata, one item per line by id: every
                 module, module function, receiver method, standard record
                 and language item from `xsht api --details full`
@@ -199,6 +200,8 @@ def native_inventory(xsht: Path, worktree: Path, events: Path, scope: NativeScop
         'counts': finished['counts'],
     }
     helper = xsht.with_name('xsh-test-helper')
+    if scope.platform == LINUX and not helper.is_file():
+        raise ValueError(f'{helper} is missing')
     if helper.is_file():
         record['xsh_test_helper_sha256'] = sha256(helper)
     if provenance is not None:

@@ -91,5 +91,5 @@ at their recorded pin. For a new pin, run
 `scripts/zxsh-inventory.py --xsht XSHT --macos-events EVENTS` on native
 Darwin arm64. On native Linux x86-64 use the owned static musl reference,
 `--linux-events EVENTS`, and `--reference-provenance PROVENANCE.json`; the
-Linux receipt requires provenance. Each writes separate outcomes and a
-reference receipt under `../inventory/PLATFORM/REVISION/`.
+Linux receipt requires provenance and the `xsh-test-helper` hash. Each writes
+separate outcomes and a reference receipt under `../inventory/PLATFORM/REVISION/`.

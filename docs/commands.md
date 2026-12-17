@@ -329,8 +329,8 @@ From the clean checkout root, run
 then pass the events and a provenance JSON recording the pinned revision, lockfile and
 `Dockerfile.test` hashes, container image digest, toolchain and environment to
 `python3 -I scripts/zxsh-inventory.py --xsht ... --linux-events EVENTS --reference-provenance PROVENANCE.json`.
-Linux native receipts require that provenance; reference hashes remain strictly
-checked against the recorded values.
+Linux native receipts require that provenance and the `xsh-test-helper` hash;
+reference hashes remain strictly checked against the recorded values.
 
 Use a short checkout path on the workspace filesystem. Keep Docker's
 default confinement. Reuse the running, prepared container; the launcher
