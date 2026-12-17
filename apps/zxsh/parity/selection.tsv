@@ -5874,3 +5874,5 @@ local/bpoz291/tempdir-name	local:cases/bpoz291/tempdir-name.xsh	[]
 local/bpoz291/check-tempdir-name	local:cases/bpoz291/tempdir-name.xsh	[]	{}	xsht-check
 local/bpoz292/cancel-positional-arguments	local:cases/bpoz292/cancel-positional-arguments.xsh	[]
 local/bpoz292/check-cancel-positional-arguments	local:cases/bpoz292/cancel-positional-arguments.xsh	[]	{}	xsht-check
+local/bpoz293/env-scalars	local:cases/bpoz293/env-scalars.xsh	[]
+local/bpoz293/check-env-scalars	local:cases/bpoz293/env-scalars.xsh	[]	{}	xsht-check

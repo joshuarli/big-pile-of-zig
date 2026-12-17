@@ -19812,8 +19812,7 @@ const Checker = struct {
                 } else {
                     if (!self.facts.table.view().isRecord(ty)) return self.unsupportedTypeExpr(e, "this command environment");
                     for (desc.record) |field| {
-                        if (field.ty == .str or field.ty == .path) continue;
-                        if (self.isList(field.ty) and self.itemOf(field.ty) == .path) continue;
+                        if (self.envValueClass(field.ty) == .accepted) continue;
                         return self.unsupportedTypeExpr(e, "this command environment value");
                     }
                 }

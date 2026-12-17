@@ -11725,6 +11725,8 @@ const Machine = struct {
             if (field.name.len == 0 or std.mem.indexOfAny(u8, field.name, "=\x00") != null) {
                 return self.fail(.{ .runtime_error = .{ .kind = "env-name", .message = "environment names cannot be empty or contain NUL or `=`", .span = span } });
             }
+            var formatted: std.ArrayList(u8) = .empty;
+            defer formatted.deinit(scratch);
             const text = switch (value) {
                 .str => |v| v.bytes,
                 .path => |v| v.bytes,
@@ -11733,6 +11735,7 @@ const Machine = struct {
                     for (paths.items.items) |entry| try entries.append(scratch, entry.path.bytes);
                     break :blk try std.mem.join(scratch, ":", entries.items);
                 },
+                .int, .boolean, .duration => try environmentScalarBytes(&formatted, scratch, field.ty, value),
                 else => return self.processErrorValue("environment value must be text or a path", "env-value", span),
             };
             if (std.mem.indexOfScalar(u8, text, 0) != null) {
@@ -14631,7 +14634,7 @@ const Machine = struct {
             if (field.name.len == 0 or std.mem.indexOfAny(u8, field.name, "=\x00") != null) return self.propagate("env-name", "environment names cannot be empty or contain NUL or `=`", span);
             var joined: std.ArrayList(u8) = .empty;
             defer joined.deinit(self.heap);
-            try env.put(field.name, try self.environmentBytes(value, &joined, span, .overlay));
+            try env.put(field.name, try self.environmentBytes(value, field.ty, &joined, span, .overlay));
         };
         return env;
     }
@@ -14645,7 +14648,7 @@ const Machine = struct {
                 return self.propagate("env-name", "environment names cannot be empty or contain NUL or `=`", span);
             const contains_nul = switch (value) {
                 .str => std.mem.indexOfScalar(u8, value.str.bytes, 0) != null,
-                .path, .list => false,
+                .path, .list, .int, .boolean, .duration => false,
                 else => unreachable,
             };
             if (contains_nul) return self.propagate("env-value", "environment values cannot contain NUL", span);
@@ -16865,10 +16868,29 @@ const Machine = struct {
         if (self.parallel_depth > self.host.environment.?.parallel_depth) return self.capturedWrite("a par-map callback cannot write its caller's environment", span);
     }
 
-    fn environmentBytes(self: *Machine, value: Slot, joined: *std.ArrayList(u8), span: u32, use: enum { assignment, overlay }) (Error || error{Failed})![]const u8 {
+    fn environmentScalarBytes(joined: *std.ArrayList(u8), allocator: std.mem.Allocator, ty: ir.Type, value: Slot) error{OutOfMemory}![]const u8 {
+        switch (value) {
+            .int => |number| {
+                joined.clearRetainingCapacity();
+                if (ty == .uint) try joined.print(allocator, "{d}", .{@as(u64, @bitCast(number))}) else try joined.print(allocator, "{d}", .{number});
+                return joined.items;
+            },
+            .boolean => |flag| return if (flag) "true" else "false",
+            .duration => |millis| {
+                const number, const suffix = durationParts(millis);
+                joined.clearRetainingCapacity();
+                try joined.print(allocator, "{d}{s}", .{ number, suffix });
+                return joined.items;
+            },
+            else => unreachable,
+        }
+    }
+
+    fn environmentBytes(self: *Machine, value: Slot, ty: ir.Type, joined: *std.ArrayList(u8), span: u32, use: enum { assignment, overlay }) (Error || error{Failed})![]const u8 {
         const text = switch (value) {
             .str => |v| v.bytes,
             .path => |v| v.bytes,
+            .int, .boolean, .duration => try environmentScalarBytes(joined, self.heap, ty, value),
             .list => |list| blk: {
                 for (list.items.items, 0..) |entry, i| {
                     if (std.mem.indexOfScalar(u8, entry.path.bytes, ':') != null) {
@@ -16891,11 +16913,11 @@ const Machine = struct {
         return text;
     }
 
-    fn enterEnvironment(self: *Machine, value: Slot, key: []const u8, span: u32) (Error || error{Failed})!void {
+    fn enterEnvironment(self: *Machine, value: Slot, ty: ir.Type, key: []const u8, span: u32) (Error || error{Failed})!void {
         const state = self.host.environment.?;
         var joined: std.ArrayList(u8) = .empty;
         defer joined.deinit(self.heap);
-        const text = try self.environmentBytes(value, &joined, span, .overlay);
+        const text = try self.environmentBytes(value, ty, &joined, span, .overlay);
         if (!validEnvName(key)) return self.propagateOrdinary(.env_name, "environment names must be identifiers", span);
         try self.cleanups.ensureUnusedCapacity(self.heap, 1);
         var next = try state.get().clone(self.heap);
@@ -20271,13 +20293,13 @@ const Machine = struct {
                 } },
                 .defer_register => try self.cleanups.append(self.heap, if (inst.c == ir.defer_on_error) .{ .error_action = frame.pc - 1 } else .{ .action = frame.pc - 1 }),
                 .defer_end => return .{ .action_end = inst.span },
-                .env_enter => self.enterEnvironment(s[inst.a], s[inst.b].str.bytes, inst.span) catch |err| try self.captureScopeFailure(err, inst),
+                .env_enter => self.enterEnvironment(s[inst.a], self.p.slot_types[f.slots.start + inst.a], s[inst.b].str.bytes, inst.span) catch |err| try self.captureScopeFailure(err, inst),
                 .env_set => {
                     var joined: std.ArrayList(u8) = .empty;
                     defer joined.deinit(self.heap);
                     const key = s[inst.b].str.bytes;
                     if (!validEnvName(key)) return self.fail(.{ .runtime_error = .{ .kind = "env-name", .message = "environment names must be identifiers", .span = inst.span } });
-                    const value = try self.environmentBytes(s[inst.a], &joined, inst.span, .assignment);
+                    const value = try self.environmentBytes(s[inst.a], self.p.slot_types[f.slots.start + inst.a], &joined, inst.span, .assignment);
                     try self.checkEnvironmentWrite(inst.span);
                     const state = self.host.environment.?;
                     try (try state.mutable(self.heap)).put(key, value);
@@ -21326,7 +21348,7 @@ const Machine = struct {
                 .spawn_env_paths => {
                     var joined: std.ArrayList(u8) = .empty;
                     defer joined.deinit(self.heap);
-                    _ = try self.environmentBytes(s[inst.b], &joined, inst.span, .assignment);
+                    _ = try self.environmentBytes(s[inst.b], self.p.slot_types[f.slots.start + inst.b], &joined, inst.span, .assignment);
                     self.store(&s[inst.a], try self.ownStr(try joined.toOwnedSlice(self.heap)));
                 },
                 .spawn, .process_call => {
@@ -23237,6 +23259,8 @@ const Machine = struct {
             }
             var joined: ?[]u8 = null;
             defer if (joined) |owned| self.heap.free(owned);
+            var formatted: std.ArrayList(u8) = .empty;
+            defer formatted.deinit(self.heap);
             const text = switch (value) {
                 .str => |v| v.bytes,
                 .path => |v| v.bytes,
@@ -23247,6 +23271,7 @@ const Machine = struct {
                     joined = try std.mem.join(self.heap, ":", entries.items);
                     break :blk joined.?;
                 },
+                .int, .boolean, .duration => try environmentScalarBytes(&formatted, self.heap, field.ty, value),
                 else => {
                     self.store(&s[inst.a], try self.failureValue("environment value must be text or a path", "env-value", inst.span));
                     return;
