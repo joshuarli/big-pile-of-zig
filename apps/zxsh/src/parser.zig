@@ -3354,7 +3354,7 @@ const Parser = struct {
         _ = try self.expect(.eq, "`=`");
         const value = value: {
             const previous = self.field_before_block;
-            self.field_before_block = previous or pattern == .present;
+            self.field_before_block = true;
             defer self.field_before_block = previous;
             break :value try self.parseExpr();
         };
@@ -4760,7 +4760,7 @@ const Parser = struct {
             pos.* = end;
             break :blk try self.newExpr(.{ .start = start, .end = end }, .{ .name = t[after..end] });
         };
-        if (pos.* < t.len and !commandWordEnd(t[pos.*], mode) and !(self.parenthesized_expr_depth > 0 and t[pos.*] == ')')) return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "text after a splice");
+        if (pos.* < t.len and !commandWordEnd(t[pos.*], mode) and !(self.parenthesized_expr_depth > 0 and t[pos.*] == ')') and !(self.run_capture_head != null and t[pos.*] == '?')) return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "text after a splice");
         const parts = try self.arena.alloc(ast.WordPart, 1);
         parts[0] = .{ .value = value };
         return .{ .span = .{ .start = start, .end = pos.* }, .parts = parts, .bare = .other, .splice = true };
