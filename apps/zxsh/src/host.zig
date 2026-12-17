@@ -186,6 +186,7 @@ pub const Call = enum(u32) {
     net_validate_root_bundle,
     fs_set_times,
     time_to_calendar,
+    time_to_calendar_ms,
     time_seconds,
     time_measure,
     ssh_connect,
@@ -1862,6 +1863,10 @@ const signature_values: std.enums.EnumFieldStruct(Call, Signature, null) = .{
     } },
     .time_to_calendar = .{ .owner = .module, .module = "time", .name = "to_calendar", .output = .calendar, .effects = &.{.time}, .worker_supported = true, .params = &.{
         .{ .name = "epoch_ns", .arg = .int },
+        .{ .name = "utc", .arg = .bool, .optional = true },
+    } },
+    .time_to_calendar_ms = .{ .owner = .module, .module = "time", .name = "to_calendar_ms", .output = .calendar, .effects = &.{.time}, .worker_supported = true, .params = &.{
+        .{ .name = "epoch_ms", .arg = .int },
         .{ .name = "utc", .arg = .bool, .optional = true },
     } },
     .env_bool = .{ .owner = .module, .module = "env", .name = "bool", .output = .bool, .effects = &.{.env}, .worker_supported = true, .params = &.{

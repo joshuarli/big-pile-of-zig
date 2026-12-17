@@ -13895,8 +13895,12 @@ const Machine = struct {
                 };
                 return self.successValue(try self.ownStr(bytes));
             },
-            .time_to_calendar => {
-                const calendar = datetime.time.toCalendar(args.int(0), args.flag(1, false)) catch |err| switch (err) {
+            .time_to_calendar, .time_to_calendar_ms => {
+                const utc = args.flag(1, false);
+                const calendar = (if (call == .time_to_calendar_ms)
+                    datetime.time.toCalendarMillis(args.int(0), utc)
+                else
+                    datetime.time.toCalendar(args.int(0), utc)) catch |err| switch (err) {
                     error.OutOfMemory => return error.OutOfMemory,
                     else => return self.failureValue("timestamp out of range", "time-calendar", span),
                 };

@@ -43,12 +43,8 @@ fn calendarTmSeconds(seconds_value: i64, utc: bool) CalendarError!c.tm {
     return result;
 }
 
-fn calendarTm(epoch_ns: i64, utc: bool) CalendarError!c.tm {
-    return calendarTmSeconds(secondsOf(epoch_ns), utc);
-}
-
-pub fn toCalendar(epoch_ns: i64, utc: bool) CalendarError!Calendar {
-    const tm = try calendarTm(epoch_ns, utc);
+fn calendarParts(seconds_value: i64, nanoseconds: i64, utc: bool) CalendarError!Calendar {
+    const tm = try calendarTmSeconds(seconds_value, utc);
     return .{
         .year = @as(i64, tm.tm_year) + 1900,
         .month = @as(i64, tm.tm_mon) + 1,
@@ -58,8 +54,16 @@ pub fn toCalendar(epoch_ns: i64, utc: bool) CalendarError!Calendar {
         .second = tm.tm_sec,
         .weekday = tm.tm_wday,
         .offset_seconds = @intCast(tm.tm_gmtoff),
-        .nanosecond = @mod(epoch_ns, nanos_per_second),
+        .nanosecond = nanoseconds,
     };
+}
+
+pub fn toCalendar(epoch_ns: i64, utc: bool) CalendarError!Calendar {
+    return calendarParts(secondsOf(epoch_ns), @mod(epoch_ns, nanos_per_second), utc);
+}
+
+pub fn toCalendarMillis(epoch_ms: i64, utc: bool) CalendarError!Calendar {
+    return calendarParts(@divFloor(epoch_ms, 1000), @mod(epoch_ms, 1000) * 1_000_000, utc);
 }
 
 pub fn fromCalendar(

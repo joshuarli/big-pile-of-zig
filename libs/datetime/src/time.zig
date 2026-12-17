@@ -17,6 +17,10 @@ pub fn toCalendar(epoch_ns: i64, utc: bool) Error!Calendar {
     return host.toCalendar(epoch_ns, utc);
 }
 
+pub fn toCalendarMillis(epoch_ms: i64, utc: bool) Error!Calendar {
+    return host.toCalendarMillis(epoch_ms, utc);
+}
+
 pub fn fromCalendar(
     year: i64,
     month: i64,

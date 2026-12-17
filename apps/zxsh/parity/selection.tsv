@@ -5942,3 +5942,5 @@ local/bpoz324/try-success-values	local:cases/bpoz324/try-success-values.xsh	[]
 local/bpoz324/check-try-success-values	local:cases/bpoz324/try-success-values.xsh	[]	{}	xsht-check
 local/bpoz325/error-constructor-return	local:cases/bpoz325/error-constructor-return.xsh	[]
 local/bpoz325/check-error-constructor-return	local:cases/bpoz325/error-constructor-return.xsh	[]	{}	xsht-check
+local/bpoz326/time-calendar-ms	local:cases/bpoz326/time-calendar-ms.xsh	[]
+local/bpoz326/check-time-calendar-ms	local:cases/bpoz326/time-calendar-ms.xsh	[]	{}	xsht-check

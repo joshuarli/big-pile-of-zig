@@ -9978,6 +9978,20 @@ test "time.format_ms preserves negative fractions and dates outside the nanoseco
     try testing.expectEqual(@as(u8, 0), ran.status);
 }
 
+test "time.to_calendar_ms preserves negative fractions and dates outside the nanosecond range" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\let before = time.to_calendar_ms(-1, utc: true)?
+        \\assert before.year == 1969 and before.month == 12 and before.day == 31
+        \\assert before.hour == 23 and before.minute == 59 and before.second == 59
+        \\assert before.nanosecond == 999000000 and before.offset_seconds == 0
+        \\let future = time.to_calendar_ms(16725225600000, utc: true)?
+        \\assert future.year == 2500 and future.month == 1 and future.day == 1
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+}
+
 test "unix.read_utmp decodes complete native records and ignores a partial tail" {
     if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
