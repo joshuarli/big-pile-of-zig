@@ -4979,7 +4979,7 @@ const Checker = struct {
                 if (implicit_message) fields[0] = .{ .name = "message", .ty = .str };
                 for (variant.fields, fields[0..variant.fields.len], 0..) |field, *field_target, fi| {
                     const field_type = try self.resolveType(field.ty);
-                    if (!field_type.isScalar() and !field_type.isOwnedHandle()) {
+                    if (!field_type.isScalar() and !field_type.isOwnedHandle() and !self.facts.table.view().isOptionalErrorField(field_type)) {
                         try self.unsupported(field.ty.span, "a non-scalar error field");
                         valid = false;
                     }
@@ -8914,7 +8914,7 @@ const Checker = struct {
             }
             const kind = unparen(a.value).kind;
             if (a.op == .set and self.isResultType(ty) and contextualResultConstructor(a.value)) expected = ty;
-            if (a.op == .set and (kind == .scalar_match or (kind == .record_spread and self.facts.table.view().isRecord(ty)) or (kind == .if_expr and (self.isList(ty) or self.facts.table.view().isRecord(ty))) or self.facts.table.desc(self.facts.table.view().present(ty)) == .callable)) expected = ty;
+            if (a.op == .set and (kind == .scalar_match or kind == .variant or kind == .variant_payload or (kind == .record_spread and self.facts.table.view().isRecord(ty)) or (kind == .if_expr and (self.isList(ty) or self.facts.table.view().isRecord(ty))) or self.facts.table.desc(self.facts.table.view().present(ty)) == .callable)) expected = ty;
         }
         const saved_accumulator_operand = self.integer_accumulator_operand;
         defer self.integer_accumulator_operand = saved_accumulator_operand;
@@ -14597,6 +14597,7 @@ const Checker = struct {
                 if (self.ctx.inferred_pure and want == null) return self.joinReturnTypes(then, otherwise, i.otherwise.span);
                 if (self.facts.table.view().recordUintConvertible(otherwise, then)) return then;
                 if (self.facts.table.view().recordUintConvertible(then, otherwise)) return otherwise;
+                if (self.facts.table.view().widenFits(otherwise, then)) return then;
                 if (i.otherwise.stmts.len != 0) {
                     const tail = i.otherwise.stmts[i.otherwise.stmts.len - 1];
                     try self.mismatch(tail.span, then, otherwise);
@@ -22546,7 +22547,7 @@ const Checker = struct {
         const copied = if (inferred_branch) self.guardedCopiedBranch(then, otherwise) else null;
         const joined = if (copied) |ty| ty else if (then == .poison) otherwise else if (otherwise == .poison) then else if (declared_optional_join) self.ctx.ret else if (proc_completion and self.ctx.inferred_proc)
             try self.joinCompletions(then, otherwise, stmt.span)
-        else if (self.ctx.inferred_pure or self.ctx.inferred_proc or inferred_pattern or inferred_branch or nullable_branch) try self.joinReturnTypes(then, otherwise, stmt.span) else if (self.facts.table.assignable(then, otherwise)) otherwise else if (self.facts.table.assignable(otherwise, then)) then else if (view.recordUintConvertible(otherwise, then)) then else if (view.recordUintConvertible(then, otherwise)) otherwise else blk: {
+        else if (self.ctx.inferred_pure or self.ctx.inferred_proc or inferred_pattern or inferred_branch or nullable_branch) try self.joinReturnTypes(then, otherwise, stmt.span) else if (self.facts.table.assignable(then, otherwise)) otherwise else if (self.facts.table.assignable(otherwise, then)) then else if (view.recordUintConvertible(otherwise, then)) then else if (view.recordUintConvertible(then, otherwise)) otherwise else if (self.facts.table.view().widenFits(otherwise, then)) then else blk: {
             try self.mismatch(else_span, then, otherwise);
             break :blk then;
         };

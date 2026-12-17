@@ -1562,7 +1562,9 @@ fn checkInst(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function, offset: usiz
         },
         .copy => {
             const t = s.typeOf(inst.a) orelse return "bad copy destination";
-            if (!s.flows(inst.b, t)) return "copy between different types";
+            if (s.flows(inst.b, t)) return null;
+            const source = s.typeOf(inst.b) orelse return "copy between different types";
+            if (!s.table().widenFits(source, t)) return "copy between different types";
         },
         .record_view => {
             const source = s.typeOf(inst.b) orelse return "bad record view source";

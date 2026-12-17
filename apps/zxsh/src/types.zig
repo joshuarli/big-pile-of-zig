@@ -724,7 +724,7 @@ fn ViewFor(comptime Descriptor: type) type {
         };
     }
 
-    fn isOptionalErrorField(self: Self, ty: Type) bool {
+    pub fn isOptionalErrorField(self: Self, ty: Type) bool {
         return switch (self.desc(ty)) {
             .optional => |inner| inner.isScalar() or inner == .process_status or self.desc(inner) == .enumeration,
             else => false,
@@ -816,9 +816,9 @@ fn ViewFor(comptime Descriptor: type) type {
                         if (variant.name.len == 0) return "an unnamed error variant";
                         for (family.variants[0..vi]) |previous| if (std.mem.eql(u8, previous.name, variant.name)) return "a repeated error variant";
                         for (variant.fields, 0..) |entry, fi| {
-                            const builtin_optional = family.module == null and self.isOptionalErrorField(entry.ty);
+                            const optional_scalar = self.isOptionalErrorField(entry.ty);
                             const builtin_enum = family.module == null and self.descs[@intFromEnum(entry.ty)] == .enumeration;
-                            if (!earlier(entry.ty, i) or !(entry.ty.isScalar() or entry.ty.isOwnedHandle() or builtin_optional or builtin_enum)) return "an error field of an invalid type";
+                            if (!earlier(entry.ty, i) or !(entry.ty.isScalar() or entry.ty.isOwnedHandle() or optional_scalar or builtin_enum)) return "an error field of an invalid type";
                             for (variant.fields[0..fi]) |previous| if (std.mem.eql(u8, previous.name, entry.name)) return "a repeated error field";
                         }
                     }
@@ -1193,6 +1193,29 @@ fn ViewFor(comptime Descriptor: type) type {
     /// when its failure type is unchanged), and members of a union.
     pub fn assignable(self: Self, from: Type, to: Type) bool {
         return self.assignableAt(from, to, true);
+    }
+
+    pub fn widenFits(self: Self, from: Type, to: Type) bool {
+        return self.widenFitsAt(from, to, 0);
+    }
+
+    fn widenFitsAt(self: Self, from: Type, to: Type, depth: usize) bool {
+        std.debug.assert(depth <= max_type_depth + 1);
+        if (depth > max_type_depth) return false;
+        if (self.assignable(from, to)) return true;
+        const source = self.desc(from);
+        const target = self.desc(to);
+        if (target == .optional) return self.widenFitsAt(from, target.optional, depth + 1);
+        if (source == .list and target == .list) return self.widenFitsAt(source.list, target.list, depth + 1);
+        if (source == .record and target == .record and self.nominal(to) == null) {
+            if (source.record.len != target.record.len) return false;
+            for (target.record) |field_entry| {
+                const index = self.field(from, field_entry.name) orelse return false;
+                if (!self.widenFitsAt(source.record[index].ty, field_entry.ty, depth + 1)) return false;
+            }
+            return true;
+        }
+        return false;
     }
 
     fn assignableAt(self: Self, from: Type, to: Type, structural_records: bool) bool {
