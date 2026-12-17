@@ -23024,16 +23024,18 @@ const Machine = struct {
     }
 
     fn rejectedSpawnStatus(self: *Machine, handle: *const ProcessHandle, status: ProcessStatus, span: u32) Error!?Slot {
-        if (handle.accept) |accept| switch (status) {
-            .exited => |code| if (!accept.codes.isSet(code)) {
-                const message = try std.fmt.allocPrint(self.arena, "`{s}` exited with unaccepted status {d}", .{ accept.target.bytes, code });
-                const failure = try self.failureValue(message, "unexpected-exit", span);
-                return failure;
+        return self.rejectedExitStatus(handle.accept, status, span);
+    }
+
+    fn rejectedExitStatus(self: *Machine, accept: ?SpawnAccept, status: ProcessStatus, span: u32) Error!?Slot {
+        if (accept) |policy| switch (status) {
+            .exited => |code| if (!policy.codes.isSet(code)) {
+                const message = try std.fmt.allocPrint(self.arena, "`{s}` exited with unaccepted status {d}", .{ policy.target.bytes, code });
+                return try self.failureValue(message, "unexpected-exit", span);
             },
             .signal => |signal| {
-                const message = try std.fmt.allocPrint(self.arena, "`{s}` was terminated by signal {d}", .{ accept.target.bytes, signal });
-                const failure = try self.failureValue(message, "signal", span);
-                return failure;
+                const message = try std.fmt.allocPrint(self.arena, "`{s}` was terminated by signal {d}", .{ policy.target.bytes, signal });
+                return try self.failureValue(message, "signal", span);
             },
             .exec => unreachable,
         };
@@ -23273,6 +23275,12 @@ const Machine = struct {
         const values = s[plan].command.items.items;
         const target = commandWordBytes(values[0]);
         const words = values[1].list.items.items;
+        const accept: ?SpawnAccept = if (values[14] == .list) accept: {
+            const codes = try self.acceptedExitCodes(values[14], inst.span);
+            const text = try self.ownStr(try self.heap.dupe(u8, target));
+            break :accept .{ .target = text.str, .codes = codes };
+        } else null;
+        defer if (accept) |policy| self.release(.{ .str = policy.target });
         const spawning = inst.op == .spawn or background != null;
         const detach = spawning and values[10] == .boolean and values[10].boolean;
         const new_session = spawning and values[11] == .boolean and values[11].boolean;
@@ -23444,6 +23452,7 @@ const Machine = struct {
             observation = null;
             return self.launchHandle(s, inst, options, .{
                 .timeout = if (values[9] == .duration) values[9].duration else null,
+                .accept = accept,
                 .input = if (values[4] == .bytes) values[4].bytes else null,
                 .observation = observed,
             });
@@ -23542,6 +23551,10 @@ const Machine = struct {
         }
         const status: ProcessStatus = switch (result.term) { .exited => |code| .{ .exited = code }, .signal, .stopped => |signal| .{ .signal = signal } };
         if (observation) |file| try self.notePreparationRefusal(file, argv.items, inst.span);
+        if (try self.rejectedExitStatus(accept, status, inst.span)) |failure| {
+            self.store(&s[inst.a], failure);
+            return;
+        }
         self.store(&s[inst.a], try self.successValue(.{ .process_status = status }));
     }
 

@@ -19830,7 +19830,7 @@ const Checker = struct {
                 }
             }
         }
-        if (slots[14]) |option| try self.unsupported(option.span, "the `accept` option of `process.command_argv`");
+        if (slots[14]) |option| try self.checkAcceptPolicy(option.value);
         const plan = try self.arena.alloc(ArgSource, ir.process_command_operands);
         for (plan, slots) |*source, slot| source.* = if (slot) |bound| bound.source else .callee_default;
         try self.facts.call_plans.put(self.arena, e.id, plan);

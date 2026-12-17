@@ -5901,3 +5901,6 @@ local/bpoz303/inferred-list-index-store	local:cases/bpoz303/inferred-list-index-
 local/bpoz303/check-inferred-list-index-store	local:cases/bpoz303/inferred-list-index-store.xsh	[]	{}	xsht-check
 local/bpoz304/spread-open-record	local:cases/bpoz304/spread-open-record.xsh	[]
 local/bpoz304/check-spread-open-record	local:cases/bpoz304/spread-open-record.xsh	[]	{}	xsht-check
+local/bpoz305/command-argv-accept	local:cases/bpoz305/command-argv-accept.xsh	[]
+local/bpoz305/check-command-argv-accept	local:cases/bpoz305/command-argv-accept.xsh	[]	{}	xsht-check
+local/bpoz305/check-command-argv-accept-reject	local:cases/bpoz305/command-argv-accept-reject.xsh	[]	{}	xsht-check
