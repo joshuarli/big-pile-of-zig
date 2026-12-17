@@ -1182,6 +1182,134 @@ close its runtime gates.
 
 Z5 tooling coverage includes the unchanged `tests/xsh/expression-continuations.xsh` file. Run both tests through the native runner when `xsht trace` is available.
 
+### Linux x86-64 musl requalification (2026-12-17)
+
+The pinned reference was rebuilt from a clean detached worktree at
+`065c8f9889fd66af89a88f73cb46bd0fcc00a312` in the pinned
+`bpoz-xsh-test:065c8f98` container (`Dockerfile.test` and `Cargo.lock`
+hashes recorded in the receipt), with Alpine 3.24.2, musl 1.2.6-r3,
+rustc `1.102.0-nightly (5b7b37aef 2026-11-08)`, cargo
+`1.102.0-nightly (c07ac2c4d 2026-11-06)` and LLVM 23.1.5 with `rust-lld`.
+The full native suite ran as the non-root container user `compat` (uid 1000)
+and selected 17,166 tests: 16,821 passed, 8 failed and 337 skipped. The
+receipt embeds the build, toolchain, image and environment provenance and
+the new strict hashes (`xsh` `030b91de1128b8acf5dd9eff4560a556642e2714d677d68598673759e52db0c4`, `xsht`
+`c9fd3fdd4229cc6e0bc79dce20053559e255e2f55f32393a1064b325e3c53b94`, `xsh-test-helper` `a8c82c6f636094a887bc982d34608d9cfcacd8597afd37af986def7c33a95b05`); reference hash
+verification remains strict. The pin source, API, module, name, snippet and
+file inventories were regenerated in the same pass because they still named
+the previous target `2c92eeb`. Regenerating the Linux reference updated
+`tests.tsv` from the earlier root-run failures and skips to the non-root
+qualification environment, and `scripts/zxsh-inventory.py` now requires the
+helper hash for Linux receipts.
+
+Fresh qualifying paired Linux gates at the pin (ReleaseSafe `zxsh`/`zxsht`
+built through `./zig`):
+
+- Selection: 5,922 of 5,944 matched, 21 differed, 1 needed environment,
+  0 invalid.
+- Sweep: 540 executed matches, 307 shared rejections, 1,000 native test
+  files matched as scripts, 195 unsupported refusals, 32 divergent,
+  0 invalid, 7 unmeasured; 330 of 388 core commands and libraries checked
+  as the reference checks them and 51 were refused as unsupported.
+- Native: 12,311 passed as recorded, 264 skipped as recorded (12,575
+  matching outcomes; 2,862 gained and 14 lost against the 9,727-id baseline),
+  4,309 unsupported, 233 differed, 46 in rejected files, 3 spurious, 0
+  missing, extra or needing environment. The ratchet was `lost`, so
+  `passing.txt` was not rewritten while differences remain. Five lost IDs are
+  reference-environment skips (`core/tests/test-gnu-rm.xsh::test_gnu_rm_ext3_perf_log`
+  and four `dev/tests/test-lifecycle.xsh` cases requiring writable `.work/tmp`)
+  that pass under the staged parity fixture. Nine are post-baseline candidate
+  regressions across `assertions`, `display-strings`, `lexical-blocks`,
+  `record-constructors`, `run-accept-cross-feature`, `statement-value-contracts`
+  (two), `tooling-lint` and `try-capture`; they include an internal
+  `bad retry failure type` verifier error and the same `try`/boolean and
+  display-enum divergences visible in the paired selection.
+- Frontier: 1,065 of 1,170 files checked clean (baseline 951), with 1,094
+  total gaps (baseline 1,618), 254 files fewer and 36 more, and 760 files
+  with all tests passed. `--update-baseline` did not write `frontier.tsv`
+  because `zxsht` timed out after 60s on `core/tests/test-gnu-sort.xsh` and
+  `tests/xsh/nested-machine-bounds.xsh`; isolated runs of the same staged
+  files took 136.67s and 64.03s.
+
+The residual selection and sweep divergences are recorded in the receipts
+and remain outside this qualification pass. Both ratchet files remain at
+their previous committed baselines (9,727 matching native outcomes and 1,618
+frontier gaps): the native update was refused with 14 lost IDs and 233
+differences, and the frontier update with the two test timeouts above.
+
+### Dogfooding baseline (2026-12-17)
+
+The Linux-qualified ReleaseSafe candidate checked unchanged external XSH
+workloads without modifying either checkout:
+
+- `buildlib` at `549b91773707ded593778040c6b258a8fc7c4a5b`:
+  `zxsht check src/buildlib/xsh/*.xsh` exited 2 with 29 diagnostics in 6 of
+  29 files (23 clean); the dominant gaps are 9 unsupported match patterns,
+  4 unsupported `unix.kill_process_group` calls, map-of-invalid-types
+  (`Map[Error]`), a type alias call, 2 constructor-pattern errors and an
+  unsupported method. `benchmarks/xsh_check.py --area pilot` stops at its
+  first two-file check (`buildlib.xsh`, `readiness_test.xsh`, exit 2, with 8
+  diagnostics, 7 `zxsh.unsupported` including 4 `unix.kill_process_group`).
+- `repomod` in `stuff` at `aeeb8d85ba7c76efb119540f93a6e59ab16809eb`:
+  `zxsht check *.xsh` exited 2 with 1,524 diagnostics across 122 of 149
+  files. High-fanout gaps are 696 `check.operator-type` for `/` on `Path`,
+  188 non-scalar schema `.require(Object)` arguments, 64 unsupported
+  methods, 23 unsupported type literals, 21 assignments with unchecked
+  target types, 21 ignored Results and 17 module-load failures.
+
+Next slices from this evidence: path join operator support and the
+non-scalar object schema path (`require(Object)`), then the unsupported
+method/type-literal cluster and match-pattern coverage (`unix.kill_process_group`
+is the concrete buildlib blocker). These are prioritization evidence, not
+work completed in this qualification.
+
+### Target drift review (2026-12-17)
+
+`scripts/zxsh-drift.py` compared the qualification pin
+`065c8f9889fd66af89a88f73cb46bd0fcc00a312` with XSH
+`87bb88784d4e3d55b76aa3e7a5d8d9013872cd3d` (691 commits ahead) without moving
+the pin. Source `.xsh` files grew 3,492 -> 3,604 (+112 added, 208 modified, 0
+removed, 2 renamed), 106 semantic source files changed, native tests grew
+17,166 -> 17,664 (+508, -10; bench +34, core +4, dev +271, tests +199), and
+the API export grew 1,044 -> 1,065 (21 added, 23 changed). `xsht` subcommands
+are unchanged while `--help`, `ast` and `test` help changed. The foundation
+replay at head reproduced 154 of 156 cases: `toml/input-forms` remains the
+intentional target change from `065c8f98`, and `json/numeric-boundaries` now
+differs because `3779e190f` changed JSON number decoding.
+
+Material contract changes at head:
+
+- `74aae4c3f` `feat(net)!` adds `TcpConnection.tls_accept` and a
+  `NetError.Credentials` variant; exhaustive `NetError` matches need the new
+  arm.
+- `db417e915` `fix(check)!` rejects a value or `try` block whose tail `if` or
+  `match` has branches of different types (`check.type-mismatch`).
+- `3779e190f` `fix(json)!` decodes numbers with a fraction or exponent as
+  `Float`, rejects out-of-range integers and round-trips preserving float form.
+- `dd273fe69` `feat(regex)!` adds look-around, backreferences and explicit
+  `(?u)` Unicode classes with a backtracking step budget; existing `(?u)`
+  patterns change behavior.
+- `16d8008cc` `perf(runtime)!` prepares only imported functions reachable from
+  the selected `xsh` entry; `xsht check` and `xsht test` remain eager.
+
+Additive API changes include `json` formatting options (`ensure_ascii`,
+`spaced`, `field_order`) and `declared_keys` array indexes; `process.env_clear`;
+`Path.kind`; `Path.resolve_lenient`; `fs.watch`; `compression.transform` zlib
+and raw-deflate; `shlex.split`; `yaml.source`, the `syntax` module and source
+records; `Bytes`/`Str` helpers (`hex`, `decode_lossy`, `repeat`, Unicode
+normalization, `ord`, `trim_end`, `close_matches`, `remove_combining`); and
+`TcpConnection.tls_accept`.
+
+Recommendation: keep `065c8f98` as the qualification pin through the Linux
+requalification and the buildlib/repomod dogfooding baseline above. If the
+owner later retargets, make it an explicit pin change (`pins.json`, a fresh
+inventory and ratchets) and stage in order: the checker value-block rule and
+JSON number semantics (they change existing program acceptance and values),
+regex engine and Unicode behavior, `net` server TLS and the error variant,
+then additive APIs and import-scoped preparation. Rebuild `xsht` at the
+provisional head and run the drift report with `--replay` before moving the
+pin.
+
 ### Early semantic witnesses
 
 These can force representation changes if found late, so each gets a test in
