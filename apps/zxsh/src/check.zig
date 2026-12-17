@@ -21389,13 +21389,8 @@ const Checker = struct {
             return true;
         };
         if (prior == failure) return true;
-        if (prior == .any and self.facts.table.desc(failure) == .error_family) {
-            attempt.failure = failure;
-            return true;
-        }
-        if (failure == .any and self.facts.table.desc(prior) == .error_family) return true;
         if (!self.convertsToError(prior) or !self.convertsToError(failure)) {
-            try self.unsupported(at, "mixed retry failure types");
+            try self.unsupported(at, "joining these retry failure types");
             return false;
         }
         attempt.failure = .any;

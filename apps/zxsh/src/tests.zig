@@ -5894,6 +5894,26 @@ test "retry selectors name the whole failure family and allow inferred error-fre
     try expectRefusedSource(state.allocator(), "proc fails() -> Int { let value = \"x\".parse_int()?; value }\nlet r = retry [] { fails() }\n");
 }
 
+test "retry joins assertion failures with untyped propagation as Error" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\var attempts = 0
+        \\proc tick() -> Result[Int] { attempts += 1; attempts }
+        \\let result = retry [0ms, 0ms] {
+        \\  assert tick()? == 3
+        \\  let _ = attempts
+        \\}
+        \\match result { Ok(_) => print "done"; Err(_) => print "unexpected" }
+        \\print $attempts
+        \\
+    , &.{});
+    if (ran.status != 0) std.debug.print("{s}", .{ran.stderr});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("done\n3\n", ran.stdout);
+    try expectRefusedSource(state.allocator(), "proc untyped() -> Result[Int] { Err(error.failure(\"untyped\")) }\nproc string_failure() -> Result[Int, Str] { Err(\"bad\") }\nlet result = retry [] { let _ = untyped()?; let _ = string_failure()? }\n");
+}
+
 test "removed membership methods are rejected on maps and records" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
